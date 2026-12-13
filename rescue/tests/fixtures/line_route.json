@@ -7071,6 +7071,1381 @@
      }
     ]
    }
+  },
+  {
+   "name": "a stub walked up and back down after a dead end",
+   "doc": {
+    "format": "rcj-rescue-map",
+    "version": 2,
+    "league": "line",
+    "name": "",
+    "finished": false,
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 1
+    },
+    "holes": [],
+    "types": [
+     {
+      "id": "floor_change",
+      "name": "Floor change",
+      "group": "",
+      "league": "",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#7c3aed",
+      "role": "",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false
+      },
+      "fields": [
+       {
+        "key": "to",
+        "label": "To floor",
+        "kind": "number",
+        "show_on_map": false,
+        "min": 0
+       }
+      ],
+      "source": "builtin",
+      "hash": ""
+     },
+     {
+      "id": "checkpoint",
+      "name": "Checkpoint",
+      "group": "Line common",
+      "league": "line",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#15803d",
+      "role": "",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": true
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "speedbump",
+      "name": "Speed bump",
+      "group": "Line common",
+      "league": "line",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#6b7280",
+      "role": "",
+      "link": {
+       "input": "in_speedbump",
+       "values": {}
+      },
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false
+      },
+      "fields": [
+       {
+        "key": "count",
+        "label": "How many",
+        "kind": "number",
+        "show_on_map": false,
+        "min": 1
+       }
+      ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "obstacle",
+      "name": "Obstacle",
+      "group": "Line common",
+      "league": "line",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#7c3aed",
+      "role": "",
+      "link": {
+       "input": "in_obstacle",
+       "values": {}
+      },
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false
+      },
+      "fields": [
+       {
+        "key": "count",
+        "label": "How many",
+        "kind": "number",
+        "show_on_map": false,
+        "min": 1
+       }
+      ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "ramp",
+      "name": "Ramp",
+      "group": "Line common",
+      "league": "line",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#e8710a",
+      "role": "",
+      "link": {
+       "input": "in_ramp",
+       "values": {}
+      },
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "seesaw",
+      "name": "Seesaw",
+      "group": "Line common",
+      "league": "line",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#0f766e",
+      "role": "",
+      "link": {
+       "input": "in_seesaw",
+       "values": {}
+      },
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false
+      },
+      "fields": [
+       {
+        "key": "count",
+        "label": "How many",
+        "kind": "number",
+        "show_on_map": false,
+        "min": 1
+       }
+      ],
+      "source": "",
+      "hash": ""
+     }
+    ],
+    "start": {
+     "x": 0,
+     "y": 2,
+     "z": 0
+    },
+    "victims": {
+     "live": 1,
+     "dead": 1
+    },
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "h": {
+       "name": "",
+       "kind": "picture",
+       "role": "normal",
+       "image": "",
+       "shapes": [],
+       "edges": [
+        {
+         "side": "east",
+         "at": 150
+        },
+        {
+         "side": "west",
+         "at": 150
+        }
+       ],
+       "links": [],
+       "paths": {
+        "east": "west",
+        "west": "east"
+       },
+       "source": ""
+      },
+      "v": {
+       "name": "",
+       "kind": "picture",
+       "role": "normal",
+       "image": "",
+       "shapes": [],
+       "edges": [
+        {
+         "side": "north",
+         "at": 150
+        },
+        {
+         "side": "south",
+         "at": 150
+        }
+       ],
+       "links": [],
+       "paths": {
+        "north": "south",
+        "south": "north"
+       },
+       "source": ""
+      },
+      "dead_link_s": {
+       "name": "",
+       "kind": "picture",
+       "role": "normal",
+       "image": "",
+       "shapes": [],
+       "edges": [
+        {
+         "side": "south",
+         "at": 150
+        }
+       ],
+       "links": [
+        {
+         "input": "in_intersection",
+         "count": 1
+        }
+       ],
+       "paths": {
+        "south": "south"
+       },
+       "source": ""
+      },
+      "t_n": {
+       "name": "",
+       "kind": "picture",
+       "role": "normal",
+       "image": "",
+       "shapes": [],
+       "edges": [
+        {
+         "side": "north",
+         "at": 150
+        },
+        {
+         "side": "east",
+         "at": 150
+        },
+        {
+         "side": "west",
+         "at": 150
+        }
+       ],
+       "links": [
+        {
+         "input": "in_intersection",
+         "count": 1
+        }
+       ],
+       "paths": {
+        "north": "east",
+        "west": "north"
+       },
+       "source": ""
+      },
+      "goal": {
+       "name": "",
+       "kind": "picture",
+       "role": "end",
+       "image": "",
+       "shapes": [],
+       "edges": [
+        {
+         "side": "north",
+         "at": 150
+        },
+        {
+         "side": "east",
+         "at": 150
+        },
+        {
+         "side": "south",
+         "at": 150
+        },
+        {
+         "side": "west",
+         "at": 150
+        }
+       ],
+       "links": [],
+       "paths": {
+        "north": "south",
+        "west": "east"
+       },
+       "source": ""
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 1,
+      "y": 0,
+      "z": 0,
+      "design": "dead_link_s",
+      "rotation": 0,
+      "mirror": false
+     },
+     {
+      "x": 1,
+      "y": 1,
+      "z": 0,
+      "design": "v",
+      "rotation": 0,
+      "mirror": false
+     },
+     {
+      "x": 0,
+      "y": 2,
+      "z": 0,
+      "design": "h",
+      "rotation": 0,
+      "mirror": false
+     },
+     {
+      "x": 1,
+      "y": 2,
+      "z": 0,
+      "design": "t_n",
+      "rotation": 0,
+      "mirror": false
+     },
+     {
+      "x": 2,
+      "y": 2,
+      "z": 0,
+      "design": "h",
+      "rotation": 0,
+      "mirror": false
+     },
+     {
+      "x": 3,
+      "y": 2,
+      "z": 0,
+      "design": "goal",
+      "rotation": 0,
+      "mirror": false
+     }
+    ],
+    "walls": [],
+    "elements": [
+     {
+      "id": "obstacle@1,1,0#0",
+      "type": "obstacle",
+      "tile": [
+       1,
+       1,
+       0
+      ],
+      "attrs": {
+       "count": 1
+      }
+     }
+    ],
+    "route": {
+     "end": "goal",
+     "passages": [
+      {
+       "n": 0,
+       "tile": [
+        0,
+        2,
+        0
+       ],
+       "enter": "west",
+       "exit": "east",
+       "elements": [],
+       "checkpoint": false,
+       "zone": false
+      },
+      {
+       "n": 1,
+       "tile": [
+        1,
+        2,
+        0
+       ],
+       "enter": "west",
+       "exit": "north",
+       "elements": [
+        {
+         "type": null,
+         "input": "in_intersection",
+         "count": 1
+        }
+       ],
+       "checkpoint": false,
+       "zone": false
+      },
+      {
+       "n": 2,
+       "tile": [
+        1,
+        1,
+        0
+       ],
+       "enter": "south",
+       "exit": "north",
+       "elements": [
+        {
+         "type": "obstacle",
+         "input": "in_obstacle",
+         "count": 1
+        }
+       ],
+       "checkpoint": false,
+       "zone": false
+      },
+      {
+       "n": 3,
+       "tile": [
+        1,
+        0,
+        0
+       ],
+       "enter": "south",
+       "exit": "south",
+       "elements": [
+        {
+         "type": null,
+         "input": "in_intersection",
+         "count": 1
+        }
+       ],
+       "checkpoint": false,
+       "zone": false
+      },
+      {
+       "n": 4,
+       "tile": [
+        1,
+        1,
+        0
+       ],
+       "enter": "north",
+       "exit": "south",
+       "elements": [
+        {
+         "type": "obstacle",
+         "input": "in_obstacle",
+         "count": 1
+        }
+       ],
+       "checkpoint": false,
+       "zone": false
+      },
+      {
+       "n": 5,
+       "tile": [
+        1,
+        2,
+        0
+       ],
+       "enter": "north",
+       "exit": "east",
+       "elements": [
+        {
+         "type": null,
+         "input": "in_intersection",
+         "count": 1
+        }
+       ],
+       "checkpoint": false,
+       "zone": false
+      },
+      {
+       "n": 6,
+       "tile": [
+        2,
+        2,
+        0
+       ],
+       "enter": "west",
+       "exit": "east",
+       "elements": [],
+       "checkpoint": false,
+       "zone": false
+      },
+      {
+       "n": 7,
+       "tile": [
+        3,
+        2,
+        0
+       ],
+       "enter": "west",
+       "exit": "east",
+       "elements": [],
+       "checkpoint": false,
+       "zone": false
+      }
+     ]
+    },
+    "path": {
+     "count": 8,
+     "evacuation_lop_index": 0
+    }
+   },
+   "route": {
+    "end": "goal",
+    "passages": [
+     {
+      "n": 0,
+      "tile": [
+       0,
+       2,
+       0
+      ],
+      "enter": "west",
+      "exit": "east",
+      "elements": [],
+      "checkpoint": false,
+      "zone": false
+     },
+     {
+      "n": 1,
+      "tile": [
+       1,
+       2,
+       0
+      ],
+      "enter": "west",
+      "exit": "north",
+      "elements": [
+       {
+        "type": null,
+        "input": "in_intersection",
+        "count": 1
+       }
+      ],
+      "checkpoint": false,
+      "zone": false
+     },
+     {
+      "n": 2,
+      "tile": [
+       1,
+       1,
+       0
+      ],
+      "enter": "south",
+      "exit": "north",
+      "elements": [
+       {
+        "type": "obstacle",
+        "input": "in_obstacle",
+        "count": 1
+       }
+      ],
+      "checkpoint": false,
+      "zone": false
+     },
+     {
+      "n": 3,
+      "tile": [
+       1,
+       0,
+       0
+      ],
+      "enter": "south",
+      "exit": "south",
+      "elements": [
+       {
+        "type": null,
+        "input": "in_intersection",
+        "count": 1
+       }
+      ],
+      "checkpoint": false,
+      "zone": false
+     },
+     {
+      "n": 4,
+      "tile": [
+       1,
+       1,
+       0
+      ],
+      "enter": "north",
+      "exit": "south",
+      "elements": [
+       {
+        "type": "obstacle",
+        "input": "in_obstacle",
+        "count": 1
+       }
+      ],
+      "checkpoint": false,
+      "zone": false
+     },
+     {
+      "n": 5,
+      "tile": [
+       1,
+       2,
+       0
+      ],
+      "enter": "north",
+      "exit": "east",
+      "elements": [
+       {
+        "type": null,
+        "input": "in_intersection",
+        "count": 1
+       }
+      ],
+      "checkpoint": false,
+      "zone": false
+     },
+     {
+      "n": 6,
+      "tile": [
+       2,
+       2,
+       0
+      ],
+      "enter": "west",
+      "exit": "east",
+      "elements": [],
+      "checkpoint": false,
+      "zone": false
+     },
+     {
+      "n": 7,
+      "tile": [
+       3,
+       2,
+       0
+      ],
+      "enter": "west",
+      "exit": "east",
+      "elements": [],
+      "checkpoint": false,
+      "zone": false
+     }
+    ]
+   }
+  },
+  {
+   "name": "a loop driven round again the other way after a dead end",
+   "doc": {
+    "format": "rcj-rescue-map",
+    "version": 2,
+    "league": "line",
+    "name": "",
+    "finished": false,
+    "size": {
+     "width": 3,
+     "length": 3,
+     "floors": 1
+    },
+    "holes": [],
+    "types": [
+     {
+      "id": "floor_change",
+      "name": "Floor change",
+      "group": "",
+      "league": "",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#7c3aed",
+      "role": "",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false
+      },
+      "fields": [
+       {
+        "key": "to",
+        "label": "To floor",
+        "kind": "number",
+        "show_on_map": false,
+        "min": 0
+       }
+      ],
+      "source": "builtin",
+      "hash": ""
+     },
+     {
+      "id": "checkpoint",
+      "name": "Checkpoint",
+      "group": "Line common",
+      "league": "line",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#15803d",
+      "role": "",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": true
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "speedbump",
+      "name": "Speed bump",
+      "group": "Line common",
+      "league": "line",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#6b7280",
+      "role": "",
+      "link": {
+       "input": "in_speedbump",
+       "values": {}
+      },
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false
+      },
+      "fields": [
+       {
+        "key": "count",
+        "label": "How many",
+        "kind": "number",
+        "show_on_map": false,
+        "min": 1
+       }
+      ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "obstacle",
+      "name": "Obstacle",
+      "group": "Line common",
+      "league": "line",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#7c3aed",
+      "role": "",
+      "link": {
+       "input": "in_obstacle",
+       "values": {}
+      },
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false
+      },
+      "fields": [
+       {
+        "key": "count",
+        "label": "How many",
+        "kind": "number",
+        "show_on_map": false,
+        "min": 1
+       }
+      ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "ramp",
+      "name": "Ramp",
+      "group": "Line common",
+      "league": "line",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#e8710a",
+      "role": "",
+      "link": {
+       "input": "in_ramp",
+       "values": {}
+      },
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "seesaw",
+      "name": "Seesaw",
+      "group": "Line common",
+      "league": "line",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#0f766e",
+      "role": "",
+      "link": {
+       "input": "in_seesaw",
+       "values": {}
+      },
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false
+      },
+      "fields": [
+       {
+        "key": "count",
+        "label": "How many",
+        "kind": "number",
+        "show_on_map": false,
+        "min": 1
+       }
+      ],
+      "source": "",
+      "hash": ""
+     }
+    ],
+    "start": {
+     "x": 0,
+     "y": 1,
+     "z": 0
+    },
+    "victims": {
+     "live": 1,
+     "dead": 1
+    },
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "h": {
+       "name": "",
+       "kind": "picture",
+       "role": "normal",
+       "image": "",
+       "shapes": [],
+       "edges": [
+        {
+         "side": "east",
+         "at": 150
+        },
+        {
+         "side": "west",
+         "at": 150
+        }
+       ],
+       "links": [],
+       "paths": {
+        "east": "west",
+        "west": "east"
+       },
+       "source": ""
+      },
+      "x": {
+       "name": "",
+       "kind": "picture",
+       "role": "normal",
+       "image": "",
+       "shapes": [],
+       "edges": [
+        {
+         "side": "north",
+         "at": 150
+        },
+        {
+         "side": "south",
+         "at": 150
+        },
+        {
+         "side": "west",
+         "at": 150
+        }
+       ],
+       "links": [
+        {
+         "input": "in_intersection",
+         "count": 1
+        }
+       ],
+       "paths": {
+        "north": "south",
+        "west": "north"
+       },
+       "source": ""
+      },
+      "ws": {
+       "name": "",
+       "kind": "picture",
+       "role": "normal",
+       "image": "",
+       "shapes": [],
+       "edges": [
+        {
+         "side": "south",
+         "at": 150
+        },
+        {
+         "side": "west",
+         "at": 150
+        }
+       ],
+       "links": [],
+       "paths": {
+        "south": "west",
+        "west": "south"
+       },
+       "source": ""
+      },
+      "dead_link_n": {
+       "name": "",
+       "kind": "picture",
+       "role": "normal",
+       "image": "",
+       "shapes": [],
+       "edges": [
+        {
+         "side": "north",
+         "at": 150
+        }
+       ],
+       "links": [
+        {
+         "input": "in_intersection",
+         "count": 1
+        }
+       ],
+       "paths": {
+        "north": "north"
+       },
+       "source": ""
+      },
+      "es": {
+       "name": "",
+       "kind": "picture",
+       "role": "normal",
+       "image": "",
+       "shapes": [],
+       "edges": [
+        {
+         "side": "east",
+         "at": 150
+        },
+        {
+         "side": "south",
+         "at": 150
+        }
+       ],
+       "links": [],
+       "paths": {
+        "east": "south",
+        "south": "east"
+       },
+       "source": ""
+      },
+      "goal": {
+       "name": "",
+       "kind": "picture",
+       "role": "end",
+       "image": "",
+       "shapes": [],
+       "edges": [
+        {
+         "side": "north",
+         "at": 150
+        },
+        {
+         "side": "east",
+         "at": 150
+        },
+        {
+         "side": "south",
+         "at": 150
+        },
+        {
+         "side": "west",
+         "at": 150
+        }
+       ],
+       "links": [],
+       "paths": {
+        "north": "south",
+        "west": "east"
+       },
+       "source": ""
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 1,
+      "y": 0,
+      "z": 0,
+      "design": "es",
+      "rotation": 0,
+      "mirror": false
+     },
+     {
+      "x": 2,
+      "y": 0,
+      "z": 0,
+      "design": "ws",
+      "rotation": 0,
+      "mirror": false
+     },
+     {
+      "x": 0,
+      "y": 1,
+      "z": 0,
+      "design": "h",
+      "rotation": 0,
+      "mirror": false
+     },
+     {
+      "x": 1,
+      "y": 1,
+      "z": 0,
+      "design": "x",
+      "rotation": 0,
+      "mirror": false
+     },
+     {
+      "x": 2,
+      "y": 1,
+      "z": 0,
+      "design": "dead_link_n",
+      "rotation": 0,
+      "mirror": false
+     },
+     {
+      "x": 1,
+      "y": 2,
+      "z": 0,
+      "design": "goal",
+      "rotation": 0,
+      "mirror": false
+     }
+    ],
+    "walls": [],
+    "elements": [
+     {
+      "id": "obstacle@1,0,0#0",
+      "type": "obstacle",
+      "tile": [
+       1,
+       0,
+       0
+      ],
+      "attrs": {
+       "count": 1
+      }
+     }
+    ],
+    "route": {
+     "end": "goal",
+     "passages": [
+      {
+       "n": 0,
+       "tile": [
+        0,
+        1,
+        0
+       ],
+       "enter": "west",
+       "exit": "east",
+       "elements": [],
+       "checkpoint": false,
+       "zone": false
+      },
+      {
+       "n": 1,
+       "tile": [
+        1,
+        1,
+        0
+       ],
+       "enter": "west",
+       "exit": "north",
+       "elements": [
+        {
+         "type": null,
+         "input": "in_intersection",
+         "count": 1
+        }
+       ],
+       "checkpoint": false,
+       "zone": false
+      },
+      {
+       "n": 2,
+       "tile": [
+        1,
+        0,
+        0
+       ],
+       "enter": "south",
+       "exit": "east",
+       "elements": [
+        {
+         "type": "obstacle",
+         "input": "in_obstacle",
+         "count": 1
+        }
+       ],
+       "checkpoint": false,
+       "zone": false
+      },
+      {
+       "n": 3,
+       "tile": [
+        2,
+        0,
+        0
+       ],
+       "enter": "west",
+       "exit": "south",
+       "elements": [],
+       "checkpoint": false,
+       "zone": false
+      },
+      {
+       "n": 4,
+       "tile": [
+        2,
+        1,
+        0
+       ],
+       "enter": "north",
+       "exit": "north",
+       "elements": [
+        {
+         "type": null,
+         "input": "in_intersection",
+         "count": 1
+        }
+       ],
+       "checkpoint": false,
+       "zone": false
+      },
+      {
+       "n": 5,
+       "tile": [
+        2,
+        0,
+        0
+       ],
+       "enter": "south",
+       "exit": "west",
+       "elements": [],
+       "checkpoint": false,
+       "zone": false
+      },
+      {
+       "n": 6,
+       "tile": [
+        1,
+        0,
+        0
+       ],
+       "enter": "east",
+       "exit": "south",
+       "elements": [
+        {
+         "type": "obstacle",
+         "input": "in_obstacle",
+         "count": 1
+        }
+       ],
+       "checkpoint": false,
+       "zone": false
+      },
+      {
+       "n": 7,
+       "tile": [
+        1,
+        1,
+        0
+       ],
+       "enter": "north",
+       "exit": "south",
+       "elements": [
+        {
+         "type": null,
+         "input": "in_intersection",
+         "count": 1
+        }
+       ],
+       "checkpoint": false,
+       "zone": false
+      },
+      {
+       "n": 8,
+       "tile": [
+        1,
+        2,
+        0
+       ],
+       "enter": "north",
+       "exit": "south",
+       "elements": [],
+       "checkpoint": false,
+       "zone": false
+      }
+     ]
+    },
+    "path": {
+     "count": 9,
+     "evacuation_lop_index": 0
+    }
+   },
+   "route": {
+    "end": "goal",
+    "passages": [
+     {
+      "n": 0,
+      "tile": [
+       0,
+       1,
+       0
+      ],
+      "enter": "west",
+      "exit": "east",
+      "elements": [],
+      "checkpoint": false,
+      "zone": false
+     },
+     {
+      "n": 1,
+      "tile": [
+       1,
+       1,
+       0
+      ],
+      "enter": "west",
+      "exit": "north",
+      "elements": [
+       {
+        "type": null,
+        "input": "in_intersection",
+        "count": 1
+       }
+      ],
+      "checkpoint": false,
+      "zone": false
+     },
+     {
+      "n": 2,
+      "tile": [
+       1,
+       0,
+       0
+      ],
+      "enter": "south",
+      "exit": "east",
+      "elements": [
+       {
+        "type": "obstacle",
+        "input": "in_obstacle",
+        "count": 1
+       }
+      ],
+      "checkpoint": false,
+      "zone": false
+     },
+     {
+      "n": 3,
+      "tile": [
+       2,
+       0,
+       0
+      ],
+      "enter": "west",
+      "exit": "south",
+      "elements": [],
+      "checkpoint": false,
+      "zone": false
+     },
+     {
+      "n": 4,
+      "tile": [
+       2,
+       1,
+       0
+      ],
+      "enter": "north",
+      "exit": "north",
+      "elements": [
+       {
+        "type": null,
+        "input": "in_intersection",
+        "count": 1
+       }
+      ],
+      "checkpoint": false,
+      "zone": false
+     },
+     {
+      "n": 5,
+      "tile": [
+       2,
+       0,
+       0
+      ],
+      "enter": "south",
+      "exit": "west",
+      "elements": [],
+      "checkpoint": false,
+      "zone": false
+     },
+     {
+      "n": 6,
+      "tile": [
+       1,
+       0,
+       0
+      ],
+      "enter": "east",
+      "exit": "south",
+      "elements": [
+       {
+        "type": "obstacle",
+        "input": "in_obstacle",
+        "count": 1
+       }
+      ],
+      "checkpoint": false,
+      "zone": false
+     },
+     {
+      "n": 7,
+      "tile": [
+       1,
+       1,
+       0
+      ],
+      "enter": "north",
+      "exit": "south",
+      "elements": [
+       {
+        "type": null,
+        "input": "in_intersection",
+        "count": 1
+       }
+      ],
+      "checkpoint": false,
+      "zone": false
+     },
+     {
+      "n": 8,
+      "tile": [
+       1,
+       2,
+       0
+      ],
+      "enter": "north",
+      "exit": "south",
+      "elements": [],
+      "checkpoint": false,
+      "zone": false
+     }
+    ]
+   }
   }
  ]
 }

@@ -34,6 +34,12 @@ passages: what lies in the zone is not on the route.
 ``none`` (no start tile on the line). The document stores it as ``route``; ``static/js/
 rescue_editor_route.js`` is the twin the live editor runs.
 
+**Both directions** (D93): a tile gives one exit per entry point, so the walk turns round only where a
+design's route leaves by the point it came in by (two markers before an intersection, rules 3.6 rule
+4); it then drives the stretch behind it again the other way, and an intersection it passed before gives
+the exit its new approach decides. A route may so pass a tile in several directions; it ends in
+``loop`` only when it would repeat one of them.
+
 Scoring (rules 5.6 rule 4: a hazard scores once per intended direction): :func:`directions` numbers
 the distinct directions of a tile; :func:`scoring` lists what each passage newly scores.
 """

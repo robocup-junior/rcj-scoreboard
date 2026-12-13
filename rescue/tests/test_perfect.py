@@ -95,6 +95,24 @@ def test_a_perfect_line_run_is_the_log_a_judge_ticking_everything_enters():
     assert result["score"] == score_of(rules, doc, by_hand)
 
 
+def test_a_perfect_run_scores_a_stretch_again_when_the_route_drives_it_back_the_other_way():
+    """Round a loop to a dead end and back (D93): the obstacle on the loop's corner is passed in two
+    directions, the T twice (once each way through it) and the dead end once."""
+    hazard = [{"input": "in_intersection", "count": 1}]
+    designs = {
+        "x": {"paths": {"west": "north", "north": "south"}, "links": hazard},
+        "dead_n": {"paths": {"north": "north"}, "links": hazard},
+    }
+    rows = [". es ws", "h* x dead_n", ". goal ."]
+    rules = rule_set("Rescue Line 2026")
+    plain = line_doc(rows, extra_designs=designs)
+    with_it = line_doc(rows, {(1, 0): {"obstacle": 1}}, extra_designs=designs)
+    assert len(plain["route"]["passages"]) == 9  # the loop is listed twice, once each way
+    # 3 intersections at 10, 9 tiles at 5, the exit bonus not reached without a zone
+    assert maximum_score(rules, plain)["score"] == 75
+    assert maximum_score(rules, with_it)["score"] == 75 + 2 * 20
+
+
 def test_a_perfect_line_entry_run_also_reaches_every_checkpoint_and_shows_up():
     rules, doc = rule_set("Rescue Line Entry 2026"), line_map()
     log = perfect_inputs(rules.effective_layout(), rules.definition, doc, entry=True)

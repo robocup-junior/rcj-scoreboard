@@ -231,6 +231,80 @@ def test_hazards_in_the_evacuation_zone_never_score():
     assert obstacle_rows(doc) == []
 
 
+# --- both directions (D93, rules 3.6 rules 3 and 4) ----------------------------------------
+#
+# The walk is deterministic: a tile gives one exit per entry point, so a route turns round only
+# where a design says so (two markers before an intersection) and then drives the stretch behind it
+# again the other way. Each of these maps goes back along a stretch it had driven.
+
+#: A T whose marker on the west branch sends the robot north up a stub (the stub's tile is a dead
+#: end: the robot turns round at its two markers), and which, entered from the stub, goes on east.
+STUB = {
+    "t_n": {
+        "paths": {"west": "north", "north": "east"},
+        "links": [{"input": "in_intersection", "count": 1}],
+    },
+    "dead_link_s": {
+        "paths": {"south": "south"},
+        "links": [{"input": "in_intersection", "count": 1}],
+    },
+}
+STUB_ROWS = [". dead_link_s . .", ". v . .", "h* t_n h goal"]
+
+#: A loop out of a T and a dead end half way round it: the robot goes round one way, turns, and
+#: comes back round the other way to the T, which it leaves by its third branch.
+LOOP = {
+    "x": {"paths": {"west": "north", "north": "south"}, "links": STUB["t_n"]["links"]},
+    "dead_link_n": {"paths": {"north": "north"}, "links": STUB["t_n"]["links"]},
+}
+LOOP_ROWS = [". es ws", "h* x dead_link_n", ". goal ."]
+
+
+def input_rows(doc, input_id):
+    return [r["id"] for r in Placed("line", doc, LAYOUT["inputs"]).of_input(input_id)]
+
+
+def test_a_branch_is_walked_back_along_after_a_dead_end_and_scores_in_the_new_direction():
+    doc = line_doc(STUB_ROWS, {(1, 1): {"obstacle": 1}}, extra_designs=STUB)
+    assert route_of(doc) == [
+        (0, 2, "west", "east"),
+        (1, 2, "west", "north"),  # the marker sends the robot up the stub
+        (1, 1, "south", "north"),
+        (1, 0, "south", "south"),  # turned round at the dead end
+        (1, 1, "north", "south"),  # the stub again, the other way
+        (1, 2, "north", "east"),  # the T again, entered from the stub: on east
+        (2, 2, "west", "east"),
+        (3, 2, "west", "east"),
+    ]
+    assert end(doc) == "goal"
+    assert line_route.directions(doc["route"]["passages"]) == [0, 0, 0, 0, 1, 1, 0, 0]
+    assert input_rows(doc, "in_obstacle") == ["obstacle@1,1,0#0", "obstacle@1,1,0#1"]
+    # the T is two intersections (two ways through it), the dead end one
+    assert input_rows(doc, "in_intersection") == [
+        "in_intersection@1,2,0#0",
+        "in_intersection@1,0,0#0",
+        "in_intersection@1,2,0#1",
+    ]
+
+
+def test_a_loop_is_driven_round_again_the_other_way_after_a_dead_end():
+    doc = line_doc(LOOP_ROWS, {(1, 0): {"obstacle": 1}}, extra_designs=LOOP)
+    assert route_of(doc) == [
+        (0, 1, "west", "east"),
+        (1, 1, "west", "north"),
+        (1, 0, "south", "east"),  # round the loop ...
+        (2, 0, "west", "south"),
+        (2, 1, "north", "north"),  # ... to the dead end ...
+        (2, 0, "south", "west"),  # ... and back round, the corners the other way
+        (1, 0, "east", "south"),
+        (1, 1, "north", "south"),  # the T again, entered from the loop: straight on
+        (1, 2, "north", "south"),
+    ]
+    assert end(doc) == "goal"
+    assert line_route.directions(doc["route"]["passages"]) == [0, 0, 0, 0, 0, 1, 1, 1, 0]
+    assert input_rows(doc, "in_obstacle") == ["obstacle@1,0,0#0", "obstacle@1,0,0#1"]
+
+
 @pytest.mark.parametrize("case", FIXTURES["cases"], ids=lambda c: c["name"])
 def test_the_route_is_what_the_fixtures_say(case):
     """The same cases the browser twin must give (tests/browser/test_rescue_editor_parity.py)."""

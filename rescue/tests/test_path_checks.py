@@ -121,6 +121,23 @@ def test_a_dead_end_with_a_way_on_is_not_a_problem():
     assert doc["route"]["end"] == "goal"
 
 
+def test_a_loop_driven_back_round_after_a_dead_end_is_a_way_out():
+    # out round the loop to the dead end, back round the other way, on south from the T
+    rows = [". es ws", "h* x dead_n", ". goal ."]
+    x = {"paths": {"west": "north", "north": "south"}}
+    doc = line_doc(rows, extra_designs={"x": x, "dead_n": {"paths": {"north": "north"}}})
+    assert doc["route"]["end"] == "goal"
+    assert line_path_problems(doc) == []
+    # when the T sends the robot back west instead, the way back round only retraces the start
+    back = {"paths": {"west": "north", "north": "west"}}
+    doc = line_doc(rows[:2], extra_designs={"x": back, "dead_n": {"paths": {"north": "north"}}})
+    assert set(codes(line_path_problems(doc))) == {
+        "route-left",
+        "route-no-end",
+        "dead-end-no-way-out",
+    }
+
+
 # --- Maze -----------------------------------------------------------------------------------
 
 MAZE = next(
