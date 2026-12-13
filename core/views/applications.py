@@ -394,7 +394,8 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
     The step that accepts gives the roles in the same step: ``roles`` (role ids; ``roles_shown``
     says the picker was posted, else the picker's pre-filled roles apply), of which only those
     the picker offered are given. The applicant then gets one mail: the texts of the new roles,
-    or the accepted text. A hold and a veto mail the applicant nothing.
+    or the accepted text. An approval that starts a hold gives no role, whatever was posted; a
+    hold and a veto mail the applicant nothing.
     """
 
     http_method_names = ["post"]

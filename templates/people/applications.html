@@ -46,7 +46,7 @@
   </table>
 </div>
 {% if tab == "waiting" or tab == "held" %}
-  <p class="form-text">Approve and Veto are about the person. The step that accepts someone also picks their roles. A warning never blocks a decision.</p>
+  <p class="form-text">Approve and Veto are about the person. The step that accepts someone also picks their roles: only the roles you leave ticked are given. An approval that starts a hold gives no role. A warning never blocks a decision.</p>
 {% endif %}
 {% elif state.values %}
   <p class="text-muted">No application matches this filter.</p>

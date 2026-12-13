@@ -7,8 +7,9 @@ from functools import cache, partial
 from django.utils import timezone
 
 from core.mail.volunteer_texts import OPEN_NOTICES, NoticeState, open_rejection_notices
+from core.people.applications import add_role_picks, decider_kind
 from core.people.approval import A
-from core.people.approval_models import ApprovalMode, Side
+from core.people.approval_models import Side
 from core.people.approvers import group_sides, may_move, viewer_rights
 from core.people.comments import comment_choices, visible_comments
 from core.people.models import Person
@@ -56,8 +57,8 @@ def mark_rows(view, people: list, tab: str) -> None:
     """Set on each of ``people`` (rows of ``core.people.applications.decidable_applications``)
     what the caller reads and does as an approver: ``rejection_notice`` (the open one, on the
     Rejected tab), ``comment_list``, ``comment_choices``, ``can_approve``, ``can_veto``,
-    ``can_lift``, ``accepts`` (their approval accepts, so it picks the roles) and ``hold``. A
-    peer reads no comment and no notice. On the Rejected tab the open notices come first."""
+    ``can_lift`` and ``hold``. A peer reads no comment and no notice. On the Rejected tab the
+    open notices come first."""
     user, tournament, staff = view.request.user, view.tournament, view.staff
     groups = cache(partial(group_sides, user, tournament))
     notices = {}
@@ -65,7 +66,6 @@ def mark_rows(view, people: list, tab: str) -> None:
         for decision in open_rejection_notices(tournament):
             notices.setdefault(decision.person_id, decision)
     now = timezone.now()
-    regular = tournament.approval_mode != ApprovalMode.INTERNATIONAL
     for person in people:
         viewer = viewer_rights(user, tournament, staff, person, groups=groups)
         can = partial(may_move, user, tournament, staff, person, now=now, groups=groups)
@@ -76,7 +76,6 @@ def mark_rows(view, people: list, tab: str) -> None:
         person.can_approve = person.awaits_decision and (not held or can(A.APPROVE))
         person.can_veto = person.awaits_decision and person.may_veto and (not held or can(A.VETO))
         person.can_lift = person.status == Person.Status.DECLINED and can(A.LIFT_VETO)
-        person.accepts = held or regular
         person.hold = hold_facts(person) if held else None
     if tab == "declined":
         people.sort(key=_notice_rank)
@@ -94,9 +93,10 @@ def _describe(decision) -> str:
 
 def person_panels(view, person) -> dict:
     """The approver's panels of ``person``'s page: ``approval`` with the decision log, the
-    comments the viewer may read, the visibilities they may post as and the steps open to them.
-    Empty for someone who does not approve this application, and for a person who never
-    applied."""
+    comments the viewer may read, the visibilities they may post as and the steps open to them;
+    an approval that accepts also sets the role picker on ``person``
+    (``core.people.applications.add_role_picks``). Empty for someone who does not approve this
+    application, and for a person who never applied."""
     user, tournament, staff = view.request.user, view.tournament, view.staff
     if person.applied_at is None and person.status == Person.Status.APPROVED:
         return {}
@@ -110,12 +110,17 @@ def person_panels(view, person) -> dict:
         decision.side_name = SIDE_NAMES.get(decision.side, "")
         decision.what = _describe(decision)
     waiting = person.status in (Person.Status.APPLIED, Person.Status.HELD)
+    can_approve = waiting and can(A.APPROVE)
+    kind = decider_kind(user, tournament, staff, person) if can_approve else None
+    if kind:
+        add_role_picks(user, tournament, [person], {person.pk: kind})
     return {
         "approval": {
             "decisions": decisions,
             "comments": visible_comments(person, viewer),
             "comment_choices": comment_choices(viewer, tournament),
-            "can_approve": waiting and can(A.APPROVE),
+            "can_approve": can_approve,
+            "accepts": bool(kind) and person.accepts,
             "can_veto": waiting and can(A.VETO),
             "can_lift": person.status == Person.Status.DECLINED and can(A.LIFT_VETO),
             "hold": hold_facts(person) if held else None,

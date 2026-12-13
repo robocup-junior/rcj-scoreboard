@@ -27,6 +27,7 @@ from core.calendar.hours import day_label
 from core.models import Tournament
 from core.models.hours import tournament_tz
 from core.people.approval import Rejected
+from core.people.approval_models import ApprovalMode
 from core.people.approvers import committee_decides, group_sides
 from core.people.availability import (
     availability_blocks,
@@ -204,7 +205,7 @@ def decidable_applications(user, tournament, staff, people) -> list[Person]:
     may decide, in the queryset's order. Each gets ``wishes_changed``, ``referee_updated``,
     ``note_unread`` and ``updated`` (any of the three: the marker), and ``awaits_decision``
     (still applied: the Approved tab decides nothing); those awaiting a decision also get
-    ``role_picks`` (:func:`add_role_picks`)."""
+    ``accepts`` and ``role_picks`` (:func:`add_role_picks`)."""
     people = share_leagues(
         people.select_related("user", "join_link", "decided_by").prefetch_related(
             "join_link__roles", "availability"
@@ -369,6 +370,17 @@ def decision_defaults(tournament, kind) -> list[Role]:
     return default_roles_for(tournament, self_added=kind == PEER)
 
 
+def approval_accepts(person, tournament, kind) -> bool:
+    """Whether an approval of ``kind`` accepts ``person`` in that step, and so gives the picked
+    roles: a peer's always, an approver's in regular mode or on a held application. Any other
+    approval starts the hold, which gives no role."""
+    return (
+        kind == PEER
+        or person.status == Person.Status.HELD
+        or tournament.approval_mode != ApprovalMode.INTERNATIONAL
+    )
+
+
 def picked_roles(posted, roles) -> list[Role]:
     """The roles of ``roles`` (what the decider is offered) whose ids were posted: a crafted
     post cannot add one the picker did not offer."""
@@ -379,8 +391,10 @@ def picked_roles(posted, roles) -> list[Role]:
 def add_role_picks(user, tournament, people, kinds) -> list[Person]:
     """Give each of ``people`` ``role_picks`` (``RoleTick`` rows keyed by role id, for
     ``_role_ticks.html``): the roles ``user`` may give (:func:`offered_roles`), pre-ticked by
-    :func:`prefilled_roles`; and ``role_idp``, the ids' prefix. ``kinds`` maps each person's pk
-    to how ``user`` decides it; a peer's offer also depends on the person's wished sports."""
+    :func:`prefilled_roles`; ``role_idp``, the ids' prefix; and ``accepts``
+    (:func:`approval_accepts`: the picker is shown only on a step that accepts). ``kinds`` maps
+    each person's pk to how ``user`` decides it; a peer's offer also depends on the person's
+    wished sports."""
     offered, defaults = {}, {}
     for person in people:
         kind = kinds[person.pk]
@@ -403,6 +417,7 @@ def add_role_picks(user, tournament, people, kinds) -> list[Person]:
         ]
         person.role_warnings = role_warnings(person, [role for role in roles if role.pk in ticked])
         person.role_idp = f"application-{person.pk}-role"
+        person.accepts = approval_accepts(person, tournament, kind)
     return list(people)
 
 

@@ -8,10 +8,12 @@ from django.urls import reverse
 
 from core.mail.models import MailTemplate
 from core.mail.volunteer_texts import acceptance_mails, rejection_text
+from core.models import RoleAssignment
 from core.people.applications import record_application
 from core.people.approval_models import ApprovalMode
 from core.people.drafts import save_draft
 from core.people.models import Person
+from core.people.service import permission_role
 from core.tests.factories import PersonFactory, RoleFactory, UserFactory, make_applicant
 
 pytestmark = pytest.mark.django_db
@@ -154,3 +156,64 @@ def test_the_warnings_shown_when_accepting_are_kept_with_the_decision(tournament
     _decide(host_client, person, decision="approve", roles=[helper.pk], roles_shown="1")
     [decision] = person.application_decisions.all()
     assert decision.warnings == shown
+
+
+def test_an_acceptance_gives_the_roles_posted_and_no_other(tournament, host_client):
+    helper = RoleFactory(tournament=tournament, name="Helper")
+    runner = RoleFactory(tournament=tournament, name="Runner")
+    person = record_application(
+        tournament, UserFactory(), first_name="Ada", last_name="Waiting", wishes=[helper]
+    )
+    [row] = host_client.get(_url("applications", tournament)).context["people"]
+    ticked = {tick.key for tick in row.role_picks if tick.checked}
+    # The wish and the tournament's default roles start ticked, another role does not.
+    assert str(helper.pk) in ticked and len(ticked) > 1 and str(runner.pk) not in ticked
+    # The person's page opens the same role pick.
+    page = host_client.get(_url("person_edit", tournament, pk=person.pk)).content.decode()
+    assert f'data-open-dialog="accept-{person.pk}"' in page and f'id="accept-{person.pk}"' in page
+
+    # The approver unticks every one of them and ticks one other role.
+    _decide(host_client, person, decision="approve", roles=[runner.pk], roles_shown="1")
+    assert [given.role for given in RoleAssignment.objects.filter(person=person)] == [runner]
+
+    other = record_application(
+        tournament, UserFactory(), first_name="Bo", last_name="Waiting", wishes=[helper]
+    )
+    _decide(host_client, other, decision="approve", roles_shown="1")
+    other.refresh_from_db()
+    assert other.status == Person.Status.APPROVED
+    assert not RoleAssignment.objects.filter(person=other).exists()
+
+
+def test_an_approval_that_starts_a_hold_has_no_role_pick_and_gives_no_role(
+    tournament, host_client, client_for
+):
+    tournament.approval_mode = ApprovalMode.INTERNATIONAL
+    tournament.save(update_fields=["approval_mode"])
+    helper = RoleFactory(tournament=tournament, name="Helper")
+    inspector = permission_role(tournament, "soccer.inspector")
+    person = make_applicant(tournament=tournament)
+    committee = client_for("soccer.committee")
+    # The list, the person's page and a committee's dashboard: one button and no role pick.
+    for page in (
+        host_client.get(_url("applications", tournament)),
+        host_client.get(_url("person_edit", tournament, pk=person.pk)),
+        committee.get(_url("dashboard", tournament)),
+    ):
+        html = page.content.decode()
+        assert "Approve and start hold" in html
+        assert f'id="accept-{person.pk}"' not in html and "Roles they get" not in html
+
+    # A post that names a role all the same gives none: nobody is accepted yet.
+    _decide(committee, person, decision="approve", roles=[inspector.pk], roles_shown="1")
+    person.refresh_from_db()
+    assert person.status == Person.Status.HELD
+    assert not RoleAssignment.objects.filter(person=person).exists()
+
+    # The step that accepts picks the roles: the other side confirms in the dialog.
+    held = host_client.get(_url("applications_held", tournament)).content.decode()
+    assert f'id="accept-{person.pk}"' in held and "Confirm now" in held
+    _decide(host_client, person, decision="approve", roles=[helper.pk], roles_shown="1")
+    person.refresh_from_db()
+    assert person.status == Person.Status.APPROVED
+    assert [given.role for given in RoleAssignment.objects.filter(person=person)] == [helper]

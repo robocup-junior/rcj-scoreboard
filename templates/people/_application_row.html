@@ -53,7 +53,7 @@
           <form method="post" action="{{ decide_action }}" class="d-inline">
             {% csrf_token %}
             <input type="hidden" name="next" value="{{ request.get_full_path }}">
-            <button type="submit" name="decision" value="approve" class="btn btn-sm btn-primary">Approve</button>
+            <button type="submit" name="decision" value="approve" class="btn btn-sm btn-primary">Approve and start hold</button>
           </form>
         {% endif %}
         {% if person.can_veto %}
@@ -65,22 +65,7 @@
         </form>
         {% endif %}
       </span>
-      {% if person.can_approve and person.accepts %}
-        <dialog class="wizard-dialog text-start" id="accept-{{ person.pk }}" aria-labelledby="accept-{{ person.pk }}-title">
-          <form method="post" action="{{ decide_action }}">
-            {% csrf_token %}
-            <input type="hidden" name="next" value="{{ request.get_full_path }}">
-            <h2 class="h6" id="accept-{{ person.pk }}-title">Accept {{ person.full_name }}</h2>
-            {% include "_role_ticks.html" with ticks=person.role_picks name="roles" shown_name="roles_shown" idp=person.role_idp legend="Role on acceptance" %}
-            {% include "people/_role_warnings.html" with warnings=person.role_warnings %}
-            <p class="form-text">Tick no role and the general acceptance text goes out. A role's own text goes out with that role. A warning never blocks a decision.</p>
-            <div class="wizard-dialog-actions">
-              <button type="button" class="btn" data-close-dialog>Cancel</button>
-              <button type="submit" name="decision" value="approve" class="btn btn-primary">Accept</button>
-            </div>
-          </form>
-        </dialog>
-      {% endif %}
+      {% if person.can_approve and person.accepts %}{% include "people/_accept_dialog.html" %}{% endif %}
     {% elif person.hold %}
       <small class="text-muted">Waits for {{ person.hold.waits_for }}</small>
     {% elif person.decided_at %}

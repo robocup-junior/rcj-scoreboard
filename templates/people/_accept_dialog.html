@@ -1,0 +1,15 @@
+{# The dialog of an approval that accepts: the roles to give with it. Needs person (role_picks, role_warnings, role_idp of core.people.applications.add_role_picks) and decide_action; the page loads js/dialogs.js. Only the ticked roles are given. An approval that starts a hold has no dialog: it gives no role. #}
+<dialog class="wizard-dialog text-start" id="accept-{{ person.pk }}" aria-labelledby="accept-{{ person.pk }}-title">
+  <form method="post" action="{{ decide_action }}">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <h2 class="h6" id="accept-{{ person.pk }}-title">Accept {{ person.full_name }}</h2>
+    {% include "_role_ticks.html" with ticks=person.role_picks name="roles" shown_name="roles_shown" idp=person.role_idp legend="Role on acceptance" %}
+    {% include "people/_role_warnings.html" with warnings=person.role_warnings %}
+    <p class="form-text">Only the ticked roles are given. Tick no role and the general acceptance text goes out. A role's own text goes out with that role. A warning never blocks a decision.</p>
+    <div class="wizard-dialog-actions">
+      <button type="button" class="btn" data-close-dialog>Cancel</button>
+      <button type="submit" name="decision" value="approve" class="btn btn-primary">Accept</button>
+    </div>
+  </form>
+</dialog>

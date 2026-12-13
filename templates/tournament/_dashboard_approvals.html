@@ -3,6 +3,7 @@
   (collapsed: it is a management table, not a summary). Context: decidable_requests, peer_rows,
   peer_columns. Shown to committees and to volunteers who may decide requests; a host only gets the
   count (the staff dashboard's applications notice) and decides on the Volunteer applications page.
+  The roles are picked on the approval that accepts (req.accepts); one that starts a hold gives none.
 {% endcomment %}
 {% if decidable_requests %}
   {% card title="Waiting for approval" count=decidable_requests|length id="decide" heading=2 flush=True %}
@@ -14,8 +15,12 @@
           <span class="muted">{% if req.offers_to_referee %}referee{% endif %}{% for league in req.wish_leagues %} <code>{{ league.abbrev }}</code>{% endfor %}{% if req.application_note %} · {{ req.application_note|truncatechars:80 }}{% endif %}</span>
         </div>
         <form method="post" action="{{ decide_action }}" class="dash-request-approve">{% csrf_token %}
-          <details><summary>Roles they get</summary>{% include "_role_ticks.html" with ticks=req.role_picks name="roles" shown_name="roles_shown" idp=req.role_idp legend="Roles they get when approved" %}</details>
-          <button type="submit" name="decision" value="approve" class="btn btn-sm btn-primary">Approve</button>
+          {% if req.accepts %}
+            <details><summary>Roles they get</summary>{% include "_role_ticks.html" with ticks=req.role_picks name="roles" shown_name="roles_shown" idp=req.role_idp legend="Roles they get when approved" %}</details>
+            <button type="submit" name="decision" value="approve" class="btn btn-sm btn-primary">{% if req.status == "held" %}Confirm now{% else %}Approve{% endif %}</button>
+          {% else %}
+            <button type="submit" name="decision" value="approve" class="btn btn-sm btn-primary">Approve and start hold</button>
+          {% endif %}
         </form>
         {% if req.may_veto %}<form method="post" action="{{ decide_action }}" data-confirm-label="Veto the application" data-confirm="Veto the application from {{ req.full_name }}? They cannot apply again unless the veto is lifted. Nothing is sent yet: an approver sends or skips the rejection e-mail.">{% csrf_token %}<button type="submit" name="decision" value="decline" class="btn btn-sm btn-outline-danger">Veto</button></form>{% endif %}
       </div>
