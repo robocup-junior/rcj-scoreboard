@@ -18,6 +18,8 @@ stays and there are no notes.
 
 from __future__ import annotations
 
+import copy
+import functools
 import json
 
 from rescue.maps import line_route
@@ -117,7 +119,17 @@ def chosen(doc: dict, rule_set) -> str:
     return doc["tile_set"]["id"] if doc["tile_set"]["id"] in (ALL, TAGGED) else TAGGED
 
 
+@functools.cache
+def _bundled() -> tuple[dict, ...]:
+    return tuple(_read_bundled())
+
+
 def bundled_designs() -> list[dict]:
+    """A copy of the bundled palette entries (read and derived once per process)."""
+    return [copy.deepcopy(entry) for entry in _bundled()]
+
+
+def _read_bundled() -> list[dict]:
     """The committee's bundled designs as palette entries, read from the bundled file without the
     database: what the public builder offers when the site library was never loaded, so its Line
     palette is never empty. Their ids are ``bundled-<name>``."""
