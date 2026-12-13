@@ -479,13 +479,13 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
         if not key and point is None:
             return self.point_missing(robot)
         error = occasion_error(robot, self.profile, key) if key else None
-        checklist = point.checklist if point is not None else None
         form = self.form_class(point)(request.POST)
         day = self.posted_day(tournament_today(self.tournament))
         valid = form.is_valid()
         if error:
             form.add_error(None, error)
-        missing = missing_required(robot, checklist, day) if valid and not error else []
+        # No error means a point: an occasion needs a "before each" point (occasion_error).
+        missing = missing_required(robot, point.checklist, day) if valid and not error else []
         if missing:
             form.add_error(None, f"Add the required photos first: {', '.join(missing)}.")
         if error or form.errors:
@@ -507,7 +507,7 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
                 "inspected_by": request.user,
             }
             # What was asked stays as it was, whatever is edited later.
-            defaults["checklist_version"] = checklist.current_version()
+            defaults["checklist_version"] = point.checklist.current_version()
             defaults["point"] = point
             defaults.update(cleared_at=None, cleared_by=None, cleared_how="", clear_note="")
             # Set here, not left to auto_now: auditlog compares before auto_now applies, so a
