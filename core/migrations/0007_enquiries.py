@@ -57,6 +57,8 @@ class Migration(migrations.Migration):
                 ('last_checked_at', models.DateTimeField(blank=True, null=True)),
                 ('last_fetched', models.PositiveIntegerField(default=0)),
                 ('last_error', models.CharField(blank=True, max_length=300)),
+                ('set_aside', models.PositiveIntegerField(default=0)),
+                ('set_aside_reason', models.CharField(blank=True, max_length=300)),
                 ('tournament', models.OneToOneField(on_delete=django.db.models.deletion.CASCADE, related_name='enquiry_mailbox', to='core.tournament')),
             ],
         ),

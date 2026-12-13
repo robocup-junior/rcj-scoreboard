@@ -142,7 +142,8 @@ def _answered_message_id(enquiry) -> str:
 def send_reply(enquiry, author, body: str, *, resolve: bool = False) -> EnquiryMessage:
     """Send ``body`` to the asker by e-mail and keep it on ``enquiry``. An answer to that e-mail
     goes to the tournament's mailbox (Reply-To) and joins the enquiry by the reply's signed
-    Message-ID. ``message.outbound.status`` says whether it went out."""
+    Message-ID. The row keeps those headers, so it carries them whenever it is sent.
+    ``message.outbound.status`` says whether it went out."""
     tournament = enquiry.tournament
     body = clean_text(body)
     mailbox = mailbox_of(tournament)
@@ -157,6 +158,12 @@ def send_reply(enquiry, author, body: str, *, resolve: bool = False) -> EnquiryM
             f"Please do not answer this e-mail. To write to {tournament.name} again, use "
             f"{page_url(tournament, 'tournament:contact')}"
         )
+    headers = {"Message-ID": message_id}
+    if reply_to:
+        headers["Reply-To"] = reply_to
+    if answered := _answered_message_id(enquiry):
+        headers["In-Reply-To"] = answered
+        headers["References"] = answered
     row = OutboundEmail(
         tournament=tournament,
         to_email=enquiry.from_email,
@@ -167,16 +174,11 @@ def send_reply(enquiry, author, body: str, *, resolve: bool = False) -> EnquiryM
         html_body=f"{linebreaks(escape(body))}<p>{escape(footer)}</p>",
         plain_body=f"{body}\n\n{footer}\n",
         status=OutboundEmail.Status.QUEUED,
+        payload={"headers": headers},
     )
     row.save()
     row.record_event("queued")
-    headers = {"Message-ID": message_id}
-    if reply_to:
-        headers["Reply-To"] = reply_to
-    if answered := _answered_message_id(enquiry):
-        headers["In-Reply-To"] = answered
-        headers["References"] = answered
-    send_outbound_email(row, headers=headers)
+    send_outbound_email(row)
     if row.status == OutboundEmail.Status.SENT:
         row.sent_at = timezone.now()
         row.save(update_fields=["sent_at"])

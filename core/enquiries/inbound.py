@@ -27,6 +27,15 @@ from core.mail.html_text import html_to_text
 MAX_BYTES = 512 * 1024
 
 
+class Unprocessable(Exception):
+    """The e-mail cannot become an enquiry. Its text is a fixed sentence, safe to store and to
+    show: it never quotes the e-mail."""
+
+
+class NoReader(Exception):
+    """No live tournament reads the mailbox any more."""
+
+
 @dataclass(frozen=True)
 class Parsed:
     """What is kept of one inbound e-mail."""
@@ -96,15 +105,17 @@ def receive(address: str, raw: bytes) -> EnquiryMessage | None:
     """Store the e-mail ``raw`` that arrived in the mailbox ``address``. It joins the enquiry it
     answers (a signed Message-ID of ours, of a tournament that reads this mailbox); else it opens
     a new one: for the person who has the sender's address, or in General as an unknown sender in
-    the tournament that takes those. Returns the stored message; None when there is nothing to
-    store (no sender address, stored before, or no live tournament reads the mailbox).
+    the tournament that takes those. Returns the stored message; None when it was stored before.
 
-    Raises ``TournamentArchived`` when the tournament was archived meanwhile: the caller leaves
-    the e-mail unread for the next run."""
-    parsed = parse(raw)
+    Raises ``Unprocessable`` when the e-mail names no sender address (the caller sets it aside),
+    and ``NoReader`` or ``TournamentArchived`` when the tournament was archived meanwhile (the
+    caller leaves the e-mail unread for a later run)."""
     readers = live_readers(address)
-    if parsed is None or not readers:
-        return None
+    if not readers:
+        raise NoReader
+    parsed = parse(raw)
+    if parsed is None:
+        raise Unprocessable("The e-mail names no sender address.")
     tournaments = [row.tournament for row in readers]
     stored = EnquiryMessage.objects.filter(
         enquiry__tournament__in=tournaments, kind=EnquiryMessage.Kind.INBOUND

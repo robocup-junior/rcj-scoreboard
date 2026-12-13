@@ -106,7 +106,9 @@ def send_outbound_email(
 
     ``connection`` lets a bulk send reuse one open backend connection; on a
     send error it is reset so the next message starts on a fresh one. ``headers`` adds
-    extra message headers (notification mail sets ``List-Unsubscribe``).
+    extra message headers (notification mail sets ``List-Unsubscribe``), on top of the ones
+    the row keeps in ``payload["headers"]`` (a reply to an enquiry keeps its Message-ID
+    there, so the outbox sends it with the same one).
     """
     if settings.MAIL_TEST_MODE:
         # Test mode: nothing is delivered. The row ends as sent, with the reason in words.
@@ -114,6 +116,8 @@ def send_outbound_email(
         outbound_email.save(update_fields=["reason"])
         outbound_email.record_event("sent", status=OutboundEmail.Status.SENT)
         return
+    if kept := (outbound_email.payload or {}).get("headers"):
+        headers = {**kept, **(headers or {})}
     # Every outgoing HTML mail carries a text part: derive one when the row has none.
     plain_body = outbound_email.plain_body or html_to_text(outbound_email.html_body)
     message = EmailMultiAlternatives(

@@ -15,9 +15,11 @@ from django.core.management import call_command
 from django.urls import reverse
 from django.utils import timezone
 
-from core.enquiries import imap, service
+from core.enquiries import imap, inbound, service
 from core.enquiries.mailboxes import accounts
 from core.enquiries.models import Enquiry, EnquiryMailbox, EnquiryMessage
+from core.mail.models import OutboundEmail
+from core.notifications import outbox
 from core.tests.factories import TournamentFactory, make_applicant
 from tests.audit_guard import unlogged_writes
 
@@ -33,6 +35,7 @@ class Box:
     def __init__(self, mails):
         self.mails = {str(number): raw for number, raw in enumerate(mails, 1)}
         self.read = set()
+        self.flagged = set()
         self.signed_in = 0
         self.error = None
 
@@ -78,14 +81,16 @@ class _Connection:
 
     def uid(self, command, *args):
         if command == "SEARCH":
-            return "OK", [" ".join(self.box.unread()).encode()]
+            flagged = {("UNSEEN", "UNFLAGGED"): False, ("UNSEEN", "FLAGGED"): True}[args[1:]]
+            found = [uid for uid in self.box.unread() if (uid in self.box.flagged) == flagged]
+            return "OK", [" ".join(found).encode()]
         uid = args[0].decode() if isinstance(args[0], bytes) else args[0]
         if command == "FETCH":
             assert "BODY.PEEK[]" in args[1]  # reading must not mark the e-mail read
             raw = self.box.mails[uid]
             return "OK", [(f"{uid} (UID {uid} BODY[]<0> {{{len(raw)}}}".encode(), raw), b")"]
         if command == "STORE":
-            self.box.read.add(uid)
+            {"(\\Seen)": self.box.read, "(\\Flagged)": self.box.flagged}[args[2]].add(uid)
             return "OK", [b""]
         raise AssertionError(command)
 
@@ -224,6 +229,32 @@ def test_the_next_reply_is_threaded_below_the_askers_last_email(server, tourname
     assert theirs
     assert theirs.encode() in raw
     assert mail.outbox[-1].extra_headers["In-Reply-To"] == theirs
+
+
+def test_a_reply_sent_again_from_outgoing_keeps_its_thread_id_and_the_answer_joins(
+    server, tournament, host, host_client, settings
+):
+    settings.PUBLIC_BASE_URL = "https://scoreboard.example"
+    _reads(tournament)
+    enquiry = _asked(tournament)
+    first = _answered(enquiry, host)
+    row = enquiry.messages.last().outbound
+    with unlogged_writes("test data: the reply waits in Outgoing messages again"):
+        OutboundEmail.objects.filter(pk=row.pk).update(
+            status=OutboundEmail.Status.QUEUED,
+            send_after=timezone.now() + datetime.timedelta(hours=1),
+        )
+
+    url = reverse("tournament:mail_outgoing_action", kwargs={"slug": tournament.slug})
+    host_client.post(url, {"row": f"mail-{row.pk}", "do": "send_now"})
+    outbox.drain()
+
+    assert len(mail.outbox) == 2
+    again = mail.outbox[-1].extra_headers
+    assert (again["Message-ID"], again["Reply-To"]) == (first, ADDRESS)
+    server.box(ADDRESS, _mail(text="And the entrance?", answers=again["Message-ID"]))
+    _fetch()
+    assert [m.kind for m in enquiry.messages.all()] == ["in", "out", "in"]
 
 
 def _forged(enquiry, ours):
@@ -377,15 +408,53 @@ def test_only_the_text_of_an_email_is_kept_and_shown_as_text(server, tournament,
     assert long.endswith("[The message was longer. The rest was not kept.]")
 
 
-def test_an_email_without_a_sender_address_is_not_stored(server, tournament):
-    _reads(tournament)
+def test_an_email_without_a_sender_address_is_set_aside_not_stored(server, tournament):
+    row = _reads(tournament)
     box = server.box(ADDRESS, _mail(sender="nobody"))
 
     out = _fetch()
 
     assert not Enquiry.objects.exists()
-    assert out == f"{ADDRESS}: 0 stored\n"
-    assert box.unread() == []
+    assert out == f"{ADDRESS}: 0 stored; 1 set aside\n"
+    assert (box.unread(), box.flagged) == (["1"], {"1"})
+    row.refresh_from_db()
+    assert (row.set_aside, row.set_aside_reason) == (1, "The e-mail names no sender address.")
+
+
+def test_an_email_that_cannot_be_stored_is_set_aside_counted_and_not_tried_again(
+    server, tournament, host_client, monkeypatch
+):
+    _reads(tournament)
+    poison = _mail(subject="Poison")
+    box = server.box(ADDRESS, poison, _mail(subject="Parking"))
+    tried, cannot_store = [], {poison}
+
+    def receive(address, raw):
+        tried.append(raw)
+        if raw in cannot_store:
+            raise ValueError(f"cannot store {SECRET}")
+        return inbound.receive(address, raw)
+
+    monkeypatch.setattr("core.management.commands.fetch_enquiry_mail.receive", receive)
+
+    first = _fetch()
+    second = _fetch()
+
+    assert Enquiry.objects.get().subject == "Parking"  # the e-mail behind it is stored
+    assert tried.count(poison) == 1
+    assert (box.unread(), box.flagged) == (["1"], {"1"})  # still in the mailbox, unread
+    assert first == f"{ADDRESS}: 1 stored; 1 set aside\n"
+    assert second == f"{ADDRESS}: 0 stored; 1 set aside\n"
+    url = reverse("tournament:mail_enquiry_mailbox", kwargs={"slug": tournament.slug})
+    page = host_client.get(url).content.decode()
+    assert "1 e-mail could not be processed." in page
+    assert "The e-mail could not be stored (ValueError)." in page
+    assert SECRET not in page + first + second
+
+    box.flagged.clear()  # a person removes the flag in a mail program
+    cannot_store.clear()
+    assert _fetch() == f"{ADDRESS}: 1 stored\n"
+    assert "could not be processed" not in host_client.get(url).content.decode()
 
 
 @pytest.mark.parametrize(
@@ -414,6 +483,12 @@ def test_a_mailbox_that_fails_does_not_stop_the_next_one_and_is_noted(
     assert said in out
     assert (working.last_error, working.last_fetched) == ("", 1)
     assert broken.last_checked_at is not None
+
+    server.boxes["broken@example.org"].error = None
+    _fetch()
+
+    broken.refresh_from_db()
+    assert (broken.last_error, broken.last_fetched) == ("", 1)  # the next run tried again
 
 
 def test_an_archived_tournaments_mailbox_is_not_read(server, tournament):

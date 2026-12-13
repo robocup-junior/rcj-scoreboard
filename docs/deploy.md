@@ -420,7 +420,13 @@ In addition to Django request counts and latencies, use these PromQL queries.
   example `*/5 * * * * docker exec <web> python manage.py fetch_enquiry_mail`, not on the
   line of the two commands above: a mail server that hangs (each call gives up after 20 s)
   must not delay the notifications. A mailbox that cannot be read is noted on the
-  tournament's "Enquiry mailbox" page and the next mailbox is still read. The mailboxes and
+  tournament's "Enquiry mailbox" page and tried again on the next run; the next mailbox is
+  still read. An e-mail that cannot be processed (it names no sender address, or storing it
+  fails) is set aside: it stays in the mailbox, unread, with the IMAP flag `\Flagged` (a
+  star or a flag in a mail program), and later runs skip it. The same page shows how many
+  are set aside and why. Removing the flag in a mail program makes the next run try the
+  e-mail again. The command also skips an unread e-mail that a person flagged by hand. The
+  mailboxes and
   their sign-in come from `ENQUIRY_MAILBOXES` (`.env.portainer.example`); a tournament only
   picks one of the addresses. Until something calls the command, e-mails stay unread in the
   mailbox and nothing is lost.

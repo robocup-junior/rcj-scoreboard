@@ -216,7 +216,13 @@ audit_register(
 audit_register(
     EnquiryMailbox,
     tournament="tournament",
-    exclude_fields=["last_checked_at", "last_fetched", "last_error"],
+    exclude_fields=[
+        "last_checked_at",
+        "last_fetched",
+        "last_error",
+        "set_aside",
+        "set_aside_reason",
+    ],
 )
 # A visitor following a team: the address is masked, like a volunteer's personal fields; the
 # manage token is a bearer secret and ``events`` is the follow's own trail (user OK 2026-11-07,

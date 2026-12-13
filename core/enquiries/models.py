@@ -140,6 +140,11 @@ class EnquiryMailbox(models.Model):
     last_checked_at = models.DateTimeField(null=True, blank=True)
     last_fetched = models.PositiveIntegerField(default=0)
     last_error = models.CharField(max_length=300, blank=True)
+    #: E-mails the command could not process. They stay in the mailbox, unread and flagged, and
+    #: later runs skip them: how many the last run that reached the mailbox counted, and why the
+    #: latest one was set aside (a fixed sentence, never a word of the e-mail).
+    set_aside = models.PositiveIntegerField(default=0)
+    set_aside_reason = models.CharField(max_length=300, blank=True)
 
     def __str__(self) -> str:
         return self.address or "No mailbox"

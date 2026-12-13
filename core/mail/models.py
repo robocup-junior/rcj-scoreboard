@@ -180,6 +180,8 @@ class OutboundEmail(models.Model):
     for_referee = models.BooleanField(default=False)
     #: What the message says: ``heading``, ``lines``, ``link_path``, ``manage_path`` and, for
     #: changes, the items with before and after. Rendered by ``core.notifications.render``.
+    #: On a reply to an enquiry: ``headers``, the message headers every send of the row carries
+    #: (its signed Message-ID, so an answer finds the enquiry whoever sends the row).
     payload = models.JSONField(default=dict, blank=True)
     #: Why a notification waits, was dropped or failed, in words for the log.
     reason = models.TextField(blank=True)

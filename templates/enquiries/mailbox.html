@@ -34,9 +34,16 @@
   <h3 class="h5 mb-2">Last run</h3>
   <p data-mailbox-run>
     {% if not mailbox.last_checked_at %}The mailbox has not been read yet. The server reads it every few minutes.
-    {% elif mailbox.last_error %}<span class="pill danger">failed</span> {{ mailbox.last_checked_at|date:"j M Y, H:i" }}: {{ mailbox.last_error }}
+    {% elif mailbox.last_error %}<span class="pill danger">failed</span> {{ mailbox.last_checked_at|date:"j M Y, H:i" }}: {{ mailbox.last_error }} The next run tries again.
     {% else %}<span class="pill ok">read</span> {{ mailbox.last_checked_at|date:"j M Y, H:i" }}: {{ mailbox.last_fetched }} new e-mail{{ mailbox.last_fetched|pluralize }}.{% endif %}
   </p>
+  {% if mailbox.set_aside %}
+  <div class="alert alert-warning py-2" data-mailbox-set-aside>
+    <strong>{{ mailbox.set_aside }} e-mail{{ mailbox.set_aside|pluralize }} could not be processed.</strong>
+    {% if mailbox.set_aside_reason %}The latest reason: {{ mailbox.set_aside_reason }}{% endif %}
+    Each one is still in the mailbox, unread and flagged, and is not tried again. Read it in a mail program. To have the server try it again, remove its flag there.
+  </div>
+  {% endif %}
   <form method="post" class="mb-4">
     {% csrf_token %}
     <button type="submit" name="action" value="test" class="btn btn-outline-secondary">Test the connection</button>
@@ -50,6 +57,7 @@
     <li>No attachment. The enquiry says how many were not kept.</li>
     <li>A long e-mail is cut.</li>
     <li>The sender gets no automatic answer.</li>
+    <li>An e-mail that cannot be processed stays in the mailbox, unread and flagged. This page counts them.</li>
   </ul>
 
   <h3 class="h5 mb-2">Who sees which enquiries</h3>
