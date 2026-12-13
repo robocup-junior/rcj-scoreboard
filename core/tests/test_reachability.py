@@ -154,10 +154,6 @@ UNLINKED: dict[str, str] = {
         "clash notices and their to-do (templates/components/clash_notice.html), which only "
         "show while a team's matches clash; no permanent menu entry (SSC-024)"
     ),
-    "tournament:stage_series": (
-        "wizard step page: the Setup wizard's Continue/Back buttons post to setup_move, which "
-        "redirects here (core/setup/wizard.py:118); later stages are added on the League page"
-    ),
 }
 
 # (route name, sport) -> why that sport's variant of an otherwise linked page has no link.

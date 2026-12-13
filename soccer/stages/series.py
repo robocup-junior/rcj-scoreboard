@@ -527,8 +527,10 @@ def _edit(stage: Stage, row: Row, source, taken, result: Result) -> None:
         if getattr(config, key) != value:
             setattr(config, key, value)
             changes.append(key)
-    # The series has no controls for a consolation's chosen source or full place range.
-    if config.takes_from_place == 1 and not config.takes_left_out:
+    # The series has no controls for a consolation's chosen source or full place range, nor for
+    # a source other than the stage before, which only the stage page sets: those stay.
+    chosen = source is not None and config.seed_source_stage_id not in (None, source.pk)
+    if config.takes_from_place == 1 and not config.takes_left_out and not chosen:
         if source is not None and config.seed_source_stage_id != source.pk:
             config.seed_source_stage = source
             changes.append("seed_source_stage")

@@ -447,7 +447,8 @@ def test_detail_rescue_stage_has_no_empty_more_menu(host_client, tournament):
     assert f'<a href="{url}">{stage.name}</a>' in body
 
 
-def test_detail_stage_create_link_matches_league_type(host_client, tournament, league):
+@pytest.mark.parametrize("role", ["host", "soccer.committee"])
+def test_detail_stage_create_link_matches_league_type(client_for, tournament, league, role):
     rescue = LeagueFactory(
         tournament=tournament,
         abbrev="RSC",
@@ -456,13 +457,16 @@ def test_detail_stage_create_link_matches_league_type(host_client, tournament, l
         points_draw=None,
         points_loss=None,
     )
+    client = client_for(role)
     series_url = reverse("tournament:stage_series", kwargs={"slug": tournament.slug})
     for lg, series_shown in ((league, True), (rescue, False)):
-        html = host_client.get(_league_url("league_detail", lg)).content.decode()
+        html = client.get(_league_url("league_detail", lg)).content.decode()
         kwargs = {"slug": tournament.slug, "abbrev": lg.abbrev}
-        # A soccer league's stages are made on the Stages step, a rescue league's on its own form.
+        # A soccer league's stages are made on the Stages step, a rescue league's on its own form,
+        # which the soccer committee cannot use.
         assert (f'{series_url}#series-{lg.abbrev}"' in html) is series_shown
-        assert (reverse("rescue:stage_create", kwargs=kwargs) in html) is not series_shown
+        rescue_form = lg == rescue and role == "host"
+        assert (reverse("rescue:stage_create", kwargs=kwargs) in html) is rescue_form
 
 
 @pytest.mark.parametrize(

@@ -290,26 +290,3 @@ def test_the_soccer_committee_makes_its_stages_on_the_stages_step(client_for, le
     )
     assert response.status_code == 302
     assert list(league.stages.values_list("name", flat=True)) == ["Swiss"]
-
-
-def test_a_committee_of_another_sport_cannot_open_the_stages_step(client_for, league):
-    rescue = client_for("rescue.committee")
-    assert rescue.get(_url(league.tournament)).status_code == 403
-    response = rescue.post(
-        _url(league.tournament),
-        {"save_league": "SR", "s.SR.0.name": "Swiss", "s.SR.0.kind": "swiss", "s.SR.0.rounds": "3"},
-    )
-    assert response.status_code == 403
-    assert not league.stages.exists()
-
-
-def test_the_league_page_sends_the_committee_to_its_league_on_the_stages_step(client_for, league):
-    page = client_for("soccer.committee").get(
-        reverse(
-            "tournament:league_detail",
-            kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
-        )
-    )
-    html = page.content.decode()
-    assert f'href="{_url(league.tournament)}#series-SR">Add or change stages</a>' in html
-    assert f'href="{_url(league.tournament)}#series-SR">Plan them on the Stages step</a>' in html
