@@ -7,10 +7,11 @@ import pytest
 from django.urls import reverse
 
 from core.models import RoleAssignment
+from core.people.applications import record_application
 from core.people.approval import Refused, plan
 from core.people.approval_models import ApplicationDecision, ApprovalMode, Side
 from core.people.models import Person
-from core.tests.factories import make_applicant
+from core.tests.factories import RoleFactory, make_applicant
 
 A = ApplicationDecision.Action
 S = Person.Status
@@ -173,3 +174,22 @@ class TestInternationalDecisions:
             .values_list("action", flat=True)
         )
         assert actions == [A.VETO, A.LIFT_VETO]
+
+
+@pytest.mark.django_db
+class TestResubmission:
+    def test_a_held_application_keeps_its_hold_when_it_is_sent_again(self, tournament):
+        person = make_applicant(
+            tournament=tournament, status=S.HELD, held_side=LOCAL, hold_until=LATER, decided_at=NOW
+        )
+        applied_at = person.applied_at
+        record_application(
+            tournament,
+            person.user,
+            first_name="Ada",
+            last_name="Lovelace",
+            wishes=[RoleFactory(tournament=tournament, name="Helper")],
+        )
+        person.refresh_from_db()
+        assert (person.status, person.held_side, person.hold_until) == (S.HELD, LOCAL, LATER)
+        assert (person.decided_at, person.applied_at) == (NOW, applied_at)

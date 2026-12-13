@@ -438,7 +438,8 @@ def record_application(
     each day they can help to None (the whole day) or a ``(from, to)`` pair, None when it was
     not asked (``core.people.availability``).
 
-    A declined person is back to ``applied`` with what they sent now. An approved person stays
+    A declined person is back to ``applied`` with what they sent now. A held person stays held,
+    with its hold and approval (only its details and wishes change). An approved person stays
     approved, with name, decision, ``applied_at`` and roles unchanged: the application only adds
     to their wishes and replaces the details (with the note), referee answers, availability and
     review numbers they filled in (a blank one keeps the stored value, so a review number is
@@ -492,9 +493,11 @@ def record_application(
         )
     else:
         person.first_name, person.last_name = first_name, last_name
-        person.status = Person.Status.APPLIED
-        person.decided_by = person.decided_at = person.wishes_changed_at = None
-        person.applied_at = timezone.now()
+        if person.status != Person.Status.HELD:
+            # A held one keeps its hold and approval; a waiting one starts over.
+            person.status = Person.Status.APPLIED
+            person.decided_by = person.decided_at = person.wishes_changed_at = None
+            person.applied_at = timezone.now()
         person.preferred_roles = [{**pick, "rank": n} for n, pick in enumerate(picks, start=1)]
         if leagues or referee:
             # ``offer``, not ``referee``: a Soccer referee wish ticked on a link that enlists no
