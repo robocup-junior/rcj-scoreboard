@@ -24,6 +24,16 @@ def _fractions(box):
     return tuple(value / 100 for value in box)
 
 
+def _coordinates(saved):
+    """The placement fields, filled from the saved template or the default box."""
+    return zip(COORDINATES, saved.box if saved else DEFAULT_BOX, strict=True)
+
+
+def _artwork_response(saved):
+    """The saved template's flattened artwork, for the editor's preview."""
+    return HttpResponse(bytes(saved.background), content_type="image/png")
+
+
 def _template_data(request, saved):
     upload = request.FILES.get("artwork")
     if upload:
@@ -59,7 +69,7 @@ class StandingsPDFView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin,
             templates = templates.defer("background")
         saved = templates.first()
         if mode == "artwork" and saved:
-            return HttpResponse(bytes(saved.background), content_type="image/png")
+            return _artwork_response(saved)
         tables = standings_tables(
             self.league, self.stage, self.staff.caps(self.league), overall=self.overall
         )
@@ -88,7 +98,7 @@ class StandingsPDFView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin,
             saved=saved,
             tables=tables,
             overall=self.overall,
-            coordinates=zip(COORDINATES, saved.box if saved else DEFAULT_BOX, strict=True),
+            coordinates=_coordinates(saved),
         )
         return render(request, "standings_pdf/export.html", ctx)
 
@@ -139,8 +149,7 @@ def _sign_groups(tournament):
         group = groups[field.get_group_display()]
         group[f"field-{field.pk}"] = Sign(kinds[field.group], field.name)
     groups["Leagues"] = {
-        f"league-{league.pk}": Sign("League", league.name)
-        for league in tournament.leagues.order_by("order", "name")
+        f"league-{league.pk}": Sign("League", league.name) for league in tournament.leagues.all()
     }
     return {label: signs for label, signs in groups.items() if signs}
 
@@ -154,13 +163,12 @@ class VenueSignsView(NextUrlMixin, CapabilityRequiredMixin, View):
     def get(self, request, **kwargs):
         templates = StandingsTemplate.objects.filter(tournament=self.tournament)
         if request.GET.get("download") == "artwork":
-            saved = get_object_or_404(templates)
-            return HttpResponse(bytes(saved.background), content_type="image/png")
+            return _artwork_response(get_object_or_404(templates))
         saved = templates.defer("background").first()
         groups = _sign_groups(self.tournament)
         ctx = self.get_context_data(
             saved=saved,
-            coordinates=zip(COORDINATES, saved.box if saved else DEFAULT_BOX, strict=True),
+            coordinates=_coordinates(saved),
             choices=[
                 (label, [(key, sign.name) for key, sign in signs.items()])
                 for label, signs in groups.items()
