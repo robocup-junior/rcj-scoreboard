@@ -33,7 +33,6 @@ from inspection.models import (
     Inspection,
     InspectionPoint,
     InspectionResult,
-    LeagueInspection,
     Photo,
     Robot,
 )
@@ -395,22 +394,6 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
             **kwargs,
         )
 
-    @cached_property
-    def category(self) -> str:
-        """The rulebook category a record without a pinned checklist version is shown against;
-        with no inspection left the league catalog's (``LeagueInspection.category``)."""
-        if self.records_only:
-            return LeagueInspection(league=self.league).category
-        return self.profile.category
-
-    def record_category(self, inspection) -> str:
-        """``category`` for ``inspection``; with no inspection left, its switched-off point's
-        checklist kind comes first, since the league has no active point to name one."""
-        checklist = inspection.point.checklist if inspection.point is not None else None
-        if self.records_only and checklist is not None and checklist.template_key:
-            return checklist.template_key
-        return self.category
-
     def overview(self):
         today = tournament_today(self.tournament)
         if self.records_only:  # the robots with records; none is minted
@@ -438,13 +421,11 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
         """A recorded inspection, read-only, with Compare (also for ``records_only``)."""
         inspection = get_object_or_404(
             robot.inspections.select_related(
-                "point__checklist", "inspected_by", "cleared_by", "checklist_version__checklist"
+                "point", "inspected_by", "cleared_by", "checklist_version__checklist"
             ),
             pk=pk or 0,
         )
-        entry, choices = record_entry(
-            inspection, self.tournament, self.record_category(inspection), self.request.GET
-        )
+        entry, choices = record_entry(inspection, self.tournament, self.request.GET)
         entry["label"] = self.entry_label(inspection)
         entry["title"] = f"{entry['label']} · {date_format(inspection.inspection_date, 'j M Y')}"
         context = self.common_context(
@@ -525,8 +506,8 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
                 "notes": form.cleaned_data.get("notes", ""),
                 "inspected_by": request.user,
             }
-            if checklist is not None:  # what was asked stays as it was, whatever is edited later
-                defaults["checklist_version"] = checklist.current_version()
+            # What was asked stays as it was, whatever is edited later.
+            defaults["checklist_version"] = checklist.current_version()
             defaults["point"] = point
             defaults.update(cleared_at=None, cleared_by=None, cleared_how="", clear_note="")
             # Set here, not left to auto_now: auditlog compares before auto_now applies, so a
