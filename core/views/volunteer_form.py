@@ -119,6 +119,9 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
             return self._render(closed=True)
         if not tournament.accepts_volunteer_requests:
             return self._render(status=404, closed=True)
+        if status == Person.Status.DECLINED:
+            # Not accepted: the form is not offered, and a post changes nothing (Rejected).
+            return self._render(denied_request=person)
         if self.staff.has_role and person is None:
             # VA-03: someone who holds a role without a person here (a host or admin seat) has
             # no use for "Request to volunteer" (the button is hidden for them), so a typed or

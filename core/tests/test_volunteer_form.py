@@ -353,7 +353,16 @@ class TestStatus:
         public_tournament.save()
         response = client.get(volunteer_url(public_tournament))
         assert response.status_code == 404
-        assert b"declined your request" in response.content
+        assert b"was not accepted" in response.content
+
+    def test_a_declined_person_sees_that_it_was_not_accepted_and_no_form(
+        self, client, volunteer, public_tournament
+    ):
+        make_applicant(tournament=public_tournament, user=volunteer, status="declined")
+        response = client.get(volunteer_url(public_tournament))
+        assert response.status_code == 200
+        assert b"was not accepted" in response.content
+        assert b'name="first_name"' not in response.content
 
     def test_an_approved_volunteer_reaches_their_page_and_withdraw_when_requests_are_closed(
         self, client, volunteer, public_tournament

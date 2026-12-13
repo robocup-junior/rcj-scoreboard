@@ -143,8 +143,8 @@ def test_decline_moves_the_application_to_declined_and_tells_the_applicant(
 
     _sign_in(context, live_server, applicant.user)
     page.goto(_url("volunteer_form", tournament))
-    expect(page.get_by_text("The organizers declined your request")).to_be_visible()
-    expect(page.get_by_role("button", name="Send request", exact=True)).to_be_visible()
+    expect(page.get_by_text("was not accepted, so you cannot send it again")).to_be_visible()
+    expect(page.get_by_role("button", name="Send request", exact=True)).to_have_count(0)
 
 
 def test_everyone_add_person_give_a_role_in_the_grid_and_switch_layouts_keeping_the_filter(
