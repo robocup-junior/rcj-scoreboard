@@ -1,5 +1,5 @@
 {% load static picklist_tags %}
-{# The map builder page, Maze and Line: one body, drawn by static/js/rescue_editor_*.js from the document and the environment below. #}
+{# The map builder page, Maze and Line: one body, drawn by static/js/rescue_editor_*.js from the document and the environment below. The public builder (/service/, ``public``) is this body with no tournament: the map lives in the browser, nothing is saved. #}
 <div data-map-builder class="med-page med-{{ kind }}">
   {{ map_document|json_script:"map-document" }}
   {{ builder_environment|json_script:"map-environment" }}
@@ -10,7 +10,7 @@
     <button type="button" class="btn btn-sm ms-1" data-draft-discard>Discard</button>
   </div>
 
-  <form method="post" data-builder-form novalidate>
+  <form method="post" data-builder-form novalidate{% if public %} action="{% url 'rescue_public:cards' %}"{% endif %}>
     {% csrf_token %}
     <div class="builder-shell">
       <div class="map-editor-topbar">
@@ -31,6 +31,14 @@
           <button type="button" class="btn btn-sm" data-builder-undo title="Undo (Ctrl+Z)">Undo</button>
           <button type="button" class="btn btn-sm" data-builder-redo title="Redo (Ctrl+Y)">Redo</button>
           <button type="button" class="btn btn-sm" data-guide-open>Guide</button>
+          {% if public %}
+            <button type="button" class="btn btn-sm" data-public-png title="A picture of this floor of the map">PNG</button>
+            {% if kind == "maze" %}<button type="button" class="btn btn-sm" data-public-targets title="The cognitive targets of the map, printed at size, each labelled with its state">Cognitive targets (PDF)</button>{% endif %}
+            <button type="button" class="btn btn-sm" data-public-import>Import JSON</button>
+            <input type="file" accept=".json,application/json" hidden data-public-file aria-label="Map file to import">
+            <button type="button" class="btn btn-sm" data-public-new>New map</button>
+            <button type="button" class="btn btn-primary btn-sm" data-public-export>Export JSON</button>
+          {% else %}
           <a class="btn btn-sm" data-png href="{% url 'rescue:stage_map_png' slug=tournament.slug abbrev=league.abbrev pk=stage.pk map_pk=map.pk %}" title="A picture of the saved map, floor by floor with ?floor=">PNG</a>
           {% if kind == "maze" %}
             <a class="btn btn-sm" data-targets-pdf href="{% url 'rescue:stage_map_targets_pdf' slug=tournament.slug abbrev=league.abbrev pk=stage.pk map_pk=map.pk %}" title="The cognitive targets of the saved map, printed at size, each labelled with its state">Cognitive targets (PDF)</a>
@@ -38,9 +46,13 @@
           <button type="submit" class="btn btn-sm" name="action" value="duplicate">Duplicate</button>
           {% if "tournament.maps.copy" in caps %}<button type="button" class="btn btn-sm" data-open-save-as>Save As</button>{% endif %}
           <button type="submit" class="btn btn-primary btn-sm" name="action" value="save"{% if locked %} disabled{% endif %}>Save map</button>
+          {% endif %}
         </div>
       </div>
 
+      {% if public %}
+        <p class="inspector-note" data-public-note>This map lives in your browser only; nothing is stored on the server. Your last map comes back when you return to this page on this browser. <strong>Export JSON</strong> keeps it as a file; <strong>Import JSON</strong> opens one.</p>
+      {% endif %}
       {% include "_error_summary.html" %}
       {% if locked %}
         <div class="alert alert-warning mb-0" role="alert">
@@ -87,6 +99,7 @@
                 {% if tiles_url %}<p class="inspector-note"><a href="{{ tiles_url }}">Open the tile library</a></p>{% endif %}
               </div>
             {% endif %}
+            {% if public %}{% include "rescue/public/_new_type.html" %}{% endif %}
             {% if add_type_choices %}
               <div class="mt-2" data-add-type>{% picklist "add_type" add_type_choices single=True label="Add a type to this map" empty="Add a type…" id="add-type" %}</div>
             {% endif %}
@@ -147,6 +160,7 @@
   </dialog>
 </div>
 
+{% if not public %}
 <div class="panel mt-3">
   <div class="panel-head"><div class="panel-title">Import JSON</div></div>
   <form method="post" action="{% url 'rescue:stage_map_import' slug=tournament.slug abbrev=league.abbrev pk=stage.pk map_pk=map.pk %}" enctype="multipart/form-data" class="panel-body d-flex gap-2 align-items-end" novalidate>
@@ -155,6 +169,8 @@
     <button type="submit" class="btn">Import &amp; overwrite</button>
   </form>
 </div>
+
+{% endif %}
 
 {% if "tournament.maps.copy" in caps %}{% include "rescue/_map_save_as_modal.html" %}{% endif %}
 <script src="{% static 'js/rescue_cognitive_rings.js' %}"></script>
@@ -175,4 +191,8 @@
 <script src="{% static 'js/rescue_editor_palette.js' %}"></script>
 <script src="{% static 'js/rescue_editor_checks.js' %}"></script>
 <script src="{% static 'js/rescue_editor_draft.js' %}"></script>
+{% if public %}
+<script src="{% static 'js/rescue_editor_newtype.js' %}"></script>
+<script src="{% static 'js/rescue_editor_public.js' %}"></script>
+{% endif %}
 <script src="{% static 'js/rescue_editor_builder.js' %}"></script>

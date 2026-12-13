@@ -108,11 +108,10 @@ def _design_image(design, size):
     return None if tile is None else tile.resize((size, size))
 
 
-def render_line_map_png(map_, floor=0):
-    """Render one floor (default 0) of a Rescue Line ``RescueMap`` to a flattened RGB image: the grid,
+def render_line_map_png(doc, floor=0):
+    """Render one floor (default 0) of a Rescue Line map document to a flattened RGB image: the grid,
     each tile's design (a picture or a drawing) turned as placed, the evacuation zone's walls and the
     CP / S / R labels."""
-    doc = map_model.load(map_)
     width, length = doc["size"]["width"], doc["size"]["length"]
     cell = _LINE_CELL_PX
     img = Image.new("RGB", (width * cell, length * cell), _BG)
@@ -155,11 +154,10 @@ def render_line_map_png(map_, floor=0):
     return img
 
 
-def render_maze_map_png(map_, floor=0):
-    """Render one floor (default 0) of a Rescue Maze ``RescueMap`` to a flattened RGB image, from its
-    document: the tiles (a tile type that paints the tile in its colour), the walls on the edges and
-    round the holes, the start tile, checkpoints and the initials of what sits on a tile or wall."""
-    doc = map_model.load(map_)
+def render_maze_map_png(doc, floor=0):
+    """Render one floor (default 0) of a Rescue Maze map document to a flattened RGB image: the tiles
+    (a tile type that paints the tile in its colour), the walls on the edges and round the holes, the
+    start tile, checkpoints and the initials of what sits on a tile or wall."""
     width, length = doc["size"]["width"], doc["size"]["length"]
     wall, tile_px = _MAZE_WALL_PX, _MAZE_TILE_PX
     img = Image.new(

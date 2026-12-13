@@ -14,7 +14,7 @@ from rescue.models import RescueMap
 from rescue.views.guards import _require_map_stage, _require_rescue_stage
 
 
-def _targets(doc: dict) -> list[dict]:
+def targets_of(doc: dict) -> list[dict]:
     """One entry for ``targets_pdf.render`` per placement of a type with a rings field whose
     rings make a full pattern (the Checks card names the others)."""
     found = []
@@ -51,7 +51,7 @@ class RescueMapTargetsPdfView(CapabilityRequiredMixin, StageScopedMixin, View):
         stage = _require_map_stage(_require_rescue_stage(self.stage))
         map_ = get_object_or_404(RescueMap, pk=kwargs["map_pk"], stage=stage)
         response = HttpResponse(
-            targets_pdf.render(_targets(map_model.load(map_))), content_type="application/pdf"
+            targets_pdf.render(targets_of(map_model.load(map_))), content_type="application/pdf"
         )
         response["Content-Disposition"] = content_disposition_header(
             as_attachment=True, filename=f"{map_.name}-cognitive-targets.pdf"

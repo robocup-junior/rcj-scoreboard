@@ -1,0 +1,35 @@
+{# "New type" on the public builder: a type of the visitor's own. It goes into the map (and its export), never to the server; static/js/rescue_editor_newtype.js reads this form. #}
+<details class="mt-2 med-newtype" data-new-type>
+  <summary>New type</summary>
+  <div class="mt-2">
+    <label class="d-block mb-2">Name
+      <input type="text" class="form-control form-control-sm" maxlength="200" data-nt-name>
+    </label>
+    <div class="mb-2" role="group" aria-label="Where it goes">
+      <div class="inspector-note">Where it goes</div>
+      <div class="btn-group btn-group-sm flex-wrap" data-nt-placement>
+        <button type="button" class="btn btn-outline-secondary active" aria-pressed="true" data-value="icon">On a tile</button>
+        <button type="button" class="btn btn-outline-secondary" aria-pressed="false" data-value="fill">Paints a tile</button>
+        <button type="button" class="btn btn-outline-secondary" aria-pressed="false" data-value="wall">On a wall</button>
+        <button type="button" class="btn btn-outline-secondary" aria-pressed="false" data-value="corner">In a corner</button>
+      </div>
+    </div>
+    <label class="d-block mb-2">Colour
+      <input type="color" class="form-control form-control-color" value="#6b7280" data-nt-colour>
+    </label>
+    <fieldset class="mb-2">
+      <legend class="inspector-note">What it does</legend>
+      {% for key, label in type_effects.items %}
+        <label class="d-block"><input type="checkbox" class="form-check-input" data-nt-effect="{{ key }}"> {{ label }}</label>
+      {% endfor %}
+    </fieldset>
+    <div class="mb-2">
+      <div class="inspector-note">Fields to fill in on each one</div>
+      <div data-nt-fields></div>
+      <button type="button" class="btn btn-sm mt-1" data-nt-add-field>Add a field</button>
+    </div>
+    <p class="inspector-note">A type you make here scores nothing: it is not linked to any rules. It is kept in the map and its export.</p>
+    <p class="is-danger" role="alert" data-nt-error hidden></p>
+    <button type="button" class="btn btn-sm btn-primary" data-nt-create>Add to this map</button>
+  </div>
+</details>

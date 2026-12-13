@@ -1,5 +1,6 @@
 {# The map builder's two read-only cards for a normalized map: what the judge taps, and the checks. #}
 <div class="map-elements-cards-grid" data-cards-summary="{{ cards.summary }}">
+  {% if not cards.public %}
   <section class="panel" aria-labelledby="map-taps-title">
     <div class="panel-head"><h3 class="panel-title" id="map-taps-title">What the judge taps on this map</h3></div>
     <div class="panel-body">
@@ -47,6 +48,7 @@
       {% endif %}
     </div>
   </section>
+  {% endif %}
 
   <section class="panel" aria-labelledby="map-checks-title">
     <div class="panel-head"><h3 class="panel-title" id="map-checks-title">Checks <span class="muted">· {{ cards.problems|length }}</span></h3></div>

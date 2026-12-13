@@ -14,6 +14,7 @@ from PIL import Image
 from rescue import map_render
 from rescue.maps import format as map_format
 from rescue.maps import line_placement, line_route
+from rescue.maps import model as map_model
 from rescue.maps.checks import check_line
 from rescue.maps.tile_library import palette, sets
 from rescue.models import RescueMap, RescueTileDesign
@@ -342,7 +343,7 @@ def test_the_png_draws_a_drawn_design_and_the_zone_walls():
     doc = map_format.read({**doc, "walls": [{"x": 1, "y": 0, "z": 0, "side": "west"}]})
     stage = _run_stage()
     map_ = RescueMapFactory(stage=stage, definition=doc, width=2, length=1)
-    image = map_render.render_line_map_png(map_)
+    image = map_render.render_line_map_png(map_model.load(map_))
     assert image.size == (128, 64)
     assert image.getpixel((32, 32)) == (0, 0, 0)  # the black line through the middle of the tile
     assert image.getpixel((32, 8)) == (255, 255, 255)  # white either side of it
@@ -361,7 +362,7 @@ def test_the_png_draws_the_colours_and_areas_of_a_drawn_design():
     ]
     doc = line_doc(["drawn*"], extra_designs={"drawn": {"paths": {}, "shapes": shapes}})
     map_ = RescueMapFactory(stage=_run_stage(), definition=doc, width=1, length=1)
-    image = map_render.render_line_map_png(map_)
+    image = map_render.render_line_map_png(map_model.load(map_))
     assert image.size == (64, 64)
     red = image.getpixel((23, 15))  # inside the filled triangle
     assert red[0] > 190 and red[1] < 70

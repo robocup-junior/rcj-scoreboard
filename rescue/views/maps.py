@@ -345,7 +345,7 @@ class RescueMapPngView(CapabilityRequiredMixin, StageScopedMixin, View):
             raise Http404("This map has no such floor.")
         renderer = render_maze_map_png if _is_maze_stage(stage) else render_line_map_png
         buffer = io.BytesIO()
-        renderer(map_, floor=floor).save(buffer, format="PNG")
+        renderer(document, floor=floor).save(buffer, format="PNG")
         response = HttpResponse(buffer.getvalue(), content_type="image/png")
         response["Content-Disposition"] = content_disposition_header(
             as_attachment=True, filename=f"{map_.name}-floor-{floor + 1}.png"
@@ -530,7 +530,9 @@ class RescueStageMapsPdfView(CapabilityRequiredMixin, StageScopedMixin, View):
         if not maps:
             raise Http404
         renderer = render_maze_map_png if _is_maze_stage(stage) else render_line_map_png
-        pages = [compose_scoresheet_page(renderer(map_), map_, stage) for map_ in maps]
+        pages = [
+            compose_scoresheet_page(renderer(map_model.load(map_)), map_, stage) for map_ in maps
+        ]
         buffer = io.BytesIO()
         pages[0].save(buffer, format="PDF", save_all=True, append_images=pages[1:])
         response = HttpResponse(buffer.getvalue(), content_type="application/pdf")

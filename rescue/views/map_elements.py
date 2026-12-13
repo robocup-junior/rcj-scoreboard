@@ -7,10 +7,12 @@ import copy
 from django.templatetags.static import static
 from django.urls import reverse
 
-from rescue.elements.library import types_for_stage
+from rescue.elements import embed
+from rescue.elements.library import site_rows, types_for_stage
 from rescue.elements.schema import BUILTIN_TYPES
 from rescue.elements.seeds import seed_types
 from rescue.judge.perfect import MaximumScoreError, maximum_score
+from rescue.maps import format as map_format
 from rescue.maps import line_route
 from rescue.maps.checks import RULES_TODO, check_line, check_maze
 from rescue.maps.elements import LINE, MAZE
@@ -55,6 +57,8 @@ def _stage_rules(stage):
 
 
 def _cards(stage, taps, problems, maximum=None):
+    """The cards of a map; ``stage`` None is the public builder (no rules: no taps, no maximum, no
+    link to rules)."""
     counts = {level: sum(p.level == level for p in problems) for level in (MUST, TODO, NOTE)}
     return {
         "taps": taps,
@@ -62,7 +66,10 @@ def _cards(stage, taps, problems, maximum=None):
         "maximum": maximum,
         "summary": f"Checks: {counts[MUST]} must fix, {counts[TODO]} to do, {counts[NOTE]} note{'' if counts[NOTE] == 1 else 's'}.",
         "rules_todo": RULES_TODO,
-        "rules_url": reverse(
+        "public": stage is None,
+        "rules_url": ""
+        if stage is None
+        else reverse(
             "rescue:stage_rules",
             kwargs={
                 "slug": stage.league.tournament.slug,
@@ -115,15 +122,17 @@ def _library(stage, doc: dict) -> dict:
     map starts with: the tournament's own copies for the stage's league) and ``library`` (every copy
     by group, for the "Add type" picker). A stage whose tournament has no copy yet gets the site's
     seed types."""
-    found = types_for_stage(stage)
-    groups = found["library"]
+    return _grouped(types_for_stage(stage)["library"], doc["league"])
+
+
+def _grouped(groups: list[dict], league: str) -> dict:
+    """``groups`` (``[{"group", "types"}]``) as a page's library; none at all: the bundled seed types."""
     if not groups:
         by_group: dict[str, list[dict]] = {}
-        for t in seed_types(doc["league"]).values():
+        for t in seed_types(league).values():
             by_group.setdefault(t["group"], []).append(t)
         groups = [{"group": g, "types": list(ts)} for g, ts in by_group.items()]
-    defaults = [t for g in groups for t in g["types"]]
-    return {"defaults": defaults, "library": groups}
+    return {"defaults": [t for g in groups for t in g["types"]], "library": groups}
 
 
 def _fresh(doc: dict) -> bool:
@@ -131,7 +140,7 @@ def _fresh(doc: dict) -> bool:
     return not doc["elements"] and all(t["id"] in BUILTIN_TYPES for t in doc["types"])
 
 
-def _with_routes(doc: dict) -> dict:
+def with_routes(doc: dict) -> dict:
     """The document for the page: a Line design also carries the ``routes`` the browser walks (the
     ways through the tile, worked out from its shapes); the server derives them again on every read."""
     if doc["league"] != LINE:
@@ -206,7 +215,7 @@ def _page_document(document: dict, library: dict) -> dict:
         document = copy.deepcopy(document)
         have = {t["id"] for t in document["types"]}
         document["types"] += [copy.deepcopy(t) for t in library["defaults"] if t["id"] not in have]
-    return _with_routes(document)
+    return with_routes(document)
 
 
 def maze_builder_context(stage, document, *, map_row, locked) -> dict:
@@ -227,6 +236,17 @@ def maze_builder_context(stage, document, *, map_row, locked) -> dict:
     }
 
 
+def _palette_entry(d: dict) -> dict:
+    """A tile design as the browser's palette draws and places it."""
+    return {
+        **{k: d[k] for k in ("id", "name", "kind", "role", "image", "shapes", "edges", "links")},
+        "paths": d["paths"],
+        "goal": d["goal"],
+        "tagged": d["tagged"],
+        "routes": connections.design_routes(line_route.connection_design(d)),
+    }
+
+
 def line_builder_context(stage, document, *, map_row, locked, user) -> dict:
     """Context of the Line builder page for its map ``document``: the Maze builder's, plus the tile
     set (the designs the rule set is tagged on, the notes of the links it has no input for, the link
@@ -240,18 +260,7 @@ def line_builder_context(stage, document, *, map_row, locked, user) -> dict:
     choices = [(palette.ALL, "All tiles usable")]
     if rule_set is not None:
         choices.append((palette.TAGGED, f"Tagged for {rule_set.name}"))
-    by_id = {}
-    for d in designs:
-        by_id[d["id"]] = {
-            **{
-                k: d[k] for k in ("id", "name", "kind", "role", "image", "shapes", "edges", "links")
-            },
-            "paths": d["paths"],
-            "zone": d["zone"],
-            "goal": d["goal"],
-            "tagged": d["tagged"],
-            "routes": connections.design_routes(line_route.connection_design(d)),
-        }
+    by_id = {d["id"]: _palette_entry(d) for d in designs}
     environment = _environment(
         stage, document, rule_set, layout, graph, cards, locked, library, map_row
     )
@@ -273,6 +282,64 @@ def line_builder_context(stage, document, *, map_row, locked, user) -> dict:
         "tile_set": chosen,
         "tiles_url": reverse("rescue_tiles:library") if user.is_superuser else "",
     }
+
+
+def _public_library(league: str) -> dict:
+    """The site library's types of ``league``, read only, as a page offers them."""
+    groups: dict[str, list[dict]] = {}
+    for row in site_rows(league):
+        groups.setdefault(row.group, []).append(embed.embedded(row))
+    return _grouped([{"group": g, "types": ts} for g, ts in groups.items()], league)
+
+
+def public_cards(document: dict) -> dict:
+    """The cards of ``document`` with no rule set: the checks that need none (walls, rings, the
+    route), no taps and no maximum."""
+    cards = _maze_cards if document["league"] == MAZE else _line_cards
+    return cards(None, document, None, None, None)
+
+
+def public_builder_context(kind: str) -> dict:
+    """Context of the public builder page of league ``kind`` (``/service/``): the Maze or Line
+    builder's with no rule set, no tournament and nothing saved on the server. A fresh map starts
+    with the site library's types; the types a visitor makes live in the map in the browser."""
+    document = map_format.empty(kind, name="My map")
+    library = _public_library(kind)
+    page = _page_document(document, library)
+    environment = {
+        "league": kind,
+        "types": library["defaults"],
+        "library": library["library"],
+        "inputs": {},
+        "ruleInputs": None,
+        "ruleSet": False,
+        "ruleSetName": "",
+        "locked": False,
+        "rulesUrl": "",
+        "draftKey": f"public-{kind}",
+        "public": True,
+        "checkUrl": reverse("rescue_public:check"),
+        "pngUrl": reverse("rescue_public:png"),
+        "targetsUrl": reverse("rescue_public:targets_pdf"),
+    }
+    context = {
+        "kind": kind,
+        "map_document": page,
+        "builder_environment": environment,
+        "cards": public_cards(document),
+        "add_type_choices": _add_choices(page, library),
+    }
+    if kind == LINE:
+        designs = palette.designs_for(document, None)
+        environment.update(
+            {
+                "tileSet": palette.ALL,
+                "palette": {d["id"]: _palette_entry(d) for d in designs},
+                "notes": {},
+                "tileBase": static(palette.TILE_PICTURES),
+            }
+        )
+    return context
 
 
 def check_environment(document) -> dict:

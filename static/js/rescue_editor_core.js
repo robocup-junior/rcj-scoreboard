@@ -3,10 +3,11 @@
  * knows nothing about the screen; the view, the tools, the inspector, the checks and the draft are
  * modules that listen to its events and edit through it.
  *
- * `environment` (what the page hands in, the same for the tournament's builder and, later, the public
- * one): { league, types (what a blank map starts with), library ([{group, types}] the Add type picker
- * offers), ruleSet (is one attached), locked, inputs (the linked inputs' map-side fields),
- * ruleInputs, tileSetMode, designs, ... }.
+ * `environment` (what the page hands in, the same for the tournament's builder and the public one):
+ * { league, types (what a blank map starts with), library ([{group, types}] the Add type picker
+ * offers), ruleSet (is one attached: false on the public builder, with `public` true, no inputs and
+ * every tile design usable), locked, inputs (the linked inputs' map-side fields), ruleInputs,
+ * tileSet, palette, ... }.
  *
  * Events: change (the document changed: label), live (during a drag: the document changed, no undo
  * step yet), select, tool, floor, view (zoom or pan), marks, say.

@@ -11,6 +11,7 @@ from django.urls import reverse
 from rescue.elements.schema import BUILTIN_TYPES
 from rescue.elements.seeds import seed_types
 from rescue.maps import format as map_format
+from rescue.maps import model as map_model
 from rescue.maps import targets_pdf
 from rescue.maps.checks import check_maze
 from rescue.maps.taps import judge_taps
@@ -384,7 +385,7 @@ def test_the_maze_png_draws_tile_fills_and_walls_from_the_document():
 
     doc = maze_document(size=(3, 1, 1), walls=[(1, 0, 0, "west")], placed=[("black", 2, 0, 0)])
     map_ = RescueMazeMapFactory(stage=_maze_stage(), definition=doc, width=3, length=1)
-    image = map_render.render_maze_map_png(map_)
+    image = map_render.render_maze_map_png(map_model.load(map_))
     assert image.size == (3 * 40 + 4 * 8, 40 + 2 * 8)
     assert image.getpixel((124, 28)) == (17, 24, 39)  # the black tile's own colour
     assert image.getpixel((20, 28)) == map_render._MAZE_EMPTY_COLOR

@@ -92,7 +92,7 @@
       designs.replaceChildren();
       const palette = ed.env.palette || {};
       const ids = Object.keys(palette).filter((k) => !ed.env.tileSet || ed.env.tileSet === "all" || palette[k].tagged !== false);
-      if (!ids.length) designs.appendChild(el("p", { class: "muted" }, "No tile designs in this tile set. Draw some in the tile library."));
+      if (!ids.length) designs.appendChild(el("p", { class: "muted" }, ed.env.public ? "This site's tile library has no tiles yet." : "No tile designs in this tile set. Draw some in the tile library."));
       ids.forEach((id, i) => {
         const d = palette[id];
         const b = el("button", { type: "button", class: "btn med-chip med-design-chip", "data-design": id, "aria-pressed": String(ed.armedDesign === id), title: d.name });

@@ -458,6 +458,13 @@ ROOT = {
     "rescue_elements:library_new": R_NONE,
     "rescue_elements:library_edit": R_NONE,
     "rescue_elements:library_copy": R_NONE,
+    "rescue_public:home": R_NONE,  # the public map builders: no tournament, nothing stored
+    "rescue_public:line": R_NONE,
+    "rescue_public:maze": R_NONE,
+    "rescue_public:cards": R_NONE,
+    "rescue_public:check": R_NONE,
+    "rescue_public:png": R_NONE,
+    "rescue_public:targets_pdf": R_NONE,
     "interviews:library": R_NONE,  # the site interview template library, not tournament rows
     "interviews:library_new": R_NONE,
     "interviews:library_edit": R_NONE,

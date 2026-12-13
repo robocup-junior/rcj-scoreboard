@@ -1,13 +1,15 @@
 /*
  * The map builder page: wires the editor core to the page. One code path serves the Maze and the Line
- * page (and, later, the public builder): it takes an `environment` ({league, types, library, palette,
- * ruleSet, inputs, ruleInputs, locked, tileSet..., draftKey}) and a `document` (rcj-rescue-map v2) from
+ * page and the public builder (`environment.public`: the map stays in the browser): it takes an
+ * `environment` ({league, types, library, palette, ruleSet, inputs, ruleInputs, locked, tileSet...,
+ * draftKey}) and a `document` (rcj-rescue-map v2) from
  * two JSON scripts, `#map-document` and `#map-environment`, and knows nothing about where they come
  * from or where a save goes: here the page's form carries the document in `definition_json`.
  *
  * Needs, in this order: rescue_cognitive_rings.js, rescue_map_history.js, rescue_maze_linear.js and
  * rescue_editor_{doc,place,line,route,draw,core,selection}.js, rescue_maze_overlay.js,
- * rescue_editor_{view,tools,keys,inspector,palette,checks,draft}.js.
+ * rescue_editor_{view,tools,keys,inspector,palette,checks,draft}.js (and, for the public builder,
+ * rescue_editor_newtype.js and rescue_editor_public.js).
  *
  * Browser: window.RCJEditor.builder.
  */
@@ -35,7 +37,6 @@
     E.inspector.mount(ed, page.querySelector("[data-builder-inspector]"));
     E.palette.mount(ed, page.querySelector(".med-palette"), page);
     E.checks.mount(ed, page);
-    E.draft.mount(ed, page, env.draftKey || String(doc.name));
     ed.view = view;
     root.rcjEditor = ed; // for the page's own scripts and the browser tests
 
@@ -167,7 +168,11 @@
       return d;
     }
 
-    form.addEventListener("submit", () => {
+    form.addEventListener("submit", (ev) => {
+      if (env.public) { // nothing is posted: the map stays in the browser
+        ev.preventDefault();
+        return;
+      }
       definition.value = JSON.stringify(documentToPost());
       ed.leave();
     });
@@ -176,9 +181,29 @@
     }));
     // Name, finished and the victims are the form's: they count as unsaved changes too.
     const formState = () => [name.value, finished.checked, live ? live.value : "", dead ? dead.value : ""].join("|");
-    const savedForm = formState();
+    let savedForm = formState();
     const baseDirty = ed.dirty.bind(ed);
+    const baseSaved = ed.markSaved.bind(ed);
     ed.dirty = () => baseDirty() || formState() !== savedForm;
+    ed.markSaved = () => { baseSaved(); savedForm = formState(); };
+
+    // The map on screen with the form's fields in it: what is posted, exported and kept as a draft.
+    ed.snapshot = documentToPost;
+    // The other way: a whole map came in (an import, a draft, a new map), so the form shows its fields.
+    function formFrom(d) {
+      name.value = d.name || "";
+      finished.checked = !!d.finished;
+      if (d.league === "maze") {
+        const radio = Array.from(leagueTypes).find((r) => r.value === (d.league_type || "standard"));
+        if (radio && !radio.checked) radio.click();
+      } else if (live && dead) {
+        live.value = (d.victims || {}).live || 0;
+        dead.value = (d.victims || {}).dead || 0;
+      }
+    }
+    if (env.public) {
+      ["restore draft", "import", "new map"].forEach((label) => ed.on("change", (l) => { if (l === label) formFrom(ed.doc); }));
+    }
 
     // The draft banner and the "Restore draft" button need the form's name too: nothing to do here.
 
@@ -200,6 +225,13 @@
       }));
       guide.querySelector("[data-guide-close]").addEventListener("click", () => guide.close());
       guide.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { ev.preventDefault(); guide.close(); } });
+    }
+
+    if (env.public) {
+      E.draft.mount(ed, page, env.draftKey, { keep: true });
+      E.publicTools.mount(ed, page, env, { blank: D.clone(doc), formFrom });
+    } else {
+      E.draft.mount(ed, page, env.draftKey || String(doc.name));
     }
 
     ed.emit("tool");

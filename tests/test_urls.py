@@ -565,6 +565,14 @@ EXPECTED_GATES = {
         "healthz",
         "metrics",  # active Django staff or a dedicated Prometheus token
         "referee_app_link",
+        # The public map builders: no sign-in, nothing stored (the POSTs answer for the map they are given).
+        "rescue_public:home",
+        "rescue_public:line",
+        "rescue_public:maze",
+        "rescue_public:cards",
+        "rescue_public:check",
+        "rescue_public:png",
+        "rescue_public:targets_pdf",
         "soccer_api:match_detail",
         "soccer_api:match_result",
         "soccer_api:match_conditions",
