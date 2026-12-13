@@ -79,7 +79,9 @@ def test_a_line_too_long_for_its_place_slides_to_its_end_before_the_page_turns(
             published_at=start,
         )
         interview.teams.add(TeamFactory(league=league))
-        interview.fields.add(FieldFactory(tournament=t, group="room", name=room))
+        interview.fields.add(
+            FieldFactory(tournament=t, group="room", name=room, short_name=room[:20])
+        )
     page.set_viewport_size({"width": 1920, "height": 1080})
     # The shortest page time: the end has to show within it, however long the line.
     page.goto(_screen(t, "?leagues=IR&size=42&every=10"))
