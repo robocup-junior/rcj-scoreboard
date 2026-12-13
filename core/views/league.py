@@ -554,11 +554,7 @@ class LeagueUpdateView(
         try:
             response = super().form_valid(form)
         except MatchCodeTaken as taken:  # the rename rolled back with the save
-            form.add_error(
-                "abbrev",
-                f"With this code, a match of this league would be {taken.code}, a code "
-                "another match of this tournament already has. Pick another code.",
-            )
+            form.add_error("abbrev", str(taken))
             return self.form_invalid(form)
         if response.status_code == 302 and wizard.on_step(
             self.request, self.tournament, wizard.WALK, league=self._opened_abbrev

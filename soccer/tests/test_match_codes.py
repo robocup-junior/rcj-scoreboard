@@ -162,6 +162,46 @@ def test_a_code_the_matches_cannot_take_is_refused(host_client, league):
     assert _codes(ours) == before
 
 
+def _admin_post(admin_client, league, abbrev):
+    data = _data(league, abbrev) | {"tournament": league.tournament.pk, "order": league.order}
+    return admin_client.post(
+        reverse("admin:core_league_change", args=[league.pk]), data | {"_save": "Save"}
+    )
+
+
+def test_a_rename_in_the_admin_renames_the_matches_too(admin_client, league):
+    stage = _planned(league)
+
+    response = _admin_post(admin_client, league, "NEW")
+
+    assert response.status_code == 302, response.content.decode()[:2000]
+    league.refresh_from_db()
+    assert league.abbrev == "NEW"
+    assert all(code.startswith(f"NEW#{stage.order}:") for code in _codes(stage).values())
+    final = Match.objects.get(stage=stage, code=f"NEW#{stage.order}:F")
+    assert final.home_placeholder == f"Winner of NEW#{stage.order}:SF1"
+
+
+def test_the_admin_refuses_a_code_the_matches_cannot_take(admin_client, league):
+    other = LeagueFactory(tournament=league.tournament, abbrev="OLD")
+    theirs = _planned(other)
+    ours = _planned(league)
+    with unlogged_writes("test setup: a match code left behind by an earlier rename"):
+        Match.objects.filter(stage=theirs, code__endswith=":SF1").update(
+            code=f"NEW#{ours.order}:SF1"
+        )
+    before = _codes(ours)
+
+    response = _admin_post(admin_client, league, "NEW")
+
+    assert response.status_code == 302
+    page = admin_client.get(response.url).content.decode()
+    assert f"NEW#{ours.order}:SF1" in page
+    league.refresh_from_db()
+    assert league.abbrev == "IR"
+    assert _codes(ours) == before
+
+
 def test_the_edit_form_counts_the_matches_a_new_code_renames(league):
     def preview(**kwargs):
         form = LeagueForm(instance=league, tournament=league.tournament, **kwargs)

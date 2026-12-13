@@ -3,6 +3,7 @@
 import datetime
 import json
 import re
+from contextlib import nullcontext
 
 from django import forms
 from django.db import transaction
@@ -24,7 +25,7 @@ from core.models import (
 )
 from core.web.widgets import PickList
 from rescue.models import RescueLeagueConfig
-from soccer.match_codes import rename_league, rename_preview
+from soccer.match_codes import rename_preview, renaming_matches
 from soccer.models import LeagueScheduleOverrides, ScheduleTemplate
 
 _SOCCER_SCORING_DEFAULTS = {
@@ -449,21 +450,10 @@ class LeagueForm(forms.ModelForm):
         return cleaned
 
     def save(self, commit=True):
-        with transaction.atomic():
-            stored = None
-            if commit and self.instance.pk:
-                # The code as stored, read under a lock: another edit may have renamed the
-                # league since this form was built, and the match codes carry that code.
-                stored = (
-                    League.objects.select_for_update()
-                    .values_list("abbrev", flat=True)
-                    .get(pk=self.instance.pk)
-                )
+        with transaction.atomic(), renaming_matches(self.instance) if commit else nullcontext():
             league = super().save(commit=commit)
             if commit:
                 self.save_schedule_overrides(league)
-                if stored is not None and league.abbrev != stored:
-                    rename_league(league, stored)
         return league
 
     @staticmethod

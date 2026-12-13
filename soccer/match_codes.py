@@ -2,13 +2,17 @@
 
 Renaming a league renames its matches too (E-03): ``rename_league`` swaps the prefix of the
 codes and of the "Winner of …" / "Runner-up of …" placeholders that name them, so a bracket
-planned ahead still finds its rows by code when it is generated. A league in use keeps its
-code (``LeagueForm``), so in practice these are the rows of a bracket or Swiss rounds planned
-ahead.
+planned ahead still finds its rows by code when it is generated. The league form and the
+admin both save a league through ``renaming_matches``. A league in use keeps its code on the
+league form (``LeagueForm``), so in practice these are the rows of a bracket or Swiss rounds
+planned ahead.
 """
+
+from contextlib import contextmanager
 
 from django.core.exceptions import ValidationError
 
+from core.models import League
 from soccer.fixtures.single_elim import RUNNERUP_PREFIX, WINNER_PREFIX
 from soccer.models import Match
 
@@ -19,7 +23,10 @@ class MatchCodeTaken(Exception):
     """A renamed match code already belongs to another match of the tournament."""
 
     def __init__(self, code):
-        super().__init__(code)
+        super().__init__(
+            f"With this code, a match of this league would be {code}, a code another match "
+            "of this tournament already has. Pick another code."
+        )
         self.code = code
 
 
@@ -80,3 +87,22 @@ def rename_league(league, old: str):
                 if "code" not in exc.error_dict:
                     raise
                 raise MatchCodeTaken(match.code) from exc
+
+
+@contextmanager
+def renaming_matches(league):
+    """Save ``league`` inside this block: when the save changes its code, its matches take the
+    new one (``rename_league``).
+
+    Use it in the save's transaction. It reads the stored code under a row lock, because
+    another edit may have renamed the league since the form was built, and the match codes
+    carry that code. Raises ``MatchCodeTaken`` after the save; the transaction then undoes it.
+    """
+    stored = None
+    if league.pk:
+        stored = (
+            League.objects.select_for_update().values_list("abbrev", flat=True).get(pk=league.pk)
+        )
+    yield
+    if stored is not None and league.abbrev != stored:
+        rename_league(league, stored)
