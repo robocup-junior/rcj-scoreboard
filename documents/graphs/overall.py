@@ -11,7 +11,6 @@ from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from fractions import Fraction
 
-from core.league_catalog import catalog_entry_for
 from core.rule_graph import model
 from core.rule_graph.catalogue import form_questions, weighted_entries
 from core.rule_graph.check import Problem, check, errors
@@ -19,12 +18,18 @@ from core.rule_graph.evaluate import NodeError, evaluate_scores
 from core.rule_graph.nodes import RuleError
 from documents.graphs import adopt as adopting
 from documents.graphs import bundled
-from documents.graphs.adopt import Index, add_missing, carriers_of, item_nodes, merge_questions
+from documents.graphs.adopt import (
+    Index,
+    add_missing,
+    carriers_of,
+    item_nodes,
+    merge_questions,
+    stage_carriers_of,
+)
 from documents.graphs.parts import (
     CHALLENGE,
     DOCUMENT,
     GAMEPLAY,
-    GAMEPLAY_KEY,
     INTERVIEW,
     ITEMS,
     RUN,
@@ -33,7 +38,7 @@ from documents.graphs.parts import (
     parts_of,
     question_rows,
 )
-from documents.models import RankingSettings, ScoringGraph
+from documents.models import RankingSettings
 from soccer.models import AwardScore
 
 EMPTY_ASSESSED = {"factor": Fraction(1), "questions": [], "max": Fraction(0)}
@@ -53,6 +58,8 @@ class PartValues:
     scores: dict = field(default_factory=dict)
     #: ``{part key: JudgedInput}`` of the documents and interviews.
     judged: dict = field(default_factory=dict)
+    #: The keys of the run stages (not the Technical Challenge): what "All run stages" averages.
+    runs: list = field(default_factory=list)
     #: ``{team id: {typed-in key: Fraction}}`` (``AwardScore``).
     hand: dict = field(default_factory=dict)
     #: ``{team id: [part key, ...]}``: what the team has no value in, as the old rankings flagged it.
@@ -67,6 +74,8 @@ def values(league, parts, team_ids=None) -> PartValues:
     from soccer.results.gameplay import gameplay_places
 
     for part in parts:
+        if part.kind == RUN:
+            out.runs.append(part.key)
         if part.kind in (RUN, CHALLENGE):
             out.scores[part.key] = {t: Fraction(v) for t, v in stage_values(part.stage).items()}
         elif part.kind == GAMEPLAY:
@@ -94,7 +103,7 @@ def values(league, parts, team_ids=None) -> PartValues:
 def runs_of(graph, pv, team_ids) -> dict:
     """``{team id: {input node id: value}}`` for the input nodes of ``graph``."""
     runs = {t: {} for t in team_ids}
-    stage_keys = [k for k in pv.scores if k != GAMEPLAY_KEY]
+    stage_keys = pv.runs
     for node in graph["nodes"]:
         kind, settings = node["type"], node["settings"]
         key = settings.get("part")
@@ -156,7 +165,7 @@ def counted_keys(graph, parts, *, nonzero=False) -> set[str]:
     return {
         p.key
         for p in parts
-        if _reaches(graph, [n["id"] for n in carriers_of(graph, p.key, index)], nonzero, index)
+        if _reaches(graph, [n["id"] for n in stage_carriers_of(graph, p, index)], nonzero, index)
     }
 
 
@@ -198,27 +207,10 @@ def _stored(league) -> dict | None:
         return None
 
 
-def library_definition(league) -> dict:
-    """The graph a league starts from: its catalog league's first site library row (the one
-    ``library.copy_to_league`` copies), else the bundled graph of its kind. A read: nothing is
-    created or loaded."""
-    entry = catalog_entry_for(league)
-    row = (
-        ScoringGraph.objects.filter(
-            tournament__isnull=True,
-            archived=False,
-            league_kind=entry.key if entry else league.league_type,
-        )
-        .order_by("-year", "name")
-        .first()
-    )
-    return row.definition if row else bundled.default_definition(league)
-
-
 def default_graph(league, parts=None) -> dict:
-    """The graph of a league with none of its own: the library graph it would start from, adopted
-    to its parts, built in memory."""
-    return adopting.adopt(library_definition(league), league, parts)
+    """The graph of a league with none of its own: the bundled graph of its kind, adopted to its
+    parts, built in memory. A library row never scores a league until it is copied into it."""
+    return adopting.adopt(bundled.default_definition(league), league, parts)
 
 
 def graph_of(league, parts=None) -> dict:
@@ -238,7 +230,7 @@ class Evaluated:
     #: ``{team id: {node id: {port: value}}}`` of the evaluation.
     outputs: dict
     #: A plain sentence when the graph could not be worked out: the totals then come from the
-    #: library graph of the league's kind (else the bundled one) instead.
+    #: bundled graph of the league's kind instead.
     error: str = ""
 
     def points(self, key) -> dict | None:
@@ -290,8 +282,7 @@ def _evaluate(league, graph, pv, team_ids):
 
 def run(league, graph, parts, pv, team_ids) -> Evaluated:
     """``graph`` worked out for every team. A graph that cannot be worked out (a number grows too
-    large, a forged setting) gives the totals of the library graph the league would start from
-    (else the bundled one) and says why in ``error``."""
+    large, a forged setting) gives the totals of the bundled graph and says why in ``error``."""
     outputs, totals, error = _evaluate(league, graph, pv, team_ids)
     message = ""
     if error is not None:
@@ -300,14 +291,9 @@ def run(league, graph, parts, pv, team_ids) -> Evaluated:
             if isinstance(error, NodeError)
             else f"The graph could not be worked out ({type(error).__name__}: {error})."
         )
-        for graph in (
-            default_graph(league, parts),
-            adopting.adopt(bundled.default_definition(league), league, parts),
-        ):
-            outputs, totals, again = _evaluate(league, graph, pv, team_ids)
-            if again is None:
-                break
-        else:
+        graph = default_graph(league, parts)
+        outputs, totals, again = _evaluate(league, graph, pv, team_ids)
+        if again is not None:
             raise error
     return Evaluated(
         parts,
@@ -376,7 +362,7 @@ def part_problems(graph, parts) -> list[Problem]:
     counted = counted_keys(graph, parts)
     problems = []
     for part in parts:
-        nodes = carriers_of(graph, part.key)
+        nodes = stage_carriers_of(graph, part)
         if not nodes:
             message = f"{part.label} is missing from the graph, so it adds nothing."
         elif part.key not in counted:
@@ -446,8 +432,9 @@ def part_status(league, graph, parts=None) -> list[tuple[str, str, str]]:
     reaches = counted_keys(graph, parts)
     counts = counted_keys(graph, parts, nonzero=True)
 
-    def node_id(key):
-        return next((n["id"] for n in item_nodes(graph, key)), "")
+    def node_id(part):
+        nodes = item_nodes(graph, part.key) or stage_carriers_of(graph, part)
+        return nodes[0]["id"] if nodes else ""
 
     rows = [
         (
@@ -457,7 +444,7 @@ def part_status(league, graph, parts=None) -> list[tuple[str, str, str]]:
             else "in the graph, weight 0"
             if p.key in reaches
             else "missing from the graph",
-            node_id(p.key),
+            node_id(p),
         )
         for p in parts
     ]
@@ -486,9 +473,14 @@ def part_weights(graph, parts) -> dict[str, PartWeight]:
     found = {}
     index = Index(graph)
     for part in parts:
-        nodes = carriers_of(graph, part.key, index)
+        nodes = stage_carriers_of(graph, part, index)
         node = next(
-            (n for t in ("part_score", "competition", "assessed") for n in nodes if n["type"] == t),
+            (
+                n
+                for t in ("part_score", "competition", "allstages", "assessed")
+                for n in nodes
+                if n["type"] == t
+            ),
             None,
         )
         found[part.key] = _weight_of(node["id"], index) if node else (PartWeight(), "")

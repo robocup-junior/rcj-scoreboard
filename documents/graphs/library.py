@@ -164,14 +164,14 @@ def ensure_graph(league) -> ScoringGraph:
 
 
 def update_from_library(league) -> ScoringGraph:
-    """Reset the league's graph to the current definition of the library graph it came from (or
-    would start from). Raises ``UnusableGraph`` (nothing changed) when that cannot score the
-    league, ``ValueError`` when there is no library graph."""
+    """Reset the league's graph to the current definition of the library graph it came from.
+    Raises ``UnusableGraph`` (nothing changed) when that cannot score the league, ``ValueError``
+    when it came from no library graph."""
     settings = RankingSettings.objects.filter(league=league).select_related("scoring_graph").first()
     own = settings.scoring_graph if settings else None
-    row = own.source if own and own.source_id else start_row(league)
+    row = own.source if own and own.source_id else None
     if row is None:
-        raise ValueError("There is no library graph to update from.")
+        raise ValueError("This graph was not made from a library graph.")
     return copy_to_league(row, league)
 
 

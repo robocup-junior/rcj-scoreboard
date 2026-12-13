@@ -129,7 +129,7 @@ class ScoringGraphEditMixin(RankingPageMixin, ScoringEditorMixin):
             return settings.scoring_graph
         return ScoringGraph(
             tournament=self.tournament,
-            source=library.start_row(league),
+            source=None,
             league_kind=library.kind_of(league),
             name=f"{league.name} · scoring graph",
             definition=overall.graph_of(league),
@@ -231,12 +231,10 @@ class ScoringGraphEditMixin(RankingPageMixin, ScoringEditorMixin):
         return ctx
 
 
-def _graph_text(league, own, source) -> str:
+def _graph_text(league, own) -> str:
     """Where the league's graph comes from, and whether the league changed it."""
     if own is None:
-        if source is None:
-            return "Bundled graph, not changed"
-        return f"Library: {source.name} ({source.year}), not changed"
+        return "Bundled graph of its sport, no graph of its own yet"
     if own.source is None:
         return "Own graph (no library graph)"
     try:
@@ -279,7 +277,7 @@ class ScoringGraphListMixin(RankingPageMixin):
         ctx["cards"] = rows = [
             {
                 "league": league,
-                "graph": _graph_text(league, own.get(league.pk), library.start_row(league)),
+                "graph": _graph_text(league, own.get(league.pk)),
                 "problems": _problem_count(league, own.get(league.pk)),
                 "edit_url": self.graph_tab_url(league),
             }

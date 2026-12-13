@@ -89,7 +89,7 @@ def test_a_read_writes_nothing_and_the_first_save_makes_one_graph(
     graph = own_graph(ir_league)
     assert (nothing, graph.source, graph.definition["nodes"][0]["label"]) == (
         (len(bundled.LIBRARY), 0),
-        row,
+        None,  # the league was scored with the bundled graph, not with a library row
         "Renamed in the editor",
     )
     assert ScoringGraph.objects.filter(tournament=tournament).count() == 1
@@ -306,7 +306,7 @@ def test_the_list_has_a_row_for_a_single_league_too(host_client, tournament, ir_
     [only] = page.context["rows"]
     assert (only["league"], only["graph"], only["problems"], only["edit_url"]) == (
         ir_league,
-        f"Library: {row.name} ({row.year}), not changed",
+        "Bundled graph of its sport, no graph of its own yet",
         0,
         tab_url(tournament, ir_league),
     )

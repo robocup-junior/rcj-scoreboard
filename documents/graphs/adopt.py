@@ -223,12 +223,21 @@ def _kind_mean(graph, kind) -> str | None:
     return None
 
 
+def stage_carriers_of(graph, part, index=None) -> list[dict]:
+    """``carriers_of`` the part, plus the "All run stages" nodes of the graph for a run stage (not
+    for a Technical Challenge): they stand for every run stage of the league."""
+    nodes = carriers_of(graph, part.key, index)
+    if part.kind == RUN:
+        nodes = [*nodes, *(n for n in graph["nodes"] if n["type"] == "allstages")]
+    return nodes
+
+
 def add_missing(graph, parts) -> None:
     """Add a chain (document, interview) or a node for each of ``parts`` the graph has no node for.
     A chain joins the Mean its kind already feeds; without one, and for a stage or the gameplay, the
     new nodes stay unwired (``part_problems`` flags them)."""
     for part in parts:
-        if carriers_of(graph, part.key):
+        if stage_carriers_of(graph, part):
             continue
         row = _next_row(graph)
         if part.judged:

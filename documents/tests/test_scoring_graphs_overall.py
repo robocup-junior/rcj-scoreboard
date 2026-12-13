@@ -176,7 +176,7 @@ def test_a_graph_that_passes_the_check_but_grows_too_large_falls_back_and_says_s
     result = overall.evaluate(league, graph)
     assert "too large" in result.error
     assert result.totals[team.pk] == 5  # the bundled graph: sportsmanship 5 as typed
-    # With a library row for the league's kind the fallback is that graph: here it doubles the 5.
+    # A library row for the league's kind does not change the fallback: it stays the bundled graph.
     library = bundled.new_graph("Library")
     library["nodes"] += [
         bundled.node_of("hand", "hand", 0, 0, key="sportsmanship"),
@@ -192,7 +192,7 @@ def test_a_graph_that_passes_the_check_but_grows_too_large_falls_back_and_says_s
         name="L",
         definition=library,
     )
-    assert overall.evaluate(league, graph).totals[team.pk] == 10
+    assert overall.evaluate(league, graph).totals[team.pk] == 5
     assert [r["error"] == result.error for r in overall.preview(league, graph)] == [True]
 
 
@@ -208,7 +208,8 @@ def test_a_forged_question_list_is_ignored_not_raised_on(rescue, graph):
     )
 
 
-def test_a_league_without_a_graph_of_its_own_starts_from_its_library_row(rescue):
+def test_a_library_row_scores_a_league_only_once_it_is_copied_into_it(rescue):
+    from documents.graphs import library
     from documents.models import ScoringGraph
 
     team = TeamFactory(league=rescue)
@@ -219,10 +220,21 @@ def test_a_league_without_a_graph_of_its_own_starts_from_its_library_row(rescue)
             for entry in node["settings"]["entries"]:
                 if entry["key"] == "documents":
                     entry["weight"] = "50"  # the documents count 50%
-    ScoringGraph.objects.create(
+    library_row = ScoringGraph.objects.create(
         league_kind=rescue.catalog_key or "rescue", year=2026, name="Mine", definition=row
     )
-    assert overall.evaluate(rescue).totals[team.pk] == 40  # 50% of 80
+    # No graph of its own: the bundled graph (documents 20% of 80 = 16), whatever the library holds.
+    assert overall.evaluate(rescue).totals[team.pk] == 16
+    library_row.name = "Edited in the library"
+    library_row.save()
+    assert overall.evaluate(rescue).totals[team.pk] == 16
+    # Chosen for the league (copied into it): now the library row's weights count (50% of 80).
+    library.copy_to_league(library_row, rescue)
+    assert overall.evaluate(rescue).totals[team.pk] == 40
+    # A later change of the library row does not rescore the league.
+    library_row.definition = bundled.default_definition("rescue")
+    library_row.save()
+    assert overall.evaluate(rescue).totals[team.pk] == 40
 
 
 def test_a_bug_in_the_inputs_is_not_taken_for_a_broken_graph(league, monkeypatch):
@@ -271,3 +283,79 @@ def test_breakdowns_show_the_averages_and_the_score_before_the_late_penalty(resc
         Decimal("8.00"),
         Decimal("6.00"),
     )
+
+
+# --- "All run stages": the main competition's run stages only ----------------------------------
+
+
+@pytest.fixture
+def staged(rescue):
+    """A Line league with its Main stage and a Technical Challenge; team A has a run (score 50) in
+    Main and the Challenge score 40 (of a best of 40: 100%), team B has neither."""
+    from rescue.models import RescueRun
+    from rescue.technical_challenge import RescueTechnicalChallengeScore
+    from rescue.tests.factories import RescueRunFactory
+
+    challenge = StageFactory(
+        league=rescue,
+        league_app="rescue",
+        stage_type="technical_challenge",
+        name="Challenge",
+        order=2,
+    )
+    a, b = TeamFactory(league=rescue, name="A"), TeamFactory(league=rescue, name="B")
+    main = rescue.stages.get(name="Main")
+    RescueRunFactory(stage=main, team=a, score=50, status=RescueRun.Status.SCORED)
+    RescueTechnicalChallengeScore.objects.create(stage=challenge, team=a, score=40)
+    return main, challenge, a, b
+
+
+def _all_stages_graph(combine="average"):
+    graph = bundled.new_graph("Stages")
+    graph["nodes"] += [
+        bundled.node_of("all", "allstages", 0, 0, combine=combine),
+        bundled.node_of("result", "result", 1, 0),
+    ]
+    bundled.connect(graph, "all.score", "result.score")
+    return graph
+
+
+def test_all_run_stages_leaves_the_technical_challenge_out(rescue, staged):
+    main, _challenge, a, _b = staged
+    from rescue.ranking_stages import stage_values
+
+    graph = _all_stages_graph()
+    # Main alone: A's one run is the best of the league, so 100; the Challenge's 100% is not
+    # averaged in (it would still give 100 here, so make it differ below).
+    assert stage_values(main)[a.pk] == 100
+    assert overall.evaluate(rescue, graph).totals[a.pk] == 100
+    # A second run stage halves the average for A (no run there: 0); the Challenge still adds nothing.
+    StageFactory(league=rescue, league_app="rescue", stage_type="line", name="Second", order=3)
+    assert overall.evaluate(rescue, graph).totals[a.pk] == 50  # (100 + 0) / 2, not / 3
+
+
+def test_a_stage_wired_through_all_run_stages_counts_on_the_parts_card(rescue, staged):
+    graph = _all_stages_graph()
+    parts = parts_of(rescue)
+    status = {label: state for label, state, _node in overall.part_status(rescue, graph, parts)}
+    assert status == {"Main": "counts", "Challenge": "missing from the graph"}
+    # The card's row for the stage selects the All run stages node.
+    nodes = {label: node for label, _state, node in overall.part_status(rescue, graph, parts)}
+    assert nodes["Main"] == "all"
+    assert [p.code for p in overall.part_problems(graph, parts)] == ["part-not-counted"]
+    # "Add the missing parts" adds a node for the Challenge only, not for a covered stage.
+    synced = overall.sync_parts(graph, parts)
+    assert [n["settings"].get("part") for n in synced["nodes"] if n["type"] == "competition"] == [
+        f"stage:{staged[1].pk}"
+    ]
+
+
+def test_a_team_without_a_run_in_a_stage_wired_through_all_run_stages_is_incomplete(rescue, staged):
+    _main, _challenge, a, b = staged
+    result = overall.evaluate(rescue, _all_stages_graph())
+    assert result.incomplete[b.pk] == ["no runs in Main"]
+    assert result.incomplete[a.pk] == []
+    # Unwired, the node counts nothing and flags nothing.
+    graph = _all_stages_graph()
+    graph["links"] = []
+    assert overall.evaluate(rescue, graph).incomplete[b.pk] == []
