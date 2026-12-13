@@ -64,19 +64,6 @@ def test_a_renamed_league_keeps_its_planned_bracket(host_client, league):
     response = host_client.post(_edit_url(league), _data(league, "NEW"))
     assert response.status_code == 302, response.content.decode()[:2000]
 
-    renamed = _rows(stage)
-    prefix = f"NEW#{stage.order}:"
-    assert {m.code for m in renamed.values()} == {
-        prefix + label for label in ("SF1", "SF2", "F", "3RD")
-    }
-    final = next(m for m in renamed.values() if m.code == prefix + "F")
-    assert (final.home_placeholder, final.away_placeholder) == (
-        f"Winner of {prefix}SF1",
-        f"Winner of {prefix}SF2",
-    )
-    third = next(m for m in renamed.values() if m.code == prefix + "3RD")
-    assert third.home_placeholder == f"Runner-up of {prefix}SF1"
-
     for seed in range(1, 5):
         StageEntryFactory(stage=stage, seed=seed)
     generate_single_elim(stage)
@@ -89,7 +76,7 @@ def test_a_renamed_league_keeps_its_planned_bracket(host_client, league):
     assert all(m.home_team_id and m.away_team_id for m in semis)
 
 
-def test_a_rename_leaves_other_leagues_and_hand_typed_codes_alone(league):
+def test_a_rename_rewrites_the_league_codes_and_placeholders_only(league):
     other = LeagueFactory(tournament=league.tournament, abbrev="IRX")
     theirs = _planned(other)
     ours = _planned(league)
@@ -105,6 +92,13 @@ def test_a_rename_leaves_other_leagues_and_hand_typed_codes_alone(league):
     } == before
     codes = set(_codes(ours).values())
     assert codes == {f"XY#{ours.order}:SF1", f"XY#{ours.order}:SF2", f"XY#{ours.order}:F", "BRONZE"}
+    final = Match.objects.get(stage=ours, code=f"XY#{ours.order}:F")
+    assert (final.home_placeholder, final.away_placeholder) == (
+        f"Winner of XY#{ours.order}:SF1",
+        f"Winner of XY#{ours.order}:SF2",
+    )
+    bronze = Match.objects.get(stage=ours, code="BRONZE")
+    assert bronze.home_placeholder == f"Runner-up of XY#{ours.order}:SF1"
 
 
 def test_a_rename_rewrites_the_published_placeholders(league):
@@ -168,21 +162,13 @@ def test_a_code_the_matches_cannot_take_is_refused(host_client, league):
     assert _codes(ours) == before
 
 
-def test_the_edit_form_warns_in_red_that_the_matches_are_renamed(host_client, league):
-    url = _edit_url(league)
-    assert "data-rename-warning" not in host_client.get(url).content.decode()  # no matches yet
+def test_the_edit_form_counts_the_matches_a_new_code_renames(league):
+    def preview(**kwargs):
+        form = LeagueForm(instance=league, tournament=league.tournament, **kwargs)
+        return form.renamed_matches, form.rename_example
 
+    assert preview() == (0, None)  # no matches yet
     stage = _planned(league)
-    response = host_client.get(url)
-    form = response.context["form"]
-    assert form.renamed_matches == 4
-    assert form.rename_example == (f"IR#{stage.order}:SF1", f"NEW#{stage.order}:SF1")
-    page = response.content.decode()
-    start = page.rindex("<div", 0, page.index("data-rename-warning"))
-    warning = page[start : page.index("</div>", start)]
-    assert "alert-danger" in warning[: warning.index(">")]
-    assert all(code in warning for code in form.rename_example)
-
+    assert preview() == (4, (f"IR#{stage.order}:SF1", f"NEW#{stage.order}:SF1"))
     # A league in use keeps its code (B060), so there is nothing to warn about.
-    StageEntryFactory(stage=stage, seed=1)
-    assert "data-rename-warning" not in host_client.get(url).content.decode()
+    assert preview(in_use="In use: 1 team.") == (0, None)

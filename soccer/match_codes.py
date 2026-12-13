@@ -7,6 +7,8 @@ code (``LeagueForm``), so in practice these are the rows of a bracket or Swiss r
 ahead.
 """
 
+from django.core.exceptions import ValidationError
+
 from soccer.fixtures.single_elim import RUNNERUP_PREFIX, WINNER_PREFIX
 from soccer.models import Match
 
@@ -21,8 +23,7 @@ class MatchCodeTaken(Exception):
         self.code = code
 
 
-def league_code_prefix(abbrev: str) -> str:
-    """What every match code of the league with code ``abbrev`` starts with."""
+def _prefix(abbrev):
     return f"{abbrev}#"
 
 
@@ -38,35 +39,25 @@ def rename_preview(league):
 
     For the edit form's warning; ``(0, None)`` when no code starts with the league's code.
     """
-    before = league_code_prefix(league.abbrev)
+    before = _prefix(league.abbrev)
     codes = Match.objects.filter(stage__league=league, code__startswith=before)
     first = codes.order_by("stage__order", "sequence", "pk").values_list("code", flat=True).first()
     if first is None:
         return 0, None
-    return codes.count(), (first, _swap(first, before, league_code_prefix("NEW")))
+    return codes.count(), (first, _swap(first, before, _prefix("NEW")))
 
 
 def rename_league(league, old: str):
     """Give ``league``'s matches its new code in place of ``old``.
 
     Rewrites the match codes, the placeholders and their published copies. Codes that do
-    not start with ``old`` (typed by hand) stay as they are. Raises ``MatchCodeTaken``,
-    before writing anything, when a new code already belongs to another match of the
-    tournament. Call it in the transaction that saves the rename.
+    not start with ``old`` (typed by hand) stay as they are. Raises ``MatchCodeTaken`` when
+    a new code already belongs to another match of the tournament; call it in the
+    transaction that saves the rename, so that undoes the rows already renamed.
     """
-    before, after = league_code_prefix(old), league_code_prefix(league.abbrev)
+    before, after = _prefix(old), _prefix(league.abbrev)
     rows = Match.objects.select_for_update(of=("self",)).select_related("stage__league")
     matches = list(rows.filter(stage__league=league).order_by("pk"))
-    codes = {m.pk: _swap(m.code, before, after) for m in matches if m.code.startswith(before)}
-    taken = (
-        Match.objects.filter(stage__league__tournament_id=league.tournament_id)
-        .filter(code__in=codes.values())
-        .exclude(pk__in=codes)
-        .values_list("code", flat=True)
-        .first()
-    )
-    if taken is not None:
-        raise MatchCodeTaken(taken)
     for match in matches:
         fields = []
         for name in ("code", *_PLACEHOLDERS):
@@ -83,4 +74,9 @@ def rename_league(league, old: str):
             match.published_snapshot = {**snapshot, **renamed}
             fields.append("published_snapshot")
         if fields:
-            match.save(update_fields=fields)
+            try:
+                match.save(update_fields=fields)
+            except ValidationError as exc:
+                if "code" not in exc.error_dict:
+                    raise
+                raise MatchCodeTaken(match.code) from exc
