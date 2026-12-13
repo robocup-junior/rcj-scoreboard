@@ -44,8 +44,9 @@
     </div>
     {% if "league.configure" in caps %}
       {% if league.league_type == "soccer" %}
+        {# New soccer stages are made on the Stages step, which opens at this league. #}
         <a class="btn btn-sm btn-primary"
-           href="{% url 'tournament:stage_create' slug=tournament.slug abbrev=league.abbrev %}">+ New soccer stage</a>
+           href="{% url 'tournament:stage_series' slug=tournament.slug %}#series-{{ league.abbrev }}">Add or change stages</a>
       {% elif league.league_type == "rescue" %}
         {# One click creates the picked stage (the stage form's POST) and opens it. #}
         <details class="row-disclosure" id="rescue-stage-add">
@@ -176,15 +177,6 @@
               <details class="row-disclosure">
                 <summary>More</summary>
                 <div class="row-disclosure-body">
-                  {% if stage.can_end_early and "league.configure" in caps %}
-                    <a class="btn btn-sm"
-                       href="{% url 'tournament:stage_create_next' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}"
-                       title="Ends {{ stage.name }} before its remaining rounds">Generate next stage now</a>
-                  {% endif %}
-                  {% if stage.can_add_after and "league.configure" in caps %}
-                    <a class="btn btn-sm"
-                       href="{% url 'tournament:stage_create_next' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Add a stage after this…</a>
-                  {% endif %}
                   {% if "schedule.edit" in caps and stage.advance_state %}{% with state=stage.advance_state %}
                     {% if state.is_eligible and stage.next_step.step == "swiss_round" %}
                       {# Swiss rounds remain: advancing now ends this stage early. #}
@@ -231,7 +223,7 @@
       No stages yet.
       {% if "league.configure" in caps %}
         {% if league.league_type == "soccer" %}
-          <a href="{% url 'tournament:stage_create' slug=tournament.slug abbrev=league.abbrev %}">Create one</a>{% if format_suggestions %}, or apply a suggested format below{% endif %}.
+          <a href="{% url 'tournament:stage_series' slug=tournament.slug %}#series-{{ league.abbrev }}">Plan them on the Stages step</a>{% if format_suggestions %}, or apply a suggested format below{% endif %}.
         {% elif league.league_type == "rescue" %}
           <a href="{% url 'rescue:stage_create' slug=tournament.slug abbrev=league.abbrev %}">Create one</a>.
         {% endif %}
