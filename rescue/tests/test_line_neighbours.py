@@ -6,7 +6,7 @@
 import json
 from pathlib import Path
 
-from rescue.maps import line_route, path_checks
+from rescue.maps import path_checks
 from rescue.maps.tile_library import connections
 from rescue.rules.layout.check import MUST
 from rescue.tests.line_map_helpers import line_doc
@@ -17,7 +17,7 @@ FIXTURE = json.loads(
 
 
 def test_neighbours_meet_when_their_turned_points_do():
-    designs = {k: line_route.connection_design(v) for k, v in FIXTURE["designs"].items()}
+    designs = {k: connections.document_design(v) for k, v in FIXTURE["designs"].items()}
     wrong = [
         c
         for c in FIXTURE["cases"]

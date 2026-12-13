@@ -182,6 +182,10 @@ def test_the_problems_list_follows_the_role_of_the_tile(page, context, live_serv
     expect(page.locator("[data-problems] li")).to_have_count(0)
     page.get_by_role("button", name="Start", exact=True).click()
     expect(page.locator("[data-problems]")).to_contain_text("exactly one connection")
+    page.get_by_role("button", name="Evacuation zone entrance", exact=True).click()
+    expect(page.locator("[data-problems]")).to_contain_text("evacuation zone entrance tile")
+    page.get_by_role("button", name="Evacuation zone exit", exact=True).click()
+    expect(page.locator("[data-problems]")).to_contain_text("evacuation zone exit tile")
     page.get_by_role("button", name="Normal", exact=True).click()
     expect(page.locator("[data-problems] li")).to_have_count(0)
 

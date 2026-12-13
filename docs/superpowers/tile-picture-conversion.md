@@ -5,17 +5,13 @@ again and compared them with the picture. A conversion is kept when the black pi
 least 0.9, the edge points are exactly the side middles the committee's `paths` name, the routes are the
 committee's `paths`, and the drawing has no problem (three tiles follow the picture instead, see Notes). Other tiles stay pictures.
 
-**82 of 87 tiles became drawings; 5 stay pictures.**
+**82 of 83 tiles became drawings; 1 stays a picture.**
 
 ## Stay pictures
 
 | Tile | IoU | Why |
 |---|---|---|
 | tile-58 |  | the picture draws the line as a hollow outline: no solid line has its pixels |
-| seesaw |  | it carries the word 'Seesaw' in orange and a tilted ramp outline: a label, not shapes |
-| ev1 |  | an evacuation zone picture: the palette knows the zone tile by its picture name (D80 drops zone tiles) |
-| ev2 |  | an evacuation zone picture: the palette knows the zone tile by its picture name (D80 drops zone tiles) |
-| ev3 |  | an evacuation zone picture: the palette knows the zone tile by its picture name (D80 drops zone tiles) |
 
 ## Notes
 
@@ -25,7 +21,8 @@ committee's `paths`, and the drawing has no problem (three tiles follow the pict
   - **tile-41**: a T whose stem reaches the top edge (the old `paths` listed only left and right).
   - **tile-55**: a T whose line starts inside the tile and reaches only the bottom edge (the old `paths` also joined the top): a drawing with one connection.
   - **exit**: the finish tile, an end-role drawing with one connection (the bottom edge) and its red bar.
-- **ev1 to ev3**: the zone pictures (D80 takes zone tiles out); the palette finds a zone tile by its picture name.
+- **Not shipped (D90)**: the seesaw (an element placed on a straight line) and ev1 to ev3 (the zone is its walls).
+- **Roles and ids (D89, D91)**: every tile has a stable `id` and a `version` in the file; a tile's role is its own data. The finish tile `exit` has role end, tile-55 (the start tile) role start, with a green square where its line begins so that it looks different from a normal tile (`ROLE_MARKS`).
 - Markers are drawn at the rules' 25 mm; the pictures draw them from 25 to 64 mm. A green blob that sits beside two
   branches (a corner of an intersection) becomes one marker per branch, so the drawing's routes are the
   committee's `paths`.

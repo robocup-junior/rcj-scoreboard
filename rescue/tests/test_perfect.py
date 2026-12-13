@@ -40,15 +40,15 @@ def score_of(rules, doc, inputs):
 
 
 # out to a dead end and back: the obstacle and the ramp are driven over in both directions
-LINE_ROWS = ["h* h h dead_w", ". . . ."]
+LINE_ROWS = ["h* h h dead_w", ". . . {below}"]
 LINE_ITEMS = {(1, 0): {"obstacle": 1, "checkpoint": True}, (2, 0): {"ramp": True}}
 
 
 def line_map(*, zone=True):
-    """The course with an evacuation zone (an entrance) or, ``zone=False``, without one."""
+    """The course with an evacuation zone (an entrance tile) or, ``zone=False``, without one."""
     # the zone is the corner cell (3, 1): walled on its west edge, its door on the north
-    marks = {(3, 1): {"zone_entrance": "north"}} if zone else {}
-    return line_doc(LINE_ROWS, {**LINE_ITEMS, **marks}, walls=[(3, 1, "west")])
+    rows = [row.format(below="in_n" if zone else ".") for row in LINE_ROWS]
+    return line_doc(rows, LINE_ITEMS, walls=[(3, 1, "west")])
 
 
 def maze_map(*victims):
@@ -192,10 +192,9 @@ def test_a_rule_set_with_an_extra_ticks_input_adds_its_points():
     with_cone, plain = rule_set("Rescue Line 2026", graph), rule_set("Rescue Line 2026")
     cone = {"id": "cone", "name": "Cone", "placement": "icon", "link": {"input": "in_cone"}}
     # a zone (the walled corner cell (2, 1)) is what makes the rescued live victim count
-    zone = {(2, 1): {"zone_entrance": "north"}}
     doc = line_doc(
-        ["h* h goal", ". . ."],
-        {(1, 0): {"cone": 1}, **zone},
+        ["h* h goal", ". . in_n"],
+        {(1, 0): {"cone": 1}},
         walls=[(2, 1, "west")],
         extra_types=[cone],
     )

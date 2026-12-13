@@ -22,14 +22,13 @@ design. The walk ends at the end tile (role ``end``, a goal), at the evacuation 
 exit, when the line is left (the exit leads to no tile, or to a tile with no matching point), or
 when it would drive the same passage again for ever.
 
-**The zone** (:mod:`rescue.maps.line_zone`, D80) is no tile: it is the walls the entrance's door leads
-into. A map with no entrance has no zone and the route ends at the end tile like any map. The line
-ends when a passage leaves towards a zone tile (the passage is marked ``zone``, ``end`` is ``zone``);
-with an exit on the map the route then **restarts on the exit tile**, the tile carrying the
-``zone_exit`` element, and runs on to the end tile. The restart enters the exit tile by the route that
-comes in by the exit's door side; when the exit tile has no such route it takes the first route by
-side order north, east, south, west (a call: an exit tile has one connection, a start-role tile
-begins its line inside it). Zone tiles are never passages: what lies in the zone is not on the route.
+**The zone** (:mod:`rescue.maps.line_zone`, D80, D89) is the walls the entrance tile's door leads into.
+A map with no entrance tile (role ``zone_entrance``) has no zone and the route ends at the end tile like
+any map. The line ends when a passage leaves towards a zone tile (the passage is marked ``zone``,
+``end`` is ``zone``); the entrance tile takes the line in only at its one connection. With an exit tile
+(role ``zone_exit``) on the map the route then **restarts on the exit tile** and runs on to the end
+tile: like a start tile its line begins inside it and leaves by its one connection. Zone tiles are never
+passages: what lies in the zone is not on the route.
 
 ``route(doc)`` returns ``{"end", "passages"}``; ``end`` is ``goal``, ``zone``, ``left``, ``loop`` or
 ``none`` (no start tile on the line). The document stores it as ``route``; ``static/js/
@@ -51,8 +50,6 @@ STEP = {"north": (0, -1), "east": (1, 0), "south": (0, 1), "west": (-1, 0)}
 CHECKPOINT = "checkpoint"
 #: Line Entry counts one ramp per run of ramp tiles: the input its ramp type links to.
 RAMP_INPUT = "in_ramp"
-#: The picture of the committee's finish tile; a design may also say ``"goal": true`` or have role end.
-GOAL_IMAGES = frozenset({"exit.png"})
 #: Where the line of a start tile begins: inside the tile, not at an edge.
 _BEGIN = {"side": None, "at": 0}
 
@@ -67,23 +64,7 @@ def turn(side: str, quarters: int) -> str:
 
 
 def is_goal(design: dict) -> bool:
-    return bool(
-        design.get("goal") or design.get("role") == "end" or design.get("image") in GOAL_IMAGES
-    )
-
-
-def connection_design(design: dict) -> dict:
-    """``design`` (a map document's, whose ``paths`` use the document's sides) as
-    :mod:`rescue.maps.tile_library.connections` reads it (picture paths in the editor's words)."""
-    return {
-        "kind": design.get("kind") or ("drawing" if design.get("shapes") else "picture"),
-        "role": design.get("role", "normal"),
-        "shapes": design.get("shapes") or [],
-        "paths": {
-            connections.LEGACY[a]: connections.LEGACY[b]
-            for a, b in (design.get("paths") or {}).items()
-        },
-    }
+    return design.get("role") == "end"
 
 
 def _same(a: dict, b: dict) -> bool:
@@ -110,7 +91,7 @@ class Course:
         self.placed: dict[tuple, dict[str, int]] = {}
         self.ends: dict[tuple, bool] = {}
         self.types = types
-        self.zone_tiles = line_zone.tiles(doc)
+        self.zone_tiles = line_zone.tiles(doc, self.designs)
         for e in doc["elements"]:
             place, element_type = tuple(e["tile"]), types[e["type"]]
             if effect(element_type, "ends_stretch"):
@@ -133,7 +114,7 @@ class Course:
         """``[{"enter": point, "exit": point}]`` of the tile as placed (turned and mirrored)."""
         k = (tile["design"], tile["rotation"], tile["mirror"])
         if k not in self._routes:
-            read = connection_design(self.design(tile))
+            read = connections.document_design(self.design(tile))
             self._routes[k] = connections.turned_routes(read, tile["rotation"], tile["mirror"])
         return self._routes[k]
 
@@ -141,7 +122,7 @@ class Course:
         """The edge points of the tile as placed."""
         k = (tile["design"], tile["rotation"], tile["mirror"])
         if k not in self._edges:
-            read = connection_design(self.design(tile))
+            read = connections.document_design(self.design(tile))
             self._edges[k] = connections.turned(read, tile["rotation"], tile["mirror"])
         return self._edges[k]
 
@@ -159,24 +140,23 @@ class Course:
         return tile["x"] + dx, tile["y"] + dy, self.floors.get(place, tile["z"])
 
     def accepts(self, place, enter: dict) -> bool:
-        """Whether the tile at ``place`` takes the line in at ``enter`` (a zone cell takes it from any
-        side: the line ends there)."""
-        if place in self.zone_tiles:
-            return True
+        """Whether the tile at ``place`` takes the line in at ``enter``. A zone cell takes it from any
+        side (the line ends there), the entrance tile and an end tile only at their one connection."""
         tile = self.tiles.get(place)
+        role = self.design(tile).get("role") if tile else None
+        if place in self.zone_tiles and role != line_zone.ENTRANCE:
+            return True
         if tile is None:
             return False
-        design = self.design(tile)
-        if design.get("role") == "end":  # the one connection of an end tile must meet the line
+        if role in ("end", line_zone.ENTRANCE):
             return any(_same(p, enter) for p in self.edge_points(tile))
-        if is_goal(design):  # a finish picture of the committee takes the line from any side
-            return True
         return self.leave(tile, enter) is not None
 
     def start_entry(self, tile: dict) -> dict | None:
-        """Where the robot starts out: a start tile begins its line inside it; any other tile is
-        entered by the last route whose exit leads on to a tile (a lone tile: its first route)."""
-        if self.design(tile).get("role") == "start":
+        """Where the robot starts out: a start tile (or an exit tile, where the line begins again)
+        begins its line inside it; any other tile is entered by the last route whose exit leads on
+        to a tile (a lone tile: its first route)."""
+        if self.design(tile).get("role") in ("start", line_zone.EXIT):
             return _BEGIN if self.leave(tile, _BEGIN) else None
         found = None
         for r in self.routes(tile):
@@ -185,18 +165,6 @@ class Course:
         if found is None and self.routes(tile):
             found = self.routes(tile)[0]["enter"]
         return found
-
-    def restart_entry(self, tile: dict, door: str) -> dict | None:
-        """Where the line begins again on the exit tile: a start-role tile begins inside itself; any
-        other is entered by the route that comes in by the exit's ``door`` side, else by the first
-        route in side order north, east, south, west."""
-        if self.design(tile).get("role") == "start":
-            return _BEGIN if self.leave(tile, _BEGIN) else None
-        routes = sorted(self.routes(tile), key=lambda r: SIDES.index(r["enter"]["side"]))
-        found = next(
-            (r for r in routes if r["enter"]["side"] == door), routes[0] if routes else None
-        )
-        return found["enter"] if found else None
 
     def neighbours(self, place) -> list[tuple]:
         """The tiles whose edge points meet this tile's (same point on the touching edge)."""
@@ -246,7 +214,7 @@ def route(doc: dict, designs: dict | None = None) -> dict:
     start = doc.get("start")
     tile = course.tiles.get((start["x"], start["y"], start["z"])) if start else None
     enter = course.start_entry(tile) if tile else None
-    exits = line_zone.marks(doc, line_zone.EXIT) if course.zone_tiles else []
+    exits = line_zone.marks(doc, line_zone.EXIT, course.designs) if course.zone_tiles else []
     restart = course.tiles.get(tuple(exits[0]["tile"])) if exits else None
     reached, seen, restarted, end = set(), set(), False, "none"
     while tile is not None and enter is not None:
@@ -267,10 +235,10 @@ def route(doc: dict, designs: dict | None = None) -> dict:
         if out is None:
             end = "left"
             break
-        if course.zone(beyond):
+        if course.zone(beyond) and course.accepts(beyond, _across(out)):
             passage["zone"] = True
             again = restart is not None and not restarted
-            enter = course.restart_entry(restart, exits[0]["wall"]) if again else None
+            enter = course.start_entry(restart) if again else None
             end = "zone"
             tile, restarted = restart, True
             continue

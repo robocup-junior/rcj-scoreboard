@@ -2,7 +2,9 @@
 
 ``line_doc(["h* h dead_w"])``: one row of three tiles, ``*`` marks the start tile, ``.`` is no tile
 (a cell of the evacuation zone has none). ``elements`` puts things on tiles: ``{(x, y): {"obstacle":
-1, "checkpoint": True}}``; a type placed on a wall takes the side: ``{"zone_entrance": "north"}``.
+1, "checkpoint": True}}``. The evacuation zone's entrance and exit are tiles of a role (D89): ``in_n`` is
+an entrance tile whose one connection (its door) is the north edge, ``out_e`` an exit tile whose line
+goes on east; ``in_e``, ``out_s`` and so on for the other sides.
 ``walls``: ``[(x, y, "north" | "west")]``. The designs (rotation 0 everywhere) name the sides the
 line joins. The map embeds the library's seed types of the Line league (and ``extra_types``).
 """
@@ -26,16 +28,21 @@ DESIGNS = {
     },
     # two ways in, both leave east (a start tile that is also the exit tile of the zone)
     "ws_e": {"paths": {"west": "east", "south": "east"}},
-    "goal": {"paths": {"west": "east"}, "goal": True},
+    # the end tile takes the line in from any side (a test tile: a real one has one connection)
+    "goal": {"paths": {"west": "east", "north": "south"}, "role": "end"},
     "stub": {"paths": {"west": "east", "east": "west"}},
+    **{
+        f"{short}_{side[0]}": {"paths": {side: side}, "role": role}
+        for short, role in (("in", "zone_entrance"), ("out", "zone_exit"))
+        for side in ("north", "east", "south", "west")
+    },
 }
 
 
-# A zone of cells (1, 1) to (3, 1), no tiles on them: the entrance on the north edge of (1, 1), where
-# the line comes in, the exit on the west edge of the tile (4, 1) beside the zone, and walls round
-# the rest of its border. Row 0 runs to the entrance, the line begins again on (4, 1).
-ZONE_ROWS = ["h* ws . . . .", ". . . . h goal", ". . . . . ."]
-ZONE_MARKS = {(1, 1): {"zone_entrance": "north"}, (4, 1): {"zone_exit": "west"}}
+# A zone of cells (1, 1) to (3, 1): the entrance tile on (1, 1), its door the north edge where the line
+# comes in, the exit tile (4, 1) beside the zone, and walls round the rest of its border. Row 0 runs to
+# the entrance, the line begins again on (4, 1) and goes on east.
+ZONE_ROWS = ["h* ws . . . .", ". in_n . . out_e goal", ". . . . . ."]
 ZONE_WALLS = [(1, 1, "west"), (2, 1, "north"), (3, 1, "north")] + [
     (x, 2, "north") for x in (1, 2, 3)
 ]
@@ -106,8 +113,8 @@ def library_designs(stage=None):
             [{"input": "in_gap", "count": 1}],
             {"left": "right", "right": "left"},
         ),
-        "zone": ("Zone", "ev1.png", [], {}),
-        "exit": ("Exit", "exit.png", [], {"bottom": "top"}),
+        "dead_end": ("Dead end", "tile-5.png", [], {"left": "left"}),
+        "dead_end_2": ("Dead end 2", "tile-6.png", [], {"bottom": "bottom"}),
     }
     rule_set = rule_set_for(stage) if stage is not None else None
     made = {}

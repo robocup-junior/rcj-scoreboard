@@ -412,9 +412,14 @@ class RescuePublishedRound(models.Model):
 
 class RescueTileDesign(models.Model):
     """A Line tile in the site library: a shipped picture or a drawing of shapes, its role (normal,
-    start, end), the per-tile ``links`` to rule set inputs (``[{"input", "count"}]``) and the library
-    rule sets it belongs to. Site level, not audited: it has no tournament to log under (as the
-    document types).
+    start, end, evacuation zone entrance or exit; D89), the per-tile ``links`` to rule set inputs
+    (``[{"input", "count"}]``) and the library rule sets it belongs to. Site level, not audited: it has
+    no tournament to log under (as the document types).
+
+    A tile that ships with the app has a ``bundled_id`` (the shipped file's stable id, never reused; the
+    name is editable and nothing looks a tile up by it), the ``bundled_version`` it was loaded at and the
+    ``bundled_hash`` of the content it was loaded with: a row whose content no longer hashes to it was
+    edited by an admin and a later load leaves it alone (D91; :mod:`rescue.maps.tile_library.library`).
 
     ``shapes`` are the drawing (coloured lines and areas, in tile millimetres); ``edges`` the points
     where its line meets the tile's edges, derived from them whenever the design is saved. A picture
@@ -430,10 +435,12 @@ class RescueTileDesign(models.Model):
         NORMAL = "normal", "Normal"
         START = "start", "Start"
         END = "end", "End"
+        ZONE_ENTRANCE = "zone_entrance", "Evacuation zone entrance"
+        ZONE_EXIT = "zone_exit", "Evacuation zone exit"
 
     name = models.CharField(max_length=120, unique=True)
     kind = models.CharField(max_length=10, choices=Kind.choices)
-    role = models.CharField(max_length=10, choices=Role.choices, default=Role.NORMAL)
+    role = models.CharField(max_length=16, choices=Role.choices, default=Role.NORMAL)
     image = models.CharField(
         max_length=80,
         blank=True,
@@ -449,15 +456,29 @@ class RescueTileDesign(models.Model):
         related_name="tile_designs",
         limit_choices_to={"tournament__isnull": True, "archived": False},
     )
-    builtin = models.BooleanField(default=False)
+    bundled_id = models.CharField(max_length=40, blank=True)
+    bundled_version = models.PositiveIntegerField(default=0)
+    bundled_hash = models.CharField(max_length=64, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ["id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["bundled_id"],
+                condition=~models.Q(bundled_id=""),
+                name="rescue_tiledesign_bundled_id_uniq",
+            )
+        ]
 
     def __str__(self):
         return self.name
+
+    @property
+    def builtin(self) -> bool:
+        """Whether the tile ships with the app (it cannot be deleted)."""
+        return bool(self.bundled_id)
 
     def clean(self):
         super().clean()

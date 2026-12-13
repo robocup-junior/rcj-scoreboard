@@ -11,13 +11,14 @@
     <input type="hidden" name="action" value="load">
     <button type="submit" class="btn btn-outline-secondary btn-field">Load the bundled tiles</button>
   </form>
-  <p class="muted mt-3 mb-0">"Load the bundled tiles" adds the committee's tiles that ship with the app, tagged with the bundled Line rule sets, and resets the ones you have changed to the committee's version (shapes, role and links). Tags you set stay. Tiles you copied or drew are never touched. "New drawing" opens the tile editor; a drawn tile can be edited and copied (a shipped drawing keeps its name), a shipped picture only has its rule sets and links changed. Tick tiles to set the rule sets of several at once.</p>
+  <a class="btn btn-outline-secondary btn-field" href="{{ pdf_url }}">Export tile set (PDF)</a>
+  <p class="muted mt-3 mb-0">"Load the bundled tiles" adds the committee's tiles that ship with the app, tagged with the bundled Line rule sets, and brings in a newer version of one when the app ships it. A tile you edited is never overwritten, and tiles you copied or drew are never touched; tags you set stay. "New drawing" opens the tile editor; a drawn tile can be edited and copied, a shipped picture only has its name, rule sets and links changed. Tick tiles to set the rule sets of several at once. "Export tile set (PDF)" prints the tiles shown (with the filters below applied), each drawn to scale (1:5) with its name under it.</p>
 {% endcard %}
 
 {% include "_saved_filter_bar.html" with controls="rescue/_tile_filter_controls.html" live=1 %}
 
 {% card title="Line tiles" count=rows|length flush=True %}
-  <p class="card-intro">A tile belongs to the rule sets it is tagged with: a map in a tournament can use the tiles of its stage's rule set, and the public builder can use all of them. A tile's links (gaps, intersections, seesaw, ...) point at the rule set's inputs and are kept when a map in a tournament takes the tile; a link the rule set lacks is cleared with a note. The role says whether a tile is a start or end tile.</p>
+  <p class="card-intro">A tile belongs to the rule sets it is tagged with: a map in a tournament can use the tiles of its stage's rule set, and the public builder can use all of them. A tile's links (gaps, intersections, seesaw, ...) point at the rule set's inputs and are kept when a map in a tournament takes the tile; a link the rule set lacks is cleared with a note. The role says whether a tile is a start or end tile, or the entrance or exit of the evacuation zone.</p>
   {% if rows %}
   <div class="table-wrap">
     <table class="table table-sm table-borderless align-middle" data-sortable id="tile-designs" aria-label="Line tiles">

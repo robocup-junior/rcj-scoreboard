@@ -32,21 +32,20 @@ floor. Sides are ``north``, ``east``, ``south``, ``west``; corners ``ne``, ``se`
                 placement, never what is computed (the linear / floating kind of a tile is not
                 stored). ``wall`` (north, east, south, west) for a type placed on a wall,
                 ``corner`` (ne, se, sw, nw) for a type placed in a corner; icon and fill placements
-                have neither. The evacuation zone's entrance and exit are placements of types with
-                the ``zone_entrance`` and ``zone_exit`` effects, on the wall that is their door
-                (:mod:`rescue.maps.line_zone`). A floor change is an element of the built-in type ``floor_change``:
+                have neither. A floor change is an element of the built-in type ``floor_change``:
                 ``attrs.to`` is the target floor, the same x, y there is its partner (derived).
                 Ids are stable (``<type>@x,y,z#<wall, corner or n>``), never reused for another type.
     -- Line only --
     tiles       [{x, y, z, design, rotation: 0 | 90 | 180 | 270, mirror}]  every placed tile
     tile_set    {id, designs: {<design id>: {name?, kind, role, image, shapes, edges, links, paths,
-                goal?, source?}}}. ``id`` is the tile set the builder chose (``all``,
+                source?}}}. ``id`` is the tile set the builder chose (``all``,
                 ``tagged``). ``kind`` is ``drawing`` (``shapes``: :mod:`rescue.maps.tile_library.
                 drawing`) or ``picture`` (``image``, ``paths``); ``edges`` (where the line meets the
                 tile's edges, in mm) and, for a drawing, ``paths`` (the sides the line joins) are
                 derived on read; ``links`` is ``[{input, count}]``, what the tile gives the rule set
-                (a gap, an intersection); ``role`` normal, start or end; ``goal``: the route ends on
-                it (so does role ``end``).
+                (a gap, an intersection); ``role`` normal, start, end, zone_entrance or zone_exit (the
+                route ends at an end tile; the evacuation zone is the flood from the entrance tile and
+                the line begins again on the exit tile, :mod:`rescue.maps.line_zone`).
     path        {count, evacuation_lop_index}   worked out from the route on every read
     victims     {live, dead}
     route       {end, passages}  worked out on every read from the start tile and the designs
@@ -239,9 +238,11 @@ def canonical_design(key, design) -> dict:
         raise MapFormatError(f"Design {key}: the kind is drawing or picture.")
     role = design.get("role", "normal")
     if role not in connections.ROLES:
-        raise MapFormatError(f"Design {key}: the role is normal, start or end.")
+        raise MapFormatError(
+            f"Design {key}: the role is normal, start, end, zone_entrance or zone_exit."
+        )
     paths = _design_paths(design.get("paths"), key)
-    read = line_route.connection_design(
+    read = connections.document_design(
         {"kind": kind, "role": role, "shapes": shapes, "paths": paths}
     )
     if kind == "drawing":  # a drawing's paths and edges are worked out from its shapes
@@ -258,7 +259,6 @@ def canonical_design(key, design) -> dict:
         "edges": connections.design_edges(read),
         "links": links,
         "paths": paths,
-        **({"goal": True} if design.get("goal") else {}),
         "source": _text(design.get("source", ""), f"Design {key}: the source", empty=True),
     }
 

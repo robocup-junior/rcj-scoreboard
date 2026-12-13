@@ -454,6 +454,7 @@ ROOT = {
     "rescue_tiles:library_copy": R_NONE,
     "rescue_tiles:library_new": R_NONE,
     "rescue_tiles:library_preview": R_NONE,
+    "rescue_tiles:library_pdf": R_NONE,
     "rescue_elements:library": R_NONE,  # the site element type library, not tournament rows
     "rescue_elements:library_new": R_NONE,
     "rescue_elements:library_edit": R_NONE,

@@ -11,18 +11,18 @@ from rescue.maps.path_checks import line_path_problems, maze_path_problems
 from rescue.rules import library
 from rescue.rules.layout.check import MUST, NOTE, TODO
 from rescue.rules.models import RescueRuleSet
-from rescue.tests.line_map_helpers import ZONE_MARKS, ZONE_ROWS, ZONE_WALLS, line_doc
+from rescue.tests.line_map_helpers import ZONE_ROWS, ZONE_WALLS, line_doc
 
-ENTRANCE = {(1, 1): {"zone_entrance": "north"}}
+SMALL_ZONE = ["h* ws .", ". in_n .", ". . ."]
 SMALL_WALLS = [(1, 1, "west"), (1, 2, "west"), (2, 1, "north")]
 
-ZONED = {"rows": ZONE_ROWS, "elements": ZONE_MARKS, "walls": ZONE_WALLS}
+ZONED = {"rows": ZONE_ROWS, "walls": ZONE_WALLS}
 
 
 def zoned(**changes):
-    """The map with the zone of the helpers, ``changes`` overriding rows, elements or walls."""
+    """The map with the zone of the helpers, ``changes`` overriding rows or walls."""
     use = {**ZONED, **changes}
-    return line_doc(use["rows"], use["elements"], walls=use["walls"])
+    return line_doc(use["rows"], walls=use["walls"])
 
 
 def codes(problems):
@@ -38,7 +38,9 @@ def test_a_map_with_no_start_tile_is_left_to_the_checks_card():
     assert line_path_problems(line_doc(["h h goal"])) == []
 
 
-NO_EXIT_TILE = [ZONE_ROWS[0], ". . . . . goal", ZONE_ROWS[2]]
+# an exit tile with two connections: the line cannot begin inside it
+NO_EXIT_LINE = [ZONE_ROWS[0], ". in_n . . out_bad goal", ZONE_ROWS[2]]
+BAD_EXIT = {"out_bad": {"paths": {"west": "east", "east": "west"}, "role": "zone_exit"}}
 
 
 @pytest.mark.parametrize(
@@ -55,26 +57,29 @@ NO_EXIT_TILE = [ZONE_ROWS[0], ". . . . . goal", ZONE_ROWS[2]]
         # a tile of the course nothing joins
         (zoned(rows=[*ZONE_ROWS, "h . h . . ."]), {"tile-off-route"}),
         # an entrance only ends the route there: no end tile needed
-        (line_doc(["h* ws .", ". . .", ". . ."], ENTRANCE, walls=SMALL_WALLS), set()),
+        (line_doc(SMALL_ZONE, walls=SMALL_WALLS), set()),
         # the entrance is never reached
         (
             zoned(rows=["h* h . . . .", *ZONE_ROWS[1:]]),
             {"route-left", "route-no-zone", "tile-off-route"},
         ),
-        # the line enters the zone, but no tile begins it again on the exit
-        (zoned(rows=NO_EXIT_TILE), {"route-no-exit", "tile-off-route"}),
+        # the line enters the zone, but the exit tile cannot begin it again
+        (
+            line_doc(NO_EXIT_LINE, walls=ZONE_WALLS, extra_designs=BAD_EXIT),
+            {"route-no-exit", "tile-off-route"},
+        ),
         # an exit with no entrance, two of either
         (
-            line_doc(["h* h goal", ". . ."], {(1, 1): {"zone_exit": "north"}}),
-            {"zone-exit-no-entrance"},
+            line_doc(["h* h goal .", ". . . out_n"]),
+            {"zone-exit-no-entrance", "tile-off-route"},
         ),
         (
-            zoned(elements={**ZONE_MARKS, (3, 1): {"zone_entrance": "south"}}),
+            zoned(rows=[ZONE_ROWS[0], ". in_n . in_s out_e goal", ZONE_ROWS[2]]),
             {"zone-two-entrances"},
         ),
         (
-            zoned(elements={**ZONE_MARKS, (5, 1): {"zone_exit": "east"}}),
-            {"zone-two-exits"},
+            zoned(rows=[*ZONE_ROWS[:2], "out_e . . . . ."]),
+            {"zone-two-exits", "tile-off-route"},
         ),
         # a gap in the zone's walls: the zone is not closed (the line comes from inside it)
         (zoned(walls=ZONE_WALLS[1:]), {"zone-not-closed", "route-no-end"}),

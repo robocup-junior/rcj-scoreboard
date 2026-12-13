@@ -39,7 +39,7 @@
         <div class="btn-group" role="group" aria-labelledby="tile-role-label">
           {% for value, label in form.role.field.choices %}<button type="button" class="btn btn-sm btn-outline-secondary" data-role="{{ value }}" aria-pressed="false">{{ label }}</button>{% endfor %}
         </div>
-        <div class="form-text">A start or end tile has exactly one connection and looks different from a normal tile.</div>
+        <div class="form-text">A start, end, entrance or exit tile has exactly one connection and looks different from a normal tile. The line of an entrance tile comes in by its connection (the evacuation zone lies behind it); an exit tile is where the line begins again, going on by its connection.</div>
       </div>
       <ul class="tile-editor-problems" data-problems aria-label="Problems with this tile"></ul>
       <p class="tile-editor-status muted" data-status role="status" aria-live="polite"></p>

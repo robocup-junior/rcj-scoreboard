@@ -1,7 +1,7 @@
 """The tile designs a Line map builder offers, as the page's data (D45, D67, D68).
 
 A **palette design** is what the browser places and embeds in a map's file: ``{id, name, kind, role,
-image, shapes, edges, links, svg, paths, goal, tagged, library}`` plus ``attrs`` and ``drawing``,
+image, shapes, edges, links, svg, paths, tagged, library}`` plus ``attrs`` and ``drawing``,
 which only the route and the file of version 1 still read. ``id`` is the key the document's
 ``tile_set.designs`` keeps it under (``lib-<pk>`` for a library design); ``shapes``, ``edges`` and
 ``links`` are the design as :mod:`rescue.maps.tile_library.connections` reads it; ``paths`` use the
@@ -22,7 +22,6 @@ import copy
 import functools
 import json
 
-from rescue.maps import line_route
 from rescue.maps.tile_library import connections, drawing, library, sets
 from rescue.models import RescueTileDesign
 
@@ -59,7 +58,6 @@ def _entry(key: str, name: str, design: dict, *, image: str, tagged: bool, libra
         "links": sets.canonical_links(design.get("links", [])),
         "svg": drawing.to_svg(shapes) if is_drawing else "",
         "paths": document_paths(connections.design_paths({**design, "shapes": shapes})),
-        "goal": (not is_drawing) and image in line_route.GOAL_IMAGES,
         "attrs": _attrs(design.get("links", [])),
         "drawing": {"size_mm": drawing.SIZE_MM, "strokes": shapes} if is_drawing else None,
         "tagged": tagged,
@@ -92,7 +90,7 @@ def from_document(key: str, design: dict) -> dict:
     links = design.get("links") or [
         {"input": f"in_{t}", "count": n} for t, n in design.get("attrs", {}).items()
     ]
-    found = _entry(
+    return _entry(
         key,
         design.get("name") or key,
         {
@@ -108,7 +106,6 @@ def from_document(key: str, design: dict) -> dict:
         tagged=False,
         library=False,
     )
-    return {**found, "goal": bool(design.get("goal"))}
 
 
 def chosen(doc: dict, rule_set) -> str:
@@ -132,7 +129,7 @@ def bundled_designs() -> list[dict]:
 def _read_bundled() -> list[dict]:
     """The committee's bundled designs as palette entries, read from the bundled file without the
     database: what the public builder offers when the site library was never loaded, so its Line
-    palette is never empty. Their ids are ``bundled-<name>``."""
+    palette is never empty. Their ids are ``bundled-<id>`` (the shipped file's stable id, D91)."""
     data = json.loads(library.BUNDLED.read_text(encoding="utf-8"))
     found = []
     for tile in data["tiles"]:
@@ -146,7 +143,7 @@ def _read_bundled() -> list[dict]:
         }
         found.append(
             _entry(
-                f"bundled-{tile['name']}",
+                f"bundled-{tile['id']}",
                 tile["name"],
                 design,
                 image="" if drawn else tile["image"],

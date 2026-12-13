@@ -14,7 +14,7 @@ from rescue.maps import line_route, line_zone, model
 from rescue.rules import library
 from rescue.rules.graph.evaluate import evaluate
 from rescue.rules.models import RescueRuleSet
-from rescue.tests.line_map_helpers import ZONE_MARKS, ZONE_ROWS, ZONE_WALLS, line_doc, route_of
+from rescue.tests.line_map_helpers import ZONE_ROWS, ZONE_WALLS, line_doc, route_of
 
 FIXTURES = json.loads((Path(__file__).parent / "fixtures/line_route.json").read_text("utf-8"))
 LINE = next(
@@ -90,56 +90,75 @@ def test_the_walk_stops_when_it_would_repeat_a_passage():
     assert len(walk["passages"]) == 4
 
 
-# The zone is walls plus doors (D80). A small one: cells (1, 1), (2, 1), (1, 2), (2, 2) of a 3 x 3 map,
-# the entrance on the north edge of (1, 1), where the line from (1, 0) comes in. They hold no tile.
+# The zone is walls plus an entrance tile and an exit tile (D80, D89). A small one: cells (1, 1), (2, 1),
+# (1, 2), (2, 2) of a 3 x 3 map, the entrance tile on (1, 1) with its door on the north edge, where
+# the line from (1, 0) comes in.
 SMALL_WALLS = [(1, 1, "west"), (1, 2, "west"), (2, 1, "north")]
-ENTRANCE = {(1, 1): {"zone_entrance": "north"}}
+SMALL_ZONE = ["h* ws .", ". in_n .", ". . ."]
 
 
 def test_a_map_with_walls_but_no_entrance_has_no_zone():
     doc = line_doc(["h* ws .", ". goal .", ". . ."], walls=SMALL_WALLS)
     assert end(doc) == "goal"
     assert not any(p["zone"] for p in doc["route"]["passages"])
+    assert line_zone.tiles(doc) == frozenset()
 
 
 def test_with_an_entrance_only_the_line_ends_at_the_entrance():
-    doc = line_doc(["h* ws .", ". . .", ". . ."], ENTRANCE, walls=SMALL_WALLS)
+    doc = line_doc(SMALL_ZONE, walls=SMALL_WALLS)
     assert end(doc) == "zone"
     assert [p["zone"] for p in doc["route"]["passages"]] == [False, True]
     assert line_zone.tiles(doc) == {(1, 1, 0), (2, 1, 0), (1, 2, 0), (2, 2, 0)}
 
 
 def test_with_an_exit_the_line_begins_again_on_the_exit_tile():
-    doc = line_doc(ZONE_ROWS, ZONE_MARKS, walls=ZONE_WALLS)
+    doc = line_doc(ZONE_ROWS, walls=ZONE_WALLS)
     assert end(doc) == "goal"
     assert [p["zone"] for p in doc["route"]["passages"]] == [False, True, False, False]
-    # entered on the exit's door side (the west edge) and out the other way
-    assert route_of(doc)[2] == (4, 1, "west", "east")
-    assert line_zone.tiles(doc) == {
-        (1, 1, 0),
-        (2, 1, 0),
-        (3, 1, 0),
-    }  # the exit's door shuts the flood
+    # the line begins inside the exit tile, like a start tile, and goes on by its one connection
+    assert route_of(doc)[2] == (4, 1, None, "east")
+    # the exit tile is outside the zone: the flood stops at it
+    assert line_zone.tiles(doc) == {(1, 1, 0), (2, 1, 0), (3, 1, 0)}
 
 
-def test_an_exit_tile_that_is_not_placed_leaves_the_line_in_the_zone():
-    doc = line_doc([ZONE_ROWS[0], ". . . . . goal", ZONE_ROWS[2]], ZONE_MARKS, walls=ZONE_WALLS)
-    assert end(doc) == "zone"
-    assert len(doc["route"]["passages"]) == 2
+def test_the_exit_tile_decides_where_the_line_goes_on():
+    """The same zone with the exit tile's connection turned: the line goes on south, not east."""
+    doc = line_doc([ZONE_ROWS[0], ". in_n . . out_s .", ". . . . goal ."], walls=ZONE_WALLS)
+    assert route_of(doc)[2] == (4, 1, None, "south")
+    assert end(doc) == "goal"
 
 
 def test_an_exit_without_an_entrance_is_no_zone():
-    doc = line_doc(["h* h goal", ". . ."], {(1, 1): {"zone_exit": "north"}})
+    doc = line_doc(["h* h goal", ". out_n ."])
     assert end(doc) == "goal"
     assert line_zone.tiles(doc) == frozenset()
 
 
-def test_the_restart_enters_the_exit_tile_by_the_first_side_when_the_door_side_has_no_line():
-    """The exit's door faces west but the tile's line joins south and east: a call, the first side
-    in order north, east, south, west."""
-    exits = {**ENTRANCE, (4, 1): {"zone_exit": "west"}}
-    doc = line_doc([ZONE_ROWS[0], ". . . . es goal", ". . . . . ."], exits, walls=ZONE_WALLS)
-    assert route_of(doc)[2][:3] == (4, 1, "east")
+def test_the_door_of_the_entrance_tile_is_where_the_zone_stops():
+    """The door is the entrance tile's connection. With the door on the east edge the north edge is
+    open: the flood leaks into the tile the line comes from, so the zone is not closed."""
+    doc = line_doc(["h* ws .", ". in_e .", ". . ."], walls=SMALL_WALLS)
+    assert (1, 0, 0) in line_zone.tiles(doc)
+    assert (1, 0, 0) in line_zone.leaks(doc, line_zone.tiles(doc), [(1, 0, 0)])
+
+
+def test_the_entrance_tile_takes_the_line_in_only_at_its_connection():
+    """A route that reaches the entrance on a side that is not its connection is left there."""
+    doc = line_doc(["h* h in_n"], walls=[(2, 0, "west")])  # the line comes in by the west edge
+    assert line_zone.tiles(doc) == {(2, 0, 0)}
+    assert line_route.route(doc)["end"] == "left"
+    assert not any(p["zone"] for p in doc["route"]["passages"])
+
+
+def test_the_door_turns_and_mirrors_with_the_placed_tile():
+    doc = line_doc(["h* ws .", ". in_n .", ". . ."], walls=SMALL_WALLS)
+    entrance = next(t for t in doc["tiles"] if (t["x"], t["y"]) == (1, 1))
+    entrance["rotation"] = 90
+    assert line_zone.marks(doc, line_zone.ENTRANCE)[0]["wall"] == "east"
+    entrance["mirror"] = True  # a mirror turns east and west, not north: the door stays east
+    assert line_zone.marks(doc, line_zone.ENTRANCE)[0]["wall"] == "east"
+    entrance["rotation"] = 0  # mirrored and not turned: a north door stays north
+    assert line_zone.marks(doc, line_zone.ENTRANCE)[0]["wall"] == "north"
 
 
 def test_a_checkpoint_ends_a_stretch_once_however_often_the_route_passes_it():
@@ -179,19 +198,18 @@ def test_a_dead_end_out_and_back_scores_a_hazard_twice():
 
 def test_a_repeat_in_the_same_direction_scores_once():
     """After the evacuation zone the line runs over the same tile the same way again."""
-    rows = ["ws_e* h ws", ". . ."]
-    # start and exit are one tile: out east, over the obstacle, into the zone (the whole row below, its
-    # exit door the south edge of the start tile), back the same way
-    zoned = {**OBSTACLE, (2, 1): {"zone_entrance": "north"}, (0, 0): {"zone_exit": "south"}}
-    doc = line_doc(rows, zoned, walls=[(1, 1, "north")])
+    # out east over the obstacle and into the zone (the entrance tile below the last tile), then the
+    # exit tile below the junction begins the line again: up onto the junction, east over the obstacle
+    rows = ["h* ws_e h ws", ". out_n . in_n"]
+    walls = [(2, 1, "north")]
+    obstacle = {(2, 0): {"obstacle": 1}}
+    doc = line_doc(rows, obstacle, walls=walls)
     assert doc["route"]["end"] == "zone"
-    passes = [p for p in doc["route"]["passages"] if p["tile"] == [1, 0, 0]]
+    passes = [p for p in doc["route"]["passages"] if p["tile"] == [2, 0, 0]]
     assert len(passes) == 2
     assert (passes[0]["enter"], passes[0]["exit"]) == (passes[1]["enter"], passes[1]["exit"])
     values, with_it = tick_all(doc)
-    _, without = tick_all(
-        line_doc(rows, {k: v for k, v in zoned.items() if k != (1, 0)}, walls=[(1, 1, "north")])
-    )
+    _, without = tick_all(line_doc(rows, walls=walls))
     assert values["in_obstacle"] == [{"done": True}]
     assert with_it - without == 20
 
@@ -209,9 +227,7 @@ def test_a_tile_crossed_on_two_branches_scores_twice():
 
 
 def test_hazards_in_the_evacuation_zone_never_score():
-    doc = line_doc(
-        ["h* ws .", ". . .", ". . ."], {**ENTRANCE, (2, 2): {"obstacle": 1}}, walls=SMALL_WALLS
-    )
+    doc = line_doc(SMALL_ZONE, {(2, 2): {"obstacle": 1}}, walls=SMALL_WALLS)
     assert obstacle_rows(doc) == []
 
 

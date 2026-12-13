@@ -8,7 +8,7 @@ One pure module, used by the map format, the library pages and the public builde
      "colour": "#111827",
      "role": "" | "start",
      "link": {"input": "in_victims", "values": {"type": "other"}} | None,
-     "effects": {"no_entry": false, "ends_stretch": false, "zone_entrance": false, "zone_exit": false},
+     "effects": {"no_entry": false, "ends_stretch": false},
      "fields": [{"key", "label", "kind": "text" | "number" | "tick" | "choice" | "rings",
                  "show_on_map": false, ...}],
      "source": "library:cognitive" | "tournament:12" | "builtin" | "", "hash": ""}
@@ -37,8 +37,6 @@ LEAGUES = ("line", "maze", "")
 EFFECTS = {
     "no_entry": "Robot may not enter (counts as walled all round)",
     "ends_stretch": "Ends a stretch (the route is cut into stretches here)",
-    "zone_entrance": "Evacuation zone entrance: the line ends here",
-    "zone_exit": "Evacuation zone exit: the line begins again here",
 }
 #: Roles an element type may carry (spec D86), declared once like the effects: name -> what it means,
 #: in the words of the type form's select. A role is for a placement on a whole tile (``icon`` or

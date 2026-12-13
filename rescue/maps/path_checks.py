@@ -204,10 +204,10 @@ def mismatched_pairs(doc: dict, designs: dict | None = None) -> list[tuple]:
             if spot in zone or (other["x"], other["y"], other["z"]) in zone:
                 continue
             if not connections.neighbours_match(
-                line_route.connection_design(a),
+                connections.document_design(a),
                 t["rotation"],
                 t["mirror"],
-                line_route.connection_design(b),
+                connections.document_design(b),
                 other["rotation"],
                 other["mirror"],
                 side,

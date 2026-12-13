@@ -521,6 +521,7 @@ EXPECTED_GATES = {
         "rescue_tiles:library_copy",
         "rescue_tiles:library_new",
         "rescue_tiles:library_preview",
+        "rescue_tiles:library_pdf",
         "rescue_elements:library",
         "rescue_elements:library_new",
         "rescue_elements:library_edit",

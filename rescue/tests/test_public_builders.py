@@ -209,5 +209,5 @@ def test_a_line_made_in_the_public_builder_imports_with_its_tile_designs_under_t
 def test_the_public_line_palette_offers_the_bundled_tiles_when_the_site_library_is_empty():
     assert not RescueTileDesign.objects.exists()
     palette = public_builder_context("line")["builder_environment"]["palette"]
-    assert "bundled-tile-0" in palette and len(palette) >= 80
+    assert "bundled-rcj-line-001" in palette and len(palette) >= 80
     assert not RescueTileDesign.objects.exists()  # read from the bundled file, nothing written

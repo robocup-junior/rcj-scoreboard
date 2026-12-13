@@ -49,23 +49,30 @@ GOOD_IOU = 0.935  # a fit this close is good enough; among those the fewest shap
 TOLERANCES = (1.8, 1.4, 1.0, 0.7, 0.5)
 EDGE_SNAP_MM = 10  # a line that meets a side within this of its middle is moved onto the middle
 SIDE_OF = {"left": "west", "top": "north", "right": "east", "bottom": "south"}
-#: Pictures that stay pictures whatever the trace says, and why.
+#: Pictures that stay pictures whatever the trace says, by the tile's stable id, and why.
 KEEP = {
-    "tile-58": "the picture draws the line as a hollow outline: no solid line has its pixels",
-    "seesaw": "it carries the word 'Seesaw' in orange and a tilted ramp outline: a label, not shapes",
-    "ev1": "an evacuation zone picture: the palette knows the zone tile by its picture name (D80 drops zone tiles)",
-    "ev2": "an evacuation zone picture: the palette knows the zone tile by its picture name (D80 drops zone tiles)",
-    "ev3": "an evacuation zone picture: the palette knows the zone tile by its picture name (D80 drops zone tiles)",
+    "rcj-line-049": "the picture draws the line as a hollow outline: no solid line has its pixels",
 }
-#: The committee's finish tile: its red bar and black line end the route.
-ROLES = {"exit": "end"}
-#: Tiles where the committee's ``paths`` disagree with the picture. The organizer's decision: the
-#: picture wins. The drawing's edge points and routes come from the picture; only the drawing's own
-#: checks (``check_design``) and the overlap with the picture are required.
+#: Tiles where the committee's ``paths`` disagree with the picture, by id. The organizer's decision:
+#: the picture wins. The drawing's edge points and routes come from the picture; only the drawing's
+#: own checks (``check_design``) and the overlap with the picture are required.
 PICTURE_WINS = {
-    "tile-41": "the picture is a T with a stem to the top; the paths listed only left and right",
-    "tile-55": "the picture is a T whose line starts inside the tile and reaches only the bottom edge",
-    "exit": "the finish tile has one connection (the bottom edge): an end-role drawing",
+    "rcj-line-039": "the picture is a T with a stem to the top; the paths listed only left and right",
+    "rcj-line-046": "the picture is a T whose line starts inside the tile and reaches only the bottom edge",
+    "rcj-line-083": "the finish tile has one connection (the bottom edge): an end-role drawing",
+}
+#: What makes a tile of a role look different from a normal tile (``connections.check_design``) when
+#: its picture shows nothing of the kind: a filled green square where its line begins. Added to the
+#: drawing of a start tile, whose picture is a plain T.
+ROLE_MARKS = {
+    "start": [
+        {
+            "kind": "area",
+            "colour": drawing.MARKER_GREEN,
+            "width": 0,
+            "points": [[135, 135], [165, 135], [165, 165], [135, 165]],
+        }
+    ],
 }
 
 
@@ -782,7 +789,7 @@ def accept(entry, lines, score, role, centres, areas):
     design = {"kind": "drawing", "role": role, "shapes": shapes}
     want = connections.design_edges({"kind": "picture", "paths": paths})
     got = connections.design_edges(design)
-    if entry["name"] in PICTURE_WINS:
+    if entry["id"] in PICTURE_WINS:
         problems = connections.check_design(design)
         return (None, problems[0]) if problems else (shapes, None)
     if got != want:
@@ -801,17 +808,16 @@ def accept(entry, lines, score, role, centres, areas):
 def convert(entry):
     """``(shapes, role, iou, note)``: the drawing of one tile and how well it matches, or
     ``(None, None, iou, reason)`` when the tile stays a picture."""
-    name = entry["name"]
-    if name in KEEP:
-        return None, None, None, KEEP[name]
+    if entry["id"] in KEEP:
+        return None, None, None, KEEP[entry["id"]]
     rgb = load(entry["image"])
     cls = classes(rgb)
     if cls["other"].sum() > 120:
         return None, None, None, "it has colours other than black, green and red"
     sides = {SIDE_OF[s] for pair in entry["paths"].items() for s in pair if s in SIDE_OF}
-    role = ROLES.get(name, "normal")
+    role = entry.get("role", "normal")  # the role is the file's data, never found by name
     centres = blobs(cls["green"])
-    areas = [area_shape(p, "#c00000") for p in red_areas(cls["red"])]
+    areas = [*ROLE_MARKS.get(role, []), *(area_shape(p, "#c00000") for p in red_areas(cls["red"]))]
     black = cls["black"]
     est = estimate_width(black) if black.sum() else 15.0
     fits = [f for f in candidates(black, est, sides) if f[0] >= IOU_MIN]
@@ -839,14 +845,23 @@ def main():
     data = json.loads(BUNDLED.read_text(encoding="utf-8"))
     only = set(opts.only.split(",")) if opts.only else None
     done, kept = [], []
-    for entry in data["tiles"]:
+    for n, entry in enumerate(data["tiles"]):
+        if "id" not in entry:  # a tile added by hand: the next id, which is never used again (D91)
+            entry = data["tiles"][n] = {
+                "id": f"rcj-line-{data['next_id']:03d}",
+                "version": 1,
+                **entry,
+            }
+            data["next_id"] += 1
         if only and entry["name"] not in only:
             continue
-        for stale in ("shapes", "role", "iou"):
+        before = {k: entry.get(k) for k in CONTENT}
+        for stale in ("shapes", "iou"):  # the role stays: it is the file's data
             entry.pop(stale, None)
         shapes, role, score, note = convert(entry)
         if shapes is None:
             kept.append((entry["name"], score, note))
+            _bump(entry, before)
             print(
                 f"PICTURE  {entry['name']:10} {'' if score is None else f'{score:.3f}'}  {note}",
                 flush=True,
@@ -855,6 +870,7 @@ def main():
         entry["role"] = role
         entry["shapes"] = shapes
         entry["iou"] = round(score, 3)
+        _bump(entry, before)
         done.append((entry["name"], score, note))
         print(f"DRAWING  {entry['name']:10} {score:.3f}  {note}", flush=True)
     print(f"\n{len(done)} converted, {len(kept)} stay pictures")
@@ -862,8 +878,18 @@ def main():
         write(data, done, kept)
 
 
+#: What a tile's ``version`` counts: a change here is a new version, whatever the measured ``iou``.
+CONTENT = ("name", "image", "links", "paths", "role", "shapes")
+
+
+def _bump(entry, before):
+    """A tile whose content changed gets the next version (its ``id`` never changes)."""
+    if {k: entry.get(k) for k in CONTENT} != before:
+        entry["version"] += 1
+
+
 def write(data, done, kept):
-    data["version"] = 3
+    data["version"] = 4
     head = {k: v for k, v in data.items() if k != "tiles"}
     rows = [json.dumps(e, separators=(", ", ": ")) for e in data["tiles"]]
     BUNDLED.write_text(
@@ -897,7 +923,8 @@ def write(data, done, kept):
         "  - **tile-41**: a T whose stem reaches the top edge (the old `paths` listed only left and right).",
         "  - **tile-55**: a T whose line starts inside the tile and reaches only the bottom edge (the old `paths` also joined the top): a drawing with one connection.",
         "  - **exit**: the finish tile, an end-role drawing with one connection (the bottom edge) and its red bar.",
-        "- **ev1 to ev3**: the zone pictures (D80 takes zone tiles out); the palette finds a zone tile by its picture name.",
+        "- **Not shipped (D90)**: the seesaw (an element placed on a straight line) and ev1 to ev3 (the zone is its walls).",
+        "- **Roles and ids (D89, D91)**: every tile has a stable `id` and a `version` in the file; a tile's role is its own data. The finish tile `exit` has role end, tile-55 (the start tile) role start, with a green square where its line begins so that it looks different from a normal tile (`ROLE_MARKS`).",
         "- Markers are drawn at the rules' 25 mm; the pictures draw them from 25 to 64 mm. A green blob that sits beside two",
         "  branches (a corner of an intersection) becomes one marker per branch, so the drawing's routes are the",
         "  committee's `paths`.",

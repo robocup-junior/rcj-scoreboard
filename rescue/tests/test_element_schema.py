@@ -11,12 +11,7 @@ BASE = {"id": "cone", "name": "Cone", "placement": "corner"}
 def test_a_type_is_canonical_and_validating_it_again_changes_nothing():
     t = validate_type({**BASE, "colour": "#ABCDEF", "effects": {"no_entry": True}})
     assert t["colour"] == "#abcdef" and t["link"] is None and t["fields"] == []
-    assert t["effects"] == {
-        "no_entry": True,
-        "ends_stretch": False,
-        "zone_entrance": False,
-        "zone_exit": False,
-    }
+    assert t["effects"] == {"no_entry": True, "ends_stretch": False}
     assert validate_type(t) == t
 
 

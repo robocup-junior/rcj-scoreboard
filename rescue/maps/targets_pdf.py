@@ -99,18 +99,39 @@ def render(targets: list[dict]) -> bytes:
     """The PDF of ``targets`` (``{"rings": [colour letters, centre first], "state": text, "label":
     text}``), nine to an A4 page; one empty page when there are none."""
     pages = [targets[i : i + PER_PAGE] for i in range(0, len(targets), PER_PAGE)] or [[]]
-    # objects 1 catalog, 2 pages, 3 and 4 fonts; then a page and its content per page
+    return assemble(
+        [
+            "\n".join(_target(t, n % COLUMNS, n // COLUMNS) for n, t in enumerate(page))
+            for page in pages
+        ]
+    )
+
+
+def assemble(streams: list[str], images: dict[str, tuple[int, int, bytes]] | None = None) -> bytes:
+    """A PDF with one A4 page per content stream (PDF operators as text). The fonts ``/F1``
+    (Helvetica) and ``/F2`` (Helvetica-Bold) are on every page; ``images`` (name -> (width, height,
+    zlib-compressed RGB bytes)) are drawn with ``/<name> Do``."""
+    images = images or {}
+    # objects 1 catalog, 2 pages, 3 and 4 fonts, then the images, then a page and its content per page
     bodies: list[bytes] = [b"", b"", b"", b""]
+    xobjects = []
+    for name, (width, height, data) in images.items():
+        bodies.append(
+            f"<< /Type /XObject /Subtype /Image /Width {width} /Height {height} /ColorSpace /DeviceRGB "
+            f"/BitsPerComponent 8 /Filter /FlateDecode /Length {len(data)} >>\nstream\n".encode()
+            + data
+            + b"\nendstream"
+        )
+        xobjects.append(f"/{name} {len(bodies)} 0 R")
     kids = []
-    for page in pages:
-        stream = "\n".join(
-            _target(t, n % COLUMNS, n // COLUMNS) for n, t in enumerate(page)
-        ).encode("latin-1")
+    for page in streams:
+        stream = page.encode("latin-1")
         content_no = len(bodies) + 2
         kids.append(f"{len(bodies) + 1} 0 R")
         bodies.append(
             f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {_num(PAGE_W)} {_num(PAGE_H)}] "
-            f"/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents {content_no} 0 R >>".encode()
+            f"/Resources << /Font << /F1 3 0 R /F2 4 0 R >> /XObject << {' '.join(xobjects)} >> >> "
+            f"/Contents {content_no} 0 R >>".encode()
         )
         bodies.append(b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream")
     bodies[0] = b"<< /Type /Catalog /Pages 2 0 R >>"

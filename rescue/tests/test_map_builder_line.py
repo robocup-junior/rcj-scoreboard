@@ -20,7 +20,6 @@ from rescue.maps.tile_library import palette, sets
 from rescue.models import RescueMap, RescueTileDesign
 from rescue.tests.factories import RescueMapFactory
 from rescue.tests.line_map_helpers import (
-    ZONE_MARKS,
     ZONE_ROWS,
     ZONE_WALLS,
     library_designs,
@@ -73,7 +72,6 @@ def test_a_library_design_becomes_a_palette_design_with_the_documents_sides():
         "svg": "",
         "paths": {"west": "south", "south": "west"},
         "attrs": {},
-        "goal": False,
         "drawing": None,
         "tagged": True,
         "library": True,
@@ -208,13 +206,13 @@ def test_no_start_tile_is_a_to_do_and_a_route_that_goes_nowhere_a_must_fix():
 
 
 def test_a_course_from_the_start_through_the_zone_to_the_end_tile_has_no_route_problem():
-    doc = line_doc(ZONE_ROWS, ZONE_MARKS, walls=ZONE_WALLS)
+    doc = line_doc(ZONE_ROWS, walls=ZONE_WALLS)
     assert not {c for c in codes(doc) if c.startswith("route")}
 
 
 def test_the_form_works_out_the_path_from_the_route(host_client, tournament):
     stage = _run_stage(tournament)
-    doc = line_doc(ZONE_ROWS, {(0, 0): {"checkpoint": True}, **ZONE_MARKS}, walls=ZONE_WALLS)
+    doc = line_doc(ZONE_ROWS, {(0, 0): {"checkpoint": True}}, walls=ZONE_WALLS)
     _stage, map_, url = line_map(tournament, doc, stage)
     sent = {**doc, "path": {"count": 99, "evacuation_lop_index": 9}}
     resp = host_client.post(
@@ -222,9 +220,6 @@ def test_the_form_works_out_the_path_from_the_route(host_client, tournament):
         {
             "action": "save",
             "name": "Final",
-            "width": 6,
-            "length": 3,
-            "height": 1,
             "live_victims": 3,
             "dead_victims": 2,
             "definition_json": json.dumps(sent),
@@ -267,7 +262,7 @@ def test_the_preview_adds_the_maximum_score_of_a_course_that_reaches_the_exit(
     host_client, tournament
 ):
     _stage, _map, url = line_map(tournament)
-    on_screen = line_doc(ZONE_ROWS, {(0, 0): {"obstacle": 1}, **ZONE_MARKS}, walls=ZONE_WALLS)
+    on_screen = line_doc(ZONE_ROWS, {(0, 0): {"obstacle": 1}}, walls=ZONE_WALLS)
     html = host_client.post(
         url, {"action": "elements_preview", "definition_json": json.dumps(on_screen)}
     ).content.decode()
@@ -290,7 +285,7 @@ def test_the_page_posts_back_the_document_it_was_given_and_it_is_what_is_saved(
     host_client, tournament
 ):
     _stage, map_, url, resp = line_page(
-        host_client, tournament, line_doc(ZONE_ROWS, ZONE_MARKS, walls=ZONE_WALLS)
+        host_client, tournament, line_doc(ZONE_ROWS, walls=ZONE_WALLS)
     )
     shown = resp.context["map_document"]  # the page's copy, with the ways through each design
     assert all(d["routes"] for d in shown["tile_set"]["designs"].values() if d["paths"])
@@ -300,9 +295,6 @@ def test_the_page_posts_back_the_document_it_was_given_and_it_is_what_is_saved(
         {
             "action": "save",
             "name": "Round trip",
-            "width": 6,
-            "length": 3,
-            "height": 1,
             "live_victims": 2,
             "dead_victims": 1,
             "definition_json": json.dumps(sent),
@@ -321,8 +313,7 @@ def test_the_page_posts_back_the_document_it_was_given_and_it_is_what_is_saved(
 
 def test_the_png_draws_a_drawn_design_the_tinted_zone_and_its_walls():
     doc = line_doc(
-        ["drawn* ."],
-        {(1, 0): {"zone_entrance": "west"}},
+        ["drawn* in_w"],
         extra_designs={
             "drawn": {"paths": {"west": "east", "east": "west"}, "shapes": DRAWN["strokes"]},
         },
@@ -338,7 +329,9 @@ def test_the_png_draws_a_drawn_design_the_tinted_zone_and_its_walls():
     marker = image.getpixel((11, 26))  # the green marker, a little blurred by the scaling
     assert all(abs(got - want) <= 12 for got, want in zip(marker, (0, 165, 81), strict=True))
     assert image.getpixel((64, 40)) == map_render._LINE_WALL_COLOR  # the wall between the tiles
-    assert image.getpixel((110, 55)) == map_render._LINE_ZONE_FILL  # the zone cell has no tile
+    assert (
+        image.getpixel((100, 62)) == map_render._LINE_ZONE_FILL
+    )  # the zone tinted behind its tile
     buffer = io.BytesIO()
     image.save(buffer, format="PNG")
     assert Image.open(buffer).size == (128, 64)

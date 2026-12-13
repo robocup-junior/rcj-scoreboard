@@ -799,6 +799,7 @@ GLOBAL = {
     "rescue_tiles:library_copy": G_SITE_ADMIN,
     "rescue_tiles:library_new": G_SITE_ADMIN,
     "rescue_tiles:library_preview": G_SITE_ADMIN,
+    "rescue_tiles:library_pdf": G_SITE_ADMIN,
     "rescue_elements:library": G_SITE_ADMIN,  # the site element type library
     "rescue_elements:library_new": G_SITE_ADMIN,
     "rescue_elements:library_edit": G_SITE_ADMIN,

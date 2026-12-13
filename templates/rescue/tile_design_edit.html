@@ -16,7 +16,7 @@
     <div class="flex-grow-1">
       <div class="mb-3"><label class="form-label" for="{{ form.name.id_for_label }}">Name</label>
         {{ form.name }}
-        {% if design.builtin %}<div class="form-text">This tile ships with the app: its name{% if design.kind == "picture" %} and picture are{% else %} is{% endif %} read only. {% if design.kind == "drawing" %}You can change its shapes, rule sets and links; "Load the bundled tiles" on the library page resets it to the committee's version.{% else %}Its rule sets and links you can change.{% endif %}</div>{% endif %}
+        {% if design.builtin %}<div class="form-text">This tile ships with the app. You can change anything about it, its name too; "Load the bundled tiles" never overwrites a tile you edited.</div>{% endif %}
         {% for err in form.name.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}</div>
       <div class="mb-3"><span class="form-label d-block">Rule sets</span>{{ form.rule_sets }}
         <div class="form-text">{{ form.rule_sets.help_text }}</div></div>

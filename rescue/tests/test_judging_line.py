@@ -127,14 +127,23 @@ def test_judge_line_tile_crossed_in_two_directions_scores_per_direction(client):
 
 
 def test_judge_line_same_direction_repeat_lists_the_hazard_once():
-    # start and exit are one tile: out east, into the zone (the row below), back the same way
-    marks = {(2, 1): {"zone_entrance": "north"}, (0, 0): {"zone_exit": "south"}}
+    # out east over the junction and the obstacle, into the zone (the row below), then the exit
+    # tile below the junction begins the line again: back over the same stretch the same way
     doc = line_doc(
-        ["ws_e* h ws", ". . ."], {(1, 0): {"obstacle": 1}, **marks}, walls=[(1, 1, "north")]
+        ["h* ws_e h ws", ". out_n . in_n"], {(2, 0): {"obstacle": 1}}, walls=[(2, 1, "north")]
     )
     path = build_line_path_tiles(doc)
-    assert [e["key"] for e in path] == ["0,0,0", "1,0,0", "2,0,0"] * 2
-    assert [e["index"] for e in path if any(i["item"] == "obstacle" for i in e["items"])] == [1]
+    assert [e["key"] for e in path] == [
+        "0,0,0",
+        "1,0,0",
+        "2,0,0",
+        "3,0,0",
+        "1,1,0",
+        "1,0,0",
+        "2,0,0",
+        "3,0,0",
+    ]
+    assert [e["index"] for e in path if any(i["item"] == "obstacle" for i in e["items"])] == [2]
 
 
 @pytest.mark.parametrize(

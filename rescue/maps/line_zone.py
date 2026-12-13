@@ -1,14 +1,16 @@
-"""The evacuation zone of a Line map (spec D80): its walls plus an entrance and an exit, never tiles.
+"""The evacuation zone of a Line map (spec D80, D89): its walls plus an entrance tile and an exit tile.
 
-The entrance and the exit are placements of element types with the ``zone_entrance`` and
-``zone_exit`` effects (:mod:`rescue.elements.schema`), both placed on a tile **edge**: the edge is
-the door.
+The entrance and the exit are **tile roles** (``zone_entrance`` and ``zone_exit`` of a tile design,
+:mod:`rescue.maps.tile_library.connections`), placed like any tile. Each has exactly one connection
+(a check of the design), and that connection says how it faces:
 
-* The **entrance** sits on the first tile inside the zone; its edge is the door the line comes in by.
-  The zone is the **flood** from that tile over the map's grid (a zone tile needs no placed tile),
-  stopped by the drawn walls, the holes and the doors; it never crosses the entrance's door edge.
-* The **exit** sits on the tile where the line begins again, just outside the zone; its edge faces
-  the zone and the flood does not cross it either, so a closed zone has exactly its two doors.
+* The **entrance** tile is the first tile inside the zone; the line comes in by its connection, the
+  **door** (the edge the connection meets once the placed tile is turned and mirrored). The zone is
+  the **flood** from that tile over the map's grid (a zone tile needs no placed tile), stopped by the
+  drawn walls, the holes, the door edge and every exit tile; it never crosses the door.
+* The **exit** tile is where the line begins again, just outside the zone: like a start tile its line
+  begins inside it and goes on by its one connection. It is no part of the zone (the flood stops at
+  it), so a closed zone has exactly the entrance's door and the walls' opening to the exit tile.
 
 A map with no entrance has no zone (an exit alone is a problem the path checks name). With two
 entrances (or two exits) the first one, in tile order, is the zone's; the checks name the rest.
@@ -18,7 +20,7 @@ runs, proven on ``rescue/tests/fixtures/line_zone.json``.
 
 from __future__ import annotations
 
-from rescue.elements.schema import effect
+from rescue.maps.tile_library import connections
 
 ENTRANCE, EXIT = "zone_entrance", "zone_exit"
 _STEP = {"north": (0, -1), "east": (1, 0), "south": (0, 1), "west": (-1, 0)}
@@ -34,43 +36,45 @@ def canonical_edge(x: int, y: int, z: int, side: str) -> tuple[int, int, int, st
     return x, y, z, side
 
 
-def marks(doc: dict, name: str) -> list[dict]:
-    """The placements of types with the effect ``name`` (``zone_entrance`` or ``zone_exit``) on a
-    Line map, in tile order (floor, row, column)."""
+def marks(doc: dict, role: str, designs: dict | None = None) -> list[dict]:
+    """The placed tiles whose design has ``role`` (``zone_entrance`` or ``zone_exit``) on a Line map,
+    in tile order (floor, row, column): ``{"tile": [x, y, z], "wall": door}``, where ``door`` is the
+    side the tile's one connection meets once placed (None when it has not exactly one)."""
     if doc.get("league") != "line":
         return []
-    types = {t["id"]: t for t in doc["types"]}
-    found = [e for e in doc["elements"] if effect(types.get(e["type"]), name)]
-    return sorted(found, key=lambda e: (e["tile"][2], e["tile"][1], e["tile"][0], e["id"]))
+    designs = doc["tile_set"]["designs"] if designs is None else designs
+    found = []
+    for t in doc["tiles"]:
+        design = designs[t["design"]]
+        if design.get("role") == role:
+            points = connections.turned(
+                connections.document_design(design), t["rotation"], t["mirror"]
+            )
+            found.append(
+                {
+                    "tile": [t["x"], t["y"], t["z"]],
+                    "wall": points[0]["side"] if len(points) == 1 else None,
+                }
+            )
+    return sorted(found, key=lambda e: (e["tile"][2], e["tile"][1], e["tile"][0]))
 
 
-def is_mark(element_type: dict) -> bool:
-    """Whether a type is the entrance or the exit of a zone (by its effects, never its name)."""
-    return effect(element_type, ENTRANCE) or effect(element_type, EXIT)
+def has_zone(doc: dict, designs: dict | None = None) -> bool:
+    """Whether the map has an evacuation zone: an entrance tile is placed."""
+    return bool(marks(doc, ENTRANCE, designs))
 
 
-def has_zone(doc: dict) -> bool:
-    """Whether the map has an evacuation zone: an entrance is placed."""
-    return bool(marks(doc, ENTRANCE))
-
-
-def door(element: dict) -> tuple:
-    """The canonical edge (see :func:`rescue.maps.maze_placement.canonical_edge`) an entrance or exit
-    sits on."""
-    return canonical_edge(*element["tile"], element["wall"])
-
-
-def tiles(doc: dict) -> frozenset:
-    """The tiles of the zone, ``(x, y, z)``: the flood from the entrance (empty: no zone)."""
-    entrances = marks(doc, ENTRANCE)
+def tiles(doc: dict, designs: dict | None = None) -> frozenset:
+    """The tiles of the zone, ``(x, y, z)``: the flood from the entrance tile (empty: no zone)."""
+    entrances = marks(doc, ENTRANCE, designs)
     if not entrances:
         return frozenset()
-    exits = marks(doc, EXIT)
-    shut = {door(e) for e in (entrances[0], *exits[:1])}
+    first = tuple(entrances[0]["tile"])
+    shut = {canonical_edge(*first, entrances[0]["wall"])} if entrances[0]["wall"] else set()
+    blocked = {tuple(e["tile"]) for e in marks(doc, EXIT, designs)}
     walls = {(w["x"], w["y"], w["z"], w["side"]) for w in doc["walls"]}
     width, length = doc["size"]["width"], doc["size"]["length"]
     holes = {tuple(h) for h in doc["holes"]}
-    first = tuple(entrances[0]["tile"])
     seen, stack = {first}, [first]
     while stack:
         x, y, z = stack.pop()
@@ -78,27 +82,29 @@ def tiles(doc: dict) -> frozenset:
             nx, ny = x + dx, y + dy
             if not (0 <= nx < width and 0 <= ny < length) or (nx, ny) in holes:
                 continue
-            if (nx, ny, z) in seen or canonical_edge(x, y, z, side) in walls | shut:
+            if (
+                (nx, ny, z) in seen
+                or (nx, ny, z) in blocked
+                or canonical_edge(x, y, z, side) in walls | shut
+            ):
                 continue
             seen.add((nx, ny, z))
             stack.append((nx, ny, z))
     return frozenset(seen)
 
 
-def leaks(doc: dict, zone: frozenset, route_tiles=()) -> list[tuple]:
+def leaks(doc: dict, zone: frozenset, route_tiles=(), designs: dict | None = None) -> list[tuple]:
     """The tiles that must stay outside the zone but are inside it, so the zone is not closed: the
-    start tile, a tile of the route, the tile where the line begins again and the tile of the
-    entrance's door on the outside (where the line comes from)."""
-    exits = marks(doc, EXIT)
+    start tile, a tile of the route and the tile of the entrance's door on the outside (where the
+    line comes from). The exit tile is never in the zone (the flood stops at it)."""
     outside = set(map(tuple, route_tiles))
     if doc.get("start"):
         outside.add((doc["start"]["x"], doc["start"]["y"], doc["start"]["z"]))
-    if exits:
-        outside.add(tuple(exits[0]["tile"]))
-    entrance = marks(doc, ENTRANCE)[0]
-    dx, dy = _STEP[entrance["wall"]]
-    x, y, z = entrance["tile"]
-    outside.add((x + dx, y + dy, z))
+    entrance = marks(doc, ENTRANCE, designs)[0]
+    if entrance["wall"]:
+        dx, dy = _STEP[entrance["wall"]]
+        x, y, z = entrance["tile"]
+        outside.add((x + dx, y + dy, z))
     return sorted(zone & outside, key=lambda s: s[::-1])
 
 

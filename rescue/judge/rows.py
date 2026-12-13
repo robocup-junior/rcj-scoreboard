@@ -101,12 +101,9 @@ class Placed:
 
     def _extra(self, element: dict) -> bool:
         """Whether a placed element off the route gets a row of its own: not on a tile the route
-        drives over (those rows come from the route), not in the zone (its hazards never score), the
-        zone's own entrance and exit apart (a linked one is not a hazard)."""
+        drives over (those rows come from the route), not in the zone (its hazards never score)."""
         key = _tile_key(element)
-        if key in self._driven:
-            return False
-        return key not in self._zone or line_zone.is_mark(self.types[element["type"]])
+        return key not in self._driven and key not in self._zone
 
     def _weight(self, input_id: str, count: int) -> int:
         return count if (self.inputs.get(input_id) or {}).get("weights") else 1

@@ -1,17 +1,25 @@
 """The site library of Line tile designs: the bundled committee tiles, checks, copies.
 
-Like the rule set library (:mod:`rescue.rules.library`): a bundled file loaded by name, never
-touching a design an admin made. A bundled design keeps its name; its tags (the rule sets it belongs
-to), links and, for a converted tile (D78), its shapes can be edited. Reloading restores what the file
-says (picture, role, shapes, links, paths) but keeps the tags: "Reset to the committee's version".
+Like the rule set library (:mod:`rescue.rules.library`): a bundled file loaded, never touching a design
+an admin made. A bundled tile has a stable ``id`` and a ``version`` in the file (D91; the converter
+``scripts/convert_tile_pictures.py`` keeps them), and the row it becomes remembers them
+(``bundled_id``, ``bundled_version``) with a hash of the content it was loaded with
+(``bundled_hash``). Nothing looks a tile up by name: names are the admin's to change.
+
+:func:`load_bundled` adds the tiles the library lacks and updates the ones the file ships a newer version
+of, **unless the admin edited them** (the row's content no longer hashes to what was loaded): an edited
+tile is kept as it is. Tags (the rule sets a tile belongs to) are never part of that content and never
+reset.
 
 A file entry with ``shapes`` is a drawing (the picture it was traced from stays as ``image``, with its
 ``paths`` and the measured ``iou``, as the record of the conversion in ``scripts/convert_tile_pictures.py``);
 an entry without is a picture.
 """
 
+import hashlib
 import json
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 from django.core.exceptions import ValidationError
@@ -26,11 +34,8 @@ from rescue.rules.models import RescueRuleSet
 BUNDLED = Path(__file__).with_name("rcj-line-tiles.json")
 PICTURES = "images/rescue/line/tiles/"
 PICTURE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*\.png$")
-
-
-def bundled_names() -> list[str]:
-    """The names of the bundled designs: a design an admin names must not take one."""
-    return [e["name"] for e in json.loads(BUNDLED.read_text(encoding="utf-8"))["tiles"]]
+#: What "edited" looks at: the fields the editor changes (never the tags, never what is derived).
+CONTENT = ("name", "kind", "role", "image", "shapes", "links", "paths")
 
 
 def check(design: RescueTileDesign) -> None:
@@ -84,39 +89,107 @@ def _bundled_rule_sets(names) -> list[RescueRuleSet]:
     return rows
 
 
+def content_hash(content: dict) -> str:
+    """The hash of a tile's content (:data:`CONTENT`), the same for a shipped entry and a row that
+    holds it: shapes and links are canonicalized first, so saving a tile unchanged in the editor does
+    not make it "edited"."""
+    drawn = content["kind"] == RescueTileDesign.Kind.DRAWING
+    canonical = {
+        **{f: content[f] for f in CONTENT},
+        "shapes": drawing.canonical_shapes(content["shapes"]) if drawn else [],
+        "links": sets.canonical_links(content["links"]),
+        "paths": {} if drawn else content["paths"],
+        "image": "" if drawn else content["image"],
+    }
+    return hashlib.sha256(json.dumps(canonical, sort_keys=True).encode()).hexdigest()
+
+
+def is_edited(design: RescueTileDesign) -> bool:
+    """Whether an admin changed a bundled tile since it was loaded."""
+    return bool(design.bundled_id) and content_hash(vars(design)) != design.bundled_hash
+
+
+@dataclass
+class Loaded:
+    """What :func:`load_bundled` did, in tiles: ``added`` and ``updated`` were written;
+    ``kept_edited`` have a newer shipped version but were edited by an admin, so they stay as they
+    are; ``unchanged`` need nothing."""
+
+    added: int = 0
+    updated: int = 0
+    kept_edited: int = 0
+    unchanged: int = 0
+
+    @property
+    def changed(self) -> bool:
+        return bool(self.added or self.updated or self.kept_edited)
+
+    def message(self) -> str:
+        if not self.changed:
+            return "The bundled tiles are already loaded."
+        kept = f"; {self.kept_edited} you edited were kept" if self.kept_edited else ""
+        return f"Added {self.added}, updated {self.updated}{kept}."
+
+
+def _unique_name(name: str, taken: set[str]) -> str:
+    """``name``, or ``name (2)``, ``name (3)`` ... when an admin's tile already has it."""
+    limit = RescueTileDesign._meta.get_field("name").max_length
+    found, n = name, 1
+    while found.lower() in taken:
+        n += 1
+        found = f"{name[: limit - 6]} ({n})"
+    return found
+
+
 @transaction.atomic
-def load_bundled() -> int:
-    """Add or restore the bundled designs (matched by name). A new one is tagged with the bundled
-    Line rule sets, loading those first if the library lacks them; an existing one keeps its tags.
-    Returns how many rows were written."""
+def load_bundled() -> Loaded:
+    """Add the bundled designs the library lacks (tagged with the bundled Line rule sets, loading
+    those first if the library lacks them) and update the ones the file ships a newer version of; a
+    design an admin edited is kept as it is. Matched by the shipped ``id``, never by name."""
     data = json.loads(BUNDLED.read_text(encoding="utf-8"))
+    rows = {r.bundled_id: r for r in RescueTileDesign.objects.exclude(bundled_id="")}
+    names = {n.lower() for n in RescueTileDesign.objects.values_list("name", flat=True)}
     rule_sets = None
-    written = 0
+    result = Loaded()
     for entry in data["tiles"]:
         drawn = "shapes" in entry
         fields = {
+            "name": entry["name"],
             "kind": RescueTileDesign.Kind.DRAWING if drawn else RescueTileDesign.Kind.PICTURE,
             "role": entry.get("role", RescueTileDesign.Role.NORMAL),
             "image": "" if drawn else entry["image"],
             "links": entry["links"],
             "paths": {} if drawn else entry["paths"],
-            "shapes": entry.get("shapes", []),
-            "builtin": True,
+            "shapes": drawing.canonical_shapes(entry["shapes"]) if drawn else [],
         }
-        fields["edges"] = connections.design_edges(fields)
-        row = RescueTileDesign.objects.filter(name=entry["name"]).first()
+        row = rows.get(entry["id"])
+        if row is not None and row.bundled_version >= entry["version"]:
+            result.unchanged += 1
+            continue
+        if row is not None and is_edited(row):
+            result.kept_edited += 1
+            continue
         if row is None:
-            row = RescueTileDesign.objects.create(name=entry["name"], **fields)
+            row = RescueTileDesign(bundled_id=entry["id"])
+        else:
+            names.discard(row.name.lower())
+        fields["name"] = _unique_name(fields["name"], names)
+        names.add(fields["name"].lower())
+        for f, v in fields.items():
+            setattr(row, f, v)
+        row.edges = connections.design_edges(fields)
+        row.bundled_version = entry["version"]
+        row.bundled_hash = content_hash(fields)
+        created = row.pk is None
+        row.save()
+        if created:
             if rule_sets is None:
                 rule_sets = _bundled_rule_sets(data["rule_sets"])
             row.rule_sets.set(rule_sets)
-            written += 1
-        elif any(getattr(row, f) != v for f, v in fields.items()):
-            for f, v in fields.items():
-                setattr(row, f, v)
-            row.save()
-            written += 1
-    return written
+            result.added += 1
+        else:
+            result.updated += 1
+    return result
 
 
 def copy_in_library(design: RescueTileDesign) -> RescueTileDesign:

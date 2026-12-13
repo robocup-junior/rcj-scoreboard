@@ -1,29 +1,35 @@
 """The site Line tile library page (site admins): the designs, load the bundled ones, draw a new
-one, edit the tags and links of one (and the shapes and role of a drawing), delete a drawing, copy one."""
+one, edit the name, tags and links of one (and the shapes and role of a drawing), delete a drawing,
+copy one, export the tiles shown as a PDF to print."""
 
 import json
 from functools import cached_property
+from urllib.parse import urlencode
 
 from django import forms
 from django.contrib import messages
+from django.contrib.staticfiles import finders
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.http import HttpResponseBadRequest, JsonResponse
+from django.http import HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
+from django.utils.http import content_disposition_header
 from django.utils.safestring import mark_safe
 from django.views.generic import FormView, TemplateView, View
+from PIL import Image
 
 from core.shorturl import SiteAdminRequiredMixin
 from core.web.library_copy import LibraryCopyView
 from core.web.saved_filters import (
+    ONCE_PARAM,
     FilterSpec,
     filter_bar_context,
     multi_cleaner,
     resolve_filters,
 )
 from core.web.widgets import PickList
-from rescue.maps.tile_library import connections, drawing, library, sets
+from rescue.maps.tile_library import connections, drawing, library, sets, tile_set_pdf
 from rescue.models import RescueTileDesign
 from rescue.rules.models import RescueRuleSet
 
@@ -38,26 +44,34 @@ def preview_svg(design: RescueTileDesign):
     return mark_safe(drawing.to_svg(drawing.canonical_shapes(design.shapes)))
 
 
+def _spec(rule_sets) -> FilterSpec:
+    return FilterSpec(
+        key=SPEC_KEY,
+        fields={"kind": multi_cleaner(set(KINDS)), "rule_set": multi_cleaner(set(rule_sets))},
+        multi=frozenset({"kind", "rule_set"}),
+    )
+
+
+def shown_designs(values: dict):
+    """The tiles a filter shows (``values``: the filter state's cleaned values, ``kind`` and ``rule_set``
+    lists): the library page lists them and the PDF export prints them."""
+    shown = RescueTileDesign.objects.all()
+    if "kind" in values:
+        shown = shown.filter(kind__in=values["kind"])
+    if "rule_set" in values:
+        shown = shown.filter(rule_sets__pk__in=values["rule_set"]).distinct()
+    return shown
+
+
 class TileLibraryView(SiteAdminRequiredMixin, TemplateView):
     template_name = "rescue/tile_library.html"
 
     def get_context_data(self, **kwargs):
         rule_sets = {str(r.pk): r.name for r in library.library_rule_sets()}
-        spec = FilterSpec(
-            key=SPEC_KEY,
-            fields={
-                "kind": multi_cleaner(set(KINDS)),
-                "rule_set": multi_cleaner(set(rule_sets)),
-            },
-            multi=frozenset({"kind", "rule_set"}),
-        )
+        spec = _spec(rule_sets)
         state = resolve_filters(self.request, None, spec)
         everything = RescueTileDesign.objects.all()
-        shown = everything
-        if "kind" in state.values:
-            shown = shown.filter(kind__in=state.values["kind"])
-        if "rule_set" in state.values:
-            shown = shown.filter(rule_sets__pk__in=state.values["rule_set"]).distinct()
+        shown = shown_designs(state.values)
         names = {c["id"]: c["name"] for c in library.link_choices()}
         rows = [
             {
@@ -71,6 +85,8 @@ class TileLibraryView(SiteAdminRequiredMixin, TemplateView):
             **kwargs,
             base_template="documents/_site_frame.html",
             rows=rows,
+            pdf_url=f"{reverse('rescue_tiles:library_pdf')}?"
+            + urlencode({**state.raw, ONCE_PARAM: 1}),
             image_url=IMAGE_URL,
             kind_choices=list(KINDS.items()),
             rule_set_choices=list(rule_sets.items()),
@@ -90,8 +106,7 @@ class TileLibraryView(SiteAdminRequiredMixin, TemplateView):
             return self.bulk_rule_sets(request)
         if action != "load":
             return HttpResponseBadRequest("Unknown action.")
-        written = library.load_bundled()
-        messages.success(request, f"Loaded the bundled tiles ({written} added or updated).")
+        messages.success(request, library.load_bundled().message())
         return redirect("rescue_tiles:library")
 
     def bulk_rule_sets(self, request):
@@ -131,7 +146,7 @@ class TileLibraryView(SiteAdminRequiredMixin, TemplateView):
 
 
 class DesignForm(forms.Form):
-    """The tags and links of a design (and, unless it is shipped, its name, role and shapes)."""
+    """The name, tags and links of a design (and, for a drawing, its role and shapes)."""
 
     name = forms.CharField(max_length=RescueTileDesign._meta.get_field("name").max_length)
     rule_sets = forms.ModelMultipleChoiceField(
@@ -164,8 +179,6 @@ class DesignForm(forms.Form):
                 widget=forms.HiddenInput,
                 initial=design.role,
             )
-        if design.builtin:
-            self.fields["name"].disabled = True
         choices = library.link_choices()
         for kept in {k["input"] for k in design.links} - {c["id"] for c in choices}:
             choices.append({"id": kept, "name": kept})
@@ -188,9 +201,7 @@ class DesignForm(forms.Form):
     def clean_name(self):
         name = self.cleaned_data["name"].strip()
         taken = RescueTileDesign.objects.filter(name__iexact=name).exclude(pk=self.design.pk)
-        if taken.exists() or (
-            not self.design.builtin and name.lower() in {n.lower() for n in library.bundled_names()}
-        ):
+        if taken.exists():
             raise forms.ValidationError("A tile design already has this name.")
         return name
 
@@ -315,3 +326,28 @@ class DesignCopyView(LibraryCopyView):
 
     def copy(self, row):
         return library.copy_in_library(row)
+
+
+def read_picture(image: str) -> tuple[int, int, bytes] | None:
+    """A shipped tile picture as ``(width, height, RGB bytes)`` on white, None when it is not there."""
+    path = finders.find(library.PICTURES + image) if library.PICTURE_NAME.match(image) else None
+    if not path:
+        return None
+    with Image.open(path) as opened:
+        flat = Image.new("RGBA", opened.size, "white")
+        flat.alpha_composite(opened.convert("RGBA"))
+    return (*flat.size, flat.convert("RGB").tobytes())
+
+
+class TileSetPdfView(SiteAdminRequiredMixin, View):
+    """The tiles the library page shows (same filter) as a PDF to print, each drawn to scale."""
+
+    def get(self, request):
+        rule_sets = {str(r.pk): r.name for r in library.library_rule_sets()}
+        state = resolve_filters(request, None, _spec(rule_sets))
+        pdf = tile_set_pdf.render(shown_designs(state.values), read_picture)
+        response = HttpResponse(pdf, content_type="application/pdf")
+        response["Content-Disposition"] = content_disposition_header(
+            as_attachment=True, filename="line-tiles.pdf"
+        )
+        return response

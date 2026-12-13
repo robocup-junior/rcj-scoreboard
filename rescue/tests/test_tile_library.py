@@ -2,6 +2,7 @@
 design's links become under it, and the site admin page's actions."""
 
 import json
+import re
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -10,7 +11,16 @@ from django.contrib.staticfiles import finders
 from django.core.exceptions import ValidationError
 from django.urls import reverse
 
-from rescue.maps.tile_library import connections, drawing, library, markers, palette, sets
+from rescue.maps.tile_library import (
+    connections,
+    drawing,
+    library,
+    markers,
+    palette,
+    sets,
+    tile_set_pdf,
+    views,
+)
 from rescue.models import RescueTileDesign
 from rescue.rules import library as rule_library
 
@@ -138,10 +148,13 @@ def test_shapes_are_drawn_in_their_colours_in_order_on_white():
 # --- the bundled tiles ------------------------------------------------------------------------
 
 
-def test_loading_the_bundled_tiles_is_idempotent_and_tags_the_bundled_line_rule_sets():
+def test_loading_the_bundled_tiles_tags_the_bundled_line_rule_sets_and_a_second_load_does_nothing():
     first = library.load_bundled()
-    assert first == RescueTileDesign.objects.count() == len(library.bundled_names())
-    assert library.load_bundled() == 0
+    assert first == library.Loaded(added=len(BUNDLED_TILES))
+    assert RescueTileDesign.objects.count() == len(BUNDLED_TILES)
+    again = library.load_bundled()
+    assert again == library.Loaded(unchanged=len(BUNDLED_TILES))
+    assert again.message() == "The bundled tiles are already loaded."
     assert {r.name for r in rule_library.library_rows()} >= {LINE, ENTRY}
     kinds = set()
     for design in RescueTileDesign.objects.prefetch_related("rule_sets"):
@@ -154,26 +167,110 @@ def test_loading_the_bundled_tiles_is_idempotent_and_tags_the_bundled_line_rule_
 
 def test_a_shipped_picture_keeps_its_paths_and_has_edge_points_at_its_side_middles():
     library.load_bundled()
-    seesaw = RescueTileDesign.objects.get(name="seesaw")
-    assert seesaw.kind == "picture" and seesaw.shapes == []
-    assert seesaw.paths == {"right": "left", "left": "right"}
-    assert seesaw.edges == [{"side": "east", "at": 150}, {"side": "west", "at": 150}]
-    assert RescueTileDesign.objects.get(name="ev1").edges == []
+    hollow = RescueTileDesign.objects.get(name="tile-58")
+    assert hollow.kind == "picture" and hollow.shapes == []
+    assert hollow.paths == {"bottom": "right", "right": "bottom"}
+    assert hollow.edges == [{"side": "east", "at": 150}, {"side": "south", "at": 150}]
 
 
-def test_reloading_resets_a_shipped_tile_to_the_committees_shapes_and_links_but_keeps_its_tags():
+# --- stable ids and versions (D91) ------------------------------------------------------------
+
+
+def ship(monkeypatch, tmp_path, *tiles):
+    """Make ``tiles`` (``(id, version, name, shapes)``) the shipped file, as the one-rule-set file
+    :func:`library.load_bundled` reads."""
+    entries = [
+        {
+            "id": i,
+            "version": v,
+            "name": n,
+            "image": "tile-0.png",
+            "paths": {"left": "right", "right": "left"},
+            "links": [],
+            "role": "normal",
+            "shapes": sh,
+        }
+        for i, v, n, sh in tiles
+    ]
+    path = tmp_path / "tiles.json"
+    path.write_text(json.dumps({"rule_sets": [LINE], "tiles": entries}), encoding="utf-8")
+    monkeypatch.setattr(library, "BUNDLED", path)
+
+
+DOWN = shape(points=((150, 0), (150, 300)))
+
+
+def test_a_newer_shipped_version_updates_an_unedited_tile_and_keeps_its_tags(monkeypatch, tmp_path):
+    ship(monkeypatch, tmp_path, ("t-1", 1, "One", [ACROSS]), ("t-2", 1, "Two", [ACROSS]))
+    assert library.load_bundled() == library.Loaded(added=2)
+    one = RescueTileDesign.objects.get(bundled_id="t-1")
+    one.rule_sets.clear()
+    ship(monkeypatch, tmp_path, ("t-1", 2, "Uno", [DOWN]), ("t-2", 1, "Two", [ACROSS]))
+    result = library.load_bundled()
+    assert result == library.Loaded(updated=1, unchanged=1)
+    assert result.message() == "Added 0, updated 1."
+    one.refresh_from_db()
+    assert (one.name, one.bundled_version, one.shapes[0]["points"]) == (
+        "Uno",
+        2,
+        [[150, 0], [150, 300]],
+    )
+    assert one.edges == [{"side": "north", "at": 150}, {"side": "south", "at": 150}]
+    assert not one.rule_sets.exists()
+
+
+def test_a_tile_you_edited_is_kept_and_reported_whatever_the_edit(monkeypatch, tmp_path):
+    ship(monkeypatch, tmp_path, ("t-1", 1, "One", [ACROSS]), ("t-2", 1, "Two", [ACROSS]))
     library.load_bundled()
-    tile = RescueTileDesign.objects.get(name="tile-11")
-    original = tile.shapes
-    assert tile.kind == "drawing" and original
-    tile.links = [{"input": "in_gap", "count": 9}]
-    tile.shapes = [ACROSS]
-    tile.save()
-    tile.rule_sets.clear()
-    assert library.load_bundled() == 1
-    tile.refresh_from_db()
-    assert tile.links == [{"input": "in_gap", "count": 2}] and not tile.rule_sets.exists()
-    assert tile.shapes == original
+    renamed = RescueTileDesign.objects.get(bundled_id="t-1")
+    renamed.name = "My name"  # a new name is an edit too
+    renamed.save()
+    redrawn = RescueTileDesign.objects.get(bundled_id="t-2")
+    redrawn.shapes = [DOWN]
+    redrawn.save()
+    ship(monkeypatch, tmp_path, ("t-1", 2, "One", [DOWN]), ("t-2", 2, "Two", [DOWN, ACROSS]))
+    result = library.load_bundled()
+    assert result == library.Loaded(kept_edited=2)
+    assert result.message() == "Added 0, updated 0; 2 you edited were kept."
+    renamed.refresh_from_db()
+    redrawn.refresh_from_db()
+    assert (renamed.name, renamed.shapes[0]["points"]) == ("My name", [[0, 150], [300, 150]])
+    assert redrawn.shapes == [drawing.canonical_shapes([DOWN])[0]] and redrawn.bundled_version == 1
+
+
+def test_saving_a_tile_without_changing_it_is_not_an_edit(monkeypatch, tmp_path):
+    ship(monkeypatch, tmp_path, ("t-1", 1, "One", [ACROSS]))
+    library.load_bundled()
+    row = RescueTileDesign.objects.get()
+    row.shapes = json.loads(json.dumps(row.shapes, sort_keys=True))  # same shapes, other key order
+    row.save()
+    assert not library.is_edited(row)
+    ship(monkeypatch, tmp_path, ("t-1", 2, "One", [DOWN]))
+    assert library.load_bundled() == library.Loaded(updated=1)
+
+
+def test_a_renamed_shipped_tile_is_found_by_its_id_not_added_again(monkeypatch, tmp_path):
+    ship(monkeypatch, tmp_path, ("t-1", 1, "One", [ACROSS]))
+    library.load_bundled()
+    RescueTileDesign.objects.update(name="Something else")
+    assert library.load_bundled() == library.Loaded(unchanged=1)
+    assert RescueTileDesign.objects.count() == 1
+
+
+def test_a_new_shipped_tile_never_takes_the_name_of_a_tile_you_made(monkeypatch, tmp_path):
+    RescueTileDesign.objects.create(name="One", kind="drawing", shapes=[ACROSS])
+    ship(monkeypatch, tmp_path, ("t-1", 1, "One", [ACROSS]))
+    assert library.load_bundled() == library.Loaded(added=1)
+    assert RescueTileDesign.objects.get(bundled_id="t-1").name == "One (2)"
+
+
+def test_the_shipped_tiles_have_stable_unique_ids_and_versions():
+    data = json.loads(library.BUNDLED.read_text(encoding="utf-8"))
+    ids = [e["id"] for e in data["tiles"]]
+    assert len(set(ids)) == len(ids)
+    assert all(re.fullmatch(r"rcj-line-\d{3}", i) for i in ids)
+    assert all(isinstance(e["version"], int) and e["version"] >= 1 for e in data["tiles"])
+    assert data["next_id"] > max(int(i.removeprefix("rcj-line-")) for i in ids)  # never reused
 
 
 @pytest.mark.parametrize(
@@ -182,7 +279,6 @@ def test_reloading_resets_a_shipped_tile_to_the_committees_shapes_and_links_but_
         ("tile-11", [("in_gap", 2)]),
         ("tile-15", [("in_intersection", 1)]),
         ("tile-28", [("in_gap", 1), ("in_intersection", 2)]),
-        ("seesaw", [("in_seesaw", 1)]),
         ("tile-0", []),
     ],
 )
@@ -198,13 +294,14 @@ CONVERTED = [e for e in BUNDLED_TILES if "shapes" in e]
 
 def test_the_conversion_kept_most_pictures_and_left_the_rest_as_pictures():
     assert len(CONVERTED) >= 70
-    assert {e["name"] for e in BUNDLED_TILES if "shapes" not in e} == {
+    assert {e["name"] for e in BUNDLED_TILES if "shapes" not in e} == {"tile-58"}
+    names = {e["name"] for e in BUNDLED_TILES}
+    assert not names & {
         "seesaw",
         "ev1",
         "ev2",
         "ev3",
-        "tile-58",
-    }
+    }  # the seesaw is an element, the zone is walls
 
 
 PICTURE_WINS = {"tile-41", "tile-55", "exit"}  # organizer's decision, see the conversion report
@@ -228,7 +325,7 @@ def test_where_the_pictures_and_the_committees_paths_disagree_the_picture_wins()
     by_name = {e["name"]: e for e in CONVERTED}
     sides = lambda e: {p["side"] for p in connections.design_edges({"kind": "drawing", **e})}  # noqa: E731
     assert sides(by_name["tile-41"]) == {"north", "east", "west"}  # the stem reaches the top
-    assert sides(by_name["tile-55"]) == {"south"}
+    assert sides(by_name["tile-55"]) == {"south"} and by_name["tile-55"]["role"] == "start"
     assert sides(by_name["exit"]) == {"south"} and by_name["exit"]["role"] == "end"
 
 
@@ -253,13 +350,13 @@ def test_the_links_offered_are_the_ticks_inputs_a_map_enters_in_the_library_line
 
 def test_copying_a_picture_gives_a_blank_drawing_and_copying_a_drawing_keeps_its_shapes():
     library.load_bundled()
-    picture = RescueTileDesign.objects.get(name="seesaw")
+    picture = RescueTileDesign.objects.get(name="tile-58")
     copy = library.copy_in_library(picture)
     assert (copy.name, copy.kind, copy.builtin, copy.links) == (
-        "Copy of seesaw",
+        "Copy of tile-58",
         "drawing",
         False,
-        [{"input": "in_seesaw", "count": 1}],
+        [],
     )
     assert copy.shapes == [] and copy.paths == {} and copy.edges == []
     assert set(copy.rule_sets.all()) == set(picture.rule_sets.all())
@@ -267,7 +364,7 @@ def test_copying_a_picture_gives_a_blank_drawing_and_copying_a_drawing_keeps_its
     copy.role = "normal"
     copy.save()
     again = library.copy_in_library(copy)
-    assert again.name == "Copy of Copy of seesaw" and again.shapes == copy.shapes
+    assert again.name == "Copy of Copy of tile-58" and again.shapes == copy.shapes
 
 
 def test_saving_a_drawing_with_a_loose_end_is_refused_with_the_problem():
@@ -392,16 +489,19 @@ def test_the_notes_name_the_designs_with_a_link_the_rule_set_lacks_and_public_mo
 def test_the_page_loads_the_bundled_tiles_and_filters_them(admin_client):
     page = reverse("rescue_tiles:library")
     assert admin_client.post(page, {"action": "load"}).status_code == 302
-    assert RescueTileDesign.objects.count() == len(library.bundled_names())
+    assert RescueTileDesign.objects.count() == len(BUNDLED_TILES)
     body = admin_client.get(page, {"kind": "drawing"}).content.decode()
-    assert "<td>tile-11_2" in body and "Gap \u00d7 2" in body and "<td>seesaw" not in body
+    assert "<td>tile-11_2" in body and "Gap \u00d7 2" in body and "<td>tile-58" not in body
     body = admin_client.get(page, {"kind": "picture"}).content.decode()
-    assert "<td>seesaw" in body and "<td>tile-11_2" not in body
+    assert "<td>tile-58" in body and "<td>tile-11_2" not in body
+    assert said(admin_client.post(page, {"action": "load"}, follow=True)) == [
+        "The bundled tiles are already loaded."
+    ]
 
 
 def test_saving_a_tile_sets_its_rule_sets_and_links_with_whole_number_counts(admin_client):
     library.load_bundled()
-    tile = RescueTileDesign.objects.get(name="seesaw")
+    tile = RescueTileDesign.objects.get(name="tile-58")
     line = rule_library.library_rows().get(name=LINE)
     url = reverse("rescue_tiles:library_edit", kwargs={"pk": tile.pk})
     data = {
@@ -414,7 +514,7 @@ def test_saving_a_tile_sets_its_rule_sets_and_links_with_whole_number_counts(adm
     }
     assert admin_client.post(url, data).status_code == 302
     tile.refresh_from_db()
-    assert tile.name == "seesaw"  # a shipped tile keeps its name
+    assert tile.name == "renamed"  # a shipped tile's name is the admin's to change
     assert tile.links == [
         {"input": "in_gap", "count": 1},
         {"input": "in_intersection", "count": 3},
@@ -452,7 +552,7 @@ def test_a_shipped_tile_cannot_be_deleted_but_a_drawing_can(admin_client):
     assert not RescueTileDesign.objects.filter(pk=drawn.pk).exists()
 
 
-def test_a_shipped_drawing_can_have_its_shapes_changed_but_keeps_its_name(admin_client):
+def test_a_shipped_drawing_can_have_its_name_and_shapes_changed_and_is_then_kept(admin_client):
     library.load_bundled()
     tile = RescueTileDesign.objects.get(name="tile-0")
     url = reverse("rescue_tiles:library_edit", kwargs={"pk": tile.pk})
@@ -460,8 +560,9 @@ def test_a_shipped_drawing_can_have_its_shapes_changed_but_keeps_its_name(admin_
     data = {"name": "renamed", "shapes": json.dumps([down]), "role": "normal"}
     assert admin_client.post(url, data).status_code == 302
     tile.refresh_from_db()
-    assert tile.name == "tile-0" and tile.shapes[0]["points"] == [[150, 0], [150, 300]]
+    assert tile.name == "renamed" and tile.shapes[0]["points"] == [[150, 0], [150, 300]]
     assert tile.edges == [{"side": "north", "at": 150}, {"side": "south", "at": 150}]
+    assert library.is_edited(tile) and library.load_bundled().kept_edited == 0  # nothing newer
 
 
 # --- the bulk rule set action ---------------------------------------------------------------------
@@ -620,3 +721,78 @@ def test_a_snapped_marker_is_read_by_the_route_as_the_hand_it_names():
         "enter": connections.point("north", 150),
         "exit": connections.point("west", 150),
     } in routes
+
+
+# --- the tile set PDF (D92) ---------------------------------------------------------------------
+
+
+def tile_rows():
+    rule_library.load_bundled()
+    line = rule_library.library_rows().get(name=LINE)
+    other = rule_library.library_rows().get(name=ENTRY)
+    made = {}
+    for name, kind, sets_ in (
+        ("In line", "drawing", [line]),
+        ("In both", "drawing", [line, other]),
+        ("Only other", "drawing", [other]),
+        ("Nowhere", "picture", []),
+    ):
+        made[name] = RescueTileDesign.objects.create(
+            name=name,
+            kind=kind,
+            shapes=[ACROSS] if kind == "drawing" else [],
+            image="tile-58.png" if kind == "picture" else "",
+        )
+        made[name].rule_sets.set(sets_)
+    return line, other
+
+
+def test_the_tiles_to_export_are_the_ones_the_filter_shows():
+    line, other = tile_rows()
+    names = lambda values: sorted(views.shown_designs(values).values_list("name", flat=True))  # noqa: E731
+    assert names({}) == ["In both", "In line", "Nowhere", "Only other"]
+    assert names({"rule_set": [str(line.pk)]}) == ["In both", "In line"]
+    assert names({"rule_set": [str(line.pk), str(other.pk)]}) == [
+        "In both",
+        "In line",
+        "Only other",
+    ]
+    assert names({"kind": ["picture"]}) == ["Nowhere"]
+
+
+def test_the_pdf_puts_twelve_tiles_on_a_page_each_with_its_name_and_role(monkeypatch):
+    tile_rows()
+    rows = list(RescueTileDesign.objects.order_by("name"))
+    rows[0].role = "start"
+    pdf = tile_set_pdf.render(rows, lambda image: None)
+    text = pdf.decode("latin-1")
+    assert pdf.startswith(b"%PDF") and text.count("/Type /Page ") == 1
+    for row in rows:
+        assert f"({row.name}) Tj" in text
+    assert "(Start) Tj" in text
+    many = tile_set_pdf.render(rows * 4, lambda image: None).decode("latin-1")
+    assert many.count("/Type /Page ") == 2  # 16 tiles: 12 and 4
+    assert tile_set_pdf.render([], lambda image: None).decode("latin-1").count("/Type /Page ") == 1
+
+
+def test_a_picture_tile_is_embedded_and_a_missing_one_leaves_its_square_blank():
+    tile_rows()
+    picture = RescueTileDesign.objects.get(name="Nowhere")
+    found = tile_set_pdf.render([picture], lambda image: (1, 1, b"\xff\xff\xff")).decode("latin-1")
+    assert "/Subtype /Image" in found and "Do" in found
+    assert "/Subtype /Image" not in tile_set_pdf.render([picture], lambda image: None).decode(
+        "latin-1"
+    )
+
+
+def test_the_export_downloads_a_pdf_of_the_tiles_the_page_shows(admin_client):
+    line, _ = tile_rows()
+    page = admin_client.get(reverse("rescue_tiles:library"), {"rule_set": line.pk})
+    link = page.context["pdf_url"]
+    assert "rule_set=" in link and "Export tile set (PDF)" in page.content.decode()
+    response = admin_client.get(link)
+    assert response["Content-Type"] == "application/pdf"
+    assert "attachment" in response["Content-Disposition"]
+    body = response.content.decode("latin-1")
+    assert "(In line) Tj" in body and "(In both) Tj" in body
+    assert "(Only other) Tj" not in body and "(Nowhere) Tj" not in body

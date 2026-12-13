@@ -82,15 +82,13 @@ def test_tiles_whose_line_points_do_not_meet_are_a_problem_in_the_checks(host_pa
 
 def test_walls_go_on_any_edge_and_close_the_zone_the_entrance_opens(host_page, smoke):
     stage = _run_stage(smoke.tournament)
-    rows = [". . . .", ". . . .", ". . . ."]
-    start = line_doc(
-        rows, {(3, 2): {"zone_entrance": "west"}}
-    )  # no walls yet: the zone leaks everywhere
+    rows = [". . . .", ". . . .", ". . . in_w"]
+    start = line_doc(rows)  # the entrance tile, door west; no walls yet: the zone leaks everywhere
     map_ = RescueMapFactory(stage=stage, definition=start, width=4, length=3)
     page = host_page
     open_editor(page, stage, map_)
     expect(page.locator(".med-zone")).to_have_count(12)
     tool(page, "wall")
-    drag(page, (3, 2), (4, 2))  # the north edge of the corner cell, with no tile anywhere
+    drag(page, (3, 2), (4, 2))  # the north edge of the corner cell
     assert walls(page) == [(3, 2, 0, "north")]
     expect(page.locator(".med-zone")).to_have_count(1)  # the cell is closed: the tint follows
