@@ -9,6 +9,7 @@ from core.fields.locations import room
 from core.models import NotifiedItemState, OutboundEmail, ReminderRule, TeamEvent
 from core.notifications.optin import record_optin
 from core.notifications.planner import plan_tournament
+from core.team_events.service import TeamEventError
 from soccer.tests import publish_changes_helpers as base
 from soccer.tests.factories import MatchRefereeFactory, RefereeFactory
 from tests.helpers import publish_items
@@ -108,17 +109,23 @@ def test_first_duration_republish_keeps_older_pending_move(world):
         "mum@example.test",
         "ref@example.test",
     }
+    # One notice carries both: the older pending move (Time row) and the new end (Ends row).
     assert all(
-        any("moved" in line and "end" in line for line in d.payload["lines"])
+        any("Time: " in line and "Ends: " in line for line in d.payload["lines"])
         for d in change_mails()
     )
 
 
-def test_invalid_event_rolls_back_match_and_welcome(host_client, world):
+def test_invalid_event_rolls_back_match_and_welcome(host_client, world, monkeypatch):
     match = world.match(1, home_team=world.mine, away_team=world.rival)
     event = TeamEvent.objects.create(
         tournament=world.t, name="Interview", starts_at=base.at(14), ends_at=base.at(15)
     )
+
+    def refuse(*args, **kwargs):  # the event half fails after the match half has published
+        raise TeamEventError(["Interview: refused."])
+
+    monkeypatch.setattr("core.views.calendar_api.publish_events", refuse)
     response = publish_items(host_client, world.t, [("match", match.pk), ("event", event.pk)])
     assert response.status_code == 400
     match.refresh_from_db()

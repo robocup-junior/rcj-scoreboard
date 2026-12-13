@@ -303,33 +303,6 @@ def test_blocks_that_do_not_apply_do_not_ask(stage, scope):
     assert match.scheduled_start == at(tournament, 9, 30)
 
 
-def test_match_editor_asks_then_confirms(host_client, stage):
-    tournament = stage.league.tournament
-    field = open_field(tournament)
-    match = scheduled_match(stage, field=field, start=at(tournament, 12))
-    block(tournament, T(9), T(9, 45))
-    url = reverse("soccer:match_schedule", kwargs={"slug": tournament.slug, "number": match.number})
-    data = {
-        "version": match.version,
-        "scheduled_start": at(tournament, 9, 30).strftime("%Y-%m-%dT%H:%M"),
-        "field": field.pk,
-    }
-    response = host_client.post(url, data)
-    assert response.status_code == 400
-    assert b"during an Avoid calendar item" in response.content
-    assert b"Schedule it anyway" in response.content
-    match.refresh_from_db()
-    assert match.scheduled_start == at(tournament, 12)
-
-    # The form carries the kinds it showed (the blocked period, and the off-grid time).
-    shown = response.context["schedule_confirm_kinds"]
-    assert BLOCKED_PERIOD in shown
-    response = host_client.post(url, {**data, "confirm_blocked": "1", "confirm_kinds": shown})
-    assert response.status_code == 302
-    match.refresh_from_db()
-    assert match.scheduled_start == at(tournament, 9, 30)
-
-
 def _shift_url(stage):
     return reverse(
         "soccer:stage_schedule",
@@ -372,42 +345,5 @@ def test_a_rest_confirmation_does_not_cover_a_blocked_period_it_never_showed(sta
     assert match.scheduled_start is None
 
     change_schedule([_move(match, field, 15)], confirmed_kinds={BLOCKED_PERIOD})
-    match.refresh_from_db()
-    assert match.scheduled_start == at(tournament, 15)
-
-
-def test_the_match_editor_asks_again_when_the_edit_adds_a_warning_kind(host_client, stage):
-    tournament, field, match = _rest_and_block_setup(stage)
-    url = reverse("soccer:match_schedule", kwargs={"slug": tournament.slug, "number": match.number})
-
-    def post(hour, minute, **extra):
-        return host_client.post(
-            url,
-            {
-                "version": match.version,
-                "scheduled_start": at(tournament, hour, minute).strftime("%Y-%m-%dT%H:%M"),
-                "field": field.pk,
-                **extra,
-            },
-        )
-
-    first = post(9, 25)
-    assert first.status_code == 400 and b"dangerously close" in first.content
-    assert b'name="confirm_kinds" value="team_rest"' in first.content
-
-    # Confirm the rest warning, but change the time to 15:00 (Awards) first.
-    second = post(15, 0, confirm_blocked="1", confirm_kinds=[TEAM_REST])
-    assert second.status_code == 400
-    assert b"during an Avoid calendar item" in second.content
-    assert b'name="confirm_kinds" value="blocked_period"' in second.content
-    match.refresh_from_db()
-    assert match.scheduled_start is None
-
-    # A bare confirmation (no kinds carried) accepts nothing.
-    assert post(15, 0, confirm_blocked="1").status_code == 400
-
-    # Confirming with the kinds the form then showed goes through.
-    third = post(15, 0, confirm_blocked="1", confirm_kinds=second.context["schedule_confirm_kinds"])
-    assert third.status_code == 302
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 15)

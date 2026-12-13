@@ -5,6 +5,6 @@
   (true on the calendar, which finds its button by ``data-calendar-publish``). The button starts
   disabled; the page's script enables it.
 {% endcomment %}{% load picklist_tags form_extras %}<span class="btn-group" role="group" aria-label="Apply to the ticked matches" data-split-button{% if calendar %} data-calendar-publish{% endif %}>
-  {% picklist "verb" ""|and_choice:"publish:Publish"|and_choice:"unpublish:Make internal"|and_choice:"hide_placeholders:Hide placeholders"|and_choice:"show_placeholders:Show placeholders" selected="publish" single=True popover="Action" submit=False label="What to do with the ticked matches" id=verb_id %}
+  {% picklist "verb" ""|and_choice:"publish:Publish"|and_choice:"unpublish:Unpublish"|and_choice:"hide_placeholders:Hide placeholders"|and_choice:"show_placeholders:Show placeholders" selected="publish" single=True popover="Action" submit=False label="What to do with the ticked matches" id=verb_id %}
   <button type="submit" name="action" value="selected" class="btn btn-primary btn-sm" id="{{ button_id }}" disabled>selected</button>
 </span>

@@ -266,16 +266,14 @@ def test_archived_tournament_refuses_every_writer(tournament, team):
     assert event.status == "scheduled" and TeamEvent.objects.count() == 1
 
 
-def test_publish_refuses_a_batch_with_an_event_without_a_place(tournament, team):
+def test_publish_publishes_an_event_without_a_place(tournament, team):
     good = make(tournament, teams=[team])
     nobody = make(tournament, name="Nowhere", room="")
-    with pytest.raises(TeamEventError):
-        publish_events(tournament, [good, nobody])
+    publish_events(tournament, [good, nobody])
     good.refresh_from_db()
-    assert good.publish_state == "draft" and good.published_snapshot is None
-    publish_events(tournament, [good])
-    good.refresh_from_db()
+    nobody.refresh_from_db()
     assert good.publish_state == "published" and good.place_label == "Room B"
+    assert nobody.publish_state == "published"
 
 
 # --- the series generator --------------------------------------------------------------

@@ -62,3 +62,14 @@ def test_refused_replacement_keeps_the_saved_sheet(host_client, league, template
     )
     assert response.status_code == 400
     assert StandingsTemplate.objects.get(pk=template.pk).box == template.box
+
+
+def test_upload_over_10_mb_is_refused(host_client, league):
+    big = SimpleUploadedFile("big.pdf", b"%PDF-" + bytes(10 * 1024 * 1024), "application/pdf")
+    response = host_client.post(
+        _url(league),
+        {"action": "save", "artwork": big, "left": 5, "top": 15, "width": 90, "height": 80},
+    )
+    assert response.status_code == 400
+    assert response.json() == {"error": "Choose a PDF up to 10 MB."}
+    assert not StandingsTemplate.objects.filter(tournament=league.tournament).exists()

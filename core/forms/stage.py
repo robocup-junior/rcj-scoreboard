@@ -4,6 +4,7 @@ import json
 
 from django import forms
 from django.db import transaction
+from django.utils.html import format_html
 
 from core.forms.team import PinnedParentUniqueMixin
 from core.models import Stage, StageEntry, Team
@@ -30,6 +31,22 @@ _STAGE_TYPE_CHOICES = [
     (STAGE_TYPE_SWISS, "Swiss"),
     (STAGE_TYPE_SINGLE_ELIM, "Single elimination"),
 ]
+
+
+class _CheckboxWithMarker(forms.CheckboxInput):
+    """A checkbox that also posts a hidden ``false`` under its own name, before the box.
+
+    An unticked box posts nothing, so without the marker it looks the same as a form that has
+    no such box (a page opened before the box existed). The box's own value comes last and wins.
+    """
+
+    def render(self, name, value, attrs=None, renderer=None):
+        return format_html(
+            '<input type="hidden" name="{}" value="false">{}',
+            name,
+            super().render(name, value, attrs, renderer),
+        )
+
 
 # Suggested stage names, used while the host hasn't typed one.
 _STAGE_DEFAULT_NAMES = {
@@ -76,6 +93,7 @@ class StageForm(forms.ModelForm):
     )
     auto_pair_next_round = forms.BooleanField(
         required=False,
+        widget=_CheckboxWithMarker,
         label="Pair the next round automatically when all results are in",
         help_text=(
             "Off by default. When on, the next Swiss round is paired as soon as the last "
@@ -335,9 +353,12 @@ class StageForm(forms.ModelForm):
         field_name = _STAGE_TYPE_CONFIG_FIELD[stage.stage_type]
         defaults[field_name] = self.cleaned_data[field_name]
         defaults["knockout_format"] = KNOCKOUT_BRACKET
-        defaults["auto_pair_next_round"] = bool(
-            stage.stage_type == STAGE_TYPE_SWISS and self.cleaned_data.get("auto_pair_next_round")
-        )
+        # A form that lacks the box (a page opened before it existed) must not switch it off.
+        swiss = stage.stage_type == STAGE_TYPE_SWISS
+        if not swiss or self.add_prefix("auto_pair_next_round") in self.data:
+            defaults["auto_pair_next_round"] = bool(
+                swiss and self.cleaned_data.get("auto_pair_next_round")
+            )
         if stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
             defaults["knockout_format"] = self.cleaned_data["knockout_format"]
             defaults["third_place_match"] = self.cleaned_data["third_place_match"]

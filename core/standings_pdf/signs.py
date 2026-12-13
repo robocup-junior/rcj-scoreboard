@@ -8,10 +8,12 @@ from reportlab.lib.colors import HexColor
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.pdfgen.canvas import Canvas
 
-from .render import _BOLD, _REGULAR, PageLayout, _lines, _measure, _wrap
+from core.pdf_text import BOLD, REGULAR, draw, measure, wrap
+
+from .render import PageLayout
 
 SIGN_FONTS = {
-    "Source Sans Pro": (_REGULAR, _BOLD),
+    "Source Sans Pro": (REGULAR, BOLD),
     "Helvetica": ("Helvetica", "Helvetica-Bold"),
     "Times": ("Times-Roman", "Times-Bold"),
     "Courier": ("Courier", "Courier-Bold"),
@@ -25,13 +27,13 @@ class Sign:
 
 
 def _centered(page, text, font, cx, cy, width, height):
-    # Keep ordinary words intact. Let _wrap split unusually long unbroken names so
+    # Keep ordinary words intact. Let wrap split unusually long unbroken names so
     # one room code or a name without spaces doesn't shrink the whole sign.
-    longest = max((_measure(word, font, 1) for word in text.split()), default=1)
+    longest = max((measure(word, font, 1) for word in text.split()), default=1)
     # Leave a fraction of a point so rounding cannot push a final letter onto its own line.
     size = min(height / 1.15, (width - 0.1) / max(1, min(longest, 10)))
     while True:
-        lines = _wrap(text, width, font, size)
+        lines = wrap(text, width, font, size)
         leading = size * 1.15
         if len(lines) * leading <= height:
             break
@@ -40,8 +42,7 @@ def _centered(page, text, font, cx, cy, width, height):
     # Center the capital letters (about 0.65 em high) around each line's midpoint.
     baseline = cy + (len(lines) - 1) * leading / 2 - size * 0.325
     for line in lines:
-        left = cx - _measure(line, font, size) / 2
-        _lines(page, [line], left, baseline + size, font, size)
+        draw(page, line, cx, baseline, font, size, centre=True)
         baseline -= leading
 
 

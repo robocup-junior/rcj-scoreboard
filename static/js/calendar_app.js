@@ -18,6 +18,8 @@
   const $ = (s, r = root) => r.querySelector(s);
   const $$ = (s, r = root) => [...r.querySelectorAll(s)];
   const STAGE = root.dataset.stage ? +root.dataset.stage : null; // an embed on a stage page
+  // An embed (a stage page, a league page: data-league-page) leaves the page's URL and history alone.
+  const EMBED = STAGE != null || !!root.dataset.leaguePage;
   // The Fields & rooms page: location columns and venue-wide items only, a Show filter by group,
   // clickable column headers (the page's panel listens to "rcj-calendar-column"), and Hours painted
   // straight on the open column.
@@ -38,19 +40,32 @@
   const CSRF = root.dataset.csrf;
   let D = JSON.parse(document.getElementById('cal-data').textContent);
   const INIT = JSON.parse(document.getElementById('cal-state').textContent);
+  /* The publish state in words (V8-16): the colour or pattern alone is not enough. The page gives
+     core.publish.state.STATE_LABELS ({% publish_words %}); a match's never-published state is
+     'internal'. Published and unchanged, what every read-only calendar shows, goes without saying. */
+  const PUB_LABELS = JSON.parse(document.getElementById('publish-words').textContent);
+  const PUB_WORDS = { draft: PUB_LABELS.draft.toLowerCase(), internal: PUB_LABELS.draft.toLowerCase(), changed: PUB_LABELS.changed.toLowerCase() };
   let WIN = WINDOW ? INIT.window : null;
 
   const S = {
     view: INIT.view, level: INIT.level, day: INIT.day,
-    chips: Object.assign({}, INIT.chips), teams: new Set(INIT.teams), hideOthers: !!INIT.hideOthers,
+    chips: Object.assign({}, INIT.chips), teams: new Set(INIT.teams), hideOthers: !!INIT.hideOthers, pub: new Set(INIT.pub || []),
+    fieldTypes: new Set(INIT.fieldTypes || []), // the Field types filter: type codes; empty: every location
     sel: new Set(), area: false, paint: false, hoursMode: 'available', everyDay: false, zoom: false, drag: null,
     show: SHOW_GROUPS[INIT.show] ? INIT.show : '', col: null,
     // The Show pick list (?show=): "soccer:<league>" / "rescue:<league>" (the fields serving it),
     // "rooms", "other". Empty: every location. newCols: the add page's new columns ({group, tables}).
     picks: new Set(INIT.showPicks || []), // checked by the server (core.views.locations.show_list)
     newCols: null,
+    rounds: new Set(), // the tray's Rounds pick list: the groupKeys picked (none: every round)
   };
   const ORDER = { show: 0, grey: 1, hide: 2 };
+  // "Review on the calendar" (the publish bar, core/publish/bar.py): ?review=1 switched the
+  // published chips on (the server read it too); ?focus= names the most urgent item. Read before
+  // the first syncUrl rewrites the address.
+  const QS = new URLSearchParams(location.search);
+  const REVIEW = STAGE == null && !VENUE && !WINDOW && !RO && QS.has('review') ? { focus: QS.get('focus') || '' } : null;
+  let FLASH = new Set(); // the keys blinking after "Review on the calendar"
   const bulk = [];
 
   const pad = (n) => String(n).padStart(2, '0');
@@ -83,6 +98,11 @@
   }
   function realMatches() { return D.base ? D.base.matches : D.matches.concat(D.unplaced || []); }
   function realEvents() { return D.base ? D.base.events : D.events; }
+  // A location's name; by Team or People the columns are not locations, the real ones are in D.base.
+  function fieldName(id) {
+    const t = (D.base && D.base.tables ? D.base.tables : D.tables).find((x) => x.id === id);
+    return t ? t.name : '';
+  }
   index();
   const mkey = (m) => m.kind + ':' + m.id;
   // The date ``n`` days after the date ``iso`` ("YYYY-MM-DD").
@@ -99,17 +119,36 @@
     if (S.teams.size && !teamIds.some((t) => S.teams.has(t))) s.push(S.hideOthers ? 'hide' : 'grey');
     return worst(s);
   }
+  /* The published chips (core/calendar/filters.py PUB_CHIPS): with any on, an item whose publish
+     state is in none of them is greyed; a run has no publish state. */
+  const PUB_CHIPS = { not: ['internal', 'draft'], published: ['published'], changed: ['changed'] };
+  const pubState = (it) => (!S.pub.size || [...S.pub].some((k) => PUB_CHIPS[k].includes(it.pub)) ? 'show' : 'grey');
   /* In an embed on a stage page, what is not that stage's own is faded (state 'grey'). A copy of
      a calendar item in a person's or team's column (kind 'item') follows the item's scope. */
-  const matchState = (m) => (HIDE && HIDE === mkey(m) ? 'hide' : m.scope ? eventState(m) : !LG[m.league] ? 'show'
+  const matchState = (m) => (HIDE && HIDE === mkey(m) ? 'hide' : m.scope ? eventState(m) : fieldState(m) === 'hide' ? 'hide'
+    : worst([pubState(m), !LG[m.league] ? 'show'
     : STAGE != null && m.stage !== STAGE ? 'grey'
-    : stateOf(LG[m.league].discipline, m.league, [m.homeTeam, m.awayTeam].filter(Boolean)));
+    : stateOf(LG[m.league].discipline, m.league, [m.homeTeam, m.awayTeam].filter(Boolean))]));
+  /* The Field types filter (core.calendar.filters.field_state): hidden when none of the item's
+     locations has a picked type; one without a location stays, a room has no type. A copy in a
+     person's or team's column is judged as the item it shows. */
+  function fieldState(it) {
+    if (!S.fieldTypes.size) return 'show';
+    const k = it.copyOf;
+    const real = (k && (k.startsWith('event:') ? EVENT[k.slice(6)] : MATCH[k])) || it;
+    const ids = (real.locations || [real.table]).filter((id) => id != null);
+    return !ids.length || ids.some((id) => S.fieldTypes.has(D.locationTypes[id])) ? 'show' : 'hide';
+  }
   function covered(scope) {
     return D.teams.filter((t) => scope.teams.includes(t.id) || scope.leagues.includes(t.league) ||
       scope.disciplines.includes(LG[t.league].discipline));
   }
   function eventState(e) {
     if (HIDE && HIDE === 'event:' + e.id) return 'hide'; // the page draws it as the proposed item
+    if (fieldState(e) === 'hide') return 'hide';
+    return worst([pubState(e), scopeState(e)]);
+  }
+  function scopeState(e) { // the event under the league and team filters
     const sc = e.scope;
     if (sc.kind === 'competition') return 'show';
     const teams = covered(sc);
@@ -123,8 +162,10 @@
     const shown = D.leagues.filter((l) => worst([chip('d:' + l.discipline), chip('l:' + l.id)]) === 'show');
     return shown.length === 1 ? shown[0] : null;
   }
-  const gridFor = (league, day) => (league
-    ? { step: league.slot, anchor: league.anchors[day] != null ? league.anchors[day] : D.from }
+  // A league's grid on a day it has a start (its own, the tournament's, or its first field
+  // opening). A day with none has nothing to start from: the plain 15-minute grid, not a guess.
+  const gridFor = (league, day) => (league && league.anchors[day] != null
+    ? { step: league.slot, anchor: league.anchors[day] }
     : { step: 15, anchor: 0 });
   const snap = (t, g) => g.anchor + Math.round((t - g.anchor) / g.step) * g.step;
   // A run keeps its own minute: runs of a round are back to back off any league grid (9:12, 9:24),
@@ -135,7 +176,7 @@
   /* The query keys the server reads for Show by (core/views/calendar.py show_by). */
   const BY_KEYS = { people: ['by', 'mode', 'league', 'experience', 'q', 'referee'], team: ['by'] };
   function syncUrl() {
-    if (STAGE != null || WINDOW || RO) return; // an embed keeps its state to itself; the page owns the URL
+    if (EMBED || WINDOW || RO) return; // an embed keeps its state to itself; the page owns the URL
     const p = new URLSearchParams();
     const current = new URLSearchParams(location.search);
     for (const key of BY_KEYS[D.by] || []) {
@@ -149,7 +190,9 @@
     if (hide.length) p.set('hide', hide.join(','));
     if (grey.length) p.set('grey', grey.join(','));
     [...S.teams].forEach((t) => p.append('team', t));
+    if (S.pub.size) p.set('pub', [...S.pub].join(','));
     if (S.hideOthers) p.set('others', 'hide');
+    if (S.fieldTypes.size) p.set('field_type', [...S.fieldTypes].join(','));
     if (VENUE && S.show) p.set('sport', S.show);
     if (VENUE && S.picks.size) p.set('show', [...S.picks].join(','));
     if (VENUE && S.col != null) p.set('location', S.col);
@@ -175,7 +218,7 @@
      tick, select}) -> {ok, silence, published, value, tick}. */
   function ask(lines, o) {
     const ticks = [];
-    if (o.published) ticks.push({ key: 'published', required: true, label: 'Yes, ' + (o.published === 1 ? 'this one is' : 'these ' + o.published + ' are') + " published; " + (o.published === 1 ? 'it becomes' : 'they become') + " 'published, changed since' and the teams are told at Publish" });
+    if (o.published) ticks.push({ key: 'published', required: true, label: 'Yes, ' + (o.published === 1 ? 'this one is' : 'these ' + o.published + ' are') + " published; " + (o.published === 1 ? 'it becomes' : 'they become') + ` '${PUB_WORDS.changed}' and the teams are told at Publish` });
     if (o.tick) ticks.push({ key: 'tick', label: o.tick.label });
     const opts = {
       title: o.title, action: o.button, cancel: o.cancel, danger: !!o.strong, frame: root, ticks,
@@ -201,6 +244,7 @@
     try { json = await r.json(); } catch (e) { json = { error: 'The server answered ' + r.status + '.' }; }
     return { status: r.status, json };
   }
+  const ARCHIVED = 'This tournament has been archived, so the calendar is read-only now. Nothing was changed.';
   /* Send a write; answer 409 "needs_confirm" with the dialog, then send it again confirmed. */
   async function write(url, payload) {
     let confirm = {};
@@ -228,7 +272,7 @@
         continue;
       }
       if (r.status === 423 || j.reason === 'archived') {
-        toast('This tournament has been archived, so the calendar is read-only now. Nothing was changed.', 'bad');
+        toast(ARCHIVED, 'bad');
         await reload();
         return false;
       }
@@ -274,10 +318,23 @@
         bar.innerHTML = D.by_html;
         if (window.RCJPickList) window.RCJPickList.init(bar);
       }
+      // The days change with what is on them (a day outside the tournament dates comes and goes).
+      const days = $('[data-day-select]');
+      if (days && typeof D.day_html === 'string') {
+        days.innerHTML = D.day_html;
+        if (window.RCJPickList) window.RCJPickList.init(days);
+      }
       if (NOTICES && typeof D.notices_html === 'string') NOTICES.innerHTML = D.notices_html;
     }
     if (SHIFT) endShiftPreview(); // its items may have changed: preview it again
     index();
+    if (ok && !WINDOW && S.day !== 'tour' && !D.days.some((d) => d.date === S.day)) {
+      // The shown day went (an outside day with nothing left on it): the selected match's day, else the first.
+      const known = (day) => D.days.some((d) => d.date === day);
+      const moved = [...S.sel].map((k) => MATCH[k]).find((m) => m && known(m.day));
+      S.day = moved ? moved.day : D.days.length ? D.days[0].date : 'tour';
+    }
+    if (ok) syncDaySelect();
     for (const k of [...S.sel]) if (!MATCH[k] && !(k.startsWith('event:') && EVENT[k.slice(6)])) S.sel.delete(k);
     renderAll();
     root.dispatchEvent(new CustomEvent('rcj-calendar-reload', { detail: { data: D } }));
@@ -317,7 +374,8 @@
     if (WINDOW) return D.tables.filter((t) => WIN.tables.includes(t.id));
     const all = sliced() && SLICE.tables ? D.tables.filter((t) => SLICE.tables.includes(t.id)) : D.tables;
     if (S.newCols) return all.filter((t) => t.group === S.newCols.group).concat(S.newCols.tables);
-    return VENUE ? all.filter((t) => (!S.show || SHOW_GROUPS[S.show].includes(t.group)) && showPicked(t)) : all;
+    const typed = (t) => !S.fieldTypes.size || D.by !== 'location' || S.fieldTypes.has(D.locationTypes[t.id]);
+    return (VENUE ? all.filter((t) => (!S.show || SHOW_GROUPS[S.show].includes(t.group)) && showPicked(t)) : all).filter(typed);
   };
   /* The Show pick list: a room or other location by its own entry, a field by a picked league it
      serves (a field listing no league serves every league of its group). */
@@ -573,7 +631,8 @@
     const tpl = (LW ? LW + 'px ' : '') + cols.map((c) => c.w + 'px').join(' ');
     let at = 0;
     g.append(h('div', { class: 'cal2-dhead' },
-      h('div', { class: 'cal2-dtitle' }, WINDOW && total < 180 && day.short ? day.short : day.full), // a narrow small-calendar day: "Sat 10 Apr"
+      // A narrow small-calendar day reads "Sat 10 Apr"; a day outside the tournament dates is marked.
+      h('div', { class: 'cal2-dtitle' + (day.outside ? ' outside' : '') }, WINDOW && total < 180 && day.short ? day.short : day.full),
       h('div', { class: 'cal2-grow', style: 'grid-template-columns:' + tpl },
         LW ? h('div', { class: 'cal2-gh' }) : null,
         groupRuns(cols).map((r) => {
@@ -598,7 +657,7 @@
         }))));
     const body = h('div', { class: 'cal2-dbody', 'data-day': day.date, style: 'height:' + height + 'px' });
     if (LW) body.append(h('div', { class: 'cal2-lanebg', style: 'width:' + LW + 'px' }));
-    // grid lines: the selected league's slot length, else 15 minutes
+    // grid lines: the selected league's slot length on a day it has a start, else 15 minutes
     const grid = gridFor(league, day.date);
     const first = grid.anchor + Math.ceil((D.from - grid.anchor) / grid.step) * grid.step;
     for (let t = first; t <= D.to; t += grid.step) {
@@ -641,8 +700,8 @@
       for (const x of mine) side.set(x.k, lay.get(x.k));
     }
     drawProposed(body, day, cols, side);
-    const evClass = (e) => labelClass(e) + (eventState(e) === 'grey' ? ' dim' : '') + (e.draft ? ' draft' : '') + (e.cancelled ? ' cancelled' : '') + (e.pub === 'changed' ? ' chg' : '') + (S.sel.has('event:' + e.id) ? ' sel' : '');
-    const evTitle = (e, seg) => e.name + ' · ' + scopeText(e.scope) + ' · ' + hhmm(seg.start) + '-' + hhmm(seg.end) + (e.info ? ' · info only' : '') + peopleTitle(e.people);
+    const evClass = (e) => labelClass(e) + (eventState(e) === 'grey' ? ' dim' : '') + (e.draft ? ' draft' : '') + (e.cancelled ? ' cancelled' : '') + (e.pub === 'changed' ? ' chg' : '') + (S.sel.has('event:' + e.id) ? ' sel' : '') + (FLASH.has('event:' + e.id) ? ' flash' : '');
+    const evTitle = (e, seg) => e.name + ' · ' + scopeText(e.scope) + ' · ' + hhmm(seg.start) + '-' + hhmm(seg.end) + (e.info ? ' · info only' : '') + pubNote(e, ' · ') + peopleTitle(e.people);
     function wireEvent(el, e, seg, from = null) { // select, open; drag to another time, and from a location's column to another location
       const ed = e.edit && e.segments.length === 1 && !WINDOW;
       wireItem(el, 'event:' + e.id, e.url, !!e.url); // Cancelled items open for Reinstate, but never drag.
@@ -706,9 +765,9 @@
         const px = (seg.end - seg.start) * PXM - 1;
         body.append(wireEvent(h('div', { class: 'cal2-ev cal2-card' + (px < 30 ? ' tight' : '') + (missingSeats(e) ? ' short' : '') + (e.edit && e.segments.length === 1 ? '' : ' fixed') + evClass(e),
           role: 'button', tabindex: '0', 'data-key': 'event:' + e.id,
-          'aria-label': e.name + (e.cancelled ? ' (cancelled)' : '') + ', ' + scopeText(e.scope) + ', ' + TBL[c.id].name + ', ' + hhmm(seg.start) + ' to ' + hhmm(seg.end) + peopleTitle(e.people),
+          'aria-label': e.name + (e.cancelled ? ' (cancelled)' : '') + ', ' + scopeText(e.scope) + ', ' + TBL[c.id].name + ', ' + hhmm(seg.start) + ' to ' + hhmm(seg.end) + pubNote(e, ', ') + peopleTitle(e.people),
           title: evTitle(e, seg), style: eventStyle(e) + ';' + box },
-        e.cancelled ? h('span', { class: 'cal2-pill cx' }, 'Cancelled') : null, ...cardBody(e, seg.start, e.name, px, c.w)), e, seg, D.by === 'location' ? t : null));
+        e.cancelled ? h('span', { class: 'pill danger' }, 'Cancelled') : null, ...cardBody(e, seg.start, e.name, px, c.w)), e, seg, D.by === 'location' ? t : null));
       }
     }
     const lane = events.filter(({ e }) => inLane(e, ids));
@@ -717,10 +776,10 @@
       const L = lay.get(e.id), w = (LW - 4) / L.n, ed = e.edit && e.segments.length === 1;
       const el = h('div', { class: 'cal2-ev' + (ed ? '' : ' fixed') + evClass(e),
         role: 'button', tabindex: '0', 'data-key': 'event:' + e.id,
-        'aria-label': e.name + (e.cancelled ? ' (cancelled)' : '') + ', ' + scopeText(e.scope) + ', ' + hhmm(seg.start) + ' to ' + hhmm(seg.end),
+        'aria-label': e.name + (e.cancelled ? ' (cancelled)' : '') + ', ' + scopeText(e.scope) + ', ' + hhmm(seg.start) + ' to ' + hhmm(seg.end) + pubNote(e, ', '),
         title: e.kind === 'count' ? e.kindLabel : evTitle(e, seg),
         style: eventStyle(e) + ';left:' + (2 + L.i * w) + 'px;width:' + (w - 2) + 'px;top:' + Y(seg.start) + 'px;height:' + ((seg.end - seg.start) * PXM - 1) + 'px' },
-      badge(e), h('b', {}, e.name), e.cancelled ? h('span', { class: 'cal2-pill cx' }, 'Cancelled') : '', h('span', { class: 'tm' }, hhmm(seg.start) + '-' + hhmm(seg.end)));
+      badge(e), h('b', {}, e.name), e.cancelled ? h('span', { class: 'pill danger' }, 'Cancelled') : '', h('span', { class: 'tm' }, hhmm(seg.start) + '-' + hhmm(seg.end)));
       wireEvent(el, e, seg);
       if (e.kind === 'count' && e.url) { // a count block: click shows those referees, one column each
         el.addEventListener('click', () => { location.href = e.url; });
@@ -735,12 +794,12 @@
       const c = colOf(m.table), st = matchState(m), px = m.dur * PXM - 1, L = side.get(m);
       const where = TBL[m.table].name, teams = teamsText(m);
       const inner = c.w - (D.by === 'people' ? 10 : 1), w = inner / L.n;
-      const el = h('div', { 'data-pub': m.pub || null, class: 'cal2-m cal2-card k-' + m.kind + (px < 30 || w < 50 ? ' tight' : '') + (missingSeats(m) ? ' short' : '') + (m.problem ? ' problem' : '') + (m.done ? ' done' : '') + (m.pending ? ' pend' : '') + (m.cancelled ? ' cancelled' : '') + (S.sel.has(key) ? ' sel' : '') + (st === 'grey' ? ' dim' : ''),
+      const el = h('div', { 'data-pub': m.pub || null, class: 'cal2-m cal2-card k-' + m.kind + (px < 30 || w < 50 ? ' tight' : '') + (missingSeats(m) ? ' short' : '') + (m.problem ? ' problem' : '') + (m.done ? ' done' : '') + (m.pending ? ' pend' : '') + (m.cancelled ? ' cancelled' : '') + (m.outside ? ' outside' : '') + (S.sel.has(key) ? ' sel' : '') + (FLASH.has(key) ? ' flash' : '') + (st === 'grey' ? ' dim' : ''),
         role: 'button', tabindex: '0', 'data-key': key, draggable: m.edit && !WINDOW ? 'true' : null,
         'aria-label': m.code + (m.cancelled ? ' (cancelled)' : '') + (teams ? ', ' + teams : '') + ', ' + where + ' ' + hhmm(m.start) + pubNote(m, ', ') + peopleTitle(m.people),
-        title: m.code + (teams ? ' · ' + teams : '') + ' · ' + where + ' ' + hhmm(m.start) + pubNote(m, ' · ') + (m.problem ? ' · ' + m.problem : '') + peopleTitle(m.people),
+        title: m.code + (teams ? ' · ' + teams : '') + ' · ' + where + ' ' + hhmm(m.start) + pubNote(m, ' · ') + (m.problem ? ' · ' + m.problem : '') + (m.outside ? ' · outside the tournament dates: move it into the tournament' : '') + peopleTitle(m.people),
         style: (m.scope ? eventStyle(m) + ';' : '') + '--lh:' + hue(m) + ';left:' + (c.x + 1 + L.i * w) + 'px;width:' + (w - 1) + 'px;top:' + Y(m.start) + 'px;height:' + px + 'px' },
-      m.cancelled ? h('span', { class: 'cal2-pill cx' }, 'Cancelled') : null, ...cardBody(m, m.start, m.code, px, w));
+      m.cancelled ? h('span', { class: 'pill danger' }, 'Cancelled') : null, ...cardBody(m, m.start, m.code, px, w));
       wireItem(el, key, m.url, !!m.url);
       if (m.edit && !WINDOW) {
         el.addEventListener('dragstart', (x) => startDrag(x, { kind: 'match', obj: m, grab: x.offsetY, dur: m.dur, key }, el));
@@ -801,9 +860,10 @@
       if (S.area) return;
       if (x.shiftKey && S.anchor && S.anchor !== key) { selectRange(S.anchor, key); refreshSel(); return; } // never clears
       if (x.ctrlKey || x.metaKey || x.shiftKey) { S.anchor = key; toggleSel(key); return; }
-      // A plain click selects just this one (CAL-12 a); Enter or a double click opens it.
-      if (S.sel.size === 1 && S.sel.has(key)) return;
-      S.anchor = key; S.sel.clear(); S.sel.add(key); refreshSel();
+      // A plain click selects just this one, or unselects it when it is the only one (CAL-12 a);
+      // Enter or a double click opens it.
+      const only = S.sel.size === 1 && S.sel.has(key);
+      S.anchor = only ? null : key; S.sel.clear(); if (!only) S.sel.add(key); refreshSel();
     });
     el.addEventListener('dblclick', (x) => { if (!S.area && openable) { x.preventDefault(); open(); } });
     el.addEventListener('keydown', (x) => {
@@ -832,8 +892,6 @@
     window.rcj.dialog.info({ title: it.scope ? it.name : teamsText(it), lines, anchor, action: 'Close' });
   }
 
-  /* The publish state in words (V8-16): the colour or pattern alone is not enough. */
-  const PUB_WORDS = { internal: 'internal, not published', changed: 'published, with changes not published' };
   function pubNote(m, sep) { return PUB_WORDS[m.pub] ? sep + PUB_WORDS[m.pub] : ''; }
 
   /* ---- selection ---- */
@@ -961,14 +1019,19 @@
     for (const e of realEvents()) if (e.edit && eventState(e) === 'show') keys.push('event:' + e.id);
     return keys;
   }
+  // Everything that can be selected is (or nothing can, the filters hide it all, and something
+  // hidden still is): the toggle then unselects.
+  function allSelected() {
+    return S.sel.size > 0 && selectable().every((k) => S.sel.has(k));
+  }
   function refreshSel() {
     for (const el of $$('[data-key]')) {
       const k = el.dataset.key;
       if (k.startsWith('block:')) continue;
       el.classList.toggle('sel', S.sel.has(k));
     }
-    for (const el of $$('.cal2-gb')) {
-      const g = (D.matches.filter((m) => m.groupKey === el.dataset.block && m.day));
+    for (const el of $$('.cal2-gb')) { // selected: every match of it the filters show is
+      const g = D.matches.filter((m) => m.groupKey === el.dataset.block && m.day && matchState(m) === 'show');
       el.classList.toggle('sel', g.length > 0 && g.every((m) => S.sel.has(realKey(m))));
     }
     for (const li of $$('[data-item]')) {
@@ -979,14 +1042,16 @@
     const n = S.sel.size;
     // One badge style for every count in the bar: "[57] selected", "Publish [49]".
     $('[data-sel-count]').replaceChildren(...(n ? [h('span', { class: 'cal2-badge' }, String(n)), ' selected'] : ['Nothing selected']));
+    // One button for both: Unselect all once everything that can be selected is.
+    $('[data-select-all]').textContent = allSelected() ? 'Unselect all' : 'Select all';
     // The selection's actions show only with a selection; without one the bar takes no room.
     $('[data-selbar]').classList.toggle('cal2-idle', n === 0);
     $('[data-unplace-btn]').disabled = !unplaceable().length;
     const ms = selection().filter((s) => s.kind === 'match' || s.kind === 'run');
     const stages = new Set(ms.map((s) => s.item.stage));
     // Shift: matches of one stage (they shift together, with the preview on the grid), or runs (each on its own field); never both.
-    const okShift = ms.length > 0 && ms.every((s) => s.item.edit) && (
-      ms.every((s) => s.kind === 'run' && s.item.day) ||
+    const okShift = ms.length > 0 && ms.every((s) => s.item.edit && s.item.day) && (
+      ms.every((s) => s.kind === 'run') ||
       (ms.every((s) => s.kind === 'match') && stages.size === 1 && D.stages.some((x) => x.id === [...stages][0])));
     const sb = $('[data-shift-btn]');
     sb.disabled = !okShift;
@@ -1098,7 +1163,8 @@
     if (d.multi) { // time only: the whole selection keeps its tables
       const m = d.obj, g = moveGrid(m, day);
       const start = clamp(snap(D.from + (y - (d.grab || 0)) / PXM, g), D.from, D.to - m.dur);
-      const days = D.days.map((x2) => x2.date), delta = (days.indexOf(day) - days.indexOf(m.day)) * 1440 + start - m.start;
+      // Days apart by the calendar, not by position: a day outside the tournament dates may sit between.
+      const delta = Math.round((Date.parse(day) - Date.parse(m.day)) / 86400000) * 1440 + start - m.start;
       const col = G.cols.find((c) => x >= c.x && x < c.x + c.w);
       return { day, start, end: start + m.dur, multi: true, delta, col: col && !col.col ? col : null };
     }
@@ -1184,7 +1250,8 @@
     if (d.multi) {
       const anchor = d.obj.table; // dropped on another table's column: move them there, keeping their times
       if (d.obj.kind !== 'run' && t.col && anchor != null && t.col.id !== anchor) { await moveMatches({ matches: d.multi.map((m) => m.id), target: t.col.id }, null); return; }
-      if (t.delta) await shiftSelection(d.multi, t.delta);
+      // A drop of matches previews the ripple first, like the Shift dialog: nothing moves before Apply.
+      if (t.delta) { if (d.obj.kind === 'run') await shiftSelection(d.multi, t.delta); else previewShiftOnGrid(d.multi, t.delta); }
       return;
     }
     if (d.kind === 'event') {
@@ -1297,14 +1364,17 @@
     return j;
   }
   /* ---- moving matches to another table is the regular gesture (P-C12): no special mode ---- */
-  async function moveMatches(base, hours) { // hours: {source, since} when a table is out from a time on
+  async function moveMatches(base, hours) { // hours: {source, since} when a table is out from a time on; every match left on it moves, or none does
     const pre = await post(D.urls.moveColumn, Object.assign({}, base, { preview: true }));
     if (pre.status !== 200 || !pre.json.ok) { toast((pre.json.errors && pre.json.errors.join(' ')) || pre.json.error || 'That did not work. Nothing was changed.', 'bad'); return; }
     const j = pre.json;
+    const refused = j.refused.map((r) => r.code + ': refused: ' + r.messages.join('; '));
     const lines = [].concat(
+      j.availability,
       j.moved.map((r) => r.code + ': moves to ' + j.target),
       j.confirm.map((r) => r.code + ': needs your confirmation: ' + r.messages.join('; ')),
-      j.refused.map((r) => r.code + ': refused: ' + r.messages.join('; ')));
+      refused);
+    if (hours && refused.length) { toast('Nothing moved: ' + refused.length + ' match' + (refused.length === 1 ? '' : 'es') + ' cannot go to ' + j.target + ' · ' + refused.join(' · '), 'bad'); return; }
     if (!j.moved.length && !j.confirm.length) { toast('Nothing can move to ' + j.target + ': ' + (lines.join(' · ') || 'no matches'), 'bad'); return; }
     // One confirmation: the hours go along only when the tick (off by default) says so.
     const opts = { title: 'Move to ' + j.target + '?', button: j.confirm.length ? 'Move them anyway' : 'Move them', strong: false };
@@ -1316,7 +1386,8 @@
     if (!a.ok) return;
     const moveHours = !!(hours && a.tick);
     const r = await post(D.urls.moveColumn, Object.assign({}, base, { move_hours: moveHours ? 1 : 0, confirm: j.confirm.map((x) => x.id) }));
-    if (r.status === 200 && r.json.ok) { toast('Moved ' + r.json.moved.length + ' match' + (r.json.moved.length === 1 ? '' : 'es') + ' to ' + r.json.target + (r.json.refused.length ? ' · ' + r.json.refused.length + ' stayed' : ''), 'ok'); }
+    if (r.status === 200 && r.json.ok && r.json.applied) { toast('Moved ' + r.json.moved.length + ' match' + (r.json.moved.length === 1 ? '' : 'es') + ' to ' + r.json.target + (r.json.refused.length ? ' · ' + r.json.refused.length + ' stayed' : ''), 'ok'); }
+    else if (r.status === 200 && r.json.ok) toast('Nothing moved: ' + r.json.refused.concat(r.json.confirm).map((x) => x.code + ': ' + x.messages.join('; ')).join(' · '), 'bad');
     else toast((r.json.errors && r.json.errors.join(' ')) || 'That did not work.', 'bad');
     await reload();
   }
@@ -1325,7 +1396,8 @@
       const src = TBL[+id]; if (!src) continue;
       const others = D.tables.filter((t) => t.id !== +id && t.group === src.group).map((t) => [t.id, t.name]);
       if (!others.length) continue;
-      const a = await ask([info.count + ' match' + (info.count === 1 ? '' : 'es') + ' on ' + src.name + ' no longer fit its hours, from ' + info.since.slice(11) + ' on.', 'Leave them and they show a warning.'],
+      const at = info.since.slice(11);
+      const a = await ask([info.count + ' match' + (info.count === 1 ? '' : 'es') + ' on ' + src.name + ' no longer fit its hours, from ' + at + ' on. They all move, or none does.', 'Leave them and they show a warning.'],
         { title: 'Move the ' + info.count + ' match' + (info.count === 1 ? '' : 'es') + '?', button: 'Move them to the field below', strong: false, select: { label: 'Field', options: others } });
       if (a.ok && a.value) await moveMatches({ source: +id, target: +a.value, since: info.since }, { source: +id, since: info.since });
     }
@@ -1416,7 +1488,7 @@
         const b = el.getBoundingClientRect();
         if (b.right < L || b.left > R || b.bottom < T || b.top > B || b.right < hr.left) continue;
         const k = el.dataset.key;
-        if (k.startsWith('block:')) { realMatches().filter((m) => m.groupKey === el.dataset.block && m.day && m.edit).forEach((m) => { S.sel.add(mkey(m)); n++; }); continue; }
+        if (k.startsWith('block:')) { realMatches().filter((m) => m.groupKey === el.dataset.block && m.day && m.edit && matchState(m) === 'show').forEach((m) => { S.sel.add(mkey(m)); n++; }); continue; }
         const item = k.startsWith('event:') ? EVENT[k.slice(6)] : MATCH[k];
         if (item && item.edit && itemState(item) === 'show') { S.sel.add(k); n++; }
       }
@@ -1451,8 +1523,9 @@
     previewShiftOnGrid(all, delta);
   }
 
-  /* The selection drag's write: the first answer is the pop-up on top of the calendar ("Move 12
-     matches: Sat 14:00 -> 14:20 - 2 warnings"), then the confirmed request writes it. */
+  /* The shift's write (Apply on the shift preview, a drag of selected runs): the first answer is the
+     pop-up on top of the calendar ("Move 12 matches: Sat 14:00 -> 14:20 - 2 warnings"), then the
+     confirmed request writes exactly that plan; a plan changed or older than 10 minutes asks again. */
   async function shiftSelection(ms, minutes) {
     const rows = ms.map((m) => ({ id: m.id, version: m.version }));
     const what = ms[0].kind === 'run' ? { kind: 'run', runs: rows } : { matches: rows };
@@ -1462,9 +1535,10 @@
       const j = r.json;
       if (r.status === 200 && j.ok) { toast(j.message, 'ok'); await reload(); return true; }
       if (r.status === 409 && j.needs_confirm) {
-        const res = await ask([j.head].concat(j.warnings), {
-          title: j.strong ? 'Needs confirmation' : 'Move the selection?', semi: true, strong: j.strong,
-          button: 'Move them anyway',
+        // A re-ask's note (the plan expired or changed) is shown, but only real warnings make it "Apply anyway".
+        const res = await ask([j.head].concat(j.note ? [j.note] : [], j.warnings), {
+          title: j.strong ? 'Needs confirmation' : 'Apply the shift?', semi: true, strong: j.strong,
+          button: j.warnings.length ? 'Apply anyway' : 'Apply',
           published: j.published || 0,
         });
         if (!res.ok) return false;
@@ -1478,11 +1552,13 @@
     return false;
   }
 
-  /* ---- the Shift dialog and round-block drags: the preview draws the shifted items on the grid;
-     "Move the colliding matches too" pulls the matches it collides with into the shift (the ripple's
-     expand, again and again until nothing new); Apply writes it (the same request as a drag of the
-     selection, which asks before warnings); Cancel leaves everything where it was ---- */
-  let SHIFT = null; // the preview on the grid: {ms, minutes, levels, pullable, warnings}
+  /* ---- the Shift dialog and drags of a selection or a round block: the preview draws the shifted
+     items on the grid and lists the ripple per kind and match. "Shift X too" pulls the match in the
+     way into the shift, "Shift these too" every one of a kind, "Move the colliding matches too" all
+     of them (the ripple's expand, again and again until nothing new); the rest stays flagged, and a
+     match shifted too can be left flagged again. Apply writes it (asking before warnings); Cancel
+     leaves everything where it was ---- */
+  let SHIFT = null; // the preview on the grid: {ms, base, minutes, levels, pullable, warnings, collisions}
   function openShift() {
     const ms = selection().filter((s) => s.kind === 'match' || s.kind === 'run').map((s) => s.item);
     const runs = ms.length && ms[0].kind === 'run';
@@ -1500,7 +1576,7 @@
     $('[data-shift-no]').onclick = () => dlg.close();
     dlg.showModal();
   }
-  async function previewShiftOnGrid(ms, minutes, expand = false) {
+  async function previewShiftOnGrid(ms, minutes, expand = false, base = null) {
     const rows = ms.map((m) => ({ id: m.id, version: m.version }));
     const runs = ms[0].kind === 'run';
     const r = await post(D.urls.shift, Object.assign(runs ? { kind: 'run', runs: rows } : { matches: rows }, { minutes, preview: true, expand }));
@@ -1511,27 +1587,65 @@
       return;
     }
     // The shift as the server previewed it: "expand" adds the pulled matches.
-    const shifted = runs || !j.matches ? ms : j.matches.map((x) => MATCH['match:' + x.id] || { id: x.id, version: x.version, kind: 'match' });
-    SHIFT = { ms: shifted, minutes, levels: j.levels || {}, pullable: j.pullable || [], warnings: j.warnings || [] };
+    const shifted = runs || !j.matches ? ms : j.matches.map((x) => MATCH['match:' + x.id] || { id: x.id, version: x.version, code: x.code, kind: 'match' });
+    SHIFT = {
+      ms: shifted, base: base || new Set(ms.map((m) => m.id)), minutes, levels: j.levels || {},
+      pullable: j.pullable || [], warnings: j.warnings || [], collisions: j.collisions || null,
+    };
     renderShiftBar();
     if (S.view !== 'calendar') { S.view = 'calendar'; renderAll(); } else drawShiftGhosts();
     const first = $('.cal2-shiftghost');
     if (first) first.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
   function renderShiftBar() {
-    const { ms, minutes, levels, pullable, warnings } = SHIFT, runs = ms[0].kind === 'run';
+    const { ms, minutes, levels, pullable, warnings, collisions } = SHIFT, runs = ms[0].kind === 'run';
     const lv = Object.values(levels), red = lv.filter((x) => x === 'red').length, amber = lv.filter((x) => x === 'amber').length;
     $('[data-shift-text]').textContent = (minutes > 0 ? '+' : '') + minutes + ' min: ' + ms.length + (runs ? ' run' + (ms.length === 1 ? '' : 's') : ' match' + (ms.length === 1 ? '' : 'es'))
       + (red ? ', ' + red + ' need' + (red === 1 ? 's' : '') + ' confirmation' : '') + (amber ? ', ' + amber + ' with warnings' : '');
-    $('[data-shift-warnings]').replaceChildren(...warnings.map((w) => h('li', {}, w)));
-    $('[data-shift-warnings]').hidden = !warnings.length;
+    const box = $('[data-shift-warnings]');
+    box.replaceChildren(...(collisions ? rippleRows() : warnings.length ? [h('ul', {}, warnings.map((w) => h('li', {}, w)))] : []));
+    box.hidden = !box.childElementCount;
     const pull = $('[data-shift-pull]');
     pull.hidden = !pullable.length;
     pull.textContent = 'Move the colliding matches too (' + pullable.length + ')';
     $('[data-shift-bar]').hidden = false;
   }
+  /* The ripple per kind (table, team, referee, ...), each collision per moved match: what it hits,
+     "left flagged" unless the match in the way is shifted too; then the matches shifted too. */
+  function rippleRows() {
+    const { ms, base, collisions } = SHIFT, out = [];
+    const byKind = new Map();
+    for (const c of collisions) { if (!byKind.has(c.kind)) byKind.set(c.kind, []); byKind.get(c.kind).push(c); }
+    const btn = (attrs, text, onclick) => h('button', Object.assign({ type: 'button', class: 'btn btn-sm', onclick }, attrs), text);
+    for (const [kind, rows] of byKind) {
+      const pull = [...new Map(rows.filter((c) => c.pull).map((c) => [c.other.id, c.other])).values()];
+      out.push(h('div', { class: 'cal2-ripple', 'data-ripple-kind': kind },
+        h('strong', {}, rows[0].name + ' · ' + rows.length), ' ',
+        pull.length ? btn({ 'data-ripple-kind-pull': '' }, 'Shift these too (' + pull.length + ')', () => shiftToo(pull)) : null,
+        h('ul', {}, rows.map((c) => h('li', { 'data-ripple-row': c.match },
+          c.code + ': ' + c.message + ' ', h('em', { class: 'cal2-muted' }, 'left flagged'), ' ',
+          c.pull ? btn({ 'data-ripple-pull': c.other.id }, 'Shift ' + c.other.code + ' too', () => shiftToo([c.other])) : null)))));
+    }
+    const pulled = ms.filter((m) => !base.has(m.id));
+    if (pulled.length) {
+      out.push(h('div', { class: 'cal2-ripple', 'data-ripple-pulled': '' },
+        h('strong', {}, 'Shifted too · ' + pulled.length), ' ',
+        pulled.length > 1 ? btn({}, 'Leave them all flagged', () => leaveFlagged(pulled)) : null,
+        h('ul', {}, pulled.map((m) => h('li', {}, (m.code || '') + ' ', btn({ 'data-ripple-leave': m.id }, 'Leave flagged', () => leaveFlagged([m])))))));
+    }
+    return out;
+  }
+  function shiftToo(others) {
+    const have = new Set(SHIFT.ms.map((m) => m.id));
+    const add = others.filter((o) => !have.has(o.id)).map((o) => MATCH['match:' + o.id] || { id: o.id, version: o.version, code: o.code, kind: 'match' });
+    previewShiftOnGrid(SHIFT.ms.concat(add), SHIFT.minutes, false, SHIFT.base);
+  }
+  function leaveFlagged(ms) {
+    const drop = new Set(ms.map((m) => m.id));
+    previewShiftOnGrid(SHIFT.ms.filter((m) => !drop.has(m.id)), SHIFT.minutes, false, SHIFT.base);
+  }
   function pullColliding() {
-    if (SHIFT) previewShiftOnGrid(SHIFT.ms, SHIFT.minutes, true);
+    if (SHIFT) previewShiftOnGrid(SHIFT.ms, SHIFT.minutes, true, SHIFT.base);
   }
   function drawShiftGhosts() {
     $$('.cal2-shiftghost').forEach((x) => x.remove());
@@ -1573,6 +1687,7 @@
     if (m.kind === 'run') return write(D.urls.unplace, { kind: 'run', id: m.id, version: m.version });
     return write(D.urls.unplace, { match: m.id, version: m.version, stage: STAGE });
   }
+  let playedKeys = ''; // the played section's matches at the last render
   function renderTray() {
     const tray = $('[data-tray]'), list = $('[data-tray-list]');
     if (!tray.dataset.wired) {
@@ -1585,16 +1700,39 @@
         if (d && d.kind === 'match' && d.obj.day) unplace(d.obj);
       });
     }
-    const items = D.unplaced.filter((m) => m.edit && matchState(m) !== 'hide');
-    tray.hidden = !items.length || S.view !== 'calendar';
-    list.replaceChildren(...items.map((m) => {
-      const el = h('li', { class: 'cal2-tm', draggable: 'true', tabindex: '0', style: '--lh:' + hue(m), title: 'Drag onto the calendar' },
-        ...(m.kind === 'run' ? [h('b', {}, m.home), ' · ', m.code] : [h('b', {}, m.code), ' ', m.home + ' - ' + m.away]),
-        m.url ? h('a', { href: m.url + '?next=' + encodeURIComponent(location.pathname + location.search), class: 'cal2-small' }, ' form') : null);
-      el.addEventListener('dragstart', (x) => startDrag(x, { kind: 'match', obj: Object.assign({ day: null, start: null, table: null }, m), grab: 0, dur: m.dur, key: mkey(m) }, el));
-      el.addEventListener('dragend', endDrag);
-      return el;
-    }));
+    const waiting = D.unplaced.filter((m) => m.edit && matchState(m) !== 'hide');
+    const items = S.rounds.size ? waiting.filter((m) => S.rounds.has(m.groupKey)) : waiting;
+    // The tray stays while its Rounds filter hides all: the list says so and the filter can be changed.
+    tray.hidden = !waiting.length || S.view !== 'calendar';
+    $('[data-tray-none]').hidden = !(S.rounds.size && waiting.length && !items.length);
+    // Played matches taken off the calendar sit at the top under their own heading.
+    const played = [], rest = [];
+    for (const m of items) (m.kind === 'match' && m.done ? played : rest).push(m);
+    list.replaceChildren(...rest.map(trayItem));
+    // With played matches above them, the others are headed "Still to schedule".
+    $('[data-tray-rest-head]').hidden = !(played.length && rest.length);
+    const box = $('[data-tray-played]'), keys = played.map(mkey).join(' ');
+    box.hidden = !played.length;
+    $('[data-tray-played-list]').replaceChildren(...played.map(trayItem));
+    if (keys !== playedKeys) box.open = true; // collapsed, it opens again when what it holds changes
+    playedKeys = keys;
+  }
+  // The match code (a run's code) is the link to its page; dragging from it drags the item.
+  function trayCode(m, bold) {
+    const text = bold ? h('b', {}, m.code) : m.code;
+    if (!m.url) return text;
+    const next = '?next=' + encodeURIComponent(location.pathname + location.search);
+    return h('a', { href: m.url + next, draggable: 'false', title: 'Open ' + m.code }, text);
+  }
+  function trayItem(m) {
+    // A match here selects like a card (its panel then offers Schedule automatically).
+    const key = m.kind === 'match' ? mkey(m) : null;
+    const el = h('li', { class: 'cal2-tm' + (key && S.sel.has(key) ? ' sel' : ''), draggable: 'true', tabindex: '0', 'data-key': key, style: '--lh:' + hue(m), title: key ? 'Click to select; drag onto the calendar' : 'Drag onto the calendar' },
+      ...(m.kind === 'run' ? [h('b', {}, m.home), ' · ', trayCode(m, false)] : [trayCode(m, true), ' ', m.home + ' - ' + m.away]));
+    if (key) wireItem(el, key, null, false);
+    el.addEventListener('dragstart', (x) => startDrag(x, { kind: 'match', obj: Object.assign({ day: null, start: null, table: null }, m), grab: 0, dur: m.dur, key: mkey(m) }, el));
+    el.addEventListener('dragend', endDrag);
+    return el;
   }
 
   /* ---- filters, toggles, list view ---- */
@@ -1606,7 +1744,20 @@
       lc.textContent = 'Leagues: ' + (shown.length === D.leagues.length ? 'all'
         : shown.length <= 2 && shown.length ? shown.map((l) => l.abbrev).join(', ') : shown.length + ' of ' + D.leagues.length);
     }
-    $('[data-clear-filters]').disabled = !(Object.keys(S.chips).length || S.teams.size);
+    const rc = $('[data-round-summary]');
+    if (rc) rc.textContent = 'Rounds: ' + (S.rounds.size ? S.rounds.size + ' picked' : 'all');
+    const fc = $('[data-field-type-summary]');
+    if (fc) {
+      const names = D.fieldTypes.filter((t) => S.fieldTypes.has(t.code)).map((t) => t.name);
+      fc.textContent = 'Field types: ' + (!names.length ? 'all' : names.length <= 2 ? names.join(', ') : names.length + ' of ' + D.fieldTypes.length);
+    }
+    $('[data-clear-filters]').disabled = !(Object.keys(S.chips).length || S.teams.size || S.rounds.size || S.pub.size || S.fieldTypes.size);
+    $$('[data-pub-chip]').forEach((b) => b.setAttribute('aria-pressed', S.pub.has(b.dataset.pubChip) ? 'true' : 'false'));
+  }
+  const roundList = () => $('.cal2-rounds [data-picklist]');
+  function roundsFromList() {
+    S.rounds = new Set(roundList().picklist.values());
+    renderChips(); renderTray();
   }
   /* The Leagues pick list: the ticked leagues are shown, the others greyed (or hidden with "Hide
      the other leagues"); none ticked is every league. In the URL as before: grey= / hide= l:<id>. */
@@ -1633,12 +1784,13 @@
       if (!it) continue;
       const st = itemState(it);
       li.hidden = st === 'hide'; li.classList.toggle('is-grey', st === 'grey'); li.dataset.state = st;
+      li.classList.toggle('flash', FLASH.has(li.dataset.item));
     }
     for (const day of $$('[data-list-day]')) {
       const rows = $$('[data-item]', day);
       const shown = rows.filter((r) => !r.hidden).length;
       day.hidden = (S.day !== 'tour' && day.dataset.listDay !== S.day)
-        || (rows.length > 0 && shown === 0 && S.teams.size + Object.keys(S.chips).length > 0);
+        || (rows.length > 0 && shown === 0 && S.teams.size + Object.keys(S.chips).length + S.pub.size + S.fieldTypes.size > 0);
     }
   }
   function counts() { // a copy in a person's or team's column counts once, as the item it shows
@@ -1670,9 +1822,10 @@
     if (paintBtn && !D.canPaint) paintBtn.hidden = true; // People: the referees' hours; Team: none
     host().hidden = S.view !== 'calendar';
     $('[data-list-host]').hidden = S.view !== 'list';
+    syncUrl(); // first: the tray's form links carry the page's current address back (next)
     renderChips(); counts(); renderTray(); applyList();
     if (S.view === 'calendar') renderGrid();
-    refreshSel(); syncUrl();
+    refreshSel();
   }
 
   /* Show by Team takes its columns from the filters: the server builds them again. */
@@ -1680,12 +1833,45 @@
     if (D.by === 'team') { syncUrl(); reload(); } else renderAll();
   }
   function clearFilters(includeDay) {
-    S.chips = {}; S.teams.clear(); S.hideOthers = false;
+    S.chips = {}; S.teams.clear(); S.hideOthers = false; S.pub.clear(); S.fieldTypes.clear();
     if (includeDay === true) { S.day = 'tour'; syncDaySelect(); }
-    $$('[data-team], [data-league]').forEach((b) => { b.checked = false; });
+    $$('[data-team], [data-league], [data-field-type]').forEach((b) => { b.checked = false; });
     $('[data-hide-others]').checked = false; $('[data-league-others]').checked = false;
-    for (const pl of $$('.cal2-teams [data-picklist], .cal2-leagues [data-picklist]')) if (pl.picklist) pl.picklist.refresh();
+    for (const pl of $$('.cal2-teams [data-picklist], .cal2-leagues [data-picklist], .cal2-fieldtypes [data-picklist]')) if (pl.picklist) pl.picklist.refresh();
+    S.rounds.clear();
+    const rounds = roundList();
+    if (rounds && rounds.picklist) rounds.picklist.clear();
     filtered();
+  }
+  /* The publish bar's items: what Publish would change (core/publish/bar.py counts the same):
+     published matches changed since, calendar items not published or changed since. */
+  function pendingKeys() {
+    return realMatches().filter((m) => m.edit && m.pub === 'changed').map(mkey)
+      .concat(realEvents().filter((e) => e.publishable && (e.pub === 'draft' || e.pub === 'changed')).map((e) => 'event:' + e.id));
+  }
+  // When an item starts ("YYYY-MM-DD hh:mm"; "" without a time), to find the first of a list.
+  const whenOf = (key) => {
+    const it = key.startsWith('event:') ? EVENT[key.slice(6)] : MATCH[key];
+    const seg = it && (it.segments ? it.segments[0] : it.day ? { day: it.day, start: it.start } : null);
+    return seg ? seg.day + ' ' + hhmm(seg.start) : '';
+  };
+  /* "Review on the calendar": the waiting items selected and blinking; the most urgent one (or
+     the first) in view, on its day unless the whole tournament is shown. False when nothing
+     waits (nothing drawn yet). */
+  function review(focus) {
+    const keys = pendingKeys();
+    if (!keys.length) return false;
+    keys.forEach((k) => S.sel.add(k));
+    FLASH = new Set(keys);
+    const timed = keys.filter(whenOf).sort((a, b) => (whenOf(a) < whenOf(b) ? -1 : whenOf(a) > whenOf(b) ? 1 : 0));
+    const first = keys.includes(focus) ? focus : timed[0] || keys[0];
+    const day = whenOf(first).slice(0, 10);
+    if (S.day !== 'tour' && day && D.days.some((d) => d.date === day)) { S.day = day; syncDaySelect(); }
+    renderAll();
+    const el = S.view === 'list' ? $('[data-item="' + first + '"]') : $('[data-calendar-host] [data-key="' + first + '"]');
+    if (el) el.scrollIntoView({ block: 'center', inline: 'center' });
+    setTimeout(() => { FLASH = new Set(); $$('.flash').forEach((x) => x.classList.remove('flash')); }, 3000);
+    return true;
   }
   /* Show by and the People filters: a new history entry once the data arrived; a failure falls
      back to loading the page with that query (it shows the error or the sign-in page). */
@@ -1698,7 +1884,7 @@
   /* Day tabs and Calendar / List are a history entry each (Back returns to the last one); the
      filters only replace the current entry. */
   function pushNav() {
-    if (STAGE == null && !RO) try { history.pushState(null, '', location.href); } catch (e) { /* ignore */ }
+    if (!EMBED && !RO) try { history.pushState(null, '', location.href); } catch (e) { /* ignore */ }
   }
   function peopleQuery(form, submitter) {
     const p = new URLSearchParams(location.search);
@@ -1762,7 +1948,7 @@
       pushNav(); S.day = day; renderAll();
     });
     // Back and Forward: the page as that entry's URL says (a full load; the entries are the page's own).
-    if (STAGE == null && !RO) addEventListener('popstate', () => { location.reload(); });
+    if (!EMBED && !RO) addEventListener('popstate', () => { location.reload(); });
     if (RO) {
       const list = $('[data-list-host]');
       const pick = (x) => { const li = x.target.closest('[data-item]'); if (li) openInfo(li.dataset.item, li); };
@@ -1779,9 +1965,25 @@
       S.teams.clear(); e.detail.values.forEach((v) => S.teams.add(+v));
       filtered();
     });
+    const rounds = roundList();
+    if (rounds) rounds.addEventListener('picklist:change', roundsFromList);
     $('[data-hide-others]').addEventListener('change', (e) => { S.hideOthers = e.target.checked; filtered(); });
+    const typeList = $('.cal2-fieldtypes [data-picklist]');
+    if (typeList) typeList.addEventListener('picklist:change', (e) => {
+      S.fieldTypes = new Set(e.detail.values);
+      if (VENUE && S.col != null && !sliceTables().some((t) => t.id === S.col)) selectColumn(null);
+      else filtered();
+    });
     $('[data-clear-filters]').addEventListener('click', clearFilters);
-    $('[data-select-all]').addEventListener('click', () => { selectable().forEach((k) => S.sel.add(k)); refreshSel(); });
+    $$('[data-pub-chip]').forEach((b) => b.addEventListener('click', () => {
+      const k = b.dataset.pubChip;
+      S.pub.has(k) ? S.pub.delete(k) : S.pub.add(k);
+      filtered();
+    }));
+    $('[data-select-all]').addEventListener('click', () => {
+      if (allSelected()) S.sel.clear(); else selectable().forEach((k) => S.sel.add(k));
+      refreshSel();
+    });
     $('[data-select-area]').addEventListener('click', () => { if (S.paint) setPaint(false); setArea(!S.area); });
     const paintBtn = $('[data-paint-btn]');
     if (paintBtn) { // shown while the columns may be painted (renderAll): Show by changes that in place
@@ -1799,7 +2001,6 @@
     $('[data-shift-cancel]').addEventListener('click', endShiftPreview);
     $('[data-shift-pull]').addEventListener('click', pullColliding);
     $('[data-unplace-btn]').addEventListener('click', unplaceSelected);
-    $('[data-sel-clear]').addEventListener('click', () => { S.sel.clear(); refreshSel(); });
     const bySelect = $('[data-by-select]');
     if (bySelect) bySelect.addEventListener('change', (e) => {
       const by = pickOf('[data-by-select]');
@@ -1907,24 +2108,26 @@
     relayout: () => { if (S.view === 'calendar') renderGrid(); },
   };
 
-  /* ---- the Publish button (step 8): publish, make internal or the placeholders of the selection ---- */
+  /* ---- the Publish button (step 8): publish, unpublish or the placeholders of the selection ---- */
   (function wirePublish() {
     // One Publish button, as big as the others in the bar; what to do opens from it as a small menu.
     const box = $('[data-calendar-publish]');
     if (!box) return;
-    const go = $('[data-pub-open]', box), menu = $('[data-pub-menu]', box);
+    const go = $('[data-pub-open]', box), menu = $('[data-pub-menu]', box), pending = $('[data-pub-pending]', menu);
     const picked = () => selection().filter((s) => (s.kind === 'match' && s.item.edit) || (s.kind === 'event' && s.item.publishable));
     const open = (on) => { menu.hidden = !on; go.setAttribute('aria-expanded', on ? 'true' : 'false'); if (on) { const f = $('[role="menuitem"]:not([disabled])', menu); if (f) f.focus(); } };
     const sync = () => {
       const n = picked().length;
       go.replaceChildren('Publish', ...(n ? [' ', h('span', { class: 'cal2-badge' }, String(n))] : []), ' ', h('span', { class: 'cal2-caret', 'aria-hidden': 'true' }, '\u25BE'));
       $$('[data-pub-verb]', menu).forEach((b) => { b.disabled = n === 0; });
+      pending.disabled = !pendingKeys().length;
       // The placeholder settings only matter while a selected match still has an open side.
       const openSide = picked().some((s) => s.kind === 'match' && s.item.pending);
       $$('[data-pub-open-side]', menu).forEach((b) => { b.hidden = !openSide; });
     };
     root.addEventListener('rcj-calendar-selection', sync);
     go.addEventListener('click', (e) => { e.stopPropagation(); open(menu.hidden); });
+    pending.addEventListener('click', () => { open(false); pendingKeys().forEach((k) => S.sel.add(k)); refreshSel(); go.focus(); });
     document.addEventListener('click', (e) => { if (!box.contains(e.target)) open(false); });
     box.addEventListener('keydown', (e) => {
       if (menu.hidden) return;
@@ -1944,7 +2147,7 @@
     const warning = (action) => {
       const sel = picked(), live = sel.filter((s) => s.item.pub !== 'internal' && s.item.pub !== 'draft');
       if (action === 'unpublish' && live.length) {
-        return `${live.length} published match${live.length === 1 ? '' : 'es'} (${names(live)}) become internal: teams and the public no longer see ${live.length === 1 ? 'it' : 'them'} and the published version is dropped.`;
+        return `Unpublish ${names(live)}? Teams and the public no longer see ${live.length === 1 ? 'it' : 'them'} and the published version is dropped.`;
       }
       return '';
     };
@@ -1953,7 +2156,8 @@
       open(false);
       if (action === 'publish') { openPublishPopup(selected); return; }
       const ask = warning(action);
-      if (ask && window.rcjConfirm) window.rcjConfirm(ask, () => run(action, selected), 'Make them internal', { anchor: go }); else run(action, selected);
+      const label = selected.length === 1 ? 'Unpublish it' : 'Unpublish them';
+      if (ask && window.rcjConfirm) window.rcjConfirm(ask, () => run(action, selected), label, { anchor: go }); else run(action, selected);
     }));
     /* MAIL-C a: the pop-up on top of the calendar. What starts too soon for the batching window
        is listed red with a slice of the tables around it; three buttons say who is told, when. */
@@ -1967,13 +2171,18 @@
         info = r.json;
       } catch (err) { toast('Could not reach the server. Nothing was changed; try again.', 'bad'); return; }
       if (!info.items.length) { toast('Nothing to publish: the selected items are published and unchanged.', 'ok'); return; }
+      // PB-01: an item without a location is a warning, never a refusal.
+      const noPlace = info.items.map((i) => i.no_location).filter(Boolean);
+      if (noPlace.length && !(await ask(noPlace, { button: 'Publish without location' })).ok) return;
       const dlg = $('#cal2-publish');
       const urgent = info.items.filter((i) => i.urgent), others = info.items.filter((i) => !i.urgent);
-      $('[data-pub-title]').textContent = 'Publish ' + info.items.length + ' ' + (info.items.length === 1 ? 'change' : 'changes');
+      $('[data-pub-title]').textContent = 'Publish ' + info.items.length + ' ' + (info.items.length === 1 ? 'item' : 'items');
       $('[data-pub-warning]').hidden = !urgent.length;
+      // A match is named with its matchup as the public will see it once published (PB-018).
+      const named = (i) => i.code + (i.public ? ' (' + i.public + ')' : '');
       $('[data-pub-urgent]').replaceChildren(...urgent.map((i) => h('li', {},
-        i.code + ' ' + i.what + (i.start ? ' (' + i.start + ')' : '') + ' and starts in ' + i.minutes + ' minutes, within your ' + info.warning_minutes + '-minute warning time.')));
-      $('[data-pub-others]').replaceChildren(...others.map((i) => h('li', {}, i.code + ' ' + i.what + '.')));
+        named(i) + ' ' + i.what + (i.start ? ' (' + i.start + ')' : '') + ' and starts in ' + i.minutes + ' minutes, within your ' + info.warning_minutes + '-minute warning time.')));
+      $('[data-pub-others]').replaceChildren(...others.map((i) => h('li', {}, named(i) + ' ' + i.what + '.')));
       $('[data-pub-note]').textContent = urgent.length
         ? 'Waiting for batching holds the notice until the end of the batching window, which may be after these start.'
         : 'Teams and followers are told in one notice per person once the batching window ends, unless you choose otherwise.';
@@ -2035,6 +2244,101 @@
     }
   })();
 
+  /* ---- the match panel (SSC-065, CA-057; calendar/_match_panel.html): one selected match's
+     Important value and Schedule automatically. Its time and field change by moving it. The
+     conflicts of Schedule automatically show in the panel's notice, "Schedule it anyway" inside. ---- */
+  (function wireMatchPanel() {
+    const box = $('[data-match-panel]');
+    if (!box || WINDOW || RO) return;
+    const notice = $('[data-mp-notice]', box), auto = $('[data-mp-auto]', box), anyway = $('[data-mp-anyway]', box), length = $('[data-mp-length]', box);
+    // The match shown; the confirmation the notice offers, for the match and version it was asked for.
+    let shown = null, pending = null;
+    const current = () => {
+      const s = selection();
+      return s.length === 1 && s[0].kind === 'match' && s[0].item.edit && s[0].item.importance != null ? s[0].item : null;
+    };
+    const hideNotice = () => { notice.hidden = true; pending = null; };
+    function sync() {
+      const m = current();
+      box.hidden = !m;
+      // A notice answers for one match at one version: another match, or this one changed, drops it.
+      if (!m || (pending && (pending.id !== m.id || pending.version !== m.version))) hideNotice();
+      shown = m;
+      if (!m) return;
+      $('[data-mp-title]', box).textContent = m.code + ' · ' + teamsText(m);
+      const day = m.day && (D.days.find((d) => d.date === m.day) || { full: m.day }).full;
+      $('[data-mp-where]', box).textContent = m.day
+        ? day + ', ' + hhmm(m.start) + '–' + hhmm(m.start + m.dur) + ' · ' + fieldName(m.table)
+        : 'Not on the calendar yet: drag it from Matches without a time onto a field and a time.';
+      pickSet('[data-mp-importance]', m.importance);
+      auto.hidden = !m.auto;
+      // Its stored length; empty follows the league's slot (shown as the placeholder). A match
+      // without a time gets one by being placed first.
+      length.value = m.ownLength ? m.dur : '';
+      length.placeholder = String((LG[m.league] || {}).slot || '');
+      length.disabled = !m.day;
+    }
+    $('[data-mp-importance]', box).addEventListener('change', async (e) => {
+      const value = pickOf('[data-mp-importance]');
+      if (e.target.type !== 'radio' || !shown || value === shown.importance) return;
+      if (!(await write(D.urls.importance, { match: shown.id, version: shown.version, importance: value })) && shown) pickSet('[data-mp-importance]', shown.importance);
+    });
+    length.addEventListener('change', async () => {
+      const m = shown;
+      if (!m || !m.day) return;
+      const raw = length.value.trim(), minutes = Number(raw);
+      if (raw && (!Number.isInteger(minutes) || minutes < 5 || minutes > 1440 || minutes % 5)) {
+        toast('Give the length in 5-minute steps, for example 40 or 60.', 'bad');
+        length.value = m.ownLength ? m.dur : '';
+        return;
+      }
+      if (raw ? m.ownLength && minutes === m.dur : !m.ownLength) return;
+      const ok = await write(D.urls.move, { match: m.id, version: m.version, start: m.day + 'T' + hhmm(m.start), table: m.table,
+        faded: matchState(m) === 'grey', stage: STAGE, length: raw ? minutes : 'league' });
+      if (!ok && shown) length.value = shown.ownLength ? shown.dur : '';
+    });
+    async function schedule(confirm) {
+      if (!shown) return;
+      const asked = { id: shown.id, version: shown.version };
+      hideNotice(); auto.disabled = true;
+      try {
+        const r = await post(D.urls.resolve, { match: asked.id, version: asked.version, confirm: confirm ? { kinds: confirm.kinds, strong: confirm.strong } : {} });
+        const j = r.json;
+        if (r.status === 200 && j.ok) { toast(j.message || 'Saved', 'ok'); await reload(); return; }
+        if (r.status === 409 && j.needs_confirm) {
+          // The selection moved on while it asked: the question no longer fits what the panel shows.
+          if (!shown || shown.id !== asked.id || shown.version !== asked.version) return;
+          pending = { ...asked, kinds: j.kinds || [], strong: !!j.strong };
+          notice.classList.toggle('alert-danger', pending.strong); notice.classList.toggle('alert-warning', !pending.strong);
+          anyway.classList.toggle('btn-danger', pending.strong); anyway.classList.toggle('btn-primary', !pending.strong);
+          $('[data-mp-notice-title]', box).textContent = pending.strong ? 'This needs a stronger confirmation' : 'This needs your confirmation';
+          $('[data-mp-lines]', box).replaceChildren(...(j.warnings || []).map((t) => h('li', {}, t)));
+          notice.hidden = false; anyway.focus();
+          return;
+        }
+        if (r.status === 423 || j.reason === 'archived') { toast(ARCHIVED, 'bad'); await reload(); return; }
+        toast(j.message || (j.errors && j.errors.join(' ')) || j.error || 'That did not work.', 'bad');
+        if (j.stale) await reload();
+      } catch (err) {
+        toast('Could not reach the server. Nothing was changed; try again.', 'bad');
+      } finally { auto.disabled = false; }
+    }
+    auto.addEventListener('click', () => schedule());
+    anyway.addEventListener('click', () => { if (pending && shown && pending.id === shown.id && pending.version === shown.version) schedule(pending); });
+    $('[data-mp-cancel]', box).addEventListener('click', hideNotice);
+    root.addEventListener('rcj-calendar-selection', sync);
+  })();
+
+  // ?select=match:<id> (a match's Schedule link, soccer.views.schedule.schedule_url): that match
+  // selected, its day shown and scrolled into view; the match panel opens with it.
+  const FOCUS = !WINDOW && !RO && STAGE == null ? new URLSearchParams(location.search).get('select') : null;
+  if (FOCUS && MATCH[FOCUS]) {
+    const m = MATCH[FOCUS];
+    S.sel.add(FOCUS); S.anchor = FOCUS;
+    if (m.day && S.day !== 'tour' && D.days.some((d) => d.date === m.day)) { S.day = m.day; syncDaySelect(); }
+    if (S.level === 'blocks') S.level = 'every';
+  }
+
   if (WINDOW) {
     let t; addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { if (!S.drag) renderGrid(); }, 150); });
   } else {
@@ -2059,5 +2363,9 @@
         : !D.matches.length && !D.events.length ? 'Nothing is published yet.' : '';
       note.hidden = !note.textContent;
     });
-  } else renderAll();
+  } else if (!(REVIEW && review(REVIEW.focus))) {
+    renderAll();
+    const el = FOCUS && MATCH[FOCUS] && ($('[data-key="' + FOCUS + '"]') || $('[data-item="' + FOCUS + '"]'));
+    if (el) el.scrollIntoView({ block: 'center', inline: 'center' });
+  }
 })();

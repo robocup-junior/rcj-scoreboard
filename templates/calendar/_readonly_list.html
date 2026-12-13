@@ -11,7 +11,7 @@
           <span class="cal2-kind">{% if row.kind == "event" %}Calendar item{% elif row.kind == "run" %}Run{% else %}Match{% endif %}</span>
           <span class="cal2-title">{{ row.title }} <span class="cal2-muted">{{ row.detail }}</span></span>
           <span class="cal2-where">{{ row.where }}</span>
-          <span class="cal2-scope">{% if row.data.cancelled %}<span class="cal2-pill cx">Cancelled</span>{% elif row.kind != "event" %}{{ row.league }}{% endif %}</span>
+          <span class="cal2-scope">{% if row.data.cancelled %}<span class="pill danger">Cancelled</span>{% elif row.kind != "event" %}{{ row.league }}{% endif %}</span>
         </li>
       {% endfor %}
     </ul>
