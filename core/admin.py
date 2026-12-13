@@ -3,7 +3,6 @@ from django.contrib import admin, messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.core.exceptions import ValidationError
-from django.db import transaction
 from django.http import HttpResponseRedirect
 
 from core.archive import TournamentArchived, lock_tournament
@@ -196,8 +195,9 @@ class LeagueModelAdmin(admin.ModelAdmin):
             return HttpResponseRedirect(request.get_full_path())
 
     def save_model(self, request, obj, form, change):
-        # A new code renames the league's matches, as on the league form (E-03).
-        with transaction.atomic(), renaming_matches(obj):
+        # A new code renames the league's matches, as on the league form (E-03); the
+        # changeform's transaction holds the lock and undoes the save if the rename fails.
+        with renaming_matches(obj):
             super().save_model(request, obj, form, change)
         if not change and obj.league_type == League.Type.RESCUE:
             from rescue.league_provisioning import provision_rescue_league

@@ -16,8 +16,8 @@ from core.tests.factories import LeagueFactory, StageEntryFactory
 from soccer.fixtures import generate_single_elim
 from soccer.fixtures.single_elim import plan_single_elim
 from soccer.match_codes import rename_league
-from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
-from soccer.tests.factories import make_soccer_stage
+from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, Match
+from soccer.tests.factories import MatchFactory, make_soccer_stage, report_match
 from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
@@ -162,10 +162,11 @@ def test_a_code_the_matches_cannot_take_is_refused(host_client, league):
     assert _codes(ours) == before
 
 
-def _admin_post(admin_client, league, abbrev):
+def _admin_post(admin_client, league, abbrev, **fields):
     data = _data(league, abbrev) | {"tournament": league.tournament.pk, "order": league.order}
     return admin_client.post(
-        reverse("admin:core_league_change", args=[league.pk]), data | {"_save": "Save"}
+        reverse("admin:core_league_change", args=[league.pk]),
+        data | fields | {"_save": "Save"},
     )
 
 
@@ -180,6 +181,26 @@ def test_a_rename_in_the_admin_renames_the_matches_too(admin_client, league):
     assert all(code.startswith(f"NEW#{stage.order}:") for code in _codes(stage).values())
     final = Match.objects.get(stage=stage, code=f"NEW#{stage.order}:F")
     assert final.home_placeholder == f"Winner of NEW#{stage.order}:SF1"
+
+
+def test_a_rename_leaves_results_of_an_earlier_scoring_alone(admin_client, league):
+    stage, _ = make_soccer_stage(STAGE_TYPE_ROUND_ROBIN, league=league)
+    forfeit = report_match(
+        MatchFactory(stage=stage),
+        3,
+        0,
+        status=Match.Status.FORFEITED,
+        home_points=3,
+        away_points=0,
+    )
+
+    # A forfeit gives points_win, so 3:0 no longer passes the match's own checks at 5.
+    response = _admin_post(admin_client, league, "NEW", points_win=5)
+
+    assert response.status_code == 302, response.content.decode()[:2000]
+    forfeit.refresh_from_db()
+    assert forfeit.code.startswith("NEW#")
+    assert (forfeit.home_points, forfeit.away_points) == (3, 0)
 
 
 def test_the_admin_refuses_a_code_the_matches_cannot_take(admin_client, league):

@@ -10,8 +10,11 @@ planned ahead.
 
 from contextlib import contextmanager
 
-from django.core.exceptions import ValidationError
+from auditlog.models import LogEntry
+from django.db.models import F
+from django.utils import timezone
 
+from core.activity.audit import log_bulk, updated_changes
 from core.models import League
 from soccer.fixtures.single_elim import RUNNERUP_PREFIX, WINNER_PREFIX
 from soccer.models import Match
@@ -27,7 +30,6 @@ class MatchCodeTaken(Exception):
             f"With this code, a match of this league would be {code}, a code another match "
             "of this tournament already has. Pick another code."
         )
-        self.code = code
 
 
 def _prefix(abbrev):
@@ -60,33 +62,54 @@ def rename_league(league, old: str):
     Rewrites the match codes, the placeholders and their published copies. Codes that do
     not start with ``old`` (typed by hand) stay as they are. Raises ``MatchCodeTaken`` when
     a new code already belongs to another match of the tournament; call it in the
-    transaction that saves the rename, so that undoes the rows already renamed.
+    transaction that saves the rename, so that undoes it.
+
+    Writes with ``update()``, not ``Match.save()``: save validates the whole row, and a
+    result stored under the league's earlier scoring (a forfeit 3:0 after points per win
+    became 5) would refuse a rename that touches no result. So this bumps the version and
+    logs each row itself, as save would.
     """
     before, after = _prefix(old), _prefix(league.abbrev)
     rows = Match.objects.select_for_update(of=("self",)).select_related("stage__league")
-    matches = list(rows.filter(stage__league=league).order_by("pk"))
-    for match in matches:
-        fields = []
-        for name in ("code", *_PLACEHOLDERS):
-            if (value := _swap(getattr(match, name), before, after)) != getattr(match, name):
-                setattr(match, name, value)
-                fields.append(name)
+    renamed = []
+    for match in rows.filter(stage__league=league).order_by("pk"):
+        values = {
+            name: value
+            for name in ("code", *_PLACEHOLDERS)
+            if (value := _swap(getattr(match, name), before, after)) != getattr(match, name)
+        }
         snapshot = match.published_snapshot or {}
-        renamed = {
+        published = {
             name: _swap(snapshot[name], before, after)
             for name in _PLACEHOLDERS
             if snapshot.get(name)
         }
-        if any(value != snapshot[name] for name, value in renamed.items()):
-            match.published_snapshot = {**snapshot, **renamed}
-            fields.append("published_snapshot")
-        if fields:
-            try:
-                match.save(update_fields=fields)
-            except ValidationError as exc:
-                if "code" not in exc.error_dict:
-                    raise
-                raise MatchCodeTaken(match.code) from exc
+        if any(value != snapshot[name] for name, value in published.items()):
+            values["published_snapshot"] = {**snapshot, **published}
+        if values:
+            renamed.append((match, values))
+
+    codes = {values["code"]: match.pk for match, values in renamed if "code" in values}
+    taken = (
+        Match.objects.filter(tournament_id=league.tournament_id, code__in=codes)
+        .exclude(pk__in=codes.values())
+        .order_by("code")
+        .values_list("code", flat=True)
+        .first()
+    )
+    if taken is not None:
+        raise MatchCodeTaken(taken)
+
+    now = timezone.now()
+    changes = {}
+    for match, values in renamed:
+        changes[match.pk] = updated_changes(match, **values)
+        Match.objects.filter(pk=match.pk).update(**values, version=F("version") + 1, updated_at=now)
+    log_bulk(
+        [match for match, _ in renamed],
+        action=LogEntry.Action.UPDATE,
+        changes_for=lambda match: changes[match.pk],
+    )
 
 
 @contextmanager
