@@ -205,9 +205,9 @@ def build(tournament, editable_league_ids, *, events_ok=False, host=False, now=N
             for row in publish_items.event_states(tournament)
             if row.state in (publish_items.DRAFT, publish_items.CHANGED)
         ]
-        # What the scope checks below read, in two queries.
-        prefetch_related_objects([row.event for row in rows], "leagues", "teams")
-        leagues, mine = list(tournament.leagues.all()), set(editable_league_ids)
+        if rows:  # what the scope checks below read, in two queries
+            prefetch_related_objects([row.event for row in rows], "leagues", "teams")
+            leagues, mine = list(tournament.leagues.all()), set(editable_league_ids)
         for row in rows:
             event = row.event
             team_league_ids = {team.league_id for team in event.teams.all()}
