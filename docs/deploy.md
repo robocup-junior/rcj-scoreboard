@@ -414,6 +414,16 @@ In addition to Django request counts and latencies, use these PromQL queries.
   nothing itself. Run it every few minutes, just before `send_due_notifications` (on the same
   cron line is fine); each mail is queued once, so repeated runs are safe. Until something
   calls it, held applications stay held past their hold and none of these mails go out.
+  **Enquiries by e-mail** (#690) are read by `python manage.py fetch_enquiry_mail`: it signs
+  in to each mailbox a live tournament reads, stores the unread e-mails as enquiries and
+  marks them read. It sends nothing. Run it every few minutes on a cron line of its own, for
+  example `*/5 * * * * docker exec <web> python manage.py fetch_enquiry_mail`, not on the
+  line of the two commands above: a mail server that hangs (each call gives up after 20 s)
+  must not delay the notifications. A mailbox that cannot be read is noted on the
+  tournament's "Enquiry mailbox" page and the next mailbox is still read. The mailboxes and
+  their sign-in come from `ENQUIRY_MAILBOXES` (`.env.portainer.example`); a tournament only
+  picks one of the addresses. Until something calls the command, e-mails stay unread in the
+  mailbox and nothing is lost.
   **Test mode:** unless `RCJ_PRODUCTION=1` is set, no mail is delivered: outgoing mail is
   marked sent with the reason "would have been sent (test mode)" and every signed-in user
   sees a "Test mode" strip. Without `PUBLIC_BASE_URL`, links in mail and calendar feeds use

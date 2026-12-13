@@ -163,6 +163,27 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   - *How long:* kept until deleted by hand for now; automatic deletion is #601.
   - *Audit log:* the marker's reason is masked like a person's notes.
 
+- **Enquiries: volunteer questions, the contact form and e-mails to the tournament** (#690,
+  proposed 2026-12-13, to be confirmed by the owner):
+  - *What is kept:* the sender's name and e-mail address as they typed them or as the e-mail
+    said, the subject, the text of each message, the staff's replies and notes, the status
+    and who took it. Of an e-mail only the text is kept (cut after 20,000 characters): no
+    HTML, no attachments (the enquiry says "attachment not kept").
+  - *Who sees it:* organizers see every enquiry. A volunteer's question is seen by everyone
+    who manages volunteers; an enquiry about a league by those who manage that league's
+    volunteers. The person who asked sees their own questions and the replies, never the
+    staff notes. Not other tournaments.
+  - *A sender's address proves nothing.* An e-mail or a form entry whose address belongs to
+    a volunteer is shown with that volunteer, with the note that a sender's address can be
+    forged. Only a reply to one of our e-mails (its signed Message-ID) joins an existing
+    enquiry.
+  - *How long:* an enquiry linked to a volunteer's application is deleted with it; the others
+    stay until the tournament is deleted. No automatic deletion yet.
+  - *Audit log:* the sender's name, address and subject are masked; the text of a message is
+    never logged.
+  - *The mailbox's password* is a deployment setting (`ENQUIRY_MAILBOXES`). It is not in the
+    database, the audit log or any page.
+
 ## Open
 
 - **Retention of team contact and mentor emails in the audit log.** Whether and when those
