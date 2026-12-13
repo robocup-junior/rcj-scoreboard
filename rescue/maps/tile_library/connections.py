@@ -502,18 +502,11 @@ def neighbours_match(
 # --- checks -------------------------------------------------------------------------------------
 
 
-def _looks_different(shapes) -> bool:
-    return any(
-        s["kind"] != drawing.MARKER and s["colour"] not in (drawing.BLACK, drawing.WHITE)
-        for s in shapes
-    )
-
-
 def check_design(design) -> list[str]:
     """The problems of a design, as plain sentences (none: fine). A picture is the committee's and
     is not checked. A start, end, entrance or exit tile has exactly one connection (its line begins
     or ends inside the tile and meets one edge: for an entrance the edge the line comes in by, for
-    an exit the one it goes on by) and looks different from a normal one (a coloured shape); every
+    an exit the one it goes on by); every
     other tile's line ends reach an edge or sit in a gap."""
     if _is_picture(design):
         return []
@@ -529,11 +522,6 @@ def check_design(design) -> list[str]:
             problems.append(
                 f"The {ROLE_NAMES[role]} tile has exactly one connection: its line begins or ends "
                 f"inside the tile and leaves by one edge. This one meets {len(edges)} edge points."
-            )
-        if not _looks_different(shapes):
-            problems.append(
-                f"The {ROLE_NAMES[role]} tile must look different from a normal tile: add a coloured shape, "
-                "for example a filled area."
             )
         return problems
     for x, y in sorted(ends):

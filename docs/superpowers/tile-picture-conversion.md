@@ -22,7 +22,7 @@ committee's `paths`, and the drawing has no problem (three tiles follow the pict
   - **tile-55**: a T whose line starts inside the tile and reaches only the bottom edge (the old `paths` also joined the top): a drawing with one connection.
   - **exit**: the finish tile, an end-role drawing with one connection (the bottom edge) and its red bar.
 - **Not shipped (D90)**: the seesaw (an element placed on a straight line) and ev1 to ev3 (the zone is its walls).
-- **Roles and ids (D89, D91)**: every tile has a stable `id` and a `version` in the file; a tile's role is its own data. The finish tile `exit` has role end, tile-55 (the start tile) role start, with a green square where its line begins so that it looks different from a normal tile (`ROLE_MARKS`).
+- **Roles and ids (D89, D91)**: every tile has a stable `id` and a `version` in the file; a tile's role is its own data. The finish tile `exit` has role end, tile-55 (the start tile) role start (the picture as converted, no mark added).
 - Markers are drawn at the rules' 25 mm; the pictures draw them from 25 to 64 mm. A green blob that sits beside two
   branches (a corner of an intersection) becomes one marker per branch, so the drawing's routes are the
   committee's `paths`.
@@ -80,7 +80,7 @@ committee's `paths`, and the drawing has no problem (three tiles follow the pict
 | tile-51 | 0.963 | 3 shapes, width 19.8 mm, fit 1.8 mm |
 | tile-52 | 0.967 | 5 shapes, width 20.3 mm, fit 1.8 mm |
 | tile-53 | 0.975 | 5 shapes, width 20.6 mm, fit 1.8 mm |
-| tile-55 | 0.981 | 4 shapes, width 20 mm, fit 0.7 mm |
+| tile-55 | 0.946 | 2 shapes, width 21 mm, fit 1.8 mm |
 | tile-56 | 0.944 | 8 shapes, width 20 mm, fit 1.8 mm |
 | tile-57 | 0.946 | 8 shapes, width 19.7 mm, fit 1.8 mm |
 | tile-59 | 0.939 | 7 shapes, width 20 mm, fit 1.4 mm |

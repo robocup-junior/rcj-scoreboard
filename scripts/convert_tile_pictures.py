@@ -61,19 +61,6 @@ PICTURE_WINS = {
     "rcj-line-046": "the picture is a T whose line starts inside the tile and reaches only the bottom edge",
     "rcj-line-083": "the finish tile has one connection (the bottom edge): an end-role drawing",
 }
-#: What makes a tile of a role look different from a normal tile (``connections.check_design``) when
-#: its picture shows nothing of the kind: a filled green square where its line begins. Added to the
-#: drawing of a start tile, whose picture is a plain T.
-ROLE_MARKS = {
-    "start": [
-        {
-            "kind": "area",
-            "colour": drawing.MARKER_GREEN,
-            "width": 0,
-            "points": [[135, 135], [165, 135], [165, 165], [135, 165]],
-        }
-    ],
-}
 
 
 # --- the picture --------------------------------------------------------------------------------
@@ -817,7 +804,7 @@ def convert(entry):
     sides = {SIDE_OF[s] for pair in entry["paths"].items() for s in pair if s in SIDE_OF}
     role = entry.get("role", "normal")  # the role is the file's data, never found by name
     centres = blobs(cls["green"])
-    areas = [*ROLE_MARKS.get(role, []), *(area_shape(p, "#c00000") for p in red_areas(cls["red"]))]
+    areas = [area_shape(p, "#c00000") for p in red_areas(cls["red"])]
     black = cls["black"]
     est = estimate_width(black) if black.sum() else 15.0
     fits = [f for f in candidates(black, est, sides) if f[0] >= IOU_MIN]
@@ -907,7 +894,7 @@ def write(data, done, kept):
         f"least {IOU_MIN}, the edge points are exactly the side middles the committee's `paths` name, the routes are the",
         "committee's `paths`, and the drawing has no problem (three tiles follow the picture instead, see Notes). Other tiles stay pictures.",
         "",
-        f"**{len(done)} of {len(done) + len(kept)} tiles became drawings; {len(kept)} stay pictures.**",
+        f"**{len(done)} of {len(done) + len(kept)} tiles became drawings; {len(kept)} {'stays a picture' if len(kept) == 1 else 'stay pictures'}.**",
         "",
         "## Stay pictures",
         "",
@@ -924,7 +911,7 @@ def write(data, done, kept):
         "  - **tile-55**: a T whose line starts inside the tile and reaches only the bottom edge (the old `paths` also joined the top): a drawing with one connection.",
         "  - **exit**: the finish tile, an end-role drawing with one connection (the bottom edge) and its red bar.",
         "- **Not shipped (D90)**: the seesaw (an element placed on a straight line) and ev1 to ev3 (the zone is its walls).",
-        "- **Roles and ids (D89, D91)**: every tile has a stable `id` and a `version` in the file; a tile's role is its own data. The finish tile `exit` has role end, tile-55 (the start tile) role start, with a green square where its line begins so that it looks different from a normal tile (`ROLE_MARKS`).",
+        "- **Roles and ids (D89, D91)**: every tile has a stable `id` and a `version` in the file; a tile's role is its own data. The finish tile `exit` has role end, tile-55 (the start tile) role start (the picture as converted, no mark added).",
         "- Markers are drawn at the rules' 25 mm; the pictures draw them from 25 to 64 mm. A green blob that sits beside two",
         "  branches (a corner of an intersection) becomes one marker per branch, so the drawing's routes are the",
         "  committee's `paths`.",
