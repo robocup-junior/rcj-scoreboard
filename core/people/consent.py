@@ -1,0 +1,153 @@
+"""The privacy notice a volunteer confirms, and their two opt-in answers (issue #692).
+
+The notice is text the staff write: the site has one, and a tournament may replace it with its
+own. Every saved text is a new row and is never changed afterwards, so the row a volunteer
+confirmed is the wording they read. A tournament whose own text is blank shows the site's.
+Until a site admin saves a text, the site's notice is the built-in one below; it becomes a row
+the first time someone confirms it. It is in the code and not seeded by a migration, because
+every volunteer form depends on it and seeded rows do not survive a database flush.
+
+The answers live on the volunteer's ``Person`` of one tournament: the notice they confirmed and
+when, and since when each of the two boxes is ticked (empty: not ticked). They are a record and
+nothing else: no data is deleted, copied to another tournament or mailed because of them.
+Withdrawing a box empties its time; the activity log keeps the earlier one.
+
+Lives beside ``core.models`` (which imports it, so Django registers the model under the
+``core`` app label); FKs are declared as strings so this module never imports it back.
+"""
+
+from django.conf import settings
+from django.db import models
+from django.utils import timezone
+
+#: The words of the two boxes, as the owner set them. The same on every page that shows them.
+RETAIN_LABEL = "Retain my data and my volunteering record for easier sign up in the future"
+OTHER_EVENTS_LABEL = "Notify me of other RoboCup and related events that are looking for volunteers"
+#: Said next to the boxes: what ticking one does today.
+BOXES_HELP = (
+    "Both are your choice, and you can change them later. For now your answer is only recorded: "
+    "nothing is deleted automatically, whichever you choose."
+)
+#: The longest notice text.
+NOTICE_MAX = 10000
+#: The site's notice until a site admin saves one in the Django admin.
+BUILT_IN_NOTICE = """\
+This tournament stores what you enter on this form to organise its volunteers: your name and \
+e-mail address, your answers, the roles you ask for and are given, and what is decided about \
+your application.
+
+Who sees it: the organizers of this tournament and the people who help them decide applications \
+and plan the volunteers, such as the committee of a league you want to help in.
+
+How long it is kept: until an organizer deletes it. Nothing is deleted automatically. You can \
+ask to retract your application on its page, and you can ask the organizers to correct or \
+delete your data.
+
+The two boxes below this notice are your choice. You can change them later on the page \
+"Your data" of this tournament."""
+
+
+class PrivacyNotice(models.Model):
+    """One saved text of a privacy notice: the site's (no tournament) or a tournament's own."""
+
+    tournament = models.ForeignKey(
+        "core.Tournament",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="privacy_notices",
+        help_text="Empty: the site's notice, shown by every tournament without its own text.",
+    )
+    body = models.TextField(
+        blank=True,
+        max_length=NOTICE_MAX,
+        help_text="Plain text. A tournament's blank text means it shows the site's notice.",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+
+    class Meta:
+        ordering = ["id"]
+
+    def __str__(self) -> str:
+        whose = self.tournament.name if self.tournament_id else "Site"
+        saved = f"of {self.created_at:%Y-%m-%d %H:%M}" if self.created_at else "(built in)"
+        return f"{whose}: privacy notice {saved}"
+
+
+def _latest(tournament) -> PrivacyNotice | None:
+    return PrivacyNotice.objects.filter(tournament=tournament).order_by("-pk").first()
+
+
+def own_text(tournament) -> str:
+    """The text ``tournament`` saved last for itself; "" while it shows the site's notice."""
+    latest = _latest(tournament)
+    return latest.body if latest is not None else ""
+
+
+def site_notice() -> PrivacyNotice:
+    """The site's notice: the text saved last, or the built-in one (no row yet) before any."""
+    return _latest(None) or PrivacyNotice(body=BUILT_IN_NOTICE)
+
+
+def current_notice(tournament) -> PrivacyNotice | None:
+    """The notice ``tournament`` shows now: its own latest text, or the site's while that is
+    blank. None when the site's is blank too: then nothing is shown and nothing is confirmed."""
+    own = _latest(tournament)
+    notice = own if own is not None and own.body else site_notice()
+    return notice if notice.body else None
+
+
+def clean_text(body: str) -> str:
+    """A notice text as it is stored: no surrounding blank space, plain line breaks."""
+    return "\n".join(body.replace("\x00", "").strip().splitlines())
+
+
+def save_notice(tournament, body: str, *, by) -> bool:
+    """Keep ``body`` as the newest text of ``tournament``'s own notice (None: the site's). The
+    text it already has changes nothing; returns whether a new text was saved."""
+    body = clean_text(body)
+    if body == (own_text(tournament) if tournament is not None else site_notice().body):
+        return False
+    PrivacyNotice.objects.create(tournament=tournament, body=body, created_by=by)
+    return True
+
+
+def confirmed_current(person, notice) -> bool:
+    """Whether ``person`` confirmed ``notice``, the one their tournament shows now: that row,
+    or another with the same words (a text saved again, or the site's shown again)."""
+    if notice is None or person.privacy_notice_id is None:
+        return False
+    return person.privacy_notice_id == notice.pk or person.privacy_notice.body == notice.body
+
+
+def record_answers(person, *, notice=None, retain=None, other_events=None) -> list[str]:
+    """Save what ``person`` answered: ``notice`` is the text they confirmed (None: they
+    confirmed none now), ``retain`` and ``other_events`` are the two boxes (None: not asked now).
+
+    A box keeps its time while it stays ticked, gets one when it is ticked and loses it when it
+    is withdrawn. Returns the names of the changed fields (already saved).
+    """
+    now = timezone.now()
+    changed = []
+    if notice is not None and not confirmed_current(person, notice):
+        if notice.pk is None:
+            # The built-in text: kept now, so that the answer names the words that were read.
+            notice.save()
+        person.privacy_notice = notice
+        person.privacy_notice_at = now
+        changed += ["privacy_notice", "privacy_notice_at"]
+    for name, ticked in (("retain_data_at", retain), ("other_events_at", other_events)):
+        if ticked is None or ticked == (getattr(person, name) is not None):
+            continue
+        setattr(person, name, now if ticked else None)
+        changed.append(name)
+    if changed:
+        person.save(update_fields=changed)
+    return changed

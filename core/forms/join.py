@@ -5,6 +5,7 @@ from django.conf import global_settings
 from django.db.models import Case, F, IntegerField, When
 
 from core.forms.availability import DAYS_FIELD, AvailabilityFieldsMixin
+from core.forms.consent import BOX_FIELDS, NOTICE_FIELD, ConsentFieldsMixin
 from core.forms.referee_card import CARD_FIELDS, RefereeCardMixin
 from core.people.applications import DETAILS
 from core.people.models import Person, Role
@@ -59,14 +60,17 @@ def _sport_rank():
     )
 
 
-class VolunteerForm(ReviewCountsMixin, RefereeCardMixin, AvailabilityFieldsMixin, forms.Form):
+class VolunteerForm(
+    ReviewCountsMixin, RefereeCardMixin, AvailabilityFieldsMixin, ConsentFieldsMixin, forms.Form
+):
     """Names, the role wishes ranked best first (as many as they like), the days they can help
     (the whole day or from-to times) and a few details. The e-mail is the signed-in account's. A
     join link names its roles, so the wishes only add to them. Wishing the Soccer referee role
     (or joining through a link that enlists referees) asks the referee card
     (``core.forms.referee_card``). Wishing a Document reviewer role (or joining through a link
     that gives one) asks how many of each document of its leagues they can review
-    (``documents.review_offers``)."""
+    (``documents.review_offers``). Last comes the privacy notice to confirm and the two opt-in
+    boxes (``core.forms.consent``); ``person`` is the record the sender already has here."""
 
     first_name = forms.CharField(
         max_length=100, error_messages={"required": "Enter your first name."}
@@ -116,7 +120,7 @@ class VolunteerForm(ReviewCountsMixin, RefereeCardMixin, AvailabilityFieldsMixin
         "wish_roles",
     )
 
-    def __init__(self, *args, tournament, join_link=None, **kwargs):
+    def __init__(self, *args, tournament, join_link=None, person=None, **kwargs):
         super().__init__(*args, **kwargs)
         if not tournament.tshirts_enabled:
             del self.fields["tshirt_size"]  # the tournament gives no T-shirt: nothing to ask
@@ -149,6 +153,7 @@ class VolunteerForm(ReviewCountsMixin, RefereeCardMixin, AvailabilityFieldsMixin
             (wish_label(r) for r in roles if r.is_referee), "Soccer: Referee"
         )
         self._add_review_counts(tournament, roles, join_link)
+        self.add_consent_fields(tournament, person)
         # The order of the cards on the page (people/_application_cards.html), which is also the
         # order of ``error_fields``.
         self.order_fields(
@@ -159,6 +164,8 @@ class VolunteerForm(ReviewCountsMixin, RefereeCardMixin, AvailabilityFieldsMixin
                 DAYS_FIELD,
                 *(name for name in self.fields if name in self.availability_names),
                 "application_note",
+                NOTICE_FIELD,
+                *BOX_FIELDS,
             ]
         )
 

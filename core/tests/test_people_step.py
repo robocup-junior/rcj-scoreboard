@@ -321,7 +321,7 @@ def test_rescue_join_request_is_decidable_by_rescue_committee_only(client, tourn
     client.force_login(joiner)
     response = client.post(
         reverse("core:join_code", args=[link.code]),
-        {"first_name": "Ava", "last_name": "Helper"},
+        {"first_name": "Ava", "last_name": "Helper", "privacy_notice": "on"},
     )
     assert response.status_code == 302
     request = tournament.people.get(user=joiner)

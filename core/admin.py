@@ -15,6 +15,7 @@ from core.models import (
     Field,
     League,
     OrganizerRequest,
+    PrivacyNotice,
     RegionAdmin,
     Stage,
     StageEntry,
@@ -24,6 +25,7 @@ from core.models import (
     TournamentMembership,
     _leagues_error,
 )
+from core.people.consent import clean_text, site_notice
 from core.teams.contact_retention import purge_unconsented_messaging
 from core.web.widgets import PickList
 
@@ -360,6 +362,33 @@ class StageEntryModelAdmin(admin.ModelAdmin):
     search_fields = ("team__name", "stage__name", "stage__league__name")
     autocomplete_fields = ("stage", "team")
     readonly_fields = ("entered_at",)
+
+
+@admin.register(PrivacyNotice)
+class PrivacyNoticeModelAdmin(admin.ModelAdmin):
+    """The site's privacy notice, shown by every tournament without its own text. "Add" saves a
+    new text; a saved one is never changed or deleted here, because volunteers confirmed it.
+    A tournament's own text is saved on its Volunteer applications settings."""
+
+    list_display = ("__str__", "created_by")
+    fields = ("body",)
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).filter(tournament=None)
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def get_changeform_initial_data(self, request):
+        return {"body": site_notice().body}
+
+    def save_model(self, request, obj, form, change):
+        obj.body = clean_text(obj.body)
+        obj.created_by = request.user
+        super().save_model(request, obj, form, change)
 
 
 class FrozenOneToOneMixin:

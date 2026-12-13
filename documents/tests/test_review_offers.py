@@ -64,7 +64,7 @@ def _url(tournament):
 def _post(client, world, *roles, **counts):
     """Send the volunteer form wishing ``roles`` with ``counts`` (``tdp=3``: the number for the
     world's ``tdp`` document)."""
-    data = {"first_name": "Grace", "last_name": "Hopper"}
+    data = {"first_name": "Grace", "last_name": "Hopper", "privacy_notice": "on"}
     data.update({f"wish_roles_{role.pk}": str(n) for n, role in enumerate(roles, start=1)})
     data.update({f"review_{world[key].pk}": str(value) for key, value in counts.items()})
     return client.post(_url(world["tournament"]), data)
@@ -170,13 +170,11 @@ def test_an_auto_approve_link_giving_the_reviewer_role_asks_the_numbers(client, 
     assert {doc.name for doc in form.review_documents} == {"TDP", "Poster", "Maze TDP"}
     assert form.review_always == [world["rescue_reviewer"].pk]
 
-    refused = client.post(url, {"first_name": "Grace", "last_name": "Hopper"})
+    names = {"first_name": "Grace", "last_name": "Hopper", "privacy_notice": "on"}
+    refused = client.post(url, names)
     assert TOO_FEW in refused.content.decode()
 
-    client.post(
-        url,
-        {"first_name": "Grace", "last_name": "Hopper", f"review_{world['maze_tdp'].pk}": "5"},
-    )
+    client.post(url, {**names, f"review_{world['maze_tdp'].pk}": "5"})
     person = Person.objects.get(user=volunteer)
     assert person.status == Person.Status.APPROVED
     assert list(ReviewOffer.objects.filter(person=person).values_list("count", flat=True)) == [5]

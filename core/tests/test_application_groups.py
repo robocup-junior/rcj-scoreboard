@@ -82,7 +82,13 @@ def test_switching_t_shirts_off_takes_the_size_off_the_volunteer_form(
     assert 'name="tshirt_size"' not in client.get(volunteer_url(public_tournament)).content.decode()
     client.post(
         volunteer_url(public_tournament),
-        {"first_name": "Grace", "last_name": "Hopper", "tshirt_size": "m", **wishes(runner)},
+        {
+            "first_name": "Grace",
+            "last_name": "Hopper",
+            "privacy_notice": "on",
+            "tshirt_size": "m",
+            **wishes(runner),
+        },
     )
     person = Person.objects.get(tournament=public_tournament, user=volunteer)
     assert person.tshirt_size == ""  # a size posted anyway is not kept

@@ -50,7 +50,13 @@ def setup(public_tournament):
 def _post(client, tournament, *roles, **extra):
     return client.post(
         volunteer_url(tournament),
-        {"first_name": "Grace", "last_name": "Hopper", **wishes(*roles), **extra},
+        {
+            "first_name": "Grace",
+            "last_name": "Hopper",
+            "privacy_notice": "on",
+            **wishes(*roles),
+            **extra,
+        },
     )
 
 
@@ -740,6 +746,7 @@ def test_the_form_is_one_card_per_section_in_order(client, volunteer, public_tou
         "referee-card",
         "availability",
         "anything-else",
+        "your-data",
     ]
     assert "Apply to volunteer" in html and "Send request" in html
 

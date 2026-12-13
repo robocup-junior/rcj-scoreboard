@@ -1,6 +1,6 @@
-"""The changes the Settings tab of Volunteer applications posts: the decision rules and the
-approver groups (organizers), and the draft reminder (anyone who manages volunteers). Each
-change runs under the tournament lock and an archived tournament refuses it."""
+"""The changes the Settings tab of Volunteer applications posts: the decision rules, the
+approver groups and the privacy notice (organizers), and the draft reminder (anyone who manages
+volunteers). Each change runs under the tournament lock and an archived tournament refuses it."""
 
 from django.contrib import messages
 from django.contrib.auth import get_user_model
@@ -14,6 +14,7 @@ from core.forms.application_rules import ApplicationRulesForm
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, Side
 from core.people.approvers import may_join_group
+from core.people.consent import NOTICE_MAX, save_notice
 from core.people.drafts import remind_drafts
 from core.roles import Cap
 from core.web.nav import safe_next_url
@@ -52,6 +53,24 @@ class ApplicationRulesView(_SettingsWrite):
         else:
             errors = [error for errs in form.errors.values() for error in errs]
             messages.error(request, " ".join(errors))
+
+
+class ApplicationNoticeView(_SettingsWrite):
+    """The tournament's own privacy notice (``core.people.consent``): the posted ``body`` becomes
+    its newest text. A blank one shows the site's notice again. Earlier texts are kept."""
+
+    required_caps = Cap.TOURNAMENT_SETTINGS
+
+    def _apply(self, request, tournament):
+        body = request.POST.get("body") or ""
+        if len(body) > NOTICE_MAX:
+            messages.error(request, f"The notice can have {NOTICE_MAX} characters at most.")
+        elif not save_notice(tournament, body, by=request.user):
+            messages.info(request, "The privacy notice is unchanged.")
+        elif body.strip():
+            messages.success(request, "Saved the privacy notice.")
+        else:
+            messages.success(request, "This tournament shows the site's privacy notice again.")
 
 
 class ApplicationGroupsView(_SettingsWrite):

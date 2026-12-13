@@ -54,7 +54,7 @@ def runner(public_tournament):
 
 
 def _payload(**overrides):
-    return {"first_name": "Grace", "last_name": "Hopper", **overrides}
+    return {"first_name": "Grace", "last_name": "Hopper", "privacy_notice": "on", **overrides}
 
 
 def _day(tournament, n):

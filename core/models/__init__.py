@@ -84,6 +84,7 @@ __all__ = [
     "Person",
     "PersonAvailability",
     "PlaceOverride",
+    "PrivacyNotice",
     "QualifyOverride",
     "RegionAdmin",
     "ReminderRule",
@@ -174,6 +175,7 @@ from core.people.approval_models import (  # noqa: E402
     ApprovalGroupMember,
     PersonComment,
 )
+from core.people.consent import PrivacyNotice  # noqa: E402
 from core.people.models import (  # noqa: E402
     ApplicationMarker,
     Person,
@@ -270,6 +272,9 @@ audit_register(PersonComment, tournament="person__tournament", exclude_fields=["
 audit_register(ApprovalGroup, tournament="tournament")
 audit_register(ApprovalGroupMember, tournament="group__tournament")
 audit_register(ApplicationDraft, tournament="tournament", exclude_fields=["data"])
+# A privacy notice text: each saved text is one row. The site's rows (no tournament) write no
+# tournament entry, like the built-in message templates.
+audit_register(PrivacyNotice, tournament="tournament", unscoped_rows=True)
 # The marker of a deleted application: its reason is masked like a person's notes.
 audit_register(
     ApplicationMarker,

@@ -31,6 +31,7 @@ from core.models import (
 )
 from core.people.applications import WAITING, record_application
 from core.people.approval import Rejected
+from core.people.consent import record_answers
 from core.people.default_roles import (
     HOST_ADDED,
     RoleTick,
@@ -217,6 +218,11 @@ class JoinView(FormView):
             .first()
         )
 
+    @cached_property
+    def own_person(self) -> Person | None:
+        """The caller's record here, if any: the form starts from their stored answers."""
+        return self.tournament.people.filter(user=self.request.user).first()
+
     def _my_matches(self):
         return redirect("tournament:my_matches", slug=self.tournament.slug)
 
@@ -226,7 +232,8 @@ class JoinView(FormView):
 
     def get_form_kwargs(self):
         # A link for Rescue or OnStage volunteers asks no "Can referee" (VA-04).
-        return {**super().get_form_kwargs(), "tournament": self.tournament, "join_link": self.link}
+        kwargs = {**super().get_form_kwargs(), "tournament": self.tournament}
+        return {**kwargs, "join_link": self.link, "person": self.own_person}
 
     def get_context_data(self, **kwargs):
         # Not ``tournament``: that key draws the sidebar's tournament section, whose nav
@@ -328,6 +335,7 @@ class JoinView(FormView):
             referee_answers=form.referee_answers(),
             availability=form.availability_picks(),
         )
+        record_answers(person, **form.consent_answers())
         self.availability_kept = getattr(person, "availability_kept", [])
         return person
 
@@ -358,6 +366,7 @@ class JoinView(FormView):
             referee_answers=form.referee_answers(),
             availability=form.availability_picks(),
         )
+        record_answers(person, **form.consent_answers())
         self.availability_kept = getattr(person, "availability_kept", [])
         return person.referee if link.gives_referee else None
 

@@ -228,6 +228,7 @@ TAGS: dict[str, Tags] = {
     "core.ApplicationDraft": _none(SETUP, "a partly filled application"),
     "core.ApprovalGroup": _none(ACCESS, "an approver group is tournament-wide"),
     "core.ApprovalGroupMember": _none(ACCESS, "a member of an approver group"),
+    "core.PrivacyNotice": _none(SETUP, "a privacy notice text is for the whole tournament"),
     "core.Enquiry": _none(SETUP, "a question to the tournament"),
     "core.EnquiryMessage": _none(SETUP, "a message of one enquiry"),
     "core.EnquiryMailbox": _none(SETUP, "the mailbox the tournament reads for enquiries"),

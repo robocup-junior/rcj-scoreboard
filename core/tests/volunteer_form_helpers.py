@@ -29,3 +29,10 @@ def volunteer_url(tournament):
 def wishes(*roles):
     """The ranked picker's POST: ``wish_roles_<pk>=<rank>``, best first."""
     return {f"wish_roles_{role.pk}": str(rank) for rank, role in enumerate(roles, start=1)}
+
+
+def sent(*roles, **answers):
+    """What a new applicant sends: their name, the privacy notice confirmed, wishes for ``roles``
+    (best first) and ``answers``."""
+    names = {"first_name": "Grace", "last_name": "Hopper", "privacy_notice": "on"}
+    return {**names, **wishes(*roles), **answers}

@@ -174,6 +174,7 @@ LOCKED = frozenset(
     {
         "tournament:volunteer_retract",
         "tournament:volunteer_ask",
+        "tournament:applications_notice",
         "tournament:contact",
         "tournament:mail_enquiry_detail",
         "tournament:mail_enquiry_mailbox",

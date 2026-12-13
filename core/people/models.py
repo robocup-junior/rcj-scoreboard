@@ -394,6 +394,34 @@ class Person(models.Model):
     retraction_reason = models.TextField(
         blank=True, default="", max_length=1000, validators=[MaxLengthValidator(1000)]
     )
+    privacy_notice = models.ForeignKey(
+        "core.PrivacyNotice",
+        on_delete=models.RESTRICT,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text=(
+            "The privacy notice text they confirmed last (core.people.consent); empty: they "
+            "were not asked, or confirmed none."
+        ),
+    )
+    privacy_notice_at = models.DateTimeField(null=True, blank=True)
+    retain_data_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text=(
+            "Since when they agree that their data and volunteering record are retained for a "
+            "later sign-up; empty: they do not. A record only: nothing is deleted by it."
+        ),
+    )
+    other_events_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text=(
+            "Since when they want to be told of other events that look for volunteers; empty: "
+            "they do not."
+        ),
+    )
     wishes_changed_at = models.DateTimeField(
         null=True,
         blank=True,

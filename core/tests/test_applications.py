@@ -30,6 +30,7 @@ from core.tests.factories import (
     VolunteerEventFactory,
     make_applicant,
 )
+from core.tests.volunteer_form_helpers import sent
 from documents.models import Reviewer
 from soccer.models import Referee
 from soccer.tests.factories import RefereeFactory
@@ -991,12 +992,7 @@ def approve(public_tournament):
     def action(referee=False):
         # A wish of the referee role is the offer to referee.
         wish = referee_role(public_tournament) if referee else runner
-        data = {
-            "first_name": "Grace",
-            "last_name": "Hopper",
-            f"wish_roles_{wish.pk}": "1",
-            "application_note": "Happy to help",
-        }
+        data = sent(wish, application_note="Happy to help")
         assert requester.post(path, data).status_code == 302
         request = Person.objects.get(tournament=public_tournament, user=user)
         assert request.offers_to_referee is referee
@@ -1047,10 +1043,7 @@ def test_an_approved_volunteer_gets_the_right_mail_status_and_no_second_request(
 
     # Sending the form again makes no second request: the same person, marked changed.
     runner = request.tournament.roles.get(name="Runner")
-    response = requester.post(
-        path,
-        {"first_name": "Again", "last_name": "Again", f"wish_roles_{runner.pk}": "1"},
-    )
+    response = requester.post(path, sent(runner, first_name="Again", last_name="Again"))
     assert response.status_code == 302
     assert Person.objects.filter(tournament=request.tournament, user=request.user).count() == 1
     if not referee:
@@ -1060,11 +1053,7 @@ def test_an_approved_volunteer_gets_the_right_mail_status_and_no_second_request(
 def test_a_former_referee_who_offers_again_waits_on_the_approved_tab(approve):
     requester, request, path = approve(True)
     take_role(request, referee_role(request.tournament))  # no matches: the record goes
-    data = {
-        "first_name": "Grace",
-        "last_name": "Hopper",
-        f"wish_roles_{referee_role(request.tournament).pk}": "1",
-    }
+    data = sent(referee_role(request.tournament))
     response = requester.post(path, data)
     assert response.status_code == 302, response.context["form"].errors
     request.refresh_from_db()
@@ -1095,11 +1084,7 @@ def test_an_approved_nonreferee_can_request_after_volunteer_membership_removal(a
     response = requester.get(path)
     assert response.status_code == 200
     assert b'name="first_name"' in response.content
-    data = {
-        "first_name": "Grace",
-        "last_name": "Hopper",
-        f"wish_roles_{referee_role(request.tournament).pk}": "1",
-    }
+    data = sent(referee_role(request.tournament))
     assert requester.post(path, data).status_code == 302
     assert request.tournament.people.filter(user=request.user, status="applied").exists()
 
@@ -1144,6 +1129,7 @@ def test_ranked_wishes_and_languages_show_on_the_applications_page(host_client, 
         {
             "first_name": "Rana",
             "last_name": "Ranked",
+            "privacy_notice": "on",
             # Ranked: Judge first, then the referee role, then Runner.
             f"wish_roles_{runner.pk}": "3",
             f"wish_roles_{judge.pk}": "1",

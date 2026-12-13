@@ -65,7 +65,15 @@ class TestSavingADraft:
         assert draft_for(public_tournament, user) is not None
         assert not mail.outbox  # a draft tells nobody
 
-        client.post(url, {"first_name": "Grace", "last_name": "Hopper", **wishes(runner)})
+        client.post(
+            url,
+            {
+                "first_name": "Grace",
+                "last_name": "Hopper",
+                "privacy_notice": "on",
+                **wishes(runner),
+            },
+        )
         person = Person.objects.get(tournament=public_tournament, user=user)
         assert person.status == Person.Status.APPLIED
         assert draft_for(public_tournament, user) is None

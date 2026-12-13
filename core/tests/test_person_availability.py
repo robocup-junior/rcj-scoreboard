@@ -125,7 +125,13 @@ def _apply(client, tournament, **extra):
     role = RoleFactory(tournament=tournament, name="Runner")
     return client.post(
         reverse("tournament:volunteer_form", kwargs={"slug": tournament.slug}),
-        {"first_name": "Grace", "last_name": "Hopper", f"wish_roles_{role.pk}": "1", **extra},
+        {
+            "first_name": "Grace",
+            "last_name": "Hopper",
+            "privacy_notice": "on",
+            f"wish_roles_{role.pk}": "1",
+            **extra,
+        },
     )
 
 
@@ -672,6 +678,7 @@ def test_an_approved_referee_joining_through_an_approve_at_once_link_is_told_wha
         {
             "first_name": "A",
             "last_name": "B",
+            "privacy_notice": "on",
             "available_days": [iso],
             f"from_{iso}": "12:00",
             f"to_{iso}": "14:00",  # the 10:00 match is not inside it

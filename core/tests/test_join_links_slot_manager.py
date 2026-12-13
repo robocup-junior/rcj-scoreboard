@@ -157,7 +157,9 @@ class TestJoinCodes:
         html = response.content.decode()
         assert "slot manager" in html and "(link coming)" in html
         assert 'name="first_name"' not in html
-        sent = client.post(_join(link.code), {"first_name": "Ada", "last_name": "Lovelace"})
+        sent = client.post(
+            _join(link.code), {"first_name": "Ada", "last_name": "Lovelace", "privacy_notice": "on"}
+        )
         assert sent.status_code == 200
         assert not tournament.people.filter(user=user).exists()
 
@@ -187,7 +189,9 @@ class TestJoinCodes:
         _slot_manager(tournament)
         user = UserFactory()
         client.force_login(user)
-        client.post(_join(auto.code), {"first_name": "Ada", "last_name": "Lovelace"})
+        client.post(
+            _join(auto.code), {"first_name": "Ada", "last_name": "Lovelace", "privacy_notice": "on"}
+        )
         assert not tournament.people.filter(user=user).exists()
 
     def test_a_signed_out_caller_is_sent_to_sign_in_first(self, client, tournament, link):
@@ -204,7 +208,10 @@ class TestJoinCodes:
         assert b"slot manager" in client.get(_join(link.code)).content
         page = client.get(_join(working.code))
         assert page.status_code == 200 and b'name="first_name"' in page.content
-        client.post(_join(working.code), {"first_name": "Ada", "last_name": "Lovelace"})
+        client.post(
+            _join(working.code),
+            {"first_name": "Ada", "last_name": "Lovelace", "privacy_notice": "on"},
+        )
         assert other.people.filter(user=user).exists()
         assert not tournament.people.filter(user=user).exists()
 
@@ -228,7 +235,9 @@ class TestSwitchingBack:
         page = client.get(_join(on.code))
         assert page.status_code == 200 and b'name="first_name"' in page.content
         assert client.get(_join(off.code)).status_code == 404  # still off
-        client.post(_join(on.code), {"first_name": "Ada", "last_name": "Lovelace"})
+        client.post(
+            _join(on.code), {"first_name": "Ada", "last_name": "Lovelace", "privacy_notice": "on"}
+        )
         assert tournament.people.filter(user=user).exists()
 
 

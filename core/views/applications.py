@@ -58,6 +58,7 @@ from core.people.approvers import (
 )
 from core.people.availability import availability_lines, day_picks, whole_day_hours
 from core.people.comments import add_comment
+from core.people.consent import current_notice, own_text
 from core.people.drafts import unsent_drafts
 from core.people.models import REFEREE_WISH, VOLUNTEER_WISH, Person
 from core.people.nav import APPLICATION_TABS, APPLICATIONS_LIST
@@ -321,8 +322,8 @@ def application_tabs(view, active) -> list[dict]:
 
 class ApplicationSettingsView(CapabilityRequiredMixin, TemplateView):
     """The Settings tab of Volunteer applications (organizers): who may decide applications
-    (saved by ``core.views.staff.JoinSettingsView``) and the past tournaments a volunteer can
-    tick."""
+    (saved by ``core.views.staff.JoinSettingsView``), the tournament's own privacy notice and
+    the past tournaments a volunteer can tick."""
 
     template_name = "people/applications_settings.html"
     required_caps = Cap.TOURNAMENT_VOLUNTEERS_MANAGE
@@ -334,6 +335,8 @@ class ApplicationSettingsView(CapabilityRequiredMixin, TemplateView):
             volunteer_events=self.tournament.volunteer_events.all(),
             is_organizer=organizer,
             rules_form=ApplicationRulesForm(instance=self.tournament) if organizer else None,
+            notice_own=own_text(self.tournament) if organizer else "",
+            notice_shown=current_notice(self.tournament) if organizer else None,
             approval_groups=self.tournament.approval_groups.prefetch_related("members__user"),
             draft_count=unsent_drafts(self.tournament).count(),
             side_choices=Side.choices,

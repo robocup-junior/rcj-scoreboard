@@ -96,6 +96,11 @@ def test_a_no_roles_link_sends_a_request_even_with_auto_approve(client, tourname
     client.force_login(joiner)
     client.post(
         reverse("core:join_code", args=[link.code]),
-        {"first_name": "A", "last_name": "B", "leagues": [tournament.leagues.first().pk]},
+        {
+            "first_name": "A",
+            "last_name": "B",
+            "privacy_notice": "on",
+            "leagues": [tournament.leagues.first().pk],
+        },
     )
     assert tournament.people.filter(user=joiner, status="applied").exists()

@@ -18,6 +18,7 @@ from django_ratelimit.core import is_ratelimited
 
 from core.archive import TournamentArchived, lock_tournament
 from core.forms.availability import availability_initial
+from core.forms.consent import NOTICE_FIELD
 from core.forms.join import VolunteerForm, wish_choices
 from core.forms.referee_card import card_initial
 from core.mail.volunteer_texts import Purpose, address, send_now, volunteer_mail
@@ -26,6 +27,7 @@ from core.models import PendingToast
 from core.people.applications import DETAILS, WAITING, record_application, wished_roles
 from core.people.approval import Rejected, accept_sports
 from core.people.availability import day_picks
+from core.people.consent import record_answers
 from core.people.default_roles import grant_default_roles
 from core.people.drafts import delete_draft, draft_for, save_draft
 from core.people.models import Person
@@ -193,7 +195,8 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         return initial
 
     def get_form_kwargs(self):
-        return {**super().get_form_kwargs(), "tournament": self.tournament}
+        kwargs = {**super().get_form_kwargs(), "tournament": self.tournament}
+        return {**kwargs, "person": self.person}
 
     def get_context_data(self, **kwargs):
         person = self.person
@@ -247,6 +250,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
                     referee_answers=form.referee_answers(),
                     availability=form.availability_picks(),
                 )
+                record_answers(person, **form.consent_answers())
                 delete_draft(tournament, user)
                 if person.status in WAITING:
                     notify_hosts(
@@ -282,10 +286,12 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
 
 
 def _draft_data(form) -> dict:
-    """What was typed into the bound ``form``, field by field, as plain JSON: not validated."""
+    """What was typed into the bound ``form``, field by field, as plain JSON: not validated.
+    Without the tick under the privacy notice: it is asked when the application is sent."""
     typed = {
         name: field.widget.value_from_datadict(form.data, form.files, form.add_prefix(name))
         for name, field in form.fields.items()
+        if name != NOTICE_FIELD
     }
     return {name: value for name, value in typed.items() if value is not None}
 

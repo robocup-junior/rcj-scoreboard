@@ -202,7 +202,7 @@ class TestAutoApproveReferee:
     def _join(self, client, link, **extra):
         return client.post(
             reverse("core:join_code", args=[link.code]),
-            {"first_name": "Grace", "last_name": "Hopper", **extra},
+            {"first_name": "Grace", "last_name": "Hopper", "privacy_notice": "on", **extra},
         )
 
     def test_with_the_referee_role_ticked_they_are_a_referee_at_once(

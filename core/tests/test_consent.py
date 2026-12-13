@@ -1,0 +1,209 @@
+"""The privacy notice and the two opt-in boxes on the volunteer application (#692)."""
+
+import datetime
+
+import pytest
+from django.urls import reverse
+from django.utils import timezone
+
+from core.models import JoinLink, PrivacyNotice
+from core.people.consent import BUILT_IN_NOTICE, record_answers, save_notice
+from core.people.drafts import draft_for
+from core.people.models import Person
+from core.people.service import referee_role
+from core.tests.factories import RoleFactory, make_applicant
+from core.tests.volunteer_form_helpers import clear_cache as clear_cache
+from core.tests.volunteer_form_helpers import volunteer as volunteer
+from core.tests.volunteer_form_helpers import volunteer_url, wishes
+
+pytestmark = pytest.mark.django_db
+
+REFUSED = "Confirm that you have read the privacy notice."
+
+
+@pytest.fixture
+def runner(public_tournament):
+    return RoleFactory(tournament=public_tournament, name="Runner")
+
+
+def _send(client, tournament, runner, **answers):
+    data = {"first_name": "Grace", "last_name": "Hopper", **wishes(runner), **answers}
+    return client.post(volunteer_url(tournament), data)
+
+
+def _notice_url(tournament):
+    return reverse("tournament:applications_notice", kwargs={"slug": tournament.slug})
+
+
+def _form(client, tournament):
+    return client.get(volunteer_url(tournament)).context["form"]
+
+
+class TestApplying:
+    def test_an_application_is_refused_until_the_notice_is_confirmed(
+        self, client, volunteer, public_tournament, runner
+    ):
+        refused = _send(client, public_tournament, runner)
+        assert refused.context["form"].errors == {"privacy_notice": [REFUSED]}
+        assert not Person.objects.exists()
+
+        _send(client, public_tournament, runner, privacy_notice="on")
+        person = Person.objects.get(user=volunteer)
+        assert person.privacy_notice.body == BUILT_IN_NOTICE
+        assert person.privacy_notice_at is not None
+
+    def test_both_boxes_start_unticked_and_each_is_stored_with_its_time(
+        self, client, volunteer, public_tournament, runner
+    ):
+        form = _form(client, public_tournament)
+        assert not form["retain_data"].value()
+        assert not form["other_events"].value()
+
+        before = timezone.now()
+        _send(client, public_tournament, runner, privacy_notice="on", retain_data="on")
+        person = Person.objects.get(user=volunteer)
+        assert person.retain_data_at >= before
+        assert person.other_events_at is None
+
+    def test_a_draft_keeps_the_boxes_but_not_the_confirmation(
+        self, client, volunteer, public_tournament, runner
+    ):
+        _send(
+            client,
+            public_tournament,
+            runner,
+            save_draft="1",
+            privacy_notice="on",
+            other_events="on",
+        )
+        assert "privacy_notice" not in draft_for(public_tournament, volunteer).data
+        form = _form(client, public_tournament)
+        assert form["other_events"].value()
+        assert not form["retain_data"].value()
+        assert not form["privacy_notice"].value()
+
+    @pytest.mark.parametrize("auto_approve", [True, False])
+    def test_a_join_link_asks_for_the_same_confirmation(
+        self, client, volunteer, tournament, auto_approve
+    ):
+        link = JoinLink.create_for(
+            tournament, auto_approve=auto_approve, roles=[referee_role(tournament)]
+        )
+        url = reverse("core:join_code", args=[link.code])
+        names = {"first_name": "Grace", "last_name": "Hopper"}
+
+        refused = client.post(url, names)
+        assert refused.context["form"].errors == {"privacy_notice": [REFUSED]}
+        assert not Person.objects.exists()
+
+        client.post(url, {**names, "privacy_notice": "on", "retain_data": "on"})
+        person = Person.objects.get(user=volunteer)
+        assert person.privacy_notice.body == BUILT_IN_NOTICE
+        assert person.retain_data_at is not None
+        assert person.other_events_at is None
+
+
+class TestLater:
+    """Someone who already has an application here sends the form again."""
+
+    def test_an_earlier_applicant_is_asked_but_not_held_up(
+        self, client, volunteer, public_tournament, runner
+    ):
+        person = make_applicant(tournament=public_tournament, user=volunteer, status="approved")
+        assert "privacy_notice" in _form(client, public_tournament).fields
+
+        _send(client, public_tournament, runner)
+        person.refresh_from_db()
+        assert person.wishes_changed_at is not None  # the form went through
+        assert person.privacy_notice_id is None
+
+        _send(client, public_tournament, runner, privacy_notice="on")
+        person.refresh_from_db()
+        assert person.privacy_notice.body == BUILT_IN_NOTICE
+
+    def test_sending_again_keeps_a_ticked_box_and_its_time_and_can_withdraw_it(
+        self, client, volunteer, public_tournament, runner
+    ):
+        since = timezone.now() - datetime.timedelta(days=3)
+        person = make_applicant(
+            tournament=public_tournament,
+            user=volunteer,
+            status="approved",
+            retain_data_at=since,
+            other_events_at=since,
+        )
+        assert _form(client, public_tournament)["retain_data"].value()
+
+        _send(client, public_tournament, runner, retain_data="on")
+        person.refresh_from_db()
+        assert person.retain_data_at == since
+        assert person.other_events_at is None
+
+    def test_a_confirmed_notice_is_not_asked_again_until_its_text_changes(
+        self, client, volunteer, public_tournament, runner
+    ):
+        person = make_applicant(tournament=public_tournament, user=volunteer, status="approved")
+        _send(client, public_tournament, runner, privacy_notice="on")
+        person.refresh_from_db()
+        form = _form(client, public_tournament)
+        assert "privacy_notice" not in form.fields
+        assert form.notice_confirmed_at == person.privacy_notice_at
+
+        save_notice(public_tournament, "We now also print your name on a badge.", by=None)
+        form = _form(client, public_tournament)
+        assert form.notice.body == "We now also print your name on a badge."
+        assert not form.fields["privacy_notice"].required
+
+        # The words they confirmed are shown again: nothing to confirm.
+        save_notice(public_tournament, "", by=None)
+        assert "privacy_notice" not in _form(client, public_tournament).fields
+
+
+class TestNoticeText:
+    def test_the_tournaments_own_text_replaces_the_sites_and_a_blank_one_restores_it(
+        self, client, host, volunteer, public_tournament
+    ):
+        client.force_login(host)
+        client.post(_notice_url(public_tournament), {"body": "Line one\r\n<b>Line two</b>"})
+        client.force_login(volunteer)
+        html = client.get(volunteer_url(public_tournament)).content.decode()
+        assert "Line one<br>&lt;b&gt;Line two&lt;/b&gt;" in html
+        assert BUILT_IN_NOTICE[:40] not in html
+
+        client.force_login(host)
+        client.post(_notice_url(public_tournament), {"body": "  "})
+        client.force_login(volunteer)
+        assert _form(client, public_tournament).notice.body == BUILT_IN_NOTICE
+
+    def test_the_sites_saved_text_replaces_the_built_in_one(
+        self, client, volunteer, public_tournament
+    ):
+        save_notice(None, "The site's own words.", by=None)
+        assert _form(client, public_tournament).notice.body == "The site's own words."
+
+    def test_saving_the_same_text_again_adds_no_version(self, host_client, public_tournament):
+        for _ in range(2):
+            host_client.post(_notice_url(public_tournament), {"body": "Our words."})
+        assert PrivacyNotice.objects.filter(tournament=public_tournament).count() == 1
+
+    def test_a_text_that_is_too_long_is_refused(self, host_client, public_tournament):
+        host_client.post(_notice_url(public_tournament), {"body": "x" * 10001})
+        assert not PrivacyNotice.objects.exists()
+
+    def test_without_any_notice_text_nothing_is_confirmed(
+        self, client, volunteer, public_tournament, runner
+    ):
+        save_notice(None, "", by=None)
+        _send(client, public_tournament, runner)
+        person = Person.objects.get(user=volunteer)
+        assert person.privacy_notice_id is None
+
+
+def test_a_withdrawn_box_loses_its_time_and_a_ticked_one_gets_one(tournament):
+    since = timezone.now() - datetime.timedelta(days=3)
+    person = make_applicant(tournament=tournament, retain_data_at=since)
+    changed = record_answers(person, retain=False, other_events=True)
+    person.refresh_from_db()
+    assert set(changed) == {"retain_data_at", "other_events_at"}
+    assert person.retain_data_at is None
+    assert person.other_events_at > since

@@ -139,7 +139,7 @@ def test_only_soccer_links_enlist_referees(client_for, public_t, client):
     assert "Leagues you can referee" in soccer.content.decode()
     response = client.post(
         reverse("core:join_code", kwargs={"code": links["Rescue volunteers"].code}),
-        {"first_name": "Rex", "last_name": "Rescue"},
+        {"first_name": "Rex", "last_name": "Rescue", "privacy_notice": "on"},
     )
     assert response.status_code == 302
     assert not public_t.referees.filter(person__user=user).exists()
