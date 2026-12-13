@@ -3,31 +3,28 @@
 `scripts/convert_tile_pictures.py` traced each shipped tile picture, fitted lines and arcs, drew the shapes
 again and compared them with the picture. A conversion is kept when the black pixels overlap with IoU of at
 least 0.9, the edge points are exactly the side middles the committee's `paths` name, the routes are the
-committee's `paths`, and the drawing has no problem. Other tiles stay pictures.
+committee's `paths`, and the drawing has no problem (three tiles follow the picture instead, see Notes). Other tiles stay pictures.
 
-**79 of 87 tiles became drawings; 8 stay pictures.**
+**82 of 87 tiles became drawings; 5 stay pictures.**
 
 ## Stay pictures
 
 | Tile | IoU | Why |
 |---|---|---|
-| tile-41 | 1.00 | its edge points [('north', 151.9), ('east', 150), ('west', 150)] are not the side middles [('east', 150), ('west', 150)] the committee's paths join |
-| tile-55 | 0.95 | its edge points [('south', 150)] are not the side middles [('north', 150), ('south', 150)] the committee's paths join |
 | tile-58 |  | the picture draws the line as a hollow outline: no solid line has its pixels |
 | seesaw |  | it carries the word 'Seesaw' in orange and a tilted ramp outline: a label, not shapes |
-| exit | 0.94 | its edge points [('south', 150)] are not the side middles [('north', 150), ('south', 150)] the committee's paths join |
 | ev1 |  | an evacuation zone picture: the palette knows the zone tile by its picture name (D80 drops zone tiles) |
 | ev2 |  | an evacuation zone picture: the palette knows the zone tile by its picture name (D80 drops zone tiles) |
 | ev3 |  | an evacuation zone picture: the palette knows the zone tile by its picture name (D80 drops zone tiles) |
 
 ## Notes
 
-- **tile-41**: the picture is a T whose stem reaches the top edge, but the committee's `paths` list only left and
-  right. One of the two is wrong; the picture stays until the committee says which.
-- **tile-55**: the picture is a T whose line starts inside the tile and reaches only the bottom edge; its `paths`
-  also join the top. As a drawing it would be a start tile with one connection.
-- **exit**: the finish tile. Its `paths` join top and bottom, but an end tile has one connection, and the palette
-  finds the goal by the picture name (`exit.png`). It could become a drawing with role end and one connection.
+- **The picture wins (organizer's decision):** for tile-41, tile-55 and exit the committee's `paths` disagree with
+  the picture. They are converted from the picture: the edge points and routes are the drawing's own, and only
+  the overlap with the picture and the drawing's own checks are required.
+  - **tile-41**: a T whose stem reaches the top edge (the old `paths` listed only left and right).
+  - **tile-55**: a T whose line starts inside the tile and reaches only the bottom edge (the old `paths` also joined the top): a drawing with one connection.
+  - **exit**: the finish tile, an end-role drawing with one connection (the bottom edge) and its red bar.
 - **ev1 to ev3**: the zone pictures (D80 takes zone tiles out); the palette finds a zone tile by its picture name.
 - Markers are drawn at the rules' 25 mm; the pictures draw them from 25 to 64 mm. A green blob that sits beside two
   branches (a corner of an intersection) becomes one marker per branch, so the drawing's routes are the
@@ -79,12 +76,14 @@ committee's `paths`, and the drawing has no problem. Other tiles stay pictures.
 | tile-33 | 1.000 | 8 shapes, width 19.5 mm, fit 1.8 mm |
 | tile-34 | 1.000 | 10 shapes, width 19.5 mm, fit 1.8 mm |
 | tile-35 | 0.978 | 2 shapes, width 17.5 mm, fit 0.7 mm |
+| tile-41 | 0.998 | 3 shapes, width 19.5 mm, fit 1.8 mm |
 | tile-46 | 0.940 | 4 shapes, width 17.9 mm, fit 1.8 mm |
 | tile-49 | 0.975 | 2 shapes, width 20 mm, fit 1.8 mm |
 | tile-50 | 0.955 | 5 shapes, width 19.5 mm, fit 1.8 mm |
 | tile-51 | 0.963 | 3 shapes, width 19.8 mm, fit 1.8 mm |
 | tile-52 | 0.967 | 5 shapes, width 20.3 mm, fit 1.8 mm |
 | tile-53 | 0.975 | 5 shapes, width 20.6 mm, fit 1.8 mm |
+| tile-55 | 0.981 | 4 shapes, width 20 mm, fit 0.7 mm |
 | tile-56 | 0.944 | 8 shapes, width 20 mm, fit 1.8 mm |
 | tile-57 | 0.946 | 8 shapes, width 19.7 mm, fit 1.8 mm |
 | tile-59 | 0.939 | 7 shapes, width 20 mm, fit 1.4 mm |
@@ -120,3 +119,4 @@ committee's `paths`, and the drawing has no problem. Other tiles stay pictures.
 | tile-81-2 | 0.966 | 13 shapes, width 20 mm, fit 1.8 mm |
 | tile-82 | 0.987 | 6 shapes, width 20.5 mm, fit 1.8 mm |
 | tile-83 | 0.986 | 4 shapes, width 20.6 mm, fit 1.8 mm |
+| exit | 0.942 | 2 shapes, width 23 mm, fit 1.8 mm |

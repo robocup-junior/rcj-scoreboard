@@ -59,6 +59,14 @@ KEEP = {
 }
 #: The committee's finish tile: its red bar and black line end the route.
 ROLES = {"exit": "end"}
+#: Tiles where the committee's ``paths`` disagree with the picture. The organizer's decision: the
+#: picture wins. The drawing's edge points and routes come from the picture; only the drawing's own
+#: checks (``check_design``) and the overlap with the picture are required.
+PICTURE_WINS = {
+    "tile-41": "the picture is a T with a stem to the top; the paths listed only left and right",
+    "tile-55": "the picture is a T whose line starts inside the tile and reaches only the bottom edge",
+    "exit": "the finish tile has one connection (the bottom edge): an end-role drawing",
+}
 
 
 # --- the picture --------------------------------------------------------------------------------
@@ -774,6 +782,9 @@ def accept(entry, lines, score, role, centres, areas):
     design = {"kind": "drawing", "role": role, "shapes": shapes}
     want = connections.design_edges({"kind": "picture", "paths": paths})
     got = connections.design_edges(design)
+    if entry["name"] in PICTURE_WINS:
+        problems = connections.check_design(design)
+        return (None, problems[0]) if problems else (shapes, None)
     if got != want:
         edges = lambda e: [(p["side"], p["at"]) for p in e]  # noqa: E731
         return (
@@ -868,7 +879,7 @@ def write(data, done, kept):
         "`scripts/convert_tile_pictures.py` traced each shipped tile picture, fitted lines and arcs, drew the shapes",
         "again and compared them with the picture. A conversion is kept when the black pixels overlap with IoU of at",
         f"least {IOU_MIN}, the edge points are exactly the side middles the committee's `paths` name, the routes are the",
-        "committee's `paths`, and the drawing has no problem. Other tiles stay pictures.",
+        "committee's `paths`, and the drawing has no problem (three tiles follow the picture instead, see Notes). Other tiles stay pictures.",
         "",
         f"**{len(done)} of {len(done) + len(kept)} tiles became drawings; {len(kept)} stay pictures.**",
         "",
@@ -880,12 +891,12 @@ def write(data, done, kept):
         "",
         "## Notes",
         "",
-        "- **tile-41**: the picture is a T whose stem reaches the top edge, but the committee's `paths` list only left and",
-        "  right. One of the two is wrong; the picture stays until the committee says which.",
-        "- **tile-55**: the picture is a T whose line starts inside the tile and reaches only the bottom edge; its `paths`",
-        "  also join the top. As a drawing it would be a start tile with one connection.",
-        "- **exit**: the finish tile. Its `paths` join top and bottom, but an end tile has one connection, and the palette",
-        "  finds the goal by the picture name (`exit.png`). It could become a drawing with role end and one connection.",
+        "- **The picture wins (organizer's decision):** for tile-41, tile-55 and exit the committee's `paths` disagree with",
+        "  the picture. They are converted from the picture: the edge points and routes are the drawing's own, and only",
+        "  the overlap with the picture and the drawing's own checks are required.",
+        "  - **tile-41**: a T whose stem reaches the top edge (the old `paths` listed only left and right).",
+        "  - **tile-55**: a T whose line starts inside the tile and reaches only the bottom edge (the old `paths` also joined the top): a drawing with one connection.",
+        "  - **exit**: the finish tile, an end-role drawing with one connection (the bottom edge) and its red bar.",
         "- **ev1 to ev3**: the zone pictures (D80 takes zone tiles out); the palette finds a zone tile by its picture name.",
         "- Markers are drawn at the rules' 25 mm; the pictures draw them from 25 to 64 mm. A green blob that sits beside two",
         "  branches (a corner of an intersection) becomes one marker per branch, so the drawing's routes are the",

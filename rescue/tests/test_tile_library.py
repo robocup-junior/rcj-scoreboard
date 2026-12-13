@@ -198,9 +198,16 @@ CONVERTED = [e for e in BUNDLED_TILES if "shapes" in e]
 
 def test_the_conversion_kept_most_pictures_and_left_the_rest_as_pictures():
     assert len(CONVERTED) >= 70
-    assert {"seesaw", "ev1", "ev2", "ev3", "exit"} <= {
-        e["name"] for e in BUNDLED_TILES if "shapes" not in e
+    assert {e["name"] for e in BUNDLED_TILES if "shapes" not in e} == {
+        "seesaw",
+        "ev1",
+        "ev2",
+        "ev3",
+        "tile-58",
     }
+
+
+PICTURE_WINS = {"tile-41", "tile-55", "exit"}  # organizer's decision, see the conversion report
 
 
 @pytest.mark.parametrize("entry", CONVERTED, ids=[e["name"] for e in CONVERTED])
@@ -209,10 +216,20 @@ def test_a_converted_tile_meets_the_pictures_edge_points_and_routes_and_has_no_p
     shapes = drawing.canonical_shapes(entry["shapes"])
     assert shapes == entry["shapes"] and entry["iou"] >= 0.9
     design = {"kind": "drawing", "role": entry["role"], "shapes": shapes}
+    assert connections.check_design(design) == []
+    if entry["name"] in PICTURE_WINS:  # the committee's paths disagree with the picture: it wins
+        return
     picture = {"kind": "picture", "paths": entry["paths"]}
     assert connections.design_edges(design) == connections.design_edges(picture)
     assert connections.design_paths(design) == entry["paths"]
-    assert connections.check_design(design) == []
+
+
+def test_where_the_pictures_and_the_committees_paths_disagree_the_picture_wins():
+    by_name = {e["name"]: e for e in CONVERTED}
+    sides = lambda e: {p["side"] for p in connections.design_edges({"kind": "drawing", **e})}  # noqa: E731
+    assert sides(by_name["tile-41"]) == {"north", "east", "west"}  # the stem reaches the top
+    assert sides(by_name["tile-55"]) == {"south"}
+    assert sides(by_name["exit"]) == {"south"} and by_name["exit"]["role"] == "end"
 
 
 def test_every_input_a_seeded_tile_links_is_one_the_library_line_rule_sets_offer():
