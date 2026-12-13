@@ -380,7 +380,7 @@ def test_an_uploaded_icon_travels_in_the_map_file_and_is_checked_again_on_readin
     read = map_format.read({**doc, "types": [*doc["types"], gate]})
     assert "<rect" in next(t for t in read["types"] if t["id"] == "gate")["icon"]["value"]
     gate["icon"] = {"kind": "svg", "value": svg.format("<g/>")}  # nothing left to draw
-    with pytest.raises(map_format.MapFormatError, match="Gate|gate"):
+    with pytest.raises(map_format.MapFormatError, match=r"Gate|gate"):
         map_format.read({**doc, "types": [*doc["types"], gate]})
 
 

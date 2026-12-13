@@ -36,7 +36,9 @@ DESIGNS = {
 # the rest of its border. Row 0 runs to the entrance, the line begins again on (4, 1).
 ZONE_ROWS = ["h* ws . . . .", ". . . . h goal", ". . . . . ."]
 ZONE_MARKS = {(1, 1): {"zone_entrance": "north"}, (4, 1): {"zone_exit": "west"}}
-ZONE_WALLS = [(1, 1, "west"), (2, 1, "north"), (3, 1, "north")] + [(x, 2, "north") for x in (1, 2, 3)]
+ZONE_WALLS = [(1, 1, "west"), (2, 1, "north"), (3, 1, "north")] + [
+    (x, 2, "north") for x in (1, 2, 3)
+]
 
 
 def line_doc(rows, elements=None, *, walls=(), extra_designs=None, extra_types=()):
