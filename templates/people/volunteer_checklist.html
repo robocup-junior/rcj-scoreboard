@@ -1,0 +1,38 @@
+{% extends "tournament/_base_tournament.html" %}
+{# A volunteer's checklist (core.views.volunteer_checklist, core.people.checklist): one row per step, with what it unlocks and a way to ask about it. #}
+
+{% block title %}Your checklist · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+
+{% block tournament_content %}
+<div class="page">
+  <h2 class="h4 mb-2">Your checklist</h2>
+  <p>This is what {{ tournament.name }} needs from you. {{ done }} of {{ rows|length }} step{{ rows|length|pluralize }} {{ done|pluralize:"is,are" }} done.</p>
+  <div class="table-wrap">
+    <table class="table table-sm align-middle stack">
+      <thead>
+        <tr>
+          <th scope="col">Step</th>
+          <th scope="col">State</th>
+          <th scope="col">What it unlocks</th>
+          <th scope="col" class="text-end">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+          <tr data-step="{{ row.step.key }}" data-state="{{ row.state }}">
+            <td class="stack-title">{{ row.step.label }}{% if not row.step.required %} <span class="muted">(optional)</span>{% endif %}</td>
+            <td data-label="State"><div class="stack-cell"><span class="pill {{ row.tone }}">{{ row.state_label }}</span> <span class="small">{{ row.detail }}</span></div></td>
+            <td data-label="What it unlocks"><div class="stack-cell">{{ row.step.unlocks }}</div></td>
+            <td data-label="Actions" class="text-end"><div class="stack-cell">
+              {% if row.action %}<a class="btn btn-sm btn-outline-secondary" href="{% url row.action.0 slug=tournament.slug %}">{{ row.action.1 }}</a>{% endif %}
+              <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:volunteer_ask' slug=tournament.slug %}?step={{ row.step.key }}">Ask a question about this<span class="visually-hidden">: {{ row.step.label }}</span></a>
+            </div></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="form-text">More steps appear here when the organizers need more from you. A question goes to the people who manage volunteers at {{ tournament.name }}.</p>
+  <p><a href="{% url 'tournament:volunteer_ask' slug=tournament.slug %}">Ask a question about something else</a></p>
+</div>
+{% endblock %}

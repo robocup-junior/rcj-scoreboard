@@ -1,0 +1,91 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load ui %}
+{# Enquiries (core.enquiries.views.EnquiryListView): one tab per status; only the enquiries the caller sees (core.enquiries.access). #}
+
+{% block title %}Enquiries · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+
+{% block tournament_content %}
+<div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-2">
+  <h2 class="h4 mb-0">Enquiries</h2>
+  {% if is_organizer %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:mail_enquiry_mailbox' slug=tournament.slug %}">Mailbox settings</a>{% endif %}
+</div>
+<p class="small mb-2">Questions from volunteers, messages from the <a href="{% url 'tournament:contact' slug=tournament.slug %}">contact form</a>{% if mailbox.address %} and e-mails to {{ mailbox.address }}{% endif %}.</p>
+{% page_tabs tabs label="Enquiries by status" %}
+
+<form method="get" class="fbar-row d-flex flex-wrap gap-2 align-items-end mb-3">
+  <input type="hidden" name="status" value="{{ status }}">
+  <div>
+    <label class="form-label small mb-1" for="enquiry-q">Subject, name or e-mail</label>
+    <input class="form-control" type="search" id="enquiry-q" name="q" value="{{ q }}">
+  </div>
+  <div>
+    <label class="form-label small mb-1" for="enquiry-category">Category</label>
+    <select class="form-select" id="enquiry-category" name="category">
+      <option value="">Any</option>
+      {% for value, label in categories %}<option value="{{ value }}"{% if value == category %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </div>
+  <div>
+    <label class="form-label small mb-1" for="enquiry-assigned">Assigned to</label>
+    <select class="form-select" id="enquiry-assigned" name="assigned">
+      <option value="">Anyone</option>
+      <option value="me"{% if assigned == "me" %} selected{% endif %}>Me</option>
+      <option value="nobody"{% if assigned == "nobody" %} selected{% endif %}>Nobody</option>
+    </select>
+  </div>
+  <button type="submit" class="btn btn-outline-secondary">Filter</button>
+  {% if filtered %}<a class="btn btn-link" href="{% url 'tournament:mail_enquiries' slug=tournament.slug %}?status={{ status }}">Clear</a>{% endif %}
+</form>
+
+{% if enquiries %}
+<div class="table-wrap">
+  <table class="table table-sm align-middle stack">
+    <thead>
+      <tr>
+        <th scope="col">Subject</th>
+        <th scope="col">From</th>
+        <th scope="col">Category</th>
+        <th scope="col">Last message</th>
+        <th scope="col">Assigned to</th>
+        <th scope="col" class="text-end">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for enquiry in enquiries %}
+        <tr data-enquiry="{{ enquiry.pk }}">
+          <td class="stack-title">
+            <a href="{% url 'tournament:mail_enquiry_detail' slug=tournament.slug pk=enquiry.pk %}">{{ enquiry.subject }}</a>
+            <span class="muted small">{{ enquiry.message_count }} message{{ enquiry.message_count|pluralize }}</span>
+            {% if enquiry.awaits_staff and not enquiry.is_done %}<span class="pill warn">waits for an answer</span>{% endif %}
+          </td>
+          <td data-label="From"><div class="stack-cell">
+            {{ enquiry.from_name|default:enquiry.from_email }}
+            {% if enquiry.from_name %}<span class="muted small">{{ enquiry.from_email }}</span>{% endif %}
+            {% if enquiry.unknown_sender %}<span class="pill mute">unknown sender</span>{% endif %}
+          </div></td>
+          <td data-label="Category"><div class="stack-cell">{{ enquiry.category_label }}</div></td>
+          <td data-label="Last message"><div class="stack-cell">{{ enquiry.last_message_at|date:"j M Y, H:i" }} <span class="muted small">{{ enquiry.get_source_display }}</span></div></td>
+          <td data-label="Assigned to"><div class="stack-cell">{% if enquiry.assignee %}{{ enquiry.assignee.get_full_name|default:enquiry.assignee.email }}{% else %}<span class="muted">Nobody</span>{% endif %}</div></td>
+          <td data-label="Actions" class="text-end"><div class="stack-cell"><a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:mail_enquiry_detail' slug=tournament.slug pk=enquiry.pk %}">Open<span class="visually-hidden">: {{ enquiry.subject }}</span></a></div></td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if total > page %}<p class="form-text">The newest {{ page }} of {{ total }} are shown. Filter to see the others.</p>{% endif %}
+{% elif filtered %}
+  <p class="text-muted">No enquiry matches this filter.</p>
+{% else %}
+  <p class="text-muted">No enquiries here.</p>
+{% endif %}
+
+{% if mailbox.address %}
+  <p class="form-text" data-mailbox-run>
+    {% if mailbox.last_error %}Mailbox {{ mailbox.address }} could not be read{% if mailbox.last_checked_at %} {{ mailbox.last_checked_at|timesince }} ago{% endif %}: {{ mailbox.last_error }}
+    {% elif mailbox.last_checked_at %}Mailbox {{ mailbox.address }} was read {{ mailbox.last_checked_at|timesince }} ago.
+    {% else %}Mailbox {{ mailbox.address }} has not been read yet.{% endif %}
+  </p>
+{% else %}
+  <p class="form-text">No mailbox is read for {{ tournament.name }}. Enquiries come from the contact form and from volunteers' questions.</p>
+{% endif %}
+{% endblock %}

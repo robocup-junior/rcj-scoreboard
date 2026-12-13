@@ -148,6 +148,11 @@ class Tournament(models.Model):
         blank=True,
         help_text="Remind volunteers with an unsent draft after this many days. Empty: never.",
     )
+    tshirts_enabled = models.BooleanField(
+        "Volunteers get a T-shirt",
+        default=True,
+        help_text="Off: the volunteer form and the checklist do not ask for a T-shirt size.",
+    )
     pending_digest_sent_on = models.DateField(null=True, blank=True)
     external_ref = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

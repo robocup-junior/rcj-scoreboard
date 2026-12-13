@@ -1,0 +1,140 @@
+"""The forms of enquiries: asking (the public contact form, a volunteer's question), answering
+and sorting (staff), and choosing the tournament's mailbox (organizers)."""
+
+from django import forms
+from django.contrib.auth import get_user_model
+
+from core.enquiries.access import assignable_users
+from core.enquiries.mailboxes import accounts
+from core.enquiries.models import Enquiry, EnquiryMailbox
+from core.models import League
+
+#: The longest text a form takes. An e-mail may be longer (``service.MAX_BODY``).
+MESSAGE_MAX = 5000
+
+
+def _message_field(label: str, help_text: str = "", rows: int = 6) -> forms.CharField:
+    return forms.CharField(
+        label=label,
+        max_length=MESSAGE_MAX,
+        widget=forms.Textarea(attrs={"rows": rows}),
+        help_text=help_text,
+    )
+
+
+def _sport_choices(tournament) -> list[tuple[str, str]]:
+    """The sports ``tournament`` has leagues in, in the site's order; every sport when it has
+    no league yet."""
+    has = set(tournament.leagues.values_list("league_type", flat=True))
+    choices = League.Type.ordered_choices()
+    return [(value, label) for value, label in choices if value in has] or list(choices)
+
+
+def _league_needs_sport(form) -> None:
+    """An enquiry about a league names the league; any other names none."""
+    data = form.cleaned_data
+    if data.get("category") != Enquiry.Category.LEAGUE:
+        data["sport"] = ""
+    elif not data.get("sport"):
+        form.add_error("sport", "Choose the league.")
+
+
+class ContactForm(forms.Form):
+    """The public contact form. ``website`` is a trap for programs that fill every field: people
+    do not see it, and a message that fills it is dropped."""
+
+    name = forms.CharField(label="Your name", max_length=200)
+    email = forms.EmailField(label="Your e-mail address", max_length=254)
+    category = forms.ChoiceField(
+        label="What is it about?",
+        choices=[
+            (Enquiry.Category.LEAGUE, "A league"),
+            (Enquiry.Category.ACCOMMODATION, "Accommodation"),
+            (Enquiry.Category.REGISTRATION, "Registration"),
+            (Enquiry.Category.GENERAL, "Something else"),
+        ],
+        initial=Enquiry.Category.GENERAL,
+    )
+    sport = forms.ChoiceField(label="Which league?", required=False)
+    subject = forms.CharField(label="Subject", max_length=200)
+    message = _message_field("Your message")
+    website = forms.CharField(
+        label="Website (leave this empty)",
+        required=False,
+        max_length=200,
+        widget=forms.TextInput(attrs={"tabindex": "-1", "autocomplete": "off"}),
+    )
+
+    def __init__(self, *args, tournament, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["sport"].choices = [("", "Choose a league"), *_sport_choices(tournament)]
+
+    def clean(self):
+        _league_needs_sport(self)
+        return self.cleaned_data
+
+    @property
+    def is_trapped(self) -> bool:
+        """A program filled the hidden field."""
+        return bool((self.data.get("website") or "").strip())
+
+
+class AskForm(forms.Form):
+    """A signed-in volunteer's question."""
+
+    message = _message_field("Your question")
+
+
+class MessageForm(forms.Form):
+    """What the staff write on an enquiry: a reply to the asker, or a note for the staff."""
+
+    body = _message_field("Text", rows=6)
+
+
+class EnquiryUpdateForm(forms.ModelForm):
+    """Sorting an enquiry: its status, who works on it, and what it is about."""
+
+    class Meta:
+        model = Enquiry
+        fields = ("status", "assignee", "category", "sport")
+        labels = {"assignee": "Assigned to", "sport": "League"}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        tournament = self.instance.tournament
+        users = {user.pk for user in assignable_users(tournament)}
+        if self.instance.assignee_id:
+            users.add(self.instance.assignee_id)  # stays shown after losing the role
+        assignee = self.fields["assignee"]
+        assignee.queryset = get_user_model().objects.filter(pk__in=users).order_by("email")
+        assignee.empty_label = "Nobody"
+        assignee.label_from_instance = lambda user: user.get_full_name() or user.email
+        self.fields["sport"].choices = [("", "—"), *_sport_choices(tournament)]
+        self.fields["sport"].required = False
+
+    def clean(self):
+        _league_needs_sport(self)
+        return self.cleaned_data
+
+
+class EnquiryMailboxForm(forms.ModelForm):
+    """Which of the deployment's mailboxes the tournament reads. The sign-in of a mailbox is in
+    the deployment's settings, so this form has no server, user name or password."""
+
+    class Meta:
+        model = EnquiryMailbox
+        fields = ("address", "takes_unknown_senders")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        known = list(accounts())
+        stored = self.instance.address
+        if stored and stored not in known:
+            known.append(stored)  # set before its sign-in was taken out of the deployment
+        self.fields["address"] = forms.ChoiceField(
+            label="Read this mailbox",
+            required=False,
+            choices=[("", "None: e-mails are not read"), *((a, a) for a in known)],
+            help_text="E-mails sent to this address become enquiries. Replies name it as the "
+            "address to answer to.",
+        )

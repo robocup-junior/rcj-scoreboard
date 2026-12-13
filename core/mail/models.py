@@ -118,6 +118,7 @@ class OutboundEmail(models.Model):
 
     class Kind(models.TextChoices):
         COMPOSE = "compose", "Composed by an organizer"
+        ENQUIRY = "enquiry", "Answer to an enquiry"
         WELCOME = "welcome", "Welcome"
         REMINDER = "reminder", "Reminder"
         CHANGE = "change", "Change notice"

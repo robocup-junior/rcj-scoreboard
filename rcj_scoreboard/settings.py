@@ -1,6 +1,7 @@
 """Django settings, env-driven via django-environ (see `.env.example`)."""
 
 import datetime
+import json
 from pathlib import Path
 
 import environ
@@ -236,6 +237,12 @@ EMAIL_TIMEOUT = env.int("EMAIL_TIMEOUT", default=10)
 # reported for a resend. Keep MAIL_BATCH_SECONDS + EMAIL_TIMEOUT below the
 # gunicorn worker timeout (120 s in scripts/start-web.sh).
 MAIL_BATCH_SECONDS = env.int("MAIL_BATCH_SECONDS", default=90)
+# The mailboxes `manage.py fetch_enquiry_mail` reads for enquiries (#690), as JSON keyed by
+# address: {"help@example.org": {"host": "imap.example.org", "user": "help@example.org",
+# "password": "...", "port": 993, "folder": "INBOX"}}. A tournament names one of these
+# addresses on its "Enquiry mailbox" page. The sign-in stays here: it is never stored in the
+# database and no page shows it. Empty or unset: no mailbox is read.
+ENQUIRY_MAILBOXES = json.loads(env("ENQUIRY_MAILBOXES", default="") or "{}")
 
 # Notifications (#184): reminders and change notices for teams and referees. They go out from
 # a database outbox that `manage.py send_due_notifications` drains, one idempotent pass per

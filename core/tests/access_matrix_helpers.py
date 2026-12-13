@@ -17,7 +17,7 @@ from django.urls import URLPattern, URLResolver, get_resolver
 from core.fields.types import add_type as add_field_type
 from core.ical.links import get_or_create_link
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
-from core.models import BadgeKind, CustomBadge, JoinLink, League, Mailing, TeamEvent
+from core.models import BadgeKind, CustomBadge, Enquiry, JoinLink, League, Mailing, TeamEvent
 from core.roles import REVIEWER_ROLES, ROLES, Cap, Sport
 from core.team_events.categories import add_category
 from core.teams.contact_kinds import add_kind
@@ -305,6 +305,7 @@ class World:
     volunteer_role: object
     volunteer_event: object
     volunteer_request: object
+    enquiry: object
     export_link: dict  # sport -> an active calendar link of that sport's league
     team_event: dict  # sport -> a team event for that sport's league
     inspection_checklist: object
@@ -437,6 +438,10 @@ def build_world(public: bool) -> World:
         volunteer_role=RoleFactory(tournament=tournament),
         volunteer_event=VolunteerEventFactory(tournament=tournament),
         volunteer_request=make_applicant(tournament=tournament),
+        # A general enquiry from the public form: everyone who manages volunteers reads it.
+        enquiry=Enquiry.objects.create(
+            tournament=tournament, source=Enquiry.Source.FORM, from_email="asker@example.org"
+        ),
         export_link={
             SOCCER: get_or_create_link(tournament, "league", league=so)[0],
             RESCUE: get_or_create_link(tournament, "league", league=rl)[0],
@@ -500,6 +505,7 @@ _PK_KINDS = [
     ("/fields/locations/<int:pk>/", "field"),
     ("/fields/<int:pk>/", "field"),
     ("/referees/<int:pk>/", "referee"),
+    ("/mail/enquiries/<int:pk>/", "enquiry"),
     ("/mail/sent/<int:pk>/", "email"),
     ("/mail/drafts/<int:pk>/", "draft"),
     ("/mail/templates/<int:pk>/", "template"),
@@ -534,6 +540,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "volunteer_role": world.volunteer_role,
             "volunteer_event": world.volunteer_event,
             "volunteer_request": world.volunteer_request,
+            "enquiry": world.enquiry,
             "join_link": world.tournament.join_links.get(),
             "export_link": world.export_link[sport],
             "team_event": world.team_event[sport],
