@@ -304,6 +304,9 @@ LOCKED = frozenset(
         "rescue:rule_set_edit",
         "rescue:stage_rules",
         "rescue:stage_rescore",
+        "rescue:stage_element_types",
+        "rescue:stage_element_type_new",
+        "rescue:stage_element_type_edit",
         "rescue:stage_create",
         "rescue:stage_maps",
         "rescue:stage_map_editor",
@@ -451,6 +454,10 @@ ROOT = {
     "rescue_tiles:library_copy": R_NONE,
     "rescue_tiles:library_new": R_NONE,
     "rescue_tiles:library_preview": R_NONE,
+    "rescue_elements:library": R_NONE,  # the site element type library, not tournament rows
+    "rescue_elements:library_new": R_NONE,
+    "rescue_elements:library_edit": R_NONE,
+    "rescue_elements:library_copy": R_NONE,
     "interviews:library": R_NONE,  # the site interview template library, not tournament rows
     "interviews:library_new": R_NONE,
     "interviews:library_edit": R_NONE,

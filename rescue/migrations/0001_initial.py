@@ -237,6 +237,24 @@ class Migration(migrations.Migration):
                 'ordering': ['id'],
             },
         ),
+        migrations.CreateModel(
+            name='RescueElementType',
+            fields=[
+                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('league', models.CharField(choices=[('line', 'Rescue Line'), ('maze', 'Rescue Maze')], max_length=4)),
+                ('group', models.CharField(blank=True, max_length=120)),
+                ('name', models.CharField(max_length=120)),
+                ('document', models.JSONField(default=dict)),
+                ('created_at', models.DateTimeField(auto_now_add=True)),
+                ('updated_at', models.DateTimeField(auto_now=True)),
+                ('source', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='copies', to='rescue.rescueelementtype')),
+                ('tournament', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.CASCADE, related_name='rescue_element_types', to='core.tournament')),
+            ],
+            options={
+                'ordering': ['league', 'group', 'name', 'id'],
+                'constraints': [models.UniqueConstraint(condition=models.Q(('tournament__isnull', False)), fields=('tournament', 'league', 'group', 'name'), name='rescue_elementtype_tournament_name_uniq'), models.UniqueConstraint(condition=models.Q(('tournament__isnull', True)), fields=('league', 'group', 'name'), name='rescue_elementtype_library_name_uniq')],
+            },
+        ),
         migrations.AddConstraint(
             model_name='rescueruleset',
             constraint=models.UniqueConstraint(condition=models.Q(('archived', False), ('tournament__isnull', False)), fields=('tournament', 'name'), name='rescue_ruleset_tournament_name_uniq'),

@@ -1,0 +1,359 @@
+"""The element library pages: the site library (site admins) and a tournament's copies, per league,
+on the stage's pages next to its rules (anyone who may configure the league).
+
+Both lists, both type forms and their actions share this module; the site library has no tournament
+in the URL and is not audited, a tournament's copies are (they are tournament data)."""
+
+from __future__ import annotations
+
+from django.contrib import messages
+from django.http import Http404, HttpResponseBadRequest
+from django.shortcuts import get_object_or_404, redirect
+from django.urls import reverse
+from django.utils.safestring import mark_safe
+from django.views.generic import TemplateView
+
+from core.archive_views import TournamentLockedPostMixin
+from core.mixins import CapabilityRequiredMixin, StageScopedMixin
+from core.roles import Cap
+from core.shorturl import SiteAdminRequiredMixin
+from core.web.library_copy import LibraryCopyView
+from core.web.saved_filters import (
+    FilterSpec,
+    filter_bar_context,
+    multi_cleaner,
+    resolve_filters,
+)
+from rescue.elements import copies, icons, library
+from rescue.elements.forms import PLACEMENT_LABELS, ElementTypeForm
+from rescue.elements.schema import BUILTIN_TYPES, EFFECTS
+from rescue.models import RescueElementType
+from rescue.views.guards import _require_map_stage, _require_rescue_stage
+
+SITE_KEY, TOURNAMENT_KEY = "rescue_elements_site", "rescue_elements"
+LEAGUES = dict(RescueElementType.League.choices)
+
+
+def _summary(row_or_doc, names: dict[str, str]) -> dict:
+    """What a list row shows of a type document."""
+    doc = getattr(row_or_doc, "document", row_or_doc)
+    icon = doc.get("icon")
+    link = doc.get("link")
+    return {
+        "doc": doc,
+        "icon_html": mark_safe(icon["value"])
+        if icon and icon["kind"] == "svg" and icons.key_of(icon["value"])
+        else "",
+        "icon_text": icon["value"] if icon and icon["kind"] == "text" else "",
+        "placement": PLACEMENT_LABELS.get(doc["placement"], doc["placement"]),
+        "link": (
+            names.get(link["input"], link["input"])
+            + "".join(f", {k} = {v}" for k, v in link["values"].items())
+            if link
+            else ""
+        ),
+        "effects": [EFFECTS.get(n, n) for n, on in doc["effects"].items() if on],
+        "fields": len(doc["fields"]),
+    }
+
+
+def _row(row, names) -> dict:
+    return {"row": row, **_summary(row, names)}
+
+
+def _builtin(names) -> list[dict]:
+    return [_summary(doc, names) for doc in BUILTIN_TYPES.values()]
+
+
+def _filtered(request, tournament, key, rows, *, with_league):
+    """``rows`` narrowed by the saved filter bar (group and, on the site page, league)."""
+    groups = {g: g or "No group" for g in dict.fromkeys(r.group for r in rows)}
+    fields = {"group": multi_cleaner(set(groups))}
+    multi = {"group"}
+    if with_league:
+        fields["league"] = multi_cleaner(set(LEAGUES))
+        multi.add("league")
+    spec = FilterSpec(key=key, fields=fields, multi=frozenset(multi))
+    state = resolve_filters(request, tournament, spec)
+    shown = list(rows)
+    if "group" in state.values:
+        shown = [r for r in shown if r.group in state.values["group"]]
+    if "league" in state.values:
+        shown = [r for r in shown if r.league in state.values["league"]]
+    choices = [("group", "Group", groups)] + (
+        [("league", "League", LEAGUES)] if with_league else []
+    )
+    bar = filter_bar_context(
+        spec, state, shown=len(shown), total=len(rows), noun="type", choices=tuple(choices)
+    )
+    return shown, {
+        **bar,
+        "group_choices": list(groups.items()),
+        "league_choices": list(LEAGUES.items()),
+        "with_league": with_league,
+    }
+
+
+class TypeEditMixin:
+    """The type form page, for a new type or a stored one. A view says which row (``type_row``) and
+    where to go back to (``back_url``)."""
+
+    template_name = "rescue/element_type_edit.html"
+
+    def type_row(self) -> RescueElementType:
+        raise NotImplementedError
+
+    def back_url(self) -> str:
+        raise NotImplementedError
+
+    def can_delete(self) -> bool:
+        return self.type_row().pk is not None
+
+    def type_context(self, form=None):
+        row = self.type_row()
+        form = form or ElementTypeForm(row)
+        return {
+            "form": form,
+            "row": row,
+            "league_label": LEAGUES[row.league],
+            "back_url": self.back_url(),
+            "can_delete": self.can_delete(),
+            "groups": sorted({g for g in self.group_names() if g}),
+            "icon_buttons": [
+                (value, label, mark_safe(icons.ICONS.get(value, "")))
+                for value, label in form.fields["icon"].choices
+            ],
+            "link_groups": [
+                {**g, "fields": [form[name] for name in g["fields"]]} for g in form.link_groups
+            ],
+            "effects": [form[f"effect_{name}"] for name in form.effect_names],
+        }
+
+    def group_names(self):
+        row = self.type_row()
+        return RescueElementType.objects.filter(
+            tournament=row.tournament, league=row.league
+        ).values_list("group", flat=True)
+
+    def type_post(self, request):
+        row = self.type_row()
+        if request.POST.get("action") == "delete":
+            if row.pk is None:
+                raise Http404
+            name = row.name
+            row.delete()
+            messages.success(request, f"Deleted {name}. Maps keep the types they embed.")
+            return redirect(self.back_url())
+        form = ElementTypeForm(row, request.POST)
+        if form.is_valid():
+            form.save()
+            messages.success(request, f"Saved {form.row.name}.")
+            return redirect(self.back_url())
+        return self.render_to_response(self.get_context_data(form=form), status=400)
+
+
+# --- the site library ---------------------------------------------------------------------------
+
+
+class LibraryView(SiteAdminRequiredMixin, TemplateView):
+    template_name = "rescue/element_types.html"
+
+    def get_context_data(self, **kwargs):
+        rows = list(library.site_rows())
+        shown, bar = _filtered(self.request, None, SITE_KEY, rows, with_league=True)
+        names = {lg: {c["id"]: c["name"] for c in library.link_choices(lg)} for lg in LEAGUES}
+        return super().get_context_data(
+            **kwargs,
+            scope=None,
+            base_template="documents/_site_frame.html",
+            entries=[_row(r, names[r.league]) for r in shown],
+            builtin=_builtin({}),
+            new_links=[
+                (league, reverse("rescue_elements:library_new", kwargs={"league": league}))
+                for league in LEAGUES
+            ],
+            league_names=LEAGUES,
+            **bar,
+        )
+
+    def post(self, request, *args, **kwargs):
+        if request.POST.get("action") != "load":
+            return HttpResponseBadRequest("Unknown action.")
+        written = library.load_bundled()
+        messages.success(request, f"Loaded the bundled types ({written} added or restored).")
+        return redirect("rescue_elements:library")
+
+
+class LibraryEditView(SiteAdminRequiredMixin, TypeEditMixin, TemplateView):
+    def type_row(self):
+        if not hasattr(self, "_row_cache"):
+            if "pk" in self.kwargs:
+                self._row_cache = get_object_or_404(library.site_rows(), pk=self.kwargs["pk"])
+            elif self.kwargs.get("league") in LEAGUES:
+                self._row_cache = RescueElementType(league=self.kwargs["league"])
+            else:
+                raise Http404
+        return self._row_cache
+
+    def back_url(self):
+        return reverse("rescue_elements:library")
+
+    def get_context_data(self, **kwargs):
+        form = kwargs.pop("form", None)
+        return super().get_context_data(
+            **kwargs, base_template="documents/_site_frame.html", **self.type_context(form)
+        )
+
+    def post(self, request, *args, **kwargs):
+        return self.type_post(request)
+
+
+class LibraryCopyTypeView(LibraryCopyView):
+    edit_route = "rescue_elements:library_edit"
+
+    def rows(self):
+        return library.site_rows()
+
+    def copy(self, row):
+        return library.copy_in_library(row)
+
+
+# --- a tournament's copies ----------------------------------------------------------------------
+
+
+class StageElementMixin(TournamentLockedPostMixin, CapabilityRequiredMixin, StageScopedMixin):
+    """A map stage's element type pages: the copies are the tournament's, for the stage's league."""
+
+    required_caps = Cap.LEAGUE_CONFIGURE
+
+    def _stage(self):
+        return _require_map_stage(_require_rescue_stage(self.stage))
+
+    def page_url(self, name="rescue:stage_element_types", **extra):
+        stage = self._stage()
+        kwargs = {"slug": self.tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk}
+        return reverse(name, kwargs={**kwargs, **extra})
+
+    def frame(self) -> dict:
+        stage = self._stage()
+        return {
+            "tournament": self.tournament,
+            "league": stage.league,
+            "stage": stage,
+            "base_template": "tournament/_base_tournament.html",
+            "rules_url": reverse(
+                "rescue:stage_rules",
+                kwargs={
+                    "slug": self.tournament.slug,
+                    "abbrev": stage.league.abbrev,
+                    "pk": stage.pk,
+                },
+            ),
+        }
+
+
+class StageElementTypesView(StageElementMixin, TemplateView):
+    """The host's copies for the stage's league, the library to copy groups from, the built-in types."""
+
+    template_name = "rescue/element_types.html"
+
+    def get_context_data(self, **kwargs):
+        stage = self._stage()
+        league = stage.stage_type
+        rows = list(copies.rows(self.tournament, league))
+        shown, bar = _filtered(
+            self.request, self.tournament, TOURNAMENT_KEY, rows, with_league=False
+        )
+        names = {c["id"]: c["name"] for c in library.link_choices(league, self.tournament)}
+        have = {r.source_id for r in rows}
+        site = [
+            {
+                "group": g["group"],
+                "count": len(g["rows"]),
+                "missing": sum(1 for r in g["rows"] if r.pk not in have),
+            }
+            for g in copies.site_groups(league)
+        ]
+        return super().get_context_data(
+            **kwargs,
+            **self.frame(),
+            scope=self.tournament,
+            archived=self.tournament.is_archived,
+            entries=[
+                {
+                    **_row(r, names),
+                    "edit_url": self.page_url("rescue:stage_element_type_edit", element=r.pk),
+                }
+                for r in shown
+            ],
+            builtin=_builtin(names),
+            site_groups=site,
+            new_url=self.page_url("rescue:stage_element_type_new"),
+            league_label=LEAGUES[league],
+            is_site_admin=self.request.user.is_superuser,
+            **bar,
+        )
+
+    def locked_post(self, request, *args, **kwargs):
+        stage = self._stage()
+        league = stage.stage_type
+        back = redirect(self.page_url())
+        action = request.POST.get("action")
+        if action == "copy_group":
+            group = request.POST.get("group", "")
+            made = copies.copy_group(self.tournament, league, group)
+            if made:
+                messages.success(
+                    request,
+                    f"Copied {len(made)} type{'s' if len(made) != 1 else ''} of {group or 'no group'}.",
+                )
+            else:
+                messages.info(request, "This tournament has every type of that group already.")
+            return back
+        pk = request.POST.get("type", "")
+        row = get_object_or_404(
+            copies.rows(self.tournament, league), pk=int(pk) if pk.isdigit() else 0
+        )
+        if action == "update":
+            if row.source is None:
+                raise Http404
+            copies.update_from_library(row)
+            messages.success(
+                request, f"{row.name} now has the library's type. Maps were not changed."
+            )
+        elif action == "copy":
+            copy = copies.copy_one(row, self.tournament)
+            copy.source = row.source
+            copy.save(update_fields=["source"])
+            messages.success(request, f"Copied as {copy.name}.")
+        elif action == "delete":
+            row.delete()
+            messages.success(request, f"Deleted {row.name}. Maps keep the types they embed.")
+        else:
+            raise Http404
+        return back
+
+
+class StageElementTypeEditView(StageElementMixin, TypeEditMixin, TemplateView):
+    """A copy of this tournament, or a new type of the stage's league."""
+
+    def type_row(self):
+        if not hasattr(self, "_row_cache"):
+            league = self._stage().stage_type
+            if "element" in self.kwargs:
+                self._row_cache = get_object_or_404(
+                    copies.rows(self.tournament, league), pk=self.kwargs["element"]
+                )
+            else:
+                self._row_cache = RescueElementType(tournament=self.tournament, league=league)
+        return self._row_cache
+
+    def back_url(self):
+        return self.page_url()
+
+    def get_context_data(self, **kwargs):
+        form = kwargs.pop("form", None)
+        return super().get_context_data(**kwargs, **self.frame(), **self.type_context(form))
+
+    def locked_post(self, request, *args, **kwargs):
+        return self.type_post(request)

@@ -7,6 +7,7 @@ Library and copies share one list template and one editor, as in the other templ
 from __future__ import annotations
 
 import datetime
+from functools import cached_property
 
 from django.contrib import messages
 from django.db.models import Count
@@ -28,6 +29,7 @@ from core.web.saved_filters import (
     multi_cleaner,
     resolve_filters,
 )
+from rescue.elements import embed
 from rescue.models import RescueRun
 from rescue.rules import library, preview, rescore
 from rescue.rules.editor_views import EditorMixin
@@ -477,6 +479,15 @@ class StageRescoreView(StageRulesView):
     def _data(self):
         return self.request.POST if self.request.method == "POST" else self.request.GET
 
+    @cached_property
+    def map_updates(self) -> list[dict]:
+        """The stage's locked maps whose embedded types changed at their source: ``{"map", "changes",
+        "chosen"}``; ``chosen`` is the host's "Update this map's types too, for re-scoring" tick."""
+        ticked = {int(i) for i in self._data().getlist("update_maps") if i.isdigit()}
+        return [
+            {**c, "chosen": c["map"].pk in ticked} for c in embed.rescore_candidates(self._stage())
+        ]
+
     def _options(self) -> dict:
         data = self._data()
         ids = data.getlist("runs")
@@ -484,6 +495,12 @@ class StageRescoreView(StageRulesView):
             "run_ids": [int(i) for i in ids if i.isdigit()] if ids else None,
             "judged": data.get("judged") == "1",
             "include_signed": data.get("include_signed") == "1",
+            # the ticked maps, scored with their types brought up to date (in memory; saved on apply)
+            "maps": {
+                u["map"].pk: embed.updated_map_for_rescoring(u["map"])
+                for u in self.map_updates
+                if u["chosen"]
+            },
         }
 
     def get_context_data(self, **kwargs):
@@ -494,6 +511,8 @@ class StageRescoreView(StageRulesView):
         ctx["writable"] = len(writable)
         ctx["changing"] = sum(1 for r in writable if r.changed)
         ctx["changing_teams"] = len({r.run.team_id for r in writable if r.changed})
+        ctx["map_updates"] = self.map_updates
+        ctx["chosen_maps"] = len(options["maps"])
         ctx["on_purpose"] = options["judged"] or options["run_ids"] is not None
         ctx["include_signed"] = options["include_signed"]
         ctx["judged"] = options["judged"]
@@ -523,11 +542,23 @@ class StageRescoreView(StageRulesView):
                     ),
                     status=400,
                 )
-            count = rescore.apply(stage, user=request.user, reason=reason, **self._options())
+            options = self._options()
+            count = rescore.apply(stage, user=request.user, reason=reason, **options)
         except NoRuleSet:
             messages.error(request, "This stage has no scoring rules yet.")
             return redirect(self.page_url())
-        messages.success(request, f"Re-scored {count} run{'s' if count != 1 else ''}.")
+        updated = [u["map"] for u in self.map_updates if u["chosen"]]
+        for map_row in updated:  # the map keeps its geometry and elements; only its types change
+            embed.save_updated_types(map_row, user=request.user, reason=reason)
+        messages.success(
+            request,
+            f"Re-scored {count} run{'s' if count != 1 else ''}."
+            + (
+                f" Updated the types of {len(updated)} map{'s' if len(updated) != 1 else ''}."
+                if updated
+                else ""
+            ),
+        )
         return redirect(
             "rescue:stage", slug=self.tournament.slug, abbrev=stage.league.abbrev, pk=stage.pk
         )

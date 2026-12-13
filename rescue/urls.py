@@ -18,6 +18,7 @@ from rescue import (
     run_page,
     technical_challenge,
 )
+from rescue.elements import views as element_views
 from rescue.rules import views as rules_views
 from rescue.views import map_targets
 from rescue.views import maps as map_views
@@ -171,5 +172,20 @@ urlpatterns = [
         "leagues/<str:abbrev>/rescue/stages/<int:pk>/rules/rescore/",
         rules_views.StageRescoreView.as_view(),
         name="stage_rescore",
+    ),
+    path(
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/element-types/",
+        element_views.StageElementTypesView.as_view(),
+        name="stage_element_types",
+    ),
+    path(
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/element-types/new/",
+        element_views.StageElementTypeEditView.as_view(),
+        name="stage_element_type_new",
+    ),
+    path(
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/element-types/<int:element>/",
+        element_views.StageElementTypeEditView.as_view(),
+        name="stage_element_type_edit",
     ),
 ]

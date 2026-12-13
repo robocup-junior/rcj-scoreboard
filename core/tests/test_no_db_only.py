@@ -101,6 +101,7 @@ WRITERS: dict[str, str] = {
     "rescue.RunPerson": "rescue:stage_run",  # the run page's Judge picker
     "rescue.RescuePublishedRound": "rescue:ranking_runs",
     "rescue.RescueRuleSet": "rescue:rule_set_edit",
+    "rescue.RescueElementType": "rescue:stage_element_type_edit",
     "rescue.RescueStageRules": "rescue:stage_rules",
 }
 

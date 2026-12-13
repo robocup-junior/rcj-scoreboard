@@ -108,7 +108,11 @@ def ensure_stage_rules(stage) -> RescueStageRules | None:
     copy = RescueRuleSet.objects.filter(
         tournament=tournament, source=site, archived=False
     ).first() or library.copy_one(site, tournament)
-    link, _ = RescueStageRules.objects.get_or_create(stage=stage, defaults={"rule_set": copy})
+    link, made = RescueStageRules.objects.get_or_create(stage=stage, defaults={"rule_set": copy})
+    if made:  # a new stage (or a new league type): its tournament gets the element library's copies
+        from rescue.elements import copies
+
+        copies.provision(tournament, stage.stage_type)
     return link
 
 

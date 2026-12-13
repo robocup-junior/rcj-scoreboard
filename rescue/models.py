@@ -466,6 +466,69 @@ class RescueTileDesign(models.Model):
         library.check(self)
 
 
+class RescueElementType(models.Model):
+    """An element type of the element library (spec D60 to D64, schema :mod:`rescue.elements`).
+
+    ``tournament`` NULL is the site library (read by every tournament, edited by site admins, not
+    audited); otherwise the row is the tournament's own copy of a site row (``source``, cleared when
+    that row is deleted, as for rule sets), edited by whoever may configure the league. A map embeds
+    the types it uses (R8-2): editing a row here never changes a map.
+
+    ``document`` is the type in the schema (:func:`rescue.elements.schema.validate_type`); ``league``,
+    ``group`` and ``name`` are columns copied from it by :meth:`set_document`, for the lists and the
+    unique name. ``start`` and ``floor_change`` are built in (:data:`rescue.elements.schema.BUILTIN_TYPES`)
+    and have no row.
+    """
+
+    class League(models.TextChoices):
+        LINE = "line", "Rescue Line"
+        MAZE = "maze", "Rescue Maze"
+
+    tournament = models.ForeignKey(
+        "core.Tournament",
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="rescue_element_types",
+    )
+    source = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="copies"
+    )
+    league = models.CharField(max_length=4, choices=League.choices)
+    group = models.CharField(max_length=120, blank=True)
+    name = models.CharField(max_length=120)
+    document = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["league", "group", "name", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tournament", "league", "group", "name"],
+                condition=models.Q(tournament__isnull=False),
+                name="rescue_elementtype_tournament_name_uniq",
+            ),
+            models.UniqueConstraint(
+                fields=["league", "group", "name"],
+                condition=models.Q(tournament__isnull=True),
+                name="rescue_elementtype_library_name_uniq",
+            ),
+        ]
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def is_library(self) -> bool:
+        return self.tournament_id is None
+
+    def set_document(self, document: dict) -> None:
+        """Take ``document`` (already valid) and the columns that mirror it; the caller saves."""
+        self.document = document
+        self.league, self.group, self.name = document["league"], document["group"], document["name"]
+
+
 from rescue.rules.models import (  # noqa: E402
     RescueRuleSet,
     RescueRuleSetVersion,
@@ -489,5 +552,7 @@ for _model, _path, _options in (
     (RescueRuleSet, "tournament", {"unscoped_rows": True}),
     (RescueRuleSetVersion, "rule_set__tournament", {"unscoped_rows": True}),
     (RescueStageRules, "stage__league__tournament", {}),
+    # NULL tournament: the site element library, which is not audited (as the rule set library).
+    (RescueElementType, "tournament", {"unscoped_rows": True}),
 ):
     audit_register(_model, tournament=_path, **_options)
