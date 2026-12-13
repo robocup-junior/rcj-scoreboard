@@ -38,7 +38,7 @@ def test_long_titles_keep_every_line_and_the_qr_in_view(page, public_tournament,
         page.locator("ol li").first.wait_for()
         qr = page.locator("footer svg").bounding_box()
         assert qr["y"] + qr["height"] <= height, query
-        # Each row is one line of the page: its text is cut, never wrapped out of the line.
+        # Each row is one line of the page: a long text slides along it, never wraps out of it.
         assert page.evaluate(
             "[...document.querySelectorAll('.venue li > *')]"
             ".every((el) => el.scrollHeight <= el.parentElement.clientHeight + 1)"
@@ -51,6 +51,42 @@ def test_long_titles_keep_every_line_and_the_qr_in_view(page, public_tournament,
 
 def _screen(t, query):
     return reverse("tournament:venue_screen", args=[t.slug]) + query
+
+
+def test_a_line_too_long_for_its_place_slides_to_its_end_and_back(page, public_tournament, league):
+    """Nothing is cut off with "…": a long name slides sideways by itself until its end shows."""
+    t = public_tournament
+    start = datetime.datetime.combine(t.start_date, datetime.time(10), tzinfo=tournament_tz(t))
+    interview = TeamEvent.objects.create(
+        tournament=t,
+        kind="interview",
+        name="Solar Racing, Lightning Bolts, Jumping Jacks, Circuit Breakers and Atlas Robotics",
+        starts_at=start,
+        ends_at=start + datetime.timedelta(minutes=20),
+        public=True,
+        published_at=start,
+    )
+    interview.teams.add(TeamFactory(league=league))
+    interview.fields.add(FieldFactory(tournament=t, group="room", name="Room 1"))
+    page.set_viewport_size({"width": 1920, "height": 1080})
+    page.goto(_screen(t, "?leagues=IR&size=42"))
+    line = page.locator(".venue li > .scrolls", has_text="Atlas Robotics").first
+    expect(line).to_be_visible()
+    assert line.evaluate("(el) => getComputedStyle(el).textOverflow") == "clip"
+    # Jump the slide to its far end: the last letters are then inside the line.
+    past_left, past_right = line.evaluate(
+        """(el) => {
+            const text = el.querySelector(':scope > .marquee');
+            const [slide] = text.getAnimations();
+            slide.pause();
+            slide.currentTime = slide.effect.getComputedTiming().duration * 0.9;
+            const t = text.getBoundingClientRect(), box = el.getBoundingClientRect();
+            return [box.left - t.left, t.right - box.right];
+        }"""
+    )
+    assert past_left > 0 and past_right <= 1
+    # A line that fits keeps still.
+    assert page.locator(".venue li > .scrolls", has_text="Room 1").count() == 0
 
 
 def test_field_names_and_league_tags_read_large_on_a_tv(page, public_tournament, stage):

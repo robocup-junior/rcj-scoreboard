@@ -66,6 +66,14 @@
   min-width: 0;
 }
 .venue li > * { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A line too long for its place slides to its end and back instead (static/js/venue_marquee.js
+   sets the distance and the time); the ellipsis shows only until the script has measured. */
+.venue .scrolls { text-overflow: clip; }
+.venue .marquee { display: inline-block; animation: venue-marquee var(--marquee-time) ease-in-out infinite alternate; }
+@keyframes venue-marquee {
+  0%, 20% { transform: translateX(0); }
+  80%, 100% { transform: translateX(var(--marquee-shift)); }
+}
 .venue li + li { border-top: 1px solid var(--line); }
 .venue li .mono { color: var(--accent); font-weight: 600; }
 .venue li.now { background: #fff4ec; }
