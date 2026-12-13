@@ -17,7 +17,7 @@
           <details><summary>Roles they get</summary>{% include "_role_ticks.html" with ticks=req.role_picks name="roles" shown_name="roles_shown" idp=req.role_idp legend="Roles they get when approved" %}</details>
           <button type="submit" name="decision" value="approve" class="btn btn-sm btn-primary">Approve</button>
         </form>
-        <form method="post" action="{{ decide_action }}" data-confirm-label="Decline the application" data-confirm="Decline the application from {{ req.full_name }}? They get an email and can apply again later.">{% csrf_token %}<button type="submit" name="decision" value="decline" class="btn btn-sm btn-outline-danger">Decline</button></form>
+        {% if req.may_veto %}<form method="post" action="{{ decide_action }}" data-confirm-label="Decline the application" data-confirm="Decline the application from {{ req.full_name }}? They cannot apply again unless the veto is lifted. No email is sent until the rejection notice is sent from the Declined tab.">{% csrf_token %}<button type="submit" name="decision" value="decline" class="btn btn-sm btn-outline-danger">Decline</button></form>{% endif %}
       </div>
     {% endfor %}
   {% endcard %}

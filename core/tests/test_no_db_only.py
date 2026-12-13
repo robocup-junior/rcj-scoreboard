@@ -74,6 +74,10 @@ WRITERS: dict[str, str] = {
     "core.TeamEventUser": "tournament:team_event_create",
     "core.PendingToast": "tournament:application_decide",  # tells the requester the outcome
     "core.ApplicationDecision": "tournament:application_decide",  # the decide view records it
+    "core.ApplicationDraft": "tournament:volunteer_form",  # the form saves and clears it
+    "core.PersonComment": "tournament:application_comment",  # the comment form
+    "core.ApprovalGroup": "tournament:applications_groups",
+    "core.ApprovalGroupMember": "tournament:applications_groups",
     "core.UserPreference": "tournament:referee_list",  # list filters are saved by core.web.saved_filters._save
     "soccer.AwardScore": "soccer:ranking_overall",
     "soccer.SoccerStageConfig": "tournament:stage_create",
@@ -117,14 +121,9 @@ ADMIN_ONLY: dict[str, str] = {
     "rescue.RescueRuleSetVersion": "immutable snapshot written when a run is scored; its rule set's editor is the screen",
 }
 
-#: DBONLY.md (a) "Should have a screen": model -> (ledger rows, the task that removes the gap).
-#: Listed until that task lands; the registries test requires the entry to go once a path exists.
-PENDING: dict[str, tuple[str, str]] = {
-    "core.ApplicationDraft": ("new in #686", "#686 Part B: the draft screen"),
-    "core.PersonComment": ("new in #686", "#686 Part B: the comments screen"),
-    "core.ApprovalGroup": ("new in #686", "#686 Part B: the approver group screen"),
-    "core.ApprovalGroupMember": ("new in #686", "#686 Part B: the approver group screen"),
-}
+#: DBONLY.md (a) "Should have a screen": model -> (ledger rows, the wave-3 task that removes the
+#: gap). Expected failures until that task lands.
+PENDING: dict[str, tuple[str, str]] = {}
 
 #: "Model.field" -> shown in at least one template (DBONLY.md (b)).
 SHOWN_FIELDS = (
@@ -248,6 +247,14 @@ def test_the_registries_are_not_stale():
     for table, name in ((ADMIN_ONLY, "ADMIN_ONLY"),):
         problems += [f"{name} {k} has no reason" for k, v in table.items() if not v.strip()]
     assert not problems, "\n" + "\n".join(problems)
+
+
+@pytest.mark.parametrize("label", sorted(PENDING))
+def test_pending_models_are_expected_failures(label):
+    ledger, task = PENDING[label]
+    if label in _modelform_models() or label in WRITERS or label in ADMIN_ONLY:
+        pytest.fail(f"{label} now has a non-admin write path: delete it from PENDING ({task})")
+    pytest.xfail(f"{label} has no screen yet ({ledger}; {task})")
 
 
 # ---------------------------------------------------------------------------

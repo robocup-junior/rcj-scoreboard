@@ -18,6 +18,93 @@
     <button class="btn btn-sm" type="submit">Save</button>
   </form>
 {% endcard %}
+{% if is_organizer %}
+{% card title="Volunteer application rules" id="applications-rules" %}
+  <form method="post" action="{% url 'tournament:applications_rules' slug=tournament.slug %}">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    {% for field in rules_form %}
+      <div class="mb-2">
+        <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+        {{ field }}
+        {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+        {% for error in field.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+      </div>
+    {% endfor %}
+    <button class="btn btn-sm btn-primary" type="submit">Save rules</button>
+  </form>
+{% endcard %}
+
+{% card title="Approver groups" id="applications-groups" %}
+  <p class="card-intro">Groups of people who approve applications for one side. Only someone already in the tournament can join a group.</p>
+  {% for group in approval_groups %}
+    <div class="mb-3" data-approval-group>
+      <div class="d-flex justify-content-between align-items-center mb-1">
+        <strong>{{ group.name }} <span class="text-muted small fw-normal">· {{ group.get_side_display }}</span></strong>
+        <form method="post" action="{% url 'tournament:applications_groups' slug=tournament.slug %}">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="delete">
+          <input type="hidden" name="group" value="{{ group.pk }}">
+          <input type="hidden" name="next" value="{{ request.get_full_path }}">
+          <button class="btn btn-sm btn-outline-danger" type="submit">Delete group</button>
+        </form>
+      </div>
+      <ul class="list-unstyled small mb-2">
+        {% for member in group.members.all %}
+          <li class="d-flex justify-content-between align-items-center">
+            <span>{{ member.user.email }}</span>
+            <form method="post" action="{% url 'tournament:applications_groups' slug=tournament.slug %}">
+              {% csrf_token %}
+              <input type="hidden" name="action" value="remove">
+              <input type="hidden" name="member" value="{{ member.pk }}">
+              <input type="hidden" name="next" value="{{ request.get_full_path }}">
+              <button class="btn btn-sm btn-link text-danger p-0" type="submit">Remove</button>
+            </form>
+          </li>
+        {% empty %}
+          <li class="text-muted">No members yet.</li>
+        {% endfor %}
+      </ul>
+      <form method="post" action="{% url 'tournament:applications_groups' slug=tournament.slug %}" class="d-flex gap-2">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="add">
+        <input type="hidden" name="group" value="{{ group.pk }}">
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <input class="form-control form-control-sm" type="email" name="email" placeholder="Member's e-mail" aria-label="Member's e-mail" required>
+        <button class="btn btn-sm btn-outline-secondary" type="submit">Add member</button>
+      </form>
+    </div>
+  {% empty %}
+    {% card_empty "No approver groups yet." %}
+  {% endfor %}
+  <form method="post" action="{% url 'tournament:applications_groups' slug=tournament.slug %}" class="d-flex flex-wrap gap-2 align-items-end border-top pt-3">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="create">
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <div>
+      <label class="form-label small mb-1" for="new-group-name">Group name</label>
+      <input class="form-control form-control-sm" id="new-group-name" name="name" maxlength="60" required>
+    </div>
+    <div>
+      <label class="form-label small mb-1" for="new-group-side">Side</label>
+      <select class="form-select form-select-sm" id="new-group-side" name="side">
+        {% for value, label in side_choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    <button class="btn btn-sm btn-primary" type="submit">Create group</button>
+  </form>
+{% endcard %}
+{% endif %}
+
+{% card title="Unsent drafts" id="applications-drafts" %}
+  <p class="card-intro">Volunteers who saved a draft of their application and have not sent it.</p>
+  <p class="mb-2">{{ draft_count }} draft{{ draft_count|pluralize }} saved.</p>
+  <form method="post" action="{% url 'tournament:applications_remind_drafts' slug=tournament.slug %}">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <button class="btn btn-sm btn-outline-secondary" type="submit"{% if not draft_count %} disabled{% endif %}>Remind now</button>
+  </form>
+{% endcard %}
 
 {% card title="Past tournaments" count=volunteer_events|length id="past-tournaments" flush=True %}
   {% card_actions %}<a class="btn btn-sm btn-primary" href="{% url 'tournament:past_event_create' slug=tournament.slug %}">Create past tournament</a>{% endcard_actions %}

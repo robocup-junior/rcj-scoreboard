@@ -124,9 +124,11 @@ class OutboundEmail(models.Model):
         FOLLOW_CONFIRM = "follow_confirm", "Follow confirmation"
         HANDIN_REMINDER = "handin_reminder", "Document reminder"
         REVIEW_DIGEST = "review_digest", "Review digest"
+        VOLUNTEER = "volunteer", "Volunteer application"
 
-    #: Kinds the notifier queues and sends (everything but composed mail). The review digest
-    #: goes to reviewers, who never opt in: it ignores the schedule notification switches.
+    #: Kinds the notifier queues and sends under the schedule notification switches. Composed
+    #: and volunteer mail are not here, so the switches do not gate them. The review digest goes
+    #: to reviewers, who never opt in: it ignores the schedule notification switches.
     NOTIFICATION_KINDS = (
         Kind.WELCOME,
         Kind.REMINDER,

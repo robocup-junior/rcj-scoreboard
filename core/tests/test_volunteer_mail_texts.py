@@ -1,0 +1,243 @@
+"""The volunteer application mails (``core.mail.volunteer_texts``): the saved texts, which text an
+acceptance sends, the rejection notice an approver sends by hand, and the mail record."""
+
+import datetime
+
+import pytest
+from django.test import Client
+from django.urls import reverse
+
+from core.mail.models import MailTemplate, OutboundEmail
+from core.mail.volunteer_texts import (
+    Purpose,
+    acceptance_mails,
+    ensure_volunteer_texts,
+    open_rejection_notices,
+    queue,
+    send_rejection_notice,
+    volunteer_mail,
+    volunteer_mail_log,
+)
+from core.models import Tournament
+from core.notifications.outbox import drain
+from core.people.approval import plan, record
+from core.people.approval_models import ApplicationDecision, Side
+from core.roles import ROLES, Cap, Sport
+from core.roles import Role as RoleDef
+from core.tests.factories import (
+    LeagueFactory,
+    MailTemplateFactory,
+    RoleFactory,
+    UserFactory,
+    make_applicant,
+)
+from tests.audit_guard import unlogged_writes
+from tests.helpers import give_permission
+
+A = ApplicationDecision.Action
+Notice = ApplicationDecision.NoticeState
+VOLUNTEER_PURPOSES = {
+    Purpose.APPLICATION_RECEIVED,
+    Purpose.ACCEPTED,
+    Purpose.REJECTED,
+    Purpose.ROLE_ASSIGNED,
+    Purpose.APPROVAL_WAITING,
+    Purpose.PENDING_APPROVALS,
+    Purpose.DRAFT_REMINDER,
+    Purpose.NEW_COMMENT,
+}
+
+
+def _decide(person, action, actor):
+    from django.utils import timezone
+
+    move = plan(
+        person,
+        action,
+        mode=person.tournament.approval_mode,
+        sides=frozenset({Side.LOCAL.value}),
+        now=timezone.now(),
+        hold_hours=48,
+    )
+    return record(person, move, actor=actor)
+
+
+def _set_text(tournament, purpose, subject, html):
+    text = ensure_volunteer_texts(tournament)[purpose]
+    text.subject, text.html_body = subject, html
+    text.save()
+    return text
+
+
+@pytest.mark.django_db
+class TestSavedTexts:
+    def test_each_purpose_gets_one_saved_text(self, tournament):
+        texts = ensure_volunteer_texts(tournament)
+        assert set(texts) == VOLUNTEER_PURPOSES
+        ensure_volunteer_texts(tournament)
+        saved = MailTemplate.objects.filter(tournament=tournament, purpose__in=VOLUNTEER_PURPOSES)
+        assert saved.count() == len(VOLUNTEER_PURPOSES)
+
+    def test_an_archived_tournament_gets_the_default_without_saving_it(self, tournament):
+        with unlogged_writes("the test archives the tournament without its side effects"):
+            Tournament.objects.filter(pk=tournament.pk).update(
+                is_archived=True, archived_at=datetime.datetime.now(datetime.UTC)
+            )
+        tournament.refresh_from_db()
+        text = ensure_volunteer_texts(tournament)[Purpose.ACCEPTED]
+        assert text.pk is None
+        assert text.subject
+        assert not MailTemplate.objects.filter(
+            tournament=tournament, purpose__in=VOLUNTEER_PURPOSES
+        ).exists()
+
+    def test_only_organizers_and_volunteer_managers_change_a_volunteer_text(
+        self, tournament, host_client, monkeypatch
+    ):
+        mailer_role = RoleDef(
+            "soccer.test_mailer",
+            Sport.SOCCER,
+            "Mailer",
+            "Test only: manages mail templates and nothing else.",
+            frozenset({Cap.MAIL_TEMPLATES_MANAGE}),
+        )
+        monkeypatch.setitem(ROLES, mailer_role.key, mailer_role)
+        mailer = UserFactory()
+        give_permission(mailer, tournament, mailer_role.key)
+        client = Client()
+        client.force_login(mailer)
+        text = ensure_volunteer_texts(tournament)[Purpose.ACCEPTED]
+        own = MailTemplateFactory(tournament=tournament, name="Own", subject="Before")
+
+        def edit(who, template):
+            url = reverse(
+                "tournament:mail_template_edit",
+                kwargs={"slug": tournament.slug, "pk": template.pk},
+            )
+            who.post(url, {"name": template.name, "subject": "Changed", "html_body": "<p>New</p>"})
+            template.refresh_from_db()
+            return template.subject
+
+        assert edit(client, own) == "Changed"  # a template manager edits ordinary templates
+        assert edit(client, text) != "Changed"
+        assert edit(host_client, text) == "Changed"
+
+
+@pytest.mark.django_db
+class TestAcceptanceMail:
+    def test_it_uses_the_saved_text_and_escapes_the_name(self, tournament):
+        _set_text(
+            tournament,
+            Purpose.ACCEPTED,
+            "Welcome ${first_name} to ${tournament_name}",
+            "<p>Hello ${first_name}</p>",
+        )
+        person = make_applicant(tournament=tournament, first_name="<b>Eve</b>")
+        (mail,) = acceptance_mails(person, [])
+        assert mail.subject == f"Welcome <b>Eve</b> to {tournament.name}"
+        assert mail.html_body == "<p>Hello &lt;b&gt;Eve&lt;/b&gt;</p>"
+        assert mail.to_email == person.user.email
+        assert Purpose.ACCEPTED in mail.types
+
+    def test_a_role_with_its_own_text_sends_that_text(self, tournament):
+        _set_text(tournament, Purpose.ROLE_ASSIGNED, "Your roles", "<p>Roles</p>")
+        own = MailTemplateFactory(
+            tournament=tournament,
+            name="Referee welcome",
+            subject="You referee ${league_name}",
+            html_body="<p>Bring a whistle</p>",
+        )
+        league = LeagueFactory(tournament=tournament, name="Lightweight")
+        referee = RoleFactory(tournament=tournament, league=league, acceptance_template=own)
+        helper, runner = RoleFactory(tournament=tournament), RoleFactory(tournament=tournament)
+        person = make_applicant(tournament=tournament)
+
+        only_own = acceptance_mails(person, [referee])
+        assert [mail.subject for mail in only_own] == ["You referee Lightweight"]
+
+        # Roles without a text of their own share one mail of the default text.
+        mixed = acceptance_mails(person, [referee, helper, runner])
+        assert sorted(mail.subject for mail in mixed) == ["You referee Lightweight", "Your roles"]
+
+
+@pytest.mark.django_db
+class TestRejectionNotice:
+    SENT = {
+        "action": "send",
+        "subject": "About your\napplication,  ${first_name}",
+        "body": "<p>Sorry ${first_name}</p><script>alert(1)</script>",
+    }
+
+    def _declined(self, tournament, host):
+        person = make_applicant(tournament=tournament, first_name="<i>Max</i>")
+        return person, _decide(person, A.VETO, host)
+
+    def _url(self, person):
+        return reverse(
+            "tournament:application_rejection",
+            kwargs={"slug": person.tournament.slug, "pk": person.pk},
+        )
+
+    def test_nothing_goes_out_until_an_approver_sends_it(self, tournament, host, host_client):
+        person, decision = self._declined(tournament, host)
+        assert not OutboundEmail.objects.filter(to_email=person.email).exists()
+        assert list(open_rejection_notices(tournament)) == [decision]
+
+        host_client.post(self._url(person), self.SENT)
+        (mail,) = OutboundEmail.objects.filter(to_email=person.email)
+        assert mail.subject == "About your application, <i>Max</i>"
+        assert "<script" not in mail.html_body
+        assert "<p>Sorry &lt;i&gt;Max&lt;/i&gt;</p>" in mail.html_body
+        assert Purpose.REJECTED in mail.types
+        decision.refresh_from_db()
+        assert decision.notice_state == Notice.SENT
+        assert decision.notice_sent_at is not None
+        assert not open_rejection_notices(tournament).exists()
+
+        host_client.post(self._url(person), self.SENT)  # sent already: no second mail
+        assert OutboundEmail.objects.filter(to_email=person.email).count() == 1
+
+    def test_a_skipped_notice_stays_open_and_can_still_be_sent(self, tournament, host, host_client):
+        person, decision = self._declined(tournament, host)
+        host_client.post(self._url(person), {"action": "skip"})
+        decision.refresh_from_db()
+        assert decision.notice_state == Notice.SKIPPED
+        assert not OutboundEmail.objects.filter(to_email=person.email).exists()
+        assert list(open_rejection_notices(tournament)) == [decision]
+
+        host_client.post(self._url(person), self.SENT)
+        decision.refresh_from_db()
+        assert decision.notice_state == Notice.SENT
+        assert OutboundEmail.objects.filter(to_email=person.email).count() == 1
+
+    def test_a_lifted_veto_cancels_the_notice(self, tournament, host):
+        person, decision = self._declined(tournament, host)
+        _decide(person, A.LIFT_VETO, host)
+        assert send_rejection_notice(decision, "Sorry", "<p>No</p>", by=host) is False
+        assert not OutboundEmail.objects.filter(to_email=person.email).exists()
+        assert not open_rejection_notices(tournament).exists()
+
+
+@pytest.mark.django_db
+class TestMailRecord:
+    def test_a_queued_mail_is_sent_by_the_notifier_once_and_then_logged(self, tournament, settings):
+        person = make_applicant(tournament=tournament)
+
+        def mail():
+            return volunteer_mail(
+                tournament, Purpose.ACCEPTED, to=person.email, applicant=person, dedupe_key="k:1"
+            )
+
+        row = mail()
+        assert queue(row) is True
+        assert queue(mail()) is False  # the same event queues no second mail
+        assert not volunteer_mail_log(tournament).exists()
+
+        settings.PUBLIC_BASE_URL = "https://scores.example.test"
+        drain()
+        assert list(volunteer_mail_log(tournament)) == [row]
+
+    def test_a_mail_with_nobody_to_go_to_is_not_queued(self, tournament):
+        row = volunteer_mail(tournament, Purpose.ACCEPTED, to="")
+        assert queue(row) is False
+        assert not OutboundEmail.objects.filter(tournament=tournament).exists()

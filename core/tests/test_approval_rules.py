@@ -1,24 +1,53 @@
-"""The application transition table (``core.people.approval``) in both approval modes."""
+"""The application transition table (``core.people.approval``) in both approval modes, who holds
+which side (``core.people.approvers``), and the decide view on top of them."""
 
 import datetime
 from types import SimpleNamespace
 
 import pytest
+from django.test import Client
 from django.urls import reverse
+from django.utils import timezone
 
+from core.mail.models import OutboundEmail
+from core.mail.volunteer_texts import Purpose
 from core.models import RoleAssignment
+from core.models.hours import tournament_tz
 from core.people.applications import record_application
-from core.people.approval import Refused, plan
-from core.people.approval_models import ApplicationDecision, ApprovalMode, Side
+from core.people.approval import Refused, Rejected, held_by, plan, record
+from core.people.approval_models import (
+    ApplicationDecision,
+    ApprovalGroup,
+    ApprovalGroupMember,
+    ApprovalMode,
+    Side,
+)
+from core.people.approvers import approver_sides
 from core.people.models import Person
-from core.tests.factories import RoleFactory, make_applicant
+from core.people.service import set_status
+from core.scopes import staff_snapshot
+from core.tests.factories import PersonFactory, RoleFactory, UserFactory, make_applicant
+from tests.helpers import make_caller
 
 A = ApplicationDecision.Action
 S = Person.Status
+Notice = ApplicationDecision.NoticeState
 NOW = datetime.datetime(2026, 5, 1, 12, tzinfo=datetime.UTC)
 LATER = NOW + datetime.timedelta(hours=48)
 LOCAL, INTL = Side.LOCAL.value, Side.INTERNATIONAL.value
+BOTH = frozenset({LOCAL, INTL})
 REGULAR, INTERNATIONAL = ApprovalMode.REGULAR.value, ApprovalMode.INTERNATIONAL.value
+
+
+def group_member(tournament, side):
+    """An accepted volunteer of ``tournament`` in an approval group of ``side``."""
+    user = UserFactory()
+    PersonFactory(tournament=tournament, user=user, email=user.email, status=S.APPROVED)
+    group, _ = ApprovalGroup.objects.get_or_create(
+        tournament=tournament, name=f"{side} approvers", defaults={"side": side}
+    )
+    ApprovalGroupMember.objects.create(group=group, user=user)
+    return user
 
 
 def _person(status=S.APPLIED, held="", vetoed="", hold_until=None):
@@ -26,111 +55,239 @@ def _person(status=S.APPLIED, held="", vetoed="", hold_until=None):
 
 
 def _plan(person, action, mode=REGULAR, sides=frozenset({LOCAL}), **kwargs):
-    return plan(
-        person,
-        action,
-        mode=mode,
-        sides=sides,
-        approver=True,
-        now=NOW,
-        hold_hours=48,
-        **kwargs,
-    )
+    return plan(person, action, mode=mode, sides=sides, now=NOW, hold_hours=48, **kwargs)
+
+
+def _held():
+    return _person(S.HELD, held=LOCAL, hold_until=LATER)
 
 
 def test_regular_approval_accepts_a_waiting_application():
     move = _plan(_person(), A.APPROVE)
     assert (move.status, move.held_side, move.hold_until) == (S.APPROVED, "", None)
-    assert move.action == A.APPROVE
+    assert (move.action, move.side) == (A.APPROVE, "")
 
 
 def test_international_approval_holds_it_for_the_other_side():
-    move = _plan(_person(), A.APPROVE, mode=INTERNATIONAL)
-    assert (move.status, move.held_side, move.hold_until) == (S.HELD, LOCAL, LATER)
+    move = _plan(_person(), A.APPROVE, mode=INTERNATIONAL, sides=frozenset({INTL}))
+    assert (move.status, move.held_side, move.hold_until) == (S.HELD, INTL, LATER)
+    assert (move.action, move.side) == (A.APPROVE, INTL)
 
 
-def test_international_approval_needs_a_side_to_hold_for():
-    with pytest.raises(Refused, match="no side"):
-        _plan(_person(), A.APPROVE, mode=INTERNATIONAL, sides=frozenset())
+def test_someone_holding_both_sides_holds_it_for_the_local_side():
+    move = _plan(_person(), A.APPROVE, mode=INTERNATIONAL, sides=BOTH)
+    assert (move.status, move.held_side) == (S.HELD, LOCAL)
+
+
+def test_someone_who_holds_no_side_decides_nothing():
+    for mode in (REGULAR, INTERNATIONAL):
+        for action in (A.APPROVE, A.VETO, A.LIFT_VETO):
+            with pytest.raises(Refused, match="Only the approvers"):
+                _plan(_person(), action, mode=mode, sides=frozenset())
 
 
 def test_the_other_side_confirms_a_hold():
-    held = _person(S.HELD, held=LOCAL, hold_until=LATER)
-    move = _plan(held, A.APPROVE, mode=INTERNATIONAL, sides=frozenset({INTL}))
+    move = _plan(_held(), A.APPROVE, mode=INTERNATIONAL, sides=frozenset({INTL}))
     assert (move.status, move.action, move.side) == (S.APPROVED, A.CONFIRM, INTL)
+    assert (move.held_side, move.hold_until) == ("", None)
 
 
 def test_the_side_that_held_it_cannot_confirm_it():
-    held = _person(S.HELD, held=LOCAL, hold_until=LATER)
     with pytest.raises(Refused, match="other side"):
-        _plan(held, A.APPROVE, mode=INTERNATIONAL, sides=frozenset({LOCAL}))
+        _plan(_held(), A.APPROVE, mode=INTERNATIONAL, sides=frozenset({LOCAL}))
 
 
-def test_the_volunteer_who_held_it_cannot_confirm_it():
-    held = _person(S.HELD, held=LOCAL, hold_until=LATER)
+def test_the_volunteer_who_held_it_cannot_confirm_it_even_holding_both_sides():
     with pytest.raises(Refused, match="cannot confirm"):
-        _plan(held, A.APPROVE, mode=INTERNATIONAL, sides=frozenset({INTL}), same_user=True)
+        _plan(_held(), A.APPROVE, mode=INTERNATIONAL, sides=BOTH, same_user=True)
+    # Another volunteer holding both sides confirms it, for the side that has not approved.
+    move = _plan(_held(), A.APPROVE, mode=INTERNATIONAL, sides=BOTH)
+    assert (move.status, move.action, move.side) == (S.APPROVED, A.CONFIRM, INTL)
 
 
-def test_a_hold_accepts_once_it_runs_out():
-    move = _plan(_person(S.HELD, held=LOCAL, hold_until=NOW), A.HOLD_EXPIRED, mode=INTERNATIONAL)
-    assert move.status == S.APPROVED
-    with pytest.raises(Refused, match="not run out"):
-        _plan(_person(S.HELD, held=LOCAL, hold_until=LATER), A.HOLD_EXPIRED, mode=INTERNATIONAL)
+def test_a_hold_left_from_international_mode_is_accepted_by_one_regular_approval():
+    move = _plan(_held(), A.APPROVE, mode=REGULAR)
+    assert (move.status, move.action) == (S.APPROVED, A.CONFIRM)
 
 
-def test_a_regular_veto_declines_with_no_side():
+def test_a_hold_accepts_once_it_runs_out_and_not_before():
+    expired = _person(S.HELD, held=LOCAL, hold_until=NOW)
+    move = plan(expired, A.HOLD_EXPIRED, mode=INTERNATIONAL, now=NOW, hold_hours=48)
+    assert (move.status, move.held_side, move.hold_until) == (S.APPROVED, "", None)
+    for person in (_held(), _person()):
+        with pytest.raises(Refused, match="not run out"):
+            plan(person, A.HOLD_EXPIRED, mode=INTERNATIONAL, now=NOW, hold_hours=48)
+
+
+def test_a_regular_veto_rejects_with_no_side():
     move = _plan(_person(), A.VETO)
     assert (move.status, move.vetoed_side, move.hold_until) == (S.DECLINED, "", None)
 
 
-def test_an_international_veto_keeps_the_hold_and_records_the_vetoing_side():
-    held = _person(S.HELD, held=LOCAL, hold_until=LATER)
-    move = _plan(held, A.VETO, mode=INTERNATIONAL, sides=frozenset({INTL}))
+def test_an_international_veto_records_the_vetoing_side():
+    move = _plan(_person(), A.VETO, mode=INTERNATIONAL, sides=frozenset({INTL}))
+    assert (move.status, move.held_side, move.vetoed_side) == (S.DECLINED, "", INTL)
+
+
+def test_a_veto_on_a_held_application_keeps_which_side_held_it():
+    move = _plan(_held(), A.VETO, mode=INTERNATIONAL, sides=frozenset({INTL}))
     assert (move.status, move.held_side, move.vetoed_side) == (S.DECLINED, LOCAL, INTL)
+    # The side that approved it may still veto it.
+    move = _plan(_held(), A.VETO, mode=INTERNATIONAL, sides=frozenset({LOCAL}))
+    assert (move.status, move.vetoed_side) == (S.DECLINED, LOCAL)
 
 
-def test_a_declined_application_takes_no_further_approval_or_veto():
-    for action in (A.APPROVE, A.VETO):
-        with pytest.raises(Refused, match="already decided"):
-            _plan(_person(S.DECLINED), action)
+def test_a_decided_application_takes_no_further_approval_or_veto():
+    for status in (S.DECLINED, S.APPROVED):
+        for action in (A.APPROVE, A.VETO):
+            with pytest.raises(Refused, match="already decided"):
+                _plan(_person(status), action)
 
 
 def test_only_the_side_that_vetoed_lifts_the_veto():
     declined = _person(S.DECLINED, vetoed=INTL)
-    with pytest.raises(Refused, match="vetoed"):
+    with pytest.raises(Refused, match="side that vetoed"):
         _plan(declined, A.LIFT_VETO, mode=INTERNATIONAL, sides=frozenset({LOCAL}))
     move = _plan(declined, A.LIFT_VETO, mode=INTERNATIONAL, sides=frozenset({INTL}))
-    assert (move.status, move.hold_until) == (S.APPLIED, None)
+    assert (move.status, move.vetoed_side, move.hold_until) == (S.APPLIED, "", None)
 
 
-def test_lifting_a_veto_on_a_held_application_holds_it_again():
+def test_any_approver_lifts_a_regular_veto():
+    move = _plan(_person(S.DECLINED), A.LIFT_VETO, sides=frozenset({INTL}))
+    assert move.status == S.APPLIED
+
+
+def test_lifting_a_veto_on_a_held_application_holds_it_again_with_a_fresh_hold():
     declined = _person(S.DECLINED, held=LOCAL, vetoed=INTL)
     move = _plan(declined, A.LIFT_VETO, mode=INTERNATIONAL, sides=frozenset({INTL}))
-    assert (move.status, move.held_side, move.hold_until) == (S.HELD, LOCAL, LATER)
+    assert (move.status, move.held_side, move.vetoed_side) == (S.HELD, LOCAL, "")
+    assert move.hold_until == LATER
 
 
-def test_a_volunteer_may_only_approve_a_waiting_application_even_internationally():
-    move = plan(_person(), A.PEER_APPROVE, mode=INTERNATIONAL, peer=True, now=NOW, hold_hours=48)
-    assert move.status == S.APPROVED
-    with pytest.raises(Refused, match="only approve"):
-        plan(_person(), A.VETO, mode=REGULAR, peer=True, now=NOW, hold_hours=48)
-    with pytest.raises(Refused, match="only approve"):
-        plan(
-            _person(S.HELD, held=LOCAL, hold_until=LATER),
-            A.PEER_APPROVE,
-            mode=INTERNATIONAL,
-            peer=True,
-            now=NOW,
-            hold_hours=48,
+def test_only_a_rejected_application_has_a_veto_to_lift():
+    for person in (_person(), _held(), _person(S.APPROVED)):
+        with pytest.raises(Refused, match="Only a rejected"):
+            _plan(person, A.LIFT_VETO, mode=INTERNATIONAL)
+
+
+def test_a_peer_only_approves_a_waiting_application_in_either_mode():
+    for mode in (REGULAR, INTERNATIONAL):
+        move = plan(_person(), A.PEER_APPROVE, mode=mode, peer=True, now=NOW, hold_hours=48)
+        assert (move.status, move.action, move.held_side) == (S.APPROVED, A.PEER_APPROVE, "")
+        refused = [
+            (_person(), A.VETO),
+            (_held(), A.PEER_APPROVE),
+            (_person(S.DECLINED), A.LIFT_VETO),
+            (_person(S.DECLINED), A.PEER_APPROVE),
+        ]
+        for person, action in refused:
+            with pytest.raises(Refused, match="only approve"):
+                plan(person, action, mode=mode, peer=True, now=NOW, hold_hours=48)
+
+
+def test_an_approver_cannot_take_the_peer_step():
+    with pytest.raises(Refused, match="Only the approvers"):
+        _plan(_person(), A.PEER_APPROVE)
+
+
+@pytest.mark.django_db
+class TestRecord:
+    def test_a_recorded_move_is_saved_and_logged(self, tournament, host):
+        person = make_applicant(tournament=tournament)
+        decision = record(person, _plan(person, A.APPROVE, mode=INTERNATIONAL), actor=host)
+        person.refresh_from_db()
+        assert (person.status, person.held_side, person.hold_until) == (S.HELD, LOCAL, LATER)
+        assert (decision.person, decision.actor) == (person, host)
+        assert (decision.action, decision.side, decision.notice_state) == (A.APPROVE, LOCAL, "")
+        assert held_by(person) == host.pk
+
+    def test_of_two_people_deciding_at_once_only_one_succeeds(self, tournament, host):
+        person = make_applicant(tournament=tournament)
+        first, second = Person.objects.get(pk=person.pk), Person.objects.get(pk=person.pk)
+        approve, veto = _plan(first, A.APPROVE), _plan(second, A.VETO)
+        record(first, approve, actor=host)
+        with pytest.raises(Refused, match="in the meantime"):
+            record(second, veto, actor=UserFactory())
+        person.refresh_from_db()
+        assert person.status == S.APPROVED
+        assert [d.action for d in person.application_decisions.all()] == [A.APPROVE]
+
+    def test_a_veto_leaves_a_rejection_notice_that_a_lifted_veto_cancels(self, tournament, host):
+        person = make_applicant(tournament=tournament)
+        veto = record(person, _plan(person, A.VETO), actor=host)
+        assert veto.notice_state == Notice.PENDING
+        lifted = record(person, _plan(person, A.LIFT_VETO), actor=host)
+        veto.refresh_from_db()
+        person.refresh_from_db()
+        assert (veto.notice_state, lifted.notice_state) == (Notice.CANCELLED, "")
+        assert (person.status, person.vetoed_side) == (S.APPLIED, "")
+
+    def test_accepting_a_rejected_person_by_hand_clears_the_veto_and_its_notice(
+        self, tournament, host
+    ):
+        person = make_applicant(tournament=tournament)
+        veto = record(
+            person, _plan(person, A.VETO, mode=INTERNATIONAL, sides=frozenset({INTL})), actor=host
+        )
+        set_status(person, S.APPROVED, by=host)
+        veto.refresh_from_db()
+        person.refresh_from_db()
+        assert (person.status, person.vetoed_side, person.held_side) == (S.APPROVED, "", "")
+        assert veto.notice_state == Notice.CANCELLED
+
+
+@pytest.mark.django_db
+class TestSides:
+    def test_who_holds_which_side_of_an_application(self, tournament, host):
+        applicant = make_applicant(tournament=tournament)  # offers to referee: a soccer one
+        soccer = make_caller("soccer.committee", tournament)
+        rescue = make_caller("rescue.committee", tournament)
+        member = group_member(tournament, INTL)
+
+        def sides(user):
+            return approver_sides(user, tournament, staff_snapshot(user, tournament), applicant)
+
+        assert sides(host) == {LOCAL}
+        assert sides(soccer) == {INTL}
+        assert sides(rescue) == frozenset()  # not their sport
+        assert sides(member) == {INTL}  # a group approves any applicant
+        assert sides(applicant.user) == frozenset()
+
+    def test_nobody_holds_a_side_on_their_own_application(self, tournament):
+        member = group_member(tournament, LOCAL)
+        own = make_applicant(tournament=TournamentlessUser.tournament(tournament), user=member)
+        assert approver_sides(member, own.tournament, staff_snapshot(member, tournament), own) == (
+            frozenset()
         )
 
 
-def test_a_person_who_is_no_approver_cannot_decide():
-    with pytest.raises(Refused, match="Only the approvers"):
-        plan(_person(), A.APPROVE, mode=REGULAR, approver=False, now=NOW, hold_hours=48)
-    with pytest.raises(Refused, match="Only the approvers"):
-        _plan(_person(), A.PEER_APPROVE)
+class TournamentlessUser:
+    """``make_applicant`` for a user who already is a person elsewhere needs its own tournament
+    row only in name: the side rule looks at the applicant's account, not at the tournament."""
+
+    @staticmethod
+    def tournament(tournament):
+        from core.tests.factories import TournamentFactory
+
+        return TournamentFactory(region=tournament.region)
+
+
+def _decide(client, tournament, person, decision):
+    url = reverse(
+        "tournament:application_decide", kwargs={"slug": tournament.slug, "pk": person.pk}
+    )
+    return client.post(url, {"decision": decision})
+
+
+def _client(user):
+    client = Client()
+    client.force_login(user)
+    return client
+
+
+def _mails(tournament, purpose):
+    rows = OutboundEmail.objects.filter(tournament=tournament).order_by("id")
+    return [row for row in rows if purpose in row.types]
 
 
 @pytest.mark.django_db
@@ -140,49 +297,123 @@ class TestInternationalDecisions:
         tournament.approval_mode = ApprovalMode.INTERNATIONAL
         tournament.save(update_fields=["approval_mode"])
 
-    def _decide(self, client, tournament, person, decision):
-        url = reverse(
-            "tournament:application_decide", kwargs={"slug": tournament.slug, "pk": person.pk}
-        )
-        return client.post(url, {"decision": decision})
-
-    def test_an_approval_holds_without_roles_until_another_volunteer_confirms(
-        self, host_client, tournament
-    ):
+    def test_one_side_holds_and_the_other_confirms(self, host_client, tournament):
+        committee = make_caller("soccer.committee", tournament)
         person = make_applicant(tournament=tournament)
-        self._decide(host_client, tournament, person, "approve")
+
+        _decide(host_client, tournament, person, "approve")
         person.refresh_from_db()
         assert (person.status, person.held_side) == (S.HELD, LOCAL)
+        # Held is not yet a volunteer: no role, no mail to them; the other side is told.
         assert not RoleAssignment.objects.filter(person=person).exists()
-        # The same organizer approved it: a second approval does not confirm it.
-        self._decide(host_client, tournament, person, "approve")
+        assert not OutboundEmail.objects.filter(to_email=person.email).exists()
+        waiting = _mails(tournament, Purpose.APPROVAL_WAITING)
+        assert [mail.to_email for mail in waiting] == [committee.email]
+
+        _decide(_client(committee), tournament, person, "approve")
+        person.refresh_from_db()
+        assert (person.status, person.held_side, person.hold_until) == (S.APPROVED, "", None)
+        steps = person.application_decisions.order_by("id").values_list("action", "side")
+        assert list(steps) == [(A.APPROVE, LOCAL), (A.CONFIRM, INTL)]
+        assert OutboundEmail.objects.filter(to_email=person.email).count() == 1
+
+    def test_two_organizers_cannot_hold_and_confirm_between_them(self, host_client, tournament):
+        person = make_applicant(tournament=tournament)
+        _decide(host_client, tournament, person, "approve")
+        for organizer in (None, make_caller("host", tournament)):
+            client = host_client if organizer is None else _client(organizer)
+            _decide(client, tournament, person, "approve")
+            person.refresh_from_db()
+            assert person.status == S.HELD
+        assert person.application_decisions.count() == 1
+
+    def test_whoever_approved_cannot_confirm_through_a_group_of_the_other_side(
+        self, host, host_client, tournament
+    ):
+        group = ApprovalGroup.objects.create(tournament=tournament, name="Abroad", side=INTL)
+        ApprovalGroupMember.objects.create(group=group, user=host)
+        person = make_applicant(tournament=tournament)
+        _decide(host_client, tournament, person, "approve")
+        _decide(host_client, tournament, person, "approve")
         person.refresh_from_db()
         assert person.status == S.HELD
-        assert ApplicationDecision.objects.filter(person=person).count() == 1
+        # Another member of that group is the other side, and confirms.
+        _decide(_client(group_member(tournament, INTL)), tournament, person, "approve")
+        person.refresh_from_db()
+        assert person.status == S.APPROVED
 
-    def test_a_decline_is_lifted_by_the_side_that_declined(self, host_client, tournament):
+    def test_a_veto_is_lifted_only_by_the_side_that_vetoed(self, host_client, tournament):
+        committee = _client(make_caller("soccer.committee", tournament))
         person = make_applicant(tournament=tournament)
-        self._decide(host_client, tournament, person, "decline")
+        _decide(host_client, tournament, person, "decline")
+        person.refresh_from_db()
+        assert (person.status, person.vetoed_side) == (S.DECLINED, LOCAL)
+        assert not OutboundEmail.objects.filter(to_email=person.email).exists()
+
+        _decide(committee, tournament, person, "lift")
         person.refresh_from_db()
         assert person.status == S.DECLINED
-        self._decide(host_client, tournament, person, "lift")
+
+        _decide(host_client, tournament, person, "lift")
+        person.refresh_from_db()
+        assert (person.status, person.vetoed_side) == (S.APPLIED, "")
+        steps = person.application_decisions.order_by("id").values_list("action", flat=True)
+        assert list(steps) == [A.VETO, A.LIFT_VETO]
+
+    def test_a_peer_accepts_a_waiting_application_and_does_nothing_else(self, tournament):
+        tournament.volunteers_may_decide_requests = True
+        tournament.save(update_fields=["volunteers_may_decide_requests"])
+        peer = _client(make_caller("soccer.inspector", tournament))
+        person = make_applicant(tournament=tournament)
+
+        _decide(peer, tournament, person, "decline")
         person.refresh_from_db()
         assert person.status == S.APPLIED
-        actions = list(
-            ApplicationDecision.objects.filter(person=person)
-            .order_by("id")
-            .values_list("action", flat=True)
-        )
-        assert actions == [A.VETO, A.LIFT_VETO]
+
+        _decide(peer, tournament, person, "approve")
+        person.refresh_from_db()
+        assert person.status == S.APPROVED  # no hold: a peer's approval accepts
+        assert [d.action for d in person.application_decisions.all()] == [A.PEER_APPROVE]
+
+    def test_peers_decide_only_from_the_set_date(self, tournament):
+        today = timezone.localdate(timezone=tournament_tz(tournament))
+        tournament.volunteers_may_decide_requests = True
+        tournament.peer_approval_from = today + datetime.timedelta(days=1)
+        tournament.save(update_fields=["volunteers_may_decide_requests", "peer_approval_from"])
+        peer = _client(make_caller("soccer.inspector", tournament))
+        person = make_applicant(tournament=tournament)
+
+        _decide(peer, tournament, person, "approve")
+        person.refresh_from_db()
+        assert person.status == S.APPLIED
+
+        tournament.peer_approval_from = today
+        tournament.save(update_fields=["peer_approval_from"])
+        _decide(peer, tournament, person, "approve")
+        person.refresh_from_db()
+        assert person.status == S.APPROVED
+
+
+@pytest.mark.django_db
+class TestRegularDecisions:
+    def test_one_approval_accepts_and_a_second_changes_nothing(self, host_client, tournament):
+        person = make_applicant(tournament=tournament)
+        _decide(host_client, tournament, person, "approve")
+        _decide(_client(make_caller("soccer.committee", tournament)), tournament, person, "decline")
+        person.refresh_from_db()
+        assert person.status == S.APPROVED
+        assert [d.action for d in person.application_decisions.all()] == [A.APPROVE]
+
+    def test_a_group_member_decides_an_applicant_of_any_league(self, tournament):
+        person = make_applicant(tournament=tournament)
+        _decide(_client(group_member(tournament, LOCAL)), tournament, person, "decline")
+        person.refresh_from_db()
+        assert person.status == S.DECLINED
 
 
 @pytest.mark.django_db
 class TestResubmission:
-    def test_a_held_application_keeps_its_hold_when_it_is_sent_again(self, tournament):
-        person = make_applicant(
-            tournament=tournament, status=S.HELD, held_side=LOCAL, hold_until=LATER, decided_at=NOW
-        )
-        applied_at = person.applied_at
+    def _apply_again(self, tournament, person):
         record_application(
             tournament,
             person.user,
@@ -190,6 +421,20 @@ class TestResubmission:
             last_name="Lovelace",
             wishes=[RoleFactory(tournament=tournament, name="Helper")],
         )
+
+    def test_a_held_application_keeps_its_hold_when_it_is_sent_again(self, tournament):
+        person = make_applicant(
+            tournament=tournament, status=S.HELD, held_side=LOCAL, hold_until=LATER, decided_at=NOW
+        )
+        applied_at = person.applied_at
+        self._apply_again(tournament, person)
         person.refresh_from_db()
         assert (person.status, person.held_side, person.hold_until) == (S.HELD, LOCAL, LATER)
         assert (person.decided_at, person.applied_at) == (NOW, applied_at)
+
+    def test_a_rejected_person_cannot_apply_again(self, tournament):
+        person = make_applicant(tournament=tournament, status=S.DECLINED, last_name="Before")
+        with pytest.raises(Rejected):
+            self._apply_again(tournament, person)
+        person.refresh_from_db()
+        assert (person.status, person.last_name) == (S.DECLINED, "Before")

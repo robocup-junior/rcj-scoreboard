@@ -281,6 +281,9 @@ CAPABILITIES = {
             "applications_settings",
         )
     },
+    "tournament:applications_rules": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:applications_groups": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:applications_remind_drafts": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
     "soccer:results_entry": CapabilityRule(Cap.RESULTS_ENTER, SOCCER),
     "soccer:match_result_json": CapabilityRule(Cap.RESULTS_ENTER, "league"),
     "soccer:match_entry_row": CapabilityRule(Cap.RESULTS_ENTER, "league"),
@@ -636,6 +639,30 @@ _INSPECTION_HUB = Rule(
 )
 
 
+def _approves_soccer(c, w):
+    return Cap.TOURNAMENT_SETTINGS in c.caps(SOCCER) or Cap.VOLUNTEERS_MANAGE in c.caps(SOCCER)
+
+
+_APPLICATION_DECIDER = Rule(
+    lambda c, w: (
+        (
+            w.tournament.volunteers_may_decide_requests
+            and any(ROLES[key].sport == SOCCER for key in c.roles)
+        )
+        or _approves_soccer(c, w)
+    ),
+    "organizers, the soccer committee (the world's request offers to referee, so it is a "
+    "soccer application) or a volunteer holding a soccer role (Ruling AW); other volunteers "
+    "are tested in test_applications.py",
+)
+_APPLICATION_APPROVER = Rule(
+    _approves_soccer,
+    "the approvers of the world's soccer application: organizers and the soccer committee. A "
+    "volunteer who decides as a peer neither comments nor handles the rejection notice; "
+    "approval group members are tested in test_application_comments.py",
+)
+
+
 def _manages_some_sport(c, w):
     return c.everything or any(
         _holds(c, Cap.VOLUNTEERS_MANAGE, sp) for sp in (SOCCER, RESCUE, ONSTAGE)
@@ -729,19 +756,9 @@ EXCEPTIONS: dict[str, Rule] = {
     "tournament:my_matches_old": Rule(
         lambda c, w: True, "whoever sees the tournament: a redirect to My schedule, which gates it"
     ),
-    "tournament:application_decide": Rule(
-        lambda c, w: (
-            (
-                w.tournament.volunteers_may_decide_requests
-                and any(ROLES[key].sport == SOCCER for key in c.roles)
-            )
-            or Cap.TOURNAMENT_SETTINGS in c.caps(SOCCER)
-            or Cap.VOLUNTEERS_MANAGE in c.caps(SOCCER)
-        ),
-        "organizers, the soccer committee (the world's request offers to referee, so it is a "
-        "soccer application) or a volunteer holding a soccer role (Ruling AW); other volunteers "
-        "are tested in test_applications.py",
-    ),
+    "tournament:application_decide": _APPLICATION_DECIDER,
+    "tournament:application_comment": _APPLICATION_APPROVER,
+    "tournament:application_rejection": _APPLICATION_APPROVER,
     "tournament:people_peer_roles": Rule(
         lambda c, w: (
             (w.tournament.volunteers_may_decide_requests and any(ROLES[k].sport for k in c.roles))

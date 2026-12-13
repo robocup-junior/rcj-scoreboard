@@ -9,6 +9,7 @@ from core.notifications import views as notification_views
 from core.views import (
     activity,
     application_retract,
+    application_settings,
     applications,
     audience,
     badge_pdfs,
@@ -287,6 +288,31 @@ people_patterns = [
         "applications/<int:pk>/decide/",
         applications.ApplicationDecideView.as_view(),
         name="application_decide",
+    ),
+    path(
+        "applications/rules/",
+        application_settings.ApplicationRulesView.as_view(),
+        name="applications_rules",
+    ),
+    path(
+        "applications/groups/",
+        application_settings.ApplicationGroupsView.as_view(),
+        name="applications_groups",
+    ),
+    path(
+        "applications/drafts/remind/",
+        application_settings.ApplicationRemindDraftsView.as_view(),
+        name="applications_remind_drafts",
+    ),
+    path(
+        "applications/<int:pk>/comment/",
+        applications.ApplicationCommentView.as_view(),
+        name="application_comment",
+    ),
+    path(
+        "applications/<int:pk>/rejection/",
+        applications.ApplicationRejectionView.as_view(),
+        name="application_rejection",
     ),
     path("join-links/", staff.JoinLinksView.as_view(), name="join_links"),
     path("join-links/new/", staff.JoinLinkEditView.as_view(), name="join_link_new"),

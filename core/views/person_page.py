@@ -89,7 +89,7 @@ class PersonUpdateView(
             return self.form_invalid(form)
         if granted is None:
             return self.render_to_response(self.get_context_data(form=form))
-        _notify(self.request, [(self.object, granted)])
+        _notify([(self.object, granted)])
         self.finish_referee()
         if form.unassigned:
             codes = ", ".join(match.code for match in form.unassigned)

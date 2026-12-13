@@ -37,6 +37,7 @@ from core.forms.volunteer import (
     VolunteerRoleCreateForm,
 )
 from core.ids import parse_pk
+from core.mail.volunteer_texts import notify_grant
 from core.mixins import CapabilityRequiredMixin
 from core.models import (
     League,
@@ -78,7 +79,6 @@ from core.people.service import (
     guarded_tokens,
     holding,
     merge_into_builtin,
-    notify_grant,
     permission_role,
     refused_message,
     role_names,
@@ -120,17 +120,14 @@ def _session_key_for(tournament) -> str:
     return f"volunteer_import:{tournament.pk}"
 
 
-def _notify(request, granted) -> None:
-    """Mail each ``(person, newly granted permission keys and referee role labels)`` pair once:
-    their account, or their e-mail before they have one. A built-in role goes by the name it has
-    in the tournament (``core.people.service.role_names``)."""
-    names = None
+def _notify(granted) -> None:
+    """Mail each ``(person, newly granted permission keys)`` pair once: their account, or their
+    e-mail before they have one."""
     for volunteer, keys in granted:
         recipient = volunteer.user if volunteer.user_id is not None else volunteer
         if keys and recipient.email:
-            names = names or role_names(volunteer.tournament)
-            labels = [names.get(key, key) for key in keys]
-            notify_grant(request, recipient, volunteer.tournament, labels)
+            roles = [permission_role(volunteer.tournament, key) for key in keys]
+            notify_grant(recipient, volunteer.tournament, roles)
 
 
 class _PersonScopedMixin(_PeopleManagerMixin):
@@ -475,7 +472,7 @@ class PeopleListView(_PeopleAccessMixin, ListView):
             )
         if created:
             messages.success(request, f"{user.email} is now an organizer.")
-            notify_grant(request, user, self.tournament, "an organizer")
+            notify_grant(user, self.tournament, [])
         else:
             messages.info(request, f"{user.email} already is an organizer.")
         return back
@@ -652,7 +649,7 @@ class PeopleInlineAssignView(TournamentLockedPostMixin, _PeopleAccessMixin, View
                 "Could not save: a role or person changed in the meantime. Reload the page.",
                 ok=False,
             )
-        _notify(request, granted)
+        _notify(granted)
         logger.info(
             "people_inline_assign",
             extra={
@@ -746,7 +743,7 @@ class _PersonFormMixin(FormPageMixin, NextUrlMixin):
         except ValidationError as exc:
             form.add_error("assigned_roles", exc)
             return self.form_invalid(form)
-        _notify(self.request, [(self.object, granted)])
+        _notify([(self.object, granted)])
         if warning := form.discipline_warning():
             messages.warning(self.request, warning)
         return redirect(self.get_success_url())
@@ -1156,7 +1153,7 @@ class PeopleImportConfirmView(_PeopleManagerMixin, View):
                 "No rows were committed. Please re-upload your CSV."
             )
 
-        _notify(request, self.granted)
+        _notify(self.granted)
         summary = stash["summary"]
         logger.info(
             "volunteer_import_confirm_success",
@@ -1435,7 +1432,7 @@ class RoleUpdateView(RoleRulesGate, _SetupFormMixin, UpdateView):
         except ValidationError as exc:
             form.add_error("merge_into", exc)
             return self.form_invalid(form)
-        _notify(self.request, granted)
+        _notify(granted)
         messages.success(
             self.request,
             f"{label} replaced by {role_names(self.tournament)[key]}; "

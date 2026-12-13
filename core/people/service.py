@@ -27,26 +27,21 @@ information: callers show them only to people who see the schedule (``Cap.SCHEDU
 
 from __future__ import annotations
 
-import logging
-import smtplib
 from collections import defaultdict
 from dataclasses import dataclass
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.core.mail import send_mail
 from django.db import IntegrityError, transaction
 from django.db.models import Exists, OuterRef, Q
-from django.urls import reverse
 from django.utils import timezone
 from django.utils.text import slugify
 
+from core.people.approval_models import ApplicationDecision
 from core.people.models import REFEREE_WISH, Person, Role, RoleAssignment
 from core.people.referee_loss import check_referee_free
 from core.people.retract import clear_retraction_on_decline
 from core.roles import INTERVIEWER_ROLE_KEYS, REVIEWER_ROLE_KEYS, ROLES, SPORTS_ORDERED, Sport
-
-logger = logging.getLogger(__name__)
 
 #: The name of the soccer role whose holders referee (``Role.is_referee``), named like the other
 #: Soccer roles ("Soccer: Robot inspector", ``core.roles.Role.display_label``): a built-in role
@@ -100,14 +95,20 @@ def _sync_interview_assignments_of(person, old_user_id=None) -> None:
     drop_lost_interview_assignments(person)
 
 
-def set_status(person, status: str, *, by) -> None:
-    """Approve or decline ``person`` (or send them back to ``applied``), recording who decided
-    and when; their reviewer rows follow. Setting the status they have changes nothing."""
+def set_status(person, status: str, *, by, held_side="", vetoed_side="", hold_until=None) -> None:
+    """Move ``person`` to ``status``, recording who decided and when; their reviewer rows follow.
+    The hold and the veto of their application go with it: none unless given, so an approval by
+    any path leaves neither. Leaving Rejected cancels the rejection notice still owed. Setting
+    the status they have changes nothing."""
     if person.status == status:
         return
+    was_declined = person.status == Person.Status.DECLINED
     person.status, person.decided_by, person.decided_at = status, by, timezone.now()
-    fields = ["status", "decided_by", "decided_at", *clear_retraction_on_decline(person)]
-    person.save(update_fields=fields)
+    person.held_side, person.vetoed_side, person.hold_until = held_side, vetoed_side, hold_until
+    fields = ["status", "decided_by", "decided_at", "held_side", "vetoed_side", "hold_until"]
+    person.save(update_fields=[*fields, *clear_retraction_on_decline(person)])
+    if was_declined:
+        ApplicationDecision.cancel_open_notices(person)
     _sync_reviewer_rows_of(person)
     _sync_interview_assignments_of(person)
 
@@ -589,7 +590,7 @@ def _gate(person, role: Role, by) -> None:
 def assign_role(person, role: Role, *, by) -> bool:
     """Give ``person`` the role ``role`` as ``by``, who must be able to
     (:func:`assignable_roles`, else ``PermissionDenied``). False when they held it already.
-    Callers mail the new roles (:func:`notify_grant`), once per save."""
+    Callers mail the new roles (:func:`core.mail.volunteer_texts.notify_grant`), once per save."""
     _gate(person, role, by)
     return give_role(person, role, by=by)[1]
 
@@ -605,46 +606,6 @@ def grant_permission(user, tournament, key: str, *, by=None) -> tuple[RoleAssign
     """Give ``user`` the permission set ``key`` in ``tournament``, with no gate: their approved
     Person (:func:`person_for`) holds the role carrying it."""
     return give_role(person_for(user, tournament, by=by), permission_role(tournament, key), by=by)
-
-
-def notify_grant(
-    request, person, tournament, label: str | list[str], *, automatic: bool = False
-) -> None:
-    """Tell a newly added person what they got and where to sign in.
-
-    Login links only work in the browser that requested them, so this mail points at
-    the sign-in page instead of carrying a link. A mail failure never undoes the grant.
-    ``label`` may be a list of roles: one mail per grant, not per role. ``automatic``
-    leaves out who made them, for grants nobody clicked.
-    """
-    labels = [label] if isinstance(label, str) else list(label)
-    if not labels:
-        return
-    many = len(labels) > 1
-    label = ", ".join(labels[:-1]) + " and " + labels[-1] if many else labels[0]
-    sign_in = request.build_absolute_uri(reverse("accounts:login"))
-    dashboard = request.build_absolute_uri(
-        reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
-    )
-    who = "You were made" if automatic else f"{request.user.email} made you"
-    try:
-        send_mail(
-            subject=(
-                f"Your roles at {tournament.name}"
-                if many
-                else f"You are now {label} at {tournament.name}"
-            ),
-            message=(
-                f"{who} {label} at {tournament.name}.\n\n"
-                f"Sign in with this email address at {sign_in}\n"
-                f"then open {dashboard}\n"
-            ),
-            from_email=None,
-            recipient_list=[person.email],
-            fail_silently=False,
-        )
-    except (ValueError, smtplib.SMTPException, OSError) as exc:
-        logger.warning("send_mail failed for role notification: %s", exc)
 
 
 # -- the roles a volunteer page offers ------------------------------------------------

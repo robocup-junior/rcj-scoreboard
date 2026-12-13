@@ -27,7 +27,7 @@ from core.calendar.hours import day_label
 from core.models import Tournament
 from core.models.hours import tournament_tz
 from core.people.approval import Rejected
-from core.people.approval_models import ApprovalGroupMember
+from core.people.approvers import committee_decides, group_sides
 from core.people.availability import (
     availability_blocks,
     availability_problems,
@@ -85,19 +85,23 @@ def shown_wishes(person) -> list[dict]:
     ]
 
 
-def decider_kind(user, tournament, staff, applicant, *, peer=None) -> str | None:
+def decider_kind(user, tournament, staff, applicant, *, peer=None, groups=None) -> str | None:
     """``HOST_OR_COMMITTEE``, ``GROUP``, ``PEER`` or ``None``: how ``user`` may decide
-    ``applicant``. ``peer`` answers :func:`peer_sports` when a caller deciding many asks it once
-    (a callable)."""
+    ``applicant``. The first two are approvers (``core.people.approvers``); a fellow volunteer
+    (``PEER``) approves a waiting application and settles an approved one's update, and has no
+    say on a held or rejected one. ``peer`` answers :func:`peer_sports` and ``groups``
+    ``core.people.approvers.group_sides`` when a caller deciding many asks them once
+    (callables)."""
     if not user.is_authenticated or user.pk == applicant.user_id:
         return None
-    if Cap.TOURNAMENT_SETTINGS in staff.caps() or _committee_decides(staff, applicant):
+    if Cap.TOURNAMENT_SETTINGS in staff.caps() or committee_decides(staff, applicant):
         return HOST_OR_COMMITTEE
-    if ApprovalGroupMember.objects.filter(group__tournament=tournament, user=user).exists():
+    if groups() if groups is not None else group_sides(user, tournament):
         return GROUP
-    sports = peer() if peer is not None else peer_sports(user, tournament)
-    if sports & applicant.wished_sports():
-        return PEER
+    if applicant.status in (Person.Status.APPLIED, Person.Status.APPROVED):
+        sports = peer() if peer is not None else peer_sports(user, tournament)
+        if sports & applicant.wished_sports():
+            return PEER
     return None
 
 
@@ -106,15 +110,6 @@ def link_sports(link) -> frozenset[str]:
     sports is shown (the dashboard's Invite people card) only to people who hold all of them, so
     no volunteer who holds one sport can pass it on (:func:`join_summary`)."""
     return frozenset(sport for role in link.roles.all() if (sport := role.decided_by_sport))
-
-
-def _committee_decides(staff, applicant) -> bool:
-    sports = applicant.wished_sports()
-    if not sports:
-        if applicant.preferred_roles:
-            return False  # only roles of no sport: the organizers decide (Ruling AM)
-        sports = Sport  # no wishes and no link discipline: any committee
-    return any(Cap.VOLUNTEERS_MANAGE in staff.caps(None, sport) for sport in sports)
 
 
 def person_sports(person) -> set[str]:
@@ -136,7 +131,7 @@ def scope_sports(staff, person) -> list[str]:
     """The sports of ``person`` whose people ``staff`` manages (``volunteers.manage`` there), in
     the order of the sports: the committee's way to the person's page. Someone of no sport is any
     committee's, unless their wishes name only roles of no sport: then the organizers' alone
-    (the rule of :func:`_committee_decides`, Ruling AM)."""
+    (the rule of :func:`core.people.approvers.committee_decides`, Ruling AM)."""
     sports = person_sports(person)
     if not sports:
         if person.preferred_roles:
@@ -197,8 +192,10 @@ def decidable_count(user, slug, staff, where=AWAITING) -> int:
         awaiting.select_related("join_link").prefetch_related("join_link__roles"), tournament
     )
     sports = cache(lambda: peer_sports(user, tournament))
+    groups = cache(lambda: group_sides(user, tournament))
     return sum(
-        decider_kind(user, tournament, staff, person, peer=sports) is not None for person in people
+        decider_kind(user, tournament, staff, person, peer=sports, groups=groups) is not None
+        for person in people
     )
 
 
@@ -215,8 +212,10 @@ def decidable_applications(user, tournament, staff, people) -> list[Person]:
         tournament,
     )
     peer = cache(lambda: peer_sports(user, tournament))  # asked once, if at all
+    groups = cache(lambda: group_sides(user, tournament))
     kinds = {
-        person.pk: decider_kind(user, tournament, staff, person, peer=peer) for person in people
+        person.pk: decider_kind(user, tournament, staff, person, peer=peer, groups=groups)
+        for person in people
     }
     people = [person for person in people if kinds[person.pk]]
     # An organizer or the Soccer committee also has an update to settle when the referee's answers
@@ -230,6 +229,7 @@ def decidable_applications(user, tournament, staff, people) -> list[Person]:
         person.note_unread = note_unread(person)
         person.updated = person.wishes_changed or person.referee_updated or person.note_unread
         person.awaits_decision = person.status in WAITING
+        person.may_veto = kinds[person.pk] != PEER  # a peer approves and never vetoes
     add_role_picks(user, tournament, [person for person in people if person.awaits_decision], kinds)
     return people
 
@@ -498,6 +498,9 @@ def record_application(
             person.status = Person.Status.APPLIED
             person.decided_by = person.decided_at = person.wishes_changed_at = None
             person.applied_at = timezone.now()
+            close_on = tournament.volunteer_applications_close_on
+            today = timezone.localdate(timezone=tournament_tz(tournament))
+            person.applied_late = bool(close_on and today > close_on)
         person.preferred_roles = [{**pick, "rank": n} for n, pick in enumerate(picks, start=1)]
         if leagues or referee:
             # ``offer``, not ``referee``: a Soccer referee wish ticked on a link that enlists no

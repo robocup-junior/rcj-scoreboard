@@ -115,7 +115,7 @@
       <form method="post" novalidate>
         {% csrf_token %}
         {% url 'tournament:dashboard' slug=tournament.slug as cancel_url %}
-        {% include "people/_application_cards.html" with submit_label=approved_request|yesno:"Send changes,Send request" cancel_url=cancel_url %}
+        {% include "people/_application_cards.html" with submit_label=approved_request|yesno:"Send changes,Send request" cancel_url=cancel_url draft_button=can_save_draft %}
       </form>
       {% if approved_request %}{% include "people/_retract.html" %}{% endif %}
     {% endif %}

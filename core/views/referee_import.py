@@ -450,7 +450,7 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
                 "Import failed: a league, team or referee changed after the preview. "
                 "No rows were committed. Please re-upload your file."
             )
-        send_outbox(request, self.outbox)
+        send_outbox(self.outbox)
 
         summary = stash["summary"]
         logger.info(

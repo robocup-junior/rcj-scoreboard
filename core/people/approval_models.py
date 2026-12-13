@@ -59,6 +59,15 @@ class ApplicationDecision(models.Model):
     def __str__(self) -> str:
         return f"{self.action} on person {self.person_id}"
 
+    @classmethod
+    def cancel_open_notices(cls, person) -> None:
+        """Cancel the rejection notices of ``person`` nobody has sent yet, as they are no longer
+        rejected. Saved one by one, so the change log records each."""
+        open_states = [cls.NoticeState.PENDING, cls.NoticeState.SKIPPED]
+        for decision in person.application_decisions.filter(notice_state__in=open_states):
+            decision.notice_state = cls.NoticeState.CANCELLED
+            decision.save(update_fields=["notice_state"])
+
 
 class PersonComment(models.Model):
     """A comment on an application, seen by the approvers of its visibility."""

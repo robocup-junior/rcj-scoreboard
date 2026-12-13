@@ -259,12 +259,12 @@ def test_the_wished_role_filter_of_the_applications_is_grouped_by_sport(
     assert all("Soccer: Referee" not in group for group in names.values())
 
 
-def test_asking_again_after_a_decline_starts_from_the_card(
+def test_changing_an_accepted_application_starts_from_the_card(
     client, volunteer, public_tournament, setup
 ):
     _post(client, public_tournament, referee_role(public_tournament), **_card(setup))
     person = Person.objects.get(user=volunteer)
-    person.status = Person.Status.DECLINED
+    person.status = Person.Status.APPROVED
     person.save(update_fields=["status"])
     initial = client.get(volunteer_url(public_tournament)).context["form"].initial
     assert initial["organizations"] == ["Gymnasium Nord", "Robo Club"]

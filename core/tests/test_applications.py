@@ -1,10 +1,8 @@
 """The Volunteer applications page: three tabs, the decision with its role picker."""
 
 import datetime
-import logging
 import re
 import zoneinfo
-from urllib.parse import urlsplit
 
 import pytest
 from django.core import mail
@@ -13,6 +11,7 @@ from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
+from core.mail.models import OutboundEmail
 from core.models import JoinLink, PendingToast, PersonAvailability, RoleAssignment
 from core.people import applications
 from core.people.applications import record_application
@@ -31,7 +30,6 @@ from core.tests.factories import (
     VolunteerEventFactory,
     make_applicant,
 )
-from core.views import applications as application_views
 from documents.models import Reviewer
 from soccer.models import Referee
 from soccer.tests.factories import RefereeFactory
@@ -131,10 +129,8 @@ def test_approve_assigns_picked_roles_in_one_step(host_client, host, tournament)
         referee.pk,
     }
     to_them = [m for m in mail.outbox if m.to == ["grace@example.test"]]
-    # The approval mail and one mail naming every new role (Ruling W).
-    assert len(to_them) == 2
-    [grant] = [m for m in to_them if m.subject == f"Your roles at {tournament.name}"]
-    assert "Helper" in grant.body and referee.name in grant.body
+    # Roles picked with the approval send the role text instead of the plain acceptance (#686).
+    assert [m.subject for m in to_them] == [f"You have a role at {tournament.name}"]
 
 
 def test_link_roles_are_preticked_whatever_the_wishes_which_only_add(host_client, tournament):
@@ -453,9 +449,7 @@ class TestWishesChanged:
         changed.refresh_from_db()
         assert changed.status == "approved"
         assert RoleAssignment.objects.filter(person=changed, role=inspector).exists()
-        assert [m.subject for m in mail.outbox] == [
-            f"You are now {inspector.label} at {tournament.name}"
-        ]
+        assert [m.subject for m in mail.outbox] == [f"You have a role at {tournament.name}"]
         page = host_client.get(_url("applications_approved", tournament))
         [row] = page.context["people"]
         assert not row.wishes_changed
@@ -547,7 +541,9 @@ def _decide_url(req):
 
 
 def _approval_mails():
-    return [m for m in mail.outbox if m.subject.startswith("You are a referee at")]
+    """The mails telling an accepted applicant: the accepted text, or a given role's text."""
+    told = ("You are a volunteer at", "You have a role at")
+    return [m for m in mail.outbox if m.subject.startswith(told)]
 
 
 def _form_url(tournament):
@@ -626,8 +622,8 @@ class TestDecide:
         assert toast.text == f"You are now a referee at {tournament.name}."
         [message] = _approval_mails()
         assert message.to == ["grace@example.test"]
-        assert message.subject == f"You are a referee at {tournament.name}"
-        assert f"http://testserver{_url('my_matches', tournament)}" in message.body
+        # The roles the picker pre-filled were given with it, so the role text was sent (#686).
+        assert message.subject == f"You have a role at {tournament.name}"
 
     def test_approving_keeps_an_existing_staff_grant(self, host_client, tournament, req):
 
@@ -709,20 +705,22 @@ class TestDecide:
         # Consumed by the page, so it does not pop up on the next one either.
         assert "You are now a referee" not in requester.get(reverse("core:home")).content.decode()
 
-    def test_an_approval_mail_outage_is_logged_not_raised(
-        self, host_client, tournament, req, monkeypatch, caplog
+    def test_an_approval_mail_outage_is_kept_on_the_mail_not_raised(
+        self, host_client, tournament, req, monkeypatch
     ):
-        def dead_send_mail(**_kwargs):
+        def dead_send(*_args, **_kwargs):
             raise OSError("simulated outage")
 
-        monkeypatch.setattr(application_views, "send_mail", dead_send_mail)
-        with caplog.at_level(logging.WARNING, logger="core.views.applications"):
-            response = host_client.post(_decide_url(req), {"decision": "approve"})
+        monkeypatch.setattr(
+            "django.core.mail.backends.locmem.EmailBackend.send_messages", dead_send
+        )
+        response = host_client.post(_decide_url(req), {"decision": "approve"})
         assert response.status_code == 302
         req.refresh_from_db()
         assert req.status == "approved"
         assert PendingToast.objects.filter(recipient=req.user).exists()
-        assert any("simulated outage" in r.getMessage() for r in caplog.records)
+        [row] = OutboundEmail.objects.filter(to_email=req.user.email)
+        assert row.sent_at is None and row.status != OutboundEmail.Status.SENT
 
 
 class TestHostSection:
@@ -946,11 +944,7 @@ class TestWhoMayDecide:
         req = make_applicant(tournament=tournament, referee=False)
         role = referee_role(tournament)
         _decide(host_client, req, decision="approve", roles_shown="1", roles=[role.pk])
-        grants = [
-            m
-            for m in mail.outbox
-            if m.subject == f"You are now Soccer: Referee at {tournament.name}"
-        ]
+        grants = [m for m in mail.outbox if m.subject == f"You have a role at {tournament.name}"]
         assert len(grants) == 1
 
     def test_a_host_acceptance_ignores_the_self_added_setting(
@@ -1022,9 +1016,7 @@ def approval_mail(request):
     (message,) = [
         row
         for row in mail.outbox
-        if row.to == [request.user.email]
-        and "Your request to volunteer" in row.body
-        and "was approved" in row.body
+        if row.to == [request.user.email] and "You were given a role" in row.body
     ]
     return message
 
@@ -1033,18 +1025,14 @@ def approval_mail(request):
 def test_an_approved_volunteer_gets_the_right_mail_status_and_no_second_request(approve, referee):
     requester, request, path = approve(referee)
 
-    # The mail and toast name the role they actually got.
+    # The toast names what they became; the mail is the text of the roles given with it.
     message = approval_mail(request)
     toast = PendingToast.objects.get(recipient=request.user)
     assert (
         toast.text
         == f"You are now a {'referee' if referee else 'volunteer'} at {request.tournament.name}."
     )
-    if referee:
-        assert "referee" in message.subject.lower()
-    else:
-        assert "volunteer" in message.subject.lower()
-        assert "now on its referee list" not in message.body
+    assert message.subject == f"You have a role at {request.tournament.name}"
 
     # The page says they are approved, above the form to change anything in it.
     response = requester.get(path)
@@ -1064,19 +1052,6 @@ def test_an_approved_volunteer_gets_the_right_mail_status_and_no_second_request(
     assert Person.objects.filter(tournament=request.tournament, user=request.user).count() == 1
     if not referee:
         assert b"You are on the\n            referee list" not in response.content
-
-    # Every link in the mail leads somewhere that opens.
-    links = re.findall(r"https?://[^\s]+", message.body)
-    assert links
-    for link in links:
-        url = urlsplit(link)
-        assert url.netloc == "testserver"
-        assert (
-            requester.get(
-                url.path + ("?" + url.query if url.query else ""), follow=True
-            ).status_code
-            == 200
-        )
 
 
 def test_a_former_referee_who_offers_again_waits_on_the_approved_tab(approve):

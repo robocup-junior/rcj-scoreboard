@@ -1,0 +1,59 @@
+"""The timed work of the volunteer application flow, for every live tournament:
+
+- accept each Held application whose hold ran out, and queue its accepted mail;
+- queue the pending digest to the approvers, once per day of the tournament;
+- queue the reminder for each draft that is due.
+
+It sends nothing: ``send_due_notifications`` sends what it queues, so run it on a schedule just
+before that command. Safe to run again, and from several places at once: each tournament is
+handled under its row lock, and each mail is queued once.
+
+    python manage.py generate_regular_notifications
+"""
+
+from django.core.management.base import BaseCommand
+from django.db import transaction
+from django.utils import timezone
+
+from core.archive import TournamentArchived, lock_tournament
+from core.mail.volunteer_texts import Purpose, address, queue, volunteer_mail
+from core.models import Tournament
+from core.models.hours import tournament_tz
+from core.people.approval import expire_holds
+from core.people.approvers import queue_pending_digest
+from core.people.drafts import remind_due_drafts
+
+
+def run_timed_work(tournament, now) -> None:
+    """One pass over ``tournament`` (locked by the caller) as of ``now``. Holds expire first, so
+    the digest no longer counts them."""
+    for decision in expire_holds(tournament, now):
+        queue(
+            volunteer_mail(
+                tournament,
+                Purpose.ACCEPTED,
+                to=address(decision.person),
+                applicant=decision.person,
+                dedupe_key=f"hold-expired:{decision.pk}",
+            )
+        )
+    today = timezone.localdate(now, timezone=tournament_tz(tournament))
+    if tournament.pending_digest_sent_on != today:
+        queue_pending_digest(tournament, now)
+        tournament.pending_digest_sent_on = today
+        tournament.save(update_fields=["pending_digest_sent_on"])
+    remind_due_drafts(tournament, now)
+
+
+class Command(BaseCommand):
+    help = "Expire application holds and queue the timed volunteer mail (idempotent)."
+
+    def handle(self, *args, **options):
+        now = timezone.now()
+        live = Tournament.objects.filter(is_archived=False).order_by("pk")
+        for tournament_id in live.values_list("pk", flat=True):
+            try:
+                with transaction.atomic():
+                    run_timed_work(lock_tournament(tournament_id), now)
+            except TournamentArchived:
+                continue  # archived since the list was read: read-only

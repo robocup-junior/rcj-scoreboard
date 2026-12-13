@@ -352,7 +352,7 @@ def test_approving_a_referee_sends_only_the_approval_mail(client_for, tournament
     assert Referee.objects.filter(person=applicant).exists()
     assert RoleAssignment.objects.filter(person=applicant, role=referee_role(tournament)).exists()
     mails = [m for m in mail.outbox if m.to == [applicant.user.email]]
-    assert [m.subject for m in mails] == [f"You are a referee at {tournament.name}"]
+    assert [m.subject for m in mails] == [f"You are a volunteer at {tournament.name}"]
 
 
 def test_referee_import_with_an_unknown_email_takes_the_email_less_person_of_the_name(

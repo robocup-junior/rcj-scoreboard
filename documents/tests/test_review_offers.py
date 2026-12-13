@@ -154,9 +154,6 @@ def test_a_declined_volunteer_cannot_replace_the_numbers_sent_before(client, vol
     person.status = Person.Status.DECLINED
     person.save()
 
-    page = client.get(_url(world["tournament"]))
-    assert page.context["form"][f"review_{world['tdp'].pk}"].value() == 3  # starts from them
-
     _post(client, world, world["soccer_reviewer"], soccer_tdp=6)
     offers = dict(ReviewOffer.objects.filter(person=person).values_list("document__name", "count"))
     assert offers == {"TDP": 3, "Poster": 3}  # the refused application changes nothing

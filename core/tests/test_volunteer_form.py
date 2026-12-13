@@ -315,13 +315,13 @@ class TestStatus:
         [person] = Person.objects.filter(user=volunteer)
         assert person.status == "declined"
 
-    def test_asking_again_prefills_the_last_wishes_and_details(
+    def test_changing_an_application_prefills_the_last_wishes_and_details(
         self, client, volunteer, public_tournament, runner
     ):
         make_applicant(
             tournament=public_tournament,
             user=volunteer,
-            status="declined",
+            status="approved",
             application_note="Refereed 2025.",
             languages="English, Elvish",
             tshirt_size="l",

@@ -1,4 +1,4 @@
-{# One application on Volunteer applications. Needs person (core.people.applications.decidable_applications: updated, awaits_decision (a waiting application), role_picks; the view adds ranked_wishes, availability_lines, referee_card, requested_roles, review_offers_shown). An approved person has no button here: their updates are settled on their page, behind the name. and tournament. #}
+{# One application on Volunteer applications. Needs person (core.people.applications.decidable_applications: updated, awaits_decision (a waiting or held application), may_veto, role_picks; the view adds ranked_wishes, availability_lines, referee_card, requested_roles, review_offers_shown, comment_list, comment_choices, rejection_notice, rejection_text, can_lift). An approved person has no button here: their updates are settled on their page, behind the name. and tournament. #}
 {% load picklist_tags %}
 {% url 'tournament:application_decide' slug=tournament.slug pk=person.pk as decide_action %}
 <tr id="person-{{ person.pk }}">
@@ -6,8 +6,50 @@
     {% include "people/_person_link.html" %}
     {% if person.email %}<div><small class="text-muted">{{ person.email }}</small></div>{% endif %}
     {% if person.join_link %}<div><small class="text-muted">via {{ person.join_link.label }}</small></div>{% endif %}
+    {% if person.status == "held" %}<div data-held><span class="pill warn">Held</span> <small class="text-muted">approved by the {{ person.held_side }} side; accepted on {{ person.hold_until|date:"j M, H:i" }} unless the other side decides first</small></div>{% endif %}
     {% if person.retraction_requested_at %}<div data-retraction-request><span class="pill danger">Asked to retract</span> <small>{{ person.retraction_requested_at|date:"j M" }}{% if is_organizer and person.retraction_reason %}: {{ person.retraction_reason }}{% endif %}</small></div>{% endif %}
     {% for marker in person.application_markers %}<div data-application-marker><small class="text-muted">{{ marker.verb }} on {{ marker.created_at|date:"j M Y" }}{% if marker.reason %}: {{ marker.reason }}{% endif %}</small></div>{% endfor %}
+    {% if person.comment_list or person.comment_choices %}
+      <details class="mt-1" data-application-comments>
+        <summary><small>Comments{% if person.comment_list %} ({{ person.comment_list|length }}){% endif %}</small></summary>
+        {% for comment in person.comment_list %}
+          <div class="small border-start ps-2 mb-2">
+            <div class="text-muted">{% firstof comment.author.email "—" %} · {{ comment.created_at|date:"j M Y, H:i" }} · {{ comment.get_visibility_display|lower }}</div>
+            <div>{{ comment.body|linebreaksbr }}</div>
+          </div>
+        {% endfor %}
+        {% if person.comment_choices %}
+          <form method="post" action="{% url 'tournament:application_comment' slug=tournament.slug pk=person.pk %}">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <textarea class="form-control form-control-sm mb-1" name="body" rows="2" maxlength="2000" required aria-label="Comment"></textarea>
+            {% if person.comment_choices|length > 1 %}
+              <select class="form-select form-select-sm mb-1" name="visibility" aria-label="Visible to">
+                {% for value, label in person.comment_choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+              </select>
+            {% else %}
+              <input type="hidden" name="visibility" value="{{ person.comment_choices.0.0 }}">
+            {% endif %}
+            <button class="btn btn-sm btn-outline-secondary" type="submit">Add comment</button>
+          </form>
+        {% endif %}
+      </details>
+    {% endif %}
+    {% if person.rejection_notice %}
+      <details class="mt-1" data-rejection-notice>
+        <summary><small>Rejection notice: {{ person.rejection_notice.get_notice_state_display|lower }}</small></summary>
+        <form method="post" action="{% url 'tournament:application_rejection' slug=tournament.slug pk=person.pk %}">
+          {% csrf_token %}
+          <input type="hidden" name="next" value="{{ request.get_full_path }}">
+          <label class="form-label small mb-1" for="rejection-subject-{{ person.pk }}">Subject</label>
+          <input class="form-control form-control-sm mb-1" id="rejection-subject-{{ person.pk }}" name="subject" value="{{ person.rejection_text.subject }}" required>
+          <label class="form-label small mb-1" for="rejection-body-{{ person.pk }}">Body (HTML)</label>
+          <textarea class="form-control form-control-sm mb-1 font-monospace" id="rejection-body-{{ person.pk }}" name="body" rows="8" required>{{ person.rejection_text.html_body }}</textarea>
+          <button class="btn btn-sm btn-primary" type="submit" name="action" value="send">Send</button>
+          <button class="btn btn-sm btn-outline-secondary" type="submit" name="action" value="skip" formnovalidate>Skip</button>
+        </form>
+      </details>
+    {% endif %}
   </td>
   <td data-label="Wishes"><div class="stack-cell">
     {% if person.ranked_wishes %}
@@ -43,14 +85,22 @@
     {% if person.awaits_decision %}
       <span class="row-actions">
         <button type="submit" form="{{ person.role_idp }}-form" name="decision" value="approve" class="btn btn-sm btn-primary">Approve</button>
+        {% if person.may_veto %}
         <form method="post" action="{{ decide_action }}" class="d-inline"
-              data-confirm-label="Decline the application" data-confirm="Decline the application from {{ person.full_name }}? They get an email and can apply again later.">
+              data-confirm-label="Decline the application" data-confirm="Decline the application from {{ person.full_name }}? They cannot apply again unless the veto is lifted. No email is sent until the rejection notice is sent from the Declined tab.">
           {% csrf_token %}
           <button type="submit" name="decision" value="decline" class="btn btn-sm btn-outline-danger">Decline</button>
         </form>
+        {% endif %}
       </span>
     {% elif person.decided_at %}
       <small class="text-muted">{% if person.status == "approved" %}Approved{% else %}Declined{% endif %}{% if person.decided_by %} by {{ person.decided_by.email }}{% endif %}</small>
+    {% endif %}
+    {% if person.can_lift %}
+      <form method="post" action="{{ decide_action }}" class="d-inline">
+        {% csrf_token %}
+        <button type="submit" name="decision" value="lift" class="btn btn-sm btn-outline-secondary">Lift veto</button>
+      </form>
     {% endif %}
   </td>
 </tr>

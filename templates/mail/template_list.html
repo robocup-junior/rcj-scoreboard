@@ -35,9 +35,11 @@
               {% else %}<span class="pill accent">This tournament</span>{% endif %}
             </td>
             <td class="stack-actions" style="text-align:right">
+              {% if not t.volunteer_text %}
               <a class="btn btn-sm btn-outline-secondary"
                  href="{% url 'tournament:mail_compose' slug=tournament.slug %}?template={{ t.pk }}">Use</a>
-              {% if not t.is_system %}
+              {% endif %}
+              {% if t.editable %}
                 <a class="btn btn-sm btn-outline-secondary"
                    href="{% url 'tournament:mail_template_edit' slug=tournament.slug pk=t.pk %}">Edit</a>
                 <form method="post"

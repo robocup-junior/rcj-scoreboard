@@ -1504,7 +1504,7 @@ def test_an_organizer_renames_a_built_in_role_but_not_what_it_carries(
     assert ">Score desk</th>" in host_client.get(_url("roles", tournament)).content.decode()
     mail.outbox.clear()
     _grid_save(host_client, tournament, person, ["soccer.inspector"], shown=[])
-    assert [m.subject for m in mail.outbox] == [f"You are now Score desk at {tournament.name}"]
+    assert [m.subject for m in mail.outbox] == [f"You have a role at {tournament.name}"]
 
     for taken in (
         "Rescue judge",

@@ -1,0 +1,126 @@
+"""The timed work of ``generate_regular_notifications``: holds that ran out, and the once-a-day
+digest of applications waiting for a decision."""
+
+import datetime
+
+import pytest
+from django.core.management import call_command
+from django.utils import timezone
+
+from core.mail.models import OutboundEmail
+from core.mail.volunteer_texts import Purpose
+from core.models import RoleAssignment, Tournament
+from core.models.hours import tournament_tz
+from core.people.approval import plan, record
+from core.people.approval_models import ApplicationDecision, ApprovalMode, Side
+from core.people.models import Person
+from core.tests.factories import make_applicant
+from core.tests.test_approval_rules import group_member
+from tests.audit_guard import unlogged_writes
+from tests.helpers import make_caller
+
+A = ApplicationDecision.Action
+S = Person.Status
+LOCAL, INTL = Side.LOCAL.value, Side.INTERNATIONAL.value
+
+
+@pytest.fixture
+def international(tournament):
+    tournament.approval_mode = ApprovalMode.INTERNATIONAL
+    tournament.save(update_fields=["approval_mode"])
+    return tournament
+
+
+def _held(tournament, *, hours_left):
+    return make_applicant(
+        tournament=tournament,
+        status=S.HELD,
+        held_side=LOCAL,
+        hold_until=timezone.now() + datetime.timedelta(hours=hours_left),
+    )
+
+
+def _mails(tournament, purpose):
+    rows = OutboundEmail.objects.filter(tournament=tournament).order_by("id")
+    return [row for row in rows if purpose in row.types]
+
+
+def _run():
+    call_command("generate_regular_notifications")
+
+
+@pytest.mark.django_db
+class TestHoldExpiry:
+    def test_a_hold_that_ran_out_is_accepted_without_roles_and_told_once(self, international):
+        expired = _held(international, hours_left=-1)
+        running = _held(international, hours_left=5)
+        _run()
+        _run()
+        expired.refresh_from_db()
+        running.refresh_from_db()
+        assert (expired.status, expired.held_side, expired.hold_until) == (S.APPROVED, "", None)
+        assert running.status == S.HELD
+        (step,) = expired.application_decisions.all()
+        assert (step.action, step.actor) == (A.HOLD_EXPIRED, None)
+        assert not RoleAssignment.objects.filter(person=expired).exists()
+        (mail,) = _mails(international, Purpose.ACCEPTED)
+        assert mail.to_email == expired.email
+        assert not running.application_decisions.exists()
+
+    def test_an_archived_tournament_is_left_alone(self, international):
+        expired = _held(international, hours_left=-1)
+        with unlogged_writes("the test archives the tournament without its side effects"):
+            Tournament.objects.filter(pk=international.pk).update(
+                is_archived=True, archived_at=timezone.now()
+            )
+        _run()
+        expired.refresh_from_db()
+        assert expired.status == S.HELD
+        assert not OutboundEmail.objects.filter(tournament=international).exists()
+
+
+@pytest.mark.django_db
+class TestPendingDigest:
+    def test_every_approver_with_something_to_decide_gets_one_a_day(self, international, host):
+        international.volunteers_may_decide_requests = True
+        international.save(update_fields=["volunteers_may_decide_requests"])
+        soccer = make_caller("soccer.committee", international)
+        make_caller("rescue.committee", international)  # approves no soccer application
+        make_caller("soccer.inspector", international)  # a peer: gets no digest
+        member = group_member(international, INTL)
+        make_applicant(tournament=international)
+
+        _run()
+        digests = _mails(international, Purpose.PENDING_APPROVALS)
+        assert sorted(mail.to_email for mail in digests) == sorted(
+            [host.email, soccer.email, member.email]
+        )
+        international.refresh_from_db()
+        today = timezone.localdate(timezone=tournament_tz(international))
+        assert international.pending_digest_sent_on == today
+
+        _run()
+        assert len(_mails(international, Purpose.PENDING_APPROVALS)) == 3
+
+    def test_a_held_application_is_listed_for_the_side_that_has_to_confirm(
+        self, international, host
+    ):
+        soccer = make_caller("soccer.committee", international)
+        person = make_applicant(tournament=international)
+        move = plan(
+            person,
+            A.APPROVE,
+            mode=ApprovalMode.INTERNATIONAL,
+            sides=frozenset({LOCAL}),
+            now=timezone.now(),
+            hold_hours=48,
+        )
+        record(person, move, actor=host)
+        _run()
+        digests = _mails(international, Purpose.PENDING_APPROVALS)
+        assert [mail.to_email for mail in digests] == [soccer.email]
+
+    def test_nobody_is_written_to_when_nothing_waits(self, international, host):
+        make_applicant(tournament=international, status=S.APPROVED)
+        _run()
+        assert _mails(international, Purpose.PENDING_APPROVALS) == []
