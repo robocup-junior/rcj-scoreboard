@@ -5,16 +5,24 @@
 {% block tournament_heading %}{{ stage.name }} &middot; Re-score{% endblock %}
 
 {% block tournament_content %}
-{% card title="Runs scored with other rules" count=rows|length flush=True %}
-  <p class="card-intro">Each run is scored again from what the judge recorded, with the current rules of {{ active_rule_set.name }}. Check the new scores, then confirm. Runs entered by hand, runs whose score was corrected by hand and signed or no show runs keep their score.</p>
+{% card title=on_purpose|yesno:"Judged runs,Runs scored with other rules" count=rows|length flush=True %}
+  <p class="card-intro">Each run is scored again from what the judge recorded, with the current rules of {{ active_rule_set.name }}. The new score replaces the old one and counts in the rankings. {% if include_signed %}A signed run keeps its signatures and is marked <em>Re-scored after signing</em>; a score corrected by hand is replaced too.{% else %}Runs entered by hand, runs whose score was corrected by hand and signed or no show runs keep their score.{% endif %} Every change is written to the Activity log with your reason.</p>
+  <form method="get" class="px-3 pb-2" data-auto-submit>
+    {% if judged %}<input type="hidden" name="judged" value="1">{% endif %}
+    {% for pk in run_ids %}<input type="hidden" name="runs" value="{{ pk }}">{% endfor %}
+    <div class="form-check"><input class="form-check-input" type="checkbox" id="include-signed" name="include_signed" value="1"{% if include_signed %} checked{% endif %}><label class="form-check-label" for="include-signed">Include signed runs</label></div>
+    <div class="form-text">Also re-scores runs whose score was corrected by hand. No show runs and runs without a judge log are never re-scored.</div>
+    <noscript><button type="submit" class="btn btn-outline-secondary btn-sm mt-2">Update the list</button></noscript>
+  </form>
   {% if rows %}
+  <p class="px-3" role="status">{% if changing %}<strong>{{ changing }} run{{ changing|pluralize }}</strong> of {{ changing_teams }} team{{ changing_teams|pluralize }} would get a different score.{% else %}No score would change.{% endif %}</p>
   <div class="table-wrap">
     <table class="table table-sm table-borderless" aria-label="Runs to re-score">
       <thead><tr><th>Run</th><th>Team</th><th class="text-end">Old score</th><th class="text-end">New score</th><th></th></tr></thead>
       <tbody>
         {% for row in rows %}
         <tr>
-          <td><a href="{% url 'rescue:stage_run' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=row.run.pk %}">#{{ row.run.pk }}</a></td>
+          <td><a href="{% url 'rescue:stage_run' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=row.run.pk %}">#{{ row.run.pk }}</a>{% if row.run.status == "signed" %} <span class="pill ok">Signed</span>{% endif %}</td>
           <td>{{ row.run.team.name|default:"-" }}</td>
           <td class="text-end mono">{{ row.run.score }}</td>
           <td class="text-end mono">{% if row.new %}{{ row.new.score }}{% if row.changed %} <span class="pill warn">changed</span>{% endif %}{% else %}<span class="muted">Not re-scorable</span>{% endif %}</td>
@@ -26,9 +34,21 @@
   </div>
   {% else %}{% card_empty "Every run was scored with the current rules." %}{% endif %}
 {% endcard %}
-<form method="post" class="d-flex gap-2">{% csrf_token %}
+<form method="post" class="d-flex flex-column gap-3" novalidate>{% csrf_token %}
   <input type="hidden" name="rules_hash" value="{{ rules_hash }}">
-  {% if writable %}<button type="submit" class="btn btn-primary">Re-score {{ writable }} run{{ writable|pluralize }}</button>{% endif %}
-  <a class="btn btn-outline-secondary" href="{% url 'rescue:stage_rules' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Cancel</a>
+  {% if judged %}<input type="hidden" name="judged" value="1">{% endif %}
+  {% if include_signed %}<input type="hidden" name="include_signed" value="1">{% endif %}
+  {% for pk in run_ids %}<input type="hidden" name="runs" value="{{ pk }}">{% endfor %}
+  {% if writable %}
+  <div>
+    <label class="form-label" for="rescore-reason">Why are you re-scoring these runs?</label>
+    <textarea class="form-control{% if reason_error %} is-invalid{% endif %}" id="rescore-reason" name="reason" rows="2" maxlength="{{ reason_max }}" required{% if reason_error %} aria-invalid="true" aria-describedby="rescore-reason-error"{% endif %}>{{ reason }}</textarea>
+    {% if reason_error %}<div class="invalid-feedback" id="rescore-reason-error" role="alert">{{ reason_error }}</div>{% else %}<div class="form-text">Required, up to {{ reason_max }} characters. It is kept with each run and in the Activity log.</div>{% endif %}
+  </div>
+  {% endif %}
+  <div class="d-flex gap-2">
+    {% if writable %}<button type="submit" class="btn btn-primary">Re-score {{ writable }} run{{ writable|pluralize }}</button>{% endif %}
+    <a class="btn btn-outline-secondary" href="{% url 'rescue:stage_rules' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Cancel</a>
+  </div>
 </form>
 {% endblock %}

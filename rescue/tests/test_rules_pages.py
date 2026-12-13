@@ -282,7 +282,7 @@ def test_re_score_refuses_when_the_rules_changed_after_the_page_was_opened(clien
     seen = client.get(confirm).context["rules_hash"]
     set_node(rule_set.definition, "bonus", value="9")
     rule_set.save()
-    resp = client.post(confirm, {"rules_hash": seen})
+    resp = client.post(confirm, {"rules_hash": seen, "reason": "r"})
     assert resp.status_code == 302 and resp.url == confirm
     assert "rules changed since this page was opened" in " ".join(
         str(m) for m in get_messages(resp.wsgi_request)
@@ -291,7 +291,10 @@ def test_re_score_refuses_when_the_rules_changed_after_the_page_was_opened(clien
     assert run.score == 25
     rule_set.refresh_from_db()
     assert (
-        client.post(confirm, {"rules_hash": content_hash(rule_set.definition)}).status_code == 302
+        client.post(
+            confirm, {"rules_hash": content_hash(rule_set.definition), "reason": "r"}
+        ).status_code
+        == 302
     )
     run.refresh_from_db()
     assert run.score == 29 and rescore.stale_count(stage) == 0

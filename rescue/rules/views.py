@@ -467,15 +467,38 @@ class StageRulesView(
 
 
 class StageRescoreView(StageRulesView):
-    """Confirm page of "Re-score with the current rules": old and new score per run."""
+    """Confirm page of re-scoring: old and new score per run, a required reason, and the choice to
+    include signed runs. ``?judged=1`` lists every judged run of the stage, ``?runs=<id>`` (the
+    runs ticked on the Runs page) only those; neither: the runs scored with other rules."""
 
     template_name = "rescue/stage_rescore.html"
     with_lists = False
 
+    def _data(self):
+        return self.request.POST if self.request.method == "POST" else self.request.GET
+
+    def _options(self) -> dict:
+        data = self._data()
+        ids = data.getlist("runs")
+        return {
+            "run_ids": [int(i) for i in ids if i.isdigit()] if ids else None,
+            "judged": data.get("judged") == "1",
+            "include_signed": data.get("include_signed") == "1",
+        }
+
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["rows"] = rescore.plan(self._stage()) if ctx["active_rule_set"] else []
-        ctx["writable"] = sum(1 for r in ctx["rows"] if r.new is not None)
+        options = self._options()
+        ctx["rows"] = rescore.plan(self._stage(), **options) if ctx["active_rule_set"] else []
+        writable = [r for r in ctx["rows"] if r.writable]
+        ctx["writable"] = len(writable)
+        ctx["changing"] = sum(1 for r in writable if r.changed)
+        ctx["changing_teams"] = len({r.run.team_id for r in writable if r.changed})
+        ctx["on_purpose"] = options["judged"] or options["run_ids"] is not None
+        ctx["include_signed"] = options["include_signed"]
+        ctx["judged"] = options["judged"]
+        ctx["run_ids"] = options["run_ids"] or []
+        ctx["reason_max"] = rescore.REASON_MAX
         if ctx["active_rule_set"]:
             rule_set = ctx["active_rule_set"]
             ctx["rules_hash"] = version_hash(rule_set.definition, rule_set.layout)
@@ -491,7 +514,16 @@ class StageRescoreView(StageRulesView):
                     "The rules changed since this page was opened; check the list again.",
                 )
                 return redirect(request.path)
-            count = rescore.apply(stage)
+            reason = request.POST.get("reason", "").strip()
+            if not reason or len(reason) > rescore.REASON_MAX:
+                return self.render_to_response(
+                    self.get_context_data(
+                        reason=reason,
+                        reason_error=f"Say why, in at most {rescore.REASON_MAX} characters.",
+                    ),
+                    status=400,
+                )
+            count = rescore.apply(stage, user=request.user, reason=reason, **self._options())
         except NoRuleSet:
             messages.error(request, "This stage has no scoring rules yet.")
             return redirect(self.page_url())

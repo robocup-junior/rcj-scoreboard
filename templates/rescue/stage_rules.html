@@ -17,6 +17,7 @@
   <div class="d-flex flex-wrap gap-2">
     <a class="btn btn-outline-secondary" href="{{ edit_url }}">Edit the rules</a>
     {% if stale %}<a class="btn btn-primary" href="{% url 'rescue:stage_rescore' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Re-score {{ stale }} run{{ stale|pluralize }}</a>{% endif %}
+    <a class="btn btn-outline-secondary" href="{% url 'rescue:stage_rescore' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}?judged=1">Re-score judged runs</a>
   </div>
 {% endcard %}
 {% card title="Judge inputs" count=inputs|length flush=True %}

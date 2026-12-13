@@ -37,6 +37,7 @@ from rescue.calendar_moves import (
     commit_run_move,
 )
 from rescue.models import MAP_STAGE_TYPES, RescueRun, RunPerson
+from rescue.rules import rescore
 from rescue.views.guards import _require_rescue_stage, _require_run_stage
 
 #: The status badge's colour (``.pill`` variants).
@@ -324,6 +325,7 @@ class RescueRunView(CapabilityRequiredMixin, StageScopedMixin, View):
                 "run": run,
                 "form": form,
                 "status_pill": STATUS_PILL.get(run.status, "mute"),
+                "rescored": rescore.after_signing(run),
                 "can_edit": Cap.SCHEDULE_EDIT in caps and not self.tournament.is_archived,
                 "errors": list(errors),
                 "ask": ask,

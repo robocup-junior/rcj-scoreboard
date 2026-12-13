@@ -22,6 +22,7 @@ from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import format_html
+from django.utils.http import urlencode
 from django.views.generic import TemplateView
 
 from core.archive_views import TournamentLockedPostMixin
@@ -50,6 +51,7 @@ from rescue.forms import (
 )
 from rescue.inspection_gate import KIND
 from rescue.models import RescueRound, RescueRun
+from rescue.rules import rescore
 from rescue.run_page import STATUS_PILL
 from rescue.run_writes import BULK_STATUS_CHOICES, plan_bulk_status, status_change
 from rescue.schedule_fit import calendar_fit
@@ -61,7 +63,7 @@ TABS = (("generate", "Generate"), ("csv", "Import CSV"))
 
 
 #: The POST actions that work on the ticked runs.
-BULK_ACTIONS = frozenset({"assign_judge", "set_status", "delete"})
+BULK_ACTIONS = frozenset({"assign_judge", "set_status", "rescore", "delete"})
 
 
 class RescueRunsView(
@@ -69,7 +71,8 @@ class RescueRunsView(
 ):
     """GET: the page. POST ``action``: ``add_rounds``, ``edit_round``, ``delete_round``,
     ``generate`` and ``import_csv`` (render the preview), ``probe`` (the checks of the posted
-    rows, JSON), ``save``, ``assign_judge``, ``set_status`` and ``delete`` (the ticked runs)."""
+    rows, JSON), ``save``, ``assign_judge``, ``set_status``, ``rescore`` and ``delete`` (the ticked
+    runs)."""
 
     required_caps = {"GET": Cap.SCHEDULE_VIEW, "POST": Cap.SCHEDULE_EDIT}
     template_name = "rescue/run_overview.html"
@@ -178,6 +181,7 @@ class RescueRunsView(
         busy = plan.double_booked(self.tournament)
         for run in page.object_list:
             run.status_pill = STATUS_PILL[run.status]
+            run.rescored = rescore.after_signing(run)
             clearance = blocks.get(run.pk, [None])[0]
             run.inspection_pill = (
                 None if clearance is None else ("blocked" if clearance.blocked else "not inspected")
@@ -220,6 +224,8 @@ class RescueRunsView(
             "bulk_status_choices": BULK_STATUS_CHOICES,
             "can_set_status": Cap.RESULTS_ENTER in self.staff.caps(stage.league)
             and not self.tournament.is_archived,
+            "can_rescore": Cap.LEAGUE_CONFIGURE in self.staff.caps(stage.league)
+            and not self.tournament.is_archived,
         }
 
     def preview_context(self, planned, source) -> dict:
@@ -257,6 +263,7 @@ class RescueRunsView(
             "save": self.save,
             "assign_judge": self.assign_judge,
             "set_status": self.set_status,
+            "rescore": self.rescore,
             "delete": self.delete_runs,
         }.get(action)
         if handler is None:
@@ -525,6 +532,18 @@ class RescueRunsView(
                 "Reload and try again.",
             )
         return redirect(self.page_url())
+
+    def rescore(self, request, stage):
+        """Open the confirm page of re-scoring for the ticked runs (it asks for a reason and
+        applies nothing). Needs the right to configure the league, as the Rules page does."""
+        if Cap.LEAGUE_CONFIGURE not in self.staff.caps(stage.league):
+            raise PermissionDenied
+        ids = self.selected(request, stage).values_list("pk", flat=True)
+        url = reverse(
+            "rescue:stage_rescore",
+            kwargs={"slug": self.tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk},
+        )
+        return redirect(f"{url}?{urlencode([('runs', pk) for pk in ids])}")
 
     def delete_runs(self, request, stage):
         """Delete the ticked runs that have not been played; played runs carry a result."""

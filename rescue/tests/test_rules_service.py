@@ -8,7 +8,7 @@ from django.db.models import RestrictedError
 
 from core.models import Tournament
 from core.setup.copy_tournament import copy_setup
-from core.tests.factories import TournamentFactory
+from core.tests.factories import TournamentFactory, UserFactory
 from rescue.league_provisioning import provision_rescue_league
 from rescue.models import RescueRun
 from rescue.rules import rescore, service
@@ -140,20 +140,21 @@ def test_rescore_lists_old_and_new_and_leaves_runs_without_a_judge_log():
     assert rows[scored.pk].new["score"] == 27 and rows[scored.pk].changed
     assert rows[by_hand.pk].new is None and "No judge log" in rows[by_hand.pk].why
 
-    assert rescore.apply(stage) == 1
+    assert rescore.apply(stage, user=UserFactory(), reason="Bonus is 7") == 1
     scored.refresh_from_db()
     by_hand.refresh_from_db()
     assert (scored.score, scored.rule_version.number, by_hand.score) == (27, 2, 40)
+    assert [e["reason"] for e in scored.judge_log["rescored"]] == ["Bonus is 7"]
     assert rescore.stale_count(stage) == 0
 
 
-def test_a_signed_run_is_not_re_scored_but_counts_as_on_older_rules():
+def test_a_signed_run_is_not_re_scored_by_default_but_counts_as_on_older_rules():
     stage = rules_stage()
     run = scored_run(stage)
     run.status = RescueRun.Status.SIGNED
     run.save()
     _edit_bonus(stage, "7")
-    assert rescore.apply(stage) == 0
+    assert rescore.apply(stage, user=UserFactory(), reason="r") == 0
     assert rescore.older_counts(stage) == 1
     run.refresh_from_db()
     assert run.score == 25
@@ -167,7 +168,7 @@ def test_a_score_corrected_by_hand_survives_a_re_score_and_is_listed_as_correcte
     _edit_bonus(stage, "7")
     assert [r.why for r in rescore.plan(stage)] == ["Score corrected by hand: kept"]
     assert rescore.stale_count(stage) == 0
-    assert rescore.apply(stage) == 0
+    assert rescore.apply(stage, user=UserFactory(), reason="r") == 0
     run.refresh_from_db()
     assert run.score == 99
 
@@ -181,7 +182,7 @@ def test_an_engine_or_map_change_after_scoring_does_not_make_a_run_look_correcte
     run.rule_version.save()
     _edit_bonus(stage, "7")
     assert rescore.stale_count(stage) == 1
-    assert rescore.apply(stage) == 1
+    assert rescore.apply(stage, user=UserFactory(), reason="r") == 1
 
 
 @pytest.mark.parametrize("to", [RescueRun.Status.PENDING, RescueRun.Status.NO_SHOW])
