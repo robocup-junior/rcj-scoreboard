@@ -51,6 +51,7 @@ from core.views import (
     todo,
     tournament,
     volunteer_checklist,
+    volunteer_data,
     volunteer_form,
     volunteer_peers,
 )
@@ -686,6 +687,7 @@ urlpatterns = [
         volunteer_checklist.VolunteerChecklistView.as_view(),
         name="volunteer_checklist",
     ),
+    path("volunteer/data/", volunteer_data.VolunteerDataView.as_view(), name="volunteer_data"),
     path(
         "volunteer/ask/",
         enquiry_public_views.VolunteerAskView.as_view(),

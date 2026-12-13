@@ -127,6 +127,23 @@ def confirmed_current(person, notice) -> bool:
     return person.privacy_notice_id == notice.pk or person.privacy_notice.body == notice.body
 
 
+def consent_record(person) -> dict:
+    """What is recorded of ``person``'s answers, for the pages that show it: their own and the
+    staff's page of them. ``asked`` is false while nothing is recorded at all (an application
+    from before the notice, or a person the staff entered). ``newer`` says their tournament
+    shows another text now than the one they confirmed."""
+    confirmed = person.privacy_notice if person.privacy_notice_id else None
+    boxes = [(RETAIN_LABEL, person.retain_data_at), (OTHER_EVENTS_LABEL, person.other_events_at)]
+    current = current_notice(person.tournament) if confirmed else None
+    return {
+        "asked": confirmed is not None or any(since for _label, since in boxes),
+        "notice": confirmed,
+        "notice_at": person.privacy_notice_at,
+        "newer": current is not None and not confirmed_current(person, current),
+        "boxes": boxes,
+    }
+
+
 def record_answers(person, *, notice=None, retain=None, other_events=None) -> list[str]:
     """Save what ``person`` answered: ``notice`` is the text they confirmed (None: they
     confirmed none now), ``retain`` and ``other_events`` are the two boxes (None: not asked now).

@@ -14,6 +14,7 @@ from dataclasses import dataclass
 
 from django.utils.formats import date_format
 
+from core.people.consent import confirmed_current, current_notice
 from core.people.drafts import draft_for
 from core.people.models import Person
 
@@ -64,6 +65,20 @@ def _application(tournament, user, person) -> State:
     return State(TODO, "Say how you would like to help.", form)
 
 
+def _privacy(tournament, user, person) -> State:
+    if person is None:
+        form = ("tournament:volunteer_form", "Open the volunteer form")
+        return State(TODO, "You confirm it when you send the volunteer form.", form)
+    if confirmed_current(person, current_notice(tournament)):
+        confirmed = f"Confirmed on {_day(person.privacy_notice_at)}."
+        return State(DONE, confirmed, ("tournament:volunteer_data", "See your data"))
+    confirm = ("tournament:volunteer_data", "Read and confirm")
+    if person.privacy_notice_id is None:
+        return State(TODO, "You have not confirmed it yet.", confirm)
+    changed = f"It changed since you confirmed it on {_day(person.privacy_notice_at)}."
+    return State(TODO, changed, confirm)
+
+
 def _accepted(tournament, user, person) -> State:
     if person is None:
         return State(WAITING, "Send your application first.")
@@ -86,6 +101,13 @@ def _tshirt(tournament, user, person) -> State:
 
 STEPS: tuple[Step, ...] = (
     Step("application", "Send your application", "The organizers can decide.", _application),
+    Step(
+        "privacy",
+        "Privacy notice",
+        "You know how your data is used. Nothing else depends on it.",
+        _privacy,
+        applies=lambda tournament: current_notice(tournament) is not None,
+    ),
     Step("accepted", "Get accepted", "All further steps.", _accepted),
     Step(
         "tshirt",

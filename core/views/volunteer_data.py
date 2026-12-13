@@ -1,0 +1,72 @@
+"""A volunteer's own "Your data" page (``core.people.consent``, issue #692)."""
+
+from django.contrib import messages
+from django.db import transaction
+from django.shortcuts import redirect
+from django.views.generic import TemplateView
+
+from core.archive import lock_tournament
+from core.forms.consent import ConsentForm
+from core.mixins import LoginRequiredVisibleMixin
+from core.people.consent import consent_record, record_answers
+from core.people.retract import retraction_refusal
+
+
+class VolunteerDataView(LoginRequiredVisibleMixin, TemplateView):
+    """``/t/<slug>/volunteer/data/``: the privacy notice the signed-in volunteer confirmed (and
+    the newer one, if the text changed since), their two boxes, and what is recorded of both.
+    They confirm the notice and change the boxes here.
+
+    An archived tournament is read-only with one exception, which this page makes: a box can
+    still be withdrawn. Ticking one or confirming the notice is not taken there
+    (``ConsentForm.withdraw_only``).
+    """
+
+    template_name = "people/volunteer_data.html"
+    allow_when_archived = True
+
+    def dispatch(self, request, *args, **kwargs):
+        self.ensure_visible(request)  # first: a missing slug must answer like a private one
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        tournament = self.tournament
+        person = tournament.people.filter(user=self.request.user).first()
+        ctx["person"] = person
+        if person is None:
+            return ctx
+        form = ConsentForm(tournament=tournament, person=person)
+        if tournament.is_archived:
+            form.withdraw_only()
+        ctx.update(
+            form=form,
+            consent=consent_record(person),
+            can_retract=not tournament.is_archived
+            and person.retraction_requested_at is None
+            and retraction_refusal(person) is None,
+        )
+        return ctx
+
+    def post(self, request, *args, **kwargs):
+        with transaction.atomic():
+            # The lock without its refusal: what an archived tournament takes is decided here.
+            tournament = lock_tournament(self.tournament.pk, refuse_archived=False)
+            person = tournament.people.filter(user=request.user).first()
+            refused = changed = False
+            if person is not None:  # without an application there is nothing to answer for
+                form = ConsentForm(request.POST, tournament=tournament, person=person)
+                refused = tournament.is_archived and form.withdraw_only()
+                # Three ticks nobody with an application has to make: always valid.
+                changed = form.is_valid() and record_answers(person, **form.consent_answers())
+        if refused:
+            messages.error(
+                request,
+                f"{tournament.name} is archived: you can withdraw a choice, but not make a new "
+                "one or confirm the notice.",
+            )
+        if changed:
+            messages.success(request, "Saved your answers.")
+        elif person is not None and not refused:
+            messages.info(request, "Nothing changed.")
+        return redirect("tournament:volunteer_data", slug=tournament.slug)

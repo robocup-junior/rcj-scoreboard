@@ -30,11 +30,13 @@ class ConsentFieldsMixin:
     ``notice`` is the text the tournament shows now (None: it has none, and nothing is
     confirmed). The tick is left out once the person confirmed that text
     (``notice_confirmed_at`` says when). It is required of someone who has no application here
-    yet; someone who has one is never held up by it.
+    yet; someone who has one is never held up by it, and is told when the text changed since
+    they confirmed it (``notice_earlier_at``).
     """
 
     notice = None
     notice_confirmed_at = None
+    notice_earlier_at = None
     boxes_help = BOXES_HELP
 
     def add_consent_fields(self, tournament, person=None) -> None:
@@ -42,6 +44,8 @@ class ConsentFieldsMixin:
         if person is not None and confirmed_current(person, self.notice):
             self.notice_confirmed_at = person.privacy_notice_at
         elif self.notice is not None:
+            if person is not None:
+                self.notice_earlier_at = person.privacy_notice_at
             self.fields[NOTICE_FIELD] = forms.BooleanField(
                 required=person is None,
                 label="I have read this privacy notice",
@@ -71,3 +75,15 @@ class ConsentForm(ConsentFieldsMixin, forms.Form):
     def __init__(self, *args, tournament, person, **kwargs):
         super().__init__(*args, **kwargs)
         self.add_consent_fields(tournament, person)
+
+    def withdraw_only(self) -> bool:
+        """Make the form one that can only withdraw (an archived tournament is read-only): the
+        tick goes, and a box that is not ticked cannot be. Returns whether the post asked for
+        one of those."""
+        tick = self.fields.pop(NOTICE_FIELD, None)
+        asked = tick is not None and bool(self.data.get(NOTICE_FIELD))
+        for name in BOX_FIELDS:
+            if not self.initial[name]:
+                self.fields[name].disabled = True
+                asked = asked or bool(self.data.get(name))
+        return asked

@@ -476,12 +476,13 @@ def test_the_page_is_one_form_in_order_with_its_buttons_at_the_end(client_for, t
     html = client_for("host").get(person_url(tour, referee.person)).content.decode()
 
     titles = re.findall(r'<div class="panel-title" id="([a-z-]+)-title">', html)
-    assert titles == ["roles", "availability", "referee", "about", "note", "notes", "account"]
+    cards = ["roles", "availability", "referee", "about", "note", "notes", "account", "consent"]
+    assert titles == cards
     assert html.count('id="person-form"') == 1
     assert html.index("person-header") < html.index('id="roles-title"')
     # Save and Cancel close the form; nothing is sticky; the page deletes nothing (Everyone does).
     form_end = html.index("</form>", html.index('id="person-form"'))
-    assert html.index('id="account-title"') < html.index(">Save</button>") < form_end
+    assert html.index('id="consent-title"') < html.index(">Save</button>") < form_end
     assert html.index(">Save</button>") < html.index(">Cancel</a>") < form_end
     assert "Delete" not in html[html.index('id="person-form"') :]
     assert "page-actions" not in html and "Delete referee record" not in html

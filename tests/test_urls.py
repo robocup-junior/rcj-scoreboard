@@ -471,6 +471,7 @@ EXPECTED_GATES = {
         "tournament:volunteer_form",
         "tournament:volunteer_retract",
         "tournament:volunteer_checklist",
+        "tournament:volunteer_data",
         "tournament:volunteer_ask",
     },
     "CapabilityRequiredMixin(VOLUNTEERS_MANAGE; has_required_role=_PersonPageMixin)": {

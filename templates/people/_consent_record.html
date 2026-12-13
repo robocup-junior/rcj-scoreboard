@@ -1,0 +1,24 @@
+{% load tz %}
+{% comment %} What is recorded of one volunteer's privacy answers (core.people.consent.consent_record), on
+  their own "Your data" page and on the staff's page of them. Needs ``consent``. {% endcomment %}
+{% if not consent.asked %}
+  <p class="mb-0" data-consent="not-asked"><span class="pill mute">not asked</span> Nothing is recorded: the application is older than the privacy notice, or the organizers entered it.</p>
+{% else %}
+  {% timezone tournament.timezone %}
+  <dl class="kv mb-0">
+    <dt>Privacy notice</dt>
+    <dd data-consent="notice">
+      {% if consent.notice %}
+        confirmed on {{ consent.notice_at|date:"j M Y, H:i" }} (the text of {{ consent.notice.created_at|date:"j M Y" }})
+        {% if consent.newer %}<span class="pill warn">newer text not confirmed</span>{% endif %}
+      {% else %}
+        not confirmed
+      {% endif %}
+    </dd>
+    {% for label, since in consent.boxes %}
+      <dt>{{ label }}</dt>
+      <dd data-consent="box">{% if since %}yes, since {{ since|date:"j M Y, H:i" }}{% else %}no{% endif %}</dd>
+    {% endfor %}
+  </dl>
+  {% endtimezone %}
+{% endif %}

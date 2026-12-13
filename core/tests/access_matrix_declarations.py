@@ -803,6 +803,13 @@ EXCEPTIONS: dict[str, Rule] = {
         "if any (a private tournament is a 404 for the rest; core/tests/test_retract.py)",
         denied=Outcome.NOT_FOUND,
     ),
+    "tournament:volunteer_data": Rule(
+        lambda c, w: c.sees(w.tournament.is_public),
+        "whoever can see the tournament: it shows and changes only the caller's own answers, "
+        "if they have an application (a private tournament is a 404 for the rest; "
+        "core/tests/test_consent_pages.py)",
+        denied=Outcome.NOT_FOUND,
+    ),
     **{
         name: Rule(
             lambda c, w: c.sees(w.tournament.is_public),

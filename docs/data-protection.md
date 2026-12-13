@@ -184,6 +184,37 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   - *The mailbox's password* is a deployment setting (`ENQUIRY_MAILBOXES`). It is not in the
     database, the audit log or any page.
 
+- **Volunteer privacy notice and the two opt-in boxes** (#692, proposed 2026-12-14, to be
+  confirmed by the owner):
+  - *What is asked:* the volunteer form and the join-link form show a privacy notice and two
+    boxes, both unticked: "Retain my data and my volunteering record for easier sign up in the
+    future" and "Notify me of other RoboCup and related events that are looking for
+    volunteers". Someone with no application at the tournament yet must confirm the notice to
+    send the form. Someone who already has one is shown the tick and is never held up by it.
+  - *What is kept:* on the volunteer's record of that tournament: which text of the notice they
+    confirmed and when, and since when each box is ticked. Every saved text of a notice is kept
+    and never changed, so the record names the words that were read.
+  - *The boxes are a record and nothing else.* No data is deleted, kept longer, copied to
+    another tournament or mailed because of them. Nothing is deleted automatically, whichever
+    box is ticked; the form says so next to the boxes. What happens to the data of people who
+    did not tick "Retain my data", and who may write to the people who ticked "Notify me", is
+    open (see Open).
+  - *Who writes the notice:* a site admin sets the site's text in the Django admin; until then
+    a built-in draft is shown. A tournament's organizers may replace it with their own text
+    (Volunteer applications, Settings). A blank site text with no tournament text means no
+    notice is shown and none is confirmed.
+  - *A changed notice:* nobody is e-mailed or blocked. The volunteer's page "Your data" and
+    their checklist say that the text changed since they confirmed it, and they can confirm
+    the new one there.
+  - *Who sees the answers:* the volunteer on "Your data", where they also change them, and
+    whoever may open the person's page (organizers, and a sport's committee for the people of
+    its sport), read-only. Not other tournaments.
+  - *Archived tournaments:* withdrawing a box works; ticking one or confirming the notice
+    there is refused.
+  - *Not asked:* people the organizers entered or imported, and applications from before the
+    notice, have no answer. Their pages say "not asked".
+  - *Audit log:* a changed answer is logged like any other change to the volunteer's record.
+
 ## Open
 
 - **Retention of team contact and mentor emails in the audit log.** Whether and when those
@@ -206,3 +237,15 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   in the same edit; review whether a separate confirmation from the contact is needed.
 - **Notifications are on by default.** Notifications are on by default; depending on how we
   notify, some form of authorization or consent may be needed. Review before production.
+- **Volunteers who did not tick "Retain my data"** (#692). The answer is recorded and nothing
+  is deleted. What should happen to their data, and when? A referee of a played match cannot
+  be deleted without changing the match record; their personal details could only be blanked.
+- **Writing to the people who ticked "Notify me of other events"** (#692). Who may read that
+  list or write to them, and for which events? Today nobody can: there is no list and no mail.
+- **Where the two answers belong** (#692). They are stored per tournament, on the volunteer's
+  record there. Should they belong to the account instead, so one answer covers every
+  tournament?
+- **A changed privacy notice** (#692). Should volunteers have to confirm the new text, and be
+  told by e-mail? Today their own page offers it and nothing else happens.
+- **The words of the built-in privacy notice** (#692) are a draft and need the owner's review.
+  So does who may edit the site's text, and what the notice says to minors.
