@@ -538,30 +538,23 @@ def stage_unfreeze(w):
     assert Match.objects.filter(pk=match.pk).exists()
 
 
-# -- Stage create and next stage: the ordering mixins lock the tournament first ---------
+# -- Stages step: saving the series locks the tournament first -----------------------------
 
 
 @writer
-def stage_create(w):
+def stage_series_save(w):
     yield w.tournament
     before = _pks(w.league.stages)
-    url = reverse(
-        "tournament:stage_create", kwargs={"slug": w.tournament.slug, "abbrev": w.league.abbrev}
-    )
+    url = reverse("tournament:stage_series", kwargs={"slug": w.tournament.slug})
+    a = w.league.abbrev
     response = w.client.post(
-        url, {"name": "Groups", "stage_type": STAGE_TYPE_ROUND_ROBIN, "rr_legs": 1}
-    )
-    _assert_locked_page(response)
-    assert _pks(w.league.stages) == before
-
-
-@writer
-def stage_create_next(w):
-    yield w.tournament
-    before = _pks(w.league.stages)
-    response = w.client.post(
-        _stage_url("stage_create_next", w.stage),
-        {"name": "Finals", "stage_type": STAGE_TYPE_SINGLE_ELIM, "se_bracket_size": 4},
+        url,
+        {
+            "save_league": a,
+            f"s.{a}.0.name": "Swiss",
+            f"s.{a}.0.kind": "swiss",
+            f"s.{a}.0.rounds": 1,
+        },
     )
     _assert_locked_page(response)
     assert _pks(w.league.stages) == before

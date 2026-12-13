@@ -166,10 +166,6 @@ UNLINKED_FOR_SPORT: dict[tuple[str, str], str] = {
         "a Rescue stage never locks its team list (only generated soccer fixtures do), so there "
         "is nothing to unlock"
     ),
-    ("tournament:stage_create_next", RESCUE): (
-        "the 'next stage' form builds a soccer stage plan; Rescue stages are added with "
-        "'+ New Rescue stage' (templates/league/detail.html)"
-    ),
 }
 
 
@@ -610,12 +606,11 @@ def reach_world(public: bool):
 
     The shared world (also used by the access matrix) is left alone; these are only added here:
 
-    * (the stages sit in this order: Bracket, Group, the stage Group feeds, Swiss; the League page
-      offers "Generate next stage now" only on the last stage)
+    * (the stages sit in this order: Bracket, Group, the stage Group feeds, Swiss)
     * a Swiss stage with round 1 generated (so its team list is locked) and reported, rounds
-      left: the fixtures page offers "Next round", the League page "Generate next stage now" and
-      "Unlock the team list", and the to-do list offers "Generate round 2" (``stage_next_round``,
-      ``stage_next_round_confirm``, ``stage_create_next``, ``stage_unfreeze``);
+      left: the fixtures page offers "Next round" and "Unlock the team list", and the to-do list
+      offers "Generate round 2" (``stage_next_round``, ``stage_next_round_confirm``,
+      ``stage_unfreeze``);
     * a finished round-robin stage that a later stage takes teams from: the League page's
       "Advance to ..." button (``advance_preview``);
     * an empty single-elimination stage: "Plan the bracket ahead" (``stage_plan_fixtures_confirm``);

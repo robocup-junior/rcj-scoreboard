@@ -25,16 +25,13 @@ class Outcome(enum.Enum):
 # ---------------------------------------------------------------------------
 # The declarations
 # ---------------------------------------------------------------------------
-
 # Shared-looking league views that only work on soccer leagues (a rescue league 404s for a host
 # too, and has its own ``rescue:stage_create``); the matrix does not point them at rescue.
 SOCCER_ONLY = frozenset(
     {
-        "tournament:stage_create",
         "tournament:stage_apply_suggestion",
         "tournament:stage_edit",
         "tournament:stage_delete",
-        "tournament:stage_create_next",
         "documents:reset",  # only a document made from a template has something to reset
     }
 )
@@ -179,12 +176,10 @@ CAPABILITIES = {
     "tournament:league_reorder": CapabilityRule(Cap.TOURNAMENT_LEAGUES_MANAGE, None),
     "tournament:league_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:league_delete": CapabilityRule(Cap.TOURNAMENT_LEAGUES_MANAGE, "league"),
-    "tournament:stage_create": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:stage_apply_suggestion": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:stage_reorder": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:stage_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:stage_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
-    "tournament:stage_create_next": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:entry_create": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:entry_populate_from_source": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:entry_bulk_update": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
@@ -207,7 +202,7 @@ CAPABILITIES = {
     "tournament:team_import_example": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:field_types": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     "tournament:field_type_delete": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
-    "tournament:stage_series": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:stage_series": CapabilityRule(Cap.LEAGUE_CONFIGURE, SOCCER),
     "tournament:join_link_settings": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:join_warning_done": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     # The Fields & rooms page: who sees the schedule opens it; each save checks the location.

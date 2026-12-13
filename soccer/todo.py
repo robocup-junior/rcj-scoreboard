@@ -322,7 +322,7 @@ def _setup_items(league, ctx, data, stages) -> list[TodoItem]:
             else "Swiss rounds, groups, knockout: add every stage the league plays."
         ),
         url=reverse("tournament:stage_series", kwargs={"slug": slug}) + f"#series-{league.abbrev}",
-        cap=Cap.TOURNAMENT_SETTINGS,
+        cap=Cap.LEAGUE_CONFIGURE,
         required=True,
         due=ctx.event_start,
         done=series.plan_complete(stages, wizard.series_meta(ctx.tournament), data.entered_groups),

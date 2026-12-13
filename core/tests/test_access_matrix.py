@@ -218,8 +218,8 @@ def _wrong_abbrev_expected(route, caller, method, *, public, sport):
         return _WRONG_ABBREV_HANDLER_STATUS.get(route.name, {}).get(method, 404)
     if caller.anonymous:
         return Outcome.LOGIN
-    # Stage creation resolves a soccer-only league while checking the capability.
-    if route.name in ("tournament:stage_create", "tournament:stage_apply_suggestion"):
+    # Applying a suggested format resolves a soccer-only league while checking the capability.
+    if route.name == "tournament:stage_apply_suggestion":
         return Outcome.NOT_FOUND
     if route.name in EXCEPTIONS:
         assert route.name.startswith("documents:review_"), (

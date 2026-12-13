@@ -720,18 +720,6 @@ def plays_final(row: Row) -> bool:
     return shows_third(row)
 
 
-def config_plays_final(config) -> bool:
-    """The same for a saved stage's config: a final (a bracket of 2, with or without its small
-    final) or a page playoff."""
-    return (
-        config is not None
-        and config.se_bracket_size is not None
-        and (
-            config.knockout_format in ("page_playoff", "final_third") or config.se_bracket_size == 2
-        )
-    )
-
-
 def last_round_default(rows: list[Row]) -> bool:
     """Whether "This is the last round" starts ticked on the last of ``rows`` (F04, P05a): only
     for a grand final (a knockout that plays the final). Any other plan (a lone Swiss or round
@@ -783,17 +771,6 @@ def next_row(rows: list[Row], team_count: int = 0) -> Row | None:
     return new_row(KNOCKOUT, size=f"round:{teams // 2}")
 
 
-def finals_after(stage) -> bool:
-    """Whether the knockout suggested after this saved stage follows its teams (``finals_for``):
-    after a Swiss or a round robin played as one table, not after a group phase (X03)."""
-    if stage.stage_type == STAGE_TYPE_SWISS:
-        return True
-    if stage.stage_type != STAGE_TYPE_ROUND_ROBIN:
-        return False
-    info = wizard.series_meta(stage.league.tournament).get(str(stage.pk), {})
-    return _group_count(stage, info) < 2
-
-
 def finals_for(team_count: int | None) -> tuple[str, bool]:
     """The knockout suggested after a Swiss or a round robin of ``team_count`` teams, as a
     ``knockout_choices`` value and its third-place tick: up to 5 teams the Final (1st v 2nd), 6
@@ -836,13 +813,11 @@ __all__ = [
     "SeriesError",
     "apply_series",
     "check",
-    "config_plays_final",
     "copy_preview",
     "copy_series",
     "copy_sources",
     "count_entries",
     "edited",
-    "finals_after",
     "finals_for",
     "knockout_choices",
     "last_round",

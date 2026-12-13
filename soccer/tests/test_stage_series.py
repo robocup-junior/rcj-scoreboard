@@ -405,19 +405,6 @@ def test_a_blank_type_row_is_kept_and_save_asks_for_the_type():
         series.check([row])
 
 
-def test_a_saved_final_plays_the_final_as_a_config_too(soccer_league):
-    series.apply_series(
-        soccer_league,
-        [
-            series.Row(name="Swiss", kind=series.SWISS, rounds=3),
-            series.Row(name="Final", kind=series.KNOCKOUT, size="2", third=True),
-        ],
-    )
-    swiss, final = soccer_league.stages.order_by("order")
-    assert series.config_plays_final(final.soccer_config)
-    assert not series.config_plays_final(swiss.soccer_config)
-
-
 def test_a_knockout_reads_no_intake_or_count_from_the_page():
     post = {
         "s.SR.0.name": "Swiss",
