@@ -65,6 +65,20 @@ def test_a_type_made_in_the_page_goes_into_the_map_and_can_be_placed(page, live_
     assert [e["tile"] for e in elements(page, "traffic-cone")] == [[2, 2, 0]]
 
 
+def test_a_new_type_can_carry_the_start_role_only_on_a_whole_tile(page, live_server):
+    open_public(page, live_server)
+    page.locator("[data-new-type] summary").click()
+    page.locator("[data-nt-name]").fill("Home")
+    page.locator('[data-nt-role] [data-value="start"]').click()
+    page.locator('[data-nt-placement] [data-value="wall"]').click()  # not a whole tile: no role
+    expect(page.locator('[data-nt-role] [data-value="start"]')).to_be_disabled()
+    page.locator('[data-nt-placement] [data-value="fill"]').click()
+    page.locator('[data-nt-role] [data-value="start"]').click()
+    page.locator("[data-nt-create]").click()
+    made = next(t for t in doc(page)["types"] if t["id"] == "home")
+    assert (made["placement"], made["role"]) == ("fill", "start")
+
+
 def test_the_name_of_a_new_type_is_asked_for(page, live_server):
     open_public(page, live_server)
     page.locator("[data-new-type] summary").click()

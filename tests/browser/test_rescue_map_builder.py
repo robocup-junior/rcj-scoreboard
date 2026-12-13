@@ -62,7 +62,7 @@ def test_shift_draws_one_straight_run_along_the_longer_way(host_page, smoke):
 
 
 def test_the_outer_wall_cannot_be_drawn_over_or_erased(host_page, smoke):
-    page, _ = maze(host_page, smoke)
+    page, _ = maze(host_page, smoke, start=(4, 3, 0))  # off the row the eraser crosses
     tool(page, "eraser")
     drag(page, (0.1, 0), (4.9, 0))
     assert walls(page) == []
@@ -112,7 +112,9 @@ HOSTILE_SVG = (
 def test_an_uploaded_svg_icon_is_drawn_as_an_image_and_no_script_in_it_runs(host_page, smoke):
     icon = {"kind": "svg", "value": HOSTILE_SVG}
     black = {**seed_types("maze")["black"], "icon": icon}
-    page, _ = maze(host_page, smoke, types=[black], placed=[("black", 1, 1, 0)])
+    page, _ = maze(
+        host_page, smoke, types=[seed_types("maze")["start"], black], placed=[("black", 1, 1, 0)]
+    )
     image = page.locator("g.med-fill image")
     expect(image).to_have_count(1)
     assert unquote(image.get_attribute("href")).startswith("data:image/svg+xml")
@@ -133,10 +135,16 @@ def test_an_uploaded_svg_icon_is_drawn_as_an_image_and_no_script_in_it_runs(host
 # --- region select ------------------------------------------------------------------------------
 
 
+def placed(page):
+    """The elements on the map but the Start one."""
+    return [e for e in elements(page) if e["type"] != "start"]
+
+
 def region_map(host_page, smoke):
     page, map_ = maze(
         host_page,
         smoke,
+        start=(4, 3, 0),  # outside the block
         walls=[(1, 1, 0, "north")],
         placed=[("black", 1, 1, 0), ("phi", 2, 1, 0, "south")],
     )
@@ -147,7 +155,7 @@ def region_map(host_page, smoke):
 def test_a_dragged_block_moves_with_what_is_in_it(host_page, smoke):
     page, _ = region_map(host_page, smoke)
     drag(page, (1.5, 1.5), (1.5, 2.5))  # grab a tile of the block and move it one down
-    assert sorted(e["tile"] for e in elements(page)) == [[1, 2, 0], [2, 2, 0]]
+    assert sorted(e["tile"] for e in placed(page)) == [[1, 2, 0], [2, 2, 0]]
     assert walls(page) == [(1, 2, 0, "north")]
 
 
@@ -165,7 +173,7 @@ def test_cut_takes_the_block_away_and_duplicate_makes_a_copy_beside_it(host_page
     assert sorted(e["tile"][:2] for e in elements(page, "black")) == [[1, 1], [1, 3]]
     page.keyboard.press("Control+x")
     assert [e["tile"][:2] for e in elements(page, "black")] == [[1, 1]]
-    assert len(elements(page)) == 2
+    assert len(placed(page)) == 2
 
 
 def test_the_arrow_keys_nudge_the_block_and_delete_clears_it(host_page, smoke):
@@ -173,7 +181,7 @@ def test_the_arrow_keys_nudge_the_block_and_delete_clears_it(host_page, smoke):
     page.keyboard.press("ArrowRight")
     assert [e["tile"][0] for e in elements(page, "black")] == [2]
     page.keyboard.press("Delete")
-    assert elements(page) == [] and walls(page) == []
+    assert placed(page) == [] and walls(page) == []
 
 
 def test_a_floating_tile_says_which_chain_of_walls_is_not_joined_to_the_outer_wall(
@@ -266,7 +274,7 @@ def test_a_victims_state_offers_unharmed_and_the_element_records_it(host_page, s
 
 
 def test_every_library_type_is_in_the_palette_and_arming_one_embeds_a_copy(host_page, smoke):
-    page, _ = maze(host_page, smoke, types=[seed_types("maze")["phi"]])
+    page, _ = maze(host_page, smoke, types=[seed_types("maze")["start"], seed_types("maze")["phi"]])
     assert "black" not in {t["id"] for t in doc(page)["types"]}
     expect(page.locator('.med-palette [data-arm="black"]')).to_have_count(1)
     arm(page, "black")
@@ -342,7 +350,7 @@ def test_fix_all_turns_victims_to_a_wall_that_exists_and_clears_their_marks(host
     expect(page.locator(".med-bad")).to_have_count(2)  # both are marked on the map
     page.locator("[data-fix-all]").click()
     expect(page.locator(".med-bad")).to_have_count(0)
-    assert {e["wall"] for e in elements(page)} == {"north"}
+    assert {e["wall"] for e in elements(page) if "wall" in e} == {"north"}
 
 
 # --- floors -------------------------------------------------------------------------------------

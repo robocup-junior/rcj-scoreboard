@@ -18,7 +18,7 @@ from django.views.generic import TemplateView, View
 from django_ratelimit.decorators import ratelimit
 
 from core.ratelimit import client_ip
-from rescue.elements.schema import EFFECTS
+from rescue.elements.schema import EFFECTS, ROLES
 from rescue.forms import RescueMapEditorForm, RescueMazeMapEditorForm
 from rescue.map_render import render_line_map_png, render_maze_map_png
 from rescue.maps import format as map_format
@@ -55,7 +55,12 @@ class BuilderView(TemplateView):
         if self.kind == MAZE:
             initial["league_type"] = builder["map_document"]["league_type"]
         return super().get_context_data(
-            **builder, public=True, form=form_class(initial=initial), type_effects=EFFECTS, **kwargs
+            **builder,
+            public=True,
+            form=form_class(initial=initial),
+            type_effects=EFFECTS,
+            type_roles=ROLES if self.kind == MAZE else {},
+            **kwargs,
         )
 
 

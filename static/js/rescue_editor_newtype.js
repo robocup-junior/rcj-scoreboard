@@ -36,7 +36,10 @@
     const holder = box.querySelector("[data-nt-fields]");
     const error = box.querySelector("[data-nt-error]");
     const placements = Array.from(box.querySelectorAll("[data-nt-placement] button"));
+    const roles = Array.from(box.querySelectorAll("[data-nt-role] button"));
+    const WHOLE_TILE = ["icon", "fill"]; // a role sits on a whole tile (rescue/elements/schema.py ROLE_PLACEMENTS)
     let placement = "icon";
+    let role = "";
     let fields = [];
 
     function fail(text) {
@@ -45,8 +48,19 @@
       return false;
     }
 
+    function showRole() {
+      roles.forEach((o) => {
+        o.classList.toggle("active", o.dataset.value === role);
+        o.setAttribute("aria-pressed", String(o.dataset.value === role));
+        o.disabled = !!o.dataset.value && !WHOLE_TILE.includes(placement);
+      });
+    }
+    roles.forEach((b) => b.addEventListener("click", () => { role = b.dataset.value; showRole(); }));
+
     placements.forEach((b) => b.addEventListener("click", () => {
       placement = b.dataset.value;
+      if (!WHOLE_TILE.includes(placement)) role = "";
+      showRole();
       placements.forEach((o) => {
         o.classList.toggle("active", o === b);
         o.setAttribute("aria-pressed", String(o === b));
@@ -115,7 +129,7 @@
       const effects = {};
       box.querySelectorAll("[data-nt-effect]").forEach((c) => { effects[c.dataset.ntEffect] = c.checked; });
       const type = {
-        id: slug(title, taken), name: title, group: GROUP, league: ed.doc.league, icon: null, placement,
+        id: slug(title, taken), name: title, group: GROUP, league: ed.doc.league, icon: null, placement, role,
         colour: colour.value, link: null, effects, fields: hand, source: "", hash: "",
       };
       ed.edit("new type", (d) => { P.addType(d, type); });
@@ -126,6 +140,7 @@
       box.open = false;
       ed.say(title + " is on this map's list now. Pick a tile, wall or corner to place it.");
     });
+    showRole();
     renderFields();
   }
 

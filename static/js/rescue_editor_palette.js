@@ -99,7 +99,7 @@
         b.appendChild(designThumb(d, ed.env.tileBase || ""));
         const label = el("span", { class: "med-chip-label" });
         label.appendChild(el("span", { class: "med-chip-name" }, d.name || id));
-        if (d.role && d.role !== "normal") label.appendChild(el("span", { class: "med-chip-sub muted" }, d.role + " tile"));
+        if (d.role && d.role !== "normal") label.appendChild(el("span", { class: "med-chip-sub muted" }, E.inspector.tileRoleName(d.role)));
         b.appendChild(label);
         if (ed.env.notes && ed.env.notes[id]) b.appendChild(el("span", { class: "pill warn", title: ed.env.notes[id].join("; ") }, "!"));
         if (i < 9 && ed.tool === "tile") b.appendChild(el("kbd", {}, String(i + 1)));

@@ -14,6 +14,15 @@
         <button type="button" class="btn btn-outline-secondary" aria-pressed="false" data-value="corner">In a corner</button>
       </div>
     </div>
+    {% if type_roles %}
+    <div class="mb-2" role="group" aria-label="Role" data-nt-roles>
+      <div class="inspector-note">Role <span class="muted">(what the route reads, for a whole tile only)</span></div>
+      <div class="btn-group btn-group-sm flex-wrap" data-nt-role>
+        <button type="button" class="btn btn-outline-secondary active" aria-pressed="true" data-value="">No role</button>
+        {% for role, label in type_roles.items %}<button type="button" class="btn btn-outline-secondary" aria-pressed="false" data-value="{{ role }}" title="{{ label }}">{{ role|capfirst }}</button>{% endfor %}
+      </div>
+    </div>
+    {% endif %}
     <label class="d-block mb-2">Colour
       <input type="color" class="form-control form-control-color" value="#6b7280" data-nt-colour>
     </label>

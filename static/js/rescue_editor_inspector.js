@@ -1,11 +1,11 @@
 /*
- * The docked inspector: what is selected, drawn from the type's fields. A selected element shows its
+ * What an info card shows (rescue_editor_cards.js holds the cards): the panel of a clicked element,
+ * tile or block, drawn from the type's fields. An element shows its
  * type, where it sits (with the turn buttons for a wall or corner), the linked rule set input's
  * map-side fields (they appear on their own; a field the link fixes is hidden; `tile` is computed and
  * read only) and the type's own hand fields (text, number, yes/no, choice; a cognitive target's rings
  * with the generator). Effects come from the type, never from a name. A selected tile shows what is
- * on it, why it is linear or floating (Maze) and its design (Line); a block shows what it holds; no
- * selection shows the map: size, shape, and the tool's hint.
+ * on it, why it is linear or floating (Maze) and its design (Line); a block shows what it holds.
  *
  * Browser: window.RCJEditor.inspector.
  */
@@ -29,6 +29,10 @@
     if (text !== undefined) node.textContent = text;
     return node;
   }
+
+  // What a Line tile design's role is called (rescue/maps/tile_library/connections.py ROLE_NAMES).
+  const TILE_ROLES = { start: "Start tile", end: "End tile", zone_entrance: "Evacuation entrance", zone_exit: "Evacuation exit" };
+  const tileRoleName = (role) => TILE_ROLES[role] || words(String(role).replace(/_/g, " "));
 
   function words(s) {
     return s ? s.charAt(0).toUpperCase() + s.slice(1) : "";
@@ -69,7 +73,7 @@
     return options;
   }
 
-  function mount(ed, host) {
+  function mount(ed) {
     const rings = root.RCJRings;
 
     function set(element, key, value, label) {
@@ -277,8 +281,12 @@
       const why = root.RCJMazeOverlay.why(a, ed.doc, tile);
       const p = el("p", { class: "inspector-why", "data-why": why.kind }, why.text);
       box.appendChild(p);
-      ed.why = why;
-      ed.emit("why");
+      // The map marks the chain of walls for the card the selection is on.
+      const s = ed.selection;
+      if (s && s.kind === "region" && s.x0 === tile[0] && s.y0 === tile[1] && s.x1 === tile[0] && s.y1 === tile[1]) {
+        ed.why = why;
+        ed.emit("why");
+      }
     }
 
     function lineTilePanel(tile, box) {
@@ -289,7 +297,7 @@
       }
       const design = ed.doc.tile_set.designs[found.design];
       box.appendChild(row("Design", el("p", { class: "inspector-value" }, design.name || found.design),
-        design.role !== "normal" ? "A " + design.role + " tile: exactly one connection." : ""));
+        design.role !== "normal" ? tileRoleName(design.role) + ": exactly one connection." : ""));
       box.appendChild(el("p", { class: "inspector-note", "data-tile-turn": "" }, "Turned " + found.rotation + "°" + (found.mirror ? ", mirrored" : "")));
       const actions = el("div", { class: "inspector-actions d-flex flex-wrap gap-2" });
       [["Turn right (R)", () => L.rotateTile(ed.doc, tile, 1), "turn"], ["Turn left (Shift+R)", () => L.rotateTile(ed.doc, tile, -1), "turn"], ["Mirror (M)", () => L.mirrorTile(ed.doc, tile), "mirror"]].forEach(([label, fn, name]) => {
@@ -354,66 +362,8 @@
       return box;
     }
 
-    // --- the map -------------------------------------------------------------------------------
-
-    function mapPanel() {
-      const box = el("div", { class: "inspector-body", "data-panel": "map" });
-      const d = ed.doc;
-      box.appendChild(el("h3", { class: "inspector-title" }, "The map"));
-      box.appendChild(el("p", { class: "inspector-sub muted" }, d.size.width + " × " + d.size.length + " tiles, " + d.size.floors + " floor" + (d.size.floors === 1 ? "" : "s") + (d.holes.length ? ", " + d.holes.length + " taken out" : "")));
-      if (d.league === "maze") {
-        const a = ed.derived("maze", (m) => root.RCJMazeOverlay.analyse(m));
-        box.appendChild(el("p", { class: "inspector-note", "data-overlay-summary": "" }, root.RCJMazeOverlay.summary(a)));
-      }
-      const sizing = el("div", { class: "inspector-size" });
-      D.SIDES.forEach((side) => {
-        const row2 = el("div", { class: "inspector-size-row d-flex gap-1 align-items-center" });
-        row2.appendChild(el("span", { class: "inspector-note" }, words(side) + ":"));
-        [[1, "+ " + (side === "north" || side === "south" ? "row" : "column")], [-1, "− " + (side === "north" || side === "south" ? "row" : "column")]].forEach(([delta, label]) => {
-          const b = el("button", { type: "button", class: "btn btn-sm", disabled: ed.locked, "data-resize": side + (delta > 0 ? "+" : "-") }, label);
-          b.addEventListener("click", () => ed.edit("resize", (m) => P.resize(m, side, delta)) && ed.emit("view"));
-          row2.appendChild(b);
-        });
-        sizing.appendChild(row2);
-      });
-      const floors = el("div", { class: "inspector-size-row d-flex gap-1 align-items-center" });
-      floors.appendChild(el("span", { class: "inspector-note" }, "Floors:"));
-      [[1, "+ floor"], [-1, "− floor"]].forEach(([delta, label]) => {
-        const b = el("button", { type: "button", class: "btn btn-sm", disabled: ed.locked, "data-floors": delta > 0 ? "+" : "-" }, label);
-        b.addEventListener("click", () => ed.edit("floors", (m) => P.resizeFloors(m, delta)));
-        floors.appendChild(b);
-      });
-      sizing.appendChild(floors);
-      box.appendChild(row("Size", sizing, "Rows and columns are added or taken off at the border, on every floor."));
-      box.appendChild(el("p", { class: "inspector-note muted" }, E.tools.TOOLS[ed.tool].hint));
-      return box;
-    }
-
-    // --- render --------------------------------------------------------------------------------
-
-    function render() {
-      ed.why = null;
-      const s = ed.selection;
-      let panel;
-      const focus = document.activeElement && host.contains(document.activeElement) ? document.activeElement : null;
-      const keep = focus && focus.matches("input") ? { name: focus.getAttribute("aria-label"), at: focus.selectionStart } : null;
-      if (s && s.kind === "element" && ed.element(s.id)) panel = elementPanel(ed.element(s.id));
-      else if (s && s.kind === "region" && s.z === ed.floor) {
-        const r = Sel.rectOf(s);
-        panel = r.x0 === r.x1 && r.y0 === r.y1 ? tilePanel([r.x0, r.y0, ed.floor]) : regionPanel(r);
-      } else panel = mapPanel();
-      host.replaceChildren(panel);
-      if (keep && keep.name) {
-        const again = host.querySelector('input[aria-label="' + keep.name + '"]');
-        if (again) { again.focus(); try { again.setSelectionRange(keep.at, keep.at); } catch (e) { /* a number box has no caret */ } }
-      }
-    }
-
-    ["select", "change", "floor", "tool"].forEach((n) => ed.on(n, render));
-    ed.on("live", () => {});
-    render();
-    return { render };
+    return { elementPanel, tilePanel, regionPanel };
   }
 
-  E.inspector = { mount, fieldsOf };
+  E.inspector = { mount, fieldsOf, tileRoleName };
 })(this);
