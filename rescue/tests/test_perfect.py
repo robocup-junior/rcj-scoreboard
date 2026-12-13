@@ -130,6 +130,22 @@ def test_a_perfect_maze_run_covers_smileys_too_in_the_same_rule_set():
     assert maximum_score(rules, doc)["score"] > 0
 
 
+def test_an_unharmed_smiley_scores_its_identification_and_no_kit_points():
+    # The bundled state field lists harmed and stable only: unharmed matches neither, with no error
+    rules = rule_set("Rescue Maze 2026/2027")
+    doc = maze_map(("smiley", {"state": "unharmed"}))
+    key = "smiley@0,0,0#north"
+
+    def score(**row):
+        return score_of(rules, doc, {"in_victims": {key: row}})
+
+    found = score(scored=True)
+    assert found > score()
+    assert score(scored=True, kits=2) == found
+    log = perfect_inputs(rules.effective_layout(), rules.definition, doc)
+    assert log["inputs"]["in_victims"][key] == {"scored": True, "kits": 0}
+
+
 def test_a_rule_set_with_an_extra_ticks_input_adds_its_points():
     graph = copy.deepcopy(ENTRIES["Rescue Line 2026"]["definition"])
     graph["nodes"] += [

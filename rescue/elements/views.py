@@ -41,9 +41,7 @@ def _summary(row_or_doc, names: dict[str, str]) -> dict:
     link = doc.get("link")
     return {
         "doc": doc,
-        "icon_html": mark_safe(icon["value"])
-        if icon and icon["kind"] == "svg" and icons.key_of(icon["value"])
-        else "",
+        "icon_html": icons.img(icon) if icon and icon["kind"] != "text" else "",
         "icon_text": icon["value"] if icon and icon["kind"] == "text" else "",
         "placement": PLACEMENT_LABELS.get(doc["placement"], doc["placement"]),
         "link": (
@@ -118,9 +116,8 @@ class TypeEditMixin:
             "league_label": LEAGUES[row.league],
             "back_url": self.back_url(),
             "can_delete": self.can_delete(),
-            "groups": sorted({g for g in self.group_names() if g}),
             "icon_buttons": [
-                (value, label, mark_safe(icons.ICONS.get(value, "")))
+                (value, label, self._icon_preview(form, value))
                 for value, label in form.fields["icon"].choices
             ],
             "link_groups": [
@@ -129,11 +126,12 @@ class TypeEditMixin:
             "effects": [form[f"effect_{name}"] for name in form.effect_names],
         }
 
-    def group_names(self):
-        row = self.type_row()
-        return RescueElementType.objects.filter(
-            tournament=row.tournament, league=row.league
-        ).values_list("group", flat=True)
+    @staticmethod
+    def _icon_preview(form, value):
+        """What a button of the icon choice shows: the built-in drawing, or the stored custom icon."""
+        if value == "keep":
+            return icons.img(form.doc["icon"], "#374151")
+        return mark_safe(icons.ICONS.get(value, ""))
 
     def type_post(self, request):
         row = self.type_row()
@@ -144,7 +142,7 @@ class TypeEditMixin:
             row.delete()
             messages.success(request, f"Deleted {name}. Maps keep the types they embed.")
             return redirect(self.back_url())
-        form = ElementTypeForm(row, request.POST)
+        form = ElementTypeForm(row, request.POST, request.FILES)
         if form.is_valid():
             form.save()
             messages.success(request, f"Saved {form.row.name}.")

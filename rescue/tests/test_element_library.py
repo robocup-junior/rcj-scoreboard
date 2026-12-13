@@ -5,6 +5,7 @@ import json
 
 import pytest
 from auditlog.models import LogEntry
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
 from core.tests.factories import UserFactory
@@ -241,7 +242,7 @@ def test_the_form_builds_the_type_with_icon_effects_link_values_and_hand_fields(
     doc = form.save().document
     assert doc["id"] == "cone" and doc["icon"] == {"kind": "svg", "value": icons.ICONS["flag"]}
     assert doc["link"] == {"input": "in_obstacle", "values": {}}
-    assert doc["effects"] == {"no_entry": False, "ends_stretch": True}
+    assert [n for n, on in doc["effects"].items() if on] == ["ends_stretch"]
     assert [f["key"] for f in doc["fields"]] == ["rings", "weight", "colour"]
     assert doc["fields"][2]["options"] == ["red", "blue"] and doc["fields"][1]["show_on_map"]
     assert (row.league, row.group, row.name) == ("line", "Mine", "Cone")
@@ -315,6 +316,74 @@ def test_the_form_says_in_a_sentence_what_is_wrong(change, field, said):
         assert field in form.errors
 
 
+SVG_FILE = (
+    b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8" onload="x()">'
+    b'<script>alert(1)</script><circle cx="4" cy="4" r="3"/></svg>'
+)
+
+
+def test_the_form_keeps_an_uploaded_icon_cleaned_and_a_second_save_keeps_or_removes_it():
+    row = new_row()
+    upload = SimpleUploadedFile("fake.png", SVG_FILE, content_type="image/png")  # the name lies
+    base = {"name": "Cone", "group": "Mine", "placement": "corner", "colour": "#2563eb"}
+    form = ElementTypeForm(row, {**base, "icon": "upload"}, {"icon_file": upload})
+    assert form.is_valid(), form.errors
+    icon = form.save().document["icon"]
+    assert icon["kind"] == "svg" and "<circle" in icon["value"]
+    assert "script" not in icon["value"] and "onload" not in icon["value"]
+    keep = ElementTypeForm(row, {**base, "icon": "keep"})
+    assert keep.is_valid() and keep.save().document["icon"] == icon
+    gone = ElementTypeForm(row, {**base, "icon": ""})
+    assert gone.is_valid() and gone.save().document["icon"] is None
+
+
+@pytest.mark.parametrize(
+    ("content", "icon"),
+    [(b"<?php echo 1;", "upload"), (b"GIF89a", "upload"), (SVG_FILE, "upload")],
+)
+def test_a_file_that_is_no_icon_is_refused_and_a_missing_one_is_asked_for(content, icon):
+    base = {"name": "Cone", "group": "Mine", "placement": "corner", "colour": "#2563eb"}
+    if content is SVG_FILE:
+        form = ElementTypeForm(new_row(), {**base, "icon": icon})  # picked "upload", no file
+        said = "Choose an SVG or PNG"
+    else:
+        files = {"icon_file": SimpleUploadedFile("icon.svg", content)}
+        form = ElementTypeForm(new_row(), {**base, "icon": icon}, files)
+        said = "SVG or a PNG"
+    assert not form.is_valid()
+    assert said in " ".join(form.errors["icon_file"])
+
+
+def test_a_group_is_picked_from_the_leagues_groups_or_made_in_place_and_a_colour_is_any_hex():
+    site(name="Other", id="other", group="Existing")
+    form = form_for(new_row())
+    offered = [value for value, _ in form.fields["group"].widget.choices]
+    assert offered == ["", "Existing", "__new__"]
+    made = form_for(
+        new_row(), group="__new__", group_new="  Fresh  ", colour="custom", colour_custom="#12AB9F"
+    )
+    assert made.is_valid(), made.errors
+    doc = made.save().document
+    assert (doc["group"], doc["colour"]) == ("Fresh", "#12ab9f")
+    unnamed = form_for(new_row(), group="__new__", group_new=" ")
+    assert not unnamed.is_valid() and "new group" in " ".join(unnamed.errors["group_new"])
+    assert form_for(new_row(), group="Existing", group_new="ignored").is_valid()
+    odd = form_for(new_row(), colour="custom", colour_custom="")
+    assert not odd.is_valid() and "colour must look like" in " ".join(odd.non_field_errors())
+
+
+def test_an_uploaded_icon_travels_in_the_map_file_and_is_checked_again_on_reading():
+    svg = "<svg xmlns='http://www.w3.org/2000/svg'>{}</svg>"
+    doc = line_doc(["h* h"])
+    gate = {"id": "gate", "name": "Gate", "league": "line", "placement": "icon"}
+    gate["icon"] = {"kind": "svg", "value": svg.format("<rect width='4' height='4'/>")}
+    read = map_format.read({**doc, "types": [*doc["types"], gate]})
+    assert "<rect" in next(t for t in read["types"] if t["id"] == "gate")["icon"]["value"]
+    gate["icon"] = {"kind": "svg", "value": svg.format("<g/>")}  # nothing left to draw
+    with pytest.raises(map_format.MapFormatError, match="Gate|gate"):
+        map_format.read({**doc, "types": [*doc["types"], gate]})
+
+
 # --- pages ------------------------------------------------------------------------------------
 
 
@@ -336,6 +405,8 @@ def test_the_site_page_loads_the_bundled_types_makes_a_new_one_copies_and_delete
         == 302
     )
     edit = reverse("rescue_elements:library_edit", kwargs={"pk": row.pk})
+    assert admin_client.get(edit).status_code == 200
+    assert admin_client.get(new).status_code == 200
     assert admin_client.post(edit, {**data, "name": "Cone", "group": ""}).status_code == 302
     assert admin_client.post(edit, {"action": "delete"}).status_code == 302
     assert not library.site_rows("line").filter(pk=row.pk).exists()

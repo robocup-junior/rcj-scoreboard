@@ -59,10 +59,11 @@
     return out;
   }
 
-  function optionList(f, type) {
+  function optionList(f, entry) {
     let options = (f.options || []).map((o) => (typeof o === "string" ? { key: o, label: words(o) } : o));
-    // The bundled Maze rules list only the scored states; a smiley can also be happy (unharmed).
-    if (f.key === "state" && E.draw.isSmiley(type) && !options.some((o) => o.key === "unharmed")) {
+    // The state of a victim (a type linked to a list that has one) is harmed, stable or unharmed,
+    // whatever the rules list: they decide what an unharmed victim scores (usually no kits).
+    if (f.key === "state" && entry.source === "input" && !options.some((o) => o.key === "unharmed")) {
       options = options.concat([{ key: "unharmed", label: "Unharmed" }]);
     }
     return options;
@@ -114,7 +115,7 @@
       if (f.kind === "rings") return ringsControl(element, type, f);
       if (f.kind === "choice") {
         const smiley = f.key === "state" && E.draw.isSmiley(type);
-        const items = optionList(f, type).map((o) => ({ key: o.key, label: smiley ? FACE_WORDS[o.key] || o.label : o.label, face: smiley }));
+        const items = optionList(f, entry).map((o) => ({ key: o.key, label: smiley ? FACE_WORDS[o.key] || o.label : o.label, face: smiley }));
         const current = value === undefined ? items[0] && items[0].key : value;
         return row(f.label, buttons(items, current, (k) => set(element, f.key, k), locked));
       }

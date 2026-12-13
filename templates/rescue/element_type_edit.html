@@ -7,14 +7,16 @@
 
 {% block tournament_content %}
 {% card title=row.pk|yesno:"Type,New type" subtitle=league_label %}
-<form method="post" data-element-form aria-label="{{ row.name|default:'New type' }}" novalidate>{% csrf_token %}
+<form method="post" data-element-form enctype="multipart/form-data" aria-label="{{ row.name|default:'New type' }}" novalidate>{% csrf_token %}
   {% for err in form.non_field_errors %}<div class="alert alert-danger" role="alert">{{ err }}</div>{% endfor %}
   <div class="row g-3 mb-3">
     <div class="col-md-6"><label class="form-label" for="{{ form.name.id_for_label }}">Name</label>{{ form.name }}
       {% for err in form.name.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}</div>
-    <div class="col-md-6"><label class="form-label" for="{{ form.group.id_for_label }}">Group</label>{{ form.group }}
-      <div class="form-text">{{ form.group.help_text }}{% if groups %} Now: {{ groups|join:", " }}.{% endif %}</div>
-      {% for err in form.group.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}</div>
+    <div class="col-md-6"><span class="form-label d-block">Group</span>{{ form.group }}
+      <div class="mt-2" data-group-new><label class="visually-hidden" for="{{ form.group_new.id_for_label }}">Name of the new group</label>{{ form.group_new }}</div>
+      <div class="form-text">{{ form.group.help_text }}</div>
+      {% for err in form.group.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}
+      {% for err in form.group_new.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}</div>
   </div>
 
   <div class="mb-3"><span class="form-label d-block">Icon</span>
@@ -25,9 +27,12 @@
       {% endfor %}
       <label class="visually-hidden" for="{{ form.icon_text.id_for_label }}">One to three characters for the icon</label>{{ form.icon_text }}
     </div>
-    <div class="form-text">An icon from the set, or one to three characters (a letter, a number). Optional.</div>
+    <div class="mt-2"><label class="form-label" for="{{ form.icon_file.id_for_label }}">Upload an icon</label>
+      <input type="file" class="form-control" name="icon_file" id="{{ form.icon_file.id_for_label }}" accept=".svg,.png,image/svg+xml,image/png"></div>
+    <div class="form-text">An icon from the set, one to three characters (a letter, a number), or your own SVG or PNG file (at most 64 KB; a PNG at most 256 x 256 pixels). An SVG is cleaned to plain shapes; scripts and links are dropped. Optional.</div>
     {% for err in form.icon.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}
     {% for err in form.icon_text.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}
+    {% for err in form.icon_file.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}
   </div>
 
   <div class="mb-3"><span class="form-label d-block">Placement</span>
@@ -42,6 +47,9 @@
       <input type="radio" class="btn-check" name="colour" id="colour-{{ forloop.counter }}" value="{{ hex }}"{% if form.colour.value|lower == hex %} checked{% endif %}>
       <label class="btn btn-sm border" for="colour-{{ forloop.counter }}" title="{{ hex }}" style="background:{{ hex }};width:2rem;height:2rem"><span class="visually-hidden">{{ hex }}</span></label>
       {% endfor %}
+      <input type="radio" class="btn-check" name="colour" id="colour-custom" value="custom"{% if form.colour.value == "custom" %} checked{% endif %}>
+      <label class="btn btn-sm btn-outline-secondary" for="colour-custom">Other colour</label>
+      <input type="color" class="form-control form-control-color" name="colour_custom" id="{{ form.colour_custom.id_for_label }}" value="{{ form.custom_colour }}" aria-label="Pick any colour" style="width:3rem">
     </div>
     {% for err in form.colour.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}
   </div>

@@ -3,6 +3,7 @@
 here the mouse and keys do the editing and the page is read. One rule a test."""
 
 import json
+from urllib.parse import unquote
 
 from playwright.sync_api import expect
 
@@ -96,6 +97,35 @@ def test_dragging_with_a_fill_type_paints_every_tile_it_crosses(host_page, smoke
     tool(page, "fill")
     drag(page, (1.5, 2.5), (3.5, 2.5))  # starting on a painted tile takes the paint off
     assert elements(page, "black") == []
+
+
+# --- icons --------------------------------------------------------------------------------------
+
+HOSTILE_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" onload="window.pwned = 1">'
+    '<script>window.pwned = 1</script><circle cx="5" cy="5" r="4" fill="currentColor"/></svg>'
+)
+
+
+def test_an_uploaded_svg_icon_is_drawn_as_an_image_and_no_script_in_it_runs(host_page, smoke):
+    icon = {"kind": "svg", "value": HOSTILE_SVG}
+    black = {**seed_types("maze")["black"], "icon": icon}
+    page, _ = maze(host_page, smoke, types=[black], placed=[("black", 1, 1, 0)])
+    image = page.locator("g.med-fill image")
+    expect(image).to_have_count(1)
+    assert unquote(image.get_attribute("href")).startswith("data:image/svg+xml")
+    assert "script" not in unquote(image.get_attribute("href"))  # the server cleaned it
+    # Even a document that was not cleaned (a draft) is drawn as an image, which runs nothing
+    drawn = page.evaluate(
+        """(svg) => {
+          const node = RCJEditor.draw.icon({ name: "x", icon: { kind: "svg", value: svg } }, 10, "#000");
+          document.querySelector("svg").appendChild(node);
+          return node.firstChild.tagName;
+        }""",
+        HOSTILE_SVG,
+    )
+    assert drawn == "image"
+    assert page.evaluate("window.pwned") is None
 
 
 # --- region select ------------------------------------------------------------------------------
@@ -215,6 +245,20 @@ def test_a_generated_target_shows_the_state_its_rings_make_and_a_ring_edit_follo
     rings = elements(page, "cognitive")[0]["attrs"]["rings"]
     assert rings[0] == "B"
     expect(page.locator(".rings-state")).to_have_attribute("data-state", rings_state(rings, RINGS))
+
+
+def test_a_victims_state_offers_unharmed_and_the_element_records_it(host_page, smoke):
+    page, _ = maze(host_page, smoke)
+    arm(page, "smiley")
+    click(page, 1.5, 1.1)
+    states = page.locator(".inspector-option[data-value]")
+    assert [b.get_attribute("data-value") for b in states.all()][-3:] == [
+        "harmed",
+        "stable",
+        "unharmed",
+    ]
+    page.locator('.inspector-option[data-value="unharmed"]').click()
+    assert elements(page, "smiley")[0]["attrs"]["state"] == "unharmed"
 
 
 def test_add_type_puts_a_copy_of_a_library_type_on_the_map_and_arms_it(host_page, smoke):

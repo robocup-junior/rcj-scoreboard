@@ -1,6 +1,7 @@
 /* The element type form: the values a link fixes appear for the chosen input, typing icon
- * characters picks "Characters", and the hand fields are a list of rows (add, remove) kept in one
- * hidden JSON input the server reads. */
+ * characters picks "Characters", choosing an icon file picks "Upload a file", the colour picker
+ * picks "Other colour", the group's text box shows when "New group..." is picked, and the hand
+ * fields are a list of rows (add, remove) kept in one hidden JSON input the server reads. */
 (function () {
   "use strict";
   var form = document.querySelector("[data-element-form]");
@@ -19,14 +20,29 @@
   });
   showLinkValues();
 
-  // --- icon characters pick the "Characters" button -------------------------------------------
-  var chars = form.querySelector('input[name="icon_text"]');
-  if (chars) {
-    chars.addEventListener("input", function () {
-      var radio = form.querySelector('input[name="icon"][value="text"]');
-      if (radio && chars.value) radio.checked = true;
+  // --- a typed or chosen value picks the radio that names it ----------------------------------
+  function picks(selector, radioName, value, when) {
+    var input = form.querySelector(selector);
+    if (!input) return;
+    input.addEventListener(when, function () {
+      var radio = form.querySelector('input[name="' + radioName + '"][value="' + value + '"]');
+      if (radio && input.value) radio.checked = true;
     });
   }
+  picks('input[name="icon_text"]', "icon", "text", "input");
+  picks('input[name="icon_file"]', "icon", "upload", "change");
+  picks('input[name="colour_custom"]', "colour", "custom", "input");
+
+  // --- "New group..." shows the text box for the new name ---------------------------------------
+  var newGroup = form.querySelector("[data-group-new]");
+  function showNewGroup() {
+    var picked = form.querySelector('input[name="group"]:checked');
+    if (newGroup) newGroup.hidden = !picked || picked.value !== "__new__";
+  }
+  form.addEventListener("change", function (e) {
+    if (e.target.name === "group") showNewGroup();
+  });
+  showNewGroup();
 
   // --- hand fields -----------------------------------------------------------------------------
   var holder = form.querySelector("[data-fields-editor]");

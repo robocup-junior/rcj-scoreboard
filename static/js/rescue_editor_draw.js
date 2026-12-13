@@ -120,14 +120,26 @@
     return (words.length > 1 ? words[0][0] + words[1][0] : words[0].slice(0, 2)).toUpperCase();
   }
 
-  // The icon of a type as a node centred on (0, 0) in a box of 2 * r: its svg, its text, or initials.
+  // The src of an svg or png icon for an <image>: an image never runs script or loads anything, so
+  // whatever a file or a draft holds is drawn without being parsed here. null: nothing to draw.
+  function iconSrc(ic, colour) {
+    if (ic.kind === "png" && /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(ic.value)) return ic.value;
+    if (ic.kind === "svg" && typeof ic.value === "string") {
+      return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(ic.value.replace(/currentColor/g, colour));
+    }
+    return null;
+  }
+
+  // The icon of a type as a node centred on (0, 0) in a box of 2 * r: its svg or png (as an image),
+  // its text, or initials.
   function icon(type, r, colour) {
     const g = svg("g", { class: "med-icon" });
     const ic = type.icon;
-    if (ic && ic.kind === "svg") {
-      const box = svg("g", { transform: "translate(" + -r + " " + -r + ") scale(" + (2 * r) / 24 + ")", style: "color:" + colour });
-      box.innerHTML = ic.value.replace(/^<svg[^>]*>/, "").replace(/<\/svg>\s*$/, "");
-      g.appendChild(box);
+    const src = ic && ic.kind !== "text" ? iconSrc(ic, colour) : null;
+    if (src) {
+      svg("image", { href: src, x: -r, y: -r, width: 2 * r, height: 2 * r, preserveAspectRatio: "xMidYMid meet" }, g);
+    } else if (ic && ic.kind !== "text") {
+      svg("text", { "text-anchor": "middle", "dominant-baseline": "central", "font-size": r * 1.15, "font-weight": 700, fill: colour }, g, initials(type.name));
     } else {
       svg("text", { "text-anchor": "middle", "dominant-baseline": "central", "font-size": r * (ic ? 1.5 : 1.15), "font-weight": 700, fill: colour }, g, ic ? ic.value : initials(type.name));
     }

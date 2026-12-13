@@ -1,9 +1,18 @@
 """The element type form (spec D61 to D64): one form for the site library and a tournament's copies.
 
-Name, group, icon (a built-in one or one to three characters), placement, colour, link to a rule set
-input with the values it fixes, effects and hand fields. It builds the type document and
+Name, group, icon (a built-in one, one to three characters, or an uploaded SVG or PNG), placement,
+colour (a swatch or any colour from the picker), link to a rule set input with the values it fixes,
+effects and hand fields. It builds the type document and
 :func:`rescue.elements.schema.validate_type` has the last word: what the schema refuses is shown as
 a plain sentence at the top.
+
+Call (group): the group is the pick list of this league's groups in the same place (the site library,
+or the tournament's copies) with a "New group..." row; picking it shows a text box, and its text
+becomes the group. The group is plain text in the type, so a group exists as long as a type is in it.
+
+Call (icon upload): a file is read by its content (:mod:`rescue.elements.icons_upload`: PNG or
+sanitised SVG, at most 64 KB), whatever its name says; a chosen file replaces the icon. "Remove icon"
+is the empty choice.
 
 Call (hand fields): the ``rings`` kind (a cognitive target, the state read from five rings) is not
 in the hand field editor's kinds; it is the tick "Cognitive target rings" of the form, available on
@@ -20,7 +29,7 @@ from django import forms
 from django.db import IntegrityError
 
 from core.web.widgets import PickList
-from rescue.elements import icons, library
+from rescue.elements import icons, icons_upload, library
 from rescue.elements.schema import EFFECTS, PLACEMENTS, ElementTypeError, validate_type
 from rescue.elements.seeds import COGNITIVE_RINGS
 from rescue.models import RescueElementType
@@ -48,6 +57,10 @@ PLACEMENT_LABELS = {
 }
 HAND_KINDS = (("text", "Text"), ("number", "Number"), ("tick", "Yes / no"), ("choice", "Choice"))
 RINGS_KEY = "rings"
+#: The group pick list's value for "New group...": the text box next to it holds the name.
+NEW_GROUP = "__new__"
+#: The colour radio's value for the picker next to the swatches.
+CUSTOM_COLOUR = "custom"
 NAME_MAX = RescueElementType._meta.get_field("name").max_length
 
 
@@ -104,10 +117,18 @@ class ElementTypeForm(forms.Form):
     group = forms.CharField(
         max_length=NAME_MAX,
         required=False,
-        widget=forms.TextInput(attrs={"class": "form-control"}),
+        widget=PickList(single=True, rows=6, label="Group", submit=False),
         help_text="Types of one group are copied and listed together, such as Maze victims 2027.",
     )
+    group_new = forms.CharField(
+        max_length=NAME_MAX,
+        required=False,
+        widget=forms.TextInput(
+            attrs={"class": "form-control", "placeholder": "Name of the new group"}
+        ),
+    )
     icon = forms.ChoiceField(required=False, widget=forms.RadioSelect)
+    icon_file = forms.FileField(required=False, widget=forms.ClearableFileInput)
     icon_text = forms.CharField(
         max_length=3,
         required=False,
@@ -117,6 +138,7 @@ class ElementTypeForm(forms.Form):
         choices=[(p, PLACEMENT_LABELS[p]) for p in PLACEMENTS], widget=forms.RadioSelect
     )
     colour = forms.CharField(max_length=7)
+    colour_custom = forms.CharField(max_length=7, required=False)
     link_input = forms.ChoiceField(
         required=False,
         widget=PickList(single=True, rows=6, label="Link", submit=False),
@@ -137,6 +159,7 @@ class ElementTypeForm(forms.Form):
         self.is_new = row.pk is None
         self.choices = library.link_choices(row.league, row.tournament)
         self.fields["icon"].choices = self._icon_choices(doc.get("icon"))
+        self.fields["group"].widget.choices = self._group_choices()
         self.fields["link_input"].choices = self._link_choices(doc.get("link"))
         self.effect_names = list(EFFECTS)
         for name, label in EFFECTS.items():
@@ -148,10 +171,29 @@ class ElementTypeForm(forms.Form):
     # -- what the form offers ------------------------------------------------------------------
 
     def _icon_choices(self, icon) -> list[tuple[str, str]]:
-        choices = [("", "No icon"), *icons.LABELS.items(), ("text", "Characters")]
-        if icon and icon["kind"] == "svg" and icons.key_of(icon["value"]) is None:
+        choices = [
+            ("", "Remove icon" if icon else "No icon"),
+            *icons.LABELS.items(),
+            ("text", "Characters"),
+            ("upload", "Upload a file"),
+        ]
+        if icon and self._is_custom(icon):
             choices.append(("keep", "Current icon"))
         return choices
+
+    @staticmethod
+    def _is_custom(icon) -> bool:
+        """An icon of the type that is none of the form's own: an uploaded svg or png."""
+        return icon["kind"] == "png" or (
+            icon["kind"] == "svg" and icons.key_of(icon["value"]) is None
+        )
+
+    def _group_choices(self) -> list[tuple[str, str]]:
+        names = RescueElementType.objects.filter(
+            tournament=self.row.tournament, league=self.row.league
+        ).values_list("group", flat=True)
+        groups = sorted({g for g in names if g} | {self.doc.get("group", "")} - {""})
+        return [("", "No group"), *[(g, g) for g in groups], (NEW_GROUP, "New group...")]
 
     def _link_choices(self, link) -> list[tuple[str, str]]:
         offered = [(c["id"], c["name"]) for c in self.choices]
@@ -187,11 +229,13 @@ class ElementTypeForm(forms.Form):
         icon = doc.get("icon")
         link = doc.get("link") or {}
         values = link.get("values") or {}
+        colour = doc.get("colour", PALETTE[1])
         initial = {
             "name": doc.get("name", ""),
             "group": doc.get("group", ""),
             "placement": doc.get("placement", "icon"),
-            "colour": doc.get("colour", PALETTE[1]),
+            "colour": colour if colour in PALETTE else CUSTOM_COLOUR,
+            "colour_custom": colour,
             "link_input": link.get("input", ""),
             "icon": "",
             "icon_text": "",
@@ -200,7 +244,11 @@ class ElementTypeForm(forms.Form):
         }
         if icon:
             initial["icon"] = (
-                "text" if icon["kind"] == "text" else icons.key_of(icon["value"]) or "keep"
+                "text"
+                if icon["kind"] == "text"
+                else "keep"
+                if self._is_custom(icon)
+                else icons.key_of(icon["value"])
             )
             initial["icon_text"] = icon["value"] if icon["kind"] == "text" else ""
         for name in self.effect_names:
@@ -213,18 +261,27 @@ class ElementTypeForm(forms.Form):
 
     @property
     def swatches(self) -> list[str]:
-        current = (self.data.get("colour") if self.is_bound else self.initial.get("colour")) or ""
-        return [*PALETTE, current] if current and current.lower() not in PALETTE else list(PALETTE)
+        return list(PALETTE)
+
+    @property
+    def custom_colour(self) -> str:
+        """The picker's value: the colour typed or stored as ``#rrggbb`` (a color input shows no other)."""
+        value = (self["colour_custom"].value() or "").lower()
+        if re.fullmatch(r"#[0-9a-f]{3}", value):
+            value = "#" + "".join(c * 2 for c in value[1:])
+        return value if re.fullmatch(r"#[0-9a-f]{6}", value) else PALETTE[1]
 
     # -- reading -------------------------------------------------------------------------------
 
     def _icon(self, data):
+        if data.get("icon_file"):  # a chosen file wins over the buttons
+            return data["icon_file"]
         choice = data.get("icon")
         if choice == "text":
             return {"kind": "text", "value": data["icon_text"]}
         if choice == "keep":
             return self.doc.get("icon")
-        return {"kind": "svg", "value": icons.ICONS[choice]} if choice else None
+        return {"kind": "svg", "value": icons.ICONS[choice]} if choice in icons.ICONS else None
 
     def _link(self, data):
         input_id = data.get("link_input")
@@ -268,15 +325,25 @@ class ElementTypeForm(forms.Form):
         return {
             "id": old.get("id") or library.free_id(data["name"], league, row.tournament),
             "name": data["name"].strip(),
-            "group": data["group"].strip(),
+            "group": data["group"],
             "league": league,
             "icon": self._icon(data),
             "placement": data["placement"],
-            "colour": data["colour"],
+            "colour": data["colour_custom"] if data["colour"] == CUSTOM_COLOUR else data["colour"],
             "link": self._link(data),
             "effects": effects,
             "fields": self._fields(data),
         }
+
+    def clean_icon_file(self):
+        """The icon of the uploaded file (read by content), or None when there is no file."""
+        upload = self.cleaned_data.get("icon_file")
+        if not upload:
+            return None
+        try:
+            return icons_upload.from_upload(upload.read(icons_upload.MAX_BYTES + 1))
+        except icons_upload.IconError as error:
+            raise forms.ValidationError(str(error)) from None
 
     def clean_fields_json(self):
         value = self.cleaned_data["fields_json"]
@@ -290,6 +357,15 @@ class ElementTypeForm(forms.Form):
         if data.get("icon") == "text" and not data.get("icon_text"):
             self.add_error("icon_text", "Type the one to three characters of the icon.")
             return data
+        if data.get("icon") == "upload" and not data.get("icon_file"):
+            self.add_error("icon_file", "Choose an SVG or PNG file to upload.")
+            return data
+        data["group"] = (data.get("group") or "").strip()
+        if data["group"] == NEW_GROUP:
+            data["group"] = (data.get("group_new") or "").strip()
+            if not data["group"]:
+                self.add_error("group_new", "Type the name of the new group.")
+                return data
         try:
             self.cleaned_doc = validate_type(self.document())
         except forms.ValidationError as error:
