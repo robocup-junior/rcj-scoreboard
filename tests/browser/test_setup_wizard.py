@@ -108,8 +108,8 @@ def test_ck_setup3_16_to_22_markers_on_setup_options(host_page, smoke, screensho
     # and back: ticking the role again marks it default, unticking Public likewise
     first_role.locator('input[type="checkbox"]').check()
     expect(first_role).to_have_attribute("data-chip", "default")
-    # The open list is a fixed panel over the Public box (above it when the page is scrolled
-    # down), and it follows a scroll one frame late: a click on Public beats it only by luck.
+    # The open list covers the Public box and no scroll position clears both it and the sticky
+    # header: a click on Public landed only in the frame after a scroll, before the list moved.
     host_page.keyboard.press("Escape")
     expect(roles.locator("[data-pl-pop-panel]")).to_be_hidden()
     public.locator('input[type="checkbox"]').uncheck()
