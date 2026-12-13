@@ -402,6 +402,7 @@ def _global_kwargs(route: Route, world: World) -> dict:
         "id": 1,
         "app_label": "core",
         "url": "nothing-here/",
+        "league": "line",  # the league of a new site element type
     }
     values["team_pk"] = world.team[SOCCER].pk
     if route.name == "core:ical_feed":

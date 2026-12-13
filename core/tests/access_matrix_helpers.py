@@ -574,7 +574,6 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
         "number": world.match.number if "/matches/" in path else world.robot.number,
         "rule_set": world.rule_set.pk,
         "element": world.element_type.pk,
-        "league": "line",  # the league of a new site element type
         "module_pk": world.module.pk,
         "photo_pk": world.photo.pk,
         "key": world.answer_image.access_key,
