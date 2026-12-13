@@ -49,7 +49,7 @@ class FinalRankingPublishView(_PublishView):
                 f"The final ranking of {league.name} is now public (with the places you set by "
                 "hand, if any)."
                 if publish
-                else f"The final ranking of {league.name} is internal again: the public sees the "
+                else f"The final ranking of {league.name} is unpublished: the public sees the "
                 "live standings only.",
             )
         else:

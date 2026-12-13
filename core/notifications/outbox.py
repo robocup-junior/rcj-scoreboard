@@ -246,7 +246,7 @@ def _drop_reason(delivery: OutboundEmail, now, *, conf=None, recipients=None, it
 
 def _refresh_waiting_reminder(delivery, item, tournament):
     """Update an unsent same-start reminder instead of losing its consumed reminder point."""
-    from core.notifications.planner import _describe_change, fmt_when
+    from core.notifications.planner import CHANGED_SINCE, _describe_change, fmt_when
 
     payload = dict(delivery.payload)
     tz = tournament_tz(tournament)
@@ -265,8 +265,17 @@ def _refresh_waiting_reminder(delivery, item, tournament):
         payload["heading"] = f"Coming up at {fmt_when(item.start, tz)}"
     if Kind.CHANGE in delivery.types:
         previous = payload["change_from"] if "change_from" in payload else payload["item_fp"]
-        state = NotifiedItemState(title=item.title, notified_fp=previous, current_fp=item.fp)
-        parts.append({"type": Kind.CHANGE, "scope": scope, "line": _describe_change(state, tz)})
+        state = NotifiedItemState(
+            title=item.title, item_key=item.key, notified_fp=previous, current_fp=item.fp
+        )
+        line, change = _describe_change(state, tz)
+        if Kind.REMINDER in delivery.types:  # as the planner wrote it
+            line = f"{CHANGED_SINCE}: {line}"
+            change = change and {**change, "lead": CHANGED_SINCE}
+        part = {"type": Kind.CHANGE, "scope": scope, "line": line}
+        if change:
+            part["change"] = change
+        parts.append(part)
     payload["parts"] = parts
     payload["item_fp"] = item.fp
     delivery.payload = payload

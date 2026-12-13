@@ -130,6 +130,14 @@ CAPABILITIES = {
         Cap.SCHEDULE_VIEW, None, post=Cap.TOURNAMENT_SETTINGS
     ),
     "tournament:event_category_delete": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:badge_setup": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:badge_sample": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:badge_kind_create": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:badge_kind_edit": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:badge_kind_delete": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:custom_badge_create": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:custom_badge_edit": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:custom_badge_delete": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:contact_kinds": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:contact_kind_delete": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:team_event_people": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
@@ -143,6 +151,7 @@ CAPABILITIES = {
     "tournament:team_event_cancel": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:team_event_reinstate": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:team_event_discard": CapabilityRule(Cap.SCHEDULE_EDIT, None),
+    "tournament:team_event_take_back": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:team_event_delete": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:delete": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:archive": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
@@ -194,6 +203,7 @@ CAPABILITIES = {
     "tournament:team_create": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:team_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:team_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "tournament:team_withdraw": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:team_import": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:team_import_confirm": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:team_import_template": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
@@ -235,6 +245,8 @@ CAPABILITIES = {
     "tournament:people": CapabilityRule(
         Cap.VOLUNTEERS_MANAGE, None, post=Cap.TOURNAMENT_HOSTS_MANAGE
     ),
+    # The PDF of the picked badges: the same rows as the GET (a committee's own sport).
+    "tournament:people_badges_pdf": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
     "tournament:person_create": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
     "tournament:people_inline_assign": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
     "tournament:activity": CapabilityRule(Cap.TOURNAMENT_ACTIVITY_VIEW, None),
@@ -361,6 +373,7 @@ CAPABILITIES = {
     "rescue:ranking_runs": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:ranking_documents": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:stage_create": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:stage_status": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_maps": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_map_editor": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_map_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
@@ -410,6 +423,7 @@ MEMBERS = frozenset(
         "tournament:entry_list",
         "tournament:team_list",
         "tournament:team_list_all",
+        "tournament:team_badges_pdf",
         "tournament:referee_list",
         "tournament:referee_detail",
         "tournament:referee_matches",
@@ -422,7 +436,10 @@ MEMBERS = frozenset(
 # (they do not use ``required_caps``). Anyone lacking it, a visitor included, gets a 403 (or the
 # 404 of a closed page). A value may be
 # ``(cap, sport)`` when the cap is read in one sport.
-PUBLIC_POST: dict[str, tuple[Cap, str]] = {}
+PUBLIC_POST: dict[str, Cap | tuple[Cap, str]] = {
+    # The PDF of the Teams badges: contact names, in the leagues where the caller reads them.
+    "tournament:team_badges_pdf": Cap.TEAMS_PII_VIEW,
+}
 
 # Views that, once the gate lets a caller in, look up an object named in the POST body and 404
 # when an empty POST names none. For them "allowed" is a 404 on POST; a denied caller still sees
@@ -486,6 +503,7 @@ NEEDS_SCHEDULABLE_LEAGUE = frozenset(
         "tournament:team_event_cancel",
         "tournament:team_event_reinstate",
         "tournament:team_event_discard",
+        "tournament:team_event_take_back",
         "tournament:team_event_delete",
     }
 )
@@ -520,9 +538,11 @@ OBJECT_SPORT_403: dict[str, tuple[Cap, str | None]] = {
     "cabinet:file": (Cap.TEAM_RESOURCES, RESCUE),
 }
 # The same for writes only: reading a checklist of another sport (to copy or assign it) stays
-# open, changing one does not.
+# open, changing one does not. Taking back a calendar item stays with the leagues the caller
+# schedules, as publishing does (an item of another league is edited with a confirmation only).
 OBJECT_SPORT_403_ON_POST: dict[str, tuple[Cap, str | None]] = {
     "inspection:checklist_edit": (Cap.LEAGUE_CONFIGURE, None),
+    "tournament:team_event_take_back": (Cap.SCHEDULE_EDIT, None),
 }
 
 # Views whose URL carries a credential (a key or a signed-in team) instead of a role: no
@@ -682,6 +702,11 @@ EXCEPTIONS: dict[str, Rule] = {
         lambda c, w: c.referee_linked,
         "the caller is a referee of this tournament (404 for everyone else, organizers too)",
         denied=Outcome.NOT_FOUND,
+    ),
+    # The old "My matches" address: a redirect to My schedule, which gates the page, for whoever
+    # sees the tournament.
+    "tournament:my_matches_old": Rule(
+        lambda c, w: True, "whoever sees the tournament: a redirect to My schedule, which gates it"
     ),
     "tournament:application_decide": Rule(
         lambda c, w: (

@@ -171,6 +171,12 @@ Small status tag. Variants: `.ok .accent .mute .warn .danger`.
 
 **Never invent a new color for a status — map to one of these.**
 
+The publish state of a match or calendar item is always `{% publish_pill state %}` (`{% load ui %}`;
+`state` is the item's `publish_state`, optional `title=` a tooltip): "Not published" (mute),
+"Published" (ok) or "Published, changed since" (warn). Never write these words or their pill by hand.
+A script that needs the words reads them from `{% publish_words %}` (a JSON script `#publish-words`
+keyed `draft`, `published`, `changed`), as the calendar does.
+
 ### `.lg-code`
 League abbreviation chip. Bigger than a pill; used beside league
 names on headings.

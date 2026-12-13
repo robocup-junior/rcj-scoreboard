@@ -1,4 +1,4 @@
-{% load static picklist_tags form_extras %}
+{% load static picklist_tags form_extras ui %}
 <link rel="stylesheet" href="{% static 'css/calendar_app.css' %}">
 {# The calendar component (page and fixtures embed). Context: see core.calendar.component.app_page_context; embed_stage names the stage of an embed; venue is the Fields & rooms page (core.views.locations: locations and venue-wide items, a Show filter, "+ Add fields"). #}
 <div class="cal2{% if embed_stage %} cal2-embed{% endif %}{% if venue %} cal2-venue{% endif %}{% if add_preview %} cal2-addpreview{% endif %}" id="cal-app" data-csrf="{{ csrf_token }}" data-view="{{ view }}" data-level="{{ level }}" data-day="{{ day }}"{% if venue %} data-venue="1"{% endif %}{% if embed_stage %} data-stage="{{ embed_stage }}"{% endif %}{% if compact %} data-compact="1"{% endif %}{% if slice.toggle %} data-slice-toggle="1"{% endif %}{% if slice.tables is not None %} data-slice-tables="{{ slice.tables_csv }}"{% endif %}{% if not slice.events_lane %} data-slice-lane="0"{% endif %}{% if slice.paint %} data-slice-paint="1"{% endif %}{% if grid_size is not None %} data-grid-size-url="{% url 'tournament:calendar_grid_size' slug=tournament.slug %}{% if venue %}?page=venue{% endif %}"{% endif %}>
@@ -139,7 +139,7 @@
         <button type="button" class="btn btn-sm btn-primary" data-pub-open aria-haspopup="menu" aria-expanded="false">Publish <span class="cal2-caret" aria-hidden="true">&#9662;</span></button>
         <span class="cal2-pubmenu" role="menu" aria-label="Publish" data-pub-menu hidden>
           <button type="button" role="menuitem" data-pub-verb="publish">Publish the selected</button>
-          <button type="button" role="menuitem" data-pub-verb="unpublish">Make the selected internal</button>
+          <button type="button" role="menuitem" data-pub-verb="unpublish">Unpublish the selected</button>
           <button type="button" role="menuitem" data-pub-verb="hide_placeholders" data-pub-open-side hidden title="Teams and the public see 'Opponent to be decided' where a side is still open">Public: show 'Opponent to be decided'</button>
           <button type="button" role="menuitem" data-pub-verb="show_placeholders" data-pub-open-side hidden title="Teams and the public see where the open side comes from, such as 'Winner of SF1'">Public: show 'Winner of &hellip;'</button>
         </span>
@@ -243,6 +243,7 @@
   <div class="cal2-toast" data-toast role="status" aria-live="polite" hidden></div>
 </div>
 {{ data|json_script:"cal-data" }}
+{% publish_words %}
 {{ page_state|json_script:"cal-state" }}
 <script src="{% static 'js/calendar_range.js' %}" defer></script>
 <script src="{% static 'js/reminder_rows.js' %}" defer></script>

@@ -2,8 +2,10 @@
 
 ``html_to_text`` keeps what a reader needs from a simple host-authored email:
 paragraphs and line breaks stay as line breaks, list items get a dash, and a
-link becomes ``text (url)`` (just ``url`` when the text already is the URL).
-Script and style content is dropped. Entities are unescaped.
+link becomes a bracketed reference, ``text [1]``, with the list of addresses
+(``[1] url``) at the end; a link to the same address keeps its number. A link
+whose text already is the URL stays just the URL. Script and style content is
+dropped. Entities are unescaped.
 """
 
 import re
@@ -20,6 +22,8 @@ class _TextExtractor(HTMLParser):
         self._skip_depth = 0
         self._href: str | None = None
         self._link_text: list[str] = []
+        #: The referenced addresses, in the order of their numbers.
+        self.links: list[str] = []
 
     def _emit(self, text: str) -> None:
         if self._href is not None:
@@ -56,7 +60,9 @@ class _TextExtractor(HTMLParser):
             elif not text:
                 out = href
             else:
-                out = f"{text} ({href})"
+                if href not in self.links:
+                    self.links.append(href)
+                out = f"{text} [{self.links.index(href) + 1}]"
             self._href = None
             self._link_text = []
             self.parts.append(out)
@@ -72,7 +78,7 @@ class _TextExtractor(HTMLParser):
 
 
 def html_to_text(html: str) -> str:
-    """Return a plain-text version of ``html`` with links, paragraphs and breaks kept."""
+    """Return a plain-text version of ``html`` with paragraphs, breaks and numbered links."""
     if not html:
         return ""
     extractor = _TextExtractor()
@@ -83,4 +89,7 @@ def html_to_text(html: str) -> str:
     text = "\n".join(lines)
     while "\n\n\n" in text:
         text = text.replace("\n\n\n", "\n\n")
-    return text.strip()
+    text = text.strip()
+    if extractor.links:
+        text += "\n\n" + "\n".join(f"[{n}] {url}" for n, url in enumerate(extractor.links, 1))
+    return text

@@ -112,7 +112,7 @@ CAP_LABELS: dict[Cap, str] = {
     Cap.INTERVIEW_SCORE: "Score the team interviews assigned to them",
     Cap.SOCCER_MODULES_MANAGE: "Register, edit and delete communication modules",
     Cap.MAIL_SEND: "Email teams of the sport and read the outgoing messages",
-    Cap.MAIL_TEMPLATES_MANAGE: "Create, edit and delete email templates",
+    Cap.MAIL_TEMPLATES_MANAGE: "Create, edit and delete message templates",
     Cap.TOURNAMENT_SETTINGS: "Change or delete the tournament and its schedule settings",
     Cap.TOURNAMENT_LEAGUES_MANAGE: "Create, delete and reorder leagues",
     Cap.TOURNAMENT_FIELDS_MANAGE: "Create and change fields and their availability",

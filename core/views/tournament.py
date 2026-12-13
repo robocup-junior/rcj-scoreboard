@@ -65,10 +65,8 @@ from core.web.crud import (
     UniqueRaceMixin,
 )
 from core.web.landing import (
-    LANDED_COOKIE,
     interview_todo_lines,
     landing_tournament_url,
-    mark_landed,
     review_todo_lines,
     team_cards,
     tournament_cards,
@@ -85,7 +83,8 @@ class HomeView(TemplateView):
 
     When the caller has a landing tournament (``landing_tournament``: their one own tournament,
     else the active one), a ``/`` that does not come from a page of this site goes to its
-    dashboard instead, once per tournament (``LANDED_COOKIE``)."""
+    dashboard instead, every time. The logo and the Home link send a referer from this site, so
+    they still reach Home."""
 
     template_name = "home.html"
 
@@ -93,13 +92,8 @@ class HomeView(TemplateView):
         from_inside = url_has_allowed_host_and_scheme(
             request.headers.get("referer"), allowed_hosts={request.get_host()}
         )
-        if (
-            not from_inside
-            and (url := landing_tournament_url(request.user))
-            and request.COOKIES.get(LANDED_COOKIE) != url
-        ):
-            # A HEAD (a link preview, a monitor) doesn't use up the one redirect.
-            return mark_landed(redirect(url), url) if request.method == "GET" else redirect(url)
+        if not from_inside and (url := landing_tournament_url(request.user)):
+            return redirect(url)
         return super().get(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):

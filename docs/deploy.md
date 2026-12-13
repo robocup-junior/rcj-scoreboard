@@ -148,6 +148,18 @@ House style matches `rcj-slot-manager`.
   otherwise); `db` has a `pg_isready` healthcheck and `web` waits for
   it to be healthy.
 
+## Notes for the badges release
+
+Badges have kinds (with a colour band or artwork), hosts add other badges for people with no
+role, and the badge size is set per tournament. Until the first production deploy the change
+lives in core `0001_initial`, not in a new migration: it creates `BadgeKind`, `CustomBadge` and
+`BadgeLayout`. `migrate` does nothing on a database that already has core `0001` applied, and the
+badge pages then fail on the missing tables. Wipe it (`down -v`) and migrate fresh.
+
+The PDF is drawn on the server with ReportLab, in Source Sans Pro (from the
+`font-source-sans-pro` package) and the built-in CJK fonts; the image has no extra system
+packages to install.
+
 ## Notes for the round-robin legs release
 
 A round robin can have 1 to 10 legs (a triple round robin is 3). Until the first production deploy
@@ -389,8 +401,12 @@ In addition to Django request counts and latencies, use these PromQL queries.
   discussed on #184) and no worker is deployed yet: until something calls the command,
   messages stay queued and the Notifications settings page shows "Not running".
   **Test mode:** unless `RCJ_PRODUCTION=1` is set, no mail is delivered: outgoing mail is
-  marked sent with the reason "would have been sent (test mode)", links fall back to
-  `http://localhost:8000` and every signed-in user sees a "Test mode" strip. Production
+  marked sent with the reason "would have been sent (test mode)" and every signed-in user
+  sees a "Test mode" strip. Without `PUBLIC_BASE_URL`, links in mail and calendar feeds use
+  the address the instance's pages are served on (for example `http://localhost:8040`),
+  which the notifier command finds in the shared cache (`CACHE_URL`); only before the first
+  page was served, or with the default per-process cache, do they fall back to
+  `http://localhost:8000`. Production
   **must** set `RCJ_PRODUCTION=1` (the variable name is to be confirmed with mrshu).
   `PUBLIC_BASE_URL` should be set (links in mails cannot come from a request; without it
   mail waits in the outbox, marked "PUBLIC_BASE_URL is not set"); the

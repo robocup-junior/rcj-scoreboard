@@ -202,3 +202,21 @@ def test_ck_setup3_69_grid_start_sits_with_the_hours(host_page, smoke):
     # a Rescue league has no grid
     if host_page.locator("input[name=league_type]:not([disabled])").count():
         pick(host_page.locator("#id_league_type"), value="rescue")
+
+
+def test_add_league_asks_what_it_plays_then_fills_in_a_standard_league(host_page, smoke):
+    from core.league_catalog import BY_KEY
+
+    maze = BY_KEY["rescue_maze"]
+    host_page.goto(f"/t/{smoke.tournament.slug}/leagues/new/")
+    # Nothing is picked yet: no standard leagues and no soccer settings until the host answers.
+    expect(host_page.locator("#id_template_rescue_label")).to_be_hidden()
+    expect(host_page.locator("#id_template_soccer_label")).to_be_hidden()
+    expect(host_page.get_by_text("Soccer scoring")).to_be_hidden()
+    pick(host_page.locator("#id_league_type"), value="rescue")
+    expect(host_page.locator("#id_template_rescue_label")).to_be_visible()
+    expect(host_page.locator("#id_template_soccer_label")).to_be_hidden()
+    pick(host_page.locator("#id_template_rescue"), value=maze.key)
+    expect(host_page.locator("#id_name")).to_have_value(maze.name)
+    expect(host_page.locator("#id_abbrev")).to_have_value(maze.abbrev)
+    expect(host_page.locator("#id_template_rescue_label")).to_be_visible()

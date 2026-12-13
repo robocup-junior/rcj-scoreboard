@@ -53,6 +53,7 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(SCHEDULE_EDIT; has_required_role=_EventObjectMixin)": {
         "tournament:team_event_cancel",
         "tournament:team_event_discard",
+        "tournament:team_event_take_back",
         "tournament:team_event_delete",
         "tournament:team_event_edit",
         "tournament:team_event_reinstate",
@@ -84,6 +85,7 @@ EXPECTED_GATES = {
         "tournament:todo_dismiss",
         "tournament:todo_restore",
         "rescue:stage_create",
+        "rescue:stage_status",
         "rescue:stage_map_delete",
         "rescue:stage_map_editor",
         "rescue:stage_map_check",
@@ -113,6 +115,7 @@ EXPECTED_GATES = {
         "tournament:team_delete",
         "tournament:team_edit",
         "tournament:team_reminders",
+        "tournament:team_withdraw",
         "tournament:team_import",
         "tournament:team_import_confirm",
         "tournament:team_import_template",
@@ -301,6 +304,7 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(VOLUNTEERS_MANAGE)": {
         "tournament:person_create",
         "tournament:people_inline_assign",
+        "tournament:people_badges_pdf",
     },
     "CapabilityRequiredMixin(STAFF_GRANT)": {
         "tournament:applications",
@@ -374,6 +378,14 @@ EXPECTED_GATES = {
         "tournament:join_link_new",
         "tournament:join_link_edit",
         "tournament:contact_kinds",
+        "tournament:badge_setup",
+        "tournament:badge_sample",
+        "tournament:badge_kind_create",
+        "tournament:badge_kind_edit",
+        "tournament:badge_kind_delete",
+        "tournament:custom_badge_create",
+        "tournament:custom_badge_edit",
+        "tournament:custom_badge_delete",
         "tournament:contact_kind_delete",
         "tournament:archive",
         "tournament:delete",
@@ -434,6 +446,7 @@ EXPECTED_GATES = {
     "LoginRequiredVisibleMixin": {
         "tournament:sidebar_pin",
         "tournament:my_matches",
+        "tournament:my_matches_old",
         "tournament:volunteer_form",
         "tournament:volunteer_retract",
     },
@@ -481,6 +494,7 @@ EXPECTED_GATES = {
         "tournament:referee_matches",
         "tournament:team_list",
         "tournament:team_list_all",
+        "tournament:team_badges_pdf",
     },
     "RegionAdminRequiredMixin": {
         "core:catigoal_import",

@@ -145,10 +145,15 @@ class _TeamMixin(CapabilityRequiredMixin):
 
     @cached_property
     def profile(self):
-        profile = getattr(self.league, "inspection_setup", None)
-        if profile is None:
+        self.require_inspection()
+        return self.league.inspection_setup
+
+    def require_inspection(self) -> None:
+        """An inspection is recorded, and a photo written, only while the league has an
+        inspection setup: with none left the team page and its photos stay viewable,
+        read-only (``records_only``), and a write 404s."""
+        if getattr(self.league, "inspection_setup", None) is None:
             raise Http404("League is not inspectable.")
-        return profile
 
     @cached_property
     def records_only(self) -> bool:
@@ -631,6 +636,7 @@ class PhotoUploadView(_TeamMixin, View):
         return self.redirect_to_team(robot)
 
     def post(self, request, *args, **kwargs):
+        self.require_inspection()
         has_robot = request.POST.get("robot") or request.GET.get("robot")
         robot = self.posted_robot() if has_robot else None
         form = PhotoForm(request.POST, request.FILES)
@@ -720,6 +726,7 @@ class PhotoServeView(_PhotoMixin, View):
 
 class PhotoDeleteView(_PhotoMixin, View):
     def post(self, request, *args, **kwargs):
+        self.require_inspection()
         photo = self.photo()
         robot = photo.robot
         photo.delete()
