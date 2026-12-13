@@ -43,6 +43,7 @@ from core.web.nav import NextUrlMixin
 from rescue.league_provisioning import ADDABLE_STAGES, free_stage_name, provision_rescue_league
 from rescue.publishing import overall_published, published_stages
 from soccer.league_provisioning import provision_catalog_league
+from soccer.match_codes import MatchCodeTaken
 from soccer.models import (
     STAGE_TYPE_SINGLE_ELIM,
     Match,
@@ -510,7 +511,15 @@ class LeagueUpdateView(
         return {**super().get_form_kwargs(), "in_use": _in_use(used)}
 
     def form_valid(self, form):
-        response = super().form_valid(form)
+        try:
+            response = super().form_valid(form)
+        except MatchCodeTaken as taken:  # the rename rolled back with the save
+            form.add_error(
+                "abbrev",
+                f"With this code, a match of this league would be {taken.code}, a code "
+                "another match of this tournament already has. Pick another code.",
+            )
+            return self.form_invalid(form)
         if response.status_code == 302 and wizard.on_step(
             self.request, self.tournament, wizard.WALK, league=self._opened_abbrev
         ):
