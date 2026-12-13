@@ -38,8 +38,13 @@ def publish_bar(context):
     tournament = Tournament.objects.filter(slug=slug).select_related("schedule_template").first()
     if tournament is None:
         return ""
-    events_ok = Cap.SCHEDULE_EDIT in context.get("nav_caps", ())
-    bar = bars.build(tournament, editable, events_ok=events_ok)
+    caps = context.get("nav_caps", ())
+    bar = bars.build(
+        tournament,
+        editable,
+        events_ok=Cap.SCHEDULE_EDIT in caps,
+        host=Cap.TOURNAMENT_SETTINGS in caps,
+    )
     if not bar.visible:
         return ""
     return render_to_string("tournament/_publish_bar.html", {"bar": bar}, request=request)
