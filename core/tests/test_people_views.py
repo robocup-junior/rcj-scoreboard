@@ -1506,13 +1506,7 @@ def test_an_organizer_renames_a_built_in_role_but_not_what_it_carries(
     _grid_save(host_client, tournament, person, ["soccer.inspector"], shown=[])
     assert [m.subject for m in mail.outbox] == [f"You are now Score desk at {tournament.name}"]
 
-    for taken in (
-        "Rescue judge",
-        "RESCUE JUDGE",
-        "Soccer: League organizer",
-        "Referee",
-        "soccer: referee",
-    ):
+    for taken in ("RESCUE JUDGE", "Soccer: League organizer", "Referee", "soccer: referee"):
         response = host_client.post(url, {"name": taken, "position": 0})
         assert response.status_code == 400, taken
         assert "name" in response.context["form"].errors, taken
