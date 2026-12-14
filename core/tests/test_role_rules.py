@@ -28,6 +28,7 @@ from core.tests.factories import (
     RoleFactory,
     TournamentFactory,
     UserFactory,
+    make_applicant,
 )
 from core.tests.people_views_helpers import _url
 from tests.helpers import give_permission
@@ -67,9 +68,8 @@ def _holds(person, qualification, value):
 def _rows(tournament, **minimums):
     """The role form's Requirements rows asking ``{qualification name: minimum}``."""
     return {
-        f"req-{index}-minimum": minimums[q.name]
-        for index, q in enumerate(tournament.qualifications.all())
-        if q.name in minimums
+        f"req-{q.pk}-minimum": minimums[q.name]
+        for q in tournament.qualifications.filter(name__in=minimums)
     }
 
 
@@ -232,6 +232,59 @@ def test_a_committee_member_cannot_ask_for_an_age_outside_10_to_120(client, chai
     [age_row] = [row for row in response.context["requirements"] if row.errors]
     assert age_row.qualification.name == "Age"
     assert not scorer.requirements.exists()
+
+
+def test_a_qualification_added_while_the_role_form_is_open_moves_no_minimum(
+    client, chair, tournament
+):
+    scorer = RoleFactory(tournament=tournament, sport="soccer", name="Scorer")
+    rows = _rows(tournament, English="Basic")  # the form as it was loaded
+    _custom(tournament, "Briefing", Kind.YES_NO)  # sorts between Age and English
+    client.force_login(chair)
+
+    response = client.post(_url("role_edit", tournament, pk=scorer.pk), {"description": "", **rows})
+
+    assert response.status_code == 302
+    asked = list(scorer.requirements.values_list("qualification__name", "minimum"))
+    assert asked == [("English", "Basic")]
+
+
+def test_a_number_too_long_to_store_is_refused(client, chair, tournament):
+    seasons = _custom(tournament, "Seasons judged", Kind.NUMBER)
+    scorer = RoleFactory(tournament=tournament, sport="soccer", name="Scorer")
+    huge = "9" * 61  # values and minimums are stored as text of at most 60 characters
+    client.force_login(chair)
+
+    response = client.post(
+        _url("role_edit", tournament, pk=scorer.pk),
+        {"description": "", **_rows(tournament, **{"Seasons judged": huge})},
+    )
+    form = PersonForm({f"qualification_{seasons.pk}": huge}, tournament=tournament)
+
+    assert response.status_code == 400
+    assert not scorer.requirements.exists()
+    assert f"qualification_{seasons.pk}" in form.errors
+
+
+def test_a_fellow_volunteer_who_approves_sees_no_warning(client, tournament):
+    soccer = LeagueFactory(tournament=tournament, league_type="soccer")
+    applicant = make_applicant(tournament=tournament, leagues=[soccer], age=14)
+    peer = UserFactory()
+    inspector = give_permission(peer, tournament, "soccer.inspector").role
+    RoleRequirement.objects.create(
+        role=inspector, qualification=tournament.qualifications.get(name="Age"), minimum="16"
+    )
+    client.force_login(peer)
+
+    response = client.post(
+        _url("application_decide", tournament, pk=applicant.pk),
+        {"decision": "approve", "roles": [inspector.pk], "roles_shown": "1"},
+    )
+
+    assert response.status_code == 302
+    assert RoleAssignment.objects.filter(person=applicant, role=inspector).exists()
+    levels = [message.level for message in get_messages(response.wsgi_request)]
+    assert messages.WARNING not in levels
 
 
 def test_a_new_role_in_several_leagues_asks_the_same_of_each(host_client, tournament):
@@ -427,7 +480,7 @@ def test_an_archived_tournaments_role_form_is_read_only(host_client, tournament)
     assert response.context["read_only"]
     assert all(row["minimum"].field.disabled for row in response.context["requirements"])
     assert all(field.field.disabled for field in response.context["form"])
-    assert re.search(rb'<input[^>]*name="req-0-minimum"[^>]*disabled', response.content)
+    assert re.search(rb'<input[^>]*name="req-\d+-minimum"[^>]*disabled', response.content)
 
 
 def test_the_migration_seeds_age_and_english_once_per_tournament():

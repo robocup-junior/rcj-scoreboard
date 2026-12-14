@@ -366,8 +366,10 @@ def picked_roles(posted, roles) -> list[Role]:
 def add_role_picks(user, tournament, people, kinds) -> list[Person]:
     """Give each of ``people`` ``role_picks`` (``RoleTick`` rows keyed by role id, for
     ``_role_ticks.html``): the roles ``user`` may give (:func:`offered_roles`), pre-ticked by
-    :func:`prefilled_roles`; and ``role_idp``, the ids' prefix. ``kinds`` maps each person's pk
-    to how ``user`` decides it; a peer's offer also depends on the person's wished sports."""
+    :func:`prefilled_roles`; ``role_warnings``, what the pre-ticked roles ask that the person
+    falls short of (none for a fellow volunteer, who sees no age, English level or qualification
+    value); and ``role_idp``, the ids' prefix. ``kinds`` maps each person's pk to how ``user``
+    decides it; a peer's offer also depends on the person's wished sports."""
     offered, defaults = {}, {}
     prefetch_related_objects(list(people), "qualification_values")
     for person in people:
@@ -390,7 +392,8 @@ def add_role_picks(user, tournament, people, kinds) -> list[Person]:
             )
             for role in roles
         ]
-        person.role_warnings = role_warnings(person, [role for role in roles if role.pk in ticked])
+        shown = [] if kind == PEER else [role for role in roles if role.pk in ticked]
+        person.role_warnings = role_warnings(person, shown)
         person.role_idp = f"application-{person.pk}-role"
     return list(people)
 

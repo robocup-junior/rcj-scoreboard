@@ -259,10 +259,10 @@ audit_register(
     mask_fields=["reason"],
     mask_callable="core.activity.audit.redact_for_audit",
 )
-# A person's personal data (gender, age, country, languages, the ID in the source system) and
-# free text (notes, preferences, application note, the referee card's answers and the copies the
-# deciders last decided on) is masked like a referee's notes: the trail says it was set,
-# changed or cleared, never what it says, so the log holds no more of it than the name and
+# A person's personal data (gender, age, country, English level, languages, the ID in the source
+# system) and free text (notes, preferences, application note, the referee card's answers and the
+# copies the deciders last decided on) is masked like a referee's notes: the trail says it was
+# set, changed or cleared, never what it says, so the log holds no more of it than the name and
 # contact a host already sees.
 audit_register(
     Person,
@@ -272,6 +272,7 @@ audit_register(
         "gender",
         "age",
         "country",
+        "english_proficiency",
         "notes",
         "preferences",
         "external_id",

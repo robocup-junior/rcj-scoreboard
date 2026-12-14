@@ -26,6 +26,7 @@ from core.calendar.hours import day_label, tournament_days
 from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin, archived_response
 from core.models import League, PendingToast
 from core.people.applications import (
+    HOST_OR_COMMITTEE,
     decidable_applications,
     decider_kind,
     decision_defaults,
@@ -384,8 +385,10 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
             f"Approved {person.full_name}: now a volunteer"
             + (" and a referee." if referee else "."),
         )
-        for text in role_warnings(person, newly):
-            messages.warning(request, text)
+        if self.decider == HOST_OR_COMMITTEE:
+            # A fellow volunteer sees no age, English level or qualification value.
+            for text in role_warnings(person, newly):
+                messages.warning(request, text)
         return self._back()
 
     def _approve(self, person):

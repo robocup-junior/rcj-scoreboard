@@ -21,6 +21,10 @@ from core.people.models import EnglishLevel
 #: Values a person's yes/no qualification holds; an unticked box stores no row.
 YES = "yes"
 
+#: The largest number a number qualification holds or asks for: values and minimums are stored as
+#: text of at most 60 characters, and no count of seasons or hours comes near it.
+MAX_NUMBER = 1_000_000
+
 
 class Qualification(models.Model):
     class Kind(models.TextChoices):

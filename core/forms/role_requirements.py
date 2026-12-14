@@ -1,7 +1,9 @@
 """A role's requirements on its form (#683): one row per qualification of the tournament.
 
 The rows are fixed (every qualification, in its order), so the formset needs no add-row
-script and no management form in the request. A row left empty asks for nothing; saving writes, changes or deletes one
+script and no management form in the request. Each row is named by its qualification's id, not
+its place, so a qualification added or deleted while the form is open moves no minimum to another
+row. A row left empty asks for nothing; saving writes, changes or deletes one
 :class:`~core.people.qualifications.RoleRequirement` per role and row.
 """
 
@@ -9,6 +11,7 @@ from django import forms
 from django.forms.formsets import INITIAL_FORM_COUNT, TOTAL_FORM_COUNT, ManagementForm
 
 from core.models import Person, Qualification, RoleRequirement
+from core.people.qualifications import MAX_NUMBER
 from core.web.widgets import PickList
 
 
@@ -30,6 +33,7 @@ class RequirementForm(forms.Form):
             field = forms.IntegerField(
                 required=False,
                 min_value=None if builtin_age else 0,
+                max_value=None if builtin_age else MAX_NUMBER,
                 validators=_age_validators() if builtin_age else (),
                 label=f"{name}: at least",
                 help_text="Empty: no requirement.",
@@ -99,7 +103,9 @@ class BaseRequirementFormSet(forms.BaseFormSet):
 
     def get_form_kwargs(self, index):
         kwargs = super().get_form_kwargs(index)
-        kwargs["qualification"] = self.qualifications[index]
+        qualification = self.qualifications[index]
+        kwargs["qualification"] = qualification
+        kwargs["prefix"] = self.add_prefix(qualification.pk)
         return kwargs
 
     def save(self, roles) -> None:

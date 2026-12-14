@@ -6,7 +6,7 @@ fields, which those forms have already; only the custom qualifications get a fie
 
 from django import forms
 
-from core.people.qualifications import YES, Qualification
+from core.people.qualifications import MAX_NUMBER, YES, Qualification
 from core.web.widgets import PickList
 
 
@@ -19,6 +19,7 @@ def value_field(qualification: Qualification) -> forms.Field:
         return forms.IntegerField(
             required=False,
             min_value=0,
+            max_value=MAX_NUMBER,
             label=name,
             widget=forms.NumberInput(attrs={"data-field-short": ""}),
         )

@@ -1516,8 +1516,7 @@ def test_an_organizer_renames_a_built_in_role_but_not_what_it_carries(
     _committee(client, tournament, "soccer")
     desk.refresh_from_db()
     name = desk.name
-    names = [q.name for q in tournament.qualifications.all()]
-    age_row = f"req-{names.index('Age')}-minimum"
+    age_row = f"req-{tournament.qualifications.get(name='Age').pk}-minimum"
     response = client.post(url, {"name": "Mine", "position": 0, age_row: 16})
     assert response.status_code == 302
     desk.refresh_from_db()
