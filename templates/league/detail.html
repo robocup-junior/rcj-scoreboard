@@ -8,6 +8,7 @@
 {% endblock %}
 
 {% block tournament_actions %}
+  {% if tournament.is_public %}<a class="btn" href="{% url 'tournament:venue_screen' slug=tournament.slug %}?league={{ league.abbrev }}">Venue screen</a>{% endif %}
   {% if "league.configure" in caps %}
     <a class="btn" href="{% url 'tournament:league_edit' slug=tournament.slug abbrev=league.abbrev %}?next={{ request.get_full_path|urlencode }}">Edit</a>
   {% endif %}

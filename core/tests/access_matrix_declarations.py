@@ -235,6 +235,17 @@ CAPABILITIES = {
     "tournament:applications_approved": CapabilityRule(Cap.STAFF_GRANT, None),
     "tournament:applications_declined": CapabilityRule(Cap.STAFF_GRANT, None),
     "tournament:join_links": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    # Hosts and the committees; a committee manages the rows of its own leagues only.
+    "tournament:screens": CapabilityRule(Cap.SCREENS_MANAGE, None),
+    "tournament:screen_create": CapabilityRule(Cap.SCREENS_MANAGE, None),
+    "tournament:screen_edit": CapabilityRule(Cap.SCREENS_MANAGE, None),
+    "tournament:screen_delete": CapabilityRule(Cap.SCREENS_MANAGE, None),
+    "tournament:screen_group_create": CapabilityRule(Cap.SCREENS_MANAGE, None),
+    "tournament:screen_group_edit": CapabilityRule(Cap.SCREENS_MANAGE, None),
+    "tournament:screen_group_delete": CapabilityRule(Cap.SCREENS_MANAGE, None),
+    "tournament:screen_config_create": CapabilityRule(Cap.SCREENS_MANAGE, None),
+    "tournament:screen_config_edit": CapabilityRule(Cap.SCREENS_MANAGE, None),
+    "tournament:screen_config_delete": CapabilityRule(Cap.SCREENS_MANAGE, None),
     # Everyone: a sport's committee sees and adds its own sport's people; adding and removing
     # organizers is the POST.
     "tournament:people": CapabilityRule(
@@ -396,6 +407,8 @@ PUBLIC = frozenset(
     {
         "tournament:dashboard",
         "tournament:league_detail",
+        "tournament:venue_screen",
+        "tournament:saved_screen",
         "tournament:public_calendar",
         "tournament:team_schedule",
         "tournament:team_follow",
@@ -426,6 +439,16 @@ MEMBERS = frozenset(
         "soccer:stage_standings",
     }
 )
+
+# Query strings a route is also requested with, beside its bare address: a choice made in the
+# address (the venue screen's leagues and mode) must never let more callers in. ``{soccer}`` and
+# ``{rescue}`` stand for the world's leagues of that sport.
+QUERIES: dict[str, tuple[str, ...]] = {
+    "tournament:venue_screen": (
+        "mode=rotate&leagues={soccer},{rescue}",
+        "mode=combined&leagues={soccer}",
+    ),
+}
 
 # PublicOrMemberMixin pages whose POST is gated inline on a capability in the page's league
 # (they do not use ``required_caps``). Anyone lacking it, a visitor included, gets a 403 (or the
@@ -520,6 +543,20 @@ NEEDS_HUB_SPORT = frozenset(
 # ``CapabilityRule`` cannot say, or that also check the object (a person's page): they are pinned by
 # an EXCEPTIONS rule instead.
 ANY_OF_CAPS = frozenset({"inspection:hub", "tournament:person_edit"})
+
+# Saved-screen rows read by their id. The world's configuration shows a soccer and a rescue league,
+# so past the gate it is a 404 for a caller who sets up screens in only one of those sports
+# (core.views.screens.ScreenScope).
+SCREEN_ROWS = frozenset(
+    {
+        "tournament:screen_edit",
+        "tournament:screen_delete",
+        "tournament:screen_group_edit",
+        "tournament:screen_group_delete",
+        "tournament:screen_config_edit",
+        "tournament:screen_config_delete",
+    }
+)
 
 # A folder for that sport's committee and hosts, or one for hosts only: past the gate, a caller
 # without the capability in the object's sport gets a 403.
