@@ -13,7 +13,7 @@ from django.db import transaction
 
 from core.activity.audit import audit_context
 from core.models import User
-from core.people.service import held_permissions
+from core.people.league_limits import held_in_league
 from core.roles import interviewer_role
 from documents.auto_assign import Candidate, plan
 from documents.conflicts import conflict_reasons
@@ -33,15 +33,13 @@ def _declared_conflicts(interview) -> dict[int, set[int]]:
 
 def interviewer_users(league, *, by_hand=False):
     """The users holding the sport's interviewer role in the league's tournament, and with
-    ``by_hand`` also its committee role."""
+    ``by_hand`` also its committee role where it counts in this league."""
     roles = [interviewer_role(league.league_type)]
     if by_hand:
         roles.append(f"{league.league_type}.committee")
     return list(
         User.objects.filter(
-            pk__in=held_permissions(
-                person__tournament_id=league.tournament_id, role__permission__in=roles
-            ).values("person__user_id")
+            pk__in=held_in_league(league, role__permission__in=roles).values("person__user_id")
         ).order_by("first_name", "last_name", "email")
     )
 

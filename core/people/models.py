@@ -606,8 +606,8 @@ class RoleAssignment(models.Model):
         related_name="+",
     )
     created_at = models.DateTimeField(auto_now_add=True)
-    # A committee role may be limited to some leagues of its sport (``core.people.league_limits``):
-    # limited with no league listed grants nothing; an unlimited one grants every league.
+    # A committee role may be limited to some leagues of its sport (``core.people.league_limits``).
+    # Unlimited, it grants every league; limited, only the listed ones, so none once all are gone.
     limited = models.BooleanField(default=False)
     leagues = models.ManyToManyField("core.League", blank=True, related_name="limited_assignments")
 
