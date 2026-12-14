@@ -106,7 +106,12 @@ def test_apply_with_ranked_roles_and_languages_then_the_approved_role_shows_in_t
     expect(row.get_by_label("Runner", exact=True)).not_to_be_checked()
     row.get_by_role("button", name="Approve", exact=True).click()
     dialog = page.get_by_role("dialog", name="Accept Vera Newcomer")
+    open_picklist(dialog, 'input[name="roles"]')
     dialog.get_by_label("Runner", exact=True).check()
+    # Escape closes the pick list, not the dialog, and keeps the tick.
+    page.keyboard.press("Escape")
+    expect(dialog.locator("[data-pl-pop-panel]")).to_be_hidden()
+    expect(dialog.get_by_label("Runner", exact=True)).to_be_checked()
     dialog.get_by_role("button", name="Accept", exact=True).click()
     expect(page.get_by_text("Nobody is waiting for approval.")).to_be_visible()
     given = set(

@@ -69,6 +69,10 @@ class ApplicationGroupsView(_SettingsWrite):
         }.get(request.POST.get("action"))
         if handler is None:
             return HttpResponseBadRequest("Unknown approver group action.")
+        if any(
+            not request.POST[key].isdigit() for key in ("group", "member") if key in request.POST
+        ):
+            return HttpResponseBadRequest("Unknown approver group or member.")
         handler(request, tournament)
         return None
 

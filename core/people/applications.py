@@ -389,8 +389,8 @@ def picked_roles(posted, roles) -> list[Role]:
 
 
 def add_role_picks(user, tournament, people, kinds) -> list[Person]:
-    """Give each of ``people`` ``role_picks`` (``RoleTick`` rows keyed by role id, for
-    ``_role_ticks.html``): the roles ``user`` may give (:func:`offered_roles`), pre-ticked by
+    """Give each of ``people`` ``role_picks`` (``RoleTick`` rows keyed by role id, for the Accept
+    dialog's pick list): the roles ``user`` may give (:func:`offered_roles`), pre-ticked by
     :func:`prefilled_roles`; ``role_idp``, the ids' prefix; and ``accepts``
     (:func:`approval_accepts`: the picker is shown only on a step that accepts). ``kinds`` maps
     each person's pk to how ``user`` decides it; a peer's offer also depends on the person's

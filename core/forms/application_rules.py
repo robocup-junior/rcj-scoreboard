@@ -4,6 +4,7 @@ volunteers may approve and close on, and the draft reminder."""
 from django import forms
 
 from core.models import Tournament
+from core.web.widgets import PickList
 
 
 class ApplicationRulesForm(forms.ModelForm):
@@ -17,6 +18,7 @@ class ApplicationRulesForm(forms.ModelForm):
             "draft_reminder_days",
         )
         widgets = {
+            "approval_mode": PickList(single=True, label="Approval mode"),
             "peer_approval_from": forms.DateInput(attrs={"type": "date"}),
             "volunteer_applications_close_on": forms.DateInput(attrs={"type": "date"}),
         }
@@ -24,5 +26,5 @@ class ApplicationRulesForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         for field in self.fields.values():
-            is_select = isinstance(field.widget, forms.Select)
-            field.widget.attrs["class"] = "form-select" if is_select else "form-control"
+            if not isinstance(field.widget, PickList):
+                field.widget.attrs["class"] = "form-control"

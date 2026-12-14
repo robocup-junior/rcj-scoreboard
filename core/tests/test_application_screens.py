@@ -194,6 +194,12 @@ def test_an_acceptance_gives_the_roles_posted_and_no_other(tournament, host_clie
     assert not RoleAssignment.objects.filter(person=other).exists()
 
 
+def test_a_group_action_naming_no_group_by_number_is_refused(tournament, host_client):
+    groups = _url("applications_groups", tournament)
+    for data in ({"action": "add", "group": "x"}, {"action": "remove", "member": "1 OR 1"}):
+        assert host_client.post(groups, data).status_code == 400
+
+
 def test_an_approval_that_starts_a_hold_has_no_role_pick_and_gives_no_role(
     tournament, host_client, client_for
 ):

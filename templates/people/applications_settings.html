@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load ui %}
+{% load ui picklist_tags %}
 {# Volunteer applications, Settings tab (organizers): the rules, who may approve, the draft reminder, and the past tournaments a volunteer can tick. #}
 
 {% block tournament_content %}
@@ -86,10 +86,8 @@
       <input class="form-control form-control-sm" id="new-group-name" name="name" maxlength="60" required>
     </div>
     <div>
-      <label class="form-label small mb-1" for="new-group-side">Side</label>
-      <select class="form-select form-select-sm" id="new-group-side" name="side">
-        {% for value, label in side_choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
-      </select>
+      <div class="form-label small mb-1">Side</div>
+      {% picklist "side" side_choices selected=side_choices.0.0 single=True label="Side" id="new-group-side" %}
     </div>
     <button class="btn btn-sm btn-primary" type="submit">Create group</button>
   </form>
