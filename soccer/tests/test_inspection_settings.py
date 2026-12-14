@@ -174,11 +174,7 @@ class TestChangingAChecklist:
     def record(self, point):
         robot = RobotFactory(team=TeamFactory(league=point.league), number=1)
         for number in range(14):
-            InspectionFactory(
-                robot=RobotFactory(team=robot.team, number=number + 2),
-                point=point,
-                checklist_version=None,
-            )
+            InspectionFactory(robot=RobotFactory(team=robot.team, number=number + 2), point=point)
 
     def test_with_records_the_red_box_asks_first(self, host_client, point, infrared, entry):
         self.record(point)

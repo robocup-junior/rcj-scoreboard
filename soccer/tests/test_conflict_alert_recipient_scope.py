@@ -3,9 +3,11 @@
 import pytest
 
 from core.models import PendingToast
+from core.people.league_limits import set_league_limit
 from core.roles import Cap, Sport
 from core.scopes import staff_snapshot
 from core.tests.factories import (
+    LeagueFactory,
     TournamentFactory,
     TournamentMembershipFactory,
     UserFactory,
@@ -63,3 +65,21 @@ def test_real_conflict_toast_excludes_rescue_only_and_foreign_managers(stage):
     assert notify_new_conflicts(tournament) == 0
     permission_assignments(tournament, soccer).delete()
     assert soccer not in referee_managers(tournament)
+
+
+def test_conflict_toast_reaches_league_organizers_of_the_matchs_league_only(stage):
+    tournament = stage.league.tournament
+    host = TournamentMembershipFactory(tournament=tournament).user
+    other = LeagueFactory(tournament=tournament, league_type="soccer")
+    here, elsewhere = UserFactory(), UserFactory()
+    for user, league in ((here, stage.league), (elsewhere, other)):
+        set_league_limit(give_permission(user, tournament, "soccer.committee"), [league])
+    match = scheduled_match(stage)
+    referee = eligible_referee(stage.league)
+    assignments.assign_referee(match, referee)
+    RefereeTeamConflict.objects.create(referee=referee, team=match.home_team)
+
+    assert notify_new_conflicts(tournament) == 2
+    toasts = PendingToast.objects.filter(text__startswith="Referee conflict:")
+    assert set(toasts.values_list("recipient_id", flat=True)) == {host.pk, here.pk}
+    assert elsewhere not in referee_managers(tournament)

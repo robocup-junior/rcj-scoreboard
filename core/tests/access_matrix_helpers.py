@@ -24,7 +24,12 @@ from core.models import (
     JoinLink,
     League,
     Mailing,
+    MailTemplate,
     OutboundEmail,
+    Qualification,
+    Screen,
+    ScreenConfig,
+    ScreenGroup,
     TeamEvent,
 )
 from core.roles import REVIEWER_ROLES, ROLES, Cap, Sport
@@ -49,6 +54,7 @@ from core.tests.access_matrix_declarations import (
     PUBLIC,
     PUBLIC_POST,
     RESCUE,
+    SCREEN_ROWS,
     SOCCER,
     SOCCER_ONLY,
     TEAM_PAGE_ROUTES,
@@ -203,18 +209,27 @@ class Caller:
     anonymous: bool = False  # logged out, or an account Django treats as logged out
     everything: bool = False  # host, region admin of the tournament, site admin
     roles: tuple[str, ...] = ()
+    # Roles limited to a league of their sport the world's routes never name: a link to the
+    # tournament and its sport, but no capability in the world's leagues.
+    elsewhere: tuple[str, ...] = ()
     reviewer_rows: bool = False
     soccer_reviewer_rows: bool = False
     referee_linked: bool = False
     assigned_referee: bool = False
     site_admin: bool = False
     any_region_admin: bool = False
+    junior_exec: bool = False  # in the tournament's junior execs group, and nothing else
+
+    @property
+    def held(self) -> tuple[str, ...]:
+        """Every role the caller holds, limited to some leagues or not."""
+        return (*self.roles, *self.elsewhere)
 
     @property
     def linked(self) -> bool:
         """Linked to the tournament: a seat, a reviewer row or a referee record (or host / admin
         rights over it); admin rights elsewhere are no link. Everyone else is the public."""
-        linked = self.everything or self.roles or self.reviewer_rows or self.soccer_reviewer_rows
+        linked = self.everything or self.held or self.reviewer_rows or self.soccer_reviewer_rows
         return not self.anonymous and bool(linked or self.referee_linked)
 
     def in_sport(self, sport: str | None) -> bool:
@@ -222,7 +237,7 @@ class Caller:
         or a link that is no seat (a referee record). Another sport's staff are the public there."""
         if self.everything or self.referee_linked:
             return True
-        if any(ROLES[k].sport == sport for k in self.roles):
+        if any(ROLES[k].sport == sport for k in self.held):
             return True
         return self.soccer_reviewer_rows if sport == SOCCER else self.reviewer_rows
 
@@ -263,8 +278,10 @@ CALLERS = {
             for key in ROLES
         ),
         Caller("reviewer_row", reviewer_rows=True),
+        Caller("limited_league_organizer", elsewhere=("soccer.committee",)),
         Caller("referee", referee_linked=True),
         Caller("assigned_referee", referee_linked=True, assigned_referee=True),
+        Caller("junior_exec", junior_exec=True),
         Caller("host", everything=True),
         Caller("region_admin", everything=True, any_region_admin=True),
         Caller("superuser", everything=True, site_admin=True, any_region_admin=True),
@@ -313,6 +330,7 @@ class World:
     volunteer: object
     volunteer_role: object
     volunteer_event: object
+    qualification: object
     volunteer_request: object
     enquiry: object
     volunteer_mail: object  # a mail of the volunteer mail record
@@ -335,6 +353,9 @@ class World:
     interview: dict  # sport -> the interview of that sport's league
     interview_template: object  # a tournament template for soccer
     site_interview_template: object  # a template of the site interview library
+    screen: object  # a saved venue screen in its group, showing ``screen_config``
+    screen_group: object
+    screen_config: object
     rule_set: object  # the line stage's Rescue rule set (the tournament's copy)
     site_rule_set: object  # the site library rule set that copy was made from
 
@@ -353,6 +374,15 @@ def _team_event(tournament, league, team):
     event.leagues.add(league)
     event.teams.add(team)
     return event
+
+
+def _screens(tournament, leagues) -> dict:
+    config = ScreenConfig.objects.create(tournament=tournament, name="Both leagues")
+    config.leagues.set(leagues)
+    group = ScreenGroup.objects.create(tournament=tournament, name="Hall")
+    group.configs.set([config])
+    screen = Screen.objects.create(tournament=tournament, name="Hall left", group=group)
+    return {"screen": screen, "screen_group": group, "screen_config": config}
 
 
 def build_world(public: bool) -> World:
@@ -447,13 +477,16 @@ def build_world(public: bool) -> World:
         volunteer=PersonFactory(tournament=tournament),
         volunteer_role=RoleFactory(tournament=tournament),
         volunteer_event=VolunteerEventFactory(tournament=tournament),
+        qualification=Qualification.objects.create(tournament=tournament, name="First aid"),
         volunteer_request=make_applicant(tournament=tournament),
         # A general enquiry from the public form: everyone who manages volunteers reads it.
         enquiry=Enquiry.objects.create(
             tournament=tournament, source=Enquiry.Source.FORM, from_email="asker@example.org"
         ),
-        volunteer_mail=OutboundEmailFactory(
-            tournament=tournament, team=None, kind=OutboundEmail.Kind.VOLUNTEER
+        volunteer_mail=OutboundEmailFactory(  # the record lists only the mail to applicants
+            tournament=tournament,
+            team=None,
+            types=[OutboundEmail.Kind.VOLUNTEER, MailTemplate.Purpose.APPLICATION_RECEIVED],
         ),
         export_link={
             SOCCER: get_or_create_link(tournament, "league", league=so)[0],
@@ -483,6 +516,7 @@ def build_world(public: bool) -> World:
         interview={SOCCER: InterviewFactory(league=so), RESCUE: InterviewFactory(league=rl)},
         interview_template=InterviewTemplateFactory(tournament=tournament, audience=SOCCER),
         site_interview_template=InterviewTemplateFactory(tournament=None),
+        **_screens(tournament, [so, rl]),
         rule_set=line_rules,
         site_rule_set=line_rules.source,
         answer_image=SubmissionImage.objects.create(
@@ -498,6 +532,9 @@ _PK_KINDS = [
     ("/documents/types/<int:pk>/", "doc_type"),
     ("/documents/<int:pk>/", "item"),
     ("/interviews/templates/<int:pk>/", "interview_template"),
+    ("/screens/groups/<int:pk>/", "screen_group"),
+    ("/screens/configurations/<int:pk>/", "screen_config"),
+    ("/screens/<int:pk>/", "screen"),
     ("/interviews/<int:pk>/", "interview"),
     ("/inspection/checklists/<int:pk>/", "inspection_checklist"),
     ("/calendar/links/<int:pk>/", "export_link"),
@@ -512,6 +549,7 @@ _PK_KINDS = [
     ("/badges/kinds/<int:pk>/", "badge_kind"),
     ("/badges/other/<int:pk>/", "custom_badge"),
     ("/people/roles/<int:pk>/", "volunteer_role"),
+    ("/people/qualifications/<int:pk>/", "qualification"),
     ("/people/past-tournaments/<int:pk>/", "volunteer_event"),
     ("/people/<int:pk>/", "volunteer"),
     ("/stages/<int:pk>/", "stage"),
@@ -553,6 +591,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "volunteer": world.volunteer,
             "volunteer_role": world.volunteer_role,
             "volunteer_event": world.volunteer_event,
+            "qualification": world.qualification,
             "volunteer_request": world.volunteer_request,
             "enquiry": world.enquiry,
             "volunteer_mail": world.volunteer_mail,
@@ -571,6 +610,9 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "doc_type": world.doc_type,
             "interview": world.interview[sport],
             "interview_template": world.interview_template,
+            "screen": world.screen,
+            "screen_group": world.screen_group,
+            "screen_config": world.screen_config,
         }[kind].pk
 
     values = {
@@ -582,7 +624,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
         "aid": (
             world.rescue_field_availability if sport == RESCUE else world.field_availability
         ).pk,
-        "code": world.match.code,
+        "code": world.screen.code if "/screen/" in path else world.match.code,
         "ref": str(world.match.number),
         "rest": "edit/",
         "mr_pk": world.match_referee.pk,
@@ -709,6 +751,12 @@ def expected_outcome(
         cap, object_sport = OBJECT_SPORT_404[route.name]
         if cap not in caller.caps(object_sport):
             return Outcome.NOT_FOUND
+    if (
+        outcome is Outcome.ALLOW
+        and route.name in SCREEN_ROWS
+        and not all(Cap.SCREENS_MANAGE in caller.caps(sp) for sp in (SOCCER, RESCUE))
+    ):
+        return Outcome.NOT_FOUND
     if outcome is Outcome.ALLOW and route.name in HOST_ONLY_403 and not caller.everything:
         return Outcome.FORBIDDEN
     if outcome is Outcome.ALLOW and route.name in OBJECT_SPORT_403_ON_POST and method == "POST":
@@ -738,6 +786,9 @@ def _gate_outcome(
         return Outcome.NOT_FOUND
     if not caller.sees(public):
         return Outcome.LOGIN if caller.anonymous else Outcome.NOT_FOUND
+    if route.name in ("tournament:venue_screen", "tournament:saved_screen") and not public:
+        # Even a TV signed in as a host stops showing a tournament that goes private.
+        return Outcome.NOT_FOUND
     if klass == "member" and not caller.linked:
         # closed to the public, on a public tournament too
         return Outcome.LOGIN if caller.anonymous else Outcome.NOT_FOUND

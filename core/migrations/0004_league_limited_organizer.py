@@ -33,6 +33,13 @@ def forwards(apps, schema_editor):
 
 
 def backwards(apps, schema_editor):
+    # Dropping the columns would quietly widen a limited role to every league of its sport.
+    RoleAssignment = apps.get_model("core", "RoleAssignment")
+    if RoleAssignment.objects.filter(limited=True).exists():
+        raise RuntimeError(
+            "Some league organizer roles are limited to some leagues; going back would give "
+            "them every league of their sport. Lift those limits first."
+        )
     _rename(apps, [(key, new, old) for key, (old, new) in RENAMES.items()])
 
 

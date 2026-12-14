@@ -34,7 +34,9 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   are kept at their original resolution.
 - **Masked fields in the audit log.** The log records that a value was set, changed or
   cleared, never what it was, for: referee notes, a person's personal fields (gender, age,
-  country, notes, preferences, languages, application note) and `Person.external_id`. A
+  country, English level, notes, preferences, languages, application note), the person's
+  values of the tournament's own qualifications (`PersonQualification.value`) and
+  `Person.external_id`. A
   person's days available, T-shirt size and application status are stored as written. Other
   audited fields are stored as written.
 - **Gender and age stay on Person.** Decided 2026-11-20 by the user: `Person.gender` and
@@ -59,19 +61,24 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   (people phase 1): the former volunteer, volunteer request and staff grant records of one
   human merge into one `Person` row per tournament (the referee hangs on it). The volunteer
   form stores on that row what the volunteer sends: names, gender and age (both kept, see
-  2026-11-20), up to three ranked wishes, `tshirt_size`, `languages` and
-  `application_note`, plus `wishes_changed_at` (when an approved person last changed their
-  wishes). All of it is optional except the names and (without a join link) the first wish. The
+  2026-11-20), the English level, up to three ranked wishes, `tshirt_size`, `languages` and
+  `application_note`, an answer for each qualification the tournament adds (#683,
+  `PersonQualification` rows, deleted with the application), plus `wishes_changed_at` (when an
+  approved person last changed their wishes). All of it is optional except the names and
+  (without a join link) the first wish. The
   Volunteer applications page is for organizers and committee members only (`staff.grant`): it
-  shows the applicant's e-mail, days and times, T-shirt size, languages and note (never gender or age).
+  shows the applicant's e-mail, days and times, T-shirt size, languages and note (never gender).
+  Age, English level and qualification values show only in a role's warning (#683): under a
+  pre-ticked role, and after approving, when the applicant falls short of what the role asks.
   Organizers see every application; a committee member sees only the applications for their
   sports (the wished leagues' and roles' sports and the join link's disciplines) plus those with
   no wishes and no join-link discipline (one wishing only for roles of no sport is the
   organizers' alone), and the peer-deciding switch never widens that page or its badge. Other
   volunteers or referees who may decide (where the organizers allow it) decide only on the
   tournament dashboard, which shows the name, the referee offer, the wished leagues and a note
-  excerpt of up to 80 characters. In the audit log gender, age, languages, the note and the
-  referee card's answers (and the copies the deciders last decided on) are masked;
+  excerpt of up to 80 characters, and no role warnings. In the audit log gender, age, English
+  level, languages, the note, the qualification values and the referee card's answers (and the
+  copies the deciders last decided on) are masked;
   days, T-shirt size and `wishes_changed_at` are stored as written. The fields are kept with the
   tournament like the rest of the person. A person's notes are for organizers only: the person's
   page (the only page of a person, with the Referee card for a referee) shows them to organizers alone.

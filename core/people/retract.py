@@ -29,8 +29,9 @@ from django.utils import timezone
 from core.people.models import ApplicationMarker, Person
 
 #: What the collector may reach when an application is deleted: their application (wishes, answers,
-#: days, the roles given), the review numbers they offered, their referee record with its
-#: leagues and conflicts, the event seats of that record, and their enquiries with the messages.
+#: days, qualification values, the roles given), the review numbers they offered, their referee
+#: record with its leagues and conflicts, the event seats of that record, and their enquiries with
+#: the messages.
 DELETED_WITH_APPLICATION = frozenset(
     {
         "core.Person",
@@ -42,6 +43,7 @@ DELETED_WITH_APPLICATION = frozenset(
         "core.PersonComment",
         "core.Enquiry",
         "core.EnquiryMessage",
+        "core.PersonQualification",
         "documents.ReviewOffer",
         "soccer.Referee",
         "soccer.RefereeLeagueEligibility",
@@ -154,7 +156,8 @@ def can_retract(person) -> bool:
 
 def retraction_recipients(person):
     """Who is told: the active hosts and the committees of the sports the person helped with
-    (their disciplines, wishes and roles; a referee: soccer)."""
+    (their disciplines, wishes and roles; a referee: soccer). A league organizer limited to some
+    leagues decides applications as a volunteer of the sport does, and is not told either."""
     from core.models import TournamentMembership, User
     from core.people.applications import person_sports
     from core.people.service import held_permissions
@@ -167,7 +170,7 @@ def retraction_recipients(person):
         tournament=tournament, role=TournamentMembership.Role.HOST
     ).values_list("user_id", flat=True)
     committee_ids = held_permissions(
-        person__tournament=tournament, role__permission__in=keys
+        person__tournament=tournament, role__permission__in=keys, limited=False
     ).values_list("person__user_id", flat=True)
     return User.objects.filter(is_active=True, pk__in=[*host_ids, *committee_ids]).exclude(
         pk=person.user_id

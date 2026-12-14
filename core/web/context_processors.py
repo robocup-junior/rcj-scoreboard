@@ -24,7 +24,9 @@ from core.models import (
     TournamentMembership,
 )
 from core.people.applications import decidable_count
+from core.people.approval_models import ApprovalMode
 from core.people.models import Person
+from core.people.role_edit import is_junior_exec, opens_roles_page
 from core.people.service import role_names
 from core.roles import Cap
 from core.scopes import (
@@ -54,6 +56,8 @@ _EMPTY_NAV = {
     "display_name": None,
     "role_label": None,
     "nav_tournament_leagues": [],
+    # The sidebar Displays menu: the Soccer leagues, each with its "Next matches" screen.
+    "nav_next_matches_leagues": [],
     # The Leagues tree: one core.sports.NavSport per sport the tournament has.
     "nav_sports": [],
     # The current page sits in one of nav_sports' branches, which marks it there.
@@ -185,17 +189,21 @@ def my_interviews_url(snapshot, slug) -> str | None:
 _PEOPLE_CAPS = frozenset({Cap.STAFF_GRANT, Cap.VOLUNTEERS_MANAGE, Cap.TOURNAMENT_VOLUNTEERS_MANAGE})
 
 
-def people_links(snapshot, slug, view_name, application_count, *, slot_manager=False) -> list[dict]:
+def people_links(
+    snapshot, slug, view_name, application_count, *, slot_manager=False, junior_exec=False
+) -> list[dict]:
     """The sidebar's People group: label, url, active flag and badge of each nested page the
     caller may open, in order; the group links to the first. Everyone is a sport committee's too
-    (scoped to its sport, ``core.views.people``); Join links (the same gate as its page) and
-    Roles are organizers'. Volunteers of a ``slot_manager`` tournament apply there: Volunteer
+    (scoped to its sport, ``core.views.people``); Join links (the same gate as its page) is
+    organizers'; Roles is organizers', any sport committee's (``opens_roles_page``) and a
+    ``junior_exec``'s (``core.people.role_edit.is_junior_exec``), the gate of the page.
+    Volunteers of a ``slot_manager`` tournament apply there: Volunteer
     applications stays while applications from before still wait (Ruling AV), else it leads
     organizers to its Settings tab (past tournaments) and is gone for the rest. Such a
     tournament serves no join links (Ruling BA): there is no Join links item, and its page is
     only a notice."""
     caps = snapshot.caps()
-    if not caps & _PEOPLE_CAPS:
+    if not caps & _PEOPLE_CAPS and not junior_exec:
         return []
     items = []  # (label, url name, other pages of the tournament namespace it is active on)
     if Cap.VOLUNTEERS_MANAGE in caps:
@@ -207,7 +215,7 @@ def people_links(snapshot, slug, view_name, application_count, *, slot_manager=F
         items.append(("Volunteer applications", "applications_settings", applications))
     if Cap.TOURNAMENT_SETTINGS in caps and not slot_manager:
         items.append(("Join links", "join_links", ("join_link_", "join_warning_done")))
-    if snapshot.everything:
+    if opens_roles_page(snapshot) or junior_exec:
         items.append(("Roles", "roles", ("role",)))
     namespace, _, page = (view_name or "").rpartition(":")
     return [
@@ -242,8 +250,8 @@ def has_application_page(user, slug, is_referee) -> bool:
 def _tournament_context(user, slug, is_region_admin, request, match):
     """Signed-in tournament context, plus the page's league and sidebar section (both reused
     by the breadcrumb trail)."""
-    # One query for the caller's membership and how volunteers apply.
-    membership_role, people_source = (
+    # One query for the caller's membership, how volunteers apply and how they are approved.
+    tournament_id, membership_role, people_source, approval_mode = (
         Tournament.objects.filter(slug=slug)
         .annotate(
             membership_role=Subquery(
@@ -252,9 +260,9 @@ def _tournament_context(user, slug, is_region_admin, request, match):
                 )[:1]
             )
         )
-        .values_list("membership_role", "people_source")
+        .values_list("pk", "membership_role", "people_source", "approval_mode")
         .first()
-    ) or (None, None)
+    ) or (None, None, None, None)
     leagues = list(
         League.objects.filter(tournament__slug=slug)
         .order_by("order", "name")
@@ -311,6 +319,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
     )
     ctx = {
         "nav_tournament_leagues": leagues,
+        "nav_next_matches_leagues": [lg for lg in leagues if lg.league_type == League.Type.SOCCER],
         "nav_has_soccer": any(league.league_type == League.Type.SOCCER for league in leagues),
         "nav_sports": sport_tree(
             leagues,
@@ -336,6 +345,11 @@ def _tournament_context(user, slug, is_region_admin, request, match):
             getattr(match, "view_name", None),
             application_count,
             slot_manager=people_source == Tournament.PeopleSource.SLOT_MANAGER,
+            # Only an international tournament has junior execs; a seat that opens Roles needs no
+            # lookup.
+            junior_exec=approval_mode == ApprovalMode.INTERNATIONAL
+            and not opens_roles_page(snapshot)
+            and is_junior_exec(user, tournament_id),
         ),
         "nav_application_count": application_count,
         # Sport-wide: a committee member has the results desk before the first soccer league

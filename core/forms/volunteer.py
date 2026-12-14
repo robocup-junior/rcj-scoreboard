@@ -14,14 +14,16 @@ from django.contrib.auth import get_user_model
 
 from core.activity.audit import created_changes, log_bulk
 from core.forms.availability import DAYS_FIELD, AvailabilityFieldsMixin
+from core.forms.qualification_fields import QualificationFieldsMixin
 from core.forms.team import PinnedParentUniqueMixin
 from core.mail.models import MailTemplate
 from core.models import League, Person, Role, VolunteerEvent
 from core.people.applications import HOST_OR_COMMITTEE, offered_roles
 from core.people.availability import availability_problems, save_days, uncovered_assignments
 from core.people.default_roles import default_keys_given_by, may_move_account
-from core.people.league_limits import limit_fields, save_league_limits
-from core.people.models import EnglishLevel, next_external_id
+from core.people.league_limits import limit_fields, save_league_limits, unticked_limits
+from core.people.models import next_external_id
+from core.people.qualification_service import save_values
 from core.people.referee_loss import referee_loss_to_confirm
 from core.people.service import (
     BUILTIN_BY_LABEL,
@@ -69,9 +71,6 @@ SPORT_HELP = (
     "For a general role: the sport whose league organizers may assign it, or none. A league role "
     "takes its league's sport."
 )
-
-ENGLISH_CHOICES = [("", "No rule"), *EnglishLevel.choices]
-RULE_LABELS = {"min_age": "Minimum age", "min_english": "Minimum English"}
 
 
 ACCEPTANCE_HELP = (
@@ -153,9 +152,8 @@ class VolunteerRoleForm(_AcceptanceTextMixin, _TournamentPinnedForm):
 
     class Meta:
         model = Role
-        fields = ["league", "sport", "name", "position", "description", "min_age", "min_english"]
+        fields = ["league", "sport", "name", "position", "description"]
         help_texts = {"sport": SPORT_HELP}
-        labels = RULE_LABELS
         widgets = {
             "sport": PickList(single=True, label="Sport"),
             "description": forms.Textarea(attrs={"rows": 3}),
@@ -163,7 +161,6 @@ class VolunteerRoleForm(_AcceptanceTextMixin, _TournamentPinnedForm):
 
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, tournament=tournament, **kwargs)
-        self.fields["min_english"].choices = ENGLISH_CHOICES
         self._add_acceptance_text()
         if self.instance.is_referee or self.instance.permission:
             for name in ("league", "sport", "merge_into"):
@@ -195,21 +192,23 @@ class VolunteerRoleForm(_AcceptanceTextMixin, _TournamentPinnedForm):
         return cleaned
 
 
-class RoleRulesForm(_AcceptanceTextMixin, _TournamentPinnedForm):
-    """What a committee member changes on a role of their sport: its description, its rules and
-    its own acceptance e-mail. Organizers use :class:`VolunteerRoleForm`, which also renames,
-    moves and merges the role.
-    """
+class RoleDescriptionForm(_TournamentPinnedForm):
+    """What a junior exec changes on any role: its description (``core.people.role_edit``)."""
 
     class Meta:
         model = Role
-        fields = ["description", "min_age", "min_english"]
-        labels = RULE_LABELS
+        fields = ["description"]
         widgets = {"description": forms.Textarea(attrs={"rows": 3})}
+
+
+class RoleRulesForm(_AcceptanceTextMixin, RoleDescriptionForm):
+    """What a committee member changes on a role of their sport: its description and its own
+    acceptance e-mail (its requirements are the view's formset, ``core.forms.role_requirements``).
+    Organizers use :class:`VolunteerRoleForm`, which also renames, moves and merges the role.
+    """
 
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, tournament=tournament, **kwargs)
-        self.fields["min_english"].choices = ENGLISH_CHOICES
         self._add_acceptance_text()
 
 
@@ -270,15 +269,6 @@ class VolunteerRoleCreateForm(forms.Form):
         widget=forms.Textarea(attrs={"rows": 3}),
         help_text=Role._meta.get_field("description").help_text,
     )
-    min_age = forms.IntegerField(
-        required=False,
-        validators=Role._meta.get_field("min_age").validators,
-        label=RULE_LABELS["min_age"],
-        help_text=Role._meta.get_field("min_age").help_text,
-    )
-    min_english = forms.ChoiceField(
-        required=False, choices=ENGLISH_CHOICES, label=RULE_LABELS["min_english"]
-    )
 
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, **kwargs)
@@ -317,8 +307,6 @@ class VolunteerRoleCreateForm(forms.Form):
                 name=data["name"],
                 position=data["position"],
                 description=data["description"],
-                min_age=data["min_age"],
-                min_english=data["min_english"],
             )
             for league in (list(data["leagues"]) or [None])
         )
@@ -333,7 +321,9 @@ class VolunteerEventForm(_TournamentPinnedForm):
         fields = ["name", "year"]
 
 
-class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinnedForm):
+class VolunteerForm(
+    QualificationFieldsMixin, ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinnedForm
+):
     disciplines = forms.MultipleChoiceField(
         required=False,
         label="Which of Soccer, Rescue and OnStage do they help with?",
@@ -455,6 +445,7 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
                 self.fields[name].choices = [("", "Not given"), *choices[1:]]
         self.fields["experience"].queryset = tournament.volunteer_events.all()
         self.add_availability_fields(tournament, self.instance)
+        self.add_qualification_fields(tournament, self.instance)
         self.fields[DAYS_FIELD].label = "Days they can help"
         self.fields[DAYS_FIELD].help_text = (
             "Tick the days they can help. Referee planning and the referee calendar read these. "
@@ -580,6 +571,9 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
         self.clean_availability(cleaned)
         self._clean_availability_change(cleaned)
         self._clean_referee_loss(cleaned)
+        if self.organizer and "assigned_roles" in cleaned:
+            for name in unticked_limits(cleaned, cleaned["assigned_roles"]):
+                self.add_error(name, "Give this role too, or clear its leagues.")
         return cleaned
 
     def _clean_referee_loss(self, cleaned) -> None:
@@ -762,6 +756,7 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
             if self.unassign_match_ids:
                 self.unassigned = unassign_from(referee, self.unassign_match_ids)
         save_offers(volunteer, self.review_values(self.review_documents))
+        save_values(volunteer, self.qualification_values())
         newly_granted = assign_roles(
             volunteer, data["assigned_roles"], by=granted_by, shown=self._shown, scope=self._scope
         )

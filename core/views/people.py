@@ -66,6 +66,7 @@ from core.people.referee_loss import (
     referee_delete_refusal,
     refuse_referee_loss,
 )
+from core.people.role_rules import requirements_prefetch
 from core.people.service import (
     REFEREE_ROLE,
     REFEREE_SUMMARY,
@@ -92,6 +93,7 @@ from core.teams.csv_import import MAX_ROWS
 from core.views.auth import _get_or_create_user
 from core.views.badges import people_badge_context
 from core.views.role_gates import RoleEditGate, RoleRulesGate, RolesPageGate
+from core.views.role_requirements import RoleRequirementsMixin
 from core.views.team_import import failure_reason
 from core.web.crud import ConfirmDeleteView, FormPageMixin
 from core.web.nav import NextUrlMixin, append_next, safe_next_url
@@ -1303,11 +1305,11 @@ class RolesView(RolesPageGate, TemplateView):
         ctx["leagues"] = self.tournament.leagues.all()
         # Each built-in role with the tournament's row carrying it, which organizers may rename;
         # the referee role last: a built-in role that carries no permission set.
-        stored = {
-            role.permission: role
-            for role in self.tournament.roles.filter(permission__in=list(ROLES))
-        }
-        referee = self.tournament.roles.filter(is_referee=True, league=None).first()
+        roles = self.tournament.roles.select_related("league").prefetch_related(
+            requirements_prefetch()
+        )
+        stored = {role.permission: role for role in roles.filter(permission__in=list(ROLES))}
+        referee = roles.filter(is_referee=True, league=None).first()
         ctx["builtin_roles"] = [
             {
                 "name": stored[key].name if key in stored else preset.display_label,
@@ -1325,9 +1327,8 @@ class RolesView(RolesPageGate, TemplateView):
             }
         ]
         # Roles carrying a permission, and the referee role, are the built-in roles above.
-        ctx["volunteer_roles"] = self.tournament.roles.filter(
-            permission="", is_referee=False
-        ).select_related("league")
+        ctx["volunteer_roles"] = roles.filter(permission="", is_referee=False)
+        ctx["qualifications"] = self.tournament.qualifications.all()
         names = role_names(self.tournament)
         role_groups = [
             {
@@ -1382,7 +1383,7 @@ class _SetupDeleteMixin(_SetupObjectMixin):
         return f"Delete {self.noun} {self.object}?"
 
 
-class RoleCreateView(RoleEditGate, _SetupFormMixin, FormView):
+class RoleCreateView(RoleEditGate, RoleRequirementsMixin, _SetupFormMixin, FormView):
     """A custom role: one name ticked across several leagues becomes one role per league."""
 
     form_class = VolunteerRoleCreateForm
@@ -1392,15 +1393,17 @@ class RoleCreateView(RoleEditGate, _SetupFormMixin, FormView):
         return "New volunteer role"
 
     def form_valid(self, form):
-        roles = form.save()
+        with transaction.atomic():
+            roles = form.save()
+            self.save_requirements(roles)
         messages.success(self.request, f"Created {', '.join(role.label for role in roles)}.")
         return redirect(self.get_success_url())
 
 
-class RoleUpdateView(RoleRulesGate, _SetupFormMixin, UpdateView):
+class RoleUpdateView(RoleRulesGate, RoleRequirementsMixin, _SetupFormMixin, UpdateView):
     """Any role of the tournament. Organizers may change all of it; the committee of its sport
-    only its description and rules (``RoleRulesGate``). A built-in role (with a permission, or the
-    referee role) gets only a new name or position: what it carries never changes here."""
+    only its description and requirements (``RoleRulesGate``). A built-in role (with a
+    permission, or the referee role) keeps what it carries: a replace ignores the requirements."""
 
     model = Role
     noun = "role"
@@ -1415,6 +1418,7 @@ class RoleUpdateView(RoleRulesGate, _SetupFormMixin, UpdateView):
             with transaction.atomic():
                 response = super().form_valid(form)
                 rename_role_wishes(self.object, old_name, old_league)
+                self.save_requirements([self.object])
             return response
         if self.request.POST.get("confirm_replace") != "1":
             return self.render_to_response(

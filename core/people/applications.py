@@ -20,7 +20,7 @@ page (which clears it); a changed note waits to be marked as read (``core.people
 
 from functools import cache
 
-from django.db.models import F, Q
+from django.db.models import F, Q, prefetch_related_objects
 from django.utils import timezone
 
 from core.calendar.hours import day_label
@@ -43,7 +43,8 @@ from core.people.default_roles import (
     is_committee,
 )
 from core.people.models import REFEREE_WISH, Person, Role, share_leagues
-from core.people.role_rules import role_warnings
+from core.people.qualification_service import save_values
+from core.people.role_rules import prefetch_requirements, role_warnings
 from core.people.service import REFEREE_ROLE, assignable_roles, set_account
 from core.people.updates import note_unread, referee_updated_ids, snapshot
 from core.roles import ROLES, Cap, Sport
@@ -389,18 +390,22 @@ def picked_roles(posted, roles) -> list[Role]:
 
 
 def add_role_picks(user, tournament, people, kinds) -> list[Person]:
-    """Give each of ``people`` ``role_picks`` (``RoleTick`` rows keyed by role id, for
-    ``_role_ticks.html``): the roles ``user`` may give (:func:`offered_roles`), pre-ticked by
-    :func:`prefilled_roles`; ``role_idp``, the ids' prefix; and ``accepts``
+    """Give each of ``people`` ``role_picks`` (``RoleTick`` rows keyed by role id, for the Accept
+    dialog's pick list): the roles ``user`` may give (:func:`offered_roles`), pre-ticked by
+    :func:`prefilled_roles`; ``role_warnings``, what the pre-ticked roles ask that the person
+    falls short of (only for a host or committee member: a fellow volunteer or group member sees
+    no age, English level or qualification value); ``role_idp``, the ids' prefix; and ``accepts``
     (:func:`approval_accepts`: the picker is shown only on a step that accepts). ``kinds`` maps
     each person's pk to how ``user`` decides it; a peer's offer also depends on the person's
     wished sports."""
     offered, defaults = {}, {}
+    prefetch_related_objects(list(people), "qualification_values")
     for person in people:
         kind = kinds[person.pk]
         key = (kind, frozenset(person.wished_sports())) if kind == PEER else kind
         if key not in offered:
             offered[key] = offered_roles(user, tournament, kind, person)
+            prefetch_requirements(offered[key])
         if kind not in defaults:
             defaults[kind] = decision_defaults(tournament, kind)
         roles = offered[key]
@@ -415,7 +420,8 @@ def add_role_picks(user, tournament, people, kinds) -> list[Person]:
             )
             for role in roles
         ]
-        person.role_warnings = role_warnings(person, [role for role in roles if role.pk in ticked])
+        shown = [] if kind != HOST_OR_COMMITTEE else [role for role in roles if role.pk in ticked]
+        person.role_warnings = role_warnings(person, shown)
         person.role_idp = f"application-{person.pk}-role"
         person.accepts = approval_accepts(person, tournament, kind)
     return list(people)
@@ -439,6 +445,7 @@ def record_application(
     review_counts=None,
     referee_answers=None,
     availability=None,
+    qualifications=None,
 ) -> Person:
     """``user``'s person at ``tournament``, now waiting with this application (``applied``).
 
@@ -451,14 +458,16 @@ def record_application(
     they can review, or None (``documents.review_offers``). ``referee_answers`` is the referee
     card (``core.people.referee_answers``), None when it was not asked; ``availability`` maps
     each day they can help to None (the whole day) or a ``(from, to)`` pair, None when it was
-    not asked (``core.people.availability``).
+    not asked (``core.people.availability``). ``qualifications`` maps custom qualifications to
+    their values (``core.forms.qualification_fields``), ``""`` where not given.
 
     A declined person is back to ``applied`` with what they sent now. A held person stays held,
     with its hold and approval (only its details and wishes change). An approved person stays
     approved, with name, decision, ``applied_at`` and roles unchanged: the application only adds
-    to their wishes and replaces the details (with the note), referee answers, availability and
-    review numbers they filled in (a blank one keeps the stored value, so a review number is
-    withdrawn by entering 0). Details, days and review numbers are saved at once; when the wishes
+    to their wishes and replaces the details (with the note), referee answers, availability,
+    review numbers and qualification values they filled in (a blank one keeps the stored value,
+    so a review number is withdrawn by entering 0; an unticked yes/no qualification is a no).
+    Details, days and review numbers are saved at once; when the wishes
     or the referee answers change, ``wishes_changed_at`` marks it for a decider
     (:func:`wishes_changed`, Rulings G and AE), and a changed note is marked by the copy taken
     here (``core.people.updates``). The caller holds the tournament lock.
@@ -553,6 +562,8 @@ def record_application(
                 else:
                     writable.add(day)
         save_days(person, availability, days=writable)
+    if qualifications:
+        save_values(person, qualifications, keep_blank=approved)
     counts = review_counts or {}
     if approved:
         counts = {doc: count for doc, count in counts.items() if count is not None}

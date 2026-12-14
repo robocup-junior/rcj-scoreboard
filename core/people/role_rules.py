@@ -1,46 +1,101 @@
-"""Role rules: a minimum age and a minimum English level per role.
+"""Role requirements: what a role asks for, checked against a person's qualifications (#683).
 
-A rule never blocks. :func:`warnings_for` returns the sentences to show beside an assignment
-(an approval, an inline assign) when the person falls short or the data for the check is
-missing. An empty list means nothing to show.
+A requirement never blocks. :func:`warnings_for` returns the sentences to show beside an
+assignment (an approval, an inline assign) when the person falls short or the value for the
+check is missing. An empty list means nothing to show. Blocking was left out on purpose:
+people often gain a qualification later, and the committee or organizer giving the role
+decides with the warning in front of them.
+
+:func:`value_of` is the one place a person's value is read: a built-in qualification reads the
+person's own field, a custom one its :class:`~core.people.qualifications.PersonQualification`.
 """
 
+from django.db.models import Prefetch, prefetch_related_objects
+
 from core.people.models import EnglishLevel
+from core.people.qualifications import YES, Qualification, RoleRequirement
 
 
-def _english_rank(level: str) -> int:
-    """Position of an English level in :class:`EnglishLevel` order (none lowest)."""
-    return EnglishLevel.values.index(level)
+def _custom_values(person) -> dict[int, str]:
+    """``{qualification id: value}`` for ``person``, read once per instance (a prefetch of
+    ``qualification_values`` is used when there is one)."""
+    try:
+        return person._qualification_values
+    except AttributeError:
+        values = {row.qualification_id: row.value for row in person.qualification_values.all()}
+        person._qualification_values = values
+        return values
+
+
+def value_of(qualification: Qualification, person) -> str:
+    """``person``'s value of ``qualification`` as text; ``""`` when not given."""
+    field = qualification.person_field
+    if field == Qualification.PersonField.AGE:
+        return "" if person.age is None else str(person.age)
+    if field == Qualification.PersonField.ENGLISH:
+        level = person.english_proficiency
+        return EnglishLevel(level).label if level else ""
+    return _custom_values(person).get(qualification.pk, "")
+
+
+def _number(text: str) -> int | None:
+    try:
+        return int(text)
+    except ValueError:
+        return None
+
+
+def _level(qualification: Qualification, text: str) -> int | None:
+    try:
+        return qualification.levels.index(text)
+    except ValueError:
+        return None
+
+
+def shortfall(requirement: RoleRequirement, person) -> str | None:
+    """Why ``person`` does not meet ``requirement``, or ``None`` when they do."""
+    q, role, minimum = requirement.qualification, requirement.role, requirement.minimum
+    have = value_of(q, person)
+    if q.kind == Qualification.Kind.YES_NO:
+        if have == YES:
+            return None
+        return f"{role.label} asks for {q.name}; this person has not said they have it."
+    if q.kind == Qualification.Kind.NUMBER:
+        asked, held, wording = _number(minimum), _number(have), f"{minimum} or more"
+    else:
+        asked, held, wording = _level(q, minimum), _level(q, have), f"{minimum} or better"
+    if asked is None:  # a minimum no longer valid asks for nothing
+        return None
+    if held is None:
+        return f"{role.label} asks for {q.name} {wording}; {q.name} is not given."
+    if held < asked:
+        return f"{role.label} asks for {q.name} {wording}; this person has {have}."
+    return None
 
 
 def warnings_for(person, role) -> list[str]:
-    """The warnings for giving ``role`` to ``person``: age first, then English."""
+    """The warnings for giving ``role`` to ``person``, in the qualifications' order."""
     found = []
-    if role.min_age is not None:
-        if person.age is None:
-            found.append(
-                f"{role.label} asks for at least {role.min_age} years old; the age is not given."
-            )
-        elif person.age < role.min_age:
-            found.append(
-                f"{role.label} asks for at least {role.min_age} years old; "
-                f"this person is {person.age}."
-            )
-    if role.min_english:
-        required = EnglishLevel(role.min_english).label
-        if not person.english_proficiency:
-            found.append(
-                f"{role.label} asks for {required} English or better; "
-                "the English level is not given."
-            )
-        elif _english_rank(person.english_proficiency) < _english_rank(role.min_english):
-            found.append(
-                f"{role.label} asks for {required} English or better; this person's English is "
-                f"{EnglishLevel(person.english_proficiency).label}."
-            )
+    for requirement in role.requirements.all():
+        requirement.role = role  # the label without a query per row
+        if text := shortfall(requirement, person):
+            found.append(text)
     return found
+
+
+def requirements_prefetch() -> Prefetch:
+    """``role.requirements`` with their qualifications, for ``prefetch_related``."""
+    return Prefetch("requirements", RoleRequirement.objects.select_related("qualification"))
+
+
+def prefetch_requirements(roles) -> None:
+    """Load each role's requirements with their qualifications in two queries (a no-op for
+    roles that have them already)."""
+    prefetch_related_objects(list(roles), requirements_prefetch())
 
 
 def role_warnings(person, roles) -> list[str]:
     """:func:`warnings_for` over several roles, in the order given."""
+    roles = list(roles)
+    prefetch_requirements(roles)
     return [text for role in roles for text in warnings_for(person, role)]

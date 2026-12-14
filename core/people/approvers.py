@@ -26,7 +26,12 @@ from core.mail.volunteer_texts import Purpose, address, queue, volunteer_mail
 from core.models import TournamentMembership
 from core.models.hours import tournament_tz
 from core.people.approval import A, Move, Refused, held_by, plan
-from core.people.approval_models import ApplicationDecision, ApprovalGroupMember, Side
+from core.people.approval_models import (
+    ApplicationDecision,
+    ApprovalGroup,
+    ApprovalGroupMember,
+    Side,
+)
 from core.people.models import Person, share_leagues
 from core.people.service import held_permissions
 from core.roles import Cap, Sport
@@ -48,13 +53,13 @@ def committee_decides(staff, applicant) -> bool:
 
 
 def group_sides(user, tournament) -> frozenset[str]:
-    """The sides of the approval groups ``user`` belongs to in ``tournament``."""
+    """The sides of the approver groups ``user`` belongs to in ``tournament``."""
     if not user.is_authenticated:
         return frozenset()
     return frozenset(
-        ApprovalGroupMember.objects.filter(group__tournament=tournament, user=user).values_list(
-            "group__side", flat=True
-        )
+        ApprovalGroupMember.objects.filter(
+            group__tournament=tournament, group__kind=ApprovalGroup.Kind.APPROVERS, user=user
+        ).values_list("group__side", flat=True)
     )
 
 
