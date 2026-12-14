@@ -16,7 +16,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='person',
             name='other_events_at',
-            field=models.DateTimeField(blank=True, help_text='Since when they want to be told of other events that look for volunteers; empty: they do not.', null=True),
+            field=models.DateTimeField(blank=True, help_text='Since when they want to hear of other RoboCup and related volunteering; empty: they do not.', null=True),
         ),
         migrations.AddField(
             model_name='person',

@@ -405,8 +405,8 @@ class Person(models.Model):
         null=True,
         blank=True,
         help_text=(
-            "Since when they want to be told of other events that look for volunteers; empty: "
-            "they do not."
+            "Since when they want to hear of other RoboCup and related volunteering; empty: they "
+            "do not."
         ),
     )
     wishes_changed_at = models.DateTimeField(
