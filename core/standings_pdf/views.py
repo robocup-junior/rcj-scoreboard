@@ -194,7 +194,7 @@ class VenueSignsView(NextUrlMixin, CapabilityRequiredMixin, View):
             options = {}
             if action != "plain":
                 saved = StandingsTemplate.objects.filter(tournament=self.tournament).first()
-                _, image = _template_data(request, saved)
+                _, image, _ = _template_data(request, saved)
                 if action == "preview":
                     return HttpResponse(image, content_type="image/png")
                 options = {"background": image, "box": _fractions(_read_box(request, image))}
