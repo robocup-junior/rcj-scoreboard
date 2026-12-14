@@ -10,12 +10,23 @@ from core.roles import Cap, Sport
 from core.scopes import staff_snapshot
 
 
-def _committee_sports(user, tournament) -> set[str]:
-    """The sports whose committee ``user`` sits on in ``tournament``."""
-    snapshot = staff_snapshot(user, tournament)
+def committee_sports(snapshot) -> set[str]:
+    """The sports whose committee the holder of ``snapshot`` (``core.scopes.staff_snapshot``)
+    sits on."""
     return {
         sport.value for sport in Sport if Cap.VOLUNTEERS_MANAGE in snapshot.caps(None, sport.value)
     }
+
+
+def opens_roles_page(snapshot) -> bool:
+    """Whether the holder of ``snapshot`` may open the Roles page: an organizer, or the committee
+    of some sport. The sidebar's People group links it on the same test."""
+    return snapshot.everything or bool(committee_sports(snapshot))
+
+
+def _committee_sports(user, tournament) -> set[str]:
+    """The sports whose committee ``user`` sits on in ``tournament``."""
+    return committee_sports(staff_snapshot(user, tournament))
 
 
 def may_edit_role(user, tournament, role) -> bool:
@@ -27,8 +38,8 @@ def may_edit_role(user, tournament, role) -> bool:
 
 
 def may_edit_any_role(user, tournament) -> bool:
-    """Whether ``user`` may open the roles page: an organizer, or a committee of some sport."""
-    return may_edit_roles(user, tournament) or bool(_committee_sports(user, tournament))
+    """Whether ``user`` may open the roles page (:func:`opens_roles_page`)."""
+    return opens_roles_page(staff_snapshot(user, tournament))
 
 
 def editable_role_ids(user, tournament) -> set[int]:

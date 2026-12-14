@@ -414,13 +414,14 @@ def test_applications_badge_counts_decidable_applied_people(client, tournament):
     assert 'title="Waiting for approval (2)">2</span>' in aside
 
 
-def test_roles_link_only_for_organizers(client, host_client, tournament):
+def test_roles_link_for_organizers_and_a_committee(client, host_client, tournament):
     roles = _people_links(tournament)["Roles"]
     assert f'href="{roles}"' in sidebar_html(host_client, dashboard(tournament))
     client.force_login(_committee(tournament))
     aside = sidebar_html(client, dashboard(tournament))
-    assert "<span>People</span>" in aside
-    assert f'href="{roles}"' not in aside
+    assert re.search(rf'href="{roles}"><span>Roles</span>', aside)
+    # The Roles item and its page share one gate: the committee edits its sport's rules there.
+    assert client.get(roles).status_code == 200
 
 
 def test_a_committee_gets_everyone_but_not_join_links(client, tournament):
