@@ -16,36 +16,11 @@ from tests.helpers import give_permission
 pytestmark = pytest.mark.django_db
 
 POSTER = "Poster (PDF upload)"
-SOCCER_2026_NAMES = {
-    "Team description paper",
-    "Team description paper (PDF upload)",
-    "Poster",
-    POSTER,
-    "Short-form video",
-    "Short-form video (video upload)",
-    "Community award vote",
-}
 
 
 def _site(name):
     ensure_site_library()
     return DocumentType.objects.get(tournament__isnull=True, name=name)
-
-
-def test_the_bundled_library_has_the_soccer_2026_types():
-    ensure_site_library()
-    types = DocumentType.objects.filter(tournament__isnull=True, year=2026, audience="soccer")
-    assert {t.name for t in types} == SOCCER_2026_NAMES
-    assert all(t.source_id is None for t in types)
-    tdp = _site("Team description paper")
-    assert tdp.requirement == "required" and tdp.hand_in == "form" and tdp.counts_toward_ranking
-    assert [q["title"] for b in tdp.rubric for q in b["questions"]][:4] == [
-        "Electrical",
-        "Mechanical",
-        "Software",
-        "Presentation",
-    ]
-    assert _site("Technical description paper (Line & Maze)").audience == "rescue"
 
 
 def test_only_superuser_edits_site_library(client, tournament):

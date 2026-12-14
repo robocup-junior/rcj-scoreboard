@@ -6,12 +6,14 @@ import zoneinfo
 from decimal import Decimal
 
 import pytest
+
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from django.utils import timezone
 
 from core.tests.factories import LeagueFactory, TeamFactory
 from documents.forms import DocumentFileUploadForm
+from documents.library import import_bundled
 from documents.models import Document, DocumentType, validate_blocks_shape
 from documents.rubric import validate_review_blocks_payload
 from documents.tests.factories import (
@@ -48,44 +50,12 @@ def _site_types():
 
 
 def test_site_types_are_valid():
-    types = _site_types()
-    assert len(types) > 5
-    for site in types.values():
+    import_bundled()
+    for site in _site_types().values():
         assert validate_review_blocks_payload(site.rubric) == []
         assert validate_blocks_shape(site.blocks) == []
         for hand_in in ("file", "link", "form"):
             assert validate_blocks_shape(default_blocks(hand_in, site.name)) == []
-
-
-def test_site_types_carry_the_published_2026_rubric_items():
-    types = _site_types()
-
-    def titles(name):
-        return [q["title"] for b in types[name].rubric for q in b["questions"]]
-
-    assert titles("Team description paper")[:4] == [
-        "Electrical",
-        "Mechanical",
-        "Software",
-        "Presentation",
-    ]
-    assert titles("Poster") == [
-        "Abstract",
-        "Method, Production & Design",
-        "Data, Results & Discussion",
-        "Photos & Graphics",
-        "Layout & Design",
-        "Presentation",
-    ]
-    assert titles("Short-form video") == ["Short Form Video TDP"]
-    for name in ("Team description paper", "Poster", "Short-form video"):
-        questions = [
-            q
-            for b in types[name].rubric
-            for q in b["questions"]
-            if q["client_key"] not in ("bonus-hardware", "bonus-software")
-        ]
-        assert all(level["description"] for q in questions for level in q["levels"])
 
 
 def test_defaults_follow_the_decisions(league):

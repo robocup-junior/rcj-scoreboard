@@ -1,0 +1,1265 @@
+{
+ "version": 1,
+ "templates": [
+  {
+   "name": "Team description paper",
+   "year": 2026,
+   "audience": "soccer",
+   "description": "<p>The Soccer technical description paper, filled in as the official online questionnaire before the competition: team, robot photos, mechanical, electrical and software design, cost and sharing. Graded Developing 0, Satisfactory 1, Proficient 3, Excellent 5, plus 1 bonus point each for open-sourcing the CAD, PCB and schematic files and the software repositories. The answers are compiled into a published document.</p><p>Source: https://robocup-junior.github.io/soccer-rules/master/scoring.html (2026)</p><p>Guide: https://github.com/robocup-junior/rcj-soccer-tdp-2026</p>",
+   "hand_in": "form",
+   "formats": [],
+   "max_file_mb": null,
+   "requirement": "required",
+   "counts_toward_ranking": true,
+   "unscored": false,
+   "late_policy": "accept_late",
+   "late_penalty_percent": 0,
+   "deadline_zone": "",
+   "blocks": [
+    {
+     "title": "Team",
+     "block_id": "team",
+     "questions": [
+      {
+       "type": "input",
+       "title": "Contact: which email address(es) or other contact details (Discord handles, ...) may be published with this document so other teams can ask about your robot",
+       "required": true,
+       "question_id": "contact"
+      },
+      {
+       "type": "input",
+       "title": "Team social media links (if you have any)",
+       "required": false,
+       "question_id": "social"
+      },
+      {
+       "type": "picture",
+       "title": "A photo of your whole team with your mentor and robots (not mandatory; published with your TDP)",
+       "required": false,
+       "question_id": "team_photo"
+      },
+      {
+       "type": "input",
+       "title": "The names of the team members and their role(s)",
+       "required": true,
+       "question_id": "members"
+      },
+      {
+       "type": "input",
+       "title": "How often did your team meet? (e.g. 90 minutes once per week or a day every weekend)",
+       "required": false,
+       "question_id": "meeting_frequency"
+      },
+      {
+       "type": "input",
+       "title": "Where did you meet to work on your robot? (e.g. a robotics room at school, one of your homes, the school library)",
+       "required": false,
+       "question_id": "meeting_place"
+      },
+      {
+       "type": "input",
+       "title": "When did your team start working on this year's robot?",
+       "required": false,
+       "question_id": "start_date"
+      },
+      {
+       "type": "input",
+       "title": "Which RoboCupJunior competitions have you competed in and in which leagues?",
+       "required": false,
+       "question_id": "past_competitions"
+      },
+      {
+       "type": "input",
+       "title": "Which parts of your work received the most contribution from your mentor?",
+       "required": false,
+       "question_id": "mentor_contribution"
+      },
+      {
+       "type": "input",
+       "title": "How did you manage the workload?",
+       "required": false,
+       "question_id": "workload"
+      },
+      {
+       "type": "input",
+       "title": "Which AI tools did you use?",
+       "required": false,
+       "question_id": "ai_tools"
+      }
+     ]
+    },
+    {
+     "title": "Robot 1 photos",
+     "block_id": "robot1",
+     "questions": [
+      {
+       "type": "picture",
+       "title": "Robot 1: overall view",
+       "required": false,
+       "question_id": "r1_overall"
+      },
+      {
+       "type": "picture",
+       "title": "Robot 1: front view",
+       "required": false,
+       "question_id": "r1_front"
+      },
+      {
+       "type": "picture",
+       "title": "Robot 1: back view",
+       "required": false,
+       "question_id": "r1_back"
+      },
+      {
+       "type": "picture",
+       "title": "Robot 1: top view",
+       "required": false,
+       "question_id": "r1_top"
+      },
+      {
+       "type": "picture",
+       "title": "Robot 1: bottom view",
+       "required": false,
+       "question_id": "r1_bottom"
+      },
+      {
+       "type": "picture",
+       "title": "Robot 1: right view",
+       "required": false,
+       "question_id": "r1_right"
+      },
+      {
+       "type": "picture",
+       "title": "Robot 1: left view",
+       "required": false,
+       "question_id": "r1_left"
+      }
+     ]
+    },
+    {
+     "title": "Robot 2 photos",
+     "block_id": "robot2",
+     "questions": [
+      {
+       "type": "picture",
+       "title": "Robot 2: overall view",
+       "required": false,
+       "question_id": "r2_overall"
+      },
+      {
+       "type": "picture",
+       "title": "Robot 2: front view",
+       "required": false,
+       "question_id": "r2_front"
+      },
+      {
+       "type": "picture",
+       "title": "Robot 2: back view",
+       "required": false,
+       "question_id": "r2_back"
+      },
+      {
+       "type": "picture",
+       "title": "Robot 2: top view",
+       "required": false,
+       "question_id": "r2_top"
+      },
+      {
+       "type": "picture",
+       "title": "Robot 2: bottom view",
+       "required": false,
+       "question_id": "r2_bottom"
+      },
+      {
+       "type": "picture",
+       "title": "Robot 2: right view",
+       "required": false,
+       "question_id": "r2_right"
+      },
+      {
+       "type": "picture",
+       "title": "Robot 2: left view",
+       "required": false,
+       "question_id": "r2_left"
+      }
+     ]
+    },
+    {
+     "title": "Mechanical design",
+     "block_id": "mechanical",
+     "questions": [
+      {
+       "type": "input",
+       "title": "How did you design the mechanical parts of your robots?",
+       "required": true,
+       "question_id": "mech_design"
+      },
+      {
+       "type": "input",
+       "title": "How did you build your design?",
+       "required": false,
+       "question_id": "mech_build"
+      },
+      {
+       "type": "input",
+       "title": "How many motors have you used and why?",
+       "required": false,
+       "question_id": "mech_motors"
+      },
+      {
+       "type": "input",
+       "title": "If your robot has a kicker, explain how you designed and built its mechanics",
+       "required": false,
+       "question_id": "mech_kicker"
+      },
+      {
+       "type": "input",
+       "title": "If your robot has a dribbler, explain how you designed and built its mechanics",
+       "required": false,
+       "question_id": "mech_dribbler"
+      },
+      {
+       "type": "url",
+       "title": "Link to your CAD design files",
+       "required": false,
+       "question_id": "mech_cad"
+      },
+      {
+       "type": "input",
+       "title": "Mechanical innovation",
+       "required": false,
+       "question_id": "mech_innovation"
+      },
+      {
+       "type": "picture",
+       "title": "Photo of a mechanical design highlight",
+       "required": false,
+       "question_id": "mech_photo1"
+      },
+      {
+       "type": "picture",
+       "title": "Second photo of a mechanical design highlight",
+       "required": false,
+       "question_id": "mech_photo2"
+      }
+     ]
+    },
+    {
+     "title": "Electrical design",
+     "block_id": "electrical",
+     "questions": [
+      {
+       "type": "picture",
+       "title": "A block diagram of your robot's electronics",
+       "required": false,
+       "question_id": "elec_block_diagram"
+      },
+      {
+       "type": "input",
+       "title": "How do your power circuits work?",
+       "required": true,
+       "question_id": "elec_power"
+      },
+      {
+       "type": "input",
+       "title": "How do you drive your motors? Explain the circuits you use for that",
+       "required": false,
+       "question_id": "elec_motor_drive"
+      },
+      {
+       "type": "input",
+       "title": "Which microcontroller or board do you use and why did you decide to use it? If you have more than one processor, explain each one separately",
+       "required": false,
+       "question_id": "elec_micro"
+      },
+      {
+       "type": "input",
+       "title": "How do you use your processor to move your motors?",
+       "required": false,
+       "question_id": "elec_motor_control"
+      },
+      {
+       "type": "input",
+       "title": "How do your ball detection sensors and/or cameras work?",
+       "required": false,
+       "question_id": "elec_ball"
+      },
+      {
+       "type": "input",
+       "title": "How do your line detection circuits work?",
+       "required": false,
+       "question_id": "elec_line"
+      },
+      {
+       "type": "input",
+       "title": "Which sensors do you use for navigation, how are they connected to your processor, which sensors find your position on the field and which the direction your robot faces?",
+       "required": false,
+       "question_id": "elec_navigation"
+      },
+      {
+       "type": "input",
+       "title": "How do you drive your kicker system? How does the circuit make the kicker work?",
+       "required": false,
+       "question_id": "elec_kicker"
+      },
+      {
+       "type": "input",
+       "title": "How does your dribbler system work? Which components and circuits drive it?",
+       "required": false,
+       "question_id": "elec_dribbler"
+      },
+      {
+       "type": "picture",
+       "title": "Schematics of your robot",
+       "required": false,
+       "question_id": "elec_schematics"
+      },
+      {
+       "type": "picture",
+       "title": "PCB of your robot",
+       "required": false,
+       "question_id": "elec_pcb"
+      },
+      {
+       "type": "input",
+       "title": "Electronics innovations",
+       "required": false,
+       "question_id": "elec_innovation"
+      },
+      {
+       "type": "picture",
+       "title": "Photo of a circuit board highlight",
+       "required": false,
+       "question_id": "elec_photo"
+      }
+     ]
+    },
+    {
+     "title": "Software and strategy",
+     "block_id": "software",
+     "questions": [
+      {
+       "type": "input",
+       "title": "How do you find where the ball is? How do you read the data from the ball detection sensors and/or camera?",
+       "required": true,
+       "question_id": "sw_ball_method"
+      },
+      {
+       "type": "input",
+       "title": "How does your algorithm catch the ball? Is there a difference between your robots in how they move towards the ball?",
+       "required": false,
+       "question_id": "sw_ball_catch"
+      },
+      {
+       "type": "input",
+       "title": "How do you use your sensors in your algorithm to find your position inside the field and how do you use that position to move your robots around?",
+       "required": false,
+       "question_id": "sw_position"
+      },
+      {
+       "type": "input",
+       "title": "How does your robot find the lines to stay inside the field? Which algorithms keep it from going out of bounds?",
+       "required": false,
+       "question_id": "sw_line"
+      },
+      {
+       "type": "input",
+       "title": "Which algorithms do you use to score goals? How do you use your kicker and dribbler to handle the ball?",
+       "required": false,
+       "question_id": "sw_goal"
+      },
+      {
+       "type": "input",
+       "title": "Which algorithms do you use to avoid the opponent team scoring? How do your robots defend your own goal?",
+       "required": false,
+       "question_id": "sw_defense"
+      },
+      {
+       "type": "input",
+       "title": "Do your robots communicate with each other? How do you use this communication to your advantage?",
+       "required": false,
+       "question_id": "sw_communication"
+      },
+      {
+       "type": "input",
+       "title": "Software innovations",
+       "required": false,
+       "question_id": "sw_innovation"
+      },
+      {
+       "type": "url",
+       "title": "Link to your GitHub repository",
+       "required": false,
+       "question_id": "open_source"
+      }
+     ]
+    },
+    {
+     "title": "Bill of materials, cost and sharing",
+     "block_id": "cost",
+     "questions": [
+      {
+       "type": "input",
+       "title": "Bill of Materials (BOM): list of the major components, with supplier or source, status (new or reused), kit or custom-built and price",
+       "required": false,
+       "question_id": "bom"
+      },
+      {
+       "type": "input",
+       "title": "How much did it cost you to build your robots?",
+       "required": false,
+       "question_id": "cost"
+      },
+      {
+       "type": "input",
+       "title": "How did you gather the funds to build the robots?",
+       "required": false,
+       "question_id": "funding"
+      },
+      {
+       "type": "input",
+       "title": "How affordable was it to compete in RoboCupJunior Soccer?",
+       "required": false,
+       "question_id": "affordability"
+      },
+      {
+       "type": "select",
+       "title": "Publication consent: we publish TDPs and posters during or after the competition",
+       "required": true,
+       "question_id": "consent",
+       "options": [
+        {
+         "key": "yes",
+         "label": "Yes, the team agrees to the publication of this document"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "rubric": [
+    {
+     "title": "TDP rubric",
+     "weight": 1,
+     "questions": [
+      {
+       "title": "Electrical",
+       "levels": [
+        {
+         "label": "Developing",
+         "points": 0,
+         "description": "Team did not submit on time. Little to no original pictures, video, CAD renderings, schematics, sketches, or work. Elements of others’ work without proper accreditation (e.g., non-referenced previous team’s work)."
+        },
+        {
+         "label": "Satisfactory",
+         "points": 1,
+         "description": "Documentation provides basic details of electrical design. Includes some original visual artifacts. May have minor attribution issues or lack clarity."
+        },
+        {
+         "label": "Proficient",
+         "points": 3,
+         "description": "Documentation provides sufficient detail for a technical reader to replicate the design process. Includes original visual artifacts (e.g., wiring diagrams, schematics, photos). Design appears student-created."
+        },
+        {
+         "label": "Excellent",
+         "points": 5,
+         "description": "Meets all Proficient criteria AND evaluates use of resources (e.g., budget, tools, components). Includes data-driven reasoning for design decisions. Reflects on failures and improvements. Demonstrates growth in electrical knowledge."
+        }
+       ],
+       "required": true,
+       "client_key": "electrical",
+       "scale_most": 5,
+       "description": "Published rubric item (Technical Documentation Paper).",
+       "scale_least": 0
+      },
+      {
+       "title": "Mechanical",
+       "levels": [
+        {
+         "label": "Developing",
+         "points": 0,
+         "description": "Documentation lacks a clear design process or visuals. Contains minimal mechanical diagrams or construction steps. May include reused content without context or credits."
+        },
+        {
+         "label": "Satisfactory",
+         "points": 1,
+         "description": "Includes basic steps of mechanical construction. Shows some original work (e.g., CAD, prototypes). Describes how components were built or assembled."
+        },
+        {
+         "label": "Proficient",
+         "points": 3,
+         "description": "Clearly describes mechanical strategy and design iterations. Visuals support the narrative (e.g., annotated CAD, exploded views). Includes testing data or notes on how design was evaluated."
+        },
+        {
+         "label": "Excellent",
+         "points": 5,
+         "description": "Meets all Proficient criteria AND explains design trade-offs and constraints (e.g., weight, materials, mobility). Includes revisions based on performance. Demonstrates a cohesive mechanical strategy tied to the robot's goals."
+        }
+       ],
+       "required": true,
+       "client_key": "mechanical",
+       "scale_most": 5,
+       "description": "Published rubric item (Technical Documentation Paper).",
+       "scale_least": 0
+      },
+      {
+       "title": "Software",
+       "levels": [
+        {
+         "label": "Developing",
+         "points": 0,
+         "description": "Software documentation is missing or unclear. Code snippets are unoriginal, unexplained, or lack context. No evidence of debugging or iteration."
+        },
+        {
+         "label": "Satisfactory",
+         "points": 1,
+         "description": "Some code is explained with comments or screenshots. Includes a basic overview of programming languages, libraries, or platforms used."
+        },
+        {
+         "label": "Proficient",
+         "points": 3,
+         "description": "Provides meaningful insight into code structure and function. Describes algorithmic logic and control schemes. Includes some discussion of testing and refinement."
+        },
+        {
+         "label": "Excellent",
+         "points": 5,
+         "description": "Meets all Proficient criteria AND includes version control usage, flowcharts, or pseudocode. Reflects on debugging, testing processes, and how code evolved. Demonstrates thoughtful programming choices tied to performance."
+        }
+       ],
+       "required": true,
+       "client_key": "software",
+       "scale_most": 5,
+       "description": "Published rubric item (Technical Documentation Paper).",
+       "scale_least": 0
+      },
+      {
+       "title": "Presentation",
+       "levels": [
+        {
+         "label": "Developing",
+         "points": 0,
+         "description": "Disorganized or incomplete documentation. Poor formatting and navigation. No table of contents or labeling of sections."
+        },
+        {
+         "label": "Satisfactory",
+         "points": 1,
+         "description": "Document is readable and has a basic structure. Sections are labeled, but may lack clarity or polish. May be missing timestamps or team member attributions."
+        },
+        {
+         "label": "Proficient",
+         "points": 3,
+         "description": "Well-organized and easy to navigate. Sections are clearly labeled and include context (e.g., team roles, dates). Shows collaboration across sub-teams."
+        },
+        {
+         "label": "Excellent",
+         "points": 5,
+         "description": "Meets all Proficient criteria AND includes a clear narrative of the team’s journey. Demonstrates thoughtful storytelling, aesthetics, and professionalism. References all sources and includes team reflections."
+        }
+       ],
+       "required": true,
+       "client_key": "presentation",
+       "scale_most": 5,
+       "description": "Published rubric item (Technical Documentation Paper).",
+       "scale_least": 0
+      },
+      {
+       "title": "Open-sourcing the CAD files, PCB and Schematic files",
+       "levels": [
+        {
+         "label": "No",
+         "points": 0
+        },
+        {
+         "label": "Yes",
+         "points": 1,
+         "description": "1 point for Open-Sourcing the CAD files, PCB and Schematic files."
+        }
+       ],
+       "required": true,
+       "client_key": "bonus-hardware",
+       "scale_most": 1,
+       "description": "The rules give no level descriptors, only the sentence quoted on the Yes level.",
+       "scale_least": 0
+      },
+      {
+       "title": "Open-sourcing software repositories",
+       "levels": [
+        {
+         "label": "No",
+         "points": 0
+        },
+        {
+         "label": "Yes",
+         "points": 1,
+         "description": "1 point for Open-Sourcing Software repositories."
+        }
+       ],
+       "required": true,
+       "client_key": "bonus-software",
+       "scale_most": 1,
+       "description": "The rules give no level descriptors, only the sentence quoted on the Yes level.",
+       "scale_least": 0
+      }
+     ],
+     "client_key": "tdp-rubric"
+    }
+   ],
+   "scoring": {
+    "levels": [
+     0,
+     1,
+     3,
+     5
+    ]
+   }
+  },
+  {
+   "name": "Poster (PDF upload)",
+   "year": 2026,
+   "audience": "soccer",
+   "description": "<p>The Soccer team poster (at most A1, 70.7 cm high x 100 cm wide, landscape, all text in English), graded Developing 0, Satisfactory 1, Proficient 3, Excellent 5. Teams also present it at the poster session; the Presentation item is judged there.</p><p>The simpler variant for organisers who only want the poster as a PDF: one file upload, the same rubric.</p><p>Source: https://robocup-junior.github.io/soccer-rules/master/scoring.html (2026)</p><p>Guide: https://github.com/robocup-junior/awesome-rcj-soccer (past posters)</p>",
+   "hand_in": "file",
+   "formats": [
+    "pdf"
+   ],
+   "max_file_mb": 20,
+   "requirement": "optional",
+   "counts_toward_ranking": true,
+   "unscored": false,
+   "late_policy": "accept_late",
+   "late_penalty_percent": 0,
+   "deadline_zone": "",
+   "blocks": [
+    {
+     "title": "Poster",
+     "block_id": "main",
+     "questions": [
+      {
+       "type": "file",
+       "title": "Poster (poster as a PDF)",
+       "required": true,
+       "question_id": "file"
+      }
+     ]
+    }
+   ],
+   "rubric": [
+    {
+     "title": "Poster rubric",
+     "weight": 1,
+     "questions": [
+      {
+       "title": "Abstract",
+       "levels": [
+        {
+         "label": "Developing",
+         "points": 0,
+         "description": "Abstract is missing, unclear or wholy incomplete (i.e omits many critical elements of the poster)."
+        },
+        {
+         "label": "Satisfactory",
+         "points": 1,
+         "description": "Abstract is somewhat incomplete (i.e. omits some critical aspects of the poster) OR repeats detailed information already in the poster."
+        },
+        {
+         "label": "Proficient",
+         "points": 3,
+         "description": "Abstract clearly summarizes each critical component AND uses appropriate scientific language."
+        },
+        {
+         "label": "Excellent",
+         "points": 5,
+         "description": "Rubric 3 is satisfied AND there is a clear intent to share actionable knowledge."
+        }
+       ],
+       "required": true,
+       "client_key": "abstract",
+       "scale_most": 5,
+       "description": "Poster Requirements: Abstract - A concise summary of the entire project. The abstract should summarize the critical elements of the poster, but should avoid repeating what is stated elsewhere in the poster.",
+       "scale_least": 0
+      },
+      {
+       "title": "Method, Production & Design",
+       "levels": [
+        {
+         "label": "Developing",
+         "points": 0,
+         "description": "Very little to no information about production (i.e. design, construction, programming, component selection, and overall process)."
+        },
+        {
+         "label": "Satisfactory",
+         "points": 1,
+         "description": "Some information about production (i.e. those listed in rubric 1) OR complete information is supplied but descriptions are not clear and concise."
+        },
+        {
+         "label": "Proficient",
+         "points": 3,
+         "description": "Complete information about production AND the information is clear and concise."
+        },
+        {
+         "label": "Excellent",
+         "points": 5,
+         "description": "Rubric 3 is satisfied AND there is a clear intent to share all actionable knowledge."
+        }
+       ],
+       "required": true,
+       "client_key": "method-production-design",
+       "scale_most": 5,
+       "description": "Poster Requirements: Method / Robot Production / Design - A description of the choices made during the robots' production, including the rationale underlying those choices. Production includes the design, construction, programming, component selection, and overall process. Teams should indicate the programming language, sensors used, time and cost of development. Also to include a bill of materials for the major components.",
+       "scale_least": 0
+      },
+      {
+       "title": "Data, Results & Discussion",
+       "levels": [
+        {
+         "label": "Developing",
+         "points": 0,
+         "description": "No data is displayed OR data analysis is not relevant to project development."
+        },
+        {
+         "label": "Satisfactory",
+         "points": 1,
+         "description": "Minor data resulting from testing is displayed OR significant data resulting from testing is displayed but no major modifications based upon the testing are mentioned."
+        },
+        {
+         "label": "Proficient",
+         "points": 3,
+         "description": "Significant data resulting from testing is displayed AND major modifications were made on the robot as a result of testing AND data and results are displayed clearly (e.g. using graphs or tables)."
+        },
+        {
+         "label": "Excellent",
+         "points": 5,
+         "description": "Rubric 3 is satisfied AND the poster demonstrates a clear understanding of the link between testing, evaluation and modification based upon the testing AND method of testing is described so it may be repeated by others."
+        }
+       ],
+       "required": true,
+       "client_key": "data-results-discussion",
+       "scale_most": 5,
+       "description": "Poster Requirements: Data / Results / Discussion - The poster has details of the team's development and testing of the robot including any relevant data and modifications made as part of the robot's creation.",
+       "scale_least": 0
+      },
+      {
+       "title": "Photos & Graphics",
+       "levels": [
+        {
+         "label": "Developing",
+         "points": 0,
+         "description": "Several photos and graphics of a poor quality OR are not relevant to the related section of the poster."
+        },
+        {
+         "label": "Satisfactory",
+         "points": 1,
+         "description": "Photos and graphics are relevant to the related section of the poster but some are not labeled or cited."
+        },
+        {
+         "label": "Proficient",
+         "points": 3,
+         "description": "Photos and graphics are relevant AND excellent quality AND appropriately labeled and cited."
+        },
+        {
+         "label": "Excellent",
+         "points": 5,
+         "description": "Rubric 3 is satisfied AND the amount of images are appropriate to the content being presented."
+        }
+       ],
+       "required": true,
+       "client_key": "photos-graphics",
+       "scale_most": 5,
+       "description": "Poster Requirements: Photos / Images - All images, including graphics for styling, should either be original or available for non-commercial reuse with modification as per the creative commons license. Any photo or image should be labeled and cited especially if not original.",
+       "scale_least": 0
+      },
+      {
+       "title": "Layout & Design",
+       "levels": [
+        {
+         "label": "Developing",
+         "points": 0,
+         "description": "The poster does not follow a logical layout OR contains many spelling or grammatical errors."
+        },
+        {
+         "label": "Satisfactory",
+         "points": 1,
+         "description": "The poster follows a somewhat, but not wholly, logical layout OR the poster contains a few spelling or grammatical errors."
+        },
+        {
+         "label": "Proficient",
+         "points": 3,
+         "description": "The poster has a clear and logical layout (i.e. Information is easy to access for the viewer, with graphics, images and text appropriately positioned and font size consistent). Spelling and grammar are error free."
+        },
+        {
+         "label": "Excellent",
+         "points": 5,
+         "description": "Rubric 3 under “Layout/ Design” AND has an original design that effectively highlights the team’s creativity and professionalism."
+        }
+       ],
+       "required": true,
+       "client_key": "layout-design",
+       "scale_most": 5,
+       "description": "Published rubric item.",
+       "scale_least": 0
+      },
+      {
+       "title": "Presentation",
+       "levels": [
+        {
+         "label": "Developing",
+         "points": 0,
+         "description": "Team not present during poster presentation session. Poster is outside the format specifications."
+        },
+        {
+         "label": "Satisfactory",
+         "points": 1,
+         "description": "Team was absent for a significant portion of the poster session OR was not able to answer any questions adequately."
+        },
+        {
+         "label": "Proficient",
+         "points": 3,
+         "description": "Team was present during the poster session but was regularly absent OR did not actively engage OR did not adequately answer questions."
+        },
+        {
+         "label": "Excellent",
+         "points": 5,
+         "description": "Team present during the entire poster session AND actively engaged with judges, participants, and guests AND did their best to answer any/all questions."
+        }
+       ],
+       "required": true,
+       "client_key": "presentation",
+       "scale_most": 5,
+       "description": "Judged at the poster session.",
+       "scale_least": 0
+      }
+     ],
+     "client_key": "poster-rubric"
+    }
+   ],
+   "scoring": {
+    "levels": [
+     0,
+     1,
+     3,
+     5
+    ]
+   }
+  },
+  {
+   "name": "Short-form video",
+   "year": 2026,
+   "audience": "soccer",
+   "description": "<p>A video shorter than 3 minutes about the feature the team is most proud of, scored 1 if it is easy to follow and a fellow competitor can understand how the feature was made and why it can be impactful in the robot, else 0.</p><p>Source: https://robocup-junior.github.io/soccer-rules/master/scoring.html (2026)</p>",
+   "hand_in": "link",
+   "formats": [],
+   "max_file_mb": null,
+   "requirement": "optional",
+   "counts_toward_ranking": true,
+   "unscored": false,
+   "late_policy": "accept_late",
+   "late_penalty_percent": 0,
+   "deadline_zone": "",
+   "blocks": [
+    {
+     "title": "Short-form video",
+     "block_id": "main",
+     "questions": [
+      {
+       "type": "url",
+       "title": "Link to your short-form video (shorter than 3 minutes) about the feature you are most proud of",
+       "required": true,
+       "question_id": "link"
+      },
+      {
+       "type": "input",
+       "title": "Which feature is it, why do you find it the most interesting and why can it be impactful in the robot? (optional notes)",
+       "required": false,
+       "question_id": "feature"
+      }
+     ]
+    }
+   ],
+   "rubric": [
+    {
+     "title": "Video rubric",
+     "weight": 1,
+     "questions": [
+      {
+       "title": "Short Form Video TDP",
+       "levels": [
+        {
+         "label": "Developing",
+         "points": 0,
+         "description": "The explanation is not easy to follow and other teams cannot figure out what has gone into this feature inside the robot."
+        },
+        {
+         "label": "Satisfactory",
+         "points": 1,
+         "description": "The video is easy to follow and a fellow competitor can understand how this feature has been done and why it can be impactful in the robot."
+        }
+       ],
+       "required": true,
+       "client_key": "video",
+       "scale_most": 1,
+       "description": "A video shorter than 3 minutes about the feature the team is most proud of.",
+       "scale_least": 0
+      }
+     ],
+     "client_key": "video-rubric"
+    }
+   ],
+   "scoring": {
+    "levels": [
+     0,
+     1
+    ]
+   }
+  },
+  {
+   "name": "Community award vote",
+   "year": 2026,
+   "audience": "soccer",
+   "description": "<p>Vote for the team that helped others most this weekend.</p>",
+   "hand_in": "form",
+   "formats": [],
+   "max_file_mb": null,
+   "requirement": "optional",
+   "counts_toward_ranking": false,
+   "unscored": true,
+   "late_policy": "accept_late",
+   "late_penalty_percent": 0,
+   "deadline_zone": "",
+   "blocks": [
+    {
+     "title": "Community award vote",
+     "block_id": "vote",
+     "questions": [
+      {
+       "type": "choice",
+       "title": "Which team deserves the community award?",
+       "options": [],
+       "required": true,
+       "max_choices": 1,
+       "question_id": "team",
+       "exclude_own_team": true
+      },
+      {
+       "type": "input",
+       "title": "Why?",
+       "required": false,
+       "question_id": "why"
+      }
+     ]
+    }
+   ],
+   "rubric": [],
+   "scoring": {}
+  },
+  {
+   "name": "Poster",
+   "year": 2026,
+   "audience": "soccer",
+   "description": "<p>The Soccer team poster (at most A1, 70.7 cm high x 100 cm wide, landscape, all text in English), graded Developing 0, Satisfactory 1, Proficient 3, Excellent 5. Teams also present it at the poster session; the Presentation item is judged there.</p><p>Source: https://robocup-junior.github.io/soccer-rules/master/scoring.html (2026)</p><p>Guide: https://github.com/robocup-junior/awesome-rcj-soccer (past posters)</p>",
+   "hand_in": "form",
+   "formats": [],
+   "max_file_mb": null,
+   "requirement": "required",
+   "counts_toward_ranking": true,
+   "unscored": false,
+   "late_policy": "accept_late",
+   "late_penalty_percent": 0,
+   "deadline_zone": "",
+   "blocks": [
+    {
+     "title": "Title and identification",
+     "block_id": "identification",
+     "questions": [
+      {
+       "type": "input",
+       "title": "Team name, region and sub-league",
+       "required": true,
+       "question_id": "identification"
+      }
+     ]
+    },
+    {
+     "title": "Abstract",
+     "block_id": "abstract",
+     "questions": [
+      {
+       "type": "input",
+       "title": "Abstract: a concise summary of the entire project that does not repeat what is stated elsewhere on the poster",
+       "required": true,
+       "question_id": "abstract"
+      }
+     ]
+    },
+    {
+     "title": "Method, robot production and design",
+     "block_id": "method",
+     "questions": [
+      {
+       "type": "input",
+       "title": "The choices made during the robots' production and the rationale behind them: design, construction, programming, component selection and overall process, including the programming language, the sensors used, the time and cost of development",
+       "required": true,
+       "question_id": "method"
+      },
+      {
+       "type": "input",
+       "title": "Bill of materials of the major components",
+       "required": false,
+       "question_id": "bom"
+      }
+     ]
+    },
+    {
+     "title": "Data, results and discussion",
+     "block_id": "results",
+     "questions": [
+      {
+       "type": "input",
+       "title": "Details of the development and testing of the robot, including relevant data and the modifications made as part of its creation",
+       "required": true,
+       "question_id": "results"
+      },
+      {
+       "type": "picture",
+       "title": "Graph or table of test results",
+       "required": false,
+       "question_id": "results_fig"
+      }
+     ]
+    },
+    {
+     "title": "Photos and images",
+     "block_id": "photos",
+     "questions": [
+      {
+       "type": "picture",
+       "title": "Original or properly licensed photo or image (labeled and cited)",
+       "required": false,
+       "question_id": "photo1"
+      },
+      {
+       "type": "picture",
+       "title": "Second photo or image (labeled and cited)",
+       "required": false,
+       "question_id": "photo2"
+      },
+      {
+       "type": "input",
+       "title": "Credits and licences of images that are not original",
+       "required": false,
+       "question_id": "photo_credits"
+      }
+     ]
+    },
+    {
+     "title": "Poster file",
+     "block_id": "poster",
+     "questions": [
+      {
+       "type": "pdf",
+       "title": "Poster (PDF), at most A1 (70.7 cm high x 100 cm wide, landscape), all information in English",
+       "required": true,
+       "question_id": "poster_file"
+      }
+     ]
+    }
+   ],
+   "rubric": [
+    {
+     "title": "Poster rubric",
+     "weight": 1,
+     "questions": [
+      {
+       "title": "Abstract",
+       "levels": [
+        {
+         "label": "Developing",
+         "points": 0,
+         "description": "Abstract is missing, unclear or wholy incomplete (i.e omits many critical elements of the poster)."
+        },
+        {
+         "label": "Satisfactory",
+         "points": 1,
+         "description": "Abstract is somewhat incomplete (i.e. omits some critical aspects of the poster) OR repeats detailed information already in the poster."
+        },
+        {
+         "label": "Proficient",
+         "points": 3,
+         "description": "Abstract clearly summarizes each critical component AND uses appropriate scientific language."
+        },
+        {
+         "label": "Excellent",
+         "points": 5,
+         "description": "Rubric 3 is satisfied AND there is a clear intent to share actionable knowledge."
+        }
+       ],
+       "required": true,
+       "client_key": "abstract",
+       "scale_most": 5,
+       "description": "Poster Requirements: Abstract - A concise summary of the entire project. The abstract should summarize the critical elements of the poster, but should avoid repeating what is stated elsewhere in the poster.",
+       "scale_least": 0
+      },
+      {
+       "title": "Method, Production & Design",
+       "levels": [
+        {
+         "label": "Developing",
+         "points": 0,
+         "description": "Very little to no information about production (i.e. design, construction, programming, component selection, and overall process)."
+        },
+        {
+         "label": "Satisfactory",
+         "points": 1,
+         "description": "Some information about production (i.e. those listed in rubric 1) OR complete information is supplied but descriptions are not clear and concise."
+        },
+        {
+         "label": "Proficient",
+         "points": 3,
+         "description": "Complete information about production AND the information is clear and concise."
+        },
+        {
+         "label": "Excellent",
+         "points": 5,
+         "description": "Rubric 3 is satisfied AND there is a clear intent to share all actionable knowledge."
+        }
+       ],
+       "required": true,
+       "client_key": "method-production-design",
+       "scale_most": 5,
+       "description": "Poster Requirements: Method / Robot Production / Design - A description of the choices made during the robots' production, including the rationale underlying those choices. Production includes the design, construction, programming, component selection, and overall process. Teams should indicate the programming language, sensors used, time and cost of development. Also to include a bill of materials for the major components.",
+       "scale_least": 0
+      },
+      {
+       "title": "Data, Results & Discussion",
+       "levels": [
+        {
+         "label": "Developing",
+         "points": 0,
+         "description": "No data is displayed OR data analysis is not relevant to project development."
+        },
+        {
+         "label": "Satisfactory",
+         "points": 1,
+         "description": "Minor data resulting from testing is displayed OR significant data resulting from testing is displayed but no major modifications based upon the testing are mentioned."
+        },
+        {
+         "label": "Proficient",
+         "points": 3,
+         "description": "Significant data resulting from testing is displayed AND major modifications were made on the robot as a result of testing AND data and results are displayed clearly (e.g. using graphs or tables)."
+        },
+        {
+         "label": "Excellent",
+         "points": 5,
+         "description": "Rubric 3 is satisfied AND the poster demonstrates a clear understanding of the link between testing, evaluation and modification based upon the testing AND method of testing is described so it may be repeated by others."
+        }
+       ],
+       "required": true,
+       "client_key": "data-results-discussion",
+       "scale_most": 5,
+       "description": "Poster Requirements: Data / Results / Discussion - The poster has details of the team's development and testing of the robot including any relevant data and modifications made as part of the robot's creation.",
+       "scale_least": 0
+      },
+      {
+       "title": "Photos & Graphics",
+       "levels": [
+        {
+         "label": "Developing",
+         "points": 0,
+         "description": "Several photos and graphics of a poor quality OR are not relevant to the related section of the poster."
+        },
+        {
+         "label": "Satisfactory",
+         "points": 1,
+         "description": "Photos and graphics are relevant to the related section of the poster but some are not labeled or cited."
+        },
+        {
+         "label": "Proficient",
+         "points": 3,
+         "description": "Photos and graphics are relevant AND excellent quality AND appropriately labeled and cited."
+        },
+        {
+         "label": "Excellent",
+         "points": 5,
+         "description": "Rubric 3 is satisfied AND the amount of images are appropriate to the content being presented."
+        }
+       ],
+       "required": true,
+       "client_key": "photos-graphics",
+       "scale_most": 5,
+       "description": "Poster Requirements: Photos / Images - All images, including graphics for styling, should either be original or available for non-commercial reuse with modification as per the creative commons license. Any photo or image should be labeled and cited especially if not original.",
+       "scale_least": 0
+      },
+      {
+       "title": "Layout & Design",
+       "levels": [
+        {
+         "label": "Developing",
+         "points": 0,
+         "description": "The poster does not follow a logical layout OR contains many spelling or grammatical errors."
+        },
+        {
+         "label": "Satisfactory",
+         "points": 1,
+         "description": "The poster follows a somewhat, but not wholly, logical layout OR the poster contains a few spelling or grammatical errors."
+        },
+        {
+         "label": "Proficient",
+         "points": 3,
+         "description": "The poster has a clear and logical layout (i.e. Information is easy to access for the viewer, with graphics, images and text appropriately positioned and font size consistent). Spelling and grammar are error free."
+        },
+        {
+         "label": "Excellent",
+         "points": 5,
+         "description": "Rubric 3 under “Layout/ Design” AND has an original design that effectively highlights the team’s creativity and professionalism."
+        }
+       ],
+       "required": true,
+       "client_key": "layout-design",
+       "scale_most": 5,
+       "description": "Published rubric item.",
+       "scale_least": 0
+      },
+      {
+       "title": "Presentation",
+       "levels": [
+        {
+         "label": "Developing",
+         "points": 0,
+         "description": "Team not present during poster presentation session. Poster is outside the format specifications."
+        },
+        {
+         "label": "Satisfactory",
+         "points": 1,
+         "description": "Team was absent for a significant portion of the poster session OR was not able to answer any questions adequately."
+        },
+        {
+         "label": "Proficient",
+         "points": 3,
+         "description": "Team was present during the poster session but was regularly absent OR did not actively engage OR did not adequately answer questions."
+        },
+        {
+         "label": "Excellent",
+         "points": 5,
+         "description": "Team present during the entire poster session AND actively engaged with judges, participants, and guests AND did their best to answer any/all questions."
+        }
+       ],
+       "required": true,
+       "client_key": "presentation",
+       "scale_most": 5,
+       "description": "Judged at the poster session.",
+       "scale_least": 0
+      }
+     ],
+     "client_key": "poster-rubric"
+    }
+   ],
+   "scoring": {
+    "levels": [
+     0,
+     1,
+     3,
+     5
+    ]
+   }
+  }
+ ]
+}

@@ -135,13 +135,15 @@ STANDARD_POINTS = {"tdp": 7, "poster": 5, "video": 1}
 
 
 def ensure_site_library():
-    """The site library, loaded from the bundled file when it is empty (the migrations seed
+    """The test site library (one template per kind: form, file, link, choice vote), loaded when it is empty (the migrations seed
     nothing, and a transactional test flushes every table)."""
-    from documents.library import import_bundled
+    from pathlib import Path
+
+    from documents.library import import_library
     from documents.models import DocumentType
 
     if not DocumentType.objects.filter(tournament__isnull=True).exists():
-        import_bundled()
+        import_library((Path(__file__).parent / "site_types.json").read_bytes())
 
 
 def tournament_type(tournament, key):
