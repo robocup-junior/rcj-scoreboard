@@ -250,5 +250,5 @@ def test_the_autoplace_report_names_a_lunch_overlap_and_an_avoided_event(tournam
     report = autoplace_stage(world["stage"], n_referees_per_match=0)
     assert any(
         match.code in note and "this overlaps a calendar item: Lunch" in note
-        for note in report.event_notes
+        for note in report.event_overlaps
     )

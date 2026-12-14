@@ -123,6 +123,106 @@ def test_typed_values_differing_from_the_tournament_are_kept():
     assert override.grid_anchor == datetime.time(10)
 
 
+def test_one_grid_start_for_every_soccer_league_from_the_league_settings():
+    """The wizard's League settings step sets one start for all soccer leagues (#388)."""
+    from soccer.schedule.timing import league_grid_anchor
+
+    tournament = _tournament_with_hours()
+    edited = LeagueFactory(tournament=tournament, abbrev="IR", league_type=League.Type.SOCCER)
+    other = LeagueFactory(tournament=tournament, abbrev="SV", league_type=League.Type.SOCCER)
+    LeagueScheduleOverrides.objects.create(
+        league=other, grid_anchor=datetime.time(11), match_duration=datetime.timedelta(minutes=45)
+    )
+    data = _soccer(
+        day_starts_at="09:00",
+        day_ends_at="17:00",
+        match_duration_minutes=40,
+        grid_anchor="10:30",
+        apply_grid_anchor_to_leagues="on",
+    )
+    form = LeagueForm(data=data, instance=edited, tournament=tournament)
+    assert form.is_valid(), form.errors
+    form.save()
+    tournament.schedule_template.refresh_from_db()
+    assert tournament.schedule_template.grid_anchor == datetime.time(10, 30)
+    # The other league keeps its own slot length; its own start is gone.
+    kept = LeagueScheduleOverrides.objects.get(league=other)
+    assert (kept.grid_anchor, kept.match_duration) == (None, datetime.timedelta(minutes=45))
+    assert not LeagueScheduleOverrides.objects.filter(league=edited).exists()
+    for league in League.objects.filter(pk__in=[edited.pk, other.pk]):
+        assert league_grid_anchor(league, [datetime.time(8)]) == datetime.time(10, 30)
+
+
+def test_saving_untouched_suggested_hours_applies_them(tournament):
+    tournament.day_starts_at = tournament.day_ends_at = None
+    tournament.save()
+    shown = LeagueForm(tournament=tournament)
+    form = LeagueForm(
+        tournament=tournament,
+        data=_soccer(**{name: shown[name].value() for name in ("day_starts_at", "day_ends_at")}),
+    )
+    assert form.is_valid(), form.errors
+    form.instance.tournament = tournament
+    form.instance.order = 1
+    league = form.save()
+    league.refresh_from_db()
+    assert (league.day_starts_at, league.day_ends_at) == (datetime.time(9), datetime.time(17))
+    assert league.time_window().starts_at == datetime.time(9)
+    assert league.time_window().ends_at == datetime.time(17)
+
+
+@pytest.mark.parametrize("stored_start", [datetime.time(9), datetime.time(10)])
+def test_saving_explicit_hours_equal_to_tournament_keeps_them(stored_start):
+    tournament = _tournament_with_hours()
+    league = LeagueFactory(
+        tournament=tournament, day_starts_at=stored_start, day_ends_at=datetime.time(17)
+    )
+    form = LeagueForm(
+        instance=league,
+        tournament=tournament,
+        data=_soccer(
+            name=league.name, abbrev=league.abbrev, day_starts_at="09:00", day_ends_at="17:00"
+        ),
+    )
+    assert form.is_valid(), form.errors
+    form.save()
+    league.refresh_from_db()
+    assert (league.day_starts_at, league.day_ends_at) == (datetime.time(9), datetime.time(17))
+    tournament.day_starts_at, tournament.day_ends_at = datetime.time(8), datetime.time(18)
+    tournament.save()
+    league.refresh_from_db()
+    assert league.time_window().starts_at == datetime.time(9)
+    assert league.time_window().ends_at == datetime.time(17)
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+def test_league_hours_can_keep_or_restore_inheritance(explicit):
+    tournament = _tournament_with_hours()
+    league = LeagueFactory(
+        tournament=tournament,
+        day_starts_at=datetime.time(9) if explicit else None,
+        day_ends_at=datetime.time(17) if explicit else None,
+    )
+    shown = LeagueForm(instance=league, tournament=tournament)
+    hours = {
+        name: "" if explicit else shown[name].value() for name in ("day_starts_at", "day_ends_at")
+    }
+    form = LeagueForm(
+        instance=league,
+        tournament=tournament,
+        data=_soccer(name=league.name, abbrev=league.abbrev, **hours),
+    )
+    assert form.is_valid(), form.errors
+    form.save()
+    league.refresh_from_db()
+    assert (league.day_starts_at, league.day_ends_at) == (None, None)
+    tournament.day_starts_at, tournament.day_ends_at = datetime.time(8), datetime.time(18)
+    tournament.save()
+    league.refresh_from_db()
+    assert league.time_window().starts_at == datetime.time(8)
+    assert league.time_window().ends_at == datetime.time(18)
+
+
 # -- standings defaults (P-S6) ------------------------------------------------------------------
 
 
@@ -161,3 +261,44 @@ def test_a_new_league_and_a_superteam_league_start_with_a_ten_goal_cap():
     )
     assert (standard.goal_diff_cap, standard.bye_home_goals) == (10, 10)
     assert (superteam.goal_diff_cap, superteam.bye_home_goals) == (10, 3)
+
+
+# -- what the league plays comes first; the code is fixed once used (LF-004, LF-016) -------------
+
+
+def test_a_new_league_asks_what_it_plays_with_no_answer_picked():
+    form = LeagueForm()
+    field = form["league_type"]
+    assert field.label == "What does this league play?"
+    assert field.value() is None  # not Soccer by default: the host answers first
+    assert "checked" not in str(field)  # the pick list ticks no row either
+    assert form.fields["league_type"].choices == [
+        ("rescue", "Rescue (score-based)"),
+        ("onstage", "OnStage (score-based)"),
+        ("soccer", "Soccer (head-to-head)"),
+    ]
+
+
+def test_a_new_league_keeps_an_answer_it_was_given():
+    assert LeagueForm(initial={"league_type": "rescue"})["league_type"].value() == "rescue"
+    assert LeagueForm(sport="onstage")["league_type"].value() == "onstage"
+
+
+def test_a_league_in_use_keeps_its_code():
+    league = LeagueFactory(abbrev="IR")
+    form = LeagueForm(
+        instance=league, in_use="In use: 1 team.", data=_soccer(name="Renamed", abbrev="XX")
+    )
+    assert form.fields["abbrev"].disabled
+    assert "In use: 1 team." in form.fields["abbrev"].help_text
+    assert form.is_valid(), form.errors
+    league = form.save()
+    assert (league.name, league.abbrev) == ("Renamed", "IR")  # the name stays editable
+
+
+def test_a_league_not_in_use_may_still_change_its_code():
+    league = LeagueFactory(abbrev="IR")
+    form = LeagueForm(instance=league, data=_soccer(name=league.name, abbrev="ir2"))
+    assert not form.fields["abbrev"].disabled
+    assert form.is_valid(), form.errors
+    assert form.save().abbrev == "IR2"

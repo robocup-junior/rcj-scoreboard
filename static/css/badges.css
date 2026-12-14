@@ -1,0 +1,18 @@
+.badge-settings { padding: 14px 18px; }
+.badge-settings p { margin: 10px 0 0; color: var(--ink-2); }
+.badge-people { margin-bottom: 12px; min-width: 0; }
+.badge-controls, .badge-navigation { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.badge-controls input[type="number"] { width: 7rem; margin-top: 4px; }
+.badge-controls .form-check { margin: 0 0 7px; }
+#badge-paper-controls { border: 0; margin: 0; padding: 0; }
+#badge-paper-controls[hidden] { display: none; }
+.badge-navigation { margin: 16px 0; align-items: center; }
+.badge-pdf { display: block; width: 100%; height: 80vh; border: 1px solid var(--line); background: white; }
+.badge-kind-swatch {
+  display: inline-block;
+  width: 1.1em;
+  height: 1.1em;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  vertical-align: -0.2em;
+}

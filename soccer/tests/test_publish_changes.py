@@ -177,7 +177,7 @@ def test_a_save_without_publish_shows_old_values_to_the_public_new_ones_to_staff
             kwargs={"slug": world.t.slug, "abbrev": "SO", "pk": world.stage.pk},
         )
     ).content.decode()
-    assert "Published, with changes not published" in table and "Publish all" not in table
+    assert "Published, changed since" in table and "Publish all" not in table
     assert "start time, field, home team" in table
 
 
@@ -742,7 +742,7 @@ def test_v8_15_copy_names_the_verbs_the_same_everywhere(world, host_client, monk
             content_type="application/json",
         )
 
-    assert post("unpublish").json()["message"] == "Made internal 1 match(es)."
+    assert post("unpublish").json()["message"] == "Unpublished 1 match(es)."
     host_client.post(
         publish_url(world), {"action": "selected", "verb": "publish", "match_ids": [m.pk]}
     )
@@ -752,8 +752,8 @@ def test_v8_15_copy_names_the_verbs_the_same_everywhere(world, host_client, monk
         return [str(x) for x in response.context["messages"]]
 
     verb = {"action": "selected", "verb": "unpublish", "match_ids": [m.pk]}
-    assert "Made internal 1 match(es)." in flashes(verb)
-    assert "Choose Publish, Make internal or a placeholder setting." in flashes(
+    assert "Unpublished 1 match(es)." in flashes(verb)
+    assert "Choose Publish, Unpublish or a placeholder setting." in flashes(
         {"action": "bogus", "match_ids": [m.pk]}
     )
 

@@ -1,4 +1,4 @@
-{# What people see of the calendar item. Published and not cancelled says nothing the title's badge does not: then it stays hidden. #}<div class="alert alert-{% if status_line.state == 'changed' %}warning{% elif status_line.state == 'draft' %}secondary{% else %}success{% endif %} mb-3" role="status" data-status-line data-state="{{ status_line.state }}" data-label="{{ status_line.label }}"{% if status_line.state == "published" and event.status != "cancelled" %} hidden{% endif %}>
+{# What people see of the calendar item. Published and not cancelled says nothing the title's pill does not: then it stays hidden. #}<div class="alert alert-{% if status_line.state == 'changed' %}warning{% elif status_line.state == 'draft' %}secondary{% else %}success{% endif %} mb-3" role="status" data-status-line data-state="{{ status_line.state }}" data-label="{{ status_line.label }}" data-tone="{{ status_line.tone }}"{% if status_line.state == "published" and event.status != "cancelled" %} hidden{% endif %}>
     <strong>{{ status_line.label }}</strong>
     <span data-status-cancelled{% if event.status != "cancelled" %} hidden{% endif %}><strong>&middot; Cancelled</strong> It blocks nobody's time.</span>
     <div data-status-details>
@@ -7,7 +7,7 @@
       <div class="mt-2 d-flex flex-wrap gap-2 align-items-start">
         <form method="post" action="{{ status_line.discard_url }}" class="d-inline">
           {% csrf_token %}
-          {% include "_replace_confirm.html" with label="Discard the change" replaces=status_line.replaces by=status_line.by confirm="Yes, discard the change" small=True kind="danger" %}
+          {% include "_replace_confirm.html" with label="Reset to published version" replaces=status_line.replaces by=status_line.by confirm="Yes, reset to published version" small=True kind="danger" %}
         </form>
       </div>
     {% elif status_line.state == "draft" %}

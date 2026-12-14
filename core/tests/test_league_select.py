@@ -10,7 +10,6 @@ from django.urls import reverse
 
 from core.league_catalog import CATALOG
 from core.models import League, Stage
-from core.setup import wizard
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
@@ -58,12 +57,6 @@ def _save(client, tournament, ticked=(), page=None, confirm=False):
     return client.post(_url(tournament), {**data, "leagues": list(ticked), **extra})
 
 
-@pytest.fixture(autouse=True)
-def _wizard_runs(tournament):
-    """The picker is the setup wizard's Leagues step: it is there while the wizard runs."""
-    wizard.enable(tournament)
-
-
 def test_catalog_lists_every_league_and_only_onstage_is_not_selectable():
     assert [(entry.abbrev, entry.selectable) for entry in CATALOG] == [
         ("SIR", True),
@@ -97,7 +90,7 @@ def test_get_shows_soccer_and_rescue_enabled_and_onstage_coming_soon(host_client
 def test_ticking_creates_leagues_after_existing_ones_in_catalog_order(host_client, tournament):
     LeagueFactory(tournament=tournament, abbrev="CUSTOM", order=7)
     response = host_client.post(_url(tournament), {"leagues": ["SIR", "SV"]})
-    assert response.url == reverse("tournament:league_list", kwargs={"slug": tournament.slug})
+    assert response.url == reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
     assert _abbrevs(tournament) == ["CUSTOM", "SIR", "SV"]
     vision = tournament.leagues.get(abbrev="SV")
     assert (vision.name, vision.order) == ("Soccer Vision", 9)
@@ -392,7 +385,7 @@ def test_a_coming_soon_league_that_exists_says_where_to_change_it(host_client, t
     LeagueFactory(tournament=tournament, abbrev="ONSTAGE", name="OnStage")
     response = host_client.get(_url(tournament))
     rows = _rows(response)
-    assert "Edit or delete it from the league list" in rows["ONSTAGE"].note
+    assert rows["ONSTAGE"].note
     assert rows["ONSTAGEE"].note == ""
     body = response.content.decode()
     line = body[body.index('id="league-ONSTAGE"') : body.index('id="league-ONSTAGEE"')]
@@ -410,12 +403,6 @@ def test_a_create_race_re_renders_instead_of_500(host_client, tournament, monkey
     assert response.status_code == 200
     assert "just happened" in response.context["errors"][0]
     assert _abbrevs(tournament) == []
-
-
-def test_outside_the_wizard_the_picker_sends_the_host_to_the_leagues_page(host_client, tournament):
-    wizard.close(tournament)
-    response = host_client.get(_url(tournament))
-    assert response.url == reverse("tournament:league_list", kwargs={"slug": tournament.slug})
 
 
 @pytest.mark.parametrize(

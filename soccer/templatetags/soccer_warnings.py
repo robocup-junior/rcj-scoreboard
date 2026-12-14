@@ -28,5 +28,5 @@ def warning_legend():
 
 
 @register.simple_tag
-def warning_sentence(key):
-    return registry.sentence(key)
+def warning_name(key):
+    return registry.name(key)

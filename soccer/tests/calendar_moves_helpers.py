@@ -115,3 +115,18 @@ def shift_body(w, matches, minutes, **extra):
         m.refresh_from_db()
         rows.append({"id": m.pk, "version": m.version})
     return {"matches": rows, "minutes": minutes, **extra}
+
+
+def resolve(client, match, confirm=None):
+    """The match panel's Schedule automatically for ``match`` (at its version in memory)."""
+    payload = {"match": match.pk, "version": match.version}
+    if confirm is not None:
+        payload["confirm"] = confirm
+    return post(client, api("calendar_resolve", match.stage.league.tournament), payload)
+
+
+def set_importance(client, match, choice):
+    """The match panel's Important pick list for ``match``, at its current version."""
+    match.refresh_from_db()
+    payload = {"match": match.pk, "version": match.version, "importance": choice}
+    return post(client, api("calendar_importance", match.stage.league.tournament), payload)

@@ -16,8 +16,7 @@ Three explicit lists, all keyed by route name, are the only ways a route escapes
 * ``UNLINKED``: the route is not a screen that a menu should offer (token pages, APIs, exports,
   data feeds, legacy redirects, pages opened only by a mail or a QR code, ...), each with its
   reason. Growing it needs the user's OK (plan section 0 and W3-R2).
-* ``UNLINKED_FOR_CALLERS``: like ``UNLINKED`` but for named callers only, for a decided "no link"
-  (GAP-league_list c).
+* ``UNLINKED_FOR_CALLERS``: like ``UNLINKED`` but for named callers only, for a decided "no link".
 * ``KNOWN_GAPS``: a screen that should be reachable and is not yet. Each names the ledger row
   and the wave-3 task that links it. The test reports them as expected failures (xfail), and it
   fails as soon as a gap is closed, so the entry must be deleted then.
@@ -150,12 +149,10 @@ UNLINKED: dict[str, str] = {
         "and by the report's 'Schedule these matches' (templates/soccer/advance/report.html:62)"
     ),
     "soccer:stage_rest_clashes": (
-        "follow-up of Schedule automatically: opened by the result report's Resolve button "
-        "(templates/stage/autoplace_report.html:90)"
-    ),
-    "tournament:stage_series": (
-        "wizard step page: the Setup wizard's Continue/Back buttons post to setup_move, which "
-        "redirects here (core/setup/wizard.py:118); later stages are added on the League page"
+        "follow-up of Schedule automatically and of a clash: opened by the result report's "
+        "Resolve button (templates/stage/autoplace_report.html) and by the Resolve of the "
+        "clash notices and their to-do (templates/components/clash_notice.html), which only "
+        "show while a team's matches clash; no permanent menu entry (SSC-024)"
     ),
 }
 
@@ -164,10 +161,6 @@ UNLINKED_FOR_SPORT: dict[tuple[str, str], str] = {
     ("tournament:stage_unfreeze", RESCUE): (
         "a Rescue stage never locks its team list (only generated soccer fixtures do), so there "
         "is nothing to unlock"
-    ),
-    ("tournament:stage_create_next", RESCUE): (
-        "the 'next stage' form builds a soccer stage plan; Rescue stages are added with "
-        "'+ New Rescue stage' (templates/league/detail.html)"
     ),
 }
 
@@ -232,12 +225,6 @@ _STAGE_PAGES_UNLINKED = (
 # route name -> (the test ids it is exempt for, the decision). Unlike ``UNLINKED`` this hides the
 # route for the named callers only, so a staff gap on the same route still fails.
 UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
-    "tournament:league_list": (
-        _LINKED_PUBLIC_VIEW,
-        "GAP-league_list c (user, 2026-11-07): for visitors and non-staff, the Dashboard's "
-        "Leagues panel is the list; no link is added. Leagues · Teams · Referees line removed "
-        "from the public league/dashboard view (user decision 2026-11-19)",
-    ),
     "tournament:team_list": _TEAMS_FIELDS_REMOVED,
     "tournament:team_schedule": (
         _PUBLIC_LEAGUE_CALLERS,
@@ -524,7 +511,7 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
         ),
         "GAP-entry_withdraw",
         "",
-        "Soccer's fixtures page sends Withdraw to the team page instead; the Rescue list page that links this page has no link itself (NEW-WITHDRAW)",
+        "Soccer's fixtures page links it only from the row of an active entry (Withdraw pop-up); the Rescue list page that links this page has no link itself (NEW-WITHDRAW)",
     ),
     "tournament:person_edit": (
         (
@@ -615,12 +602,11 @@ def reach_world(public: bool):
 
     The shared world (also used by the access matrix) is left alone; these are only added here:
 
-    * (the stages sit in this order: Bracket, Group, the stage Group feeds, Swiss; the League page
-      offers "Generate next stage now" only on the last stage)
+    * (the stages sit in this order: Bracket, Group, the stage Group feeds, Swiss)
     * a Swiss stage with round 1 generated (so its team list is locked) and reported, rounds
-      left: the fixtures page offers "Next round", the League page "Generate next stage now" and
-      "Unlock the team list", and the to-do list offers "Generate round 2" (``stage_next_round``,
-      ``stage_next_round_confirm``, ``stage_create_next``, ``stage_unfreeze``);
+      left: the fixtures page offers "Next round" and "Unlock the team list", and the to-do list
+      offers "Generate round 2" (``stage_next_round``, ``stage_next_round_confirm``,
+      ``stage_unfreeze``);
     * a finished round-robin stage that a later stage takes teams from: the League page's
       "Advance to ..." button (``advance_preview``);
     * an empty single-elimination stage: "Plan the bracket ahead" (``stage_plan_fixtures_confirm``);

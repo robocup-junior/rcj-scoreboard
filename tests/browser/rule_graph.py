@@ -26,6 +26,26 @@ def wide_rules() -> dict:
     return b.layout().graph
 
 
+# The editor checks the draft with the server 200 ms after each edit and redraws the nodes (ports and
+# heads included) when the answer is back: a box read between finding an element and measuring it, or
+# a press on it, meets the old element gone. This counts the edits not yet sent for checking and the
+# requests not yet answered, for `settled`. The answer's handler runs right after the counter drops.
+TRACK_CHECKS = """() => {
+    const post = RuleGraph.post;
+    let unsent = false;
+    let open = 0;
+    RuleGraph.on("change", () => { unsent = true; });
+    RuleGraph.post = (action, values) => {
+        if (action === "check") unsent = false;
+        open += 1;
+        const sent = post(action, values);
+        sent.then(() => { open -= 1; }, () => { open -= 1; });
+        return sent;
+    };
+    window.rgSettled = () => !unsent && open === 0;
+}"""
+
+
 def open_editor(page, smoke):
     league = LeagueFactory(tournament=smoke.tournament, league_type="rescue", abbrev="RSC")
     stage = _run_stage(league=league)
@@ -43,7 +63,13 @@ def open_editor(page, smoke):
     )
     page.goto(url)
     page.wait_for_function("window.RuleGraph")
+    page.evaluate(TRACK_CHECKS)
     return rule_set
+
+
+def settled(page):
+    """Wait until the editor has answered every edit so far: the server's check is back and the graph redrawn."""
+    page.wait_for_function("window.rgSettled()")
 
 
 def graph(page) -> dict:
@@ -84,6 +110,7 @@ def bare_canvas(page, nodes: list[tuple[str, str, int, int]]):
     )
     for node_id, *_ in nodes:
         page.wait_for_function(f"{node_id!r} in RuleGraph.state.ports")
+    settled(page)
     page.evaluate("RuleGraph.view.set(0, 0, 1)")
 
 
@@ -119,6 +146,8 @@ def port(page, node_id: str, port_id: str):
 
 
 def drag(page, source, target):
+    """Drag from one port to another; returns once the editor has finished with the drop (a wire made, or
+    refused), so the next read of a node finds the redrawn one."""
     source.scroll_into_view_if_needed()
     a, b = source.bounding_box(), target.bounding_box()
     page.mouse.move(a["x"] + a["width"] / 2, a["y"] + a["height"] / 2)
@@ -126,6 +155,7 @@ def drag(page, source, target):
     page.mouse.move((a["x"] + b["x"]) / 2, (a["y"] + b["y"]) / 2, steps=4)
     page.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2, steps=4)
     page.mouse.up()
+    settled(page)
 
 
 def settings(page, node_id: str) -> dict:

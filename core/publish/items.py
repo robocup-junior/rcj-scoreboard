@@ -72,9 +72,3 @@ def event_states(tournament) -> list[EventState]:
             "teameventreferee_set",
         )
     return [EventState(e, module.state(e)) for e in events]  # SEAM 2: ``state(item)``
-
-
-def event_counts(tournament) -> tuple[int, int]:
-    """``(draft events, events changed since publishing)``."""
-    states = [s.state for s in event_states(tournament)]
-    return states.count(DRAFT), states.count(CHANGED)

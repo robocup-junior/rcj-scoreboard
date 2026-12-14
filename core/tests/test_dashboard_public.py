@@ -43,8 +43,7 @@ def _entries(html):
         name: f"<span>{label}</span>" in html
         for name, label in (
             ("Dashboard", "Dashboard"),
-            ("My matches", "My matches"),
-            ("Leagues", "Leagues"),
+            ("My schedule", "My schedule"),
             ("Teams", "Teams"),
             ("Fields", "Fields &amp; rooms"),
         )
@@ -55,8 +54,7 @@ def test_referee_sidebar_has_only_their_entries(client_for, public_tournament):
     side = sidebar_html(client_for("referee"), _url(public_tournament))
     assert _entries(side) == {
         "Dashboard": True,
-        "My matches": True,
-        "Leagues": False,
+        "My schedule": True,
         "Teams": False,
         "Fields": False,
     }
@@ -64,10 +62,9 @@ def test_referee_sidebar_has_only_their_entries(client_for, public_tournament):
 
 def test_committee_sidebar_keeps_the_tournament_pages(client_for, public_tournament):
     side = sidebar_html(client_for("soccer.committee"), _url(public_tournament))
-    assert _entries(side) | {"My matches": False} == {
+    assert _entries(side) | {"My schedule": False} == {
         "Dashboard": True,
-        "My matches": False,
-        "Leagues": True,
+        "My schedule": False,
         "Teams": True,
         "Fields": True,
     }

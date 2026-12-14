@@ -1,12 +1,13 @@
 """The wizard's Stages page: the third-place tick and "Copy from league" (P-S2)."""
 
 import re
+from html.parser import HTMLParser
 
 import pytest
 from django.urls import reverse
 
 from core.setup import wizard
-from core.tests.factories import LeagueFactory, TeamFactory
+from core.tests.factories import LeagueFactory, StageEntryFactory, TeamFactory
 from soccer.models import Match
 from soccer.stages import series
 
@@ -125,6 +126,102 @@ def test_a_refused_save_marks_only_that_leagues_form_unsaved(host_client, two_le
     assert "data-wizard-unsaved" in forms[str(other.pk)]
     assert "data-wizard-unsaved" not in forms[str(mine.pk)]
     assert not mine.stages.exists()
+
+
+class _Form(HTMLParser):
+    """The fields one ``<form id=...>`` posts as a browser would: enabled named inputs, ticked
+    boxes only, no buttons."""
+
+    def __init__(self, form_id):
+        super().__init__()
+        self.form_id, self.inside, self.data = form_id, False, {}
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "form":
+            self.inside = a.get("id") == self.form_id
+        if not self.inside or tag != "input" or "name" not in a or "disabled" in a:
+            return
+        kind = a.get("type", "text")
+        if kind in ("submit", "button") or (kind in ("checkbox", "radio") and "checked" not in a):
+            return
+        self.data[a["name"]] = a.get("value", "")
+
+
+def _posted_by(page, league):
+    form = _Form(f"series-form-{league.pk}")
+    form.feed(page)
+    return form.data
+
+
+@pytest.mark.parametrize(("typed", "marked"), [(False, False), (True, True)])
+def test_a_copy_preview_marks_the_form_unsaved_only_when_the_host_changed_it(
+    host_client, two_leagues, typed, marked
+):
+    # SR has no stages: its untouched pre-filled "Swiss" row must not be saved by the wizard
+    # bar's Continue after "Show what it replaces".
+    mine, _ = two_leagues
+    data = _posted_by(host_client.get(_url(mine.tournament)).content.decode(), mine)
+    if typed:
+        data["s.SR.0.name"] = "Opening"
+    page = host_client.post(_url(mine.tournament), {**data, "copy_preview": "SR"}).content.decode()
+    assert "data-copy-preview" in page
+    form = re.search(rf'<form [^>]*id="series-form-{mine.pk}"[^>]*>', page).group(0)
+    assert ("data-wizard-unsaved" in form) is marked
+    assert not mine.stages.exists()
+
+
+@pytest.mark.parametrize(("typed", "marked"), [(False, False), (True, True)])
+def test_add_stage_then_remove_marks_the_form_unsaved_only_when_the_host_changed_it(
+    host_client, two_leagues, typed, marked
+):
+    # Add stage, then Remove on the new row: SR's untouched pre-filled "Swiss" is back as it was,
+    # and the wizard bar's Continue must not save it.
+    mine, _ = two_leagues
+    data = _posted_by(host_client.get(_url(mine.tournament)).content.decode(), mine)
+    if typed:
+        data["s.SR.0.name"] = "Opening"
+    added = host_client.post(_url(mine.tournament), {**data, "add_stage": "SR"}).content.decode()
+    data = _posted_by(added, mine)
+    page = host_client.post(_url(mine.tournament), {**data, "remove_row": "SR.1"}).content.decode()
+    assert "s.SR.1.name" not in _posted_by(page, mine)
+    form = re.search(rf'<form [^>]*id="series-form-{mine.pk}"[^>]*>', page).group(0)
+    assert ("data-wizard-unsaved" in form) is marked
+    assert not mine.stages.exists()
+
+
+def test_finals_follow_the_entries_of_a_populated_first_stage(host_client, tournament):
+    # 16 league teams, but the saved Swiss plays with 4 entries: "Add stage" suggests the Final
+    # (up to 5 teams), not the bracket of 4 for 16.
+    wizard.enable(tournament)
+    league = LeagueFactory(tournament=tournament, abbrev="SR", name="Soccer Rest", order=1)
+    teams = [TeamFactory(league=league, seed=i) for i in range(1, 17)]
+    series.apply_series(
+        league, [series.Row(name="Swiss", kind=series.SWISS, rounds=3)], with_teams=False
+    )
+    stage = league.stages.get()
+    for team in teams[:4]:
+        StageEntryFactory(stage=stage, team=team)
+    data = _posted_by(host_client.get(_url(tournament)).content.decode(), league)
+    assert data["s.SR.0.id"] == str(stage.pk)
+    page = host_client.post(_url(tournament), {**data, "add_stage": "SR"}).content.decode()
+    added = _posted_by(page, league)
+    assert (added["s.SR.1.kind"], added["s.SR.1.size"]) == ("knockout", "2")
+    assert "s.SR.1.third" not in added  # the Final alone, 1st v 2nd
+
+
+def test_a_new_swiss_after_a_populated_stage_is_checked_against_its_entries(tournament):
+    league = LeagueFactory(tournament=tournament, abbrev="SR", name="Soccer Rest", order=1)
+    teams = [TeamFactory(league=league, seed=i) for i in range(1, 17)]
+    series.apply_series(
+        league, [series.Row(name="Swiss", kind=series.SWISS, rounds=3)], with_teams=False
+    )
+    stage = league.stages.get()
+    for team in teams[:4]:
+        StageEntryFactory(stage=stage, team=team)
+    rows = [*series.rows_for(league), series.Row(name="Swiss 2", kind=series.SWISS, rounds=5)]
+    with pytest.raises(series.SeriesError, match="4 teams admits at most 3 rounds"):
+        series.apply_series(league, rows)
 
 
 def test_no_js_add_stage_in_one_block_keeps_the_other_blocks_saved_rows(host_client, tournament):

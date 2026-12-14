@@ -39,7 +39,6 @@ from core.people.peers import may_manage_peers, peer_rows, viewer_columns
 from core.referees.schedule import (
     partition_assignments,
     published_assignments,
-    referee_assignments_qs,
 )
 from core.roles import Cap
 from core.scopes import (
@@ -56,6 +55,7 @@ from core.sports import SPORTS_BY_KEY
 from core.teams.contact_retention import archive_tournament, contacts_to_purge
 from core.teams.contacts import linked_teams
 from core.views.join import join_link_context
+from core.views.league import dashboard_leagues
 from core.views.volunteer_form import volunteer_link
 from core.web.crud import (
     ConfirmDeleteView,
@@ -64,10 +64,8 @@ from core.web.crud import (
     UniqueRaceMixin,
 )
 from core.web.landing import (
-    LANDED_COOKIE,
     interview_todo_lines,
     landing_tournament_url,
-    mark_landed,
     review_todo_lines,
     team_cards,
     tournament_cards,
@@ -84,7 +82,8 @@ class HomeView(TemplateView):
 
     When the caller has a landing tournament (``landing_tournament``: their one own tournament,
     else the active one), a ``/`` that does not come from a page of this site goes to its
-    dashboard instead, once per tournament (``LANDED_COOKIE``)."""
+    dashboard instead, every time. The logo and the Home link send a referer from this site, so
+    they still reach Home."""
 
     template_name = "home.html"
 
@@ -92,13 +91,8 @@ class HomeView(TemplateView):
         from_inside = url_has_allowed_host_and_scheme(
             request.headers.get("referer"), allowed_hosts={request.get_host()}
         )
-        if (
-            not from_inside
-            and (url := landing_tournament_url(request.user))
-            and request.COOKIES.get(LANDED_COOKIE) != url
-        ):
-            # A HEAD (a link preview, a monitor) doesn't use up the one redirect.
-            return mark_landed(redirect(url), url) if request.method == "GET" else redirect(url)
+        if not from_inside and (url := landing_tournament_url(request.user)):
+            return redirect(url)
         return super().get(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
@@ -126,7 +120,7 @@ class HomeView(TemplateView):
         )
         if referee_ids:
             upcoming, _unscheduled, _past = partition_assignments(
-                published_assignments(list(referee_assignments_qs(referee_ids)))
+                published_assignments(referee_ids)
             )
             ctx["next_match"] = upcoming[0] if upcoming else None
             ctx["upcoming_count"] = len(upcoming)
@@ -164,9 +158,6 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["leagues"] = self.tournament.leagues.annotate(team_count=Count("teams")).order_by(
-            "order", "name"
-        )
         user = self.request.user
         # Visitors and people below the committee get the public page (hero, team finder,
         # league cards); committee and above keep the workspace.
@@ -195,6 +186,12 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
                 ctx["my_tasks"] = self._my_tasks()
         ctx["todo_groups"] = self._todo_groups() if self.has_staff_role else []
         if not public_view:
+            manage = (
+                not self.tournament.is_archived
+                and Cap.TOURNAMENT_LEAGUES_MANAGE in self.staff.caps()
+            )
+            ctx["manage_leagues"] = manage
+            ctx["leagues"] = dashboard_leagues(self.tournament, manage=manage)
             ctx["next_events"], ctx["events_more"] = self._next_events()
             ctx["team_total"] = sum(league.team_count for league in ctx["leagues"])
         # A past event (a rerun, or a copy with last year's dates): every dated task is overdue.
@@ -288,7 +285,7 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         )
         if referee_ids:
             upcoming, _unscheduled, _past = partition_assignments(
-                published_assignments(list(referee_assignments_qs(referee_ids)))
+                published_assignments(referee_ids)
             )
             tasks["next_match"] = upcoming[0] if upcoming else None
             tasks["upcoming_count"] = len(upcoming)

@@ -18,6 +18,7 @@ from core.activity.audit import import_context
 from core.archive import lock_tournament
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
 from core.models import Stage
+from core.numbering import natural_name_key
 from core.roles import Cap
 from core.scopes import tournaments_editable_by
 from rescue.constants import RESCUE_APP_LABEL
@@ -94,7 +95,7 @@ class RescueMapListView(CapabilityRequiredMixin, StageScopedMixin, TemplateView)
         ctx = super().get_context_data(**kwargs)
         stage = _require_map_stage(_require_rescue_stage(self.stage))
         league = _require_rescue_league(self.league)
-        maps = list(stage.rescue_maps.annotate(run_count=Count("runs")).order_by("name"))
+        maps = sorted(stage.rescue_maps.annotate(run_count=Count("runs")), key=natural_name_key)
         ctx.update(
             {
                 "tournament": self.tournament,
@@ -124,6 +125,28 @@ class RescueMapListView(CapabilityRequiredMixin, StageScopedMixin, TemplateView)
             )
         ctx = self.get_context_data(create_form=form)
         return self.render_to_response(ctx, status=400)
+
+
+class RescueMapCheckView(CapabilityRequiredMixin, StageScopedMixin, TemplateView):
+    """Show the saved course. Each browser tab keeps its own checklist."""
+
+    required_caps = Cap.LEAGUE_CONFIGURE
+    template_name = "rescue/course_check.html"
+
+    def get_context_data(self, **kwargs):
+        stage = _require_map_stage(_require_rescue_stage(self.stage))
+        course = get_object_or_404(RescueMap, stage=stage, pk=kwargs["map_pk"])
+        maze = _is_maze_stage(stage)
+        normalize = normalize_maze_map_definition if maze else normalize_line_map_definition
+        return super().get_context_data(
+            **kwargs,
+            tournament=self.tournament,
+            league=stage.league,
+            stage=stage,
+            map=course,
+            maze=maze,
+            map_definition=normalize(course.definition or {}, instance=course),
+        )
 
 
 class RescueMapDeleteView(CapabilityRequiredMixin, StageScopedMixin, View):
@@ -450,10 +473,10 @@ class RescueStageMapsPdfView(CapabilityRequiredMixin, StageScopedMixin, View):
     def get(self, request, *args, **kwargs):
         stage = _require_map_stage(_require_rescue_stage(self.stage))
         league = self.league
-        maps = RescueMap.objects.filter(stage=stage).order_by("name")
+        maps = RescueMap.objects.filter(stage=stage)
         if request.GET.get("drafts") != "1":
             maps = maps.filter(is_finished=True)
-        maps = list(maps)
+        maps = sorted(maps, key=natural_name_key)
         if not maps:
             raise Http404
         renderer = render_maze_map_png if _is_maze_stage(stage) else render_line_map_png

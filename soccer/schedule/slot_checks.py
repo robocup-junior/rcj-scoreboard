@@ -31,15 +31,22 @@ from soccer.schedule.warnings import (
 )
 
 
-def _open_hours_hint(pitch, windows, start) -> str:
-    """ " The field is open Sat 14 Mar 09:20-12:40." for the day of ``start`` (W-9), or ``""``."""
-    tz = zoneinfo.ZoneInfo(pitch.tournament.timezone)
+def open_hours_hint(hours, pitch, windows, start) -> str:
+    """ " The field is open Sat 14 Mar 09:20-12:40." for the day of ``start`` (W-9), or ``""``,
+    with the ceremony that cut the hours when one did (SSC-039)."""
+    tz = zoneinfo.ZoneInfo(hours.tournament.timezone)
     day = start.astimezone(tz).date()
     same_day = sorted((ws, we) for ws, we in windows if ws.astimezone(tz).date() == day)
     if not same_day:
-        return f" {pitch.name} has no hours on {day:%a %d %b}."
+        reasons = hours.cut_reasons(day, None, None)
+        hint = f" {pitch.name} has no hours on {day:%a %d %b}."
+        return f"{hint} {reasons}" if reasons else hint
     spans = ", ".join(f"{ws.astimezone(tz):%H:%M}-{we.astimezone(tz):%H:%M}" for ws, we in same_day)
-    return f" {pitch.name} is open {day:%a %d %b} {spans} ({pitch.tournament.timezone})."
+    reasons = hours.cut_reasons(
+        day, same_day[0][0].astimezone(tz).time(), same_day[-1][1].astimezone(tz).time()
+    )
+    hint = f" {pitch.name} is open {day:%a %d %b} {spans} ({hours.tournament.timezone})."
+    return f"{hint} {reasons}" if reasons else hint
 
 
 def placement_conflicts(placement, state, *, allow_unconfigured_field=False):
@@ -76,7 +83,14 @@ def placement_problems(placement, state, *, allow_unconfigured_field=False):
             state.hours.decided(pitch, day) or state.hours.windows(pitch, day)
             for day in tournament_days(tournament)
         )
-        if field_leagues and match.stage.league_id not in field_leagues:
+        # Asked when the match comes onto the table: a match already there was confirmed (or
+        # put there before the table stopped serving its league), so a time-only change on
+        # the same table does not ask again.
+        if (
+            field_leagues
+            and match.stage.league_id not in field_leagues
+            and pitch.pk != match.field_id
+        ):
             serves = ", ".join(sorted(league.abbrev for league in pitch.leagues.all()))
             problems.append(
                 (
@@ -95,7 +109,8 @@ def placement_problems(placement, state, *, allow_unconfigured_field=False):
             problems.append(
                 (
                     OUTSIDE_WINDOW,
-                    registry.sentence(OUTSIDE_WINDOW) + _open_hours_hint(pitch, windows, start),
+                    registry.sentence(OUTSIDE_WINDOW)
+                    + open_hours_hint(state.hours, pitch, windows, start),
                 )
             )
     tournament = match.stage.league.tournament

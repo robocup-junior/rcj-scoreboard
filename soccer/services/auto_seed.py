@@ -184,23 +184,34 @@ def _detect_cut_tie(rows, *, n, fallback="resolved_by_fallback"):
     return [r.team for r in rows[start:end]]
 
 
-def _detect_group_cut_ties(rows, group_of, *, cut):
+def _detect_group_cut_ties(rows, group_of, *, cut, across=()):
     """The tie at the cut *inside* a group phase: in some group, the last team above the cut
     and the first below it are level on the configured criteria and the fallback ordered them.
 
     The merged ranking of a group phase lists the groups' firsts, then their seconds, so
     ``_detect_cut_tie`` never sees two teams of one group side by side; this looks at each
     group on its own, cut after the teams it has above the cut (``cut / groups`` each, or one
-    more for the groups whose next place makes it, e.g. 3 groups into 4). Returns the teams of
-    every such run, or ``[]``.
+    more for the groups whose next place makes it, e.g. 3 groups into 4).
+
+    ``across`` is the tie between groups at the cut (``_detect_cut_tie`` on the merged
+    ranking). Each of its teams stands for its group's place, so a team level with it inside
+    its group is in the tie too, in the groups whose place falls below the cut as well (3 groups
+    into 4, the runners-up level across groups: each group's runner-up may be the next team).
+    Returns the teams of every such run, or ``[]``.
     """
     by_group: dict = {}
     for row in rows:
         by_group.setdefault(group_of[row.team.pk], []).append(row)
     above_cut = Counter(group_of[row.team.pk] for row in rows[:cut])
+    level = {team.pk for team in across}
     tied = []
     for group, members in by_group.items():
-        tied += _detect_cut_tie(members, n=above_cut[group], fallback="group_fallback")
+        cuts = {above_cut[group]}
+        for i, row in enumerate(members):
+            if row.team.pk in level:
+                cuts |= {i, i + 1}  # the places just above and below it in its group
+        for n in sorted(cuts - {0}):
+            tied += _detect_cut_tie(members, n=n, fallback="group_fallback")
     return tied
 
 
@@ -262,6 +273,8 @@ class SelectionPlan:
     choices: list[QualifierChoice] = field(default_factory=list)
     snapshot: ConfirmedCutSnapshot | None = None
     tied_run: list[Team] = field(default_factory=list)
+    #: Names of group-phase teams left out of the ranking because they have no group (Q54 a).
+    no_group: list[str] = field(default_factory=list)
 
     @property
     def seeded_rows(self) -> list[standings.Row]:
@@ -290,6 +303,12 @@ class SelectionPlan:
             )
         return ""
 
+    @property
+    def no_group_note(self) -> str:
+        if not self.no_group:
+            return ""
+        return f"Not placed, no group: {', '.join(self.no_group)}."
+
 
 def _withdrawn_ids(source: Stage) -> set[int]:
     return set(
@@ -307,7 +326,11 @@ def selection_plan(target: Stage, source: Stage | None = None) -> SelectionPlan:
         source = config.seed_source_stage
     _assert_source_invariants(target, source)
     rows = source_ranking(source, target)
-    withdrawn = _withdrawn_ids(source)
+    # One read of the entries for the withdrawn teams and the teams without a group.
+    entries = list(source.entries.values_list("team_id", "status", "group", "team__name"))
+    withdrawn = {
+        team_id for team_id, status, _g, _n in entries if status == StageEntry.Status.WITHDRAWN
+    }
     first, last = places(config)
     if target.stage_type == STAGE_TYPE_SINGLE_ELIM or last is not None:
         capacity = capacity_for(target.stage_type, config.se_bracket_size, config, rows)
@@ -342,10 +365,11 @@ def selection_plan(target: Stage, source: Stage | None = None) -> SelectionPlan:
     # ``suggested``), so the tie is looked for there, not after the withdrawn teams are removed.
     tied = _detect_cut_tie(rows, n=cut)
     if cut and _is_grouped(source) and _group_first(target):
+        # The tie between groups and the one inside a group can overlap: show both.
         group_of = dict(source.entries.values_list("team_id", "group"))
-        # A runner-up tied across groups can also be level with third in their own group.
-        within = _detect_group_cut_ties(rows, group_of, cut=cut)
-        tied = list(dict.fromkeys(tied + within))
+        inside = _detect_group_cut_ties(rows, group_of, cut=cut, across=tied)
+        rank = {row.team.pk: row.rank for row in rows}
+        tied = sorted({t.pk: t for t in [*tied, *inside]}.values(), key=lambda t: rank[t.pk])
     snapshot = None
     if capacity and tied:
         snapshot = ConfirmedCutSnapshot(
@@ -353,8 +377,15 @@ def selection_plan(target: Stage, source: Stage | None = None) -> SelectionPlan:
             tied_ids=frozenset(t.pk for t in tied),
             qualifying_ids=frozenset(ticked),
         )
+    no_group = []
+    in_groups = source.stage_type == STAGE_TYPE_ROUND_ROBIN and any(
+        g is not None for _t, _s, g, _n in entries
+    )
+    if in_groups and _group_first(target):
+        # ``_grouped_ranking`` leaves these out; named in the pick list's order (by name).
+        no_group = [name for name, _id in sorted((n, t) for t, _s, g, n in entries if g is None)]
     return SelectionPlan(
-        target, source, config, rows, capacity, suggested, lost, choices, snapshot, tied
+        target, source, config, rows, capacity, suggested, lost, choices, snapshot, tied, no_group
     )
 
 

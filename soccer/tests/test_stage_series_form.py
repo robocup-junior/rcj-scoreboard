@@ -1,6 +1,6 @@
-"""The stage forms (wizard Stages step and the league's stage form): names pre-filled from the
-type, the suggested Swiss rounds, the Swiss round count checked at creation, an empty name
-refused, and the intake each stage is offered."""
+"""The Stages step, where soccer stages are made: names pre-filled from the type, the suggested
+Swiss rounds, the Swiss round count checked at creation, an empty name refused, the intake each
+stage is offered, and who may open it."""
 
 import re
 
@@ -75,19 +75,11 @@ def test_a_saved_stage_keeps_its_name_and_is_not_swapped(host_client, league):
     assert "data-stage-name-default" not in _input(html, "s.SR.0.name")
 
 
-def test_the_stage_form_suggests_a_name_and_explains_it(league):
-    form = StageForm(league=league)
-    assert form.fields["name"].help_text == STAGE_NAME_HELP
-    assert form.initial["name"] == "Group stage"  # the first type, round robin
+def test_the_stage_form_explains_the_name(league):
+    assert StageForm(league=league).fields["name"].help_text == STAGE_NAME_HELP
 
 
 # -- the suggested Swiss rounds (ST-058) ---------------------------------------------------------
-
-
-@pytest.mark.parametrize(("teams", "rounds"), [(0, 5), (8, 4)])
-def test_the_stage_form_starts_with_the_suggested_swiss_rounds(league, teams, rounds):
-    _teams(league, teams)
-    assert StageForm(league=league).initial["swiss_rounds"] == rounds
 
 
 def test_the_wizard_suggests_5_rounds_without_teams(host_client, league):
@@ -226,7 +218,32 @@ def test_remove_is_offered_on_new_rows_only_and_never_drops_a_saved_stage(host_c
     assert league.stages.filter(pk=saved.pk).exists()
 
 
-# -- the finals suggested after Swiss follow the teams (F06) ------------------------------------
+def test_add_then_remove_keeps_the_last_round_tick_of_the_row_before(host_client, league):
+    post = {
+        "save_league": "SR",
+        "s.SR.0.name": "Swiss",
+        "s.SR.0.kind": "swiss",
+        "s.SR.0.last_seen": "1",
+        "s.SR.0.last": "1",
+    }
+    html = host_client.post(_url(league.tournament), {**post, "add_stage": "SR"}).content.decode()
+    # Row 0 is no longer last: its tick rides along in hidden inputs, posted again by Remove.
+    assert 'type="hidden"' in _input(html, "s.SR.0.last")
+    assert 'value="1"' in _input(html, "s.SR.0.last")
+    assert 'value="1"' in _input(html, "s.SR.0.last_seen")
+    removed = {
+        **post,
+        "s.SR.1.name": "Final",
+        "s.SR.1.kind": "knockout",
+        "s.SR.1.size": "2",
+        "remove_row": "SR.1",
+    }
+    response = host_client.post(_url(league.tournament), removed)
+    assert [row.last for row in _posted_rows(response)] == [True]
+    assert re.search(r'name="s\.SR\.0\.last"[^>]*checked', response.content.decode())
+
+
+# -- the finals suggested after Swiss or round robin follow the teams (F06, X03) ---------------
 
 
 @pytest.mark.parametrize(
@@ -243,6 +260,23 @@ def test_remove_is_offered_on_new_rows_only_and_never_drops_a_saved_stage(host_c
 def test_add_stage_after_swiss_suggests_the_finals_for_the_teams(teams, expected):
     row = series.next_row([series.Row(name="Swiss", kind=series.SWISS)], teams)
     assert (row.kind, row.size, series.third_for(row)) == (series.KNOCKOUT, *expected)
+
+
+def test_add_stage_after_a_round_robin_suggests_the_finals_a_swiss_would():
+    # X03: 5 teams the Final, 6 the Final and the third-place match, 9 the bracket of 4.
+    for teams in (5, 6, 9):
+        rr = series.next_row([series.Row(name="RR", kind=series.ROUND_ROBIN)], teams)
+        swiss = series.next_row([series.Row(name="Swiss", kind=series.SWISS)], teams)
+        assert (rr.kind, rr.size, series.third_for(rr)) == (
+            series.KNOCKOUT,
+            swiss.size,
+            series.third_for(swiss),
+        )
+
+
+def test_add_stage_after_a_group_phase_still_suggests_the_bracket_of_4():
+    row = series.next_row([series.Row(name="Groups", kind=series.GROUPS, groups=2)], 6)
+    assert (row.kind, row.size, series.third_for(row)) == (series.KNOCKOUT, "4", True)
 
 
 def test_the_finals_after_a_later_swiss_follow_the_teams_it_plays_with():
@@ -262,3 +296,17 @@ def test_add_stage_on_the_page_uses_the_league_teams(host_client, league):
     )
     added = _posted_rows(response)[1]
     assert (added.size, series.third_for(added)) == ("2", True)
+
+
+# -- who may open it: whoever configures a soccer league (E-04) -------------------------------
+
+
+def test_the_soccer_committee_makes_its_stages_on_the_stages_step(client_for, league):
+    committee = client_for("soccer.committee")
+    assert committee.get(_url(league.tournament)).status_code == 200
+    response = committee.post(
+        _url(league.tournament),
+        {"save_league": "SR", "s.SR.0.name": "Swiss", "s.SR.0.kind": "swiss", "s.SR.0.rounds": "3"},
+    )
+    assert response.status_code == 302
+    assert list(league.stages.values_list("name", flat=True)) == ["Swiss"]

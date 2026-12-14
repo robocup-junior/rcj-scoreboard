@@ -1,5 +1,7 @@
 /* The stage fixtures page: team drag and drop (swap, leave out, bring in), the fixture cards'
- * link to the embedded calendar (static/js/calendar_app.js, window.RCJCalendar), and Continue.
+ * link to the embedded calendar (static/js/calendar_app.js, window.RCJCalendar), Continue, the
+ * Withdraw pop-up, and the stage's clash notices above the page, filled again after each calendar
+ * write.
  *
  * Pairings are never written from here. A drag changes the *edits* (seat swaps, benched and
  * brought-in teams) and reloads the page with them as parameters, so the server shows the
@@ -119,10 +121,11 @@
       if (box) box.checked = c.isSelected(key);
       card.classList.toggle('is-sel', c.isSelected(key));
     }
-    const own = D.matches.filter((m) => m.stage === STAGE).length, free = D.unplaced.filter((m) => m.stage === STAGE).length;
-    const step = $('.fx2-step:nth-child(3)');
-    if (step && own + free) {
-      $('.fx2-st', step).textContent = own + ' of ' + (own + free) + ' scheduled';
+    // A played match without a time is not one still to schedule (``Match.is_unscheduled``).
+    const own = D.matches.filter((m) => m.stage === STAGE).length, free = D.unplaced.filter((m) => m.stage === STAGE && !m.done).length;
+    const step = $('.fx2-step:nth-child(3)'), any = own || D.unplaced.some((m) => m.stage === STAGE);
+    if (step && any) {
+      $('.fx2-st', step).textContent = own + free ? own + ' of ' + (own + free) + ' scheduled' : 'Nothing to schedule';
       step.classList.toggle('is-done', !free); step.classList.toggle('is-warn', !!free);
     }
   }
@@ -159,17 +162,24 @@
 
   /* ---- Continue: everything that can be checked, then "Continue anyway" or "Stay here" ---- */
   const btn = $('#fx-continue-btn'), dlg = $('#fx-continue-dialog');
-  async function fetchChecks() {
-    const r = await fetch(app.dataset.checksUrl, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+  const notices = $('[data-clash-host]'); // {% clash_notices stage %}: only for who may schedule
+  async function fetchChecks(withNotices = false) {
+    const url = new URL(app.dataset.checksUrl, location.href);
+    if (withNotices) url.searchParams.set('notices', '1');
+    const r = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
     if (!r.ok) throw new Error('checks ' + r.status);
     return r.json();
   }
+  let refreshes = 0; // after quick writes, only the newest answer is shown
   async function refreshNote() {
+    const mine = ++refreshes;
     try {
-      const j = await fetchChecks();
+      const j = await fetchChecks(!!notices);
+      if (mine !== refreshes) return;
       $('[data-continue-note]').textContent = j.checks.length ? j.checks.length + ' thing' + (j.checks.length === 1 ? '' : 's') + ' to check before you continue' : '';
       const step = $('.fx2-step:nth-child(4)');
       if (step) { step.classList.toggle('is-done', !j.checks.length); step.classList.toggle('is-warn', !!j.checks.length); }
+      if (notices && typeof j.notices_html === 'string') notices.innerHTML = j.notices_html;
     } catch (e) { /* the click asks again */ }
   }
   btn.addEventListener('click', async (ev) => {
@@ -183,6 +193,33 @@
     dlg.showModal();
   });
   $('[data-continue-stay]').addEventListener('click', () => dlg.close());
+
+  /* ---- Withdraw: the stage's withdrawal confirmation (tournament:entry_withdraw) as a pop-up.
+   * The link's GET answers with the question (JSON); Withdraw posts to the same URL, which
+   * withdraws the team and comes back to this page. Without JavaScript, or when the question
+   * cannot be fetched, the link opens the confirmation page. Covers the Teams box and the
+   * Groups and seeds table below the app. ---- */
+  document.addEventListener('click', async (ev) => {
+    const link = ev.target.closest && ev.target.closest('a[data-withdraw-popup]');
+    if (!link || !window.rcj || !window.rcj.dialog) return;
+    if (ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) return; // a new tab gets the page
+    ev.preventDefault();
+    const answer = await window.rcj.api.get(link.href);
+    const q = answer.ok && answer.body.action ? answer.body : null;
+    if (!q) { location.assign(link.href); return; }
+    const yes = await window.rcj.dialog.confirm({ title: q.title, body: q.body, lines: q.lines, action: q.action, tone: 'amber', anchor: link });
+    if (!yes) return;
+    const form = document.createElement('form');
+    form.method = 'post';
+    form.action = link.href;
+    const token = document.createElement('input');
+    token.type = 'hidden';
+    token.name = 'csrfmiddlewaretoken';
+    token.value = window.rcj.csrf();
+    form.append(token);
+    document.body.append(form);
+    form.submit();
+  });
 
   wireTeams();
   wireCards();

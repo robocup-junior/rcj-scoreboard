@@ -171,6 +171,12 @@ Small status tag. Variants: `.ok .accent .mute .warn .danger`.
 
 **Never invent a new color for a status — map to one of these.**
 
+The publish state of a match or calendar item is always `{% publish_pill state %}` (`{% load ui %}`;
+`state` is the item's `publish_state`, optional `title=` a tooltip): "Not published" (mute),
+"Published" (ok) or "Published, changed since" (warn). Never write these words or their pill by hand.
+A script that needs the words reads them from `{% publish_words %}` (a JSON script `#publish-words`
+keyed `draft`, `published`, `changed`), as the calendar does.
+
 ### `.lg-code`
 League abbreviation chip. Bigger than a pill; used beside league
 names on headings.
@@ -195,6 +201,29 @@ field: `<details class="info-tip"><summary aria-label="About …" title="About �
 ### `.side-item` / `.side-section` / `.side-sep`
 Sidebar primitives. Already baked into `_sidebar.html` — extend that
 partial rather than reaching for these directly.
+A signed-in user can star a tournament link, league, stage or setup wizard
+to put it in **Pinned**, above Quick access (#286). Show the star on hover,
+keyboard focus and touch screens. A filled star removes the pin. Pins follow
+the account within one tournament, in the order chosen. Build the shortcuts
+from the current sidebar so a change of role also changes what is available.
+Archived tournaments show existing pins read-only.
+
+The tournament sidebar has three main sections, in this order (#284).
+
+1. **Quick access** puts Dashboard, Enter results for soccer and the caller's
+   own assignments and application first. Calendar and Messages (D-NAV-02-1)
+   follow so an organizer can check the schedule and contact teams during play.
+2. **Leagues** holds the sport tree, including each sport's tools. Hosts
+   choose, reorder, edit and delete leagues on the dashboard (#261).
+3. **Tournament management** holds the setup wizard, settings, the team list,
+   the referee roster, People, Activity and the tournament-wide tools.
+   The folded header shows pending applications.
+
+All three sections start open, including on tournament days. Each uses the
+sport tree's fold controls and remembers the choice in the browser. The
+current page opens its section and any enclosing group. Omit sections with
+no links for the caller.
+
 The People and Messages groups fold like the sport groups below
 (`.side-fold`, a `.side-toggle` beside the parent link, `data-nav-node`,
 `data-nav-current`); folded People shows the applications badge on its row.
@@ -306,7 +335,7 @@ A tab that lists a tournament's own copies of a site library, with the library u
 
 1. **New card** (`{% card title="New template" %}`): one inline form, Name + For (the sport) + a button. No "Create" menu in the page header.
 2. **Saved filter bar**: the League pick list (`_league_filter.html`) and a Name search (`q`); `?sport=` rides along as a `carry` parameter.
-3. **Tournament card** ("This tournament's templates", count, flush table): name with "(copy of X)", the item facts, "Used by", and the row actions Edit, Update from library (copies only), Copy and Delete. Delete is disabled with the reason beside it while something uses the row; a `data-confirm` dialog guards the rest.
+3. **Tournament card** ("This tournament's templates", count, flush table): name with "(copy of X)", the item facts, "Used by", and the row actions Edit, Update from library (copies only), Copy and Delete. On Documents, Delete is disabled with the reason beside it while something uses the row. On Checklists, Delete of a checklist that leagues use opens a red box in a row directly under it (`_checklist_delete.html`): it names the leagues and their inspection points and asks what they switch to, "No inspections" or another checklist of the same sport, in a choose-one pick list. A `data-confirm` dialog guards the rest.
 4. **Library card**: the site library rows (narrowed to the page's sport) with "Copy to tournament", or "Copied · Open the copy" once copied, and "Edit original" for site admins. Its intro says that nothing changes by itself: editing the library never changes a copy, and "Update from library" pulls the new version in.
 
 The **site library page** (`documents:types`, `inspection:library`, site admins only, no tournament) has the same shape with a "Library tools" card (new template, load the bundled templates) instead of the New card, a Name + For/Sport select in the filter bar, and one "Site library" card. Both pages share one list template for the two modes (`type_scope` is the tournament, or None on the site page). Each site row has Edit, **Copy** and Delete (a `data-confirm` dialog; no point or recorded inspection belongs to a library row, so it is never disabled: tournament copies stay as they are and only lose their "Update from library", their source being cleared, and are not re-linked if the template is loaded again; a rulebook category resolves to its bundled row, so deleting it makes the next league of that category rebuild it from the bundle (see below)): Copy is a plain POST (`core/web/library_copy.py`, `LibraryCopyView`; the row button is `templates/_library_copy_form.html`, one include with the route and the row's pk) that makes a new library row "Copy of <name>" ("Copy of <name> (2)" when taken) with every item, photo slot, rubric and setting, linked to no tournament copy, and opens its editor. It is harmless, so no confirm dialog. A checklist copy has no rulebook category (`template_key` is empty), so it can never become what a category resolves to (`library_row`: the oldest library row with the key, in practice the bundled template); a league needing a category with no row loads only that category's missing bundled templates (`load_missing`: a hand-made row of the same name and no category is taken over, its own items kept), never overwriting an edited row, and the checks an inspection without a checklist is read against come from the bundled file while the category has no row. A new library adds a `copy_in_library(row)` to its own module, a three-line `LibraryCopyView` subclass and the include.
@@ -335,7 +364,7 @@ The review page and the organizer's Open view put the team's document and the sc
 
 One calendar for every sport (`templates/calendar/_component.html`, `static/js/calendar_app.js`).
 
-- **Toolbar**: one filter card. Left: the filters (Day drop-down with Whole tournament, Calendar | List, Show by, Leagues, Teams; Fields & rooms: Day and Show). Right: the tools as normal-size buttons (Blocks | Every match, Select all, Select area, Open & closed times…, Publish drafts, Calendar item categories, Calendar links, Default grid size), then the accent `+ Add item` (`+ Add fields`) and the `i` button with the help texts and the legend; the tools wrap below on narrow screens and fold behind one `Tools ▾` button on phones. Open & closed times… toggles painting; each stroke saves at once (the note offers Undo). Selection actions (Publish ▾, Shift…, Reminders…, Unplace, Unselect all) appear only while something is selected; Publish, Shift and Reminders open centred modals, and Publish ▾ lists the public placeholder settings only when a selected match still has an open side.
+- **Toolbar**: one filter card. Left: the filters (Day drop-down with Whole tournament, Calendar | List, Show by, Leagues, Field types, Teams, then the published chips "Not published", "Published" and "Published, changed since" (the publish-state words), which grey everything not in a state switched on; Fields & rooms: Day, Show and Field types). Right: the note "Hold Ctrl or Cmd and click to select or unselect calendar items." (it stays out when the tools fold), then the tools as normal-size buttons (Select all (reads Unselect all while everything that can be selected is, and then clears the selection), Publish ▾, Blocks | Every match, Select area, Open & closed times…, Calendar item categories, Calendar links, Default grid size), then the accent `+ Add item` (`+ Add fields`) and the `i` button with the help texts and the legend; the tools wrap below on narrow screens and fold behind one `Tools ▾` button on phones (Select all and Publish ▾ stay beside it). Open & closed times… toggles painting; each stroke saves at once (the note offers Undo). Publish ▾ is always there: its count says how many are selected, and with nothing selected it offers "Select what waits to be published". Selection actions (the count, Shift…, Reminders…, Unplace) appear only while something is selected; Publish, Shift and Reminders open centred modals, and Publish ▾ lists the public placeholder settings only when a selected match still has an open side.
 - **Columns**: "Show by" picks Location, People or Team. By location, columns are grouped under their location group (Soccer fields, Rescue fields, Rooms, Other locations).
 - **Card**: a color bar by kind (match, run, calendar item); time and code; the teams; a people line whose label comes from the data (Referees, Judges, Interviewers ...), with an amber `?` for each missing seat.
 - **Venue-wide calendar items** (lunch, blocked, soft block, note) and items without a location are bands across the columns of their leagues' location groups (a whole-competition item: every column); a venue-wide item with a location names it in the band label, which never covers a card.
@@ -343,7 +372,10 @@ One calendar for every sport (`templates/calendar/_component.html`, `static/js/c
 - **Default view**: one day.
 - **Filters** update the calendar in place (no page reload); the URL, the back button and the saved filter state stay right.
 - **Publish** is one button with a menu, not a row of buttons.
-- **Small calendar** (`templates/calendar/_mini.html`, `static/js/mini_calendar.js`): on a match's, run's or calendar item's page, a window of the day around the item with its own location columns (a calendar items lane when it has none); dragging in it sets From-to.
+- **Match panel** (`templates/calendar/_match_panel.html`): while one match is selected that the user may schedule, a panel below the selection bar names it and holds its Important value (Automatic, Normal, Important), its Length (5-minute steps; empty follows the league's slot length, a stored length shows in the box) and Schedule automatically. Its time and field change by moving it. Schedule automatically's conflicts show in the panel's notice with "Schedule it anyway" inside it. A match's Schedule link (and the old Schedule Match URL) opens the calendar with the match selected, on its day and scrolled into view; a match without a time is selected in Matches without a time.
+- **Days outside the tournament dates**: a day before or after the tournament that holds a match or calendar item is on the calendar and its Day list, marked "outside the tournament dates", with its items marked; it goes once nothing is on it. The calendar opens on a tournament day.
+- **Small calendar** (`templates/calendar/_mini.html`, `static/js/mini_calendar.js`): on a run's or calendar item's page, a window of the day around the item with its own location columns (a calendar items lane when it has none); dragging in it sets From-to.
+- **League page calendar** (`core.calendar.page.league_only`, `data-league-page`): the league's staff (`league.configure` and `schedule.view` in it) get the calendar component cut to that league: its matches or runs, its teams, the calendar items for it (for everyone, its sport, the league or one of its teams) and the locations it plays on or those items use. It edits as the Calendar page does for the caller; no Show by, Leagues filter or tournament-wide tools, and it leaves the page's URL alone. Everyone else sees the read-only calendar.
 - **Read-only calendar** (`templates/calendar/_readonly.html`, `data-readonly`, data from `core/calendar/public.py`): the public dashboard, a league's public page and the team portal's Overview. Day and Calendar | List only; nothing drags, selects or writes the URL; a click, Enter or Space opens the item's pop-up; phones open on the list.
 - **Responsive cards**: cards sit side by side only when they fit; on narrow screens and phones they stack below each other.
 - **Action row**: at the bottom left of the page, Save first, destructive actions last and red. No action buttons in the page's top right except navigation that already lives in the breadcrumb.

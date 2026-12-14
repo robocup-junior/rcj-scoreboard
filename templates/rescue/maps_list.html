@@ -49,6 +49,7 @@
               <td>{% if map.is_finished %}<span class="pill ok">Ready</span>{% else %}<span class="pill mute">Draft</span>{% endif %}</td>
               <td>{{ map.run_count }}</td>
               <td class="stack-actions" style="text-align:right">
+                <a class="btn btn-sm" href="{% url 'rescue:stage_map_check' slug=tournament.slug abbrev=league.abbrev pk=stage.pk map_pk=map.pk %}">Check course</a>
                 <a class="btn btn-sm" href="{% url 'rescue:stage_map_editor' slug=tournament.slug abbrev=league.abbrev pk=stage.pk map_pk=map.pk %}">Edit</a>
                 <form method="post" action="{% url 'rescue:stage_map_delete' slug=tournament.slug abbrev=league.abbrev pk=stage.pk map_pk=map.pk %}" style="display:inline" onsubmit="return confirm('Delete map {{ map.name }}?');">
                   {% csrf_token %}

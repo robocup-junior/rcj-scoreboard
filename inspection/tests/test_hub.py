@@ -350,40 +350,40 @@ def _add_point(client, tournament, league, checklist, **extra):
     )
 
 
-def test_the_setup_selects_offer_only_checklists_of_the_leagues_sport(
+def test_the_setup_menus_offer_every_sports_checklists_the_leagues_sport_first(
     host_client, tournament, soccer, rescue
 ):
-    mine = ChecklistTemplateFactory(tournament=tournament, name="Soccer rules", sport="soccer")
+    ChecklistTemplateFactory(tournament=tournament, name="Soccer Zone rules", sport="soccer")
     ChecklistTemplateFactory(tournament=tournament, name="Rescue rules", sport="rescue")
     LeagueInspectionFactory(league=soccer, robots_per_team=1, mode="once")
     page = host_client.get(url("inspection:setup", tournament))
     blocks = {b["league"].abbrev: b for b in page.context["blocks"]}
-    assert sorted(name for _, name in blocks["SV"]["options"]) == [
-        "Soccer Vision checklist",
-        "Soccer rules",
-    ]
-    assert [name for _, name in blocks["RL"]["options"]] == ["Rescue rules"]
+
+    def menu(abbrev):
+        return [(sport, [name for _, name in rows]) for sport, rows in blocks[abbrev]["options"]]
+
+    soccer_lists = ["Soccer Vision checklist", "Soccer Zone rules"]
+    assert menu("SV") == [("Soccer", soccer_lists), ("Rescue", ["Rescue rules"])]
+    assert menu("RL") == [("Rescue", ["Rescue rules"]), ("Soccer", soccer_lists)]
     html = page.content.decode()
-    assert "Rescue rules</label>" in html
-    assert mine.pk in [pk for pk, _ in blocks["SV"]["options"]]
+    assert '<span class="pl-title">Rescue</span>' in html
 
 
-def test_a_point_refuses_another_sports_checklist_on_add_and_change(
+def test_a_point_takes_another_sports_checklist_on_add_and_change(
     host_client, tournament, soccer, rescue
 ):
     soccer_list = ChecklistTemplateFactory(tournament=tournament, sport="soccer")
     rescue_list = ChecklistTemplateFactory(tournament=tournament, sport="rescue")
-    assert _add_point(host_client, tournament, rescue, soccer_list).status_code == 200
-    assert not InspectionPoint.objects.filter(league=rescue).exists()
-    assert _add_point(host_client, tournament, rescue, rescue_list).status_code == 302
+    assert _add_point(host_client, tournament, rescue, soccer_list).status_code == 302
     point = InspectionPoint.objects.get(league=rescue)
+    assert point.checklist == soccer_list
     host_client.post(
         url("inspection:setup", tournament),
         {
             "action": "set_checklist",
             "league": rescue.abbrev,
             "point": point.pk,
-            "checklist": soccer_list.pk,
+            "checklist": rescue_list.pk,
         },
     )
     point.refresh_from_db()

@@ -568,7 +568,7 @@
     },
     {
      "key": "voltage_v",
-     "label": "Kicker boost voltage (max; blank if none)",
+     "label": "Kicker boost voltage (max; 0 if none)",
      "kind": "number",
      "unit": "V",
      "limit": 48.0,

@@ -264,7 +264,7 @@ class TestRecording:
         entries = LogEntry.objects.get_for_object(photo)
         logged = entries.count()
 
-        inspector_client.post(robot_url(team), {"crit_weight_g": "1400", "result": PASS})
+        inspector_client.post(robot_url(team), {**FULL_PASS, "crit_weight_g": "1400"})
         photo.refresh_from_db()
         stale.refresh_from_db()
         assert photo.inspection == Inspection.objects.get(robot=robot)

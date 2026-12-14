@@ -206,8 +206,15 @@ def _ui_standings_for(
 
 
 def _match_counts(stage: Stage) -> dict:
-    """Totals exclude byes; only SCHEDULED blocks (a host closed out cancelled / withdrawn)."""
-    rows = list(stage.matches.values_list("status", "is_bye"))
+    """Totals exclude byes; only SCHEDULED blocks (a host closed out cancelled / withdrawn).
+
+    Swiss rounds planned ahead and not paired yet are left out, as Advance leaves them out.
+    """
+    rows = list(
+        stage.matches.exclude(
+            stage_round__isnull=False, stage_round__paired_at__isnull=True
+        ).values_list("status", "is_bye")
+    )
     by_status = dict(Counter(Match.Status(status) for status, is_bye in rows if not is_bye))
     return {
         "total": sum(by_status.values()),

@@ -47,7 +47,8 @@ def test_choosing_a_day_from_the_drop_down_changes_the_grid_in_place(host_page, 
     expect(page.locator(".cal2-dtitle")).to_have_count(1)
     expect(day_picker.locator("[data-pl-pop-btn]")).to_have_attribute("aria-expanded", "false")
     pick(day_picker, value="tour")
-    expect(page.locator(".cal2-dtitle")).to_have_count(2)  # both days side by side
+    # Both tournament days side by side; the smoke matches' day (today) is outside them.
+    expect(page.locator(".cal2-dtitle:not(.outside)")).to_have_count(2)
     assert page.evaluate("window.__noReload") == 1
 
 
@@ -77,7 +78,7 @@ def test_the_publish_popup_is_centred_inside_the_screen(host_page, smoke, size):
     opener = page.locator("[data-pub-open]")
     expect(opener).to_have_text(re.compile(r"Publish\s*1\s*▾"))
     opener.click()
-    page.get_by_role("menuitem", name="Publish the selected").click()
+    page.get_by_role("menuitem", name="Publish the selected", exact=True).click()
     popup = page.locator("#cal2-publish")
     expect(popup).to_be_visible()
     box = popup.bounding_box()
@@ -221,7 +222,7 @@ def test_the_public_placeholder_settings_show_only_for_a_match_with_an_open_side
 
     page.locator(f'[data-item="match:{known.pk}"] [data-row-select]').check()
     page.locator("[data-pub-open]").click()
-    expect(page.get_by_role("menuitem", name="Publish the selected")).to_be_visible()
+    expect(page.get_by_role("menuitem", name="Publish the selected", exact=True)).to_be_visible()
     expect(winner).to_be_hidden()
     expect(undecided).to_be_hidden()
 
