@@ -79,6 +79,21 @@ def test_a_new_type_can_carry_the_start_role_only_on_a_whole_tile(page, live_ser
     assert (made["placement"], made["role"]) == ("fill", "start")
 
 
+def test_a_new_type_offers_only_what_applies_to_the_league_and_the_placement(page, live_server):
+    open_public(page, live_server, "line")
+    page.locator("[data-new-type] summary").click()
+    assert page.locator('[data-nt-effect="no_entry"]').count() == 0
+    assert page.locator("[data-nt-role]").count() == 0
+    entrance = page.locator('[data-nt-effect="zone_entrance"]')
+    expect(entrance).to_be_disabled()  # not on a tile edge yet
+    page.locator('[data-nt-placement] [data-value="wall"]').click()
+    expect(entrance).to_be_enabled()
+    entrance.check()
+    page.locator('[data-nt-placement] [data-value="icon"]').click()
+    expect(entrance).to_be_disabled()
+    assert not entrance.is_checked()
+
+
 def test_the_name_of_a_new_type_is_asked_for(page, live_server):
     open_public(page, live_server)
     page.locator("[data-new-type] summary").click()

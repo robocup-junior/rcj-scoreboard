@@ -128,7 +128,6 @@ class TypeEditMixin:
             "link_groups": [
                 {**g, "fields": [form[name] for name in g["fields"]]} for g in form.link_groups
             ],
-            "effects": [form[f"effect_{name}"] for name in form.effect_names],
         }
 
     @staticmethod

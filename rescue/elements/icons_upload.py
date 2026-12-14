@@ -94,12 +94,11 @@ def _value(name: str, raw: str) -> str | None:
 
 def _attrs(node) -> dict[str, str]:
     """The attributes of ``node`` that are on the allow-list with a plain value (namespaced ones
-    such as ``xlink:href``, events, styles, ids and classes never are)."""
+    such as ``xlink:href``, events, styles, ids and classes never are; ``viewBox`` is the root's
+    alone). A ``rect`` keeps its ``width`` and ``height``."""
     out = {}
     for key, raw in node.attrib.items():
-        if key.startswith("{") or (
-            key in ("viewBox", "width", "height") and node.tag != f"{{{_SVG_NS}}}svg"
-        ):
+        if key.startswith("{") or key == "viewBox":  # the root's size is written by sanitize_svg
             continue
         value = _value(key, raw)
         if value is not None:

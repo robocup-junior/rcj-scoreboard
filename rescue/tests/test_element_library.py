@@ -177,14 +177,14 @@ def test_a_map_lists_the_types_whose_source_changed_and_takes_them_unless_it_is_
     doc = embed.embed(line_doc(["h* h"]), [{**source, "source": "tournament:1"}])
     assert embed.diff_embedded(doc, {"tournament:1": source}) == []
     new = validate_type(
-        {**source, "colour": "#000000", "link": None, "effects": {"no_entry": True}}
+        {**source, "colour": "#000000", "link": None, "effects": {"ends_stretch": True}}
     )
     (diff,) = embed.diff_embedded(doc, {"tournament:1": new})
     assert (diff["id"], diff["source"]) == ("ramp", "tournament:1")
     assert diff["changes"] == [
         "Colour: #e8710a → #000000.",
         "Link: in_ramp → not linked.",
-        "Robot may not enter (counts as walled all round): no → yes.",
+        "Ends a stretch: no → yes.",
     ]
     assert embed.diff_embedded(doc, {}) == []  # a source that is gone changes nothing
     updated = embed.update_embedded(doc, "ramp", new)
@@ -225,7 +225,7 @@ def new_row(tournament=None):
 
 def test_the_form_builds_the_type_with_icon_effects_link_values_and_hand_fields():
     rule_library.load_bundled()
-    row = new_row()
+    row = RescueElementType(league="maze")
     fields = [
         {"label": "Weight", "kind": "number", "show_on_map": True},
         {"label": "Colour", "kind": "choice", "options": ["red", "blue", " "]},
@@ -233,7 +233,7 @@ def test_the_form_builds_the_type_with_icon_effects_link_values_and_hand_fields(
     form = form_for(
         row,
         icon="flag",
-        link_input="in_obstacle",
+        link_input="in_victims",
         effect_ends_stretch="on",
         cognitive_rings="on",
         fields_json=json.dumps(fields),
@@ -241,12 +241,24 @@ def test_the_form_builds_the_type_with_icon_effects_link_values_and_hand_fields(
     assert form.is_valid(), form.errors
     doc = form.save().document
     assert doc["id"] == "cone" and doc["icon"] == {"kind": "svg", "value": icons.ICONS["flag"]}
-    assert doc["link"] == {"input": "in_obstacle", "values": {}}
+    assert doc["link"] == {"input": "in_victims", "values": {}}
     assert [n for n, on in doc["effects"].items() if on] == ["ends_stretch"]
     assert [f["key"] for f in doc["fields"]] == ["rings", "weight", "colour"]
     assert doc["fields"][2]["options"] == ["red", "blue"] and doc["fields"][1]["show_on_map"]
-    assert (row.league, row.group, row.name) == ("line", "Mine", "Cone")
-    assert library.free_id("Cone", "line", None) == "cone-2"
+    assert (row.league, row.group, row.name) == ("maze", "Mine", "Cone")
+    assert library.free_id("Cone", "maze", None) == "cone-2"
+
+
+def test_the_form_offers_only_what_applies_to_the_league_and_refuses_both_zone_doors():
+    line, maze = form_for(new_row()), form_for(RescueElementType(league="maze"))
+    assert line.effect_names == ["ends_stretch", "zone_entrance", "zone_exit"]
+    assert maze.effect_names == ["no_entry", "ends_stretch"]
+    assert "role" not in line.fields and "cognitive_rings" not in line.fields
+    assert "role" in maze.fields and "cognitive_rings" in maze.fields
+    both = form_for(new_row(), placement="wall", effect_zone_entrance="on", effect_zone_exit="on")
+    assert not both.is_valid() and "not both" in " ".join(both.non_field_errors())
+    off_the_edge = form_for(new_row(), placement="icon", effect_zone_exit="on")
+    assert not off_the_edge.is_valid() and "tile edge" in " ".join(off_the_edge.non_field_errors())
 
 
 def test_a_link_fixes_the_values_picked_and_a_stored_one_the_rules_no_longer_offer_stays():

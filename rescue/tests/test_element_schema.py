@@ -2,14 +2,27 @@
 
 import pytest
 
-from rescue.elements.schema import BUILTIN_TYPES, ElementTypeError, content_hash, validate_type
+from rescue.elements.schema import (
+    BUILTIN_TYPES,
+    EFFECT_SCOPE,
+    EFFECTS,
+    PLACEMENTS,
+    ROLE_SCOPE,
+    ROLES,
+    ElementTypeError,
+    content_hash,
+    effects_for,
+    roles_for,
+    validate_type,
+)
 from rescue.elements.seeds import seed_types
 
 BASE = {"id": "cone", "name": "Cone", "placement": "corner"}
+MAZE_BLOCK = {**BASE, "league": "maze", "placement": "fill", "effects": {"no_entry": True}}
 
 
 def test_a_type_is_canonical_and_validating_it_again_changes_nothing():
-    t = validate_type({**BASE, "colour": "#ABCDEF", "effects": {"no_entry": True}})
+    t = validate_type({**MAZE_BLOCK, "colour": "#ABCDEF"})
     assert t["colour"] == "#abcdef" and t["link"] is None and t["fields"] == []
     assert t["effects"] == {
         "no_entry": True,
@@ -65,7 +78,7 @@ def test_the_hash_ignores_where_a_type_came_from_but_not_what_it_does():
     a = validate_type({**BASE, "source": "library:cone"})
     b = validate_type({**BASE, "source": "tournament:3", "hash": "x"})
     assert content_hash(a) == content_hash(b)
-    assert content_hash(a) != content_hash({**BASE, "effects": {"no_entry": True}})
+    assert content_hash(a) != content_hash(MAZE_BLOCK)
 
 
 def test_the_zone_effects_are_for_a_line_type_on_a_tile_edge():
@@ -81,6 +94,51 @@ def test_the_zone_effects_are_for_a_line_type_on_a_tile_edge():
             validate_type({**bad, "effects": {"zone_exit": True}})
     # an effect the type does not have is not checked
     assert validate_type({**door, "placement": "icon"})["effects"]["zone_exit"] is False
+
+
+def test_the_cognitive_rings_are_for_a_maze_type():
+    rings = {
+        "key": "rings",
+        "kind": "rings",
+        "rings": {"colours": {"K": 0}, "states": {"harmed": 0}},
+    }
+    assert validate_type({**BASE, "league": "maze", "fields": [rings]})["fields"][0]["kind"]
+    with pytest.raises(ElementTypeError, match="rings of a cognitive target are for a Maze type"):
+        validate_type({**BASE, "league": "line", "fields": [rings]})
+
+
+@pytest.mark.parametrize("league", ["line", "maze"])
+def test_a_league_is_offered_exactly_the_effects_and_roles_its_type_may_have(league):
+    """D102: every effect and role the form offers for a league is accepted on a placement where it
+    is valid, and every one it hides is refused on every placement."""
+    offered_effects = {e["name"] for e in effects_for(league)}
+    offered_roles = {r["name"] for r in roles_for(league)}
+    base = {**BASE, "league": league}
+    for name in EFFECTS:
+        for placement in PLACEMENTS:
+            doc = {**base, "placement": placement, "effects": {name: True}}
+            valid = name in offered_effects and placement in EFFECT_SCOPE[name]["placements"]
+            if valid:
+                assert validate_type(doc)["effects"][name]
+            else:
+                with pytest.raises(ElementTypeError):
+                    validate_type(doc)
+    for name in ROLES:
+        for placement in PLACEMENTS:
+            doc = {**base, "placement": placement, "role": name}
+            if name in offered_roles and placement in ROLE_SCOPE[name]["placements"]:
+                assert validate_type(doc)["role"] == name
+            else:
+                with pytest.raises(ElementTypeError):
+                    validate_type(doc)
+    assert (
+        offered_effects
+        == {
+            "line": {"ends_stretch", "zone_entrance", "zone_exit"},
+            "maze": {"no_entry", "ends_stretch"},
+        }[league]
+    )
+    assert offered_roles == ({"start"} if league == "maze" else set())
 
 
 def test_the_floor_change_is_the_one_built_in_type():

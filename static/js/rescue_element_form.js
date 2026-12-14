@@ -1,9 +1,11 @@
-/* The element type form: the values a link fixes appear for the chosen input, typing icon
- * characters picks "Characters", choosing an icon file picks "Upload a file" (the file box opens from
- * the icon's Change button; Remove clears the icon), the colour picker picks "Other colour", a
- * live preview draws the type on an example tile after its placement, colour and icon, the group's
- * text box shows when "New group..." is picked, and the hand fields are a list of rows (add,
- * remove) kept in one hidden JSON input the server reads. */
+/* The element type form: the values a link fixes (and the cognitive target rings) appear for the
+ * chosen input, typing icon characters or choosing an icon file picks that icon (the file box opens
+ * from "Upload SVG or PNG..."; "No icon" clears both), the colour picker is the last swatch and
+ * picks itself, an effect or role that is valid on some placements only (data-placements, drawn from
+ * the scope registries of rescue/elements/schema.py) is off with its reason while the placement says
+ * otherwise, a live preview draws the type on an example tile after its placement, colour and icon,
+ * the group's text box shows when "New group..." is picked, and the hand fields are a list of rows
+ * (add, remove) kept in one hidden JSON input the server reads. */
 (function () {
   "use strict";
   var form = document.querySelector("[data-element-form]");
@@ -13,9 +15,15 @@
   function showLinkValues() {
     var picked = form.querySelector('input[name="link_input"]:checked');
     var value = picked ? picked.value : "";
+    var any = false;
     form.querySelectorAll("[data-link-values]").forEach(function (box) {
-      box.hidden = box.getAttribute("data-link-values") !== value;
+      var is = box.getAttribute("data-link-values") === value;
+      box.hidden = !is;
+      any = any || is;
     });
+    // the rings are the state of a linked input that has fields to fix
+    var rings = form.querySelector("[data-link-rings]");
+    if (rings) rings.hidden = !any;
   }
   form.addEventListener("change", function (e) {
     if (e.target.name === "link_input") showLinkValues();
@@ -35,13 +43,12 @@
   picks('input[name="icon_file"]', "icon", "upload", "change");
   picks('input[name="colour_custom"]', "colour", "custom", "input");
 
-  // --- the icon: a small thumbnail with Change and Remove; the colour preview -------------------
+  // --- the icon and the colour preview ----------------------------------------------------------
   var fileInput = form.querySelector('input[name="icon_file"]');
   var textInput = form.querySelector('input[name="icon_text"]');
   var nameInput = form.querySelector('input[name="name"]');
-  var thumb = form.querySelector("[data-icon-thumb]");
-  var changeButton = form.querySelector("[data-icon-change]");
-  var removeButton = form.querySelector("[data-icon-remove]");
+  var uploadButton = form.querySelector("[data-icon-upload]");
+  var fileName = form.querySelector("[data-icon-file-name]");
   var preview = form.querySelector("[data-colour-preview]");
   var fileUrl = null;
 
@@ -69,26 +76,6 @@
   function initials(name) {
     var words = String(name || "?").trim().split(/\s+/);
     return (words.length > 1 ? words[0][0] + words[1][0] : words[0].slice(0, 2)).toUpperCase();
-  }
-
-  function drawThumb(icon) {
-    thumb.textContent = "";
-    if (icon && icon.kind === "text") {
-      thumb.textContent = icon.value;
-    } else if (icon) {
-      var img = document.createElement("img");
-      img.alt = "";
-      img.style.cssText = "max-width:100%;max-height:100%";
-      img.src = imageSrc(icon, "#374151");
-      thumb.appendChild(img);
-    } else {
-      thumb.textContent = "none";
-      thumb.classList.add("small");
-      removeButton.disabled = true;
-      return;
-    }
-    thumb.classList.remove("small");
-    removeButton.disabled = false;
   }
 
   // Where the marker of each placement sits on the example tile (the map's own places): x, y, radius.
@@ -134,40 +121,55 @@
   }
 
   function refreshIcon() {
-    var icon = currentIcon();
-    drawThumb(icon);
-    drawPreview(icon);
+    drawPreview(currentIcon());
+  }
+
+  function showFileName() {
+    if (fileName) fileName.textContent = fileInput && fileInput.files && fileInput.files[0] ? fileInput.files[0].name : "";
   }
 
   if (fileInput) {
     fileInput.addEventListener("change", function () {
       if (fileUrl) URL.revokeObjectURL(fileUrl);
       fileUrl = fileInput.files && fileInput.files[0] ? URL.createObjectURL(fileInput.files[0]) : null;
+      showFileName();
     });
   }
-  if (changeButton && fileInput) changeButton.addEventListener("click", function () { fileInput.click(); });
-  if (removeButton) {
-    removeButton.addEventListener("click", function () {
-      var none = form.querySelector('input[name="icon"][value=""]');
-      if (none) none.checked = true;
-      if (fileInput) fileInput.value = "";
-      fileUrl = null;
-      if (textInput) textInput.value = "";
-      refreshIcon();
+  if (uploadButton && fileInput) uploadButton.addEventListener("click", function () { fileInput.click(); });
+
+  // --- what the placement allows: an effect or role with data-placements is off elsewhere -------
+  function applyScope() {
+    var placement = chosen("placement") || "icon";
+    form.querySelectorAll("[data-placements]").forEach(function (input) {
+      var on = input.dataset.placements.split(" ").indexOf(placement) >= 0;
+      input.disabled = !on;
+      if (!on && input.checked) {
+        input.checked = false;
+        if (input.type === "radio") { // a role that is off falls back to "No role"
+          var none = form.querySelector('input[name="' + input.name + '"][value=""]');
+          if (none) none.checked = true;
+        }
+      }
+      var why = form.querySelector('[data-reason-of="' + input.id + '"]');
+      if (why) why.hidden = on;
     });
   }
+  form.addEventListener("change", applyScope);
+  applyScope();
+
   // A chosen file wins on the server, so another icon choice (or typed characters) lets go of the file.
   function letGoOfFile(e) {
     var other = (e.target.name === "icon" && e.target.value !== "upload") || e.target === textInput;
     if (other && fileInput) {
       fileInput.value = "";
       fileUrl = null;
+      showFileName();
     }
     refreshIcon();
   }
   form.addEventListener("change", letGoOfFile);
   form.addEventListener("input", letGoOfFile);
-  if (thumb) refreshIcon();
+  if (preview) refreshIcon();
 
   // --- "New group..." shows the text box for the new name ---------------------------------------
   var newGroup = form.querySelector("[data-group-new]");
@@ -244,7 +246,7 @@
   function render() {
     holder.textContent = "";
     fields.forEach(function (f, n) { holder.appendChild(row(f, n)); });
-    if (!fields.length) holder.appendChild(el("p", { class: "muted", text: "No hand fields." }));
+    if (!fields.length) holder.appendChild(el("div", { class: "form-text mb-2", text: "No hand fields yet." }));
   }
 
   var add = form.querySelector("[data-add-field]");

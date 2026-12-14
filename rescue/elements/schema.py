@@ -17,7 +17,8 @@ One pure module, used by the map format, the library pages and the public builde
 None: a map-only type. ``effects`` are what the algorithms read (:data:`EFFECTS`); a name this site
 does not know is kept as it is. Each effect and role says where it applies (:data:`EFFECT_SCOPE`,
 :data:`ROLE_SCOPE`: leagues and placements); :func:`validate_type` refuses one on a type outside that
-(the evacuation zone's entrance and exit are Line types placed on a tile edge, D101). ``role`` (:data:`ROLES`, D86) is what the algorithms read to know a
+(the evacuation zone's entrance and exit are Line types placed on a tile edge, D101; "Blocks the tile" is
+Maze; the cognitive target's rings are Maze: :data:`FIELD_SCOPE`). ``role`` (:data:`ROLES`, D86) is what the algorithms read to know a
 type is *the* start of a Maze map: set by the type, never found by name; a role this site does not
 know is kept as it is. ``fields`` are the hand fields of a placement (the linked input's own
 map-side fields appear in the builder without being listed here); a field of a kind this site does
@@ -39,14 +40,27 @@ PLACEMENTS = ("icon", "fill", "wall", "corner")
 LEAGUES = ("line", "maze", "")
 #: Effects the algorithms read: name -> what it does, in the words of the type form's checkbox.
 EFFECTS = {
-    "no_entry": "Robot may not enter (counts as walled all round)",
-    "ends_stretch": "Ends a stretch (the route is cut into stretches here)",
-    "zone_entrance": "Evacuation zone entrance: the line ends here, the edge is the door",
-    "zone_exit": "Evacuation zone exit: the line begins again here, the edge is the door",
+    "no_entry": "Blocks the tile",
+    "ends_stretch": "Ends a stretch",
+    "zone_entrance": "Evacuation zone entrance",
+    "zone_exit": "Evacuation zone exit",
 }
+#: What each effect means, as the type form's line under its checkbox.
+EFFECT_HINTS = {
+    "no_entry": "The robot treats it as walled all round.",
+    "ends_stretch": "The route is cut into stretches here.",
+    "zone_entrance": "The line ends here; the edge is the door.",
+    "zone_exit": "The line begins again here; the edge is the door.",
+}
+WHOLE_TILE = ("icon", "fill")
 #: Where an effect applies: the leagues and placements it is valid for (a name left out is valid
-#: anywhere). The type form offers an effect only there, and :func:`validate_type` refuses it elsewhere.
+#: anywhere). The type form offers an effect only for the type's league and enables it only on its
+#: placements; :func:`validate_type` refuses it elsewhere. What the algorithms read: ``no_entry`` is
+#: the Maze tile a robot may not enter (the placement rules treat a type on a whole tile only),
+#: ``ends_stretch`` the Line route's and the Maze path's checkpoint.
 EFFECT_SCOPE = {
+    "no_entry": {"leagues": ("maze",), "placements": WHOLE_TILE},
+    "ends_stretch": {"leagues": ("line", "maze"), "placements": PLACEMENTS},
     "zone_entrance": {"leagues": ("line",), "placements": ("wall",)},
     "zone_exit": {"leagues": ("line",), "placements": ("wall",)},
 }
@@ -54,10 +68,12 @@ EFFECT_SCOPE = {
 #: in the words of the type form's select. A role is for a placement on a whole tile (``icon`` or
 #: ``fill``); at most one element of a role start may be on a map (the checks say so).
 ROLES = {"start": "Start: the route begins on this tile (one per map)"}
-ROLE_PLACEMENTS = ("icon", "fill")
+ROLE_PLACEMENTS = WHOLE_TILE
 #: Where a role applies, as :data:`EFFECT_SCOPE` (a type of no league may carry it too).
 ROLE_SCOPE = {"start": {"leagues": ("maze",), "placements": ROLE_PLACEMENTS}}
 FIELD_KINDS = ("text", "number", "tick", "choice", "rings")
+#: Where a field kind applies, as :data:`EFFECT_SCOPE` (the cognitive target's rings are Maze only).
+FIELD_SCOPE = {"rings": {"leagues": ("maze",), "placements": PLACEMENTS}}
 ICON_KINDS = ("svg", "png", "text")
 BUILTIN_SOURCE = "builtin"
 
@@ -130,9 +146,9 @@ def _effects(value, where):
 
 
 def in_scope(scope: dict, name: str, league: str, placement: str, *, any_league=False) -> bool:
-    """Whether the effect or role ``name`` applies to a type of ``league`` and ``placement`` under
-    ``scope`` (:data:`EFFECT_SCOPE` or :data:`ROLE_SCOPE`); a name with no entry applies anywhere,
-    ``any_league``: a type of no league is in scope."""
+    """Whether the effect, role or field kind ``name`` applies to a type of ``league`` and
+    ``placement`` under ``scope`` (:data:`EFFECT_SCOPE`, :data:`ROLE_SCOPE` or :data:`FIELD_SCOPE`); a
+    name with no entry applies anywhere, ``any_league``: a type of no league is in scope."""
     one = scope.get(name)
     if one is None:
         return True
@@ -140,11 +156,69 @@ def in_scope(scope: dict, name: str, league: str, placement: str, *, any_league=
     return leagues_ok and placement in one["placements"]
 
 
+def for_league(scope: dict, names, league: str, *, any_league=False) -> list[str]:
+    """The ``names`` that apply to a type of ``league`` on some placement, in order: what its form offers."""
+    return [
+        n
+        for n in names
+        if n not in scope or league in scope[n]["leagues"] or (any_league and league == "")
+    ]
+
+
+_WHERE = {
+    "icon": "as an icon",
+    "fill": "as a fill",
+    "wall": "on a tile edge",
+    "corner": "in a corner",
+}
+
+
+def scope_where(name: str, scope: dict) -> str:
+    """The placements ``name`` is limited to, as words ("on a tile edge"); empty: no limit."""
+    placements = scope.get(name, {}).get("placements", PLACEMENTS)
+    return "" if len(placements) == len(PLACEMENTS) else " or ".join(_WHERE[p] for p in placements)
+
+
+def effects_for(league: str) -> list[dict]:
+    """The effects a type of ``league`` may have, as the forms offer them: ``name``, ``label``,
+    ``hint``, and ``placements`` (the placements it is valid on, space separated; empty: any) with
+    ``reason`` (why it is off elsewhere)."""
+    return [
+        {
+            "name": name,
+            "label": EFFECTS[name],
+            "hint": EFFECT_HINTS[name],
+            **_placements_of(name, EFFECT_SCOPE),
+        }
+        for name in for_league(EFFECT_SCOPE, EFFECTS, league)
+    ]
+
+
+def roles_for(league: str) -> list[dict]:
+    """The roles a type of ``league`` may carry, as :func:`effects_for` for the effects."""
+    return [
+        {"name": name, "label": ROLES[name], **_placements_of(name, ROLE_SCOPE)}
+        for name in for_league(ROLE_SCOPE, ROLES, league, any_league=True)
+    ]
+
+
+def _placements_of(name: str, scope: dict) -> dict:
+    where = scope_where(name, scope)
+    placements = scope.get(name, {}).get("placements", PLACEMENTS)
+    return {
+        "placements": "" if not where else " ".join(placements),
+        "reason": f"Only for a type placed {where}." if where else "",
+    }
+
+
 def _effects_in_scope(effects, league, placement, where):
     for name, on in effects.items():
         if on and not in_scope(EFFECT_SCOPE, name, league, placement):
+            leagues = " or ".join(f"{lg.capitalize()}" for lg in EFFECT_SCOPE[name]["leagues"])
+            there = scope_where(name, EFFECT_SCOPE)
             raise ElementTypeError(
-                f"{where}: {EFFECTS[name].split(':')[0]} is for a Line type placed on a tile edge."
+                f"{where}: {EFFECTS[name]} is for a {leagues} type"
+                f"{' placed ' + there if there else ''}."
             )
 
 
@@ -240,6 +314,12 @@ def validate_type(t) -> dict:
         raise ElementTypeError(f"{where}: two fields have the same key.")
     effects = _effects(t.get("effects"), where)
     _effects_in_scope(effects, league, t["placement"], where)
+    if any(
+        f["kind"] in FIELD_SCOPE
+        and not in_scope(FIELD_SCOPE, f["kind"], league, t["placement"], any_league=True)
+        for f in clean_fields
+    ):
+        raise ElementTypeError(f"{where}: the rings of a cognitive target are for a Maze type.")
     return {
         "id": id_,
         "name": _text(t.get("name"), f"{where}: the name"),

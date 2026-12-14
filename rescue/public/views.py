@@ -18,7 +18,7 @@ from django.views.generic import TemplateView, View
 from django_ratelimit.decorators import ratelimit
 
 from core.ratelimit import client_ip
-from rescue.elements.schema import EFFECTS, ROLES
+from rescue.elements.schema import effects_for, roles_for
 from rescue.forms import RescueMapEditorForm, RescueMazeMapEditorForm
 from rescue.map_render import render_line_map_png, render_maze_map_png
 from rescue.maps import format as map_format
@@ -59,8 +59,8 @@ class BuilderView(TemplateView):
             **builder,
             public=True,
             form=form_class(initial=initial),
-            type_effects=EFFECTS,
-            type_roles=ROLES if self.kind == MAZE else {},
+            type_effects=effects_for(self.kind),
+            type_roles=roles_for(self.kind),
             **kwargs,
         )
 

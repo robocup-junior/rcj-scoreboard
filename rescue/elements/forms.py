@@ -1,27 +1,31 @@
 """The element type form (spec D61 to D64): one form for the site library and a tournament's copies.
 
-Name, group, icon (a built-in one, one to three characters, or an uploaded SVG or PNG), placement,
-colour (a swatch or any colour from the picker), link to a rule set input with the values it fixes,
-effects and hand fields. It builds the type document and
-:func:`rescue.elements.schema.validate_type` has the last word: what the schema refuses is shown as
-a plain sentence at the top.
+Three cards: Type (name, group), On the map (icon, colour, placement, with the type on an example
+tile), In the rules (link to a rule set input with the values it fixes, role, effects, hand fields).
+It builds the type document and :func:`rescue.elements.schema.validate_type` has the last word: what
+the schema refuses is shown as a plain sentence at the top.
+
+Call (what is offered, D102): the type's league is fixed, so an option that can never apply to it is
+not on the form (:func:`rescue.elements.schema.effects_for`, :func:`roles_for`, the rings of
+:data:`rescue.elements.schema.FIELD_SCOPE`); one that applies only on some placements is there but
+off, with the reason, while the placement says otherwise (rescue_element_form.js).
 
 Call (group): the group is the pick list of this league's groups in the same place (the site library,
 or the tournament's copies) with a "New group..." row; picking it shows a text box, and its text
 becomes the group. The group is plain text in the type, so a group exists as long as a type is in it.
 
 Call (icon upload): a file is read by its content (:mod:`rescue.elements.icons_upload`: PNG or
-sanitised SVG, at most 64 KB), whatever its name says; a chosen file replaces the icon. The page shows
-the icon as a small thumbnail with Change (opens the file box) and Remove (the empty choice).
+sanitised SVG, at most 64 KB), whatever its name says; a chosen file replaces the icon. The page has
+"No icon", the glyphs, the stored file (if any) as its own choice, and under them the characters box
+and the button that opens the file box.
 
 Call (role, D86): a Maze type may carry a role from :data:`rescue.elements.schema.ROLES`; the form
 offers "No role" and each role as a button group. A Line type has no role field (Line has no element
 roles) and keeps whatever its document says.
 
 Call (hand fields): the ``rings`` kind (a cognitive target, the state read from five rings) is not
-in the hand field editor's kinds; it is the tick "Cognitive target rings" of the form, available on
-every type, so a type need not be linked to the victims input to have it. A field of a kind this site
-does not know is kept as it is and shown read only.
+in the hand field editor's kinds; it is the tick "Cognitive target rings" in the link's values, on a
+Maze type. A field of a kind this site does not know is kept as it is and shown read only.
 """
 
 from __future__ import annotations
@@ -34,25 +38,36 @@ from django.db import IntegrityError
 
 from core.web.widgets import PickList
 from rescue.elements import icons, icons_upload, library
-from rescue.elements.schema import EFFECTS, PLACEMENTS, ROLES, ElementTypeError, validate_type
+from rescue.elements.schema import (
+    EFFECTS,
+    FIELD_SCOPE,
+    PLACEMENTS,
+    ROLES,
+    ElementTypeError,
+    effects_for,
+    for_league,
+    roles_for,
+    validate_type,
+)
 from rescue.elements.seeds import COGNITIVE_RINGS
 from rescue.models import RescueElementType
 
 #: The colours the form offers; a type that has another (a bundled one) keeps it as one more swatch.
-PALETTE = (
-    "#111827",
-    "#6b7280",
-    "#b91c1c",
-    "#c2410c",
-    "#a16207",
-    "#4d7c0f",
-    "#15803d",
-    "#0f766e",
-    "#0e7490",
-    "#2563eb",
-    "#7c3aed",
-    "#be185d",
+SWATCHES = (
+    ("#111827", "Black"),
+    ("#6b7280", "Grey"),
+    ("#b91c1c", "Red"),
+    ("#c2410c", "Orange"),
+    ("#a16207", "Amber"),
+    ("#4d7c0f", "Lime"),
+    ("#15803d", "Green"),
+    ("#0f766e", "Teal"),
+    ("#0e7490", "Cyan"),
+    ("#2563eb", "Blue"),
+    ("#7c3aed", "Purple"),
+    ("#be185d", "Pink"),
 )
+PALETTE = tuple(hex_ for hex_, _name in SWATCHES)
 PLACEMENT_LABELS = {
     "icon": "Icon in the middle of a tile",
     "fill": "Fills the whole tile",
@@ -136,7 +151,13 @@ class ElementTypeForm(forms.Form):
     icon_text = forms.CharField(
         max_length=3,
         required=False,
-        widget=forms.TextInput(attrs={"class": "form-control", "style": "width:6rem"}),
+        widget=forms.TextInput(
+            attrs={
+                "class": "form-control form-control-sm",
+                "style": "width:6rem",
+                "placeholder": "e.g. CT",
+            }
+        ),
     )
     placement = forms.ChoiceField(
         choices=[(p, PLACEMENT_LABELS[p]) for p in PLACEMENTS], widget=forms.RadioSelect
@@ -144,7 +165,7 @@ class ElementTypeForm(forms.Form):
     role = forms.ChoiceField(
         required=False,
         widget=forms.RadioSelect,
-        help_text="What the Maze algorithms read, set by the type and never by its name. "
+        help_text="What the Maze algorithms read, set by the type. "
         + " ".join(f"{label}." for label in ROLES.values()),
     )
     colour = forms.CharField(max_length=7)
@@ -155,10 +176,7 @@ class ElementTypeForm(forms.Form):
         help_text="The rule set input a placement of this type feeds. Without one the type is "
         "only drawn on the map.",
     )
-    cognitive_rings = forms.BooleanField(
-        required=False,
-        label="Cognitive target rings (the state is read from five coloured rings)",
-    )
+    cognitive_rings = forms.BooleanField(required=False, label="Cognitive target rings")
     fields_json = forms.CharField(required=False, widget=forms.HiddenInput)
 
     def __init__(self, row: RescueElementType, *args, **kwargs):
@@ -167,17 +185,25 @@ class ElementTypeForm(forms.Form):
         doc = row.document or {}
         self.doc = doc
         self.is_new = row.pk is None
+        if self.is_new:
+            self.fields["name"].widget.attrs["autofocus"] = True
         self.choices = library.link_choices(row.league, row.tournament)
         self.fields["icon"].choices = self._icon_choices(doc.get("icon"))
         self.fields["group"].widget.choices = self._group_choices()
         self.fields["link_input"].choices = self._link_choices(doc.get("link"))
-        if row.league == "maze":
+        self.role_rows = roles_for(row.league)
+        if self.role_rows:
             self.fields["role"].choices = self._role_choices(doc.get("role", ""))
         else:
             del self.fields["role"]
-        self.effect_names = list(EFFECTS)
-        for name, label in EFFECTS.items():
-            self.fields[f"effect_{name}"] = forms.BooleanField(required=False, label=label)
+        if not for_league(FIELD_SCOPE, ["rings"], row.league, any_league=True):
+            del self.fields["cognitive_rings"]
+        self.effect_rows = effects_for(row.league)
+        self.effect_names = [e["name"] for e in self.effect_rows]
+        for e in self.effect_rows:
+            self.fields[f"effect_{e['name']}"] = forms.BooleanField(
+                required=False, label=e["label"]
+            )
         self._link_value_fields(doc.get("link") or {})
         if not self.is_bound:
             self.initial = self._initial(doc)
@@ -186,13 +212,13 @@ class ElementTypeForm(forms.Form):
 
     def _icon_choices(self, icon) -> list[tuple[str, str]]:
         choices = [
-            ("", "Remove icon" if icon else "No icon"),
+            ("", "No icon"),
             *icons.LABELS.items(),
             ("text", "Characters"),
             ("upload", "Upload a file"),
         ]
         if icon and self._is_custom(icon):
-            choices.append(("keep", "Current icon"))
+            choices.append(("keep", "Your file"))
         return choices
 
     @staticmethod
@@ -202,12 +228,34 @@ class ElementTypeForm(forms.Form):
             icon["kind"] == "svg" and icons.key_of(icon["value"]) is None
         )
 
-    @staticmethod
-    def _role_choices(role: str) -> list[tuple[str, str]]:
-        """No role, and each role by its name (the words before the colon); a role this site does
-        not know, stored in the type, stays offered so a save does not drop it."""
-        known = [(name, label.split(":")[0]) for name, label in ROLES.items()]
+    def _role_choices(self, role: str) -> list[tuple[str, str]]:
+        """No role, and each role of the league by its name (the words before the colon); a role this
+        site does not know, stored in the type, stays offered so a save does not drop it."""
+        known = [(r["name"], r["label"].split(":")[0]) for r in self.role_rows]
         return [("", "No role"), *known, *([(role, role)] if role and role not in ROLES else [])]
+
+    @property
+    def effect_fields(self) -> list[dict]:
+        """:func:`~rescue.elements.schema.effects_for` with each effect's bound checkbox."""
+        return [{**e, "field": self[f"effect_{e['name']}"]} for e in self.effect_rows]
+
+    @property
+    def role_options(self) -> list[dict]:
+        """Each choice of the role field for the template: ``value``, ``label``, ``id``, ``checked``,
+        ``placements`` and ``reason`` (empty: valid on any placement)."""
+        scope = {r["name"]: r for r in self.role_rows}
+        current = self["role"].value() or ""
+        return [
+            {
+                "value": value,
+                "label": label,
+                "id": f"id_role_{n}",
+                "checked": value == current,
+                "placements": scope.get(value, {}).get("placements", ""),
+                "reason": scope.get(value, {}).get("reason", ""),
+            }
+            for n, (value, label) in enumerate(self.fields["role"].choices)
+        ]
 
     def _group_choices(self) -> list[tuple[str, str]]:
         names = RescueElementType.objects.filter(
@@ -282,8 +330,8 @@ class ElementTypeForm(forms.Form):
         return initial
 
     @property
-    def swatches(self) -> list[str]:
-        return list(PALETTE)
+    def swatches(self) -> tuple:
+        return SWATCHES
 
     @property
     def custom_colour(self) -> str:
@@ -389,6 +437,9 @@ class ElementTypeForm(forms.Form):
             if not data["group"]:
                 self.add_error("group_new", "Type the name of the new group.")
                 return data
+        if data.get("effect_zone_entrance") and data.get("effect_zone_exit"):
+            self.add_error(None, "A type is the zone's entrance or its exit, not both.")
+            return data
         try:
             self.cleaned_doc = validate_type(self.document())
         except forms.ValidationError as error:

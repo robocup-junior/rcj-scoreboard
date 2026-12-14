@@ -37,7 +37,7 @@
     const error = box.querySelector("[data-nt-error]");
     const placements = Array.from(box.querySelectorAll("[data-nt-placement] button"));
     const roles = Array.from(box.querySelectorAll("[data-nt-role] button"));
-    const WHOLE_TILE = ["icon", "fill"]; // a role sits on a whole tile (rescue/elements/schema.py ROLE_PLACEMENTS)
+    const effectBoxes = Array.from(box.querySelectorAll("[data-nt-effect]"));
     let placement = "icon";
     let role = "";
     let fields = [];
@@ -48,18 +48,28 @@
       return false;
     }
 
+    // A role or effect with data-placements (rescue/elements/schema.py: the scope registries, drawn from
+    // the server) is on only for those placements; off, its reason shows beside it.
+    const allowed = (o) => !o.dataset.placements || o.dataset.placements.split(" ").includes(placement);
+
     function showRole() {
+      if (roles.some((o) => o.dataset.value === role && !allowed(o))) role = "";
       roles.forEach((o) => {
         o.classList.toggle("active", o.dataset.value === role);
         o.setAttribute("aria-pressed", String(o.dataset.value === role));
-        o.disabled = !!o.dataset.value && !WHOLE_TILE.includes(placement);
+        o.disabled = !!o.dataset.value && !allowed(o);
+      });
+      effectBoxes.forEach((c) => {
+        c.disabled = !allowed(c);
+        if (c.disabled) c.checked = false;
+        const reason = c.closest("div").querySelector("[data-nt-reason]");
+        if (reason) reason.hidden = !c.disabled;
       });
     }
     roles.forEach((b) => b.addEventListener("click", () => { role = b.dataset.value; showRole(); }));
 
     placements.forEach((b) => b.addEventListener("click", () => {
       placement = b.dataset.value;
-      if (!WHOLE_TILE.includes(placement)) role = "";
       showRole();
       placements.forEach((o) => {
         o.classList.toggle("active", o === b);

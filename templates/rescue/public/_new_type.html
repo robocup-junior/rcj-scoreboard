@@ -19,19 +19,24 @@
       <div class="inspector-note">Role <span class="muted">(what the route reads, for a whole tile only)</span></div>
       <div class="btn-group btn-group-sm flex-wrap" data-nt-role>
         <button type="button" class="btn btn-outline-secondary active" aria-pressed="true" data-value="">No role</button>
-        {% for role, label in type_roles.items %}<button type="button" class="btn btn-outline-secondary" aria-pressed="false" data-value="{{ role }}" title="{{ label }}">{{ role|capfirst }}</button>{% endfor %}
+        {% for r in type_roles %}<button type="button" class="btn btn-outline-secondary" aria-pressed="false" data-value="{{ r.name }}" data-placements="{{ r.placements }}" title="{{ r.label }}">{{ r.name|capfirst }}</button>{% endfor %}
       </div>
     </div>
     {% endif %}
     <label class="d-block mb-2">Colour
       <input type="color" class="form-control form-control-color" value="#6b7280" data-nt-colour>
     </label>
+    {% if type_effects %}
     <fieldset class="mb-2">
       <legend class="inspector-note">What it does</legend>
-      {% for key, label in type_effects.items %}
-        <label class="d-block"><input type="checkbox" class="form-check-input" data-nt-effect="{{ key }}"> {{ label }}</label>
+      {% for e in type_effects %}
+        <div class="mb-1">
+          <label class="d-block"><input type="checkbox" class="form-check-input" data-nt-effect="{{ e.name }}"{% if e.placements %} data-placements="{{ e.placements }}"{% endif %}> {{ e.label }}</label>
+          <div class="inspector-note">{{ e.hint }}{% if e.reason %} <span data-nt-reason hidden>{{ e.reason }}</span>{% endif %}</div>
+        </div>
       {% endfor %}
     </fieldset>
+    {% endif %}
     <div class="mb-2">
       <div class="inspector-note">Fields to fill in on each one</div>
       <div data-nt-fields></div>
