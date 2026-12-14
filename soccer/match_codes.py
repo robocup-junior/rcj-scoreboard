@@ -15,6 +15,7 @@ from django.db.models import F
 from django.utils import timezone
 
 from core.activity.audit import log_bulk, updated_changes
+from core.archive import lock_tournament
 from core.models import League
 from soccer.fixtures.single_elim import RUNNERUP_PREFIX, WINNER_PREFIX
 from soccer.models import Match
@@ -36,8 +37,11 @@ def _prefix(abbrev):
     return f"{abbrev}#"
 
 
-def _swap(text, before, after):
-    for lead in ("", WINNER_PREFIX, RUNNERUP_PREFIX):
+_LEADS = ("", WINNER_PREFIX, RUNNERUP_PREFIX)
+
+
+def _swap(text, before, after, leads=_LEADS):
+    for lead in leads:
         if text.startswith(lead + before):
             return lead + after + text.removeprefix(lead + before)
     return text
@@ -73,10 +77,11 @@ def rename_league(league, old: str):
     rows = Match.objects.select_for_update(of=("self",)).select_related("stage__league")
     renamed = []
     for match in rows.filter(stage__league=league).order_by("pk"):
+        # A code carries the prefix itself; only a placeholder may lead with "Winner of ".
         values = {
             name: value
-            for name in ("code", *_PLACEHOLDERS)
-            if (value := _swap(getattr(match, name), before, after)) != getattr(match, name)
+            for name, leads in (("code", ("",)), *((p, _LEADS) for p in _PLACEHOLDERS))
+            if (value := _swap(getattr(match, name), before, after, leads)) != getattr(match, name)
         }
         snapshot = match.published_snapshot or {}
         published = {
@@ -126,6 +131,9 @@ def renaming_matches(league):
     """
     stored = None
     if league.pk:
+        # Tournament first, like every writer of a stage: a generation that reads the league's
+        # code (round robin, a blank match code) finishes before the rename starts.
+        lock_tournament(league.tournament_id, refuse_archived=False)
         stored = (
             League.objects.select_for_update().values_list("abbrev", flat=True).get(pk=league.pk)
         )

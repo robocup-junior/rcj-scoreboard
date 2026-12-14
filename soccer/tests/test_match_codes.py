@@ -23,6 +23,9 @@ from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
+# A hand-typed code that merely contains the league code after a placeholder lead.
+HAND_TYPED = "Winner of IR#9:X"
+
 
 def _planned(league):
     stage, _ = make_soccer_stage(
@@ -82,7 +85,7 @@ def test_a_rename_rewrites_the_league_codes_and_placeholders_only(league):
     theirs = _planned(other)
     ours = _planned(league)
     with unlogged_writes("test setup: a code typed by hand"):
-        Match.objects.filter(stage=ours, code__endswith=":3RD").update(code="BRONZE")
+        Match.objects.filter(stage=ours, code__endswith=":3RD").update(code=HAND_TYPED)
     before = {m.pk: (m.code, m.home_placeholder) for m in Match.objects.filter(stage=theirs)}
     versions = dict(Match.objects.filter(stage=ours).values_list("pk", "version"))
 
@@ -98,13 +101,18 @@ def test_a_rename_rewrites_the_league_codes_and_placeholders_only(league):
         m.pk: (m.code, m.home_placeholder) for m in Match.objects.filter(stage=theirs)
     } == before
     codes = set(_codes(ours).values())
-    assert codes == {f"XY#{ours.order}:SF1", f"XY#{ours.order}:SF2", f"XY#{ours.order}:F", "BRONZE"}
+    assert codes == {
+        f"XY#{ours.order}:SF1",
+        f"XY#{ours.order}:SF2",
+        f"XY#{ours.order}:F",
+        HAND_TYPED,
+    }
     final = Match.objects.get(stage=ours, code=f"XY#{ours.order}:F")
     assert (final.home_placeholder, final.away_placeholder) == (
         f"Winner of XY#{ours.order}:SF1",
         f"Winner of XY#{ours.order}:SF2",
     )
-    bronze = Match.objects.get(stage=ours, code="BRONZE")
+    bronze = Match.objects.get(stage=ours, code=HAND_TYPED)
     assert bronze.home_placeholder == f"Runner-up of XY#{ours.order}:SF1"
 
 
