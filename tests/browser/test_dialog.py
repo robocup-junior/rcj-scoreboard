@@ -222,7 +222,9 @@ def test_ck_dialog_23_a_server_form_with_data_confirm_asks_first(host_page, smok
     )
     page.goto(reverse("tournament:mail_template_list", kwargs={"slug": smoke.tournament.slug}))
     page.wait_for_function("window.rcj && rcj.dialog")
-    delete = page.get_by_role("row").filter(has_text="Old text").get_by_role("button", name="Delete")
+    delete = (
+        page.get_by_role("row").filter(has_text="Old text").get_by_role("button", name="Delete")
+    )
     delete.click()
     dialog = page.locator(".rcj-dialog")
     expect(dialog).to_contain_text("Delete the template Old text? This cannot be undone.")

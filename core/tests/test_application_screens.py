@@ -66,9 +66,7 @@ def test_an_approval_under_peer_approval_moves_the_application_to_the_held_tab(
     assert "Held (1)" in _tabs(held)
 
 
-def test_in_regular_mode_the_held_tab_is_there_only_while_someone_is_held(
-    tournament, host_client
-):
+def test_in_regular_mode_the_held_tab_is_there_only_while_someone_is_held(tournament, host_client):
     held_url = _url("applications_held", tournament)
     response = host_client.get(held_url)
     assert response.status_code == 302 and response.url == _url("applications", tournament)
