@@ -89,19 +89,6 @@ class Role(models.Model):
         default="",
         help_text="Shown with the role wherever people choose or are given it.",
     )
-    min_age = models.PositiveSmallIntegerField(
-        null=True,
-        blank=True,
-        validators=[MinValueValidator(10), MaxValueValidator(120)],
-        help_text="Warn when giving this role to someone younger. Empty: no rule.",
-    )
-    min_english = models.CharField(
-        max_length=12,
-        choices=EnglishLevel.choices,
-        blank=True,
-        default="",
-        help_text="Warn when giving this role to someone with less English. Empty: no rule.",
-    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

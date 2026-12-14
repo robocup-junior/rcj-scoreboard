@@ -81,12 +81,15 @@ __all__ = [
     "PendingToast",
     "Person",
     "PersonAvailability",
+    "PersonQualification",
     "PlaceOverride",
+    "Qualification",
     "QualifyOverride",
     "RegionAdmin",
     "ReminderRule",
     "Role",
     "RoleAssignment",
+    "RoleRequirement",
     "Screen",
     "ScreenConfig",
     "ScreenGroup",
@@ -179,6 +182,11 @@ from core.people.models import (  # noqa: E402
     RoleAssignment,
     VolunteerEvent,
 )
+from core.people.qualifications import (  # noqa: E402
+    PersonQualification,
+    Qualification,
+    RoleRequirement,
+)
 from core.shorturl import ShortLink  # noqa: E402
 from core.team_events.models import (  # noqa: E402
     EventCategory,
@@ -232,6 +240,15 @@ audit_register(TeamEventReferee, tournament="teamevent__tournament")
 audit_register(TeamEventUser, tournament="teamevent__tournament")
 audit_register(FieldType, tournament="tournament")
 audit_register(Role, tournament="tournament")
+audit_register(Qualification, tournament="tournament")
+audit_register(RoleRequirement, tournament="role__tournament")
+# A person's qualification is personal data, masked like their age.
+audit_register(
+    PersonQualification,
+    tournament="person__tournament",
+    mask_fields=["value"],
+    mask_callable="core.activity.audit.redact_for_audit",
+)
 audit_register(VolunteerEvent, tournament="tournament")
 audit_register(RoleAssignment, tournament="person__tournament", m2m_fields={"leagues"})
 audit_register(PersonAvailability, tournament="person__tournament")
