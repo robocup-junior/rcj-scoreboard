@@ -1,4 +1,4 @@
-"""Print the ordered rows supplied by a sport. All distances below are in PDF points."""
+"""Lay out printable pages and draw the ordered standings supplied by a sport."""
 
 from dataclasses import dataclass
 from io import BytesIO
@@ -56,6 +56,30 @@ def validate_box(background, box):
     if w * width < 200 or h * height < 140:
         raise ValueError("Draw a larger box, at least 71 mm wide and 50 mm high.")
     return width, height
+
+
+class PageLayout:
+    """Paper size and content box (left, bottom, width, height) in PDF points."""
+
+    def __init__(self, background, box, *, plain_size, margin):
+        if background is None:
+            self.size = plain_size
+            width, height = plain_size
+            self.box = (margin, margin, width - 2 * margin, height - 2 * margin)
+            self._image = None
+        else:
+            self.size = validate_box(background, box)
+            width, height = self.size
+            # The editor measures from the top left, PDF from the bottom left.
+            x, y, w, h = box
+            self.box = (x * width, (1 - y - h) * height, w * width, h * height)
+            self._image = ImageReader(BytesIO(background))
+
+    def draw_background(self, page):
+        if self._image is not None:
+            page.drawImage(self._image, 0, 0, *self.size)
+            page.setFillGray(1)
+            page.rect(*self.box, stroke=0, fill=1)
 
 
 def _columns(table, width):
@@ -140,19 +164,10 @@ def render_pdf(tournament: str, tables: list[Table], *, background=None, box=Non
     """Start each table on a fresh page. Never split one team between pages."""
     if not any(table.rows for table in tables):
         raise ValueError("There are no standings to print.")
-    if background is None:
-        size = A4
-        left = bottom = 36
-        width, height = size[0] - 72, size[1] - 72
-        image = None
-    else:
-        size = validate_box(background, box)
-        x, y, w, h = box
-        left, bottom = x * size[0], (1 - y - h) * size[1]
-        width, height = w * size[0], h * size[1]
-        image = ImageReader(BytesIO(background))
+    layout = PageLayout(background, box, plain_size=A4, margin=36)
+    left, bottom, width, height = layout.box
     output = BytesIO()
-    page = Canvas(output, pagesize=size)
+    page = Canvas(output, pagesize=layout.size)
     page.setTitle(f"{tournament} - Standings")
 
     for table in tables:
@@ -160,10 +175,7 @@ def render_pdf(tournament: str, tables: list[Table], *, background=None, box=Non
             headings = [wrap(table.headers[i], w - 10, BOLD, 9) for i, w in columns]
             row = 0
             while row < len(table.rows):
-                if image:
-                    page.drawImage(image, 0, 0, *size)
-                    page.setFillGray(1)
-                    page.rect(left, bottom, width, height, stroke=0, fill=1)
+                layout.draw_background(page)
                 top = _heading(page, tournament, table.title, left, bottom + height, width)
                 header_height = 12 * max(map(len, headings)) + 8
                 _draw_row(page, headings, columns, left, top, header_height, header=True)

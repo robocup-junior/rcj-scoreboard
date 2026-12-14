@@ -418,6 +418,7 @@ EXPECTED_GATES = {
         "tournament:notification_welcome",
         "tournament:team_event_people",
         "tournament:setup_move",
+        "tournament:venue_signs",
         "tournament:league_standings_pdf",
         "tournament:overall_standings_pdf",
         "tournament:stage_standings_pdf",

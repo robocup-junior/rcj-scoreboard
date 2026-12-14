@@ -5,15 +5,16 @@ from hashlib import sha256
 from django.contrib import messages
 from django.db import transaction
 from django.http import HttpResponse, JsonResponse
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.text import slugify
 from django.views import View
 
 from core.archive import lock_tournament
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, StageScopedMixin
-from core.models import StandingsTemplate
+from core.models import Field, StandingsTemplate
 from core.roles import Cap
 from core.standings_pdf.render import render_pdf, template_png, validate_box
+from core.standings_pdf.signs import SIGN_FONTS, Sign, render_signs
 from core.standings_pdf.tables import standings_tables
 from core.web.nav import NextUrlMixin, append_next
 
@@ -24,6 +25,16 @@ STALE = "Someone replaced the artwork after you opened this page. Reload to plac
 
 def _fractions(box):
     return tuple(value / 100 for value in box)
+
+
+def _coordinates(saved):
+    """The placement fields, filled from the saved template or the default box."""
+    return zip(COORDINATES, saved.box if saved else DEFAULT_BOX, strict=True)
+
+
+def _artwork_response(saved):
+    """The saved template's flattened artwork, for the editor's preview."""
+    return HttpResponse(bytes(saved.background), content_type="image/png")
 
 
 def _template_data(request, saved):
@@ -40,6 +51,17 @@ def _template_data(request, saved):
     return saved.filename, bytes(saved.background), saved.digest
 
 
+def _read_box(request, image):
+    try:
+        box = [float(request.POST.get(key.lower(), "")) for key in COORDINATES]
+    except ValueError:
+        raise ValueError("Enter all four percentages.") from None
+    if not all(0 <= n <= 100 for n in box):
+        raise ValueError("Use percentages between 0 and 100.")
+    validate_box(image, _fractions(box))
+    return box
+
+
 class StandingsPDFView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin, View):
     required_caps = Cap.TOURNAMENT_SETTINGS
     overall = False
@@ -53,7 +75,7 @@ class StandingsPDFView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin,
             templates = templates.defer("background")
         saved = templates.first()
         if mode == "artwork" and saved:
-            return HttpResponse(bytes(saved.background), content_type="image/png")
+            return _artwork_response(saved)
         tables = standings_tables(
             self.league, self.stage, self.staff.caps(self.league), overall=self.overall
         )
@@ -81,7 +103,7 @@ class StandingsPDFView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin,
             saved=saved,
             tables=tables,
             overall=self.overall,
-            coordinates=zip(COORDINATES, saved.box if saved else DEFAULT_BOX, strict=True),
+            coordinates=_coordinates(saved),
         )
         return render(request, "standings_pdf/export.html", ctx)
 
@@ -102,13 +124,7 @@ class StandingsPDFView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin,
             name, image, digest = _template_data(request, templates.first())
             if action == "preview":
                 return HttpResponse(image, content_type="image/png")
-            try:
-                box = [float(request.POST.get(key.lower(), "")) for key in COORDINATES]
-            except ValueError:
-                raise ValueError("Enter all four percentages.") from None
-            if not all(0 <= n <= 100 for n in box):
-                raise ValueError("Use percentages between 0 and 100.")
-            validate_box(image, _fractions(box))
+            box = _read_box(request, image)
         except ValueError as exc:
             return JsonResponse({"error": str(exc)}, status=400)
         with transaction.atomic():
@@ -126,3 +142,76 @@ class StandingsPDFView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin,
 
 class StageStandingsPDFView(StageScopedMixin, StandingsPDFView):
     pass
+
+
+def _sign_groups(tournament):
+    """The same ordered catalogue drives both the picker and the printed names."""
+    kinds = {
+        Field.Group.SOCCER: "Soccer field",
+        Field.Group.RESCUE: "Rescue field",
+        Field.Group.ROOM: "Room",
+        Field.Group.OTHER: "Location",
+    }
+    groups = {label: {} for label in Field.Group.labels}
+    for field in tournament.fields.all():
+        group = groups[field.get_group_display()]
+        group[f"field-{field.pk}"] = Sign(kinds[field.group], field.name)
+    groups["Leagues"] = {
+        f"league-{league.pk}": Sign("League", league.name) for league in tournament.leagues.all()
+    }
+    return {label: signs for label, signs in groups.items() if signs}
+
+
+class VenueSignsView(NextUrlMixin, CapabilityRequiredMixin, View):
+    """Use the tournament sheet or a one-off upload without editing the saved template."""
+
+    required_caps = Cap.TOURNAMENT_SETTINGS
+    allow_when_archived = True  # POST renders a preview or a download, never a write.
+
+    def get(self, request, **kwargs):
+        templates = StandingsTemplate.objects.filter(tournament=self.tournament)
+        if request.GET.get("download") == "artwork":
+            return _artwork_response(get_object_or_404(templates))
+        saved = templates.defer("background").first()
+        groups = _sign_groups(self.tournament)
+        ctx = self.get_context_data(
+            saved=saved,
+            coordinates=_coordinates(saved),
+            choices=[
+                (label, [(key, sign.name) for key, sign in signs.items()])
+                for label, signs in groups.items()
+            ],
+            fonts=SIGN_FONTS,
+            sign_kinds={key: sign.kind for signs in groups.values() for key, sign in signs.items()},
+        )
+        return render(request, "standings_pdf/signs.html", ctx)
+
+    def post(self, request, **kwargs):
+        action = request.POST.get("action")
+        if action not in ("preview", "plain", "branded"):
+            return JsonResponse({"error": "Choose a sign format."}, status=400)
+        try:
+            options = {}
+            if action != "plain":
+                saved = StandingsTemplate.objects.filter(tournament=self.tournament).first()
+                _, image, _ = _template_data(request, saved)
+                if action == "preview":
+                    return HttpResponse(image, content_type="image/png")
+                options = {"background": image, "box": _fractions(_read_box(request, image))}
+            selected = set(request.POST.getlist("sign"))
+            catalogue = _sign_groups(self.tournament)
+            signs = {key: sign for group in catalogue.values() for key, sign in group.items()}
+            if selected - signs.keys():
+                raise ValueError("A sign is no longer available. Reload the page and try again.")
+            batch = [sign for key, sign in signs.items() if key in selected]
+            for key in ("font", "name_color", "accent_color"):
+                if key in request.POST:
+                    options[key] = request.POST[key]
+            document = render_signs(self.tournament.name, batch, **options)
+        except ValueError as exc:
+            return JsonResponse({"error": str(exc)}, status=400)
+        return HttpResponse(
+            document,
+            content_type="application/pdf",
+            headers={"Content-Disposition": 'attachment; filename="venue-signs.pdf"'},
+        )

@@ -205,6 +205,7 @@ CAPABILITIES = {
     "tournament:team_import_example": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:field_types": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     "tournament:field_type_delete": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
+    "tournament:venue_signs": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:league_standings_pdf": CapabilityRule(Cap.TOURNAMENT_SETTINGS, "league"),
     "tournament:overall_standings_pdf": CapabilityRule(Cap.TOURNAMENT_SETTINGS, "league"),
     "tournament:stage_standings_pdf": CapabilityRule(Cap.TOURNAMENT_SETTINGS, "league"),
