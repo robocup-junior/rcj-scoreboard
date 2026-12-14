@@ -692,7 +692,7 @@ _APPLICATION_DECIDER = Rule(
     lambda c, w: (
         (
             w.tournament.volunteers_may_decide_requests
-            and any(ROLES[key].sport == SOCCER for key in c.roles)
+            and any(ROLES[key].sport == SOCCER for key in c.held)
         )
         or _approves_soccer(c, w)
     ),
