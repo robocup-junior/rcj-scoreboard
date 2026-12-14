@@ -59,6 +59,7 @@ pytestmark = pytest.mark.django_db
 
 READ_ONLY = frozenset(
     {
+        "tournament:qualifications",
         "tournament:badge_sample",
         "soccer:match_entry_row",
         "soccer:referee_plan_preview",
@@ -370,6 +371,9 @@ LOCKED = frozenset(
         "tournament:role_create",
         "tournament:role_edit",
         "tournament:role_delete",
+        "tournament:qualification_create",
+        "tournament:qualification_edit",
+        "tournament:qualification_delete",
         "tournament:past_event_create",
         "tournament:past_event_edit",
         "tournament:past_event_delete",

@@ -8,8 +8,11 @@ from django.urls import reverse
 
 from core.models import (
     Field,
+    PersonQualification,
+    Qualification,
     Role,
     RoleAssignment,
+    RoleRequirement,
     Stage,
     Team,
     Tournament,
@@ -466,6 +469,39 @@ def test_the_create_form_copies_the_role_list_without_its_holders(client, source
     assert created.roles.filter(is_referee=True).count() == 1
     assert created.roles.exclude(permission="").count() == len(ROLES)
     assert not RoleAssignment.objects.filter(role__tournament=created).exists()
+
+
+def test_the_create_form_copies_the_qualifications_and_requirements_but_no_values(client, source):
+    from core.tests.factories import RegionAdminFactory
+
+    licence = Qualification.objects.create(
+        tournament=source, name="Licence", kind="levels", levels=["Bronze", "Gold"]
+    )
+    judge = Role.objects.create(
+        tournament=source, name="Field judge", description="Judges the runs."
+    )
+    referee = source.roles.get(is_referee=True, league=None)
+    for role, qualification, minimum in [
+        (judge, licence, "Gold"),
+        (referee, source.qualifications.get(name="Age"), "16"),
+    ]:
+        RoleRequirement.objects.create(role=role, qualification=qualification, minimum=minimum)
+    PersonQualification.objects.create(
+        person=PersonFactory(tournament=source), qualification=licence, value="Gold"
+    )
+    client.force_login(RegionAdminFactory(region=source.region).user)
+    client.post(reverse("core:tournament_create"), _payload(source.region, copy_from="last-year"))
+    created = Tournament.objects.get(slug="this-year")
+    copied = created.qualifications.get(name="Licence")
+    assert (copied.kind, copied.levels) == ("levels", ["Bronze", "Gold"])
+    assert created.qualifications.filter(person_field="").count() == 1
+    asked = RoleRequirement.objects.filter(role__tournament=created)
+    assert sorted(asked.values_list("role__name", "qualification__name", "minimum")) == [
+        ("Field judge", "Licence", "Gold"),
+        (referee.name, "Age", "16"),
+    ]
+    assert created.roles.get(name="Field judge").description == "Judges the runs."
+    assert not PersonQualification.objects.filter(qualification__tournament=created).exists()
 
 
 def test_a_renamed_builtin_role_is_not_copied_twice(client, source):

@@ -1476,14 +1476,9 @@ def test_an_organizer_renames_a_built_in_role_but_not_what_it_carries(
     permission_role(tournament, "rescue.judge")
     url = _url("role_edit", tournament, pk=desk.pk)
     assert f'href="{url}"' in host_client.get(_url("roles", tournament)).content.decode()
-    # An organizer's form offers the name, the position and the rules, never what it carries.
-    assert set(host_client.get(url).context["form"].fields) == {
-        "name",
-        "position",
-        "description",
-        "min_age",
-        "min_english",
-    }
+    # An organizer's form offers the name, the position and the description, never what it
+    # carries; the requirements are their own rows.
+    assert set(host_client.get(url).context["form"].fields) == {"name", "position", "description"}
 
     response = host_client.post(
         url,
@@ -1521,10 +1516,13 @@ def test_an_organizer_renames_a_built_in_role_but_not_what_it_carries(
     _committee(client, tournament, "soccer")
     desk.refresh_from_db()
     name = desk.name
-    response = client.post(url, {"name": "Mine", "position": 0, "min_age": 16})
+    names = [q.name for q in tournament.qualifications.all()]
+    age_row = f"req-{names.index('Age')}-minimum"
+    response = client.post(url, {"name": "Mine", "position": 0, age_row: 16})
     assert response.status_code == 302
     desk.refresh_from_db()
-    assert (desk.name, desk.min_age) == (name, 16)
+    assert desk.name == name
+    assert list(desk.requirements.values_list("qualification__name", "minimum")) == [("Age", "16")]
 
 
 def test_renaming_a_role_keeps_the_wishes_that_name_it(host_client, tournament):

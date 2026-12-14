@@ -372,13 +372,7 @@ def test_the_referee_role_is_renamed_but_never_moved_or_deleted(client, tourname
     kwargs = {"slug": tournament.slug, "pk": referee.pk}
 
     form = client.get(reverse("tournament:role_edit", kwargs=kwargs)).context["form"]
-    assert set(form.fields) == {
-        "name",
-        "position",
-        "description",
-        "min_age",
-        "min_english",
-    }
+    assert set(form.fields) == {"name", "position", "description"}
     response = client.post(
         reverse("tournament:role_edit", kwargs=kwargs),
         {"name": "Soccer referee", "position": 3, "league": "", "sport": "rescue"},
@@ -420,13 +414,7 @@ def test_permission_roles_are_renamed_but_never_deleted_on_the_role_pages(client
 
     edit = client.get(reverse("tournament:role_edit", kwargs=kwargs))
     assert edit.status_code == 200
-    assert set(edit.context["form"].fields) == {
-        "name",
-        "position",
-        "description",
-        "min_age",
-        "min_english",
-    }
+    assert set(edit.context["form"].fields) == {"name", "position", "description"}
     assert client.post(reverse("tournament:role_delete", kwargs=kwargs)).status_code == 404
 
 

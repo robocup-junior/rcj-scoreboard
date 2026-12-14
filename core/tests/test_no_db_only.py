@@ -89,6 +89,8 @@ WRITERS: dict[str, str] = {
     "interviews.InterviewAssignment": "interviews:assignments",
     "interviews.InterviewScore": "interviews:score_save",
     "core.PersonAvailability": "tournament:calendar_referees_paint",
+    "core.PersonQualification": "tournament:person_edit",  # the person form's fields
+    "core.RoleRequirement": "tournament:role_edit",  # the role form's Requirements
     "soccer.RefereeLeagueEligibility": "tournament:referee_edit",
     "soccer.MatchReferee": "soccer:match_referee_assign",
     "soccer.ResultSubmission": "soccer_api:match_result",
