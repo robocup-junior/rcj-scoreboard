@@ -52,7 +52,7 @@
           <span class="pill mute">{% if message.by_email %}e-mail in{% elif enquiry.source == "question" %}from the checklist{% else %}from the contact form{% endif %}</span>
         {% elif message.kind == "out" %}
           <strong>{{ message.author.get_full_name|default:message.author.email|default:"Staff" }}</strong>
-          {% if message.outbound and message.outbound.status == "error" %}<span class="pill danger">reply, not sent</span>{% else %}<span class="pill ok">reply by e-mail</span>{% endif %}
+          {% if message.outbound and message.outbound.status == "error" %}<span class="pill danger">reply, not sent</span>{% elif message.outbound and message.outbound.status == "sending" or message.outbound.status == "queued" %}<span class="pill mute">reply, being sent</span>{% else %}<span class="pill ok">reply by e-mail</span>{% endif %}
         {% else %}
           <strong>{{ message.author.get_full_name|default:message.author.email|default:"Staff" }}</strong>
           <span class="pill warn">staff note, not sent</span>

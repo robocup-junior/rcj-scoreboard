@@ -162,7 +162,7 @@ def test_the_asker_reads_the_answer_but_never_a_staff_note(client, host, public_
     client.post(url, {"message": "Do I need a visa?"})
     enquiry = Enquiry.objects.get()
     service.add_note(enquiry, host, "Internal: ask the embassy desk.")
-    service.send_reply(enquiry, host, "No, not from the EU.")
+    service.deliver_reply(service.queue_reply(enquiry, host, "No, not from the EU."))
 
     theirs = client.get(url).content.decode()
 

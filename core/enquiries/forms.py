@@ -4,7 +4,7 @@ and sorting (staff), and choosing the tournament's mailbox (organizers)."""
 from django import forms
 from django.contrib.auth import get_user_model
 
-from core.enquiries.access import assignable_users
+from core.enquiries.access import assignable_users, may_be_assigned
 from core.enquiries.mailboxes import accounts
 from core.enquiries.models import Enquiry, EnquiryMailbox
 from core.models import League
@@ -112,7 +112,8 @@ class EnquiryUpdateForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         tournament = self.instance.tournament
-        users = {user.pk for user in assignable_users(tournament)}
+        self._saved = (self.instance.assignee_id, self.instance.category, self.instance.sport)
+        users = {user.pk for user in assignable_users(self.instance)}
         if self.instance.assignee_id:
             users.add(self.instance.assignee_id)  # stays shown after losing the role
         assignee = self.fields["assignee"]
@@ -124,7 +125,27 @@ class EnquiryUpdateForm(forms.ModelForm):
 
     def clean(self):
         _league_needs_sport(self)
-        return self.cleaned_data
+        data = self.cleaned_data
+        assignee = data.get("assignee")
+        if assignee is None or "category" not in data or self.has_error("sport"):
+            return data
+        after = (assignee.pk, data["category"], data.get("sport") or "")
+        if after == self._saved:
+            return data  # kept as it was, also after the assignee lost the role
+        enquiry = Enquiry(
+            tournament=self.instance.tournament,
+            source=self.instance.source,
+            category=after[1],
+            sport=after[2],
+        )
+        if not may_be_assigned(assignee, enquiry):
+            name = assignee.get_full_name() or assignee.email
+            self.add_error(
+                "assignee",
+                f"{name} does not see this enquiry. Choose someone who manages volunteers in "
+                "its league, or Nobody.",
+            )
+        return data
 
 
 class EnquiryMailboxForm(forms.ModelForm):

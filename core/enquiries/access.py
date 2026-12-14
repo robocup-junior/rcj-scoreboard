@@ -46,6 +46,19 @@ def _hidden(sports: set[str]) -> Q:
     )
 
 
+def sees(enquiry, staff) -> bool:
+    """Whether ``staff`` sees ``enquiry``: ``_hidden`` for one enquiry, saved or not."""
+    if sees_all(staff):
+        return True
+    sports = managed_sports(staff)
+    return bool(sports) and not (
+        enquiry.category == Enquiry.Category.LEAGUE
+        and enquiry.source != Enquiry.Source.QUESTION
+        and enquiry.sport
+        and enquiry.sport not in sports
+    )
+
+
 def _seen(enquiries, staff):
     if sees_all(staff):
         return enquiries
@@ -70,14 +83,17 @@ def waiting_count(slug: str, staff) -> int:
     )
 
 
-def assignable_users(tournament) -> list:
-    """The accounts an enquiry may be assigned to: whoever manages volunteers in a league or is
-    an organizer."""
-    from core.people.approvers import candidate_users
+def may_be_assigned(user, enquiry) -> bool:
+    """Whether ``enquiry`` may be assigned to ``user``: someone who manages volunteers and sees
+    it (with its category and league as they are now, saved or not)."""
     from core.scopes import staff_snapshot
 
-    return [
-        user
-        for user in candidate_users(tournament)
-        if Cap.VOLUNTEERS_MANAGE in staff_snapshot(user, tournament).caps()
-    ]
+    staff = staff_snapshot(user, enquiry.tournament)
+    return Cap.VOLUNTEERS_MANAGE in staff.caps() and sees(enquiry, staff)
+
+
+def assignable_users(enquiry) -> list:
+    """The accounts ``enquiry`` may be assigned to."""
+    from core.people.approvers import candidate_users
+
+    return [user for user in candidate_users(enquiry.tournament) if may_be_assigned(user, enquiry)]
