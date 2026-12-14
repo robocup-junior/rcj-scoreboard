@@ -181,6 +181,8 @@ _BELOW_COMMITTEE_STAFF = tuple(
         "onstage.judge",
         "onstage.reviewer",
         "reviewer_row",
+        # A league organizer limited to a league outside the world: no caps in its leagues.
+        "limited_league_organizer",
     )
     for world in ("public", "private")
 )
@@ -313,6 +315,8 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             "host-public",
             "inactive_host-public",
             "inactive_superuser-public",
+            "limited_league_organizer-private",
+            "limited_league_organizer-public",
             "referee-private",
             "referee-public",
             "region_admin-private",
@@ -365,6 +369,8 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             "host-public",
             "inactive_host-public",
             "inactive_superuser-public",
+            "limited_league_organizer-private",
+            "limited_league_organizer-public",
             "referee-private",
             "referee-public",
             "region_admin-private",
@@ -442,6 +448,8 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             "assigned_referee-public",
             "host-private",
             "host-public",
+            "limited_league_organizer-private",
+            "limited_league_organizer-public",
             "referee-private",
             "referee-public",
             "region_admin-private",
