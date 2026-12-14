@@ -1,7 +1,8 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load picklist_tags form_extras %}
 {% comment %}
-  The wizard's Stages step (core.views.stage_series.StageSeriesView): each soccer league plays a
+  The wizard's Stages step (core.views.stage_series.StageSeriesView), also where a soccer
+  league's page sends "Add or change stages": each soccer league the caller configures plays a
   series of stages. Choose the first stage's type, then "Add stage" for more.
 {% endcomment %}
 {% block page_title %}Stages · {% endblock %}

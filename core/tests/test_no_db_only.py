@@ -75,7 +75,7 @@ WRITERS: dict[str, str] = {
     "core.PendingToast": "tournament:application_decide",  # tells the requester the outcome
     "core.UserPreference": "tournament:referee_list",  # list filters are saved by core.web.saved_filters._save
     "soccer.AwardScore": "soccer:ranking_overall",
-    "soccer.SoccerStageConfig": "tournament:stage_create",
+    "soccer.SoccerStageConfig": "tournament:stage_series",
     "inspection.LeagueInspection": "inspection:setup",  # robots per team
     "inspection.InspectionPoint": "inspection:setup",
     "inspection.ChecklistTemplate": "inspection:checklists",

@@ -11,7 +11,7 @@ from core.tests.factories import LeagueFactory, StageFactory, TournamentFactory
 from soccer.models import LeagueScheduleOverrides, Match
 from soccer.schedule.autoplace import autoplace_stage
 from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
-from soccer.schedule.forms import MatchScheduleForm, ShiftMinutesForm
+from soccer.schedule.forms import ShiftMinutesForm
 from soccer.schedule.grid import Grid, is_five_minute_mark, resolve_anchor
 from soccer.tests.factories import FieldAvailabilityFactory
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, scheduled_match
@@ -246,27 +246,7 @@ def test_a_day_with_no_opening_gets_no_grid_start_in_the_calendar(league):
     assert grid["anchors"] == {"2026-11-28": 600}
 
 
-# --- manual times and batch shifts ---------------------------------------------------
-
-
-def _form(match, field, start, **extra):
-    payload = {
-        "version": match.version,
-        "scheduled_start": start,
-        "field": field.pk,
-        **extra,
-    }
-    return MatchScheduleForm(payload, match=match)
-
-
-def test_an_existing_off_grid_match_stays_editable_on_other_fields(stage):
-    tournament = stage.league.tournament
-    odd = at(tournament, 10, 32)
-    match = scheduled_match(stage, start=odd, field=open_field(tournament))
-    other_field = open_field(tournament)
-    day = tournament.start_date  # the factory's tournament moves with today's date
-    form = _form(match, other_field, f"{day}T10:32")
-    assert form.is_valid(), form.errors
+# --- batch shift minutes ----------------------------------------------------------
 
 
 @pytest.mark.parametrize(("minutes", "valid"), [(7, True), (15, True), (-10, True), (0, False)])
@@ -277,24 +257,12 @@ def test_batch_shift_takes_any_nonzero_number_of_minutes(minutes, valid):
 # --- per-match slot length ----------------------------------------------------------
 
 
-def test_slot_length_field_writes_the_match_duration_and_is_logged(stage, host):
+def test_a_slot_length_writes_the_match_duration_and_is_logged(stage, host):
     tournament = stage.league.tournament
     field = open_field(tournament)
     match = scheduled_match(stage, field=field, duration=None)
-    form = _form(match, field, f"{tournament.start_date}T09:00", slot_minutes="50")
-    assert form.is_valid(), form.errors
-    cleaned = form.cleaned_data
     change_schedule(
-        [
-            ScheduleChange(
-                match,
-                match.version,
-                cleaned["scheduled_start"],
-                field,
-                None,
-                cleaned["slot_minutes"],
-            )
-        ],
+        [ScheduleChange(match, match.version, at(tournament, 9), field, None, 50 * MIN)],
         actor=host,
     )
     match.refresh_from_db()
@@ -322,20 +290,13 @@ def test_a_longer_slot_runs_through_the_conflict_check(stage):
     assert match.duration is None
 
 
-def test_blank_slot_clears_it_and_absent_slot_keeps_it(stage):
+def test_no_slot_clears_it_and_keep_slot_keeps_it(stage):
     tournament = stage.league.tournament
     field = open_field(tournament)
     match = scheduled_match(stage, field=field, duration=50 * MIN)
-    absent = _form(match, field, "2026-11-28T09:00")
-    assert absent.is_valid()
-    change = ScheduleChange(
-        match, match.version, at(tournament, 9), field, None, absent.cleaned_data["slot_minutes"]
-    )
-    change_schedule([change])
+    change_schedule([ScheduleChange(match, match.version, at(tournament, 9), field, None)])
     match.refresh_from_db()
-    assert match.duration == 50 * MIN
-    blank = _form(match, field, "2026-11-28T09:00", slot_minutes="")
-    assert blank.is_valid() and blank.cleaned_data["slot_minutes"] is None
+    assert match.duration == 50 * MIN  # KEEP_SLOT, the default
     change_schedule([ScheduleChange(match, match.version, at(tournament, 9), field, None, None)])
     match.refresh_from_db()
     assert match.duration is None

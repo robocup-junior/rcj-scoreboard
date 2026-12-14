@@ -37,6 +37,8 @@ def read_confirm(body) -> dict:
         "swap": bool(confirm.get("swap")),
         "leagues": bool(confirm.get("leagues")),
         "overlaps": bool(confirm.get("overlaps")),
+        # The confirmation was the stronger (red) one: it may cover red kinds too.
+        "strong": bool(confirm.get("strong")),
         "referees": confirm["referees"] if type(confirm.get("referees")) is int else None,
     }
 

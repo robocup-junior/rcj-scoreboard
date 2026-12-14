@@ -65,6 +65,23 @@ DECISIVE_WHY = "can decide who qualifies"
 MANUAL_WHY = "set by hand"
 #: What the "Normal" and "Important" choices of the match editor store.
 MANUAL_NORMAL, MANUAL_IMPORTANT = 0.2, 0.8
+#: The hand-set choices (the calendar's match panel): blank works the value out again.
+CHOICES = [("", "Automatic"), ("normal", "Normal"), ("important", "Important")]
+_CHOICE_VALUES = {"": None, "normal": MANUAL_NORMAL, "important": MANUAL_IMPORTANT}
+
+
+def choice_of(value) -> str:
+    """The choice a hand-set value (``Match.importance_override``) shows as."""
+    if value is None:
+        return ""
+    return "important" if value >= IMPORTANT_AT else "normal"
+
+
+def chosen_value(choice: str, current):
+    """The value to store for ``choice``: the one it already shows as keeps ``current``, so a
+    finer value set elsewhere stays. ``KeyError`` for a choice that is not one of ``CHOICES``."""
+    value = _CHOICE_VALUES[choice]
+    return current if choice == choice_of(current) else value
 
 
 @dataclass(frozen=True)
