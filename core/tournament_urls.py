@@ -26,6 +26,7 @@ from core.views import (
     people,
     person_page,
     publish_popup,
+    qualifications,
     referee,
     referee_calendar,
     referee_import,
@@ -248,6 +249,22 @@ people_patterns = [
     path("roles/new/", people.RoleCreateView.as_view(), name="role_create"),
     path("roles/<int:pk>/edit/", people.RoleUpdateView.as_view(), name="role_edit"),
     path("roles/<int:pk>/delete/", people.RoleDeleteView.as_view(), name="role_delete"),
+    path("qualifications/", qualifications.QualificationsView.as_view(), name="qualifications"),
+    path(
+        "qualifications/new/",
+        qualifications.QualificationCreateView.as_view(),
+        name="qualification_create",
+    ),
+    path(
+        "qualifications/<int:pk>/edit/",
+        qualifications.QualificationUpdateView.as_view(),
+        name="qualification_edit",
+    ),
+    path(
+        "qualifications/<int:pk>/delete/",
+        qualifications.QualificationDeleteView.as_view(),
+        name="qualification_delete",
+    ),
     path(
         "past-tournaments/new/",
         people.PastEventCreateView.as_view(),

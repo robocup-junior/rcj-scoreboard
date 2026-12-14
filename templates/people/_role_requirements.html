@@ -1,1 +1,2 @@
-{% if role.min_age %}<span class="pill warn">Minimum age {{ role.min_age }}</span> {% endif %}{% if role.min_english %}<span class="pill warn">English {{ role.get_min_english_display }}</span>{% endif %}{% if not role.min_age and not role.min_english %}<span class="text-muted">—</span>{% endif %}
+{# What a role asks for (core.people.qualifications.RoleRequirement); needs role.requirements prefetched with their qualifications. #}
+{% for requirement in role.requirements.all %}<span class="pill warn">{{ requirement.label }}</span> {% empty %}<span class="text-muted">—</span>{% endfor %}
