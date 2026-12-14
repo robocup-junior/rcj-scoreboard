@@ -14,7 +14,7 @@ from soccer.schedule.changes import (
     ScheduleChangeError,
     change_schedule,
 )
-from soccer.schedule.forms import table_label
+from soccer.tests.calendar_moves_helpers import api, post
 from soccer.tests.scheduling_helpers import at, eligible_referee, open_field, pending_match, slot_25
 
 pytestmark = pytest.mark.django_db
@@ -111,31 +111,26 @@ def test_moving_a_match_already_on_a_test_table_in_time_does_not_ask_again(tourn
     assert match.scheduled_start == at(tournament, 9, 50)
 
 
-def test_the_schedule_page_confirms_through_the_view(client, tournament, stage, host):
+def test_a_calendar_move_onto_a_test_table_asks_then_confirms(client, tournament, stage, host):
     test_table = open_field(tournament, name="Table 1", short_name="T1", is_test=True)
     match = pending_match(stage)
     client.force_login(host)
-    url = reverse("soccer:match_schedule", kwargs={"slug": tournament.slug, "number": match.number})
-    post = {
+    url = api("calendar_move", tournament)
+    payload = {
+        "match": match.pk,
         "version": match.version,
-        "scheduled_start": at(tournament, 9).strftime("%Y-%m-%dT%H:%M"),
-        "field": test_table.pk,
+        "start": f"{tournament.start_date.isoformat()}T09:00",
+        "table": test_table.pk,
     }
-    first = client.post(url, post)
-    assert "This is a test field" in first.content.decode()
+    first = post(client, url, payload)
+    assert first.status_code == 409 and TEST_TABLE in first.json()["kinds"]
+    assert any("This is a test field" in line for line in first.json()["warnings"])
     match.refresh_from_db()
     assert match.field is None
-    second = client.post(url, {**post, "confirm_kinds": TEST_TABLE, "confirm_blocked": "1"})
-    assert second.status_code == 302
+    second = post(client, url, {**payload, "confirm": {"kinds": first.json()["kinds"]}})
+    assert second.status_code == 200
     match.refresh_from_db()
     assert match.field == test_table
-
-
-def test_test_tables_are_marked_in_labels(tournament):
-    plain = FieldFactory(tournament=tournament, name="Table 2", table_type="1v1")
-    test = FieldFactory(tournament=tournament, name="Table 1", table_type="1v1", is_test=True)
-    assert "test field" in table_label(test)
-    assert "test field" not in table_label(plain)
 
 
 def test_the_fields_page_marks_the_test_field(client, tournament, league, host):

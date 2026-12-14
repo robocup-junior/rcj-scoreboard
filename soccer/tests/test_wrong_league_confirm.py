@@ -6,7 +6,6 @@ import pytest
 from core.tests.factories import LeagueFactory
 from soccer.tests.calendar_moves_helpers import api, marks, minutes, move_payload, post
 from soccer.tests.calendar_moves_helpers import w as w
-from soccer.tests.schedule_changes_helpers import data, url
 from soccer.tests.scheduling_helpers import at, open_field
 
 pytestmark = pytest.mark.django_db
@@ -48,19 +47,6 @@ def test_the_confirmed_table_shows_no_red_marks_for_its_own_match(host_client, w
     reasons = " ".join(" ".join(found[key]["reasons"]) for key in found if key[0] == table.pk)
     assert "not set up for" not in reasons
     assert (table.pk, minutes(11, 30)) not in found
-
-
-def test_a_time_only_change_on_the_match_page_does_not_ask_again(host_client, w, confirmed):
-    table, _other = confirmed
-    w.m.refresh_from_db()
-    payload = {
-        **data(w.m, table),
-        "scheduled_start": at(w.t, 11, 30).strftime("%Y-%m-%dT%H:%M"),
-    }
-    response = host_client.post(url(w.m), payload)
-    assert response.status_code == 302, response.content.decode()
-    w.m.refresh_from_db()
-    assert w.m.scheduled_start == at(w.t, 11, 30) and w.m.field_id == table.pk
 
 
 def test_moving_to_another_table_that_does_not_serve_the_league_still_asks(

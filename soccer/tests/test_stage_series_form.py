@@ -1,6 +1,6 @@
-"""The stage forms (wizard Stages step and the league's stage form): names pre-filled from the
-type, the suggested Swiss rounds, the Swiss round count checked at creation, an empty name
-refused, and the intake each stage is offered."""
+"""The Stages step, where soccer stages are made: names pre-filled from the type, the suggested
+Swiss rounds, the Swiss round count checked at creation, an empty name refused, the intake each
+stage is offered, and who may open it."""
 
 import re
 
@@ -75,19 +75,11 @@ def test_a_saved_stage_keeps_its_name_and_is_not_swapped(host_client, league):
     assert "data-stage-name-default" not in _input(html, "s.SR.0.name")
 
 
-def test_the_stage_form_suggests_a_name_and_explains_it(league):
-    form = StageForm(league=league)
-    assert form.fields["name"].help_text == STAGE_NAME_HELP
-    assert form.initial["name"] == "Group stage"  # the first type, round robin
+def test_the_stage_form_explains_the_name(league):
+    assert StageForm(league=league).fields["name"].help_text == STAGE_NAME_HELP
 
 
 # -- the suggested Swiss rounds (ST-058) ---------------------------------------------------------
-
-
-@pytest.mark.parametrize(("teams", "rounds"), [(0, 5), (8, 4)])
-def test_the_stage_form_starts_with_the_suggested_swiss_rounds(league, teams, rounds):
-    _teams(league, teams)
-    assert StageForm(league=league).initial["swiss_rounds"] == rounds
 
 
 def test_the_wizard_suggests_5_rounds_without_teams(host_client, league):
@@ -284,3 +276,17 @@ def test_add_stage_on_the_page_uses_the_league_teams(host_client, league):
     )
     added = _posted_rows(response)[1]
     assert (added.size, series.third_for(added)) == ("2", True)
+
+
+# -- who may open it: whoever configures a soccer league (E-04) -------------------------------
+
+
+def test_the_soccer_committee_makes_its_stages_on_the_stages_step(client_for, league):
+    committee = client_for("soccer.committee")
+    assert committee.get(_url(league.tournament)).status_code == 200
+    response = committee.post(
+        _url(league.tournament),
+        {"save_league": "SR", "s.SR.0.name": "Swiss", "s.SR.0.kind": "swiss", "s.SR.0.rounds": "3"},
+    )
+    assert response.status_code == 302
+    assert list(league.stages.values_list("name", flat=True)) == ["Swiss"]

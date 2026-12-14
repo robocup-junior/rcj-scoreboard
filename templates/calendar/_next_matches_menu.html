@@ -1,0 +1,14 @@
+{% comment %}
+  The Soccer "Next matches" screens (soccer:next_matches, soccer:league_next_matches) as a fold,
+  under the venue screen chooser in the sidebar's Displays and the public dashboard's Displays card.
+  ``leagues``: the tournament's soccer leagues; nothing renders without one.
+{% endcomment %}
+{% if leagues %}
+  <details class="displays-menu">
+    <summary>Next matches</summary>
+    <a href="{% url 'soccer:next_matches' slug=tournament.slug %}" target="_blank">All Soccer leagues</a>
+    {% for lg in leagues %}
+      <a href="{% url 'soccer:league_next_matches' slug=tournament.slug abbrev=lg.abbrev %}" target="_blank">{{ lg.name }} ({{ lg.abbrev }})</a>
+    {% endfor %}
+  </details>
+{% endif %}

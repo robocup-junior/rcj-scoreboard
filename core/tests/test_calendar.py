@@ -117,18 +117,15 @@ def test_soccer_and_rescue_fields_carry_their_field_type_badge_rooms_none(host_c
     assert badges.get("Hall", "") == ""
 
 
-def test_edit_links_need_the_edit_capability(
+def test_the_match_panel_data_needs_the_edit_capability(
     client_for, schedule_viewer_for, tournament, soccer_day
 ):
-    edit = reverse(
-        "soccer:match_schedule", kwargs={"slug": tournament.slug, "number": soccer_day[0].number}
-    )
+    def panel(client):
+        return {(m["importance"], m["auto"], m["url"]) for m in data(client, tournament)["matches"]}
 
-    def links(client):
-        return {m["url"] for m in data(client, tournament)["matches"]}
-
-    assert edit in links(client_for("host"))
-    assert links(schedule_viewer_for(tournament)) == {None}
+    # A match is scheduled on the calendar itself: no page to open, the panel holds the rest.
+    assert panel(client_for("host")) == {("", True, None)}
+    assert panel(schedule_viewer_for(tournament)) == {(None, False, None)}
 
 
 def test_the_sidebar_links_the_calendar_to_staff_only(client_for, tournament):

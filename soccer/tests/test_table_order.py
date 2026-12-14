@@ -1,28 +1,15 @@
-"""Table order in the schedule picker and in auto-place (#377 part A)."""
+"""Table order in auto-place (#377 part A)."""
 
 import pytest
 
 from core.tests.factories import FieldFactory, StageFactory
 from soccer.models import FieldAvailability
 from soccer.schedule import autoplace as scheduling
-from soccer.schedule.forms import MatchScheduleForm
 from soccer.schedule.occupancy import _build_preload
 from soccer.tests.factories import FieldAvailabilityFactory
 from soccer.tests.scheduling_helpers import eligible_referee, pending_match
 
 pytestmark = pytest.mark.django_db
-
-
-def test_schedule_picker_is_in_number_order_with_types(league):
-    tournament = league.tournament
-    for name, kind in [("Table 10", "2v2"), ("Table 2", "1v1"), ("Table 3", "other")]:
-        FieldFactory(tournament=tournament, name=name, table_type=kind)
-    match = pending_match(StageFactory(league=league, stage_type="round_robin"))
-    form = MatchScheduleForm(match=match)
-    labels = [label for _value, label in form.fields["field"].choices]
-    assert labels == ["---------", "Table 2 · Soccer 1v1", "Table 3", "Table 10 · Soccer 2v2"]
-    field_2 = tournament.fields.get(name="Table 2")
-    assert form.fields["field"].clean(field_2.pk) == field_2
 
 
 def test_autoplace_tries_table_2_before_table_10(league):

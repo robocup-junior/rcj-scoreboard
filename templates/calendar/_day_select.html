@@ -1,0 +1,2 @@
+{% load picklist_tags form_extras %}{# The Day pick list. The page and the data endpoint render it: a day outside the tournament dates comes and goes with what is on it. #}
+{% picklist "day" data.days|pairs:"date,full"|and_choice:"tour:Whole tournament" selected=day single=True popover="Day" label="Day" id="cal2-day" %}

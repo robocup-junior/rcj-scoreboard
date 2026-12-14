@@ -17,7 +17,17 @@ from django.urls import URLPattern, URLResolver, get_resolver
 from core.fields.types import add_type as add_field_type
 from core.ical.links import get_or_create_link
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
-from core.models import BadgeKind, CustomBadge, JoinLink, League, Mailing, TeamEvent
+from core.models import (
+    BadgeKind,
+    CustomBadge,
+    JoinLink,
+    League,
+    Mailing,
+    Screen,
+    ScreenConfig,
+    ScreenGroup,
+    TeamEvent,
+)
 from core.roles import REVIEWER_ROLES, ROLES, Cap, Sport
 from core.team_events.categories import add_category
 from core.teams.contact_kinds import add_kind
@@ -40,6 +50,7 @@ from core.tests.access_matrix_declarations import (
     PUBLIC,
     PUBLIC_POST,
     RESCUE,
+    SCREEN_ROWS,
     SOCCER,
     SOCCER_ONLY,
     TEAM_PAGE_ROUTES,
@@ -324,6 +335,9 @@ class World:
     interview: dict  # sport -> the interview of that sport's league
     interview_template: object  # a tournament template for soccer
     site_interview_template: object  # a template of the site interview library
+    screen: object  # a saved venue screen in its group, showing ``screen_config``
+    screen_group: object
+    screen_config: object
     rule_set: object  # the line stage's Rescue rule set (the tournament's copy)
     site_rule_set: object  # the site library rule set that copy was made from
 
@@ -342,6 +356,15 @@ def _team_event(tournament, league, team):
     event.leagues.add(league)
     event.teams.add(team)
     return event
+
+
+def _screens(tournament, leagues) -> dict:
+    config = ScreenConfig.objects.create(tournament=tournament, name="Both leagues")
+    config.leagues.set(leagues)
+    group = ScreenGroup.objects.create(tournament=tournament, name="Hall")
+    group.configs.set([config])
+    screen = Screen.objects.create(tournament=tournament, name="Hall left", group=group)
+    return {"screen": screen, "screen_group": group, "screen_config": config}
 
 
 def build_world(public: bool) -> World:
@@ -465,6 +488,7 @@ def build_world(public: bool) -> World:
         interview={SOCCER: InterviewFactory(league=so), RESCUE: InterviewFactory(league=rl)},
         interview_template=InterviewTemplateFactory(tournament=tournament, audience=SOCCER),
         site_interview_template=InterviewTemplateFactory(tournament=None),
+        **_screens(tournament, [so, rl]),
         rule_set=line_rules,
         site_rule_set=line_rules.source,
         answer_image=SubmissionImage.objects.create(
@@ -480,6 +504,9 @@ _PK_KINDS = [
     ("/documents/types/<int:pk>/", "doc_type"),
     ("/documents/<int:pk>/", "item"),
     ("/interviews/templates/<int:pk>/", "interview_template"),
+    ("/screens/groups/<int:pk>/", "screen_group"),
+    ("/screens/configurations/<int:pk>/", "screen_config"),
+    ("/screens/<int:pk>/", "screen"),
     ("/interviews/<int:pk>/", "interview"),
     ("/inspection/checklists/<int:pk>/", "inspection_checklist"),
     ("/calendar/links/<int:pk>/", "export_link"),
@@ -549,6 +576,9 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "doc_type": world.doc_type,
             "interview": world.interview[sport],
             "interview_template": world.interview_template,
+            "screen": world.screen,
+            "screen_group": world.screen_group,
+            "screen_config": world.screen_config,
         }[kind].pk
 
     values = {
@@ -560,7 +590,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
         "aid": (
             world.rescue_field_availability if sport == RESCUE else world.field_availability
         ).pk,
-        "code": world.match.code,
+        "code": world.screen.code if "/screen/" in path else world.match.code,
         "ref": str(world.match.number),
         "rest": "edit/",
         "mr_pk": world.match_referee.pk,
@@ -687,6 +717,12 @@ def expected_outcome(
         cap, object_sport = OBJECT_SPORT_404[route.name]
         if cap not in caller.caps(object_sport):
             return Outcome.NOT_FOUND
+    if (
+        outcome is Outcome.ALLOW
+        and route.name in SCREEN_ROWS
+        and not all(Cap.SCREENS_MANAGE in caller.caps(sp) for sp in (SOCCER, RESCUE))
+    ):
+        return Outcome.NOT_FOUND
     if outcome is Outcome.ALLOW and route.name in HOST_ONLY_403 and not caller.everything:
         return Outcome.FORBIDDEN
     if outcome is Outcome.ALLOW and route.name in OBJECT_SPORT_403_ON_POST and method == "POST":
@@ -716,6 +752,9 @@ def _gate_outcome(
         return Outcome.NOT_FOUND
     if not caller.sees(public):
         return Outcome.LOGIN if caller.anonymous else Outcome.NOT_FOUND
+    if route.name in ("tournament:venue_screen", "tournament:saved_screen") and not public:
+        # Even a TV signed in as a host stops showing a tournament that goes private.
+        return Outcome.NOT_FOUND
     if klass == "member" and not caller.linked:
         # closed to the public, on a public tournament too
         return Outcome.LOGIN if caller.anonymous else Outcome.NOT_FOUND

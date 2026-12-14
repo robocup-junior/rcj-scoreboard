@@ -12,7 +12,7 @@
   {% include "soccer/_match_edit_meta.html" %}
   {% include "soccer/_match_publication_status.html" %}
   {% if "schedule.edit" in caps and match.status == "scheduled" %}
-  <p><a class="btn" href="{% url 'soccer:match_schedule' slug=tournament.slug number=match.number %}">Schedule time, field and referees</a></p>
+  <p><a class="btn" href="{% url 'tournament:calendar' slug=tournament.slug %}?select=match:{{ match.pk }}">Schedule on the calendar</a></p>
   {% endif %}
 
   {% if "results.correct" in caps and match.is_reopenable %}

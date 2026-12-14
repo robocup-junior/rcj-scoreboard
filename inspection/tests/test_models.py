@@ -112,3 +112,8 @@ def test_a_checklist_or_point_in_use_cannot_be_deleted_directly(league):
     point.save()
     with pytest.raises(RestrictedError):
         checklist.delete()  # the recorded version still holds it
+
+
+def test_an_inspection_cannot_be_saved_without_its_checklist_version():
+    with pytest.raises(IntegrityError), transaction.atomic():
+        InspectionFactory(checklist_version=None)

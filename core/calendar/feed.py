@@ -144,7 +144,10 @@ class Mover:
     - ``move_column(api, request, body)``: move items to another location (a location is out);
     - ``publish_rows(api, ids)``: the rows of ``ids`` the caller may publish (their tokens are
       checked), ``publish(api, rows, verb, actor)`` -> ``(changed, skipped, changed_ids)`` and
-      ``placeholders(api, rows, hide, actor)`` -> number changed.
+      ``placeholders(api, rows, hide, actor)`` -> number changed;
+    - ``importance(api, request, body)`` and ``resolve(api, request, body)``: the match panel's
+      Important value and Schedule automatically of one item; ``importance_choices`` are the
+      ``(value, label)`` pairs of that Important pick list.
     """
 
     move: Any
@@ -156,6 +159,9 @@ class Mover:
     publish_rows: Any = None
     publish: Any = None
     placeholders: Any = None
+    importance: Any = None
+    importance_choices: tuple = ()
+    resolve: Any = None
 
 
 _movers: dict[str, Mover] = {}
@@ -169,6 +175,14 @@ def register_mover(kind: str, mover: Mover) -> None:
 def mover(kind) -> Mover | None:
     """The writes of ``kind``, or ``None`` when no app moves that kind."""
     return _movers.get(kind) if isinstance(kind, str) else None
+
+
+def importance_choices() -> list:
+    """The match panel's Important pick list, from the mover that sets Important (none: ``[]``)."""
+    for found in _movers.values():
+        if found.importance is not None:
+            return list(found.importance_choices)
+    return []
 
 
 def league_grid(league, opens: dict[str, list[datetime.time]]) -> dict:

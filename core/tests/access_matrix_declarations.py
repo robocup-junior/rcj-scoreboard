@@ -25,16 +25,13 @@ class Outcome(enum.Enum):
 # ---------------------------------------------------------------------------
 # The declarations
 # ---------------------------------------------------------------------------
-
 # Shared-looking league views that only work on soccer leagues (a rescue league 404s for a host
 # too, and has its own ``rescue:stage_create``); the matrix does not point them at rescue.
 SOCCER_ONLY = frozenset(
     {
-        "tournament:stage_create",
         "tournament:stage_apply_suggestion",
         "tournament:stage_edit",
         "tournament:stage_delete",
-        "tournament:stage_create_next",
         "documents:reset",  # only a document made from a template has something to reset
     }
 )
@@ -111,6 +108,8 @@ CAPABILITIES = {
     "tournament:calendar_swap": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:calendar_shift": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:calendar_unplace": CapabilityRule(Cap.SCHEDULE_EDIT, None),
+    "tournament:calendar_importance": CapabilityRule(Cap.SCHEDULE_EDIT, None),
+    "tournament:calendar_resolve": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:calendar_publish": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:calendar_publish_preview": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:calendar_event_move": CapabilityRule(Cap.SCHEDULE_EDIT, None),
@@ -179,12 +178,10 @@ CAPABILITIES = {
     "tournament:league_reorder": CapabilityRule(Cap.TOURNAMENT_LEAGUES_MANAGE, None),
     "tournament:league_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:league_delete": CapabilityRule(Cap.TOURNAMENT_LEAGUES_MANAGE, "league"),
-    "tournament:stage_create": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:stage_apply_suggestion": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:stage_reorder": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:stage_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:stage_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
-    "tournament:stage_create_next": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:entry_create": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:entry_populate_from_source": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:entry_bulk_update": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
@@ -208,7 +205,7 @@ CAPABILITIES = {
     "tournament:team_import_example": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:field_types": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     "tournament:field_type_delete": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
-    "tournament:stage_series": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:stage_series": CapabilityRule(Cap.LEAGUE_CONFIGURE, SOCCER),
     "tournament:join_link_settings": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:join_warning_done": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     # The Fields & rooms page: who sees the schedule opens it; each save checks the location.
@@ -238,6 +235,17 @@ CAPABILITIES = {
     "tournament:applications_approved": CapabilityRule(Cap.STAFF_GRANT, None),
     "tournament:applications_declined": CapabilityRule(Cap.STAFF_GRANT, None),
     "tournament:join_links": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    # Hosts and the committees; a committee manages the rows of its own leagues only.
+    "tournament:screens": CapabilityRule(Cap.SCREENS_MANAGE, None),
+    "tournament:screen_create": CapabilityRule(Cap.SCREENS_MANAGE, None),
+    "tournament:screen_edit": CapabilityRule(Cap.SCREENS_MANAGE, None),
+    "tournament:screen_delete": CapabilityRule(Cap.SCREENS_MANAGE, None),
+    "tournament:screen_group_create": CapabilityRule(Cap.SCREENS_MANAGE, None),
+    "tournament:screen_group_edit": CapabilityRule(Cap.SCREENS_MANAGE, None),
+    "tournament:screen_group_delete": CapabilityRule(Cap.SCREENS_MANAGE, None),
+    "tournament:screen_config_create": CapabilityRule(Cap.SCREENS_MANAGE, None),
+    "tournament:screen_config_edit": CapabilityRule(Cap.SCREENS_MANAGE, None),
+    "tournament:screen_config_delete": CapabilityRule(Cap.SCREENS_MANAGE, None),
     # Everyone: a sport's committee sees and adds its own sport's people; adding and removing
     # organizers is the POST.
     "tournament:people": CapabilityRule(
@@ -399,6 +407,8 @@ PUBLIC = frozenset(
     {
         "tournament:dashboard",
         "tournament:league_detail",
+        "tournament:venue_screen",
+        "tournament:saved_screen",
         "tournament:public_calendar",
         "tournament:team_schedule",
         "tournament:team_follow",
@@ -429,6 +439,16 @@ MEMBERS = frozenset(
         "soccer:stage_standings",
     }
 )
+
+# Query strings a route is also requested with, beside its bare address: a choice made in the
+# address (the venue screen's leagues and mode) must never let more callers in. ``{soccer}`` and
+# ``{rescue}`` stand for the world's leagues of that sport.
+QUERIES: dict[str, tuple[str, ...]] = {
+    "tournament:venue_screen": (
+        "mode=rotate&leagues={soccer},{rescue}",
+        "mode=combined&leagues={soccer}",
+    ),
+}
 
 # PublicOrMemberMixin pages whose POST is gated inline on a capability in the page's league
 # (they do not use ``required_caps``). Anyone lacking it, a visitor included, gets a 403 (or the
@@ -523,6 +543,20 @@ NEEDS_HUB_SPORT = frozenset(
 # ``CapabilityRule`` cannot say, or that also check the object (a person's page): they are pinned by
 # an EXCEPTIONS rule instead.
 ANY_OF_CAPS = frozenset({"inspection:hub", "tournament:person_edit"})
+
+# Saved-screen rows read by their id. The world's configuration shows a soccer and a rescue league,
+# so past the gate it is a 404 for a caller who sets up screens in only one of those sports
+# (core.views.screens.ScreenScope).
+SCREEN_ROWS = frozenset(
+    {
+        "tournament:screen_edit",
+        "tournament:screen_delete",
+        "tournament:screen_group_edit",
+        "tournament:screen_group_delete",
+        "tournament:screen_config_edit",
+        "tournament:screen_config_delete",
+    }
+)
 
 # A folder for that sport's committee and hosts, or one for hosts only: past the gate, a caller
 # without the capability in the object's sport gets a 403.

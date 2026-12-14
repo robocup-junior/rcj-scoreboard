@@ -331,8 +331,6 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             stage.advance_state = None
             # The row's one plain link: next round, Advance or Final ranking (the engine).
             stage.next_step = stage_step(todo_items, stage, self.staff)
-            stage.can_end_early = False
-            stage.can_add_after = False
         # The Advance CTA needs schedule rights; skip its standings compute for everyone else.
         if can_schedule_edit:
             for stage, nxt in pairwise(stages):
@@ -341,13 +339,6 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
                 stage.advance_state = advance_state(nxt)
                 stage.advance_target_pk = nxt.pk
                 stage.advance_target_name = nxt.name
-        # Only the last stage can end early into a new stage; earlier ones use Advance.
-        if stages and stages[-1].fixture_summary is not None:
-            stages[-1].can_end_early = stages[-1].fixture_summary.can_end_early
-        # Only a finished last stage can take a new one after it, through "More".
-        last = stages[-1] if stages else None
-        if last is not None and last.league_app == "soccer" and last.fixture_summary is not None:
-            last.can_add_after = last.fixture_summary.is_complete
         ctx["stages"] = stages
         names = {stage.name for stage in stages}
         ctx["rescue_stage_picks"] = [
