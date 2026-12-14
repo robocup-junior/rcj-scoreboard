@@ -130,3 +130,21 @@ class TestInternationalMode:
         assert len(_told(international, host)) == 2
         assert _told(international, committee) == []  # cannot read it, so is not told
         assert _told(international, local_member) == []
+
+    def test_an_approval_group_member_comments_from_the_dashboard(self, international, host):
+        # Volunteer applications and the person's page are not theirs to open.
+        applicant = make_applicant(tournament=international)
+        member = group_member(international, LOCAL)
+        _comment(applicant, host, "Ask about Saturday")
+        client = Client()
+        client.force_login(member)
+        dashboard = reverse("tournament:dashboard", kwargs={"slug": international.slug})
+        page = client.get(dashboard).content.decode()
+        assert "Ask about Saturday" in page
+        assert f'action="{_url(applicant)}"' in page
+
+        response = client.post(
+            _url(applicant), {"body": "Free all day", "visibility": LOCAL, "next": dashboard}
+        )
+        assert response.url == dashboard
+        assert [c.body for c in _read(applicant, host)] == ["Ask about Saturday", "Free all day"]

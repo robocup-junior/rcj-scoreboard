@@ -54,6 +54,7 @@ from core.setup.todo import TodoContext, build_panel, tournament_todo
 from core.sports import SPORTS_BY_KEY
 from core.teams.contact_retention import archive_tournament, contacts_to_purge
 from core.teams.contacts import linked_teams
+from core.views.application_panels import mark_rows
 from core.views.join import join_link_context
 from core.views.league import dashboard_leagues
 from core.views.venue_screen import share_links
@@ -216,10 +217,11 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
                 self.request.user, self.tournament.slug, self.staff
             )
         elif self.request.user.is_authenticated:
-            # Committees and other volunteers who may decide requests see them here.
-            ctx["decidable_requests"] = decidable_requests(
-                self.request.user, self.tournament, self.staff
-            )
+            # Committees and other volunteers who may decide requests see them here, with the
+            # steps open to them and the comments: an approval group member has no other page.
+            requests = decidable_requests(self.request.user, self.tournament, self.staff)
+            mark_rows(self, requests, "waiting")
+            ctx["decidable_requests"] = requests
             if may_manage_peers(self.request.user, self.tournament, self.staff):
                 ctx["peer_rows"] = peer_rows(self.request.user, self.tournament)
                 ctx["peer_columns"] = viewer_columns(self.request.user, self.tournament)
