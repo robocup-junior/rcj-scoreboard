@@ -6,6 +6,7 @@ from core.ical import views as ical_views
 from core.mail import compose_views as mail_compose_views
 from core.mail import template_views as mail_template_views
 from core.notifications import views as notification_views
+from core.standings_pdf import views as standings_pdf
 from core.views import (
     activity,
     application_retract,
@@ -75,6 +76,9 @@ entry_patterns = [
 ]
 
 stage_patterns = [
+    path(
+        "standings/pdf/", standings_pdf.StageStandingsPDFView.as_view(), name="stage_standings_pdf"
+    ),
     path("edit/", stage.StageUpdateView.as_view(), name="stage_edit"),
     path("delete/", stage.StageDeleteView.as_view(), name="stage_delete"),
     path("entries/", include(entry_patterns)),
@@ -121,6 +125,7 @@ field_patterns = [
 
 tournament_field_patterns = [
     path("", locations.LocationsView.as_view(), name="locations"),
+    path("signs/", standings_pdf.VenueSignsView.as_view(), name="venue_signs"),
     path("add/", locations.FieldsAddView.as_view(), name="locations_add"),
     path("new/", _old_fields, name="locations_old"),
     path("names/", _old_fields, name="locations_old"),
@@ -131,6 +136,12 @@ tournament_field_patterns = [
 ]
 
 league_patterns = [
+    path("standings/pdf/", standings_pdf.StandingsPDFView.as_view(), name="league_standings_pdf"),
+    path(
+        "overall/pdf/",
+        standings_pdf.StandingsPDFView.as_view(overall=True),
+        name="overall_standings_pdf",
+    ),
     path("", league.LeagueDetailView.as_view(), name="league_detail"),
     path("edit/", league.LeagueUpdateView.as_view(), name="league_edit"),
     path("delete/", league.LeagueDeleteView.as_view(), name="league_delete"),

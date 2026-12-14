@@ -162,6 +162,7 @@ _MATCH = {
 TAGS: dict[str, Tags] = {
     # Tournament setup; its archive and unarchive entries are access (``classify``).
     "core.Tournament": _none(SETUP, "the tournament itself, not one league of it"),
+    "core.StandingsTemplate": _none(SETUP, "one standings sheet serves the whole tournament"),
     "core.FieldType": _none(SETUP, "field type definitions apply tournament-wide"),
     "core.League": Tags(SETUP, leagues=("pk",)),
     "core.Stage": Tags(SETUP, leagues=("league_id",)),
