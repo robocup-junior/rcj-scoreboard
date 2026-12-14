@@ -34,9 +34,14 @@
 .med-for { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0; font-size: 13px; }
 .med-for .pill { font-size: 12px; }
 .med-for-rules { color: var(--ink-2); }
-.med-floors { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
-.med-floor { min-width: 36px; min-height: 36px; }
+.med-floors { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.med-floor-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.med-floor { min-width: 32px; min-height: 32px; font-variant-numeric: tabular-nums; }
 .med-floor[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+.med-floor-add { min-height: 32px; margin-left: auto; }
+.med-floor-remove { align-self: flex-start; }
+.med-floor-confirm { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; background: var(--warn-soft); border: 1px solid var(--warn); border-radius: 6px; font-size: 12px; }
+.med-floor-confirm p { flex: 1 0 100%; margin: 0; }
 .map-editor-status,
 .map-editor-hint {
   color: var(--mute);
@@ -123,6 +128,7 @@
 .builder-options .btn { min-height: 32px; }
 .builder-options [aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
 .med-workbench {
+  --med-h: max(440px, 72vh);
   display: grid; grid-template-columns: 250px minmax(360px, 1fr); gap: 12px; align-items: start;
 }
 .builder-side {
@@ -131,6 +137,7 @@
 .builder-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 @media (max-width: 1180px) {
   .med-workbench { grid-template-columns: 1fr; }
+  .med-left { height: auto; max-height: 50vh; }
 }
 
 .maze-editor-grid {
@@ -258,10 +265,12 @@
 
 /* ═══ The editor core: the stage (one SVG), the palette, the dial, the draft banner ═══ */
 .med-draft { margin-bottom: 8px; }
-.med-left { position: sticky; top: 8px; max-height: 84vh; overflow: auto; }
+/* The side panel sits in its column, as tall as the stage, and scrolls inside itself: it never floats with the page or the map. */
+.med-left { height: var(--med-h); overflow-y: auto; overscroll-behavior: contain; }
+/* The canvas is framed: a strong border and an inset, darker ground than the page and the panels round it. */
 .med-stage {
-  position: relative; min-height: 440px; height: 72vh; background: #eef2f6; border: 1px solid var(--line);
-  border-radius: 8px; overflow: hidden; touch-action: none;
+  position: relative; height: var(--med-h); background: var(--line); border: 2px solid var(--mute);
+  border-radius: 8px; box-shadow: inset 0 2px 6px rgba(44, 26, 16, .18); overflow: hidden; touch-action: none;
 }
 .med-svg { display: block; width: 100%; height: 100%; user-select: none; cursor: default; outline: none; }
 .med-svg:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }

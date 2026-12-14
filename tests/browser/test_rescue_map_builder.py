@@ -5,6 +5,7 @@ here the mouse and keys do the editing and the page is read. One rule a test."""
 import json
 from urllib.parse import unquote
 
+import pytest
 from playwright.sync_api import expect
 
 from rescue.elements.seeds import seed_types
@@ -87,6 +88,36 @@ def test_the_shape_tool_adds_a_row_at_the_border_where_you_click(host_page, smok
     page.evaluate("rcjEditor.view.zoomBy(0.5)")  # room round the map for the + at its border
     click(page, 2.5, 4.5)  # the + below the last row
     assert doc(page)["size"] == {"width": 5, "length": 5, "floors": 1}
+
+
+@pytest.mark.parametrize(
+    ("rim", "rim_at", "tile_before", "tile_after"),
+    [
+        ("south", (2.5, 4.5), (2.5, 2.5), (2.5, 2.5)),
+        ("east", (5.5, 2.5), (2.5, 2.5), (2.5, 2.5)),
+        ("north", (2.5, -0.5), (2.5, 2.5), (2.5, 3.5)),
+        ("west", (-0.5, 2.5), (2.5, 2.5), (3.5, 2.5)),
+    ],
+)
+def test_adding_a_row_or_column_leaves_the_pan_and_zoom_and_the_tiles_where_they_were(
+    host_page, smoke, rim, rim_at, tile_before, tile_after
+):
+    page, _ = maze(host_page, smoke)
+    tool(page, "shape")
+    page.evaluate("rcjEditor.view.zoomBy(0.6)")  # room round the map for the + at its border
+    page.evaluate("rcjEditor.view.panBy(7, -5)")
+    before = page.evaluate("[rcjEditor.view.scale, rcjEditor.view.ox, rcjEditor.view.oy]")
+    tile_point = at(page, *tile_before)
+    click(page, *rim_at)
+    size = doc(page)["size"]
+    assert (size["width"] + size["length"]) == 10  # one added
+    after = page.evaluate("[rcjEditor.view.scale, rcjEditor.view.ox, rcjEditor.view.oy]")
+    # the same tile is under the same pixel, whatever the coordinates the add shifted
+    assert at(page, *tile_after) == pytest.approx(tile_point)
+    # zoom never moves; the pan only follows the coordinates a west or north add shifts
+    assert after[0] == before[0]
+    assert (after[1] == before[1]) == (rim != "west")
+    assert (after[2] == before[2]) == (rim != "north")
 
 
 def test_the_element_tool_paints_one_tile_a_click_with_a_fill_type_and_shift_takes_it_off(
@@ -213,6 +244,28 @@ def test_the_wheel_zooms_the_hand_pans_and_fit_comes_back(host_page, smoke):
     assert page.evaluate("rcjEditor.view.ox") > before
     page.locator('[data-zoom="fit"]').click()
     assert abs(page.evaluate("rcjEditor.view.scale") - fitted) < 0.01
+
+
+def test_the_side_panel_keeps_its_place_by_the_stage_whatever_the_page_and_the_map_do(
+    host_page, smoke
+):
+    page, _ = maze(host_page, smoke)
+    panel = """() => {
+        const side = document.querySelector('.med-left').getBoundingClientRect();
+        const stage = document.querySelector('.med-stage').getBoundingClientRect();
+        return [side.left - stage.left, side.top - stage.top, side.width, side.height];
+    }"""
+    before = page.evaluate(panel)
+    page.evaluate("window.scrollTo(0, 150)")
+    p = at(page, 2.5, 2)
+    page.mouse.move(p["x"], p["y"])
+    page.mouse.wheel(0, -300)
+    tool(page, "hand")
+    page.mouse.down()
+    page.mouse.move(p["x"] + 60, p["y"] + 40, steps=4)
+    page.mouse.up()
+    page.locator("[data-floors-add]").click()
+    assert page.evaluate(panel) == before
 
 
 # --- elements -----------------------------------------------------------------------------------
@@ -356,9 +409,10 @@ def test_fix_all_turns_victims_to_a_wall_that_exists_and_clears_their_marks(host
 # --- floors -------------------------------------------------------------------------------------
 
 
-def test_floors_are_a_numbered_switcher_with_add_and_remove(host_page, smoke):
+def test_floors_are_numbered_tabs_with_add_and_an_empty_floor_goes_without_asking(host_page, smoke):
     page, _ = maze(host_page, smoke)
     expect(page.locator("[data-floors] [data-floor]")).to_have_count(1)
+    expect(page.locator("[data-floors-remove]")).to_have_count(0)  # the only floor stays
     page.locator("[data-floors-add]").click()
     assert doc(page)["size"]["floors"] == 2
     page.locator('[data-floor="1"]').click()
@@ -366,6 +420,36 @@ def test_floors_are_a_numbered_switcher_with_add_and_remove(host_page, smoke):
     page.locator("[data-floors-remove]").click()
     assert doc(page)["size"]["floors"] == 1
     assert page.evaluate("rcjEditor.floor") == 0
+
+
+def test_removing_a_floor_with_content_asks_first_and_names_what_goes(host_page, smoke):
+    page, _ = maze(host_page, smoke, size=(4, 3, 2))
+    page.locator('[data-floor="1"]').click()
+    tool(page, "wall")
+    drag(page, (1, 1), (3, 1))
+    page.locator("[data-floors-remove]").click()
+    assert doc(page)["size"]["floors"] == 2  # not yet
+    confirm = page.locator("[data-floors-ask]")
+    expect(confirm).to_contain_text("2 walls")
+    page.locator("[data-floors-keep]").click()
+    expect(confirm).to_have_count(0)
+    assert doc(page)["size"]["floors"] == 2
+    page.locator("[data-floors-remove]").click()
+    page.locator("button[data-floors-confirm]").click()
+    assert doc(page)["size"]["floors"] == 1
+    assert walls(page) == []
+
+
+def test_a_floor_in_the_middle_can_be_removed_and_the_floors_above_come_down(host_page, smoke):
+    page, _ = maze(host_page, smoke, size=(4, 3, 3))
+    page.locator('[data-floor="2"]').click()
+    tool(page, "wall")
+    drag(page, (1, 1), (2, 1))
+    page.locator('[data-floor="1"]').click()
+    page.locator("[data-floors-remove]").click()  # floor 2 is empty
+    assert doc(page)["size"]["floors"] == 2
+    assert walls(page) == [(1, 1, 1, "north")]  # what was on the top floor is now on floor 2
+    assert page.evaluate("rcjEditor.floor") == 1
 
 
 def test_a_floor_change_shows_its_partner_on_the_other_floor_and_stores_it_once(host_page, smoke):

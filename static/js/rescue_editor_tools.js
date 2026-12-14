@@ -341,11 +341,20 @@
 
     // --- shape ---------------------------------------------------------------------------------
 
+    // A row or column added or taken off at a border. The view stays as it is: a west or north change
+    // shifts the map's coordinates, so the pan moves by the same size and the picture does not.
+    function resizeRim(side, delta) {
+      const name = side === "north" || side === "south" ? "row" : "column";
+      if (!ed.edit((delta > 0 ? "add a " : "remove a ") + name, (d) => P.resize(d, side, delta))) return;
+      const step = -delta * 100 * view.scale;
+      if (side === "west") view.panBy(step, 0);
+      else if (side === "north") view.panBy(0, step);
+      view.render();
+    }
+
     function shapeDown(pick, ev) {
       if (pick.rim) {
-        if (ev.shiftKey) return null;
-        ed.edit("add a " + (pick.rim === "north" || pick.rim === "south" ? "row" : "column"), (d) => P.resize(d, pick.rim, 1));
-        view.fit();
+        if (!ev.shiftKey) resizeRim(pick.rim, 1);
         return null;
       }
       const tile = tileOf(pick) || (pick.tile && pick.hole ? pick.tile : null);
@@ -363,8 +372,7 @@
           return null;
         }
         const side = borders.sort((a, b) => a[1] - b[1])[0][0];
-        ed.edit("remove a " + (side === "north" || side === "south" ? "row" : "column"), (dd) => P.resize(dd, side, -1));
-        view.fit();
+        resizeRim(side, -1);
         return null;
       }
       return { kind: "shape", erase: !D.isHole(ed.doc, tile[0], tile[1]) };

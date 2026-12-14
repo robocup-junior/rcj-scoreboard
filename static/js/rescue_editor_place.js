@@ -224,20 +224,45 @@
     });
   }
 
-  // Add (`delta` 1) or take off (`delta` -1) the top floor; what stood on it goes with it.
-  function resizeFloors(doc, delta) {
-    if (delta < 0) {
-      if (doc.size.floors <= 1) throw new PlacementError("The map keeps at least one floor.");
-      const top = doc.size.floors - 1;
-      doc.elements = doc.elements.filter((e) => e.tile[2] !== top);
-      doc.walls = doc.walls.filter((w) => w.z !== top);
-      if (doc.tiles) doc.tiles = doc.tiles.filter((t) => t.z !== top);
-      if (doc.start && doc.start.z === top) doc.start = null;
-      doc.elements = doc.elements.filter((e) => !(e.type === D.FLOOR_CHANGE && e.attrs.to === top));
-    } else if (doc.size.floors >= 10) {
-      throw new PlacementError("A map has at most 10 floors.");
+  // Add a floor on top.
+  function addFloor(doc) {
+    if (doc.size.floors >= 10) throw new PlacementError("A map has at most 10 floors.");
+    doc.size.floors += 1;
+  }
+
+  // What taking floor z off loses: the elements on it and the floor changes that lead to it (those
+  // are stored on the other floor), the walls and, for Line, the placed tiles.
+  function floorLoss(doc, z) {
+    const gone = doc.elements.filter((e) => e.tile[2] === z || (e.type === D.FLOOR_CHANGE && e.attrs.to === z));
+    return {
+      tiles: new Set(gone.map((e) => e.tile.join())).size,
+      walls: doc.walls.filter((w) => w.z === z).length,
+      placed: doc.tiles ? doc.tiles.filter((t) => t.z === z).length : 0,
+    };
+  }
+
+  // Take floor z off; what stood on it goes with it and the floors above come down one.
+  function removeFloor(doc, z) {
+    if (doc.size.floors <= 1) throw new PlacementError("The map keeps at least one floor.");
+    if (!(z >= 0 && z < doc.size.floors)) throw new PlacementError("That floor is not on this map.");
+    const down = (n) => (n > z ? n - 1 : n);
+    doc.elements = doc.elements.filter((e) => e.tile[2] !== z && !(e.type === D.FLOOR_CHANGE && e.attrs.to === z));
+    doc.elements.forEach((e) => {
+      e.tile = [e.tile[0], e.tile[1], down(e.tile[2])];
+      if (e.type === D.FLOOR_CHANGE) e.attrs.to = down(e.attrs.to);
+    });
+    doc.walls = doc.walls.filter((w) => w.z !== z);
+    doc.walls.forEach((w) => { w.z = down(w.z); });
+    if (doc.tiles) {
+      doc.tiles = doc.tiles.filter((t) => t.z !== z);
+      doc.tiles.forEach((t) => { t.z = down(t.z); });
     }
-    doc.size.floors += delta;
+    if (doc.start) {
+      if (doc.start.z === z) doc.start = null;
+      else doc.start.z = down(doc.start.z);
+    }
+    doc.size.floors -= 1;
+    renameIds(doc);
   }
 
   // Turn an element on its wall or corner (the direction is where it sits): to another wall of the
@@ -259,6 +284,6 @@
   E.place = {
     maze: { place, remove, set_floor_change: setFloorChange, set_wall: setWall },
     hasWall, setWall, addType, place, remove, setFloorChange, setHole, dropTile, shift,
-    resize, resizeFloors, setDirection, renameIds,
+    resize, addFloor, removeFloor, floorLoss, setDirection, renameIds,
   };
 })(this);

@@ -70,30 +70,62 @@
 
     // --- floors and what the map shows -----------------------------------------------------------
 
-    // The numbered floors, + to add one, − to take the top one off (it takes what is on it along).
+    // The numbered floors in one row with "+ floor", and "Remove floor" for the one shown: it takes
+    // what is on it along, so a floor with content asks first, naming what goes.
     const floors = page.querySelector("[data-floors]");
+    let asking = false;
+    const plural = (n, one, many) => n + " " + (n === 1 ? one : many);
+    function loss() {
+      const l = P.floorLoss(ed.doc, ed.floor);
+      const parts = [];
+      if (l.tiles) parts.push(plural(l.tiles, "tile with elements", "tiles with elements"));
+      if (l.walls) parts.push(plural(l.walls, "wall", "walls"));
+      if (l.placed) parts.push(plural(l.placed, "placed tile", "placed tiles"));
+      return parts;
+    }
     function renderFloors() {
       floors.replaceChildren();
-      const button = (text, label, attrs, onClick) => {
+      const make = (parent, text, attrs, onClick, className) => {
         const b = document.createElement("button");
         b.type = "button";
-        b.className = "btn btn-sm med-floor";
+        b.className = "btn btn-sm " + className;
         b.textContent = text;
-        b.title = label;
-        b.setAttribute("aria-label", label);
         Object.keys(attrs).forEach((k) => { if (attrs[k] !== null) b.setAttribute(k, attrs[k]); });
         b.addEventListener("click", onClick);
-        floors.appendChild(b);
+        parent.appendChild(b);
+        return b;
       };
+      const row = document.createElement("div");
+      row.className = "med-floor-tabs";
+      floors.appendChild(row);
       for (let z = 0; z < ed.doc.size.floors; z += 1) {
-        button(String(z + 1), "Floor " + (z + 1), { "data-floor": String(z), "aria-pressed": String(z === ed.floor) }, () => ed.setFloor(z));
+        make(row, String(z + 1), { "data-floor": String(z), "aria-label": "Floor " + (z + 1), title: "Floor " + (z + 1), "aria-pressed": String(z === ed.floor) }, () => ed.setFloor(z), "med-floor");
       }
-      button("+", "Add a floor", { "data-floors-add": "", disabled: ed.locked ? "" : null }, () => ed.edit("floors", (m) => P.resizeFloors(m, 1)));
-      if (ed.doc.size.floors > 1) {
-        button("−", "Take the top floor off", { "data-floors-remove": "", disabled: ed.locked ? "" : null }, () => ed.edit("floors", (m) => P.resizeFloors(m, -1)));
+      make(row, "+ floor", { "data-floors-add": "", disabled: ed.locked ? "" : null }, () => ed.edit("floors", (m) => P.addFloor(m)), "med-floor-add");
+      if (ed.doc.size.floors < 2) return;
+      const remove = () => ed.edit("remove floor", (m) => P.removeFloor(m, ed.floor));
+      if (!asking) {
+        make(floors, "Remove floor " + (ed.floor + 1), { "data-floors-remove": "", disabled: ed.locked ? "" : null }, () => {
+          if (!loss().length) { remove(); return; }
+          asking = true;
+          renderFloors();
+          floors.querySelector("[data-floors-keep]").focus();
+        }, "med-floor-remove");
+        return;
       }
+      const box = document.createElement("div");
+      box.className = "med-floor-confirm";
+      box.setAttribute("role", "alert");
+      box.dataset.floorsAsk = "";
+      const say = document.createElement("p");
+      say.textContent = "Floor " + (ed.floor + 1) + " goes with " + loss().join(", ") + ". Undo brings it back.";
+      box.appendChild(say);
+      make(box, "Remove floor " + (ed.floor + 1), { "data-floors-confirm": "" }, remove, "btn-danger");
+      make(box, "Keep it", { "data-floors-keep": "" }, () => { asking = false; renderFloors(); }, "");
+      box.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { asking = false; renderFloors(); } });
+      floors.appendChild(box);
     }
-    ["change", "floor"].forEach((n) => ed.on(n, renderFloors));
+    ["change", "floor"].forEach((n) => ed.on(n, () => { asking = false; renderFloors(); }));
     renderFloors();
 
     const overlayBox = page.querySelector("[data-overlay-toggle]");
@@ -155,10 +187,9 @@
     function documentToPost() {
       const d = D.clone(ed.doc);
       d.name = name.value;
-      if (d.league === "maze") {
-        const picked = Array.from(leagueTypes).find((r) => r.checked);
-        if (picked) d.league_type = picked.value === "entry" ? "entry" : "standard";
-      } else if (live && dead) {
+      const picked = Array.from(leagueTypes).find((r) => r.checked);
+      if (picked) d.league_type = picked.value === "entry" ? "entry" : "standard";
+      if (d.league === "line" && live && dead) {
         d.victims = { live: Number(live.value) || 0, dead: Number(dead.value) || 0 };
       }
       return d;
@@ -188,10 +219,9 @@
     // The other way: a whole map came in (an import, a draft, a new map), so the form shows its fields.
     function formFrom(d) {
       name.value = d.name || "";
-      if (d.league === "maze") {
-        const radio = Array.from(leagueTypes).find((r) => r.value === (d.league_type || "standard"));
-        if (radio && !radio.checked) radio.click();
-      } else if (live && dead) {
+      const radio = Array.from(leagueTypes).find((r) => r.value === (d.league_type || "standard"));
+      if (radio && !radio.checked) radio.click();
+      if (d.league === "line" && live && dead) {
         live.value = (d.victims || {}).live || 0;
         dead.value = (d.victims || {}).dead || 0;
       }

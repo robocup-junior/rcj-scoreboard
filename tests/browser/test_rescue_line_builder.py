@@ -44,6 +44,29 @@ def test_the_tile_tool_places_a_design_and_a_second_click_turns_it(host_page, sm
     assert doc(page)["tiles"][0]["rotation"] == 90
 
 
+def test_removing_a_floor_with_placed_tiles_asks_and_the_tiles_go_with_it(host_page, smoke):
+    page, ids = line(host_page, smoke)
+    page.locator("[data-floors-add]").click()
+    page.locator('[data-floor="1"]').click()
+    pick(page, ids["straight"])
+    click(page, 0.5, 0.5)
+    page.locator("[data-floors-remove]").click()
+    expect(page.locator("[data-floors-ask]")).to_contain_text("1 placed tile")
+    page.locator("button[data-floors-confirm]").click()
+    assert doc(page)["size"]["floors"] == 1
+    assert doc(page)["tiles"] == []
+
+
+def test_the_side_panel_is_fixed_in_its_column_and_scrolls_inside_itself(host_page, smoke):
+    page, _ = line(host_page, smoke)
+    panel = "() => document.querySelector('.med-left').getBoundingClientRect().height"
+    stage = "() => document.querySelector('.med-stage').getBoundingClientRect().height"
+    assert page.evaluate(panel) == page.evaluate(stage)
+    assert (
+        page.evaluate("getComputedStyle(document.querySelector('.med-left')).position") != "sticky"
+    )
+
+
 def test_r_turns_and_m_mirrors_the_selected_tile(host_page, smoke):
     page, ids = line(host_page, smoke)
     pick(page, ids["corner"])

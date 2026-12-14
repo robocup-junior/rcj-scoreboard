@@ -20,10 +20,10 @@
             <label>Live victims {{ form.live_victims }}</label>
             <label>Dead victims {{ form.dead_victims }}</label>
           {% endif %}
-          {# What the map is for: the league and the rule set the palette comes from. The league type of a Maze map (standard or entry) changes its checks, so it stays a choice. #}
+          {# What the map is for: the league and the rule set the palette comes from. The league type of a map (standard or entry) changes its checks and, on a Line map, where its route ends, so it stays a choice. #}
           <p class="med-for" data-map-for>
             <span class="pill mute" data-map-league>Rescue {{ kind|title }}</span>
-            {% if kind == "maze" %}{{ form.league_type }}{% endif %}
+            {{ form.league_type }}
             <span class="med-for-rules">{% if builder_environment.ruleSetName %}{{ builder_environment.ruleSetName }}{% else %}no rule set: the site's element types{% endif %}</span>
           </p>
         </div>
@@ -134,7 +134,7 @@
       <p><strong>Elements.</strong> Pick a type in the list, then use the Element tool (V). Types that sit on a wall or in a corner go where you point; with one selected, turn it with R or drag the dial round its tile. Every type the map can use is in the list; the map keeps its own copy of the ones you place. With the Select tool (S) a click on an element or a tile opens a small card beside it showing what you can set: a victim's state, a cognitive target's rings (click a ring, pick a colour, or draw one for a state) and the fields the type has. Drag a card by its title to move it; open several to compare; close one with its x, or all of them with a click outside the map. {% if kind == "line" %}The Tile tool (T) places a design from the tile set; R turns the selected tile and M mirrors it, and the numbers on the tiles are the route.{% else %}Tile types such as the black tile are placed one tile per click.{% endif %}</p>
     </section>
     <section data-chapter="floors" hidden>
-      <p><strong>Floors.</strong> PageUp and PageDown change floor. A floor change element leads to another floor: the same tile on that floor is linked to it automatically and shown there, never stored twice. The numbered buttons on the left switch floor; + adds a floor and − takes the top one off.</p>
+      <p><strong>Floors.</strong> PageUp and PageDown change floor. A floor change element leads to another floor: the same tile on that floor is linked to it automatically and shown there, never stored twice. The numbered tabs on the left switch floor; <em>+ floor</em> adds one on top, and <em>Remove floor</em> takes off the one you are on, asking first when anything is on it. The floors above it come down one, and Undo brings it back.</p>
     </section>
     <section data-chapter="checks" hidden>
       <p><strong>Checks.</strong> Must fix, To do and Note. A problem with an element marks it on the map with a dashed ring; its button selects it. Fix does the obvious thing (take a victim off a missing wall, clear a link the rules don't have), Fix all does every such problem at once, and Undo takes it back.</p>
