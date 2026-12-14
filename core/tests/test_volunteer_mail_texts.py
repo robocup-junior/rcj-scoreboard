@@ -281,6 +281,14 @@ class TestMailRecord:
             (row.pk, OutboundEmail.Status.SENT)
         ]
 
+    def test_the_record_lists_the_mail_to_applicants_and_none_to_approvers(self, tournament):
+        person = make_applicant(tournament=tournament)
+        for purpose in VOLUNTEER_PURPOSES:
+            queue(volunteer_mail(tournament, purpose, to=person.email, applicant=person))
+        to_approvers = {Purpose.APPROVAL_WAITING, Purpose.PENDING_APPROVALS, Purpose.NEW_COMMENT}
+        logged = {kind for row in volunteer_mail_log(tournament) for kind in row.types[1:]}
+        assert logged == {purpose.value for purpose in VOLUNTEER_PURPOSES - to_approvers}
+
     def test_a_mail_with_nobody_to_go_to_is_not_queued(self, tournament):
         row = volunteer_mail(tournament, Purpose.ACCEPTED, to="")
         assert queue(row) is False
