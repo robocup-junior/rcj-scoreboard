@@ -6,7 +6,6 @@ import zoneinfo
 from decimal import Decimal
 
 import pytest
-
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from django.utils import timezone

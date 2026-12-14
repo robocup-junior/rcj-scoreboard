@@ -70,7 +70,10 @@ def test_import_updates_a_template_by_name_year_and_sport_and_adds_the_rest():
     data["templates"].append({**poster, "name": "A brand new one"})
     added, updated = import_library(json.dumps(data))
     assert (added, updated) == (1, len(data["templates"]) - 1)
-    assert DocumentType.objects.get(tournament__isnull=True, name="Poster (PDF upload)").max_file_mb == 3
+    assert (
+        DocumentType.objects.get(tournament__isnull=True, name="Poster (PDF upload)").max_file_mb
+        == 3
+    )
 
 
 def test_an_import_never_touches_tournament_copies_or_documents(tournament, league):
