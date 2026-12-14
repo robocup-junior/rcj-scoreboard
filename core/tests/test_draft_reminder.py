@@ -11,6 +11,7 @@ from django.utils import timezone
 
 from core.mail.models import OutboundEmail
 from core.mail.volunteer_texts import Purpose
+from core.models.hours import tournament_tz
 from core.people.approval_models import ApplicationDraft
 from core.people.drafts import draft_for, remind_drafts, remind_due_drafts, save_draft
 from core.people.models import Person
@@ -118,6 +119,22 @@ class TestTimedReminder:
         _draft(tournament, now, idle_days=30)
         assert remind_due_drafts(tournament, now) == 0
         assert _reminded(tournament) == []
+
+    def test_no_draft_is_reminded_once_the_applications_closed(self, tournament, host):
+        now = timezone.now()
+        today = timezone.localdate(now, timezone=tournament_tz(tournament))
+        tournament.draft_reminder_days = 3
+        tournament.volunteer_applications_close_on = today - datetime.timedelta(days=1)
+        tournament.save(update_fields=["draft_reminder_days", "volunteer_applications_close_on"])
+        _draft(tournament, now, idle_days=10)
+        assert remind_due_drafts(tournament, now) == 0
+        assert remind_drafts(tournament, by=host) == 0
+        assert _reminded(tournament) == []
+
+        # The closing day itself still counts as open.
+        tournament.volunteer_applications_close_on = today
+        tournament.save(update_fields=["volunteer_applications_close_on"])
+        assert remind_due_drafts(tournament, now) == 1
 
     def test_someone_who_has_applied_since_is_left_alone(self, tournament, host):
         tournament.draft_reminder_days = 3

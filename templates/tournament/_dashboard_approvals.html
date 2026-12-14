@@ -1,7 +1,8 @@
 {% load ui %}{% comment %}
-  Requests waiting for the viewer's decision, then the approved volunteers they may give roles to
-  (collapsed: it is a management table, not a summary). Context: decidable_requests, peer_rows,
-  peer_columns. Shown to committees and to volunteers who may decide requests; a host only gets the
+  Requests waiting for the viewer's decision, the vetoes an approval group member may lift, then
+  the approved volunteers they may give roles to (collapsed: it is a management table, not a
+  summary). Context: decidable_requests, liftable_vetoes (core.people.applications.liftable_vetoes),
+  peer_rows, peer_columns. Shown to committees and to volunteers who may decide requests; a host only gets the
   count (the staff dashboard's applications notice) and decides on the Volunteer applications page.
   The roles are picked on the approval that accepts (req.accepts); one that starts a hold gives none.
   core.views.application_panels.mark_rows sets can_approve, can_veto, hold and the comments: an
@@ -19,7 +20,7 @@
         {% if req.can_approve %}
         <form method="post" action="{{ decide_action }}" class="dash-request-approve">{% csrf_token %}
           {% if req.accepts %}
-            <details><summary>Roles they get</summary>{% include "_role_ticks.html" with ticks=req.role_picks name="roles" shown_name="roles_shown" idp=req.role_idp legend="Roles they get when approved" %}</details>
+            <details><summary>Roles they get</summary>{% include "_role_ticks.html" with ticks=req.role_picks name="roles" shown_name="roles_shown" idp=req.role_idp legend="Roles they get when approved" %}{% include "people/_role_warnings.html" with warnings=req.role_warnings %}</details>
             <button type="submit" name="decision" value="approve" class="btn btn-sm btn-primary">{% if req.hold %}Confirm now{% else %}Approve{% endif %}</button>
           {% else %}
             <button type="submit" name="decision" value="approve" class="btn btn-sm btn-primary">Approve and start hold</button>
@@ -33,6 +34,19 @@
             {% include "people/_application_comments.html" with person=req comments=req.comment_list choices=req.comment_choices idp=req.pk %}
           </details>
         {% endif %}
+      </div>
+    {% endfor %}
+  {% endcard %}
+{% endif %}
+{% if liftable_vetoes %}
+  {% card title="Vetoes you can lift" count=liftable_vetoes|length id="vetoed" heading=2 flush=True %}
+    {% for req in liftable_vetoes %}
+      <div class="dash-request" data-liftable-veto>
+        <div class="dash-request-who">
+          <strong>{{ req.full_name }}</strong>
+          <span class="muted">Lifting the veto puts the application back to {% if req.held_side %}Held, with a fresh hold{% else %}Waiting{% endif %}.</span>
+        </div>
+        <form method="post" action="{% url 'tournament:application_decide' slug=tournament.slug pk=req.pk %}" data-confirm-label="Lift the veto" data-confirm="Lift the veto on the application from {{ req.full_name }}?">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"><button type="submit" name="decision" value="lift" class="btn btn-sm">Lift veto</button></form>
       </div>
     {% endfor %}
   {% endcard %}

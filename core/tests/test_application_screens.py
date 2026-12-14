@@ -4,6 +4,7 @@ own acceptance text, the approver's panels on a person's page, and the warnings 
 decision."""
 
 import pytest
+from django.test import Client
 from django.urls import reverse
 
 from core.mail.models import MailTemplate
@@ -15,6 +16,7 @@ from core.people.drafts import save_draft
 from core.people.models import Person
 from core.people.service import permission_role
 from core.tests.factories import PersonFactory, RoleFactory, UserFactory, make_applicant
+from core.tests.test_approval_rules import group_member
 
 pytestmark = pytest.mark.django_db
 
@@ -167,6 +169,47 @@ def test_the_warnings_shown_when_accepting_are_kept_with_the_decision(tournament
     _decide(host_client, person, decision="approve", roles=[helper.pk], roles_shown="1")
     [decision] = person.application_decisions.all()
     assert decision.warnings == shown
+
+
+def test_a_group_member_sees_the_warnings_with_their_values_and_they_are_kept(tournament):
+    # The member gives the roles they hold: here the inspector role, which asks an age.
+    inspector = permission_role(tournament, "soccer.inspector")
+    age = tournament.qualifications.get(name="Age")
+    RoleRequirement.objects.create(role=inspector, qualification=age, minimum="18")
+    user = group_member(tournament, "local")
+    holder = Person.objects.get(tournament=tournament, user=user)
+    RoleAssignment.objects.create(person=holder, role=inspector)
+    person = record_application(
+        tournament, UserFactory(), first_name="Ada", last_name="Young", wishes=[inspector]
+    )
+    member = Client()
+    member.force_login(user)
+    [row] = member.get(_url("dashboard", tournament)).context["decidable_requests"]
+    shown = row.role_warnings
+    assert len(shown) == 1 and "18" in shown[0]
+
+    _decide(member, person, decision="approve", roles=[inspector.pk], roles_shown="1")
+    [decision] = person.application_decisions.all()
+    assert decision.warnings == shown
+
+
+def test_choosing_the_international_mode_turns_peer_approval_off(tournament, host_client):
+    rules = _url("applications_rules", tournament)
+    posted = {"approval_hold_hours": tournament.approval_hold_hours}
+    host_client.post(rules, {**posted, "approval_mode": ApprovalMode.REGULAR})
+    tournament.refresh_from_db()
+    assert tournament.volunteers_may_decide_requests
+
+    host_client.post(rules, {**posted, "approval_mode": ApprovalMode.INTERNATIONAL})
+    tournament.refresh_from_db()
+    assert not tournament.volunteers_may_decide_requests
+
+    # Turned on again, it stays on when the rules are saved once more.
+    tournament.volunteers_may_decide_requests = True
+    tournament.save(update_fields=["volunteers_may_decide_requests"])
+    host_client.post(rules, {**posted, "approval_mode": ApprovalMode.INTERNATIONAL})
+    tournament.refresh_from_db()
+    assert tournament.volunteers_may_decide_requests
 
 
 def test_an_acceptance_gives_the_roles_posted_and_no_other(tournament, host_client):
