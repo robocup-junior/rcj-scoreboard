@@ -20,7 +20,7 @@ page (which clears it); a changed note waits to be marked as read (``core.people
 
 from functools import cache
 
-from django.db.models import F, Q
+from django.db.models import F, Q, prefetch_related_objects
 from django.utils import timezone
 
 from core.calendar.hours import day_label
@@ -39,7 +39,8 @@ from core.people.default_roles import (
     is_committee,
 )
 from core.people.models import REFEREE_WISH, Person, Role, share_leagues
-from core.people.role_rules import role_warnings
+from core.people.qualification_service import save_values
+from core.people.role_rules import prefetch_requirements, role_warnings
 from core.people.service import REFEREE_ROLE, assignable_roles, set_account
 from core.people.updates import note_unread, referee_updated_ids, snapshot
 from core.roles import ROLES, Cap, Sport
@@ -368,11 +369,13 @@ def add_role_picks(user, tournament, people, kinds) -> list[Person]:
     :func:`prefilled_roles`; and ``role_idp``, the ids' prefix. ``kinds`` maps each person's pk
     to how ``user`` decides it; a peer's offer also depends on the person's wished sports."""
     offered, defaults = {}, {}
+    prefetch_related_objects(list(people), "qualification_values")
     for person in people:
         kind = kinds[person.pk]
         key = (kind, frozenset(person.wished_sports())) if kind == PEER else kind
         if key not in offered:
             offered[key] = offered_roles(user, tournament, kind, person)
+            prefetch_requirements(offered[key])
         if kind not in defaults:
             defaults[kind] = decision_defaults(tournament, kind)
         roles = offered[key]
@@ -410,6 +413,7 @@ def record_application(
     review_counts=None,
     referee_answers=None,
     availability=None,
+    qualifications=None,
 ) -> Person:
     """``user``'s person at ``tournament``, now waiting with this application (``applied``).
 
@@ -422,7 +426,8 @@ def record_application(
     they can review, or None (``documents.review_offers``). ``referee_answers`` is the referee
     card (``core.people.referee_answers``), None when it was not asked; ``availability`` maps
     each day they can help to None (the whole day) or a ``(from, to)`` pair, None when it was
-    not asked (``core.people.availability``).
+    not asked (``core.people.availability``). ``qualifications`` maps custom qualifications to
+    their values (``core.forms.qualification_fields``), ``""`` where not given.
 
     A declined person is back to ``applied`` with what they sent now. An approved person stays
     approved, with name, decision, ``applied_at`` and roles unchanged: the application only adds
@@ -513,6 +518,8 @@ def record_application(
                 else:
                     writable.add(day)
         save_days(person, availability, days=writable)
+    if qualifications:
+        save_values(person, qualifications, keep_blank=approved)
     counts = review_counts or {}
     if approved:
         counts = {doc: count for doc, count in counts.items() if count is not None}
