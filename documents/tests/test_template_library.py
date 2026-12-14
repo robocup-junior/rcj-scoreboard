@@ -1,7 +1,6 @@
 """The template library as a file, the Library table and the two "update" actions."""
 
 import json
-from pathlib import Path
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -25,8 +24,9 @@ SITE = reverse("documents:types")
 
 
 def _bundled():
-    """A small library file (one template per kind), not the shipped set."""
-    return json.loads((Path(__file__).parent / "site_types.json").read_text(encoding="utf-8"))
+    """A small library file (one template per kind of the factories), not the shipped set."""
+    ensure_site_library()
+    return json.loads(json.dumps(export_library()))
 
 
 def _upload(data):
@@ -128,6 +128,7 @@ def test_every_shipped_template_adds_to_a_league_of_its_sport(tournament):
 )
 def test_a_bad_file_is_refused_whole_with_a_reason(client, change, message):
     data = _bundled()
+    DocumentType.objects.filter(tournament__isnull=True).delete()
     change(data)
     _superuser(client)
     response = client.post(SITE, _upload(data), follow=True)
@@ -261,14 +262,15 @@ def test_update_from_template_pulls_the_copys_current_state_into_a_document(
 
 def test_copy_to_tournament_is_idempotent_per_source(tournament):
     ensure_site_library()
-    site = DocumentType.objects.get(tournament__isnull=True, name="Poster")
+    site = DocumentType.objects.get(tournament__isnull=True, name="Poster (PDF upload)")
     assert len(copy_to_tournament([site], tournament)) == 1
     assert copy_to_tournament([site], tournament) == []
 
 
 def test_max_length_travels_in_the_library_file_and_older_files_without_it_stay_valid():
     entry = _bundled()["templates"][0]
-    assert "max_length" not in entry
+    entry.pop("max_length")  # an older file does not carry it
+    DocumentType.objects.filter(tournament__isnull=True).delete()
     import_library(json.dumps({"version": 1, "templates": [entry]}))
     row = DocumentType.objects.get(tournament__isnull=True, name=entry["name"])
     assert row.max_length is None

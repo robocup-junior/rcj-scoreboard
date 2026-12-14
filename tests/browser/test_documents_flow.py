@@ -8,7 +8,7 @@ from playwright.sync_api import expect
 
 from core.tests.factories import TeamFactory
 from documents.models import Document, Submission
-from documents.tests.factories import SITE_TYPE_NAMES, seed_standard, tournament_type
+from documents.tests.factories import document_of, seed_standard, tournament_type
 from tests.browser.conftest import assert_no_console_errors
 from tests.browser.picklist import pick
 
@@ -27,7 +27,7 @@ def test_add_from_template_hand_in_as_team_and_review_page(host_page, smoke):
     assert not Document.objects.filter(league=smoke.league).exists()  # unsaved until Save
     page.get_by_role("button", name="Save", exact=True).click()
     page.wait_for_url(re.compile(r"/documents/(\?.*)?#league-"))
-    document = Document.objects.get(league=smoke.league, type__name=SITE_TYPE_NAMES["video"])
+    document = document_of(smoke.league, "video")
 
     # 2. The host opens the team's portal through View as team and hands the document in.
     page.goto(f"/t/{slug}/teams/")

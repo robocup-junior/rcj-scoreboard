@@ -16,20 +16,17 @@ from documents.library import import_bundled
 from documents.models import Document, DocumentType, validate_blocks_shape
 from documents.rubric import validate_review_blocks_payload
 from documents.tests.factories import (
-    SITE_TYPE_NAMES,
     SubmissionFactory,
+    document_of,
     ensure_site_library,
     item_pk,
+    key_of,
     seed_item,
     seed_standard,
 )
 from documents.types import default_blocks
 
 pytestmark = pytest.mark.django_db
-
-
-def _key(document):
-    return next(k for k, name in SITE_TYPE_NAMES.items() if name == document.type.name)
 
 
 def _config_url(league, kind):
@@ -60,7 +57,7 @@ def test_site_types_are_valid():
 def test_defaults_follow_the_decisions(league):
     assert seed_standard(league) == 3
     assert seed_standard(league) == 0  # idempotent
-    configs = {_key(c): c for c in Document.objects.filter(league=league)}
+    configs = {key_of(c): c for c in Document.objects.filter(league=league)}
     assert configs["tdp"].requirement == "required" and configs["tdp"].hand_in == "form"
     assert configs["poster"].requirement == "optional" and configs["poster"].hand_in == "file"
     assert configs["video"].requirement == "optional" and configs["video"].hand_in == "link"
@@ -98,7 +95,7 @@ def test_the_hub_counts_file_hand_ins_without_answers(client, host, tournament, 
         cell
         for row in client.get(hub_url).context["rows"]
         for cell in row["cells"]
-        if cell["config"].type.name == SITE_TYPE_NAMES["poster"]
+        if key_of(cell["config"]) == "poster"
     ]
     assert cells[0]["handed_in"] == 1
 
@@ -109,7 +106,7 @@ def test_hub_shows_deadlines_in_the_tournament_timezone(client, host, tournament
     tournament.save(update_fields=["timezone"])
     seed_standard(league)
     deadline = datetime.datetime(2027, 11, 20, 18, 0, tzinfo=zoneinfo.ZoneInfo("Europe/Berlin"))
-    config = Document.objects.get(league=league, type__name=SITE_TYPE_NAMES["tdp"])
+    config = document_of(league, "tdp")
     config.default_deadline = deadline
     config.save()
     TeamFactory(league=league, name="Alpha")  # a team with nothing handed in: the to-do list

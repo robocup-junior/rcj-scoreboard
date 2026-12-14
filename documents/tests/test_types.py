@@ -257,7 +257,7 @@ def test_the_template_editor_has_the_rubric_as_a_tab_and_saves_it_with_the_setti
 
 def test_a_template_save_without_rubric_json_keeps_the_rubric(client, tournament):
     login_host(client, tournament)
-    copy = copy_to_tournament([_site("Poster")], tournament)[0]
+    copy = copy_to_tournament([_site(POSTER)], tournament)[0]
     before = copy.rubric
 
     response = client.post(_edit_url(tournament, copy), _edit_data(copy, name="Renamed"))
@@ -269,7 +269,7 @@ def test_a_template_save_without_rubric_json_keeps_the_rubric(client, tournament
 
 def test_an_invalid_template_rubric_saves_nothing(client, tournament):
     login_host(client, tournament)
-    copy = copy_to_tournament([_site("Poster")], tournament)[0]
+    copy = copy_to_tournament([_site(POSTER)], tournament)[0]
     before, name = copy.rubric, copy.name
 
     response = client.post(
