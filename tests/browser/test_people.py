@@ -89,6 +89,7 @@ def test_apply_with_ranked_roles_and_languages_then_the_approved_role_shows_in_t
     page.get_by_label("English", exact=True).check()
     page.get_by_label("German", exact=True).check()
     page.keyboard.press("Escape")  # close the list: it covers the Send button
+    page.get_by_label("I have read this privacy notice", exact=True).check()
     page.get_by_role("button", name="Send request", exact=True).click()
     expect(page.get_by_text("pending", exact=True)).to_be_visible()
     expect(page.get_by_text("Referee, Runner", exact=True)).to_be_visible()
@@ -316,6 +317,7 @@ def test_join_link_created_edited_and_auto_approved_gives_its_roles(
     page.goto(f"/join/{link.code}/")
     page.get_by_label("First name", exact=True).fill("Jo")
     page.get_by_label("Last name", exact=True).fill("Joiner")
+    page.get_by_label("I have read this privacy notice", exact=True).check()
     page.get_by_role("button", name="Join", exact=True).click()
     expect(page.get_by_text(f"You joined {tournament.name} as a volunteer.")).to_be_visible()
     person = Person.objects.get(tournament=tournament, user=joiner)
@@ -423,6 +425,7 @@ def test_ck_vol_54_non_soccer_link_does_not_make_a_referee(host_page, smoke, spo
     expect(page.get_by_text("Leagues you can referee", exact=True)).to_have_count(0)
     page.get_by_label("First name", exact=True).fill("Nora")
     page.get_by_label("Last name", exact=True).fill("Volunteer")
+    page.get_by_label("I have read this privacy notice", exact=True).check()
     page.get_by_role(
         "button", name="Join" if link.approves_at_once else "Send request", exact=True
     ).click()
