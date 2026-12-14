@@ -15,7 +15,7 @@
       <label class="form-label">Blocks (raw JSON)</label>
       <textarea name="{{ json_name }}" class="form-control font-monospace" rows="20" spellcheck="false" data-json-textarea>
 {% if raw_blocks_json is not None %}{{ raw_blocks_json }}{% endif %}</textarea>
-      <div class="form-text">A JSON array of blocks: [{"block_id": "...", "title": "...", "questions": [{"question_id": "...", "type": "input|select|choice|scale|picture|movie|pdf|zip|file|url|explanationOnly", "title": "...", "required": true, ...}]}].</div>
+      <div class="form-text">A JSON array of blocks: [{"block_id": "...", "title": "...", "questions": [{"question_id": "...", "type": "input|choice|scale|file|url|explanationOnly", "title": "...", "required": true, ...}]}].</div>
     </div>
   </div>
 </div>
@@ -23,32 +23,57 @@
 
 <template data-question-template>
   <div class="document-question-card border rounded p-3 mb-2">
-    <div class="row g-2 align-items-start">
-      <div class="col-md-3">
+    <div class="row g-2 align-items-end">
+      <div class="col-12 col-md-4 col-lg-3">
         <div class="form-label">Type</div>
-        {# A single pick list; document_builder.js gives each card's radios their own name and ids (QCARD). #}
-        <div data-question-type>{% question_type_choices import_teams_url as question_types %}{% picklist "qtype-QCARD" question_types selected="input" single=True popover="Type" submit=False label="Question type" id="qtype-QCARD" %}</div>
+        {# A single pick list rendered as a block form field (no popover= : that makes the inline filter-bar button, which grows past its column and covers the title). document_builder.js gives each card's radios their own name and ids (QCARD). #}
+        <div data-question-type>{% question_type_choices as question_types %}{% picklist "qtype-QCARD" question_types selected="input" single=True submit=False label="Question type" id="qtype-QCARD" %}</div>
       </div>
-      <div class="col-md-6">
+      <div class="col-12 col-md-8 col-lg-5">
         <label class="form-label">Question title / text</label>
         <input type="text" class="form-control form-control-sm" data-question-title>
       </div>
-      <div class="col-md-2 d-flex align-items-end" data-question-required-wrap>
+      <div class="col-6 col-md-3 col-lg-2 d-flex align-items-end" data-question-required-wrap>
         <div class="form-check">
           <input class="form-check-input" type="checkbox" data-question-required>
           <label class="form-check-label">Required</label>
         </div>
       </div>
-      <div class="col-md-1 d-flex gap-1 justify-content-end align-items-end">
+      <div class="col-6 col-md-9 col-lg-2 d-flex flex-nowrap gap-1 justify-content-end align-items-end ms-auto">
         <button type="button" class="btn btn-sm btn-outline-secondary" data-move-question="-1" title="Move up">&uarr;</button>
         <button type="button" class="btn btn-sm btn-outline-secondary" data-move-question="1" title="Move down">&darr;</button>
         <button type="button" class="btn btn-sm btn-outline-danger" data-remove-question title="Remove">&times;</button>
       </div>
     </div>
 
+    <div class="mt-2" data-question-hint-wrap style="display:none;">
+      <label class="form-label">Hint</label>
+      <input type="text" class="form-control form-control-sm" data-question-hint>
+      <div class="form-text">Shown grey in the empty answer field; disappears when the team types.</div>
+    </div>
+
     <div class="mt-2" data-type-fields-input style="display:none;">
       <label class="form-label">Max length (characters, optional)</label>
       <input type="number" min="1" class="form-control form-control-sm builder-max-length" data-question-max-length>
+    </div>
+
+    <div class="mt-2" data-type-fields-file style="display:none;">
+      <div class="row g-2">
+        <div class="col-12 col-md-6">
+          <label class="form-label">Allowed file formats</label>
+          <input type="text" class="form-control form-control-sm" data-file-formats placeholder="pdf, png, jpg" autocapitalize="none" spellcheck="false">
+          <div class="form-text">File extensions separated by commas or spaces, e.g. pdf, png. At least one is required.</div>
+        </div>
+        <div class="col-6 col-md-3">
+          <label class="form-label">Maximum size (MB)</label>
+          <input type="number" min="1" class="form-control form-control-sm" data-file-max-mb placeholder="default">
+          <div class="form-text">Blank = the default.</div>
+        </div>
+        <div class="col-6 col-md-3">
+          <label class="form-label">Maximum number of files</label>
+          <input type="number" min="1" class="form-control form-control-sm" data-file-max-files>
+        </div>
+      </div>
     </div>
 
     <div class="mt-2" data-type-fields-scale style="display:none;">
@@ -73,10 +98,15 @@
           <input type="number" min="2" class="form-control form-control-sm d-inline-block builder-choice-max" data-choice-max aria-label="Most options a team may pick">
         </label>
       </div>
+      <label class="form-check mb-2" data-template-only>
+        <input class="form-check-input" type="checkbox" data-choice-teams>
+        <span class="form-check-label">Teams as options (filled in with the tournament's teams when a document is made from this template)</span>
+      </label>
+      <div data-choice-options-part>
       <div class="mb-2">
         <span class="form-label d-block">Options</span>
         <div class="d-flex flex-wrap gap-2">
-          <button type="button" class="btn btn-sm btn-primary" data-choice-import>Import teams&hellip;</button>
+          <button type="button" class="btn btn-sm btn-primary" data-choice-import data-document-only>Import teams&hellip;</button>
           <button type="button" class="btn btn-sm btn-outline-secondary" data-choice-add>+ Add one option by hand</button>
           <button type="button" class="btn btn-sm btn-outline-danger" data-choice-clear>Remove all options</button>
         </div>
@@ -84,26 +114,12 @@
       <p class="muted mb-1" data-choice-info></p>
       <button type="button" class="btn btn-sm btn-outline-secondary mb-2" data-choice-reimport style="display:none;">Re-import</button>
       <div class="d-flex flex-wrap gap-1 mb-2" data-choice-options></div>
+      </div>
       <label class="form-check">
         <input class="form-check-input" type="checkbox" data-choice-own>
-        <span class="form-check-label">A team cannot choose its own team (only applies to options imported from the team list)</span>
+        <span class="form-check-label">A team cannot choose its own team (applies to options that are teams)</span>
       </label>
     </div>
-
-    <div class="mt-2" data-type-fields-select style="display:none;">
-      <label class="form-label">Choices</label>
-      <div data-options-list></div>
-      <button type="button" class="btn btn-sm btn-outline-secondary" data-add-option>+ Add choice</button>
-    </div>
-  </div>
-</template>
-
-<template data-option-template>
-  <div class="d-flex gap-2 align-items-center mb-1">
-    <input type="text" class="form-control form-control-sm builder-option-label" placeholder="Label shown to the team" data-option-label>
-    <button type="button" class="btn btn-sm btn-outline-secondary" data-move-option="-1" title="Move up">&uarr;</button>
-    <button type="button" class="btn btn-sm btn-outline-secondary" data-move-option="1" title="Move down">&darr;</button>
-    <button type="button" class="btn btn-sm btn-outline-danger" data-remove-option title="Remove">&times;</button>
   </div>
 </template>
 

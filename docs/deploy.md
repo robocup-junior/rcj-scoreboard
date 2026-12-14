@@ -188,6 +188,35 @@ tournament they point to. In `psql`:
 TRUNCATE core_screen, core_screengroup, core_screenconfig CASCADE;
 ```
 
+## Notes for the file upload questions release (Shape 26)
+
+A document or template no longer has Hand in, File formats or Max file mb: a `file` question
+carries its own `formats`, `max_file_mb` and `max_files`, the picture, video, PDF and zip types
+became that one type, `select` became `choice`, and a question may hold several files. Until the
+first production deploy the change lives in documents `0001_initial`, not in a new migration, so
+`migrate` does nothing on a database that already has documents `0001` applied. Wipe such a
+database (`down -v`) and migrate fresh, or keep its data: in `docker exec -i <web> python
+manage.py shell`, convert every row's blocks first (the old settings are still in the columns,
+read with a raw cursor because Django reads jsonb as text there), then drop the columns:
+
+```python
+import json
+from django.db import connection, transaction
+from documents.library.legacy import upgrade_blocks
+
+with transaction.atomic(), connection.cursor() as cursor:
+    for table, formats in (("documents_documenttype", "formats"), ("documents_document", "file_formats")):
+        cursor.execute(f"select id, blocks, {formats}, max_file_mb from {table}")
+        for pk, blocks, old_formats, size in cursor.fetchall():
+            new = upgrade_blocks(json.loads(blocks), json.loads(old_formats), size)
+            cursor.execute(f"update {table} set blocks = %s::jsonb where id = %s", [json.dumps(new), pk])
+        cursor.execute(f"alter table {table} drop column hand_in, drop column {formats}, drop column max_file_mb")
+    cursor.execute("alter table documents_submissionfile drop constraint documents_submissionfile_one_per_question")
+```
+
+Answers already given stay as they are (a `select` answer is a string, which a `choice` reads).
+Template files exported before this release still import: the import upgrades them.
+
 ## Notes for the required checklist version release
 
 Every inspection record now has to name the checklist version it was recorded against

@@ -1,9 +1,12 @@
 /**
  * File questions on the team portal's document form: choose a file, press Upload, watch the
- * progress bar, then see its name and size with Replace and Remove. The format and size are
- * checked here before anything is sent (the server checks again). Each widget reports whether
- * its question is answered with a bubbling `portal:answered` event, which portal_form.js turns
- * into the outline's tick and count.
+ * progress bar, then see each uploaded file (name, size, a preview for pictures and videos)
+ * with Remove. A question that takes one file shows Replace instead of a second picker; one that
+ * takes several keeps the picker until the maximum is reached. The format and size are checked
+ * here before anything is sent (the server checks again). Each widget reports whether its
+ * question is answered (at least one file) with a bubbling `portal:answered` event, which
+ * portal_form.js turns into the outline's tick and count. The markup of a file in the list
+ * mirrors templates/portal/_upload_file.html.
  */
 (function () {
   "use strict";
@@ -24,7 +27,9 @@
     var questionId = card.dataset.questionId;
     var accepted = widget.dataset.accept.toLowerCase().split(",").filter(Boolean);
     var maxBytes = parseInt(widget.dataset.maxBytes, 10);
-    var current = widget.querySelector("[data-file-current]");
+    var maxFiles = parseInt(widget.dataset.maxFiles, 10) || 1;
+    var list = widget.querySelector("[data-file-list]");
+    var replacing = false;
     var picker = widget.querySelector("[data-file-picker]");
     var input = widget.querySelector("[data-file-input]");
     var uploadButton = widget.querySelector('[data-act="upload"]');
@@ -49,18 +54,64 @@
       }));
     }
 
-    function showCurrent() {
-      current.hidden = false;
-      picker.hidden = true;
-      progress.hidden = true;
+    function count() {
+      return list.children.length;
     }
 
-    function showPicker(canCancel) {
-      current.hidden = true;
-      picker.hidden = false;
-      cancelButton.hidden = !canCancel;
+    // The picker shows while there is room, or while Replace is open.
+    function sync() {
+      picker.hidden = !replacing && count() >= maxFiles;
+      cancelButton.hidden = !replacing;
+      progress.hidden = true;
       input.value = "";
       uploadButton.disabled = true;
+    }
+
+    function el(tag, className, text) {
+      var node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text) node.textContent = text;
+      return node;
+    }
+
+    function button(act, label, className, name) {
+      var b = el("button", "btn btn-sm " + className, label);
+      b.type = "button";
+      b.dataset.act = act;
+      if (name) b.setAttribute("aria-label", label + " " + name);
+      return b;
+    }
+
+    function fileItem(data) {
+      var li = el("li", "portal-file");
+      li.setAttribute("data-file", "");
+      li.dataset.fileId = data.id;
+      if (data.kind === "image") {
+        var a = el("a", "portal-file-preview");
+        a.href = data.view_url;
+        a.target = "_blank";
+        a.rel = "noopener";
+        var img = el("img");
+        img.src = data.view_url;
+        img.alt = "";
+        a.appendChild(img);
+        li.appendChild(a);
+      } else if (data.kind === "video") {
+        var v = el("video", "portal-file-preview");
+        v.controls = true;
+        v.preload = "metadata";
+        v.src = data.view_url;
+        li.appendChild(v);
+      }
+      var meta = el("div", "portal-file-meta");
+      var link = el("a", "", data.name);
+      link.href = data.url;
+      meta.appendChild(link);
+      if (data.size) meta.appendChild(el("span", "muted", formatBytes(data.size)));
+      if (maxFiles === 1) meta.appendChild(button("replace", "Replace", "btn-outline-secondary"));
+      meta.appendChild(button("remove", "Remove", "btn-outline-danger", data.name));
+      li.appendChild(meta);
+      return li;
     }
 
     function check(file) {
@@ -128,11 +179,11 @@
           progress.hidden = true;
           showError("Your session ended. Sign in again, then upload the file again.");
         } else if (xhr.status === 200) {
-          var link = widget.querySelector("[data-file-link]");
-          link.textContent = data.name;
-          link.href = data.url;
-          widget.querySelector("[data-file-size]").textContent = formatBytes(data.size);
-          showCurrent();
+          // A question of one file has the server replace it: the list holds the new one only.
+          if (maxFiles === 1) list.replaceChildren();
+          list.appendChild(fileItem(data));
+          replacing = false;
+          sync();
           answered(true);
         } else if (xhr.status === 423) {
           progress.hidden = true;
@@ -154,12 +205,14 @@
       xhr.send(body);
     }
 
-    function remove() {
+    function remove(item) {
       clearError();
-      window.Autosave.postJson(widget.dataset.removeUrl, { question_id: questionId }).then(function (res) {
+      window.Autosave.postJson(widget.dataset.removeUrl, { question_id: questionId, file_id: Number(item.dataset.fileId) }).then(function (res) {
         if (res.status === 200) {
-          showPicker(false);
-          answered(false);
+          item.remove();
+          replacing = false;
+          sync();
+          answered(count() > 0);
         } else if (res.status === 423) {
           archived();
         } else if (res.status === 401) {
@@ -177,9 +230,9 @@
       if (!button) return;
       var act = button.dataset.act;
       if (act === "upload") upload();
-      else if (act === "replace") showPicker(true);
-      else if (act === "cancel") { clearError(); showCurrent(); }
-      else if (act === "remove") remove();
+      else if (act === "replace") { replacing = true; sync(); }
+      else if (act === "cancel") { clearError(); replacing = false; sync(); }
+      else if (act === "remove") remove(button.closest("[data-file]"));
     });
   }
 

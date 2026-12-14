@@ -51,17 +51,6 @@ from documents.scoring import document_max_points
 from documents.types import templates_for_league, type_differences
 
 
-def hand_in_text(config) -> str:
-    """``File · pdf, png · 20 MB``: how an item is handed in, in one line."""
-    parts = [config.get_hand_in_display()]
-    if config.hand_in == Document.HandIn.FILE:
-        if config.file_formats:
-            parts.append(", ".join(config.file_formats))
-        if config.max_file_mb:
-            parts.append(f"{config.max_file_mb} MB")
-    return " \u00b7 ".join(parts)
-
-
 class DocumentsTabMixin(CapabilityRequiredMixin):
     """The capability and the tab bar every tab of the Documents area shares. ``?sport=`` keeps
     one sport's leagues and its sidebar entry."""
@@ -168,7 +157,6 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
                 "on_time_kept": kept_on_time.get(config.pk, 0),
                 "changed": bool(type_differences(config, type_values)),
                 "custom": config.type_id is None,
-                "hand_in_text": hand_in_text(config),
                 "deadline_date": deadline_date(config, self.tournament),
                 "no_deadline": config.is_on and not config.default_deadline,
                 "rubric_missing": scored_no_rubric,

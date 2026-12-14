@@ -135,8 +135,9 @@ class SubmissionVersion(models.Model):
     def __str__(self):
         return f"{self.submission} version {self.saved_at:%Y-%m-%d %H:%M}"
 
-    def file_for(self, question_id):
-        return next((f for f in self.files if f["question_id"] == question_id), None)
+    def files_for(self, question_id):
+        """The files kept for ``question_id``, in the order the team added them."""
+        return [f for f in self.files if f["question_id"] == question_id]
 
 
 def _version_file_names(submission_id):
@@ -149,8 +150,8 @@ def _version_file_names(submission_id):
 
 
 class SubmissionFile(models.Model):
-    """One uploaded file answering a file-type question (picture/movie/pdf/zip). Re-uploading
-    the same question replaces the file rather than accumulating."""
+    """One uploaded file answering a ``file`` question; a question holds as many as its
+    ``max_files`` allows."""
 
     submission = models.ForeignKey(Submission, on_delete=models.CASCADE, related_name="files")
     question_id = models.CharField(max_length=64)
@@ -159,12 +160,7 @@ class SubmissionFile(models.Model):
     uploaded_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        constraints = [
-            models.UniqueConstraint(
-                fields=["submission", "question_id"],
-                name="documents_submissionfile_one_per_question",
-            ),
-        ]
+        ordering = ["id"]
 
     def __str__(self):
         return self.original_name
@@ -173,7 +169,7 @@ class SubmissionFile(models.Model):
 @receiver(post_delete, sender=SubmissionFile)
 def _delete_submission_file(sender, instance, **kwargs):
     """Remove the storage object when a SubmissionFile row is deleted
-    (including the delete+recreate upsert on re-upload below). A file any kept version
+    (including the replacement of the one file of a question). A file any kept version
     refers to stays; ``_delete_version_files`` removes it with the last version."""
     if instance.file.name in _version_file_names(instance.submission_id):
         return
