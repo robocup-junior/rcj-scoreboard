@@ -94,3 +94,31 @@ def test_the_last_round_starts_ticked_only_for_a_knockout_that_plays_the_final(h
     box.check()
     pick(kind, value="swiss")
     expect(box).to_be_checked()
+
+
+def test_preview_does_not_save_an_empty_league_on_continue(host_page, smoke):
+    """Exercise the wizard's background save after the preview replaces one form."""
+    wizard.enable(smoke.tournament)
+    wizard.go(smoke.tournament, wizard.Position("stages"))
+    league = LeagueFactory(tournament=smoke.tournament, abbrev="SER", name="Series")
+    block = _open(host_page, smoke)
+    block.locator('[name="copy_preview"]').click()
+    expect(block.locator("[data-copy-preview]")).to_be_visible()
+    host_page.locator('input[name="s.SMK.0.name"]').fill("Updated")
+    host_page.locator("form[data-wizard-continue] button").click()
+    host_page.locator("[data-wizard-save]").click()
+    expect(host_page.locator("form[data-stage-series]")).to_have_count(0)
+    smoke.stage.refresh_from_db()
+    assert smoke.stage.name == "Updated"
+    assert not league.stages.exists()
+
+
+def test_removing_a_temporary_stage_keeps_the_previous_last_round_choice(host_page, smoke):
+    """Follow the checkbox through two server-rendered form replacements in Chromium."""
+    LeagueFactory(tournament=smoke.tournament, abbrev="SER", name="Series")
+    block = _open(host_page, smoke)
+    box = block.locator('input[type="checkbox"][name="s.SER.0.last"]')
+    box.check()
+    block.locator('[name="add_stage"]').click()
+    block.locator('[name="remove_row"][value="SER.1"]').click()
+    expect(box).to_be_checked()

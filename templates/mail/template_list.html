@@ -45,7 +45,7 @@
                 <form method="post"
                       action="{% url 'tournament:mail_template_delete' slug=tournament.slug pk=t.pk %}"
                       class="d-inline"
-                      data-confirm="Delete the template {{ t.name }}? This cannot be undone." data-confirm-label="Delete the template" data-confirm-danger>
+                      {% if t.volunteer_text %}data-confirm="Reset {{ t.name }} to its default text? Your changes to it are lost." data-confirm-label="Reset to the default text"{% else %}data-confirm="Delete the template {{ t.name }}? This cannot be undone." data-confirm-label="Delete the template"{% endif %} data-confirm-danger>
                   {% csrf_token %}
                   <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
                 </form>

@@ -1,6 +1,9 @@
 """Opening an enquiry, adding to it, answering it. Every caller holds the tournament's lock
-(``core.archive.lock_tournament``), so an archived tournament takes none of this."""
+(``core.archive.lock_tournament``), so an archived tournament takes none of this. The one
+exception is ``deliver_reply``: it talks to the e-mail server, so it runs after the lock is
+released."""
 
+from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 from django.utils.html import escape, linebreaks
@@ -139,11 +142,14 @@ def _answered_message_id(enquiry) -> str:
     return last if last and MESSAGE_ID.fullmatch(last) else ""
 
 
-def send_reply(enquiry, author, body: str, *, resolve: bool = False) -> EnquiryMessage:
-    """Send ``body`` to the asker by e-mail and keep it on ``enquiry``. An answer to that e-mail
-    goes to the tournament's mailbox (Reply-To) and joins the enquiry by the reply's signed
-    Message-ID. The row keeps those headers, so it carries them whenever it is sent.
-    ``message.outbound.status`` says whether it went out."""
+def queue_reply(enquiry, author, body: str) -> EnquiryMessage:
+    """Keep ``body`` on ``enquiry`` as a reply and its e-mail as a row of Outgoing messages,
+    claimed as ``sending`` so the outbox leaves it to ``deliver_reply``. Should the process die
+    before that, the outbox takes the row up after its claim expires and sends it itself.
+
+    An answer to that e-mail goes to the tournament's mailbox (Reply-To) and joins the enquiry
+    by the reply's signed Message-ID. The row keeps those headers, so it carries them whenever
+    it is sent."""
     tournament = enquiry.tournament
     body = clean_text(body)
     mailbox = mailbox_of(tournament)
@@ -173,15 +179,13 @@ def send_reply(enquiry, author, body: str, *, resolve: bool = False) -> EnquiryM
         subject=f"Re: {enquiry.subject}"[:255],
         html_body=f"{linebreaks(escape(body))}<p>{escape(footer)}</p>",
         plain_body=f"{body}\n\n{footer}\n",
-        status=OutboundEmail.Status.QUEUED,
+        status=OutboundEmail.Status.SENDING,
+        claimed_at=timezone.now(),
+        attempts=1,
         payload={"headers": headers},
     )
     row.save()
     row.record_event("queued")
-    send_outbound_email(row)
-    if row.status == OutboundEmail.Status.SENT:
-        row.sent_at = timezone.now()
-        row.save(update_fields=["sent_at"])
     message = _add(
         enquiry,
         EnquiryMessage.Kind.REPLY,
@@ -190,11 +194,33 @@ def send_reply(enquiry, author, body: str, *, resolve: bool = False) -> EnquiryM
         message_id=message_id,
         outbound=row,
     )
-    if row.status == OutboundEmail.Status.SENT:
+    enquiry.save(update_fields=["last_message_at"])
+    return message
+
+
+def deliver_reply(message: EnquiryMessage, *, resolve: bool = False) -> bool:
+    """Send the e-mail of a reply from ``queue_reply``; True when it went out. Call it outside
+    the tournament lock: a slow e-mail server then holds up nobody else.
+
+    A refused e-mail ends as ``error`` on its row, and the enquiry keeps waiting. A sent one
+    moves the enquiry on, unless the asker wrote again in the meantime. That write takes only
+    the enquiry's row lock: the e-mail is out, so even a tournament archived meanwhile keeps it."""
+    row = message.outbound
+    send_outbound_email(row)
+    if row.status != OutboundEmail.Status.SENT:
+        return False
+    row.sent_at = timezone.now()
+    row.save(update_fields=["sent_at"])
+    with transaction.atomic():
+        enquiry = Enquiry.objects.select_for_update().get(pk=message.enquiry_id)
+        if enquiry.messages.filter(
+            kind=EnquiryMessage.Kind.INBOUND, created_at__gt=message.created_at
+        ).exists():
+            return True
         enquiry.awaits_staff = False
         if resolve:
             enquiry.status = Enquiry.Status.RESOLVED
         elif enquiry.status == Enquiry.Status.OPEN:
             enquiry.status = Enquiry.Status.IN_PROGRESS
-    enquiry.save(update_fields=["awaits_staff", "status", "last_message_at"])
-    return message
+        enquiry.save(update_fields=["awaits_staff", "status"])
+    return True

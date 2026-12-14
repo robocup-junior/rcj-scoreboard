@@ -11,6 +11,7 @@ e-mails without the flag, so it skips an unread e-mail a person flagged by hand 
 """
 
 import imaplib
+import ssl
 from contextlib import contextmanager, suppress
 
 from core.enquiries.inbound import MAX_BYTES
@@ -79,14 +80,18 @@ class Mailbox:
 def open_mailbox(account: Account):
     """Sign in to ``account``'s mailbox and yield it as a :class:`Mailbox`."""
     try:
-        connection = imaplib.IMAP4_SSL(account.host, account.port, timeout=TIMEOUT)
+        # imaplib's own default context checks no certificate: a server in the middle would
+        # get the password.
+        connection = imaplib.IMAP4_SSL(
+            account.host, account.port, ssl_context=ssl.create_default_context(), timeout=TIMEOUT
+        )
     except OSError, imaplib.IMAP4.error:
-        raise MailboxError(f"Could not reach the mail server {account.host}.") from None
+        raise MailboxError(f"Could not reach the e-mail server {account.host}.") from None
     try:
         try:
             connection.login(account.user, account.password)
         except OSError, imaplib.IMAP4.error:
-            raise MailboxError("The mail server refused the sign-in.") from None
+            raise MailboxError("The e-mail server refused the sign-in.") from None
         try:
             status, _ = connection.select(account.folder)
         except OSError, imaplib.IMAP4.error:
@@ -96,7 +101,7 @@ def open_mailbox(account: Account):
         try:
             yield Mailbox(connection)
         except OSError, imaplib.IMAP4.error:
-            raise MailboxError("The mail server stopped answering.") from None
+            raise MailboxError("The e-mail server stopped answering.") from None
     finally:
         with suppress(OSError, imaplib.IMAP4.error):
             connection.logout()

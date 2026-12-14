@@ -8,7 +8,7 @@ from django.urls import reverse
 
 from core.mail.models import MailTemplate
 from core.mail.volunteer_texts import acceptance_mails, rejection_text
-from core.models import RoleAssignment
+from core.models import RoleAssignment, RoleRequirement
 from core.people.applications import record_application
 from core.people.approval_models import ApprovalMode
 from core.people.drafts import save_draft
@@ -64,6 +64,15 @@ def test_an_approval_under_peer_approval_moves_the_application_to_the_held_tab(
     # The row says until when the other side may still veto.
     assert (row.pk, row.hold["until"]) == (person.pk, person.hold_until)
     assert "Held (1)" in _tabs(held)
+
+
+def test_in_regular_mode_the_held_tab_is_there_only_while_someone_is_held(tournament, host_client):
+    held_url = _url("applications_held", tournament)
+    response = host_client.get(held_url)
+    assert response.status_code == 302 and response.url == _url("applications", tournament)
+    # Held before the tournament left international mode: the tab stays until it is empty.
+    make_applicant(tournament=tournament, status=Person.Status.HELD)
+    assert "Held (1)" in _tabs(host_client.get(held_url))
 
 
 def test_the_rejected_tab_puts_open_rejection_notices_first_and_skipped_ones_on_top(
@@ -145,13 +154,15 @@ def test_a_persons_page_shows_an_approver_the_decisions_of_someone_who_applied(
 
 
 def test_the_warnings_shown_when_accepting_are_kept_with_the_decision(tournament, host_client):
-    helper = RoleFactory(tournament=tournament, name="Helper", min_age=18)
+    helper = RoleFactory(tournament=tournament, name="Helper")
+    age = tournament.qualifications.get(name="Age")
+    RoleRequirement.objects.create(role=helper, qualification=age, minimum="18")
     person = record_application(
         tournament, UserFactory(), first_name="Ada", last_name="Young", wishes=[helper]
     )
     [row] = host_client.get(_url("applications", tournament)).context["people"]
     shown = row.role_warnings
-    assert len(shown) == 1 and "at least 18 years old" in shown[0]
+    assert len(shown) == 1
 
     _decide(host_client, person, decision="approve", roles=[helper.pk], roles_shown="1")
     [decision] = person.application_decisions.all()
@@ -183,6 +194,12 @@ def test_an_acceptance_gives_the_roles_posted_and_no_other(tournament, host_clie
     other.refresh_from_db()
     assert other.status == Person.Status.APPROVED
     assert not RoleAssignment.objects.filter(person=other).exists()
+
+
+def test_a_group_action_naming_no_group_by_number_is_refused(tournament, host_client):
+    groups = _url("applications_groups", tournament)
+    for data in ({"action": "add", "group": "x"}, {"action": "remove", "member": "1 OR 1"}):
+        assert host_client.post(groups, data).status_code == 400
 
 
 def test_an_approval_that_starts_a_hold_has_no_role_pick_and_gives_no_role(

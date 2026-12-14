@@ -1,13 +1,18 @@
 """A reply from an enquiry goes out as an e-mail and moves the enquiry on."""
 
+import datetime
 import smtplib
 
 import pytest
 from django.core import mail
+from django.db import connection
 from django.urls import reverse
+from django.utils import timezone
 
 from core.enquiries import service
 from core.enquiries.models import Enquiry, EnquiryMailbox
+from core.mail.models import OutboundEmail
+from core.notifications import outbox
 
 pytestmark = pytest.mark.django_db
 
@@ -85,6 +90,45 @@ def test_a_reply_the_mail_server_refuses_is_kept_as_not_sent_and_the_enquiry_sti
     assert "reply, not sent" in page
     enquiry.refresh_from_db()
     assert (enquiry.status, enquiry.awaits_staff) == (Status.OPEN, True)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_the_reply_is_sent_after_the_tournament_lock_is_released(host_client, enquiry, monkeypatch):
+    """A slow e-mail server must not hold the tournament lock: the send runs outside any
+    transaction. The asker writing again meanwhile keeps the enquiry waiting."""
+    from django.core.mail.backends.locmem import EmailBackend
+
+    deliver = EmailBackend.send_messages
+    seen = []
+
+    def send(backend, messages):
+        seen.append(connection.in_atomic_block)
+        service.add_inbound(enquiry, from_email="ada@example.org", body="One more thing.")
+        return deliver(backend, messages)
+
+    monkeypatch.setattr(EmailBackend, "send_messages", send)
+
+    _reply(host_client, enquiry)
+
+    assert seen == [False]
+    assert len(mail.outbox) == 1
+    enquiry.refresh_from_db()
+    assert (enquiry.status, enquiry.awaits_staff) == (Status.OPEN, True)
+    assert enquiry.messages.get(kind="out").outbound.status == OutboundEmail.Status.SENT
+
+
+def test_a_reply_left_unsent_by_a_crash_is_sent_by_the_outbox_later(host, enquiry, settings):
+    settings.PUBLIC_BASE_URL = "https://scores.example.org"
+    reply = service.queue_reply(enquiry, host, "Behind the hall.")
+
+    outbox.drain()
+    assert mail.outbox == []  # still claimed by the request that queued it
+
+    outbox.drain(now=timezone.now() + outbox.CLAIM_TTL + datetime.timedelta(minutes=1))
+    (sent,) = mail.outbox
+    assert sent.extra_headers["Message-ID"] == reply.message_id
+    reply.outbound.refresh_from_db()
+    assert reply.outbound.status == OutboundEmail.Status.SENT
 
 
 def test_a_reply_is_shown_as_text_never_as_html(host_client, enquiry):

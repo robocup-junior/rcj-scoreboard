@@ -1,7 +1,7 @@
 """The staff side of enquiries: the list, one enquiry with its messages, and the mailbox setting.
 
 Who sees which enquiry is ``core.enquiries.access``. Every change runs under the tournament
-lock; an archived tournament refuses it.
+lock; an archived tournament refuses it. A reply's e-mail goes out after the lock is released.
 """
 
 from urllib.parse import urlencode
@@ -18,7 +18,6 @@ from core.enquiries import access, imap, service
 from core.enquiries.forms import EnquiryMailboxForm, EnquiryUpdateForm, MessageForm
 from core.enquiries.mailboxes import accounts, live_readers, mailbox_of
 from core.enquiries.models import Enquiry, EnquiryMailbox
-from core.mail.models import OutboundEmail
 from core.mixins import CapabilityRequiredMixin
 from core.people.checklist import step_label
 from core.roles import Cap
@@ -83,6 +82,7 @@ class EnquiryListView(CapabilityRequiredMixin, TemplateView):
             category=category,
             assigned=assigned,
             categories=Enquiry.Category.choices,
+            assigned_choices=[("me", "Me"), ("nobody", "Nobody")],
             mailbox=mailbox_of(self.tournament),
             is_organizer=access.sees_all(self.staff),
         )
@@ -139,6 +139,7 @@ class EnquiryDetailView(CapabilityRequiredMixin, TemplateView):
 
     def post(self, request, *args, **kwargs):
         action = request.POST.get("action") or "reply"
+        reply = None
         with transaction.atomic():
             lock_tournament(self.tournament.pk)
             enquiry = self._enquiry()
@@ -158,20 +159,16 @@ class EnquiryDetailView(CapabilityRequiredMixin, TemplateView):
                 form = self._reply_form(enquiry, request.POST)
                 if not form.is_valid():
                     return self._page(enquiry, reply_form=form)
-                reply = service.send_reply(
-                    enquiry,
-                    request.user,
-                    form.cleaned_data["body"],
-                    resolve=action == "reply_resolve",
+                reply = service.queue_reply(enquiry, request.user, form.cleaned_data["body"])
+        if reply is not None:
+            if service.deliver_reply(reply, resolve=action == "reply_resolve"):
+                messages.success(request, f"Sent the reply to {enquiry.from_email}.")
+            else:
+                messages.error(
+                    request,
+                    "The reply was not sent: the e-mail server refused it. It is kept here, "
+                    "marked as not sent. To try again, write the reply again.",
                 )
-                if reply.outbound.status == OutboundEmail.Status.SENT:
-                    messages.success(request, f"Sent the reply to {enquiry.from_email}.")
-                else:
-                    messages.error(
-                        request,
-                        "The reply was not sent: the mail server refused it. It is kept here, "
-                        "marked as not sent. Send it again from this page.",
-                    )
         if not access.visible(self.tournament, self.staff).filter(pk=enquiry.pk).exists():
             return redirect(self.url("tournament:mail_enquiries"))  # handed to another league
         return redirect(self.url("tournament:mail_enquiry_detail", pk=enquiry.pk))

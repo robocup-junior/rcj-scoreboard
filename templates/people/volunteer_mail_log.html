@@ -1,6 +1,6 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load ui %}
-{# The record of the mails to volunteer applicants and their approvers. Needs tabs, emails (each with text_name), total. #}
+{# The record of the mails to volunteer applicants. Needs tabs, emails (each with text_name), total. #}
 
 {% block page_title %}Outgoing messages · {% endblock %}
 {% block tournament_content %}
@@ -8,7 +8,7 @@
 <h2 class="h4 mb-3">Volunteer applications</h2>
 {% page_tabs tabs label="Volunteer applications" %}
 <h3 class="h5 mb-2">Outgoing messages</h3>
-<div class="alert alert-info py-2">You see the e-mails to volunteer applicants and their approvers. E-mails to teams and mentors are not shown here.</div>
+<div class="alert alert-info py-2">You see the e-mails to volunteer applicants. E-mails to their approvers, teams and mentors are not shown here.</div>
 {% if emails %}
 <div class="table-wrap">
   <table class="table table-sm align-middle stack">

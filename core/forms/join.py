@@ -6,6 +6,7 @@ from django.db.models import Case, F, IntegerField, When
 
 from core.forms.availability import DAYS_FIELD, AvailabilityFieldsMixin
 from core.forms.consent import BOX_FIELDS, NOTICE_FIELD, ConsentFieldsMixin
+from core.forms.qualification_fields import QualificationFieldsMixin
 from core.forms.referee_card import CARD_FIELDS, RefereeCardMixin
 from core.people.applications import DETAILS
 from core.people.models import Person, Role
@@ -61,7 +62,12 @@ def _sport_rank():
 
 
 class VolunteerForm(
-    ReviewCountsMixin, RefereeCardMixin, AvailabilityFieldsMixin, ConsentFieldsMixin, forms.Form
+    QualificationFieldsMixin,
+    ReviewCountsMixin,
+    RefereeCardMixin,
+    AvailabilityFieldsMixin,
+    ConsentFieldsMixin,
+    forms.Form,
 ):
     """Names, the role wishes ranked best first (as many as they like), the days they can help
     (the whole day or from-to times) and a few details. The e-mail is the signed-in account's. A
@@ -148,6 +154,7 @@ class VolunteerForm(
         extra = [name for name in known if name not in LANGUAGES]
         self.fields["languages"].choices = [(name, name) for name in [*LANGUAGES, *extra]]
         self.add_availability_fields(tournament)
+        self.add_qualification_fields(tournament)
         self.add_referee_card(tournament, roles if "wish_roles" in self.fields else [], join_link)
         self.card_wish_label = next(
             (wish_label(r) for r in roles if r.is_referee), "Soccer: Referee"
@@ -156,9 +163,12 @@ class VolunteerForm(
         self.add_consent_fields(tournament, person)
         # The order of the cards on the page (people/_application_cards.html), which is also the
         # order of ``error_fields``.
+        about = self.field_order.index("english_proficiency") + 1
         self.order_fields(
             [
-                *self.field_order,
+                *self.field_order[:about],
+                *self.qualification_names,
+                *self.field_order[about:],
                 *CARD_FIELDS,
                 *(name for name in self.fields if name in self.review_names),
                 DAYS_FIELD,

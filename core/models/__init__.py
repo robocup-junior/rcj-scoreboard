@@ -31,6 +31,7 @@ from core.models.league import (
     default_tiebreak_order,
     validate_tiebreak_order,
 )
+from core.models.screens import Screen, ScreenConfig, ScreenGroup
 from core.models.stage import PlaceOverride, QualifyOverride, Stage, StageEntry, StageRound
 from core.models.team import (
     ContactKind,
@@ -83,17 +84,24 @@ __all__ = [
     "PendingToast",
     "Person",
     "PersonAvailability",
+    "PersonQualification",
     "PlaceOverride",
     "PrivacyNotice",
+    "Qualification",
     "QualifyOverride",
     "RegionAdmin",
     "ReminderRule",
     "Role",
     "RoleAssignment",
+    "RoleRequirement",
+    "Screen",
+    "ScreenConfig",
+    "ScreenGroup",
     "ShortLink",
     "Stage",
     "StageEntry",
     "StageRound",
+    "StandingsTemplate",
     "Team",
     "TeamContact",
     "TeamEvent",
@@ -141,6 +149,10 @@ audit_register(
     mask_callable="core.activity.audit.redact_for_audit",
 )
 audit_register(Field, tournament="tournament", m2m_fields={"leagues"})
+# Saved venue screens, like the other tournament settings. A screen's code is its public link.
+audit_register(ScreenConfig, tournament="tournament", m2m_fields={"leagues"})
+audit_register(ScreenGroup, tournament="tournament", m2m_fields={"configs"})
+audit_register(Screen, tournament="tournament", m2m_fields={"configs"})
 # The code is a credential, so it never reaches the log.
 audit_register(JoinLink, tournament="tournament", exclude_fields=["code"], m2m_fields={"roles"})
 audit_register(Tournament, tournament="self", m2m_fields={"default_roles"})
@@ -184,7 +196,13 @@ from core.people.models import (  # noqa: E402
     RoleAssignment,
     VolunteerEvent,
 )
+from core.people.qualifications import (  # noqa: E402
+    PersonQualification,
+    Qualification,
+    RoleRequirement,
+)
 from core.shorturl import ShortLink  # noqa: E402
+from core.standings_pdf.models import StandingsTemplate  # noqa: E402
 from core.team_events.models import (  # noqa: E402
     EventCategory,
     TeamEvent,
@@ -192,6 +210,7 @@ from core.team_events.models import (  # noqa: E402
     TeamEventUser,
 )
 
+audit_register(StandingsTemplate, tournament="tournament", exclude_fields=["background"])
 audit_register(NotificationSettings, tournament="tournament")
 # A short link sits above any tournament, so its entries are site-scoped (user OK 2026-11-07,
 # ML-09 b). The click counter changes on every visit and is not a change by a person.
@@ -264,6 +283,15 @@ audit_register(TeamEventReferee, tournament="teamevent__tournament")
 audit_register(TeamEventUser, tournament="teamevent__tournament")
 audit_register(FieldType, tournament="tournament")
 audit_register(Role, tournament="tournament")
+audit_register(Qualification, tournament="tournament")
+audit_register(RoleRequirement, tournament="role__tournament")
+# A person's qualification is personal data, masked like their age.
+audit_register(
+    PersonQualification,
+    tournament="person__tournament",
+    mask_fields=["value"],
+    mask_callable="core.activity.audit.redact_for_audit",
+)
 audit_register(VolunteerEvent, tournament="tournament")
 audit_register(RoleAssignment, tournament="person__tournament", m2m_fields={"leagues"})
 audit_register(PersonAvailability, tournament="person__tournament")
@@ -282,10 +310,10 @@ audit_register(
     mask_fields=["reason"],
     mask_callable="core.activity.audit.redact_for_audit",
 )
-# A person's personal data (gender, age, country, languages, the ID in the source system) and
-# free text (notes, preferences, application note, the referee card's answers and the copies the
-# deciders last decided on) is masked like a referee's notes: the trail says it was set,
-# changed or cleared, never what it says, so the log holds no more of it than the name and
+# A person's personal data (gender, age, country, English level, languages, the ID in the source
+# system) and free text (notes, preferences, application note, the referee card's answers and the
+# copies the deciders last decided on) is masked like a referee's notes: the trail says it was
+# set, changed or cleared, never what it says, so the log holds no more of it than the name and
 # contact a host already sees.
 audit_register(
     Person,
@@ -295,6 +323,7 @@ audit_register(
         "gender",
         "age",
         "country",
+        "english_proficiency",
         "notes",
         "preferences",
         "external_id",

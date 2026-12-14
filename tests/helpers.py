@@ -150,10 +150,14 @@ def make_caller(kind, tournament, *, match=None):
         Membership(user=user, tournament=tournament, role="host")
     elif kind in ROLES:
         give_permission(user, tournament, kind)
+    elif kind == "limited_league_organizer":
+        _limit_to_another_league(give_permission(user, tournament, "soccer.committee"))
     elif kind == "reviewer_row":
         _add_reviewer_rows(user, tournament)
     elif kind in ("referee", "assigned_referee"):
         _link_referee(user, tournament, match if kind == "assigned_referee" else None)
+    elif kind == "junior_exec":
+        _add_junior_exec(user, tournament)
     _assign_reviewer_rows(user, tournament)
     return user
 
@@ -177,6 +181,25 @@ def _add_reviewer_rows(user, tournament):
         ReviewerFactory(user=user, league=league)
 
 
+def _add_junior_exec(user, tournament):
+    """A member of the tournament's junior execs group (``core.people.role_edit``)."""
+    from core.people.approval_models import ApprovalGroup
+
+    group, _ = ApprovalGroup.objects.get_or_create(
+        tournament=tournament, name="Junior execs", kind=ApprovalGroup.Kind.JUNIOR_EXECS
+    )
+    group.members.create(user=user)
+
+
+def _limit_to_another_league(assignment):
+    """Limit a Soccer league organizer to a soccer league made for it, which no test points at."""
+    from core.people.league_limits import set_league_limit
+    from core.tests.factories import LeagueFactory
+
+    tournament = assignment.person.tournament
+    set_league_limit(assignment, [LeagueFactory(tournament=tournament, league_type="soccer")])
+
+
 def _link_referee(user, tournament, match):
     from soccer.tests.factories import MatchRefereeFactory, RefereeFactory
 
@@ -198,8 +221,10 @@ CALLER_KINDS = (
     "inactive_superuser",
     *ROLES,  # holds the role carrying that permission set
     "reviewer_row",  # a Reviewer row mirroring a grant
+    "limited_league_organizer",  # Soccer: League organizer, limited to another soccer league
     "referee",  # linked to a Referee of the tournament, assigned to no match
     "assigned_referee",  # the same, assigned to the ``match`` passed to make_caller
+    "junior_exec",  # in the junior execs group (core.people.role_edit), no seat
 )
 
 
@@ -383,6 +408,43 @@ def race_writes(first, second, *, while_blocked=None):
             if while_blocked is not None:
                 while_blocked()
         return future.result(timeout=10)
+
+
+def venue_screen_world(t, stage):
+    """For the venue screen: IR (the ``stage`` fixture's soccer league) and RL (Rescue) each with
+    a slot at 10:00 on field T1, SV with one that is never chosen, and one published interview of
+    an IR and an RL team."""
+    import datetime
+
+    from core.models import Stage, TeamEvent, tournament_tz
+    from core.publish.state import set_published
+    from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TeamFactory
+    from rescue.tests.factories import RescueRunFactory
+    from soccer.tests.factories import MatchFactory
+
+    start = datetime.datetime.combine(t.start_date, datetime.time(10), tzinfo=tournament_tz(t))
+    field = FieldFactory(tournament=t, name="T1")
+    match = MatchFactory(stage=stage, scheduled_start=start, field=field)
+    rescue = LeagueFactory(tournament=t, abbrev="RL", league_type="rescue")
+    run = RescueRunFactory(
+        stage=StageFactory(
+            league=rescue, league_app="rescue", stage_type="line", status=Stage.Status.OPEN
+        ),
+        start_time=start,
+        team=TeamFactory(league=rescue),
+    )
+    other = LeagueFactory(tournament=t, abbrev="SV")
+    MatchFactory(stage=StageFactory(league=other), scheduled_start=start, field=field)
+    talk = TeamEvent.objects.create(
+        tournament=t,
+        kind="interview",
+        name="Joint interview",
+        public=True,
+        starts_at=start,
+        ends_at=start + datetime.timedelta(minutes=30),
+    )
+    talk.teams.add(match.home_team, run.team)
+    set_published([talk], "publish")
 
 
 # --- the calendar page ----------------------------------------------------------------------

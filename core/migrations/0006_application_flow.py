@@ -87,6 +87,7 @@ class Migration(migrations.Migration):
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
                 ('name', models.CharField(max_length=60)),
+                ('kind', models.CharField(choices=[('approvers', 'Approvers'), ('junior_execs', 'Junior execs')], default='approvers', max_length=12)),
                 ('side', models.CharField(choices=[('local', 'Local'), ('international', 'International')], default='local', max_length=13)),
                 ('tournament', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='approval_groups', to='core.tournament')),
             ],

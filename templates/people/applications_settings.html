@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load ui %}
+{% load ui picklist_tags %}
 {# Volunteer applications, Settings tab (organizers): the rules, who may approve, the draft reminder, and the past tournaments a volunteer can tick. #}
 
 {% block tournament_content %}
@@ -55,12 +55,12 @@
   {% endif %}
 {% endcard %}
 
-{% card title="Who may approve" id="applications-groups" %}
-  <p class="card-intro">Approver groups: people who approve applications for one side. Only someone already in the tournament can join a group.</p>
+{% card title="Approvers and junior execs" id="applications-groups" %}
+  <p class="card-intro">Approver groups: people who approve applications for one side. Junior execs: people who edit the description of every role, only while the approval mode is International. Only someone already in the tournament can join a group.</p>
   {% for group in approval_groups %}
     <div class="mb-3" data-approval-group>
       <div class="d-flex justify-content-between align-items-center mb-1">
-        <strong>{{ group.name }} <span class="text-muted small fw-normal">· {{ group.get_side_display }}</span></strong>
+        <strong>{{ group.name }} <span class="text-muted small fw-normal">· {% if group.kind == "junior_execs" %}Junior execs{% if tournament.approval_mode != "international" %}, no effect in Regular mode{% endif %}{% else %}{{ group.get_side_display }}{% endif %}</span></strong>
         <form method="post" action="{% url 'tournament:applications_groups' slug=tournament.slug %}">
           {% csrf_token %}
           <input type="hidden" name="action" value="delete">
@@ -95,7 +95,7 @@
       </form>
     </div>
   {% empty %}
-    {% card_empty "No approver groups yet." %}
+    {% card_empty "No groups yet." %}
   {% endfor %}
   <form method="post" action="{% url 'tournament:applications_groups' slug=tournament.slug %}" class="d-flex flex-wrap gap-2 align-items-end border-top pt-3">
     {% csrf_token %}
@@ -106,10 +106,8 @@
       <input class="form-control form-control-sm" id="new-group-name" name="name" maxlength="60" required>
     </div>
     <div>
-      <label class="form-label small mb-1" for="new-group-side">Side</label>
-      <select class="form-select form-select-sm" id="new-group-side" name="side">
-        {% for value, label in side_choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
-      </select>
+      <div class="form-label small mb-1">For</div>
+      {% picklist "purpose" group_purposes selected=group_purposes.0.0 single=True label="What the group is for" id="new-group-purpose" %}
     </div>
     <button class="btn btn-sm btn-primary" type="submit">Create group</button>
   </form>

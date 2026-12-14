@@ -334,6 +334,7 @@ class JoinView(FormView):
             review_counts=form.review_counts(),
             referee_answers=form.referee_answers(),
             availability=form.availability_picks(),
+            qualifications=form.qualification_values(),
         )
         record_answers(person, **form.consent_answers())
         self.availability_kept = getattr(person, "availability_kept", [])
@@ -365,6 +366,7 @@ class JoinView(FormView):
             review_counts=form.review_counts(),
             referee_answers=form.referee_answers(),
             availability=form.availability_picks(),
+            qualifications=form.qualification_values(),
         )
         record_answers(person, **form.consent_answers())
         self.availability_kept = getattr(person, "availability_kept", [])

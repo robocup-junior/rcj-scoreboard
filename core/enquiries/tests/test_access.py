@@ -153,6 +153,65 @@ def test_only_someone_who_manages_volunteers_can_be_assigned(host_client, tourna
     assert enquiry.assignee is None
 
 
+@pytest.mark.parametrize(
+    ("key", "listed"),
+    [
+        ("soccer", {"host", "soccer.committee"}),
+        ("question", {"host", "soccer.committee", "rescue.committee"}),
+        ("general", {"host", "soccer.committee", "rescue.committee"}),
+    ],
+)
+def test_an_enquiry_can_be_assigned_only_to_someone_who_sees_it(
+    host_client, host, tournament, enquiries, key, listed
+):
+    from tests.helpers import make_caller
+
+    users = {"host": host} | {
+        role: make_caller(role, tournament) for role in ("soccer.committee", "rescue.committee")
+    }
+    detail = _url("mail_enquiry_detail", tournament, pk=enquiries[key].pk)
+
+    choices = host_client.get(detail).context["update_form"].fields["assignee"].queryset
+    assert set(choices) == {users[role] for role in listed}
+    enquiry = enquiries[key]
+    for role, user in users.items():
+        host_client.post(
+            detail,
+            {
+                "action": "update",
+                "status": "open",
+                "assignee": user.pk,
+                "category": enquiry.category,
+                "sport": enquiry.sport,
+            },
+        )
+        enquiry.refresh_from_db()
+        assert (enquiry.assignee == user) == (role in listed), role
+
+
+def test_handing_an_enquiry_to_another_league_needs_an_assignee_there(
+    client_for, tournament, enquiries
+):
+    from tests.helpers import make_caller
+
+    keeper = make_caller("soccer.committee", tournament)
+    enquiry = enquiries["soccer"]
+    enquiry.assignee = keeper
+    enquiry.save(update_fields=["assignee"])
+    detail = _url("mail_enquiry_detail", tournament, pk=enquiry.pk)
+    post = {"action": "update", "status": "open", "category": "league", "sport": "rescue"}
+    soccer = client_for("soccer.committee")
+
+    page = soccer.post(detail, post | {"assignee": keeper.pk})
+
+    assert "does not see this enquiry" in page.content.decode()
+    enquiry.refresh_from_db()
+    assert (enquiry.sport, enquiry.assignee) == ("soccer", keeper)
+    soccer.post(detail, post | {"assignee": ""})
+    enquiry.refresh_from_db()
+    assert (enquiry.sport, enquiry.assignee) == ("rescue", None)
+
+
 def test_a_staff_note_is_kept_and_never_sent(host_client, host, tournament, enquiries):
     enquiry = enquiries["general"]
 

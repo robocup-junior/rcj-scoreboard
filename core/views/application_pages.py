@@ -45,8 +45,8 @@ class ApplicationDraftsView(CapabilityRequiredMixin, TemplateView):
 
 
 class VolunteerMailLogView(CapabilityRequiredMixin, TemplateView):
-    """The mails to volunteer applicants and their approvers, newest first, sent or failed.
-    Mail to teams and mentors is not listed: it is the organizers' (``core.mail``)."""
+    """The mails to volunteer applicants, newest first, sent or failed. Mail to the approvers,
+    teams and mentors is not listed: it is the organizers' (``core.mail``)."""
 
     template_name = "people/volunteer_mail_log.html"
     required_caps = Cap.VOLUNTEERS_MANAGE

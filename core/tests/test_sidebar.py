@@ -414,13 +414,14 @@ def test_applications_badge_counts_decidable_applied_people(client, tournament):
     assert 'title="Waiting for approval (2)">2</span>' in aside
 
 
-def test_roles_link_only_for_organizers(client, host_client, tournament):
+def test_roles_link_for_organizers_and_a_committee(client, host_client, tournament):
     roles = _people_links(tournament)["Roles"]
     assert f'href="{roles}"' in sidebar_html(host_client, dashboard(tournament))
     client.force_login(_committee(tournament))
     aside = sidebar_html(client, dashboard(tournament))
-    assert "<span>People</span>" in aside
-    assert f'href="{roles}"' not in aside
+    assert re.search(rf'href="{roles}"><span>Roles</span>', aside)
+    # The Roles item and its page share one gate: the committee edits its sport's rules there.
+    assert client.get(roles).status_code == 200
 
 
 def test_a_committee_gets_everyone_but_not_join_links(client, tournament):
@@ -455,3 +456,69 @@ def test_folded_people_row_carries_the_applications_badge(host_client, tournamen
     assert re.search(
         r'<span>People</span><span class="side-badge side-fold-badge"[^>]*>1</span>', aside
     )
+
+
+def test_organizers_get_displays_above_the_leagues(client_for, public_tournament, league):
+    t = public_tournament
+    rescue = LeagueFactory(tournament=t, abbrev="RL", name="Rescue Line", league_type="rescue")
+    html = sidebar_html(client_for("host"), reverse("tournament:dashboard", args=[t.slug]))
+    assert html.index('side-section">Displays<') < html.index(
+        'aria-controls="nav-leagues">Leagues<'
+    )
+    displays = html[
+        html.index('side-section">Displays<') : html.index('aria-controls="nav-leagues">Leagues<')
+    ]
+    screen = reverse("tournament:venue_screen", args=[t.slug])
+    assert f'action="{screen}" method="get" target="_blank"' in displays
+    assert f"Infrared ({league.abbrev})" in displays
+    assert f"Rescue Line ({rescue.abbrev})" in displays
+    assert "Rotate, one league per page" in displays and "One combined list" in displays
+    # Both Next matches screens, Soccer only.
+    assert reverse("soccer:next_matches", args=[t.slug]) in displays
+    assert reverse("soccer:league_next_matches", args=[t.slug, league.abbrev]) in displays
+    assert reverse("soccer:league_next_matches", args=[t.slug, rescue.abbrev]) not in displays
+
+
+def test_displays_group_the_leagues_by_sport_and_link_the_saved_screens(
+    client_for, public_tournament, league
+):
+    t = public_tournament
+    LeagueFactory(tournament=t, abbrev="RL", name="Rescue Line", league_type="rescue")
+    html = sidebar_html(client_for("host"), reverse("tournament:dashboard", args=[t.slug]))
+    displays = html[
+        html.index('side-section">Displays<') : html.index('aria-controls="nav-leagues">Leagues<')
+    ]
+    soccer, rescue = displays.index(">Soccer<"), displays.index(">Rescue<")
+    assert soccer < displays.index(f"Infrared ({league.abbrev})") < rescue
+    assert rescue < displays.index("Rescue Line (RL)")
+    assert reverse("tournament:screens", args=[t.slug]) in displays
+    # The options beyond the leagues and the mode sit folded under "More options".
+    more = displays[displays.index("More options") :]
+    for name in ("show", "now", "every", "next", "results", "top", "qr", "size", "orient"):
+        assert f'name="{name}"' in more
+
+
+def test_a_committee_gets_the_saved_screens_link_and_an_inspector_does_not(
+    client_for, public_tournament, league
+):
+    t = public_tournament
+    page = reverse("tournament:dashboard", args=[t.slug])
+    screens = reverse("tournament:screens", args=[t.slug])
+    assert screens in sidebar_html(client_for("soccer.committee"), page)
+    assert screens not in sidebar_html(client_for("soccer.inspector"), page)
+
+
+def test_displays_on_a_private_tournament_has_no_screen_chooser(client_for, tournament, league):
+    html = sidebar_html(client_for("host"), reverse("tournament:dashboard", args=[tournament.slug]))
+    displays = html[
+        html.index('side-section">Displays<') : html.index('aria-controls="nav-leagues">Leagues<')
+    ]
+    assert "opens once the tournament is public" in displays
+    assert reverse("tournament:venue_screen", args=[tournament.slug]) not in displays
+    assert reverse("soccer:next_matches", args=[tournament.slug]) in displays
+
+
+def test_referees_get_no_displays(client_for, public_tournament, league):
+    t = public_tournament
+    html = sidebar_html(client_for("referee"), reverse("tournament:dashboard", args=[t.slug]))
+    assert 'side-section">Displays<' not in html

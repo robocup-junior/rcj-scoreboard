@@ -16,7 +16,7 @@ This module sits below the people code: of it, it imports only
 import logging
 
 from django.db import transaction
-from django.db.models import Case, IntegerField, Value, When
+from django.db.models import Case, IntegerField, Q, Value, When
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.text import get_text_list
@@ -36,6 +36,14 @@ NoticeState = ApplicationDecision.NoticeState
 
 #: The purposes the volunteer flow sends.
 PURPOSES = tuple(VOLUNTEER_DEFAULTS)
+#: Those of them whose mail goes to an applicant (or to someone with a draft), not to approvers.
+APPLICANT_PURPOSES = (
+    Purpose.APPLICATION_RECEIVED,
+    Purpose.ACCEPTED,
+    Purpose.ROLE_ASSIGNED,
+    Purpose.REJECTED,
+    Purpose.DRAFT_REMINDER,
+)
 #: A rejection notice nobody has sent yet.
 OPEN_NOTICES = (NoticeState.PENDING, NoticeState.SKIPPED)
 #: ``${my_page_url}`` of a mail about an application, and of one about a role.
@@ -303,8 +311,12 @@ def skip_rejection_notice(decision, by) -> bool:
 
 
 def volunteer_mail_log(tournament):
-    """The volunteer mails of ``tournament``, newest first, whether they went out or failed:
-    applications, approvals, roles, rejections, digests and draft reminders."""
+    """The mails of ``tournament`` to volunteer applicants, newest first, whether they went out or
+    failed: :data:`APPLICANT_PURPOSES`. Those who manage volunteers read it; the mail to the
+    approvers is not in it (shape 8, must-have 2), only in the organizers' outbox."""
+    to_applicants = Q()
+    for purpose in APPLICANT_PURPOSES:
+        to_applicants |= Q(types__has_tag=purpose)
     return OutboundEmail.objects.filter(
-        tournament=tournament, kind=OutboundEmail.Kind.VOLUNTEER
+        to_applicants, tournament=tournament, kind=OutboundEmail.Kind.VOLUNTEER
     ).order_by("-created_at", "-id")

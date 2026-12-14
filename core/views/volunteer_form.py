@@ -20,6 +20,7 @@ from core.archive import TournamentArchived, lock_tournament
 from core.forms.availability import availability_initial
 from core.forms.consent import NOTICE_FIELD
 from core.forms.join import VolunteerForm, wish_choices
+from core.forms.qualification_fields import initial_values
 from core.forms.referee_card import card_initial
 from core.mail.volunteer_texts import Purpose, address, send_now, volunteer_mail
 from core.mixins import LoginRequiredVisibleMixin, archived_response
@@ -192,6 +193,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         initial.update({name: getattr(person, name) for name in DETAILS})
         initial.update(availability_initial(day_picks(person)), **card_initial(person))
         initial.update({f"review_{pk}": count for pk, count in offer_counts(person).items()})
+        initial.update(initial_values(person))
         return initial
 
     def get_form_kwargs(self):
@@ -249,6 +251,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
                     review_counts=form.review_counts(),
                     referee_answers=form.referee_answers(),
                     availability=form.availability_picks(),
+                    qualifications=form.qualification_values(),
                 )
                 record_answers(person, **form.consent_answers())
                 delete_draft(tournament, user)
@@ -331,9 +334,10 @@ def approve_without_decider(
     review_counts=None,
     referee_answers=None,
     availability=None,
+    qualifications=None,
 ) -> Person:
     """A join link marked auto-approve (R16): record the application (with its ``details``,
-    ``review_counts``, ``referee_answers`` and ``availability``,
+    ``review_counts``, ``referee_answers``, ``availability`` and ``qualifications``,
     :func:`core.people.applications.record_application`; such a link asks for no wishes)
     approved and give the link's preset roles, with nobody deciding (and, if ``referee``, make
     them a referee of the leagues they ``can`` referee, holding the referee role). The host who
@@ -360,6 +364,7 @@ def approve_without_decider(
         review_counts=review_counts,
         referee_answers=referee_answers,
         availability=availability,
+        qualifications=qualifications,
     )
     approve(person, decided_by=None, disciplines=link.join_disciplines)
     # The link gives what it gives: nothing else waits on the person's page, except an offer to

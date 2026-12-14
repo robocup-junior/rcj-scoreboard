@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load ui %}
+{% load ui picklist_tags %}
 {# Enquiries (core.enquiries.views.EnquiryListView): one tab per status; only the enquiries the caller sees (core.enquiries.access). #}
 
 {% block title %}Enquiries · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
@@ -19,19 +19,12 @@
     <input class="form-control" type="search" id="enquiry-q" name="q" value="{{ q }}">
   </div>
   <div>
-    <label class="form-label small mb-1" for="enquiry-category">Category</label>
-    <select class="form-select" id="enquiry-category" name="category">
-      <option value="">Any</option>
-      {% for value, label in categories %}<option value="{{ value }}"{% if value == category %} selected{% endif %}>{{ label }}</option>{% endfor %}
-    </select>
+    <label class="form-label small mb-1">Category</label>
+    {% picklist "category" categories selected=category single=True popover="Category" empty="any" label="Category" id="enquiry-category" %}
   </div>
   <div>
-    <label class="form-label small mb-1" for="enquiry-assigned">Assigned to</label>
-    <select class="form-select" id="enquiry-assigned" name="assigned">
-      <option value="">Anyone</option>
-      <option value="me"{% if assigned == "me" %} selected{% endif %}>Me</option>
-      <option value="nobody"{% if assigned == "nobody" %} selected{% endif %}>Nobody</option>
-    </select>
+    <label class="form-label small mb-1">Assigned to</label>
+    {% picklist "assigned" assigned_choices selected=assigned single=True popover="Assigned to" empty="anyone" label="Assigned to" id="enquiry-assigned" %}
   </div>
   <button type="submit" class="btn btn-outline-secondary">Filter</button>
   {% if filtered %}<a class="btn btn-link" href="{% url 'tournament:mail_enquiries' slug=tournament.slug %}?status={{ status }}">Clear</a>{% endif %}

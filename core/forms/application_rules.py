@@ -4,6 +4,7 @@ volunteers may approve and close on, the draft reminder and whether volunteers g
 from django import forms
 
 from core.models import Tournament
+from core.web.widgets import PickList
 
 
 class ApplicationRulesForm(forms.ModelForm):
@@ -18,6 +19,7 @@ class ApplicationRulesForm(forms.ModelForm):
             "tshirts_enabled",
         )
         widgets = {
+            "approval_mode": PickList(single=True, label="Approval mode"),
             "peer_approval_from": forms.DateInput(attrs={"type": "date"}),
             "volunteer_applications_close_on": forms.DateInput(attrs={"type": "date"}),
         }
@@ -28,5 +30,5 @@ class ApplicationRulesForm(forms.ModelForm):
             if isinstance(field.widget, forms.CheckboxInput):
                 field.widget.attrs["class"] = "form-check-input d-block"
                 continue
-            is_select = isinstance(field.widget, forms.Select)
-            field.widget.attrs["class"] = "form-select" if is_select else "form-control"
+            if not isinstance(field.widget, PickList):
+                field.widget.attrs["class"] = "form-control"

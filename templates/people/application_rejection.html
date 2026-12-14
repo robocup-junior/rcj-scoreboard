@@ -8,7 +8,7 @@
 <h2 class="h4 mb-3">Send the rejection e-mail</h2>
 {% card title=person.full_name %}
   <p class="card-intro">{{ person.full_name }} was vetoed{% if notice.created_at %} on {{ notice.created_at|date:"j M, H:i" }}{% endif %} and has heard nothing yet.{% if notice.notice_state == "skipped" %} This e-mail was skipped before.{% endif %}</p>
-  <form method="post" action="{% url 'tournament:application_rejection' slug=tournament.slug pk=person.pk %}">
+  <form method="post" action="{% url 'tournament:application_rejection' slug=tournament.slug pk=person.pk %}" id="rejection-form">
     {% csrf_token %}
     <input type="hidden" name="next" value="{{ back }}">
     <div class="mb-2">
@@ -24,9 +24,10 @@
       <textarea class="form-control font-monospace" id="rejection-body" name="body" rows="10" required aria-describedby="rejection-body-help">{{ body }}</textarea>
       <div class="form-text" id="rejection-body-help">The default text from Messages, Templates: Rejected. A change here is only for this e-mail.</div>
     </div>
+    {# The card header holds these buttons, outside the form: ``form=`` ties them to it. #}
     {% card_actions %}
-      <button class="btn btn-primary" type="submit" name="action" value="send">Send</button>
-      <button class="btn btn-outline-secondary" type="submit" name="action" value="skip" formnovalidate>Skip for now</button>
+      <button class="btn btn-primary" type="submit" form="rejection-form" name="action" value="send">Send</button>
+      <button class="btn btn-outline-secondary" type="submit" form="rejection-form" name="action" value="skip" formnovalidate>Skip for now</button>
       <a class="btn" href="{{ back }}">Cancel</a>
     {% endcard_actions %}
     <p class="form-text mb-0">Skip for now keeps the e-mail as a to-do on top of the Rejected tab.</p>

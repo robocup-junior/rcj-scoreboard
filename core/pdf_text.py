@@ -17,9 +17,22 @@ for _face in (REGULAR, BOLD):
 for _face in ("STSong-Light", "HYSMyeongJo-Medium", "HeiseiKakuGo-W5"):
     pdfmetrics.registerFont(UnicodeCIDFont(_face))
 
+# The standard PDF typefaces only cover WinAnsi (cp1252); characters outside it print in the
+# embedded face of the same weight.
+_EMBEDDED = {
+    "Helvetica": REGULAR,
+    "Helvetica-Bold": BOLD,
+    "Times-Roman": REGULAR,
+    "Times-Bold": BOLD,
+    "Courier": REGULAR,
+    "Courier-Bold": BOLD,
+}
+
 
 def runs(text, font):
-    """``(face, text)`` pieces: the CJK ones in a standard Asian font, the rest in ``font``."""
+    """``(face, text)`` pieces: the CJK ones in a standard Asian font, characters a standard
+    typeface lacks in the embedded face, the rest in ``font``."""
+    embedded = _EMBEDDED.get(font)
 
     def face(char):
         code = ord(char)
@@ -29,6 +42,11 @@ def runs(text, font):
             return "HeiseiKakuGo-W5"
         if 0x3400 <= code <= 0x9FFF or 0x3000 <= code <= 0x303F:  # Han and punctuation
             return "STSong-Light"
+        if embedded and not char.isascii():
+            try:
+                char.encode("cp1252")
+            except UnicodeEncodeError:
+                return embedded
         return font
 
     for name, chars in groupby(text, key=face):

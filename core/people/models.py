@@ -90,19 +90,6 @@ class Role(models.Model):
         default="",
         help_text="Shown with the role wherever people choose or are given it.",
     )
-    min_age = models.PositiveSmallIntegerField(
-        null=True,
-        blank=True,
-        validators=[MinValueValidator(10), MaxValueValidator(120)],
-        help_text="Warn when giving this role to someone younger. Empty: no rule.",
-    )
-    min_english = models.CharField(
-        max_length=12,
-        choices=EnglishLevel.choices,
-        blank=True,
-        default="",
-        help_text="Warn when giving this role to someone with less English. Empty: no rule.",
-    )
     created_at = models.DateTimeField(auto_now_add=True)
     acceptance_template = models.ForeignKey(
         "core.MailTemplate",
@@ -685,8 +672,8 @@ class RoleAssignment(models.Model):
         related_name="+",
     )
     created_at = models.DateTimeField(auto_now_add=True)
-    # A committee role may be limited to some leagues of its sport (``core.people.league_limits``):
-    # limited with no league listed grants nothing; an unlimited one grants every league.
+    # A committee role may be limited to some leagues of its sport (``core.people.league_limits``).
+    # Unlimited, it grants every league; limited, only the listed ones, so none once all are gone.
     limited = models.BooleanField(default=False)
     leagues = models.ManyToManyField("core.League", blank=True, related_name="limited_assignments")
 

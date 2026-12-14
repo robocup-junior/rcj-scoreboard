@@ -4,6 +4,7 @@ one it answers. The mail server is a fake ``imaplib.IMAP4_SSL``; everything abov
 import datetime
 import imaplib
 import logging
+import ssl
 from email.message import EmailMessage
 from email.utils import make_msgid
 from io import StringIO
@@ -59,7 +60,9 @@ class Server:
         self.boxes[address] = Box(mails)
         return self.boxes[address]
 
-    def connect(self, host, port, timeout=None):
+    def connect(self, host, port, *, ssl_context, timeout=None):
+        # The password goes only to a server whose certificate and name were checked.
+        assert ssl_context.verify_mode == ssl.CERT_REQUIRED and ssl_context.check_hostname
         return _Connection(self)
 
 
@@ -160,7 +163,7 @@ def _asked(tournament, **fields):
 
 def _answered(enquiry, host):
     """The staff answer ``enquiry``; returns the Message-ID of the e-mail the asker got."""
-    service.send_reply(enquiry, host, "Behind the hall.")
+    service.deliver_reply(service.queue_reply(enquiry, host, "Behind the hall."))
     return mail.outbox[-1].extra_headers["Message-ID"]
 
 
@@ -200,7 +203,7 @@ def test_an_email_is_stored_once_also_when_the_mailbox_still_lists_it(server, to
 def test_an_answer_to_our_reply_lands_on_its_enquiry_whatever_it_says(server, tournament, host):
     _reads(tournament)
     enquiry = _asked(tournament)
-    service.send_reply(enquiry, host, "Behind the hall.", resolve=True)
+    service.deliver_reply(service.queue_reply(enquiry, host, "Behind the hall."), resolve=True)
     ours = mail.outbox[-1].extra_headers["Message-ID"]
     # From another address and under another subject: only the signed Message-ID counts.
     server.box(
@@ -224,7 +227,7 @@ def test_the_next_reply_is_threaded_below_the_askers_last_email(server, tourname
     _fetch()
     theirs = Enquiry.objects.get().messages.get().message_id
 
-    service.send_reply(Enquiry.objects.get(), host, "Behind the hall.")
+    service.deliver_reply(service.queue_reply(Enquiry.objects.get(), host, "Behind the hall."))
 
     assert theirs
     assert theirs.encode() in raw
@@ -546,8 +549,8 @@ def test_the_mailbox_password_is_nowhere_a_person_or_a_log_could_read_it(
 
     assert EnquiryMailbox.objects.get(tournament=tournament).address == ADDRESS
     assert "It holds 1 unread" in seen[2]
-    assert "The test failed. The mail server refused the sign-in." in seen[4]
-    assert "The mail server refused the sign-in." in seen[6]
+    assert "The test failed. The e-mail server refused the sign-in." in seen[4]
+    assert "The e-mail server refused the sign-in." in seen[6]
     for text in (*seen, caplog.text, _everything_stored(), repr(accounts())):
         assert SECRET not in text
     assert "imap.example.org" not in seen[0]  # the page names the address only

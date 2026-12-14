@@ -49,6 +49,7 @@ from core.web.nav import NextUrlMixin
 from rescue.league_provisioning import ADDABLE_STAGES, free_stage_name, provision_rescue_league
 from rescue.publishing import overall_published, published_stages
 from soccer.league_provisioning import provision_catalog_league
+from soccer.match_codes import MatchCodeTaken
 from soccer.models import (
     STAGE_TYPE_SINGLE_ELIM,
     Match,
@@ -330,8 +331,6 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             stage.advance_state = None
             # The row's one plain link: next round, Advance or Final ranking (the engine).
             stage.next_step = stage_step(todo_items, stage, self.staff)
-            stage.can_end_early = False
-            stage.can_add_after = False
         # The Advance CTA needs schedule rights; skip its standings compute for everyone else.
         if can_schedule_edit:
             for stage, nxt in pairwise(stages):
@@ -340,13 +339,6 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
                 stage.advance_state = advance_state(nxt)
                 stage.advance_target_pk = nxt.pk
                 stage.advance_target_name = nxt.name
-        # Only the last stage can end early into a new stage; earlier ones use Advance.
-        if stages and stages[-1].fixture_summary is not None:
-            stages[-1].can_end_early = stages[-1].fixture_summary.can_end_early
-        # Only a finished last stage can take a new one after it, through "More".
-        last = stages[-1] if stages else None
-        if last is not None and last.league_app == "soccer" and last.fixture_summary is not None:
-            last.can_add_after = last.fixture_summary.is_complete
         ctx["stages"] = stages
         names = {stage.name for stage in stages}
         ctx["rescue_stage_picks"] = [
@@ -550,7 +542,11 @@ class LeagueUpdateView(
         return {**super().get_form_kwargs(), "in_use": _in_use(used)}
 
     def form_valid(self, form):
-        response = super().form_valid(form)
+        try:
+            response = super().form_valid(form)
+        except MatchCodeTaken as taken:  # the rename rolled back with the save
+            form.add_error("abbrev", str(taken))
+            return self.form_invalid(form)
         if response.status_code == 302 and wizard.on_step(
             self.request, self.tournament, wizard.WALK, league=self._opened_abbrev
         ):

@@ -1,8 +1,9 @@
 from django import forms
-from django.contrib import admin
+from django.contrib import admin, messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.core.exceptions import ValidationError
+from django.http import HttpResponseRedirect
 
 from core.archive import TournamentArchived, lock_tournament
 from core.forms.league import (
@@ -28,6 +29,7 @@ from core.models import (
 from core.people.consent import clean_text, site_notice
 from core.teams.contact_retention import purge_unconsented_messaging
 from core.web.widgets import PickList
+from soccer.match_codes import MatchCodeTaken, renaming_matches
 
 User = get_user_model()
 
@@ -187,8 +189,18 @@ class LeagueModelAdmin(admin.ModelAdmin):
             return (*self.readonly_fields, "league_type")
         return self.readonly_fields
 
+    def changeform_view(self, request, object_id=None, form_url="", extra_context=None):
+        try:
+            return super().changeform_view(request, object_id, form_url, extra_context)
+        except MatchCodeTaken as taken:  # the changeform's transaction undid the save
+            self.message_user(request, str(taken), messages.ERROR)
+            return HttpResponseRedirect(request.get_full_path())
+
     def save_model(self, request, obj, form, change):
-        super().save_model(request, obj, form, change)
+        # A new code renames the league's matches, as on the league form (E-03); the
+        # changeform's transaction holds the lock and undoes the save if the rename fails.
+        with renaming_matches(obj):
+            super().save_model(request, obj, form, change)
         if not change and obj.league_type == League.Type.RESCUE:
             from rescue.league_provisioning import provision_rescue_league
 
