@@ -1,14 +1,24 @@
 """Rescue stage ranking views: the standings page and its print version."""
 
 from django.shortcuts import render
+from django.template.defaultfilters import floatformat
 from django.utils import timezone
 from django.views.generic import TemplateView
 
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
 from core.roles import Cap
+from core.standings_pdf.render import Table
 from rescue.models import RescueRankingConfig
+from rescue.publishing import public_overall, round_tables
 from rescue.ranking import compute_ranking
-from rescue.views.guards import _require_rescue_stage, _require_run_stage
+from rescue.ranking_overall import compute_overall
+from rescue.technical_challenge import compute_technical_challenge_scores
+from rescue.views.guards import (
+    _is_run_stage,
+    _is_technical_challenge_stage,
+    _require_rescue_stage,
+    _require_run_stage,
+)
 
 
 def _ranking_context(tournament, stage):
@@ -41,15 +51,7 @@ class RescueRankingView(CapabilityRequiredMixin, StageScopedMixin, TemplateView)
 
 
 class RescueRankingPrintView(CapabilityRequiredMixin, StageScopedMixin, TemplateView):
-    """Standalone, chrome-free standings page for Ctrl+P -> "Save as PDF"
-    (source: CMS ``admin/rankingPrint/<type>_<rule>.pug``, its own
-    dedicated print layout reached from the "Print ranking" button on
-    ``admin/games.pug`` -- the source never generates a PDF binary
-    server-side for rankings either, only for map scoresheets
-    (``helper/scoreSheetPDFLine2.js`` etc.); this mirrors that exactly
-    rather than inventing a new server-rendered-PDF code path).
-
-    Same access as :class:`RescueRankingView`."""
+    """Browser printing for anyone who can read :class:`RescueRankingView`."""
 
     required_caps = Cap.RANKING_VIEW
     template_name = "rescue/ranking_print.html"
@@ -59,3 +61,83 @@ class RescueRankingPrintView(CapabilityRequiredMixin, StageScopedMixin, Template
         ctx = _ranking_context(self.tournament, stage)
         ctx["generated_at"] = timezone.now()
         return render(request, self.template_name, ctx)
+
+
+def _league_tables(league):
+    """All standings uses only published scores and totals, even for an organizer."""
+    rows = public_overall(league)
+    if rows:
+        yield Table(
+            f"{league.name} · Overall ranking",
+            ["Rank", "Team", "Total"],
+            [[str(row.rank or "—"), row.team.name, floatformat(row.total, 2)] for row in rows],
+        )
+    for card in round_tables(league):
+        units = "Normalized scores" if card.normalized else "Points"
+        precision = 2 if card.normalized else -1
+        yield Table(
+            f"{league.name} · {card.stage.name} · {units}",
+            ["Team", *(r.name for r in card.rounds)],
+            [
+                [team.name, *("—" if s is None else floatformat(s, precision) for s in scores)]
+                for team, scores in card.rows
+            ],
+        )
+
+
+def _internal_overall(league):
+    ranking = compute_overall(league)
+    return Table(
+        f"{league.name} · Overall ranking · Internal",
+        [
+            "Rank",
+            "Team",
+            *(p.label for p in ranking.parts),  # the weights live in the league's scoring graph
+            "Total",
+        ],
+        [
+            [
+                str(row.rank or "—"),
+                row.team.name,
+                *(floatformat(row.values[p.key], 2) for p in ranking.parts),
+                floatformat(row.total, 2) + (" (incomplete)" if row.incomplete else ""),
+            ]
+            for row in ranking.rows
+        ],
+    )
+
+
+def pdf_tables(league, stage, caps, *, overall):
+    """Staff-only rankings are separate exports from All standings."""
+    if overall:
+        yield _internal_overall(league)
+    elif stage is None:
+        yield from _league_tables(league)
+    elif _is_technical_challenge_stage(stage):
+        scores = compute_technical_challenge_scores(stage)
+        yield Table(
+            f"{league.name} · {stage.name} · Internal",
+            ["Team", "Score"],
+            [
+                [team.name, floatformat(scores[team.pk]["raw"], 2)]
+                for team in league.teams.order_by("name")
+            ],
+        )
+    elif _is_run_stage(stage):
+        ctx = _ranking_context(league.tournament, stage)
+        yield Table(
+            f"{league.name} · {stage.name} · Internal · {ctx['mode_label']}, best {ctx['best_n']}",
+            ["Rank", "Team", "Score", "Time", "Games used"],
+            [
+                [
+                    str(row.rank),
+                    row.team.name,
+                    floatformat(row.final_score, 2),
+                    f"{row.total_time_seconds}s",
+                    ", ".join(
+                        floatformat(game.effective_score, 1) for game in row.games if game.used
+                    ),
+                ]
+                for row in ctx["rows"]
+            ],
+        )

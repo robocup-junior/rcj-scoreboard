@@ -7,15 +7,13 @@ on:
     branches: ["**"]
   pull_request:
 
-# One run per branch (or PR) at a time. A run that has started holds its group until its last job
-# ends and is never cancelled, even while its tests or browser-smoke job waits in the shared queues
-# below; a newer push to the same branch waits as pending, and a still newer push replaces that
-# pending run (at most one pending run per group), so the branch's latest commit runs next. Main
-# keeps one group per commit, so its runs (which may deploy) never wait or get cancelled here
-# (their tests jobs queue one at a time).
+# One run per branch (or PR) at a time: a newer push to the same branch or PR cancels the older run,
+# whether it is still queued or already running, so the shared runner only tests the latest commit.
+# Main keeps one group per commit and is never cancelled, so every main commit is tested and may
+# deploy; its tests jobs queue one at a time.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   # A PR merged with its branch up to date lands on main with exactly the tree its branch push

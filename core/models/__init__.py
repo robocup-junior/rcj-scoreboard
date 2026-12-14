@@ -31,6 +31,7 @@ from core.models.league import (
     default_tiebreak_order,
     validate_tiebreak_order,
 )
+from core.models.screens import Screen, ScreenConfig, ScreenGroup
 from core.models.stage import PlaceOverride, QualifyOverride, Stage, StageEntry, StageRound
 from core.models.team import (
     ContactKind,
@@ -86,10 +87,14 @@ __all__ = [
     "ReminderRule",
     "Role",
     "RoleAssignment",
+    "Screen",
+    "ScreenConfig",
+    "ScreenGroup",
     "ShortLink",
     "Stage",
     "StageEntry",
     "StageRound",
+    "StandingsTemplate",
     "Team",
     "TeamContact",
     "TeamEvent",
@@ -137,6 +142,10 @@ audit_register(
     mask_callable="core.activity.audit.redact_for_audit",
 )
 audit_register(Field, tournament="tournament", m2m_fields={"leagues"})
+# Saved venue screens, like the other tournament settings. A screen's code is its public link.
+audit_register(ScreenConfig, tournament="tournament", m2m_fields={"leagues"})
+audit_register(ScreenGroup, tournament="tournament", m2m_fields={"configs"})
+audit_register(Screen, tournament="tournament", m2m_fields={"configs"})
 # The code is a credential, so it never reaches the log.
 audit_register(JoinLink, tournament="tournament", exclude_fields=["code"], m2m_fields={"roles"})
 audit_register(Tournament, tournament="self", m2m_fields={"default_roles"})
@@ -172,6 +181,7 @@ from core.people.models import (  # noqa: E402
     VolunteerEvent,
 )
 from core.shorturl import ShortLink  # noqa: E402
+from core.standings_pdf.models import StandingsTemplate  # noqa: E402
 from core.team_events.models import (  # noqa: E402
     EventCategory,
     TeamEvent,
@@ -179,6 +189,7 @@ from core.team_events.models import (  # noqa: E402
     TeamEventUser,
 )
 
+audit_register(StandingsTemplate, tournament="tournament", exclude_fields=["background"])
 audit_register(NotificationSettings, tournament="tournament")
 # A short link sits above any tournament, so its entries are site-scoped (user OK 2026-11-07,
 # ML-09 b). The click counter changes on every visit and is not a change by a person.

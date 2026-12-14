@@ -7,6 +7,9 @@
 {% for card in cards %}
 {% with pk=card.league.pk|stringformat:"s" overall=card.overall %}
 {% card title=card.league.abbrev subtitle=card.league.name id="rank-overall-"|add:pk collapsible=True remember=True %}
+  {% if "tournament.settings" in nav_caps %}{% card_actions %}
+    <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:overall_standings_pdf' slug=tournament.slug abbrev=card.league.abbrev %}?next={{ request.get_full_path|urlencode }}">Export PDF</a>
+  {% endcard_actions %}{% endif %}
   {% if forloop.first %}<p class="card-intro">A team with no runs, score, scored document or interview score in a part that counts gets 0 for it and is marked incomplete.</p>{% endif %}
   {% include "ranking/_overall_summary.html" with summary=card.summary %}
   <form method="post" class="d-flex flex-wrap gap-2 align-items-center mb-3" aria-label="Publish the overall ranking of {{ card.league.abbrev }}">{% csrf_token %}

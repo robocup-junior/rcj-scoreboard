@@ -1,0 +1,20 @@
+<section class="panel">
+  <div class="panel-head"><h2 class="panel-title">{{ title }}</h2></div>
+  <div class="pdf-workspace">
+    <div data-pdf-hint {% if saved %}hidden{% endif %}>
+      {% if signs %}<div class="sign-sample" data-sign-sample hidden><strong></strong>{{ tournament.name }}</div>{% endif %}
+      <p class="m-0 p-4 text-center">{{ prompt }}</p>
+    </div>
+    <div class="pdf-sheet" data-pdf-sheet {% if not saved %}hidden{% endif %}>
+      <img alt="Tournament artwork" draggable="false" {% if saved %}src="?download=artwork"{% endif %}>
+      <div class="pdf-box" data-pdf-box data-saved="{{ saved.box }}">
+        {% if signs %}
+          <div class="sign-sample" data-sign-sample><strong></strong>{{ tournament.name }}</div>
+        {% else %}
+          <span>{{ label }}</span>
+        {% endif %}
+      </div>
+    </div>
+    {% if signs %}<p class="form-text mb-0">The sample shows the first selected sign. The PDF sizes and wraps each name to fit.</p>{% endif %}
+  </div>
+</section>
