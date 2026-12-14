@@ -7,7 +7,7 @@
     <p class="form-text mt-0" data-notice-confirmed>You confirmed this notice on {{ form.notice_confirmed_at|date:"j M Y" }}.</p>
   {% else %}
     {% if form.notice_earlier_at %}<p class="form-text mt-0" data-notice-changed>This notice changed since you confirmed it on {{ form.notice_earlier_at|date:"j M Y" }}.</p>{% endif %}
-    {% if "privacy_notice" in form.fields %}{% include "people/_check.html" with field=form.privacy_notice %}{% endif %}
+    {% if "privacy_notice" in form.fields %}<input type="hidden" name="shown_notice" value="{{ form.notice_token }}">{% include "people/_check.html" with field=form.privacy_notice %}{% endif %}
   {% endif %}
 {% endif %}
 <fieldset class="mt-3">

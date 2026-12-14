@@ -1,13 +1,14 @@
 """The privacy notice and the two opt-in boxes on the volunteer application (#692)."""
 
 import datetime
+import re
 
 import pytest
 from django.urls import reverse
 from django.utils import timezone
 
 from core.models import JoinLink, PrivacyNotice
-from core.people.consent import BUILT_IN_NOTICE, record_answers, save_notice
+from core.people.consent import BUILT_IN_NOTICE, current_notice, record_answers, save_notice
 from core.people.drafts import draft_for
 from core.people.models import Person
 from core.people.service import referee_role
@@ -19,6 +20,7 @@ from core.tests.volunteer_form_helpers import volunteer_url, wishes
 pytestmark = pytest.mark.django_db
 
 REFUSED = "Confirm that you have read the privacy notice."
+NEW_WORDS = "We now also print your name on a badge."
 
 
 @pytest.fixture
@@ -39,6 +41,11 @@ def _form(client, tournament):
     return client.get(volunteer_url(tournament)).context["form"]
 
 
+def _shown(page) -> str:
+    """The token of the notice ``page`` showed, as the page posts it back."""
+    return re.search(r'name="shown_notice" value="(\w+)"', page.content.decode()).group(1)
+
+
 class TestApplying:
     def test_an_application_is_refused_until_the_notice_is_confirmed(
         self, client, volunteer, public_tournament, runner
@@ -51,6 +58,19 @@ class TestApplying:
         person = Person.objects.get(user=volunteer)
         assert person.privacy_notice.body == BUILT_IN_NOTICE
         assert person.privacy_notice_at is not None
+
+    def test_a_tick_from_a_page_that_showed_other_words_is_refused(
+        self, client, volunteer, public_tournament, runner
+    ):
+        shown = _shown(client.get(volunteer_url(public_tournament)))
+        save_notice(public_tournament, NEW_WORDS, by=None)
+        refused = _send(client, public_tournament, runner, privacy_notice="on", shown_notice=shown)
+        assert "privacy_notice" in refused.context["form"].errors
+        assert NEW_WORDS in refused.content.decode()
+        assert not Person.objects.exists()
+
+        _send(client, public_tournament, runner, privacy_notice="on", shown_notice=_shown(refused))
+        assert Person.objects.get(user=volunteer).privacy_notice.body == NEW_WORDS
 
     def test_both_boxes_start_unticked_and_each_is_stored_with_its_time(
         self, client, volunteer, public_tournament, runner
@@ -190,6 +210,13 @@ class TestNoticeText:
         host_client.post(_notice_url(public_tournament), {"body": "x" * 10001})
         assert not PrivacyNotice.objects.exists()
 
+    def test_a_line_break_counts_once_as_the_browser_counts_it(
+        self, host_client, public_tournament
+    ):
+        # 9,999 characters as stored; the browser sends each break as two.
+        host_client.post(_notice_url(public_tournament), {"body": "x\r\n" * 5000})
+        assert len(PrivacyNotice.objects.get(tournament=public_tournament).body) == 9999
+
     def test_without_any_notice_text_nothing_is_confirmed(
         self, client, volunteer, public_tournament, runner
     ):
@@ -197,6 +224,13 @@ class TestNoticeText:
         _send(client, public_tournament, runner)
         person = Person.objects.get(user=volunteer)
         assert person.privacy_notice_id is None
+
+
+def test_a_tournament_whose_notice_was_confirmed_can_be_deleted(tournament):
+    save_notice(tournament, "Our words.", by=None)
+    record_answers(make_applicant(tournament=tournament), notice=current_notice(tournament))
+    tournament.delete()
+    assert not PrivacyNotice.objects.exists()
 
 
 def test_a_withdrawn_box_loses_its_time_and_a_ticked_one_gets_one(tournament):

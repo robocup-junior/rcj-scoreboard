@@ -200,14 +200,21 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     send the form. Someone who already has one is shown the tick and is never held up by it.
   - *What is kept:* on the volunteer's record of that tournament: which text of the notice they
     confirmed and when, and since when each box is ticked. Every saved text of a notice is kept
-    and never changed, so the record names the words that were read.
+    and never changed, so the record names the words that were read. A tick sent from a page
+    that showed other words (the text changed while it was open) is refused, and the form comes
+    back with the new text.
+  - *How long:* the answers are part of the application: deleting it deletes them, and the
+    marker of a deleted application (#590) keeps none of them. A tournament's notice texts stay
+    until the tournament is deleted, the site's for good.
   - *The boxes are a record and nothing else.* No data is deleted, kept longer, copied to
     another tournament or mailed because of them. Nothing is deleted automatically, whichever
     box is ticked; the form says so next to the boxes. What happens to the data of people who
     did not tick "Retain my data", and who may write to the people who ticked "Notify me", is
     open (see Open).
   - *Who writes the notice:* a site admin sets the site's text in the Django admin; until then
-    a built-in draft is shown. A tournament's organizers may replace it with their own text
+    a built-in draft is shown. The first confirmation keeps that draft as the site's text, so a
+    later change of the draft in the code reaches the site only when an admin saves it there.
+    A tournament's organizers may replace it with their own text
     (Volunteer applications, Settings). A blank site text with no tournament text means no
     notice is shown and none is confirmed.
   - *A changed notice:* nobody is e-mailed or blocked. The volunteer's page "Your data" and

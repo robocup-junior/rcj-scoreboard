@@ -16,6 +16,8 @@ Lives beside ``core.models`` (which imports it, so Django registers the model un
 ``core`` app label); FKs are declared as strings so this module never imports it back.
 """
 
+import hashlib
+
 from django.conf import settings
 from django.db import models
 from django.utils import timezone
@@ -117,6 +119,12 @@ def save_notice(tournament, body: str, *, by) -> bool:
         return False
     PrivacyNotice.objects.create(tournament=tournament, body=body, created_by=by)
     return True
+
+
+def notice_token(notice) -> str:
+    """A short token of a notice's words. The page that asks for the tick posts it back, so a
+    tick confirms the words the page showed (a notice that changed meanwhile is refused)."""
+    return hashlib.sha256(notice.body.encode()).hexdigest()[:16]
 
 
 def confirmed_current(person, notice) -> bool:

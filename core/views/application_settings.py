@@ -15,7 +15,7 @@ from core.forms.application_rules import ApplicationRulesForm
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, Side
 from core.people.approvers import may_join_group
-from core.people.consent import NOTICE_MAX, save_notice
+from core.people.consent import NOTICE_MAX, clean_text, save_notice
 from core.people.drafts import remind_drafts
 from core.roles import Cap
 from core.web.nav import safe_next_url
@@ -72,12 +72,14 @@ class ApplicationNoticeView(_SettingsWrite):
     required_caps = Cap.TOURNAMENT_SETTINGS
 
     def _apply(self, request, tournament):
-        body = request.POST.get("body") or ""
+        # Measured as it is stored: the browser counts a line break as one character (the
+        # field's maxlength) but sends two.
+        body = clean_text(request.POST.get("body") or "")
         if len(body) > NOTICE_MAX:
             messages.error(request, f"The notice can have {NOTICE_MAX} characters at most.")
         elif not save_notice(tournament, body, by=request.user):
             messages.info(request, "The privacy notice is unchanged.")
-        elif body.strip():
+        elif body:
             messages.success(request, "Saved the privacy notice.")
         else:
             messages.success(request, "This tournament shows the site's privacy notice again.")

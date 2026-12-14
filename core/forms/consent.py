@@ -9,10 +9,13 @@ from core.people.consent import (
     RETAIN_LABEL,
     confirmed_current,
     current_notice,
+    notice_token,
 )
 
 #: The tick under the notice. It is asked when the application is sent, so a draft never keeps it.
 NOTICE_FIELD = "privacy_notice"
+#: Posted beside the tick: the token of the words the page showed (``notice_token``).
+NOTICE_SHOWN = "shown_notice"
 BOX_FIELDS = ("retain_data", "other_events")
 
 
@@ -58,6 +61,23 @@ class ConsentFieldsMixin:
             # Their stored answers, so sending the form again withdraws nothing by accident.
             self.initial.setdefault("retain_data", person.retain_data_at is not None)
             self.initial.setdefault("other_events", person.other_events_at is not None)
+
+    @property
+    def notice_token(self) -> str:
+        return notice_token(self.notice)
+
+    def clean_privacy_notice(self) -> bool:
+        """A tick sent from a page that showed other words (the notice was changed while it
+        was open) confirms nothing: the form comes back with the new text. A post without the
+        token is taken as it is."""
+        ticked = self.cleaned_data[NOTICE_FIELD]
+        posted = self.data.get(self.add_prefix(NOTICE_SHOWN))
+        if ticked and posted is not None and posted != self.notice_token:
+            raise forms.ValidationError(
+                "The privacy notice changed while you had this page open. Read it again and "
+                "confirm it."
+            )
+        return ticked
 
     def consent_answers(self) -> dict:
         """What was answered, as :func:`core.people.consent.record_answers` takes it."""
