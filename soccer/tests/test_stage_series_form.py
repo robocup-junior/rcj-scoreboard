@@ -9,7 +9,7 @@ from django.urls import reverse
 
 from core.forms.stage import STAGE_NAME_HELP, StageForm
 from core.setup import wizard
-from core.tests.factories import LeagueFactory, TeamFactory
+from core.tests.factories import LeagueFactory, StageEntryFactory, TeamFactory
 from soccer.stages import series
 
 pytestmark = pytest.mark.django_db
@@ -100,6 +100,26 @@ def test_a_later_swiss_stage_is_suggested_the_rounds_for_the_teams_it_takes(leag
     first, later = league.stages.order_by("order")
     assert first.soccer_config.swiss_rounds == series.suggested_rounds(16)
     assert later.soccer_config.swiss_rounds == 3  # 4 teams: at most 3 rounds
+
+
+def test_wizard_uses_active_entries_in_a_saved_source(host_client, league):
+    teams = _teams(league, 16)
+    series.apply_series(league, [series.Row(name="First", rounds=3)], with_teams=False)
+    first = league.stages.get()
+    for team in teams[:4]:
+        StageEntryFactory(stage=first, team=team)
+    StageEntryFactory(stage=first, team=teams[4], status="withdrawn")
+    data = {"s.SR.0.name": "First", "s.SR.0.id": first.pk, "s.SR.0.rounds": 3}
+    url = _url(league.tournament)
+    added = host_client.post(url, {**data, "add_stage": "SR"})
+    final = _posted_rows(added)[1]
+    assert (final.size, final.third) == ("2", False)
+
+    data["s.SR.1.name"] = "Second"
+    refused = host_client.post(url, {**data, "s.SR.1.rounds": 4})
+    assert refused.context["sections"][0]["error"]
+    host_client.post(url, data)
+    assert league.stages.get(name="Second").soccer_config.swiss_rounds == 3
 
 
 # -- the Swiss round count checked at creation (ST-057) -----------------------------------------
