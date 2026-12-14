@@ -172,6 +172,22 @@ the new code starts, then `docker exec -i <web> python manage.py loaddata --form
 standings-templates.json` if you saved them (first remove the entries of tournaments deleted in
 the meantime; `loaddata` refuses a sheet whose tournament is gone).
 
+
+## Notes for the venue screens release (#642)
+
+Saved venue screens add three tables: `ScreenConfig`, `ScreenGroup` and `Screen`. Until the first
+production deploy they live in core `0001_initial`, not in a new migration, so `migrate` does
+nothing on a database that already has core `0001` applied, and the Screens page then fails on the
+missing tables. Wipe such a database (`down -v`) and migrate fresh. Nothing is deployed yet.
+
+To go back to a version without screens on a database you keep, empty the saved screens first:
+code from before #642 never reads these tables, but their rows stop it from deleting a league or a
+tournament they point to. In `psql`:
+
+```sql
+TRUNCATE core_screen, core_screengroup, core_screenconfig CASCADE;
+```
+
 ## Notes for the required checklist version release
 
 Every inspection record now has to name the checklist version it was recorded against

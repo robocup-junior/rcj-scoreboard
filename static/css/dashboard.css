@@ -10,6 +10,10 @@ dl.kv.dash-kv { grid-template-columns: 108px minmax(0, 1fr); }
 .dash-public-link .form-text { margin: 4px 0 0; }
 .dash-card-foot { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); }
 .dash-card-foot form { margin: 0; }
+.dash-share { display: flex; flex-wrap: wrap; gap: 16px; padding: 12px 14px; border-top: 1px solid var(--line); }
+.dash-share-link { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; flex: 1 1 26rem; min-width: 0; }
+.dash-share-link .join-qr-svg { width: 96px; height: 96px; }
+.dash-share-link .join-url-row { margin-top: 6px; }
 /* The Invite people card: per join link its label, the QR code and the link below it. */
 .dash-invite { display: flex; flex-wrap: wrap; gap: 20px 32px; }
 .dash-invite-link { display: flex; flex-direction: column; gap: 8px; max-width: 100%; }
