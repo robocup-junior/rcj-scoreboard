@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 
 NOT_CONFIGURED = "The deployment has no sign-in for this mailbox (ENQUIRY_MAILBOXES)."
 READ_FAILED = "The mailbox could not be read."
-NOT_HANDED_OVER = "The mail server did not hand the e-mail over."
+NOT_HANDED_OVER = "The e-mail server did not hand the e-mail over."
 NOT_STORED = "The e-mail could not be stored ({error})."
 NOT_SET_ASIDE = (
     "An e-mail could not be processed, and the mailbox did not take the flag that sets it aside."

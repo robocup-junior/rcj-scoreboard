@@ -41,7 +41,7 @@
   <div class="alert alert-warning py-2" data-mailbox-set-aside>
     <strong>{{ mailbox.set_aside }} e-mail{{ mailbox.set_aside|pluralize }} could not be processed.</strong>
     {% if mailbox.set_aside_reason %}The latest reason: {{ mailbox.set_aside_reason }}{% endif %}
-    Each one is still in the mailbox, unread and flagged, and is not tried again. Read it in a mail program. To have the server try it again, remove its flag there.
+    Each one is still in the mailbox, unread and flagged, and is not tried again. Read it in an e-mail program. To have the server try it again, remove its flag there.
   </div>
   {% endif %}
   <form method="post" class="mb-4">

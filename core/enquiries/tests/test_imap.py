@@ -549,8 +549,8 @@ def test_the_mailbox_password_is_nowhere_a_person_or_a_log_could_read_it(
 
     assert EnquiryMailbox.objects.get(tournament=tournament).address == ADDRESS
     assert "It holds 1 unread" in seen[2]
-    assert "The test failed. The mail server refused the sign-in." in seen[4]
-    assert "The mail server refused the sign-in." in seen[6]
+    assert "The test failed. The e-mail server refused the sign-in." in seen[4]
+    assert "The e-mail server refused the sign-in." in seen[6]
     for text in (*seen, caplog.text, _everything_stored(), repr(accounts())):
         assert SECRET not in text
     assert "imap.example.org" not in seen[0]  # the page names the address only

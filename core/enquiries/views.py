@@ -170,7 +170,7 @@ class EnquiryDetailView(CapabilityRequiredMixin, TemplateView):
                 else:
                     messages.error(
                         request,
-                        "The reply was not sent: the mail server refused it. It is kept here, "
+                        "The reply was not sent: the e-mail server refused it. It is kept here, "
                         "marked as not sent. To try again, write the reply again.",
                     )
         if not access.visible(self.tournament, self.staff).filter(pk=enquiry.pk).exists():
