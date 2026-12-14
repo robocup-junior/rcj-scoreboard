@@ -40,8 +40,15 @@ from soccer.schedule.timing import effective_match_duration
 
 
 def public_data(tournament, *, league=None) -> dict:
-    """What the public sees of the whole tournament, or of ``league`` only."""
-    leagues = [league] if league is not None else list(tournament.leagues.all())
+    """The public feed, including the calendar's pre-rendered list view."""
+    return _with_list(public_items(tournament, leagues=None if league is None else [league]))
+
+
+def public_items(tournament, *, leagues=None) -> dict:
+    """What the public sees of the whole tournament, or of ``leagues`` only. Then every
+    calendar item also lists the ids of the chosen leagues it touches (``touches``)."""
+    chosen = leagues
+    leagues = list(tournament.leagues.all()) if chosen is None else chosen
     matches = [
         m
         for m in _published_matches(Match.objects.filter(stage__league__in=leagues))
@@ -49,17 +56,22 @@ def public_data(tournament, *, league=None) -> dict:
     ]
     runs = _runs(RescueRun.objects.filter(stage__league__in=leagues))
     events = public_events(tournament)
-    if league is not None:
+    touches = {}
+    if chosen is not None:
         all_leagues = list(tournament.leagues.all())
-        events = [
-            e
-            for e in events
-            if league.pk
-            in event_league_ids(
-                e, leagues=all_leagues, team_league_ids={t.league_id for t in e.teams.all()}
-            )
-        ]
-    return _build(tournament, matches, runs, events)
+        ids = {lg.pk for lg in chosen}
+        for e in events:
+            team_league_ids = {t.league_id for t in e.teams.all()}
+            if hit := ids & event_league_ids(
+                e, leagues=all_leagues, team_league_ids=team_league_ids
+            ):
+                touches[e.pk] = hit
+        events = [e for e in events if e.pk in touches]
+    data = _build(tournament, matches, runs, events)
+    for item in data["events"]:
+        if item["id"] in touches:
+            item["touches"] = sorted(touches[item["id"]])
+    return data
 
 
 def team_data(team) -> dict:
@@ -68,7 +80,7 @@ def team_data(team) -> dict:
     tournament = team.league.tournament
     matches = team_matches(team, *_MATCH_RELATED)
     runs = _runs(RescueRun.objects.filter(team=team, stage__league=team.league))
-    return _build(tournament, matches, runs, events_for_team(team, public=False))
+    return _with_list(_build(tournament, matches, runs, events_for_team(team, public=False)))
 
 
 _MATCH_RELATED = (
@@ -217,7 +229,7 @@ def _build(tournament, matches, runs, events) -> dict:
     last = max((b for _, b in spans), default=DEFAULT_TO)
     first = (first // 60) * 60
     present = {lg.league_type for lg in all_leagues}
-    data = {
+    return {
         "tz": tournament.timezone,
         "archived": tournament.is_archived,
         "days": day_list(days),
@@ -252,6 +264,9 @@ def _build(tournament, matches, runs, events) -> dict:
         "canPaint": False,
         "by": "location",
     }
+
+
+def _with_list(data):
     data["list_html"] = render_to_string("calendar/_readonly_list.html", {"rows": list_days(data)})
     return data
 

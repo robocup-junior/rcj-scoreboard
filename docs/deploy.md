@@ -148,6 +148,35 @@ House style matches `rcj-slot-manager`.
   otherwise); `db` has a `pg_isready` healthcheck and `web` waits for
   it to be healthy.
 
+## Notes for the venue screens release (#642)
+
+Saved venue screens add three tables: `ScreenConfig`, `ScreenGroup` and `Screen`. Until the first
+production deploy they live in core `0001_initial`, not in a new migration, so `migrate` does
+nothing on a database that already has core `0001` applied, and the Screens page then fails on the
+missing tables. Wipe such a database (`down -v`) and migrate fresh. Nothing is deployed yet.
+
+To go back to a version without screens on a database you keep, empty the saved screens first:
+code from before #642 never reads these tables, but their rows stop it from deleting a league or a
+tournament they point to. In `psql`:
+
+```sql
+TRUNCATE core_screen, core_screengroup, core_screenconfig CASCADE;
+```
+
+## Notes for the required checklist version release
+
+Every inspection record now has to name the checklist version it was recorded against
+(`inspection_inspection.checklist_version_id` is NOT NULL). The app has always saved one; only
+records from before version pinning lack it, and the record page, the photo plan and the referee
+app's API no longer handle a record without one. Until the first production deploy the change
+lives in inspection `0001_initial`, not in a new migration, so `migrate` does nothing on a
+database that already has inspection `0001` applied, and the column there stays nullable. Wipe it
+(`down -v`) and migrate fresh, or, if it has no record without a version, run once:
+
+```sql
+ALTER TABLE inspection_inspection ALTER COLUMN checklist_version_id SET NOT NULL;
+```
+
 ## Notes for the unique match numbers release
 
 The database now keeps match numbers and match codes unique per tournament: a match carries

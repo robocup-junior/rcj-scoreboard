@@ -31,6 +31,7 @@ from core.models.league import (
     default_tiebreak_order,
     validate_tiebreak_order,
 )
+from core.models.screens import Screen, ScreenConfig, ScreenGroup
 from core.models.stage import PlaceOverride, QualifyOverride, Stage, StageEntry, StageRound
 from core.models.team import (
     ContactKind,
@@ -86,6 +87,9 @@ __all__ = [
     "ReminderRule",
     "Role",
     "RoleAssignment",
+    "Screen",
+    "ScreenConfig",
+    "ScreenGroup",
     "ShortLink",
     "Stage",
     "StageEntry",
@@ -137,6 +141,10 @@ audit_register(
     mask_callable="core.activity.audit.redact_for_audit",
 )
 audit_register(Field, tournament="tournament", m2m_fields={"leagues"})
+# Saved venue screens, like the other tournament settings. A screen's code is its public link.
+audit_register(ScreenConfig, tournament="tournament", m2m_fields={"leagues"})
+audit_register(ScreenGroup, tournament="tournament", m2m_fields={"configs"})
+audit_register(Screen, tournament="tournament", m2m_fields={"configs"})
 # The code is a credential, so it never reaches the log.
 audit_register(JoinLink, tournament="tournament", exclude_fields=["code"], m2m_fields={"roles"})
 audit_register(Tournament, tournament="self", m2m_fields={"default_roles"})
