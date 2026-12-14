@@ -56,7 +56,7 @@ PALETTE = (
 PLACEMENT_LABELS = {
     "icon": "Icon in the middle of a tile",
     "fill": "Fills the whole tile",
-    "wall": "On a wall of a tile",
+    "wall": "On a tile edge",
     "corner": "In a corner of a tile",
 }
 HAND_KINDS = (("text", "Text"), ("number", "Number"), ("tick", "Yes / no"), ("choice", "Choice"))

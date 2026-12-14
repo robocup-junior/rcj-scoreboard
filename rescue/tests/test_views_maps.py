@@ -126,6 +126,7 @@ def test_map_editor_post_persists_the_document_and_its_columns(client):
             "name": definition["name"],
             "live_victims": definition["victims"]["live"],
             "dead_victims": definition["victims"]["dead"],
+            "league_type": "standard",
             "definition_json": json.dumps(cms_maps.from_editor(definition, None)),
         },
     )
@@ -200,6 +201,7 @@ def test_map_editor_post_keeps_the_definition_when_a_related_run_is_locked(clien
             "name": replacement_definition["name"],
             "live_victims": replacement_definition["victims"]["live"],
             "dead_victims": replacement_definition["victims"]["dead"],
+            "league_type": "standard",
             "definition_json": json.dumps(cms_maps.from_editor(replacement_definition, None)),
         },
     )

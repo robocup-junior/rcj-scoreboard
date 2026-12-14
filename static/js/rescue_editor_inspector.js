@@ -31,7 +31,7 @@
   }
 
   // What a Line tile design's role is called (rescue/maps/tile_library/connections.py ROLE_NAMES).
-  const TILE_ROLES = { start: "Start tile", end: "End tile", zone_entrance: "Evacuation entrance", zone_exit: "Evacuation exit" };
+  const TILE_ROLES = { start: "Start tile", end: "End tile" };
   const tileRoleName = (role) => TILE_ROLES[role] || words(String(role).replace(/_/g, " "));
 
   function words(s) {

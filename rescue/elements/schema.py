@@ -4,18 +4,20 @@ One pure module, used by the map format, the library pages and the public builde
 
     {"id": "cognitive", "name": "Cognitive target", "group": "Maze victims 2027", "league": "maze",
      "icon": {"kind": "svg" | "png" | "text", "value": "..."} | None,
-     "placement": "icon" | "fill" | "wall" | "corner",
+     "placement": "icon" | "fill" | "wall" | "corner",   (``wall``: on a tile edge, D101)
      "colour": "#111827",
      "role": "" | "start",
      "link": {"input": "in_victims", "values": {"type": "other"}} | None,
-     "effects": {"no_entry": false, "ends_stretch": false},
+     "effects": {"no_entry": false, "ends_stretch": false, "zone_entrance": false, "zone_exit": false},
      "fields": [{"key", "label", "kind": "text" | "number" | "tick" | "choice" | "rings",
                  "show_on_map": false, ...}],
      "source": "library:cognitive" | "tournament:12" | "builtin" | "", "hash": ""}
 
 ``link`` names the rule set input a placement feeds (``values``: the field values the type fixes);
 None: a map-only type. ``effects`` are what the algorithms read (:data:`EFFECTS`); a name this site
-does not know is kept as it is. ``role`` (:data:`ROLES`, D86) is what the algorithms read to know a
+does not know is kept as it is. Each effect and role says where it applies (:data:`EFFECT_SCOPE`,
+:data:`ROLE_SCOPE`: leagues and placements); :func:`validate_type` refuses one on a type outside that
+(the evacuation zone's entrance and exit are Line types placed on a tile edge, D101). ``role`` (:data:`ROLES`, D86) is what the algorithms read to know a
 type is *the* start of a Maze map: set by the type, never found by name; a role this site does not
 know is kept as it is. ``fields`` are the hand fields of a placement (the linked input's own
 map-side fields appear in the builder without being listed here); a field of a kind this site does
@@ -31,18 +33,30 @@ import re
 
 from rescue.elements.icons_upload import MAX_BYTES, IconError, validate_icon
 
+#: ``wall`` is "on a tile edge": the edge a Maze victim sits on is a wall, the edge a Line zone door
+#: sits on is the door (D101); one stored placement, one concept, for both leagues.
 PLACEMENTS = ("icon", "fill", "wall", "corner")
 LEAGUES = ("line", "maze", "")
 #: Effects the algorithms read: name -> what it does, in the words of the type form's checkbox.
 EFFECTS = {
     "no_entry": "Robot may not enter (counts as walled all round)",
     "ends_stretch": "Ends a stretch (the route is cut into stretches here)",
+    "zone_entrance": "Evacuation zone entrance: the line ends here, the edge is the door",
+    "zone_exit": "Evacuation zone exit: the line begins again here, the edge is the door",
+}
+#: Where an effect applies: the leagues and placements it is valid for (a name left out is valid
+#: anywhere). The type form offers an effect only there, and :func:`validate_type` refuses it elsewhere.
+EFFECT_SCOPE = {
+    "zone_entrance": {"leagues": ("line",), "placements": ("wall",)},
+    "zone_exit": {"leagues": ("line",), "placements": ("wall",)},
 }
 #: Roles an element type may carry (spec D86), declared once like the effects: name -> what it means,
 #: in the words of the type form's select. A role is for a placement on a whole tile (``icon`` or
 #: ``fill``); at most one element of a role start may be on a map (the checks say so).
 ROLES = {"start": "Start: the route begins on this tile (one per map)"}
 ROLE_PLACEMENTS = ("icon", "fill")
+#: Where a role applies, as :data:`EFFECT_SCOPE` (a type of no league may carry it too).
+ROLE_SCOPE = {"start": {"leagues": ("maze",), "placements": ROLE_PLACEMENTS}}
 FIELD_KINDS = ("text", "number", "tick", "choice", "rings")
 ICON_KINDS = ("svg", "png", "text")
 BUILTIN_SOURCE = "builtin"
@@ -115,10 +129,31 @@ def _effects(value, where):
     return {**dict.fromkeys(EFFECTS, False), **dict(sorted(raw.items()))}
 
 
-def _role(value, placement, where):
+def in_scope(scope: dict, name: str, league: str, placement: str, *, any_league=False) -> bool:
+    """Whether the effect or role ``name`` applies to a type of ``league`` and ``placement`` under
+    ``scope`` (:data:`EFFECT_SCOPE` or :data:`ROLE_SCOPE`); a name with no entry applies anywhere,
+    ``any_league``: a type of no league is in scope."""
+    one = scope.get(name)
+    if one is None:
+        return True
+    leagues_ok = league in one["leagues"] or (any_league and league == "")
+    return leagues_ok and placement in one["placements"]
+
+
+def _effects_in_scope(effects, league, placement, where):
+    for name, on in effects.items():
+        if on and not in_scope(EFFECT_SCOPE, name, league, placement):
+            raise ElementTypeError(
+                f"{where}: {EFFECTS[name].split(':')[0]} is for a Line type placed on a tile edge."
+            )
+
+
+def _role(value, league, placement, where):
     role = _text(value or "", f"{where}: the role", empty=True, limit=60)
-    if role in ROLES and placement not in ROLE_PLACEMENTS:
-        raise ElementTypeError(f"{where}: a {role} sits on a whole tile (icon or fill placement).")
+    if role in ROLES and not in_scope(ROLE_SCOPE, role, league, placement, any_league=True):
+        raise ElementTypeError(
+            f"{where}: a {role} sits on a whole tile (icon or fill placement) of a Maze map."
+        )
     return role
 
 
@@ -203,6 +238,8 @@ def validate_type(t) -> dict:
     clean_fields = [_field(f, n, id_) for n, f in enumerate(fields, 1)]
     if len({f["key"] for f in clean_fields}) != len(clean_fields):
         raise ElementTypeError(f"{where}: two fields have the same key.")
+    effects = _effects(t.get("effects"), where)
+    _effects_in_scope(effects, league, t["placement"], where)
     return {
         "id": id_,
         "name": _text(t.get("name"), f"{where}: the name"),
@@ -211,9 +248,9 @@ def validate_type(t) -> dict:
         "icon": _icon(t.get("icon"), where),
         "placement": t["placement"],
         "colour": colour.lower(),
-        "role": _role(t.get("role"), t["placement"], where),
+        "role": _role(t.get("role"), league, t["placement"], where),
         "link": _link(t.get("link"), where),
-        "effects": _effects(t.get("effects"), where),
+        "effects": effects,
         "fields": clean_fields,
         "source": _text(t.get("source", ""), f"{where}: the source", empty=True),
         "hash": _text(t.get("hash", ""), f"{where}: the hash", empty=True, limit=64),

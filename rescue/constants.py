@@ -16,12 +16,12 @@ RESCUE_STAGE_TYPE_CHOICES = [
 
 RESCUE_STAGE_TYPE_LABELS = dict(RESCUE_STAGE_TYPE_CHOICES)
 
-# Rescue Maze league type gates ramp/steps/blue-tile placement AND victim
-# placement: the "entry" (Rescue Maze Entry) league drops both the
-# elevated-terrain elements and the victims that the "standard" league uses.
-RESCUE_MAZE_LEAGUE_TYPE_STANDARD = "standard"
-RESCUE_MAZE_LEAGUE_TYPE_ENTRY = "entry"
-RESCUE_MAZE_LEAGUE_TYPE_CHOICES = [
-    (RESCUE_MAZE_LEAGUE_TYPE_STANDARD, "Standard"),
-    (RESCUE_MAZE_LEAGUE_TYPE_ENTRY, "Entry"),
+# A Rescue map's league type (Maze and Line alike). Maze: the "entry" league drops the
+# elevated-terrain elements and the victims that the "standard" league uses. Line (D104): the
+# "entry" league's run ends in the evacuation zone, no line follows it.
+RESCUE_LEAGUE_TYPE_STANDARD = "standard"
+RESCUE_LEAGUE_TYPE_ENTRY = "entry"
+RESCUE_LEAGUE_TYPE_CHOICES = [
+    (RESCUE_LEAGUE_TYPE_STANDARD, "Standard"),
+    (RESCUE_LEAGUE_TYPE_ENTRY, "Entry"),
 ]

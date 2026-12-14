@@ -19,7 +19,7 @@ floor. Sides are ``north``, ``east``, ``south``, ``west``; corners ``ne``, ``se`
     start       (Line only) {x, y, z} | null      the start tile. A Maze map has no such field: its
                 start is an element of a type with the role ``start`` (D86), which the Maze
                 algorithms read (:func:`rescue.elements.schema.role_tiles`)
-    league_type (Maze) "standard" | "entry"
+    league_type "standard" | "entry" (Line Entry: the route ends in the evacuation zone, D104)
     types       [element type]  every type the map uses (:mod:`rescue.elements.schema`): what a
                 placement is, what it links to, its effects and role. The built-in ``floor_change``
                 is always present. The map's types are the only source of truth for scoring,
@@ -43,9 +43,10 @@ floor. Sides are ``north``, ``east``, ``south``, ``west``; corners ``ne``, ``se`
                 drawing`) or ``picture`` (``image``, ``paths``); ``edges`` (where the line meets the
                 tile's edges, in mm) and, for a drawing, ``paths`` (the sides the line joins) are
                 derived on read; ``links`` is ``[{input, count}]``, what the tile gives the rule set
-                (a gap, an intersection); ``role`` normal, start, end, zone_entrance or zone_exit (the
-                route ends at an end tile; the evacuation zone is the flood from the entrance tile and
-                the line begins again on the exit tile, :mod:`rescue.maps.line_zone`).
+                (a gap, an intersection); ``role`` normal, start or end (the route ends at an end tile).
+                The evacuation zone's entrance and exit are not tile roles but elements of types with
+                the ``zone_entrance`` and ``zone_exit`` effects, placed on the tile edge that is their
+                door (D101, :mod:`rescue.maps.line_zone`).
     path        {count, evacuation_lop_index}   worked out from the route on every read
     victims     {live, dead}
     route       {end, passages}  worked out on every read from the start tile and the designs
@@ -70,7 +71,7 @@ LEAGUES = ("line", "maze")
 SIDES = ("north", "east", "south", "west")
 WALL_SIDES = ("north", "west")
 CORNERS = ("ne", "se", "sw", "nw")
-MAZE_LEAGUE_TYPES = ("standard", "entry")
+LEAGUE_TYPES = ("standard", "entry")
 OLDER = "This map is in an older format; redraw it."
 
 MAX_SIDE, MAX_FLOORS = 100, 10
@@ -238,9 +239,7 @@ def canonical_design(key, design) -> dict:
         raise MapFormatError(f"Design {key}: the kind is drawing or picture.")
     role = design.get("role", "normal")
     if role not in connections.ROLES:
-        raise MapFormatError(
-            f"Design {key}: the role is normal, start, end, zone_entrance or zone_exit."
-        )
+        raise MapFormatError(f"Design {key}: the role is normal, start or end.")
     paths = _design_paths(design.get("paths"), key)
     read = connections.document_design(
         {"kind": kind, "role": role, "shapes": shapes, "paths": paths}
@@ -439,12 +438,11 @@ def read(data) -> dict:
         "types": types_list,
     }
     designs, tiles = {}, {}
-    if league == "maze":
-        league_type = data.get("league_type", "standard")
-        if league_type not in MAZE_LEAGUE_TYPES:
-            raise MapFormatError("The maze's league type must be standard or entry.")
-        doc["league_type"] = league_type
-    else:
+    league_type = data.get("league_type", "standard")
+    if league_type not in LEAGUE_TYPES:
+        raise MapFormatError("The map's league type must be standard or entry.")
+    doc["league_type"] = league_type
+    if league == "line":
         doc["start"] = _start(data.get("start"), size, "The start tile", holes)
         tile_set = _tile_set(data)
         designs = tile_set["designs"]

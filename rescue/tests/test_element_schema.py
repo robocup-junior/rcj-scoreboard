@@ -11,7 +11,12 @@ BASE = {"id": "cone", "name": "Cone", "placement": "corner"}
 def test_a_type_is_canonical_and_validating_it_again_changes_nothing():
     t = validate_type({**BASE, "colour": "#ABCDEF", "effects": {"no_entry": True}})
     assert t["colour"] == "#abcdef" and t["link"] is None and t["fields"] == []
-    assert t["effects"] == {"no_entry": True, "ends_stretch": False}
+    assert t["effects"] == {
+        "no_entry": True,
+        "ends_stretch": False,
+        "zone_entrance": False,
+        "zone_exit": False,
+    }
     assert validate_type(t) == t
 
 
@@ -63,6 +68,21 @@ def test_the_hash_ignores_where_a_type_came_from_but_not_what_it_does():
     assert content_hash(a) != content_hash({**BASE, "effects": {"no_entry": True}})
 
 
+def test_the_zone_effects_are_for_a_line_type_on_a_tile_edge():
+    """D101: the entrance and the exit are Line element types placed on a tile edge (placement wall)."""
+    door = {**BASE, "league": "line", "placement": "wall"}
+    assert validate_type({**door, "effects": {"zone_entrance": True}})["effects"]["zone_entrance"]
+    for bad in (
+        {**door, "placement": "icon"},  # not on an edge
+        {**door, "league": "maze"},  # not a Line type
+        {**door, "league": ""},  # no league: could land on a Maze map
+    ):
+        with pytest.raises(ElementTypeError, match="Evacuation zone exit is for a Line type"):
+            validate_type({**bad, "effects": {"zone_exit": True}})
+    # an effect the type does not have is not checked
+    assert validate_type({**door, "placement": "icon"})["effects"]["zone_exit"] is False
+
+
 def test_the_floor_change_is_the_one_built_in_type():
     assert set(BUILTIN_TYPES) == {"floor_change"}
     assert BUILTIN_TYPES["floor_change"]["fields"][0]["key"] == "to"
@@ -94,6 +114,14 @@ def test_the_seeds_say_what_the_algorithms_read_by_effect_and_link():
     maze, line = seed_types("maze"), seed_types("line")
     assert maze["black"]["effects"]["no_entry"] and maze["black"]["placement"] == "fill"
     assert line["checkpoint"]["effects"]["ends_stretch"] and line["checkpoint"]["link"] is None
+    assert (
+        line["zone_entrance"]["effects"]["zone_entrance"]
+        and line["zone_entrance"]["placement"] == "wall"
+    )
+    assert (
+        line["zone_exit"]["effects"]["zone_exit"]
+        and not line["zone_exit"]["effects"]["zone_entrance"]
+    )
     assert maze["phi"]["link"] == {
         "input": "in_victims",
         "values": {"state": "harmed", "type": "smiley"},

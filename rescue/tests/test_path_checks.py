@@ -11,18 +11,18 @@ from rescue.maps.path_checks import line_path_problems, maze_path_problems
 from rescue.rules import library
 from rescue.rules.layout.check import MUST, NOTE, TODO
 from rescue.rules.models import RescueRuleSet
-from rescue.tests.line_map_helpers import ZONE_ROWS, ZONE_WALLS, line_doc
+from rescue.tests.line_map_helpers import ZONE_MARKS, ZONE_ROWS, ZONE_WALLS, line_doc
 
-SMALL_ZONE = ["h* ws .", ". in_n .", ". . ."]
+ENTRANCE = {(1, 1): {"zone_entrance": "north"}}
 SMALL_WALLS = [(1, 1, "west"), (1, 2, "west"), (2, 1, "north")]
 
-ZONED = {"rows": ZONE_ROWS, "walls": ZONE_WALLS}
+ZONED = {"rows": ZONE_ROWS, "elements": ZONE_MARKS, "walls": ZONE_WALLS}
 
 
 def zoned(**changes):
-    """The map with the zone of the helpers, ``changes`` overriding rows or walls."""
+    """The map with the zone of the helpers, ``changes`` overriding rows, elements or walls."""
     use = {**ZONED, **changes}
-    return line_doc(use["rows"], walls=use["walls"])
+    return line_doc(use["rows"], use["elements"], walls=use["walls"])
 
 
 def codes(problems):
@@ -38,9 +38,7 @@ def test_a_map_with_no_start_tile_is_left_to_the_checks_card():
     assert line_path_problems(line_doc(["h h goal"])) == []
 
 
-# an exit tile with two connections: the line cannot begin inside it
-NO_EXIT_LINE = [ZONE_ROWS[0], ". in_n . . out_bad goal", ZONE_ROWS[2]]
-BAD_EXIT = {"out_bad": {"paths": {"west": "east", "east": "west"}, "role": "zone_exit"}}
+NO_EXIT_TILE = [ZONE_ROWS[0], ". . . . . goal", ZONE_ROWS[2]]
 
 
 @pytest.mark.parametrize(
@@ -57,29 +55,26 @@ BAD_EXIT = {"out_bad": {"paths": {"west": "east", "east": "west"}, "role": "zone
         # a tile of the course nothing joins
         (zoned(rows=[*ZONE_ROWS, "h . h . . ."]), {"tile-off-route"}),
         # an entrance only ends the route there: no end tile needed
-        (line_doc(SMALL_ZONE, walls=SMALL_WALLS), set()),
+        (line_doc(["h* ws .", ". . .", ". . ."], ENTRANCE, walls=SMALL_WALLS), set()),
         # the entrance is never reached
         (
             zoned(rows=["h* h . . . .", *ZONE_ROWS[1:]]),
             {"route-left", "route-no-zone", "tile-off-route"},
         ),
-        # the line enters the zone, but the exit tile cannot begin it again
-        (
-            line_doc(NO_EXIT_LINE, walls=ZONE_WALLS, extra_designs=BAD_EXIT),
-            {"route-no-exit", "tile-off-route"},
-        ),
+        # the line enters the zone, but no tile begins it again on the exit
+        (zoned(rows=NO_EXIT_TILE), {"route-no-exit", "tile-off-route"}),
         # an exit with no entrance, two of either
         (
-            line_doc(["h* h goal .", ". . . out_n"]),
-            {"zone-exit-no-entrance", "tile-off-route"},
+            line_doc(["h* h goal", ". . ."], {(1, 1): {"zone_exit": "north"}}),
+            {"zone-exit-no-entrance"},
         ),
         (
-            zoned(rows=[ZONE_ROWS[0], ". in_n . in_s out_e goal", ZONE_ROWS[2]]),
+            zoned(elements={**ZONE_MARKS, (3, 1): {"zone_entrance": "south"}}),
             {"zone-two-entrances"},
         ),
         (
-            zoned(rows=[*ZONE_ROWS[:2], "out_e . . . . ."]),
-            {"zone-two-exits", "tile-off-route"},
+            zoned(elements={**ZONE_MARKS, (5, 1): {"zone_exit": "east"}}),
+            {"zone-two-exits"},
         ),
         # a gap in the zone's walls: the zone is not closed (the line comes from inside it)
         (zoned(walls=ZONE_WALLS[1:]), {"zone-not-closed", "route-no-end"}),
@@ -91,6 +86,18 @@ BAD_EXIT = {"out_bad": {"paths": {"west": "east", "east": "west"}, "role": "zone
 )
 def test_each_route_and_zone_problem_is_found(doc, expected):
     assert set(codes(line_path_problems(doc))) == expected
+
+
+def test_an_entry_map_ends_at_the_zone_so_an_exit_after_it_is_a_must_fix():
+    """D104: Entry needs no exit and no end tile; the exit and what follows it are named."""
+    entry = line_doc(ZONE_ROWS, ZONE_MARKS, walls=ZONE_WALLS, league_type="entry")
+    found = codes(line_path_problems(entry))
+    assert set(found) == {"zone-exit-entry", "tile-off-route"}
+    assert found["zone-exit-entry"].level == MUST and found["zone-exit-entry"].tiles == ("4,1,0",)
+    no_exit = {(1, 1): ZONE_MARKS[(1, 1)]}
+    rows = [ZONE_ROWS[0], ". . . . . .", ZONE_ROWS[2]]
+    walls = [*ZONE_WALLS, (4, 1, "west")]  # no exit door: a wall closes the zone there
+    assert line_path_problems(line_doc(rows, no_exit, walls=walls, league_type="entry")) == []
 
 
 def test_only_a_wall_that_borders_no_zone_cell_is_named_as_enclosing_nothing():

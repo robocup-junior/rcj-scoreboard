@@ -6,7 +6,10 @@ or a Note, each with the tiles to highlight (``tiles``, ``"x,y,z"`` keys; ``tile
   when the map has an evacuation zone, its entrance and, with an exit, the exit and then the end
   tile), loops nowhere, leaves no dead end without a way out, and every placed tile is on it or
   joined to it; the zone (:mod:`rescue.maps.line_zone`) has one entrance, at most one exit, and is
-  closed by walls. A map with no entrance has no zone and no zone check.
+  closed by walls. A map with no entrance has no zone and no zone check. An **Entry** map
+  (``league_type``, D104) ends its route at the zone and may have no exit: an exit is a Must fix
+  (as a Maze Entry map's refused elements are: the map says one thing and the league another, and
+  the exit would silently do nothing).
 * :func:`maze_path_problems`: from the start every checkpoint and every victim is reachable
   (:func:`rescue.maps.maze_linear.analyse`; a checkpoint is a type with the ``ends_stretch`` effect,
   a victim one placed on a wall), and the robot can get back to the start from where it
@@ -104,12 +107,11 @@ def line_path_problems(doc: dict, designs: dict | None = None) -> list:
 
 
 def _zone_route(doc: dict, passages: list[dict], end: str, last: list) -> list:
-    """Where the route must end: at the entrance when the zone has no exit; at the exit and then
-    the end tile when it has one; at the end tile when the map has no zone."""
-    entrances, exits = (
-        line_zone.marks(doc, line_zone.ENTRANCE),
-        line_zone.marks(doc, line_zone.EXIT),
-    )
+    """Where the route must end: at the entrance when the zone has no exit (always on an Entry map,
+    D104: the line ends at the zone); at the exit and then the end tile when it has one; at the end
+    tile when the map has no zone."""
+    entrances = line_zone.marks(doc, line_zone.ENTRANCE)
+    exits = [] if doc.get("league_type") == "entry" else line_zone.marks(doc, line_zone.EXIT)
     found = []
     reached = any(p["zone"] for p in passages)
     if entrances and not reached:
@@ -149,6 +151,12 @@ def _zone_problems(doc: dict, passages: list[dict]) -> list:
     if len(entrances) > 1:
         found += _marked(
             "zone-two-entrances", "The map has two evacuation zone entrances: keep one.", entrances
+        )
+    if exits and doc.get("league_type") == "entry":
+        found += _marked(
+            "zone-exit-entry",
+            "An Entry map has no zone exit: the line ends at the evacuation zone's entrance.",
+            exits,
         )
     if len(exits) > 1:
         found += _marked(

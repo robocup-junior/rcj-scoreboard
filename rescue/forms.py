@@ -13,8 +13,9 @@ from core.numbering import order_choices_naturally
 from core.teams.csv_import import JSON_NUL_ERROR, ParsedImport, contains_nul, decode_upload
 from core.web.widgets import PickList
 from rescue.constants import (
-    RESCUE_MAZE_LEAGUE_TYPE_CHOICES,
-    RESCUE_MAZE_LEAGUE_TYPE_STANDARD,
+    RESCUE_LEAGUE_TYPE_CHOICES,
+    RESCUE_LEAGUE_TYPE_ENTRY,
+    RESCUE_LEAGUE_TYPE_STANDARD,
     RESCUE_STAGE_TYPE_CHOICES,
 )
 from rescue.elements.schema import role_tiles
@@ -188,6 +189,25 @@ class _MapEditorForm(forms.ModelForm):
     definition_json = forms.CharField(
         required=False, widget=forms.HiddenInput(attrs={"data-map-definition-input": "true"})
     )
+    league_type = forms.ChoiceField(
+        choices=RESCUE_LEAGUE_TYPE_CHOICES,
+        initial=RESCUE_LEAGUE_TYPE_STANDARD,
+        widget=PickList(
+            single=True, label="League type", option_attrs={"data-map-league-type": "true"}
+        ),
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        existing = self.instance.definition if self.instance.pk else {}
+        if isinstance(existing, dict) and existing.get("league_type"):
+            self.fields["league_type"].initial = existing["league_type"]
+        elif self.instance.stage_id and self._league_is_entry():  # a new map: its league's type
+            self.fields["league_type"].initial = RESCUE_LEAGUE_TYPE_ENTRY
+
+    def _league_is_entry(self) -> bool:
+        config = getattr(self.instance.stage.league, "rescue_config", None)
+        return bool(config) and config.subleague.endswith("_entry")
 
     def clean_definition_json(self):
         raw = self.cleaned_data.get("definition_json") or "{}"
@@ -214,8 +234,8 @@ class _MapEditorForm(forms.ModelForm):
 
 
 class RescueMapEditorForm(_MapEditorForm):
-    """Save the Line builder's map document. The form's own fields (name, live and dead victims)
-    are authoritative and replace the document's; the size is the document's (the row's width,
+    """Save the Line builder's map document. The form's own fields (name, league type, live and dead
+    victims) are authoritative and replace the document's; the size is the document's (the row's width,
     length and height follow it); the path summary (how many
     passages, the stretch the evacuation zone's lack of progress counts) is worked out from the
     route. The document embeds its element types."""
@@ -239,6 +259,7 @@ class RescueMapEditorForm(_MapEditorForm):
             or "name" not in cleaned
             or "live_victims" not in cleaned
             or "dead_victims" not in cleaned
+            or "league_type" not in cleaned
         ):
             return cleaned
         try:
@@ -248,6 +269,7 @@ class RescueMapEditorForm(_MapEditorForm):
                     "league": "line",
                     "name": cleaned["name"],
                     "finished": False,
+                    "league_type": cleaned["league_type"],
                     "victims": {"live": cleaned["live_victims"], "dead": cleaned["dead_victims"]},
                 }
             )
@@ -307,23 +329,9 @@ class RescueMazeMapEditorForm(_MapEditorForm):
     size is the document's (the row's width, length and height follow it). Maze maps don't use the Line-only live/dead victim capsule columns:
     victims are elements of the document, so those columns stay at their unused model defaults."""
 
-    league_type = forms.ChoiceField(
-        choices=RESCUE_MAZE_LEAGUE_TYPE_CHOICES,
-        initial=RESCUE_MAZE_LEAGUE_TYPE_STANDARD,
-        widget=PickList(
-            single=True, label="League type", option_attrs={"data-map-league-type": "true"}
-        ),
-    )
-
     class Meta:
         model = RescueMap
         fields = ["name"]
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        existing = self.instance.definition if self.instance.pk else {}
-        if isinstance(existing, dict) and existing.get("league_type"):
-            self.fields["league_type"].initial = existing["league_type"]
 
     def clean(self):
         cleaned = super().clean()

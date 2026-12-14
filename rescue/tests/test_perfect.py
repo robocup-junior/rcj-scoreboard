@@ -14,7 +14,7 @@ from rescue.maps import format as map_format
 from rescue.rules import library
 from rescue.rules.graph.evaluate import evaluate
 from rescue.rules.models import RescueRuleSet
-from rescue.tests.line_map_helpers import line_doc
+from rescue.tests.line_map_helpers import ZONE_MARKS, ZONE_ROWS, ZONE_WALLS, line_doc
 
 ENTRIES = {
     e["name"]: e for e in json.loads(library.BUNDLED.read_text(encoding="utf-8"))["rule_sets"]
@@ -40,15 +40,15 @@ def score_of(rules, doc, inputs):
 
 
 # out to a dead end and back: the obstacle and the ramp are driven over in both directions
-LINE_ROWS = ["h* h h dead_w", ". . . {below}"]
+LINE_ROWS = ["h* h h dead_w", ". . . ."]
 LINE_ITEMS = {(1, 0): {"obstacle": 1, "checkpoint": True}, (2, 0): {"ramp": True}}
 
 
 def line_map(*, zone=True):
-    """The course with an evacuation zone (an entrance tile) or, ``zone=False``, without one."""
+    """The course with an evacuation zone (an entrance) or, ``zone=False``, without one."""
     # the zone is the corner cell (3, 1): walled on its west edge, its door on the north
-    rows = [row.format(below="in_n" if zone else ".") for row in LINE_ROWS]
-    return line_doc(rows, LINE_ITEMS, walls=[(3, 1, "west")])
+    marks = {(3, 1): {"zone_entrance": "north"}} if zone else {}
+    return line_doc(LINE_ROWS, {**LINE_ITEMS, **marks}, walls=[(3, 1, "west")])
 
 
 def maze_map(*victims):
@@ -135,6 +135,19 @@ def test_a_map_with_no_evacuation_zone_rescues_nobody_and_has_no_exit_bonus():
     assert maximum_score(rules, plain)["score"] == 95
 
 
+def test_an_entry_map_ends_in_the_zone_so_the_course_after_it_scores_nothing():
+    """D104: the same map with an exit and a checkpoint after the zone: a Standard one goes on to
+    its end tile, an Entry one is over at the entrance."""
+    rules = rule_set("Rescue Line 2026")
+    items = {(0, 0): {"checkpoint": True}, (5, 1): {"checkpoint": True}, **ZONE_MARKS}
+    standard = line_doc(ZONE_ROWS, items, walls=ZONE_WALLS)
+    entry = line_doc(ZONE_ROWS, items, walls=ZONE_WALLS, league_type="entry")
+    assert [maximum_score(rules, doc)["score"] for doc in (standard, entry)] == [
+        126,
+        105,
+    ]  # Entry: nothing after the zone is driven
+
+
 def test_a_perfect_maze_run_identifies_every_victim_with_the_kits_its_state_pays_for():
     rules = rule_set("Rescue Maze 2026/2027")
     doc = maze_map(("phi", {}), ("psi", {}), ("omega", {}))
@@ -210,9 +223,10 @@ def test_a_rule_set_with_an_extra_ticks_input_adds_its_points():
     with_cone, plain = rule_set("Rescue Line 2026", graph), rule_set("Rescue Line 2026")
     cone = {"id": "cone", "name": "Cone", "placement": "icon", "link": {"input": "in_cone"}}
     # a zone (the walled corner cell (2, 1)) is what makes the rescued live victim count
+    zone = {(2, 1): {"zone_entrance": "north"}}
     doc = line_doc(
-        ["h* h goal", ". . in_n"],
-        {(1, 0): {"cone": 1}},
+        ["h* h goal", ". . ."],
+        {(1, 0): {"cone": 1}, **zone},
         walls=[(2, 1, "west")],
         extra_types=[cone],
     )

@@ -430,7 +430,7 @@ class RescuePublishedRound(models.Model):
 
 class RescueTileDesign(models.Model):
     """A Line tile in the site library: a shipped picture or a drawing of shapes, its role (normal,
-    start, end, evacuation zone entrance or exit; D89), the per-tile ``links`` to rule set inputs
+    start, end; D89, D101), the per-tile ``links`` to rule set inputs
     (``[{"input", "count"}]``) and the library rule sets it belongs to. Site level, not audited: it has
     no tournament to log under (as the document types).
 
@@ -453,8 +453,6 @@ class RescueTileDesign(models.Model):
         NORMAL = "normal", "Normal"
         START = "start", "Start"
         END = "end", "End"
-        ZONE_ENTRANCE = "zone_entrance", "Evacuation zone entrance"
-        ZONE_EXIT = "zone_exit", "Evacuation zone exit"
 
     name = models.CharField(max_length=120, unique=True)
     kind = models.CharField(max_length=10, choices=Kind.choices)

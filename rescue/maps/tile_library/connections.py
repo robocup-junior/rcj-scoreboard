@@ -2,7 +2,7 @@
 
 A **design** is the dict (or the :class:`~rescue.models.RescueTileDesign` row) of Round 8 (D67, D68):
 ``kind`` ``"drawing"`` with ``shapes`` (see :mod:`rescue.maps.tile_library.drawing`) or ``"picture"``
-with the committee's ``paths``, plus ``role`` (normal, start, end, zone_entrance, zone_exit; D89).
+with the committee's ``paths``, plus ``role`` (normal, start, end; D89).
 
 An **edge point** is ``{"side": "north" | "east" | "south" | "west", "at": mm}``: ``at`` runs along
 the side from the left (north, south) or the top (east, west), 0 to 300. A drawing's are the points
@@ -50,14 +50,9 @@ LEGACY = {NORTH: "top", EAST: "right", SOUTH: "bottom", WEST: "left"}
 FROM_LEGACY = {v: k for k, v in LEGACY.items()}
 READING = (WEST, NORTH, EAST, SOUTH)  # the order the editor names sides in
 ROTATIONS = (0, 90, 180, 270)
-ROLES = ("normal", "start", "end", "zone_entrance", "zone_exit")
+ROLES = ("normal", "start", "end")
 #: What the sentences call a role.
-ROLE_NAMES = {
-    "start": "start",
-    "end": "end",
-    "zone_entrance": "evacuation zone entrance",
-    "zone_exit": "evacuation zone exit",
-}
+ROLE_NAMES = {"start": "start", "end": "end"}
 #: The way a robot heads for a marker's ``angle``.
 HEADING = {0: (1, 0), 90: (0, 1), 180: (-1, 0), 270: (0, -1)}
 EDGE_MM = 1.0  # a line point this near the border is on it
@@ -504,16 +499,15 @@ def neighbours_match(
 
 def check_design(design) -> list[str]:
     """The problems of a design, as plain sentences (none: fine). A picture is the committee's and
-    is not checked. A start, end, entrance or exit tile has exactly one connection (its line begins
-    or ends inside the tile and meets one edge: for an entrance the edge the line comes in by, for
-    an exit the one it goes on by); every
+    is not checked. A start or end tile has exactly one connection (its line begins
+    or ends inside the tile and meets one edge); every
     other tile's line ends reach an edge or sit in a gap."""
     if _is_picture(design):
         return []
     shapes = _shapes(design)
     role = _get(design, "role", "normal")
     if role not in ROLES:
-        return ["The role is normal, start, end, zone entrance or zone exit."]
+        return ["The role is normal, start or end."]
     ends = _analyse(shapes)[2]
     edges = design_edges(design)
     problems = []

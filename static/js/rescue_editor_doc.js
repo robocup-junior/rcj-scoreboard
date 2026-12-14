@@ -194,8 +194,8 @@
       size: { width: o.width || 4, length: o.length || 4, floors: o.floors || 1 },
       holes: [], types: o.types || [], walls: [], elements: [],
     };
-    if (league === "maze") doc.league_type = "standard";
-    else Object.assign(doc, { start: null, tile_set: { id: "", designs: {} }, tiles: [], path: { count: 0, evacuation_lop_index: 0 }, victims: { live: 0, dead: 0 } });
+    doc.league_type = "standard";
+    if (league === "line") Object.assign(doc, { start: null, tile_set: { id: "", designs: {} }, tiles: [], path: { count: 0, evacuation_lop_index: 0 }, victims: { live: 0, dead: 0 } });
     return doc;
   }
 

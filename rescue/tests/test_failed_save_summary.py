@@ -64,6 +64,7 @@ def test_line_map_editor_save(client):
             "name": "",
             "live_victims": 0,
             "dead_victims": 0,
+            "league_type": "standard",
             "definition_json": json.dumps(cms_maps.from_editor(definition, None)),
         },
     )

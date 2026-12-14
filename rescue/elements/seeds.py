@@ -136,6 +136,28 @@ def _line() -> list[dict]:
         _object("obstacle", "Obstacle", LINE_COMMON, "line", "#7c3aed", "in_obstacle", **counted),
         _object("ramp", "Ramp", LINE_COMMON, "line", "#e8710a", "in_ramp"),
         _object("seesaw", "Seesaw", LINE_COMMON, "line", "#0f766e", "in_seesaw", **counted),
+        # The evacuation zone is its walls plus a door in and a door out (D80, D101): the edge the
+        # element sits on is the door. The effect says it is one; linking either to an input is optional.
+        _object(
+            "zone_entrance",
+            "Evacuation zone entrance",
+            LINE_COMMON,
+            "line",
+            "#dc2626",
+            placement="wall",
+            icon={"kind": "text", "value": "IN"},
+            effects={"zone_entrance": True},
+        ),
+        _object(
+            "zone_exit",
+            "Evacuation zone exit",
+            LINE_COMMON,
+            "line",
+            "#16a34a",
+            placement="wall",
+            icon={"kind": "text", "value": "OUT"},
+            effects={"zone_exit": True},
+        ),
     ]
 
 

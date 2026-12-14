@@ -51,9 +51,10 @@ class BuilderView(TemplateView):
     def get_context_data(self, **kwargs):
         builder = public_builder_context(self.kind)
         form_class = RescueMazeMapEditorForm if self.kind == MAZE else RescueMapEditorForm
-        initial = {"name": builder["map_document"]["name"]}
-        if self.kind == MAZE:
-            initial["league_type"] = builder["map_document"]["league_type"]
+        initial = {
+            "name": builder["map_document"]["name"],
+            "league_type": builder["map_document"]["league_type"],
+        }
         return super().get_context_data(
             **builder,
             public=True,

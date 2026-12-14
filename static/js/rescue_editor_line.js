@@ -159,14 +159,15 @@
     return list.find((p) => !taken.has(p)) || list[0];
   }
 
-  // Add one placement of `typeId` on the placed tile `tile`. A type with a `count` field counts up (an
+  // Add one placement of `typeId` on the placed tile `tile` (the evacuation zone's entrance and exit go
+  // on any tile of the grid: the zone has no tiles). A type with a `count` field counts up (an
   // obstacle, a speed bump); any other type is placed once.
   function placeElement(doc, typeId, tile, where) {
     const type = D.typesOf(doc)[typeId];
     if (!type) throw new PlacementError("That element type is not known here.");
     const name = type.name;
     const spot = D.spotOf(doc, tile);
-    existing(doc, spot);
+    if (!(D.effect(type, "zone_entrance") || D.effect(type, "zone_exit"))) existing(doc, spot);
     const found = doc.elements.filter((e) => e.type === typeId && e.tile.join() === spot.join());
     const counted = countField(type);
     if (found.length && !counted) throw new PlacementError(name + " is already placed there.");

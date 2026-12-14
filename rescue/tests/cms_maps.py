@@ -18,13 +18,9 @@ DEGREES = {"top": 0, "right": 90, "bottom": 180, "left": 270}
 SIDE_OF_DEGREES = {deg: SIDE[cms] for cms, deg in DEGREES.items()}
 #: Maze league types: Entry has no elevated terrain and no victims.
 ENTRY_REFUSED = ("steps", "ramp", "blue")  # the old editor's flag names
-#: The old editor's evacuation flags of a Line tile become the tile roles of the zone's entrance and
-#: exit (D89): the entrance's tile is closed by walls on its other three edges (the door is its north
-#: one), the exit tile's line goes on south.
-ZONE_DESIGNS = {
-    "zone_entrance": {"image": "tile-0.png", "paths": {"north": "north"}, "links": []},
-    "zone_exit": {"image": "tile-0.png", "paths": {"south": "south"}, "links": []},
-}
+#: The old editor's evacuation flags of a Line tile become the zone's entrance and exit (D80): the
+#: entrance's cell is closed by walls on its other three edges (the door is its north one).
+LINE_EXIT = ("zone_exit", "south")
 _RING_COLOURS = COGNITIVE_RINGS["colours"]
 #: What a ring the editor left empty or wrong becomes: the colour worth nothing.
 _RING_ZERO = next(c for c, v in _RING_COLOURS.items() if v == 0)
@@ -217,13 +213,6 @@ def _line_document(doc: dict, payload: dict, size, base: dict | None) -> None:
         design_id = str(tile_type.get("_id") or "")
         if not _NAME.match(design_id):
             continue
-        role = (
-            "zone_entrance"
-            if raw.get("evacEntrance") or spot in zone_cells
-            else "zone_exit"
-            if raw.get("evacExit")
-            else None
-        )
         image = tile_type.get("image")
         design = {
             "image": image if isinstance(image, str) and _IMAGE.match(image) else "tile-0.png",
@@ -240,8 +229,6 @@ def _line_document(doc: dict, payload: dict, size, base: dict | None) -> None:
                 if (n := min(max(_int(tile_type.get(path)), 0), 99))
             ],
         }
-        if role:  # the tile keeps its picture; its one connection is what the role asks for
-            design = {**design, **ZONE_DESIGNS[role], "image": design["image"], "role": role}
         design_id = _design_id(designs, design_id, design)
         items = raw.get("items") if isinstance(raw.get("items"), dict) else {}
         for path, type_id in {**LINE_COUNTS, **LINE_FLAGS}.items():
@@ -252,6 +239,8 @@ def _line_document(doc: dict, payload: dict, size, base: dict | None) -> None:
                 elements.append(_element(type_id, spot, 0, **attrs))
         if raw.get("evacEntrance"):
             zone_cells.append(spot)
+        if raw.get("evacExit"):
+            elements.append({**_element(LINE_EXIT[0], spot, LINE_EXIT[1]), "wall": LINE_EXIT[1]})
         tiles.append(
             {
                 "x": spot[0],
@@ -278,19 +267,8 @@ def _line_document(doc: dict, payload: dict, size, base: dict | None) -> None:
     known = {i for i, t in seed_types("line").items() if t["placement"] in ("icon", "fill")}
     doc["elements"] = elements + _marker_elements(payload.get("elements"), size, known, placed)
     doc["walls"] = _kept_walls(base, size) + _zone_walls(zone_cells, size)
-    for spot in zone_cells:  # the entrance is a tile: one the zone cell lacks is placed
-        if spot not in placed and _in(size, *spot):
-            designs["zone_entrance"] = {**ZONE_DESIGNS["zone_entrance"], "role": "zone_entrance"}
-            doc["tiles"].append(
-                {
-                    "x": spot[0],
-                    "y": spot[1],
-                    "z": spot[2],
-                    "design": "zone_entrance",
-                    "rotation": 0,
-                    "mirror": False,
-                }
-            )
+    elements = [_zone_entrance(spot) for spot in zone_cells]
+    doc["elements"] += elements
 
 
 def _side_of(degrees) -> str | None:
@@ -317,6 +295,10 @@ def _coords_of(raw) -> tuple[int, int, int] | None:
     if not isinstance(raw, dict):
         return None
     return _int(raw.get("x")), _int(raw.get("y")), _int(raw.get("z"))
+
+
+def _zone_entrance(spot) -> dict:
+    return {**_element("zone_entrance", spot, "north"), "wall": "north"}
 
 
 def _zone_walls(cells, size) -> list[dict]:

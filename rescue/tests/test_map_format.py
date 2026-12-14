@@ -59,11 +59,8 @@ def test_the_documents_of_the_two_leagues_say_what_they_hold():
     assert {"x": 1, "y": 0, "z": 0, "side": "west"} in maze["walls"]
     assert "tiles" not in maze and maze["holes"] == []
     line = line_doc()
-    assert [(t["rotation"], t["mirror"]) for t in line["tiles"]] == [(0, False)] * 6
-    assert sorted({e["type"] for e in line["elements"]}) == ["checkpoint"]
-    assert [d["role"] for d in line["tile_set"]["designs"].values() if d["role"] != "normal"] == [
-        "zone_entrance"
-    ]
+    assert [(t["rotation"], t["mirror"]) for t in line["tiles"]] == [(0, False)] * 5
+    assert sorted({e["type"] for e in line["elements"]}) == ["checkpoint", "zone_entrance"]
     # the path is worked out from the route, whatever the file says
     assert map_format.read({**line, "path": {"count": 99}})["path"] == line["path"]
 
@@ -283,7 +280,7 @@ def test_a_map_that_breaks_the_shape_is_refused_naming_the_first_problem(data, p
         (lambda d: d["victims"].update(live=True), "live victims must be a whole number"),
         (
             lambda d: d["tile_set"]["designs"]["t0"].update(role="middle"),
-            "the role is normal, start, end, zone_entrance or zone_exit",
+            "the role is normal, start or end",
         ),
         (
             lambda d: d["tile_set"]["designs"]["t0"].update(

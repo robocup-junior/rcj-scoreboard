@@ -1,7 +1,7 @@
 /*
  * The route of a Rescue Line map, live: the twin of rescue/maps/line_route.py (the `Course` and the
- * walk), of rescue/maps/line_zone.py (the evacuation zone: walls plus an entrance tile and an exit
- * tile, the tile roles `zone_entrance` and `zone_exit`) and of the edge-point maths of rescue/maps/tile_library/connections.py (`turn_point`,
+ * walk), of rescue/maps/line_zone.py (the evacuation zone: walls plus an entrance and an exit, never
+ * tiles; elements of types with the `zone_entrance` and `zone_exit` effects, D101) and of the edge-point maths of rescue/maps/tile_library/connections.py (`turn_point`,
  * `neighbours_match`). Proven on the Python's fixtures: rescue/tests/fixtures/line_route.json (the
  * walk), line_zone.json (the zone's tiles) and line_neighbours.json (the neighbour check).
  *
@@ -31,30 +31,29 @@
 
   // --- the evacuation zone (rescue/maps/line_zone.py) -----------------------------------------
 
-  // The placed tiles whose design has `role`, in tile order (floor, row, column): {tile, wall}, `wall`
-  // the side the tile's one connection meets once placed (null when it has not exactly one).
-  function marks(doc, role) {
+  // The placements of types with the effect `name`, in tile order (floor, row, column).
+  function marks(doc, name) {
     if (doc.league !== "line") return [];
-    const found = [];
-    doc.tiles.forEach((t) => {
-      const design = doc.tile_set.designs[t.design];
-      if (design.role !== role) return;
-      const points = turned(normalized(design), t.rotation, t.mirror);
-      found.push({ tile: [t.x, t.y, t.z], wall: points.length === 1 ? points[0].side : null });
-    });
-    return found.sort((a, b) => a.tile[2] - b.tile[2] || a.tile[1] - b.tile[1] || a.tile[0] - b.tile[0]);
+    const types = D.typesOf(doc);
+    return doc.elements.filter((e) => D.effect(types[e.type], name)).sort((a, b) =>
+      a.tile[2] - b.tile[2] || a.tile[1] - b.tile[1] || a.tile[0] - b.tile[0] || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   }
 
-  // The tiles ("x,y,z") of the zone: the flood from the first entrance tile over the grid, stopped by
-  // the drawn walls, the holes, the entrance's door and every exit tile.
+  function isMark(type) {
+    return D.effect(type, ENTRANCE) || D.effect(type, EXIT);
+  }
+
+  // The tiles ("x,y,z") of the zone: the flood from the first entrance over the grid, stopped by the
+  // drawn walls, the holes and the doors (the edges the entrance and the exit sit on).
   function zoneTiles(doc) {
     const entrances = marks(doc, ENTRANCE);
     if (!entrances.length) return new Set();
-    const first = entrances[0].tile;
-    const shut = new Set(entrances[0].wall ? [D.canonicalEdge(first[0], first[1], first[2], entrances[0].wall).join(",")] : []);
-    const blocked = new Set(marks(doc, EXIT).map((e) => D.key(e.tile[0], e.tile[1], e.tile[2])));
+    const exits = marks(doc, EXIT);
+    const edge = (e) => D.canonicalEdge(e.tile[0], e.tile[1], e.tile[2], e.wall).join(",");
+    const shut = new Set([edge(entrances[0])].concat(exits.length ? [edge(exits[0])] : []));
     const walls = new Set(doc.walls.map((w) => [w.x, w.y, w.z, w.side].join(",")));
     const holes = D.holeSet(doc);
+    const first = entrances[0].tile;
     const seen = new Set([D.key(first[0], first[1], first[2])]);
     const stack = [first.slice()];
     while (stack.length) {
@@ -65,7 +64,7 @@
         const ny = y + dy;
         if (nx < 0 || nx >= doc.size.width || ny < 0 || ny >= doc.size.length || holes.has(nx + "," + ny)) return;
         const k = D.key(nx, ny, z);
-        if (seen.has(k) || blocked.has(k)) return;
+        if (seen.has(k)) return;
         const e = D.canonicalEdge(x, y, z, side).join(",");
         if (walls.has(e) || shut.has(e)) return;
         seen.add(k);
@@ -221,20 +220,17 @@
       return D.key(tile.x + dx, tile.y + dy, this.floors.has(place) ? this.floors.get(place) : tile.z);
     }
 
-    // Whether the tile at `place` takes the line in at `enter`: a zone cell from any side, the entrance
-    // tile and an end tile only at their one connection.
     accepts(place, enter) {
+      if (this.zoneTiles.has(place)) return true;
       const tile = this.tiles.get(place);
-      const role = tile ? this.design(tile).role : null;
-      if (this.zoneTiles.has(place) && role !== ENTRANCE) return true;
       if (!tile) return false;
-      if (role === "end" || role === ENTRANCE) return this.edgePoints(tile).some((p) => same(p, enter));
+      const design = this.design(tile);
+      if (design.role === "end") return this.edgePoints(tile).some((p) => same(p, enter));
       return this.leave(tile, enter) !== null;
     }
 
-    // A start tile (or an exit tile, where the line begins again) begins its line inside it.
     startEntry(tile) {
-      if (["start", EXIT].includes(this.design(tile).role)) return this.leave(tile, BEGIN) ? BEGIN : null;
+      if (this.design(tile).role === "start") return this.leave(tile, BEGIN) ? BEGIN : null;
       let found = null;
       this.routes(tile).forEach((r) => {
         if (this.accepts(this.beyond(tile, r.exit.side), across(r.exit))) found = r.enter;
@@ -242,6 +238,16 @@
       const routes = this.routes(tile);
       if (found === null && routes.length) found = routes[0].enter;
       return found;
+    }
+
+    // Where the line begins again on the exit tile: a start-role tile begins inside itself; any other
+    // is entered by the route that comes in by the exit's `door` side, else the first route in side
+    // order north, east, south, west.
+    restartEntry(tile, door) {
+      if (this.design(tile).role === "start") return this.leave(tile, BEGIN) ? BEGIN : null;
+      const routes = this.routes(tile).slice().sort((a, b) => SIDE_ORDER[a.enter.side] - SIDE_ORDER[b.enter.side]);
+      const found = routes.find((r) => r.enter.side === door) || routes[0];
+      return found ? found.enter : null;
     }
 
     // The tiles whose edge points meet this tile's (same point on the touching edge).
@@ -283,7 +289,8 @@
     const start = doc.start;
     let tile = start ? course.tiles.get(D.key(start.x, start.y, start.z)) || null : null;
     let enter = tile ? course.startEntry(tile) : null;
-    const exits = course.zoneTiles.size ? marks(doc, EXIT) : [];
+    // Entry (D104): the run ends in the zone, the line never begins again.
+    const exits = course.zoneTiles.size && doc.league_type !== "entry" ? marks(doc, EXIT) : [];
     const restart = exits.length ? course.tiles.get(D.key(...exits[0].tile)) || null : null;
     const reached = new Set();
     const seen = new Set();
@@ -302,9 +309,9 @@
       if (isGoal(course.design(tile))) { end = "goal"; break; }
       if (!out) { end = "left"; break; }
       const beyond = course.beyond(tile, out.side);
-      if (course.zone(beyond) && course.accepts(beyond, across(out))) {
+      if (course.zone(beyond)) {
         passage.zone = true;
-        enter = restart && !restarted ? course.startEntry(restart) : null;
+        enter = restart && !restarted ? course.restartEntry(restart, exits[0].wall) : null;
         end = "zone";
         tile = restart;
         restarted = true;

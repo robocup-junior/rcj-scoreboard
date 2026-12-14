@@ -352,24 +352,6 @@ def test_a_normal_tile_with_no_loose_ends_has_no_problems(shapes):
     assert connections.check_design(design(*shapes)) == []
 
 
-ONE_CONNECTION_ROLES = ["start", "end", "zone_entrance", "zone_exit"]
-
-
-@pytest.mark.parametrize("role", ONE_CONNECTION_ROLES)
-def test_every_role_but_normal_has_exactly_one_connection(role):
-    one = (line((150, 150), (300, 150)), START_BOX)
-    assert connections.check_design(design(*one, role=role)) == []
-    (many,) = connections.check_design(design(ACROSS, START_BOX, role=role))
-    assert "exactly one connection" in many and "2 edge points" in many
-    # a plain line is enough: the builders show the role, the drawing need not look different
-    assert connections.check_design(design(line((150, 150), (300, 150)), role=role)) == []
-
-
-def test_a_zone_role_is_named_in_the_sentences_in_words():
-    (many,) = connections.check_design(design(ACROSS, START_BOX, role="zone_entrance"))
-    assert many.startswith("The evacuation zone entrance tile has exactly one connection")
-
-
 def test_a_start_or_end_tile_has_exactly_one_connection():
     one = (line((150, 150), (300, 150)), START_BOX)
     assert connections.check_design(design(*one, role="start")) == []
@@ -383,7 +365,7 @@ def test_a_start_or_end_tile_has_exactly_one_connection():
 
 def test_a_bad_role_is_one_problem_and_a_picture_is_not_checked():
     assert connections.check_design(design(ACROSS, role="goal")) == [
-        "The role is normal, start, end, zone entrance or zone exit."
+        "The role is normal, start or end."
     ]
     assert (
         connections.check_design({"kind": "picture", "paths": {"left": "left"}, "role": "start"})

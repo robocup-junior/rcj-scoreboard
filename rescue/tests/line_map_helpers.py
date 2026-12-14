@@ -2,9 +2,8 @@
 
 ``line_doc(["h* h dead_w"])``: one row of three tiles, ``*`` marks the start tile, ``.`` is no tile
 (a cell of the evacuation zone has none). ``elements`` puts things on tiles: ``{(x, y): {"obstacle":
-1, "checkpoint": True}}``. The evacuation zone's entrance and exit are tiles of a role (D89): ``in_n`` is
-an entrance tile whose one connection (its door) is the north edge, ``out_e`` an exit tile whose line
-goes on east; ``in_e``, ``out_s`` and so on for the other sides.
+1, "checkpoint": True}}``; a type placed on a tile edge takes the side: ``{"zone_entrance": "north"}``
+(the evacuation zone's entrance and exit, D101; they need no placed tile).
 ``walls``: ``[(x, y, "north" | "west")]``. The designs (rotation 0 everywhere) name the sides the
 line joins. The map embeds the library's seed types of the Line league (and ``extra_types``).
 """
@@ -31,25 +30,24 @@ DESIGNS = {
     # the end tile takes the line in from any side (a test tile: a real one has one connection)
     "goal": {"paths": {"west": "east", "north": "south"}, "role": "end"},
     "stub": {"paths": {"west": "east", "east": "west"}},
-    **{
-        f"{short}_{side[0]}": {"paths": {side: side}, "role": role}
-        for short, role in (("in", "zone_entrance"), ("out", "zone_exit"))
-        for side in ("north", "east", "south", "west")
-    },
 }
 
 
-# A zone of cells (1, 1) to (3, 1): the entrance tile on (1, 1), its door the north edge where the line
-# comes in, the exit tile (4, 1) beside the zone, and walls round the rest of its border. Row 0 runs to
-# the entrance, the line begins again on (4, 1) and goes on east.
-ZONE_ROWS = ["h* ws . . . .", ". in_n . . out_e goal", ". . . . . ."]
+# A zone of cells (1, 1) to (3, 1), no tiles on them: the entrance on the north edge of (1, 1), where
+# the line comes in, the exit on the west edge of the tile (4, 1) beside the zone, and walls round
+# the rest of its border. Row 0 runs to the entrance, the line begins again on (4, 1).
+ZONE_ROWS = ["h* ws . . . .", ". . . . h goal", ". . . . . ."]
+ZONE_MARKS = {(1, 1): {"zone_entrance": "north"}, (4, 1): {"zone_exit": "west"}}
 ZONE_WALLS = [(1, 1, "west"), (2, 1, "north"), (3, 1, "north")] + [
     (x, 2, "north") for x in (1, 2, 3)
 ]
 
 
-def line_doc(rows, elements=None, *, walls=(), extra_designs=None, extra_types=()):
-    """The map document of ``rows`` (a list of strings of design names, see the module doc)."""
+def line_doc(
+    rows, elements=None, *, walls=(), extra_designs=None, extra_types=(), league_type="standard"
+):
+    """The map document of ``rows`` (a list of strings of design names, see the module doc);
+    ``league_type``: ``standard`` or ``entry`` (D104)."""
     designs = {**DESIGNS, **(extra_designs or {})}
     tiles, start = [], None
     for y, row in enumerate(rows):
@@ -81,6 +79,7 @@ def line_doc(rows, elements=None, *, walls=(), extra_designs=None, extra_types=(
             "format": map_format.FORMAT,
             "version": map_format.VERSION,
             "league": "line",
+            "league_type": league_type,
             "size": {"width": max(len(r.split()) for r in rows), "length": len(rows)},
             "start": start,
             "types": [*seed_types("line").values(), *extra_types],

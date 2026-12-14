@@ -15,6 +15,7 @@ file carries every design its tiles use.
 from __future__ import annotations
 
 from rescue.maps import format as map_format
+from rescue.maps import line_zone
 from rescue.maps.elements import PlacementError
 from rescue.maps.maze_placement import canonical_edge, is_border, spot_of
 
@@ -126,7 +127,8 @@ def _next_id(doc: dict, type_id: str, spot) -> str:
 
 
 def place_element(doc: dict, type_id: str, tile) -> dict:
-    """Add one placement of ``type_id`` on the placed tile ``tile``. A type with a ``count`` field counts
+    """Add one placement of ``type_id`` on the placed tile ``tile`` (the evacuation zone's entrance and
+    exit go on any tile of the grid: the zone has no tiles, D80). A type with a ``count`` field counts
     up (an obstacle, a speed bump); any other type is placed once. A floor change goes through
     :func:`rescue.maps.maze_placement.set_floor_change`."""
     from rescue.maps import maze_placement as placing
@@ -136,7 +138,8 @@ def place_element(doc: dict, type_id: str, tile) -> dict:
         raise PlacementError("That element type is not known here.")
     name = element_type["name"]
     spot = spot_of(doc, tile)
-    _existing(doc, spot)
+    if not line_zone.is_mark(element_type):
+        _existing(doc, spot)
     found = [e for e in doc["elements"] if e["type"] == type_id and e["tile"] == list(spot)]
     counted = _count_field(element_type)
     if found and counted is None:

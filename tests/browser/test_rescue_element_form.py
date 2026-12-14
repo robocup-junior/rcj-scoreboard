@@ -69,7 +69,7 @@ def test_the_colour_preview_shows_the_type_on_a_tile_in_the_chosen_colour_after_
     page.get_by_text("Fills the whole tile").click()
     shown = page.evaluate(SHOWN)
     assert shown["fill"] == "#12ab9f" and "disc" not in shown
-    page.get_by_text("On a wall of a tile").click()
+    page.get_by_text("On a tile edge").click()
     shown = page.evaluate(SHOWN)
     assert "wall" in shown and shown["disc"] == "#12ab9f"
     assert page.locator('[data-preview="glyph"]').get_attribute("transform") == "translate(50 19)"

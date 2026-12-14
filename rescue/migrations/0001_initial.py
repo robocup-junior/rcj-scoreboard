@@ -223,7 +223,7 @@ class Migration(migrations.Migration):
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
                 ('name', models.CharField(max_length=120, unique=True)),
                 ('kind', models.CharField(choices=[('picture', 'Picture'), ('drawing', 'Drawing')], max_length=10)),
-                ('role', models.CharField(choices=[('normal', 'Normal'), ('start', 'Start'), ('end', 'End'), ('zone_entrance', 'Evacuation zone entrance'), ('zone_exit', 'Evacuation zone exit')], default='normal', max_length=16)),
+                ('role', models.CharField(choices=[('normal', 'Normal'), ('start', 'Start'), ('end', 'End')], default='normal', max_length=16)),
                 ('image', models.CharField(blank=True, help_text='File name under static/images/rescue/line/tiles/ (a picture design).', max_length=80)),
                 ('shapes', models.JSONField(blank=True, default=list)),
                 ('edges', models.JSONField(blank=True, default=list)),

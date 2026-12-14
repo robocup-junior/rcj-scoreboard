@@ -43,7 +43,7 @@
   }
 
   function mount(ed, host, page) {
-    const where = { wall: "on a wall", corner: "in a corner", icon: "on a tile", fill: "paints a tile" };
+    const where = { wall: "on a tile edge", corner: "in a corner", icon: "on a tile", fill: "paints a tile" };
 
     function chip(type, n) {
       const b = el("button", { type: "button", class: "btn med-chip", "data-arm": type.id, "aria-pressed": String(ed.armed === type.id) });
