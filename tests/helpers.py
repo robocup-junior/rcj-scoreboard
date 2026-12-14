@@ -156,6 +156,8 @@ def make_caller(kind, tournament, *, match=None):
         _add_reviewer_rows(user, tournament)
     elif kind in ("referee", "assigned_referee"):
         _link_referee(user, tournament, match if kind == "assigned_referee" else None)
+    elif kind == "junior_exec":
+        _add_junior_exec(user, tournament)
     _assign_reviewer_rows(user, tournament)
     return user
 
@@ -177,6 +179,16 @@ def _add_reviewer_rows(user, tournament):
 
     for league in League.objects.filter(tournament=tournament, league_type=League.Type.RESCUE):
         ReviewerFactory(user=user, league=league)
+
+
+def _add_junior_exec(user, tournament):
+    """A member of the tournament's junior execs group (``core.people.role_edit``)."""
+    from core.people.approval_models import ApprovalGroup
+
+    group, _ = ApprovalGroup.objects.get_or_create(
+        tournament=tournament, name="Junior execs", kind=ApprovalGroup.Kind.JUNIOR_EXECS
+    )
+    group.members.create(user=user)
 
 
 def _limit_to_another_league(assignment):
@@ -212,6 +224,7 @@ CALLER_KINDS = (
     "limited_league_organizer",  # Soccer: League organizer, limited to another soccer league
     "referee",  # linked to a Referee of the tournament, assigned to no match
     "assigned_referee",  # the same, assigned to the ``match`` passed to make_caller
+    "junior_exec",  # in the junior execs group (core.people.role_edit), no seat
 )
 
 

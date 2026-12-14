@@ -1,6 +1,6 @@
 """The changes the Settings tab of Volunteer applications posts: the decision rules and the
-approver groups (organizers), and the draft reminder (anyone who manages volunteers). Each
-change runs under the tournament lock and an archived tournament refuses it."""
+groups, approvers or junior execs (organizers), and the draft reminder (anyone who manages
+volunteers). Each change runs under the tournament lock and an archived tournament refuses it."""
 
 from django.contrib import messages
 from django.contrib.auth import get_user_model
@@ -19,6 +19,15 @@ from core.roles import Cap
 from core.web.nav import safe_next_url
 
 GROUP_NAME_MAX = 60
+
+
+def group_purposes() -> list[tuple[str, str]]:
+    """What a new group is for, as the create form picks it: approving for a side (the side's
+    value), or junior execs."""
+    return [
+        *((side.value, f"Approves for the {side.label.lower()} side") for side in Side),
+        (ApprovalGroup.Kind.JUNIOR_EXECS.value, "Junior execs: edit role descriptions"),
+    ]
 
 
 class _SettingsWrite(CapabilityRequiredMixin, View):
@@ -55,8 +64,8 @@ class ApplicationRulesView(_SettingsWrite):
 
 
 class ApplicationGroupsView(_SettingsWrite):
-    """The approver groups: ``create``, ``add`` a member by e-mail, ``remove`` a member or
-    ``delete`` a group. Only someone already in the tournament can join a group."""
+    """The groups, approvers or junior execs: ``create``, ``add`` a member by e-mail, ``remove``
+    a member or ``delete`` a group. Only someone already in the tournament can join a group."""
 
     required_caps = Cap.TOURNAMENT_SETTINGS
 
@@ -68,25 +77,29 @@ class ApplicationGroupsView(_SettingsWrite):
             "delete": self._delete,
         }.get(request.POST.get("action"))
         if handler is None:
-            return HttpResponseBadRequest("Unknown approver group action.")
+            return HttpResponseBadRequest("Unknown group action.")
         if any(
             not request.POST[key].isdigit() for key in ("group", "member") if key in request.POST
         ):
-            return HttpResponseBadRequest("Unknown approver group or member.")
+            return HttpResponseBadRequest("Unknown group or member.")
         handler(request, tournament)
         return None
 
     def _create(self, request, tournament):
         name = " ".join((request.POST.get("name") or "").split())
-        side = request.POST.get("side")
+        purpose = request.POST.get("purpose")
         if not 0 < len(name) <= GROUP_NAME_MAX:
             messages.error(request, f"A group needs a name of 1 to {GROUP_NAME_MAX} characters.")
         elif tournament.approval_groups.filter(name=name).exists():
             messages.error(request, f'There is already a group called "{name}".')
-        elif side not in Side.values:
-            messages.error(request, "Pick the side the group approves for.")
+        elif purpose not in dict(group_purposes()):
+            messages.error(request, "Pick what the group is for.")
         else:
-            ApprovalGroup.objects.create(tournament=tournament, name=name, side=side)
+            if purpose == ApprovalGroup.Kind.JUNIOR_EXECS:
+                fields = {"kind": ApprovalGroup.Kind.JUNIOR_EXECS}
+            else:
+                fields = {"side": purpose}
+            ApprovalGroup.objects.create(tournament=tournament, name=name, **fields)
             messages.success(request, f'Created the group "{name}".')
 
     def _add(self, request, tournament):

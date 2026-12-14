@@ -216,6 +216,7 @@ class Caller:
     assigned_referee: bool = False
     site_admin: bool = False
     any_region_admin: bool = False
+    junior_exec: bool = False  # in the tournament's junior execs group, and nothing else
 
     @property
     def held(self) -> tuple[str, ...]:
@@ -278,6 +279,7 @@ CALLERS = {
         Caller("limited_league_organizer", elsewhere=("soccer.committee",)),
         Caller("referee", referee_linked=True),
         Caller("assigned_referee", referee_linked=True, assigned_referee=True),
+        Caller("junior_exec", junior_exec=True),
         Caller("host", everything=True),
         Caller("region_admin", everything=True, any_region_admin=True),
         Caller("superuser", everything=True, site_admin=True, any_region_admin=True),

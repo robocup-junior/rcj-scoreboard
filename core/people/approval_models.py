@@ -123,12 +123,20 @@ class ApplicationDraft(models.Model):
 
 
 class ApprovalGroup(models.Model):
-    """A named group of volunteers who approve the applications of one side."""
+    """A named group of volunteers, by ``kind``: approvers of the applications of one side, or
+    junior execs, who edit every role's description while the tournament's approval mode is
+    international (``core.people.role_edit``). Organizers add the members by hand."""
+
+    class Kind(models.TextChoices):
+        APPROVERS = "approvers", "Approvers"
+        JUNIOR_EXECS = "junior_execs", "Junior execs"
 
     tournament = models.ForeignKey(
         "core.Tournament", on_delete=models.CASCADE, related_name="approval_groups"
     )
     name = models.CharField(max_length=60)
+    kind = models.CharField(max_length=12, choices=Kind.choices, default=Kind.APPROVERS)
+    # The side an approvers group approves for; a junior execs group has none.
     side = models.CharField(max_length=13, choices=Side.choices, default=Side.LOCAL)
 
     class Meta:

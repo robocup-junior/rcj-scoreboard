@@ -192,16 +192,20 @@ class VolunteerRoleForm(_AcceptanceTextMixin, _TournamentPinnedForm):
         return cleaned
 
 
-class RoleRulesForm(_AcceptanceTextMixin, _TournamentPinnedForm):
-    """What a committee member changes on a role of their sport: its description and its own
-    acceptance e-mail (its requirements are the view's formset, ``core.forms.role_requirements``).
-    Organizers use :class:`VolunteerRoleForm`, which also renames, moves and merges the role.
-    """
+class RoleDescriptionForm(_TournamentPinnedForm):
+    """What a junior exec changes on any role: its description (``core.people.role_edit``)."""
 
     class Meta:
         model = Role
         fields = ["description"]
         widgets = {"description": forms.Textarea(attrs={"rows": 3})}
+
+
+class RoleRulesForm(_AcceptanceTextMixin, RoleDescriptionForm):
+    """What a committee member changes on a role of their sport: its description and its own
+    acceptance e-mail (its requirements are the view's formset, ``core.forms.role_requirements``).
+    Organizers use :class:`VolunteerRoleForm`, which also renames, moves and merges the role.
+    """
 
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, tournament=tournament, **kwargs)

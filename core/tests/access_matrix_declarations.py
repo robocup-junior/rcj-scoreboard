@@ -7,6 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from core.people.approval_models import ApprovalMode
 from core.roles import ROLES, Cap, Sport
 
 if TYPE_CHECKING:
@@ -707,27 +708,40 @@ _APPLICATION_APPROVER = Rule(
 )
 
 
+def _junior_exec(c, w):
+    """A junior execs group counts only in international mode (``core.people.role_edit``)."""
+    return c.junior_exec and w.tournament.approval_mode == ApprovalMode.INTERNATIONAL
+
+
 def _manages_some_sport(c, w):
-    return c.everything or any(
-        _holds(c, Cap.VOLUNTEERS_MANAGE, sp) for sp in (SOCCER, RESCUE, ONSTAGE)
+    return (
+        c.everything
+        or any(_holds(c, Cap.VOLUNTEERS_MANAGE, sp) for sp in (SOCCER, RESCUE, ONSTAGE))
+        or _junior_exec(c, w)
     )
 
 
 def _manages_role_sport(c, w):
     sport = w.volunteer_role.sport
-    return c.everything or (bool(sport) and _holds(c, Cap.VOLUNTEERS_MANAGE, sport))
+    return (
+        c.everything
+        or (bool(sport) and _holds(c, Cap.VOLUNTEERS_MANAGE, sport))
+        or _junior_exec(c, w)
+    )
 
 
 EXCEPTIONS: dict[str, Rule] = {
     "tournament:roles": Rule(
         _manages_some_sport,
         "volunteers.manage in some sport: an organizer, or a committee of a sport (the page lists "
-        "every role; committees edit only their sport's)",
+        "every role; committees edit only their sport's); and the junior execs in international "
+        "mode, which the world's tournament is not in (test_role_rules.py has that case)",
     ),
     "tournament:role_edit": Rule(
         _manages_role_sport,
         "volunteers.manage in the role's sport: an organizer, or that sport's committee; the "
-        "world's role has no sport, so only organizers pass",
+        "world's role has no sport, so only organizers pass; and the junior execs in "
+        "international mode, which the world's tournament is not in",
     ),
     "inspection:hub": _INSPECTION_HUB,
     "soccer:match_edit": _MATCH_EDIT,

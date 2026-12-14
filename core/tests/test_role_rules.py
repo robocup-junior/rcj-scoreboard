@@ -204,6 +204,33 @@ def test_a_committee_member_sets_the_requirements_of_their_sports_role(client, c
     assert LogEntry.objects.get_for_object(requirement).filter(action=LogEntry.Action.CREATE)
 
 
+@pytest.mark.parametrize("mode", ["international", "regular"])
+def test_a_junior_exec_edits_a_description_only_in_international_mode(client, tournament, mode):
+    tournament.approval_mode = mode
+    tournament.save(update_fields=["approval_mode"])
+    scorer = RoleFactory(tournament=tournament, sport="soccer", name="Scorer", description="Old")
+    user = UserFactory()
+    PersonFactory(tournament=tournament, user=user, status=Person.Status.APPROVED)
+    group = tournament.approval_groups.create(name="Junior execs", kind="junior_execs")
+    group.members.create(user=user)
+    client.force_login(user)
+
+    response = client.post(
+        _url("role_edit", tournament, pk=scorer.pk),
+        {"description": "Keeps the score sheet.", **_rows(tournament, Age="16")},
+    )
+
+    scorer.refresh_from_db()
+    if mode == "regular":
+        assert response.status_code == 403
+        assert scorer.description == "Old"
+        return
+    assert response.status_code == 302
+    assert scorer.description == "Keeps the score sheet."
+    assert not scorer.requirements.exists()  # a junior exec changes only the description
+    assert LogEntry.objects.get_for_object(scorer).filter(action=LogEntry.Action.UPDATE)
+
+
 def test_an_emptied_row_drops_the_requirement(client, chair, tournament):
     scorer = RoleFactory(tournament=tournament, sport="soccer", name="Scorer")
     RoleRequirement.objects.create(

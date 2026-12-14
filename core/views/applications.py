@@ -51,7 +51,7 @@ from core.people.applications import (
     shown_wishes,
 )
 from core.people.approval import A, Move, Refused, plan, record
-from core.people.approval_models import ApprovalMode, PersonComment, Side
+from core.people.approval_models import ApprovalMode, PersonComment
 from core.people.approvers import (
     approver_move,
     notify_hold,
@@ -69,6 +69,7 @@ from core.people.slot_manager import SlotManagerNoticeMixin
 from core.people.updates import keep_application
 from core.roles import SPORTS_ORDERED, Cap, Sport
 from core.views.application_panels import mark_rows
+from core.views.application_settings import group_purposes
 from core.views.volunteer_form import _decision_toast_text, approve, make_referee
 from core.web.nav import safe_next_url
 from core.web.saved_filters import (
@@ -354,7 +355,7 @@ class ApplicationSettingsView(CapabilityRequiredMixin, TemplateView):
             rules_form=ApplicationRulesForm(instance=self.tournament) if organizer else None,
             approval_groups=self.tournament.approval_groups.prefetch_related("members__user"),
             draft_count=unsent_drafts(self.tournament).count(),
-            side_choices=Side.choices,
+            group_purposes=group_purposes(),
             **kwargs,
         )
 
