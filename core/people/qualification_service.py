@@ -6,7 +6,7 @@ Reading a value is ``core.people.role_rules.value_of``.
 from auditlog.models import LogEntry
 from django.db import transaction
 
-from core.activity.audit import audit_context, created_changes, log_bulk
+from core.activity.audit import created_changes, log_bulk, seed_context
 from core.people.qualifications import (
     BUILTINS,
     PersonQualification,
@@ -16,7 +16,8 @@ from core.people.qualifications import (
 
 def ensure_builtin_qualifications(tournament) -> None:
     """Create the tournament's missing built-in qualifications (Age, English): one
-    ``bulk_create`` with a change-log entry per row, like ``ensure_builtin_roles``."""
+    ``bulk_create`` with a change-log entry per row, marked as a seed (``source: system``) like
+    the other rows a tournament starts with (``core.team_events.categories.ensure``)."""
     have = set(
         tournament.qualifications.exclude(person_field="").values_list("person_field", flat=True)
     )
@@ -27,8 +28,7 @@ def ensure_builtin_qualifications(tournament) -> None:
     ]
     if not missing:
         return
-    # "seed" lets tests/audit_guard.py accept the bulk write; log_bulk writes the entries.
-    with transaction.atomic(), audit_context(additional_data={"seed": "builtin_qualifications"}):
+    with transaction.atomic(), seed_context("builtin_qualifications"):
         created = Qualification.objects.bulk_create(missing)
         log_bulk(created, action=LogEntry.Action.CREATE, changes_for=created_changes)
 

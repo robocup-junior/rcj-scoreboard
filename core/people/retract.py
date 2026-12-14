@@ -29,8 +29,8 @@ from django.utils import timezone
 from core.people.models import ApplicationMarker, Person
 
 #: What the collector may reach when an application is deleted: their application (wishes, answers,
-#: days, the roles given), the review numbers they offered, their referee record with its
-#: leagues and conflicts, and the event seats of that record.
+#: days, qualification values, the roles given), the review numbers they offered, their referee
+#: record with its leagues and conflicts, and the event seats of that record.
 DELETED_WITH_APPLICATION = frozenset(
     {
         "core.Person",
@@ -38,6 +38,7 @@ DELETED_WITH_APPLICATION = frozenset(
         "core.RoleAssignment",
         "core.RoleAssignment_leagues",
         "core.PersonAvailability",
+        "core.PersonQualification",
         "documents.ReviewOffer",
         "soccer.Referee",
         "soccer.RefereeLeagueEligibility",
