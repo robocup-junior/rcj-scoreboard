@@ -6,8 +6,9 @@ their configs and seed links, tables with their leagues and availability windows
 the inspection profile and checklist amendments, the saved mail texts (the document
 reminder), and the Rescue rounds, fields and run-counting settings, and the rule sets of the Rescue run stages (a copy of each, linked to the new stage), and each league's Ranking
 settings (the Overall parts, how documents count, the soccer Table 1 conversion), the
-interview templates and each league's interview (settings and rubric), and the role
-list (names, sports, leagues, permission sets, the referee mark, which roles are defaults).
+interview templates and each league's interview (settings and rubric), the role
+list (names, descriptions, sports, leagues, permission sets, the referee mark, which roles are
+defaults), and the qualifications with what each role asks for (never anyone's values).
 Dates map by day index (the source's day 1 is the target's day 1); a window or block on
 a day the target does not have is dropped and reported.
 
@@ -29,7 +30,17 @@ from dataclasses import dataclass, field
 
 from core import audience, audience_readers
 from core.mail.models import MailTemplate
-from core.models import Field, FieldType, League, Role, Stage, TeamEvent
+from core.models import (
+    Field,
+    FieldType,
+    League,
+    Qualification,
+    Role,
+    RoleRequirement,
+    Stage,
+    TeamEvent,
+)
+from core.people.qualification_service import ensure_builtin_qualifications
 from core.team_events.models import VENUE_KINDS
 from documents.models import RankingSettings
 from inspection.checklists import copy_checklist
@@ -137,7 +148,8 @@ def copy_setup(source, target) -> CopyReport:
     _copy_inspection(source, target, leagues, report)
     _copy_interviews(source, target, leagues, report)
     _copy_mail_texts(source, target, report)
-    _copy_roles(source, target, leagues, report)
+    roles = _copy_roles(source, target, leagues, report)
+    _copy_qualifications(source, target, roles, report)
     return report
 
 
@@ -478,12 +490,13 @@ def _copy_mail_texts(source, target, report) -> None:
         report.add("message text")
 
 
-def _copy_roles(source, target, leagues, report) -> None:
+def _copy_roles(source, target, leagues, report) -> dict[int, Role]:
     """The role list, never who holds a role. A role the target has already (a built-in role,
     made with the tournament) keeps the target's default choice, made on the create form. A
     built-in role is the target's role carrying the same permission set, or its general
-    referee role, whatever either is named."""
+    referee role, whatever either is named. Returns each source role's pk -> the target's role."""
     defaults = set(source.default_roles.values_list("pk", flat=True))
+    roles = {}
     for role in source.roles.order_by("pk"):
         builtin = None
         if role.permission:
@@ -491,6 +504,7 @@ def _copy_roles(source, target, leagues, report) -> None:
         elif role.is_referee and role.league_id is None:
             builtin = target.roles.filter(is_referee=True, league=None).first()
         if builtin is not None:
+            roles[role.pk] = builtin
             continue
         copy, created = Role.objects.get_or_create(
             tournament=target,
@@ -501,9 +515,47 @@ def _copy_roles(source, target, leagues, report) -> None:
                 "position": role.position,
                 "permission": role.permission,
                 "is_referee": role.is_referee,
+                "description": role.description,
             },
         )
+        roles[role.pk] = copy
         if created:
             report.add("roles")
             if role.pk in defaults:
                 target.default_roles.add(copy)
+    return roles
+
+
+def _copy_qualifications(source, target, roles, report) -> None:
+    """The qualifications and what each role asks for, never anyone's values. A built-in
+    (Age, English) is the target's own, made with the tournament; a custom one with the same
+    name already there is kept as it is."""
+    ensure_builtin_qualifications(target)
+    qualifications = {}
+    for qualification in source.qualifications.order_by("pk"):
+        if qualification.person_field:
+            qualifications[qualification.pk] = target.qualifications.get(
+                person_field=qualification.person_field
+            )
+            continue
+        copy, created = Qualification.objects.get_or_create(
+            tournament=target,
+            name=qualification.name,
+            defaults={
+                "kind": qualification.kind,
+                "levels": list(qualification.levels),
+                "position": qualification.position,
+            },
+        )
+        qualifications[qualification.pk] = copy
+        if created:
+            report.add("qualifications")
+    requirements = RoleRequirement.objects.filter(role__tournament=source).order_by("pk")
+    for requirement in requirements:
+        _, created = RoleRequirement.objects.get_or_create(
+            role=roles[requirement.role_id],
+            qualification=qualifications[requirement.qualification_id],
+            defaults={"minimum": requirement.minimum},
+        )
+        if created:
+            report.add("role requirements")
