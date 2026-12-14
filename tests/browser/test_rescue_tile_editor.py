@@ -129,6 +129,66 @@ def test_a_filled_area_takes_a_swatch_or_a_custom_colour(page, context, live_ser
     expect(page.locator("[data-shape=area]")).to_have_count(2)
 
 
+def _two_bars(page, click):
+    page.keyboard.press("l")
+    click(0, 100)
+    click(300, 100)
+    click(0, 200)
+    click(300, 200)
+    page.keyboard.press("c")
+
+
+def test_select_changes_the_colour_and_width_of_one_drawn_line_and_undo_restores_it(
+    page, context, live_server
+):
+    click = _editor(page, context, live_server)
+    _two_bars(page, click)
+    click(150, 100)
+    expect(page.locator("[data-applies]")).to_have_text("Selected: 1 shape")
+    page.get_by_role("button", name="Red", exact=True).click()
+    page.locator("[data-width]").fill("30")
+    top, bottom = _shapes(page)
+    assert (top["colour"], top["width"]) == ("#d62828", 30)
+    assert (bottom["colour"], bottom["width"]) == ("#000000", 15)
+    page.get_by_role("button", name="Undo").click()  # the width and the colour are one step each
+    assert _shapes(page)[0]["width"] == 15
+    page.get_by_role("button", name="Undo").click()
+    assert _shapes(page)[0]["colour"] == "#000000"
+    expect(page.locator("[data-applies]")).to_have_text("New lines")
+
+
+def test_shift_adds_a_line_to_the_selection_and_a_box_round_lines_selects_them(
+    page, context, live_server
+):
+    click = _editor(page, context, live_server)
+    _two_bars(page, click)
+    click(150, 100)
+    page.keyboard.down("Shift")
+    click(150, 200)
+    page.keyboard.up("Shift")
+    expect(page.locator("[data-applies]")).to_have_text("Selected: 2 shapes")
+    page.locator("[data-width]").fill("8")
+    assert [s["width"] for s in _shapes(page)] == [8, 8]
+    page.locator("[data-canvas]").focus()
+    page.keyboard.press("Escape")
+    expect(page.locator("[data-applies]")).to_have_text("New lines")
+    page.mouse.move(*click_at(page, 20, 60))
+    page.mouse.down()
+    page.mouse.move(*click_at(page, 280, 240))
+    page.mouse.up()
+    expect(page.locator("[data-applies]")).to_have_text("Selected: 2 shapes")
+    page.keyboard.press("Delete")
+    assert _shapes(page) == []
+
+
+def click_at(page, x_mm, y_mm):
+    box = page.locator("[data-canvas]").bounding_box()
+    return (
+        box["x"] + (x_mm + 12) / 324 * box["width"],
+        box["y"] + (y_mm + 12) / 324 * box["height"],
+    )
+
+
 def _tee(page, click):
     """A bar across the tile and a stem down to it from the top: an intersection at the middle."""
     page.keyboard.press("l")

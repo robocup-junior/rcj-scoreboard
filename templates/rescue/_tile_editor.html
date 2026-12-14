@@ -3,6 +3,7 @@
 <div class="tile-editor" data-tile-editor data-preview-url="{{ preview_url }}">
   <div class="tile-editor-tools" role="toolbar" aria-label="Drawing tools">
     <div class="btn-group" role="group" aria-label="Draw">
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-tool="select" aria-pressed="false" title="Select lines: click one or drag a box round several, then change their colour and width (C)">Select</button>
       <button type="button" class="btn btn-sm btn-outline-secondary" data-tool="pen" aria-pressed="false" title="Pen: drag to draw freehand (P)">Pen</button>
       <button type="button" class="btn btn-sm btn-outline-secondary" data-tool="polyline" aria-pressed="false" title="Polyline: click each corner, Enter or double click to finish (B)">Polyline</button>
       <button type="button" class="btn btn-sm btn-outline-secondary" data-tool="line" aria-pressed="false" title="Straight line: click its two ends (L)">Line</button>
@@ -15,6 +16,7 @@
       {% for name, hex in colours.items %}<button type="button" class="btn btn-sm btn-outline-secondary tile-editor-swatch" data-colour="{{ hex }}" aria-pressed="false" title="{{ name|capfirst }}"><span class="tile-editor-chip" style="background:{{ hex }}"></span><span class="visually-hidden">{{ name|capfirst }}</span></button>{% endfor %}
       <label class="btn btn-sm btn-outline-secondary tile-editor-swatch tile-editor-custom" title="Custom colour"><input type="color" data-colour-custom value="#7c3aed" aria-label="Custom colour"></label>
     </div>
+    <span class="tile-editor-field" data-applies role="status" aria-live="polite" title="What the colour and width below change">New lines</span>
     <label class="tile-editor-field">Width <input type="number" class="form-control form-control-sm" data-width value="15" min="1" max="60" step="1" aria-label="Width in mm"> mm</label>
     <label class="tile-editor-field"><input type="checkbox" data-snap checked> Snap to 10 mm</label>
     <div class="btn-group" role="group" aria-label="Change the whole drawing">
@@ -48,7 +50,7 @@
   <details class="tile-editor-help">
     <summary>Keys and what the drawing means</summary>
     <ul>
-      <li>Pick a tool with its letter (P, B, L, A, F, M, E). The colour is one of the swatches or any colour you pick; a marker is always green. Click on the tile, or move the cross with the arrow keys (Shift: 50 mm) and press Space.</li>
+      <li>Pick a tool with its letter (C, P, B, L, A, F, M, E). The Select tool (C) picks drawn lines; the colour and width then change them. The colour is one of the swatches or any colour you pick; a marker is always green. Click on the tile, or move the cross with the arrow keys (Shift: 50 mm) and press Space.</li>
       <li>The dots on the border are the edge points: where a line meets the tile's edge. A line near the edge snaps onto it. Neighbouring tiles must meet at the same point.</li>
       <li>Lines that touch are one track; its edge points are joined. Three or four of them make an intersection. A gap is two lines that each stop inside the tile, facing each other.</li>
       <li>A line may not end inside the tile unless it is a gap, or the tile is a start or end tile. A white line is only paint: it is not a line to follow; a line of any other colour is.</li>

@@ -12,8 +12,9 @@
   var SIZE = 300, PAD = 12, GRID = 10, MARKER = 25, MIN_STEP = 2.5, EDGE_MAGNET = 4;
   var MAX_POINTS = 500, MAX_SHAPES = 500, MAX_MARKERS = 16, MAX_HISTORY = 200;
   var GREEN = '#00a551', BLACK = '#000000';
-  var TOOLS = { p: 'pen', b: 'polyline', l: 'line', a: 'arc', f: 'area', m: 'marker', e: 'eraser' };
+  var TOOLS = { c: 'select', p: 'pen', b: 'polyline', l: 'line', a: 'arc', f: 'area', m: 'marker', e: 'eraser' };
   var HINTS = {
+    select: 'Select: click a line, or drag a box round several (Shift or Ctrl adds); then pick a colour or a width. Delete removes them, Escape lets go.',
     pen: 'Pen: drag over the tile.',
     polyline: 'Polyline: click each corner; Enter or a double click finishes.',
     line: 'Line: click the two ends.',
@@ -60,14 +61,14 @@
     }
     return odd;
   }
-  function hit(s, p) {
+  function hit(s, p, slack) {
     if (s.kind === 'marker') {
       return Math.abs(p[0] - s.points[0][0]) <= MARKER / 2 + 2 && Math.abs(p[1] - s.points[0][1]) <= MARKER / 2 + 2;
     }
     if (s.kind === 'area' && inside(p, s.points)) { return true; }
     var line = polyline(s);
     for (var i = 1; i < line.length; i++) {
-      if (segDist(p, line[i - 1], line[i]) <= Math.max(s.width, 2) / 2 + 2) { return true; }
+      if (segDist(p, line[i - 1], line[i]) <= Math.max(s.width, 2) / 2 + (slack || 2)) { return true; }
     }
     return false;
   }
@@ -87,7 +88,8 @@
     var previewEl = root.querySelector('[data-preview]');
     var csrf = form.querySelector('[name=csrfmiddlewaretoken]');
     var tool = 'line', colour = BLACK, pending = [], cursor = [150, 150], raw = [150, 150], edges = [];
-    var ghostState = null;
+    var ghostState = null, selected = [], band = null, styleKey = null;
+    var appliesEl = root.querySelector('[data-applies]');
     var shapes = [], past = [], future = [], erasing = false, recorded = false, dragging = false;
     var previewTimer = 0, previewSeq = 0;
 
@@ -163,6 +165,20 @@
     function renderOverlay() {
       overlay.textContent = '';
       if (tool === 'marker') { renderGhost(); return; }
+      selected.forEach(function (i) {
+        if (!shapes[i]) { return; }
+        svgEl('path', { d: shapeD(shapes[i]), fill: 'none', stroke: '#2563eb', 'stroke-opacity': 0.45,
+          'stroke-width': Math.max(shapes[i].width || 0, 2) + 5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+          'data-selected': i }, overlay);
+      });
+      if (tool === 'select') {
+        if (band) {
+          svgEl('rect', { x: Math.min(band.from[0], band.to[0]), y: Math.min(band.from[1], band.to[1]),
+            width: Math.abs(band.to[0] - band.from[0]), height: Math.abs(band.to[1] - band.from[1]),
+            fill: '#2563eb', 'fill-opacity': 0.08, stroke: '#2563eb', 'stroke-dasharray': '4 3' }, overlay);
+        }
+        return;
+      }
       var pts = pending.concat(tool === 'eraser' || tool === 'marker' ? [] : [cursor]);
       if (pending.length) {
         svgEl('polyline', { points: pts.map(function (p) { return p.join(','); }).join(' '), fill: 'none',
@@ -210,6 +226,7 @@
       preview();
     }
     function record() {
+      styleKey = null;
       past.push(JSON.stringify(shapes));
       if (past.length > MAX_HISTORY) { past.shift(); }
       future = [];
@@ -222,6 +239,86 @@
       return true;
     }
 
+    // The selected shapes are indices into shapes; anything that reorders or replaces shapes lets go.
+    function setSelection(list) {
+      selected = list;
+      styleKey = null;
+      var lines = selected.filter(function (i) { return shapes[i].kind !== 'area'; });
+      appliesEl.textContent = selected.length
+        ? 'Selected: ' + selected.length + (selected.length === 1 ? ' shape' : ' shapes') : 'New lines';
+      if (selected.length) {
+        var first = shapes[lines.length ? lines[0] : selected[0]];
+        setColour(first.colour);
+        if (lines.length) { widthInput.value = first.width; }
+      }
+      renderOverlay();
+    }
+    // One undo step per run of colour or width changes on the same selection (a colour picker fires many).
+    function restyle(key, change) {
+      if (!selected.length) { return; }
+      if (styleKey !== key) { record(); }
+      styleKey = key;
+      selected.forEach(function (i) { change(shapes[i]); });
+      field.value = JSON.stringify(shapes);
+      renderShapes();
+      renderOverlay();
+      root.querySelector('[data-action=undo]').disabled = !past.length;
+      root.querySelector('[data-action=redo]').disabled = !future.length;
+      preview();
+    }
+    function pickColour(hex) {
+      setColour(hex);
+      restyle('colour', function (s) { if (s.kind !== 'marker') { s.colour = hex; } });
+    }
+    function pickWidth() {
+      var w = width();
+      restyle('width', function (s) { if (s.kind !== 'marker' && s.kind !== 'area') { s.width = w; } });
+    }
+    function pick(p) {
+      for (var i = shapes.length - 1; i >= 0; i--) {
+        if (shapes[i].kind !== 'marker' && hit(shapes[i], p, 3)) { return i; }
+      }
+      return -1;
+    }
+    function inBox(p, b) { return p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3]; }
+    function touches(s, b) {
+      var line = polyline(s);
+      for (var i = 0; i < line.length; i++) {
+        var a = line[i], c = line[i + 1] || a, n = Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1]) / 2.5) || 1;
+        for (var k = 0; k <= n; k++) {
+          if (inBox([a[0] + (c[0] - a[0]) * k / n, a[1] + (c[1] - a[1]) * k / n], b)) { return true; }
+        }
+      }
+      return false;
+    }
+    function endSelect() {
+      var b = band, add = b.add;
+      band = null;
+      var box = [Math.min(b.from[0], b.to[0]), Math.min(b.from[1], b.to[1]), Math.max(b.from[0], b.to[0]), Math.max(b.from[1], b.to[1])];
+      var found = [];
+      if (Math.hypot(b.to[0] - b.from[0], b.to[1] - b.from[1]) < 3) {
+        var i = pick(b.from);
+        if (i >= 0) { found = [i]; }
+      } else {
+        shapes.forEach(function (s, i) { if (s.kind !== 'marker' && touches(s, box)) { found.push(i); } });
+      }
+      if (!add) { setSelection(found); return; }
+      var now = selected.slice();
+      found.forEach(function (i) {
+        var at = now.indexOf(i);
+        if (at < 0) { now.push(i); } else if (found.length === 1) { now.splice(at, 1); }
+      });
+      setSelection(now);
+    }
+    function removeSelected() {
+      if (!selected.length) { return; }
+      record();
+      shapes = shapes.filter(function (s, i) { return selected.indexOf(i) < 0; });
+      selected = [];
+      setSelection([]);
+      changed();
+    }
+
     function pressed(selector, test) {
       root.querySelectorAll(selector).forEach(function (b) {
         b.classList.toggle('is-active', test(b));
@@ -232,6 +329,8 @@
       tool = name;
       ghostState = null;
       pending = [];
+      band = null;
+      if (selected.length) { setSelection([]); }
       pressed('[data-tool]', function (b) { return b.dataset.tool === name; });
       say(HINTS[name]);
       renderOverlay();
@@ -268,12 +367,14 @@
         if (hit(shapes[i], p)) {
           if (!recorded) { record(); recorded = true; }
           shapes.splice(i, 1);
+          selected = [];
           changed();
           return;
         }
       }
     }
     function place(p) {
+      if (tool === 'select') { return; }
       if (tool === 'eraser') { recorded = false; erase(p); return; }
       if (tool === 'marker') {
         if (shapes.filter(function (s) { return s.kind === 'marker'; }).length >= MAX_MARKERS) {
@@ -315,6 +416,7 @@
       svg.setPointerCapture(e.pointerId);
       raw = pointer(e);
       cursor = snap(raw);
+      if (tool === 'select') { band = { from: raw, to: raw, add: e.shiftKey || e.ctrlKey || e.metaKey }; return; }
       if (tool === 'pen') { pending = []; dragging = true; }
       if (tool === 'eraser') { erasing = true; recorded = false; erase(cursor); return; }
       place(cursor);
@@ -322,6 +424,7 @@
     svg.addEventListener('pointermove', function (e) {
       raw = pointer(e);
       cursor = snap(raw);
+      if (band) { band.to = raw; }
       if (erasing) { erase(cursor); }
       if (dragging) {
         var last = pending[pending.length - 1];
@@ -333,6 +436,7 @@
     });
     svg.addEventListener('pointerup', function () {
       erasing = false;
+      if (band) { endSelect(); }
       if (dragging) { dragging = false; finish(); }
     });
     svg.addEventListener('dblclick', function () { if (tool === 'polyline' || tool === 'area') { finish(); } });
@@ -360,6 +464,7 @@
         future.push(JSON.stringify(shapes));
         shapes = JSON.parse(past.pop());
         pending = [];
+        setSelection([]);
         changed();
       },
       redo: function () {
@@ -367,12 +472,14 @@
         past.push(JSON.stringify(shapes));
         shapes = JSON.parse(future.pop());
         pending = [];
+        setSelection([]);
         changed();
       },
       clear: function () {
         if (!shapes.length) { return; }
         record();
         shapes = [];
+        setSelection([]);
         changed();
       }
     };
@@ -380,9 +487,10 @@
       b.addEventListener('click', function () { setTool(b.dataset.tool); });
     });
     root.querySelectorAll('[data-colour]').forEach(function (b) {
-      b.addEventListener('click', function () { setColour(b.dataset.colour); });
+      b.addEventListener('click', function () { pickColour(b.dataset.colour); });
     });
-    customColour.addEventListener('input', function () { setColour(customColour.value.toLowerCase()); });
+    customColour.addEventListener('input', function () { pickColour(customColour.value.toLowerCase()); });
+    widthInput.addEventListener('input', pickWidth);
     root.querySelectorAll('[data-role]').forEach(function (b) {
       b.addEventListener('click', function () { setRole(b.dataset.role); });
     });
@@ -409,7 +517,11 @@
         place(snap(cursor));
       } else if (e.target === svg && e.key === 'Enter') {
         finish();
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selected.length) {
+        removeSelected();
       } else if (e.key === 'Escape') {
+        if (selected.length) { setSelection([]); }
+        band = null;
         pending = [];
         dragging = false;
         renderOverlay();
