@@ -225,6 +225,9 @@ TAGS: dict[str, Tags] = {
     "core.PersonAvailability": Tags(SETUP, referees=("person__referee__pk",)),
     "core.RoleAssignment": _none(ACCESS, "a role a person holds; its role may carry permissions"),
     "core.TodoDismissal": _none(SETUP, "the to-do list is shared by the whole tournament"),
+    "core.Screen": _none(SETUP, "a TV at the venue; its configurations may show any league"),
+    "core.ScreenGroup": _none(SETUP, "TVs that show the same pages, tournament-wide"),
+    "core.ScreenConfig": _none(SETUP, "a saved display choice, usually across several leagues"),
     "soccer.Match": Tags(
         GAMEPLAY,
         leagues=("stage__league_id",),

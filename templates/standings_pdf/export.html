@@ -16,8 +16,8 @@
             <li>{{ table.title }} <span class="muted">· {{ table.rows|length }} row{{ table.rows|length|pluralize }}</span></li>
           {% endfor %}</ul>
           <div class="d-flex flex-wrap gap-2">
-            {% if saved %}<a class="btn btn-primary" data-branded href="?download=branded">Download with template</a>{% endif %}
-            <a class="btn {% if not saved %}btn-primary{% endif %}" href="?download=plain">Download plain PDF</a>
+            {% if saved %}<a class="btn btn-primary" data-branded href="{% querystring download='branded' %}">Download with template</a>{% endif %}
+            <a class="btn {% if not saved %}btn-primary{% endif %}" href="{% querystring download='plain' %}">Download plain PDF</a>
           </div>
           <p class="form-text mb-0">Long tables continue on a new sheet with the same headings and artwork.</p>
         {% else %}
@@ -34,6 +34,7 @@
         <noscript>Turn on JavaScript to place the table on your PDF.</noscript>
         <form data-pdf-form method="post" enctype="multipart/form-data" hidden>
           {% csrf_token %}
+          {% if saved %}<input type="hidden" name="digest" value="{{ saved.digest }}">{% endif %}
           {% include "standings_pdf/_placement.html" with area="Table area" hint="Leave space for the heading inside the box." %}
           <div role="status" class="form-text" data-pdf-status></div>
         </form>

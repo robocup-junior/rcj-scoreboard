@@ -30,6 +30,7 @@ from core.views import (
     referee,
     referee_calendar,
     referee_import,
+    screens,
     setup_breaks,
     setup_modules,
     setup_reminders,
@@ -47,6 +48,7 @@ from core.views import (
     team_import,
     todo,
     tournament,
+    venue_screen,
     volunteer_form,
     volunteer_peers,
 )
@@ -78,7 +80,6 @@ stage_patterns = [
     ),
     path("edit/", stage.StageUpdateView.as_view(), name="stage_edit"),
     path("delete/", stage.StageDeleteView.as_view(), name="stage_delete"),
-    path("next/new/", stage.StageCreateNextView.as_view(), name="stage_create_next"),
     path("entries/", include(entry_patterns)),
     path("unfreeze/", stage_entry.StageUnfreezeView.as_view(), name="stage_unfreeze"),
     path(
@@ -143,7 +144,6 @@ league_patterns = [
     path("", league.LeagueDetailView.as_view(), name="league_detail"),
     path("edit/", league.LeagueUpdateView.as_view(), name="league_edit"),
     path("delete/", league.LeagueDeleteView.as_view(), name="league_delete"),
-    path("stages/new/", stage.StageCreateView.as_view(), name="stage_create"),
     path("stages/reorder/", stage.StageReorderView.as_view(), name="stage_reorder"),
     path(
         "stages/suggested/apply/",
@@ -344,6 +344,40 @@ urlpatterns = [
     path("leagues/reorder/", league.LeagueReorderView.as_view(), name="league_reorder"),
     path("leagues/<str:abbrev>/", include(league_patterns)),
     path("calendar/", calendar.CalendarView.as_view(), name="calendar"),
+    path("screen/", venue_screen.VenueScreenView.as_view(), name="venue_screen"),
+    path("screen/<slug:code>/", screens.SavedScreenView.as_view(), name="saved_screen"),
+    path("screens/", screens.ScreensView.as_view(), name="screens"),
+    path("screens/new/", screens.ScreenCreateView.as_view(), name="screen_create"),
+    path("screens/<int:pk>/edit/", screens.ScreenUpdateView.as_view(), name="screen_edit"),
+    path("screens/<int:pk>/delete/", screens.ScreenDeleteView.as_view(), name="screen_delete"),
+    path(
+        "screens/groups/new/", screens.ScreenGroupCreateView.as_view(), name="screen_group_create"
+    ),
+    path(
+        "screens/groups/<int:pk>/edit/",
+        screens.ScreenGroupUpdateView.as_view(),
+        name="screen_group_edit",
+    ),
+    path(
+        "screens/groups/<int:pk>/delete/",
+        screens.ScreenGroupDeleteView.as_view(),
+        name="screen_group_delete",
+    ),
+    path(
+        "screens/configurations/new/",
+        screens.ScreenConfigCreateView.as_view(),
+        name="screen_config_create",
+    ),
+    path(
+        "screens/configurations/<int:pk>/edit/",
+        screens.ScreenConfigUpdateView.as_view(),
+        name="screen_config_edit",
+    ),
+    path(
+        "screens/configurations/<int:pk>/delete/",
+        screens.ScreenConfigDeleteView.as_view(),
+        name="screen_config_delete",
+    ),
     path("calendar/public/", tournament.PublicCalendarDataView.as_view(), name="public_calendar"),
     path("calendar/paint/", calendar.CalendarPaintView.as_view(), name="calendar_paint"),
     path("calendar/grid-size/", calendar.CalendarGridSizeView.as_view(), name="calendar_grid_size"),
