@@ -108,6 +108,10 @@ def test_ck_setup3_16_to_22_markers_on_setup_options(host_page, smoke, screensho
     # and back: ticking the role again marks it default, unticking Public likewise
     first_role.locator('input[type="checkbox"]').check()
     expect(first_role).to_have_attribute("data-chip", "default")
+    # The open list covers the Public box and no scroll position clears both it and the sticky
+    # header: a click on Public landed only in the frame after a scroll, before the list moved.
+    host_page.keyboard.press("Escape")
+    expect(roles.locator("[data-pl-pop-panel]")).to_be_hidden()
     public.locator('input[type="checkbox"]').uncheck()
     expect(public.locator("[data-opt-chip]")).to_have_text("default: off")
 
@@ -202,3 +206,21 @@ def test_ck_setup3_69_grid_start_sits_with_the_hours(host_page, smoke):
     # a Rescue league has no grid
     if host_page.locator("input[name=league_type]:not([disabled])").count():
         pick(host_page.locator("#id_league_type"), value="rescue")
+
+
+def test_add_league_asks_what_it_plays_then_fills_in_a_standard_league(host_page, smoke):
+    from core.league_catalog import BY_KEY
+
+    maze = BY_KEY["rescue_maze"]
+    host_page.goto(f"/t/{smoke.tournament.slug}/leagues/new/")
+    # Nothing is picked yet: no standard leagues and no soccer settings until the host answers.
+    expect(host_page.locator("#id_template_rescue_label")).to_be_hidden()
+    expect(host_page.locator("#id_template_soccer_label")).to_be_hidden()
+    expect(host_page.get_by_text("Soccer scoring")).to_be_hidden()
+    pick(host_page.locator("#id_league_type"), value="rescue")
+    expect(host_page.locator("#id_template_rescue_label")).to_be_visible()
+    expect(host_page.locator("#id_template_soccer_label")).to_be_hidden()
+    pick(host_page.locator("#id_template_rescue"), value=maze.key)
+    expect(host_page.locator("#id_name")).to_have_value(maze.name)
+    expect(host_page.locator("#id_abbrev")).to_have_value(maze.abbrev)
+    expect(host_page.locator("#id_template_rescue_label")).to_be_visible()

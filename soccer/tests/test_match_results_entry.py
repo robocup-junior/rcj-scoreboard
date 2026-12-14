@@ -199,7 +199,10 @@ def test_grid_filters(scorer_client, tournament, filter_rows):
 
 def test_date_filter_uses_tournament_timezone(scorer_client, tournament, stage):
     tournament.timezone = "Asia/Tokyo"
-    tournament.save(update_fields=["timezone"])
+    # Tournament days cover the match, so no "outside the tournament dates" to-do names it.
+    tournament.start_date = dt.date(2026, 4, 22)
+    tournament.end_date = dt.date(2026, 4, 23)
+    tournament.save(update_fields=["timezone", "start_date", "end_date"])
     # 22:00 UTC on the 22nd is 07:00 on the 23rd in Tokyo.
     match = MatchFactory(stage=stage, scheduled_start=dt.datetime(2026, 4, 22, 22, tzinfo=dt.UTC))
 

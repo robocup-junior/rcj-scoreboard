@@ -53,6 +53,8 @@ _EMPTY_NAV = {
     "display_name": None,
     "role_label": None,
     "nav_tournament_leagues": [],
+    # The sidebar Displays menu: the Soccer leagues, each with its "Next matches" screen.
+    "nav_next_matches_leagues": [],
     # The Leagues tree: one core.sports.NavSport per sport the tournament has.
     "nav_sports": [],
     # The current page sits in one of nav_sports' branches, which marks it there.
@@ -219,8 +221,9 @@ def people_links(snapshot, slug, view_name, application_count, *, slot_manager=F
 
 
 def has_application_page(user, slug, is_referee) -> bool:
-    """Whether ``/volunteer/`` shows ``user`` more than a closed notice: a referee, an applied or
-    approved person always, a declined one only while requests are open."""
+    """Whether ``/volunteer/`` shows ``user`` more than a closed notice: a referee, an applied
+    person always, an approved one while the tournament is public and not archived, a declined
+    one only while requests are open."""
     if is_referee:
         return True
     person = (
@@ -228,7 +231,10 @@ def has_application_page(user, slug, is_referee) -> bool:
     )
     if person is None:
         return False
-    return person.status != Person.Status.DECLINED or person.tournament.accepts_volunteer_requests
+    tournament = person.tournament
+    if person.status == Person.Status.APPROVED:
+        return tournament.is_public and not tournament.is_archived
+    return person.status == Person.Status.APPLIED or tournament.accepts_volunteer_requests
 
 
 def _tournament_context(user, slug, is_region_admin, request, match):
@@ -303,6 +309,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
     )
     ctx = {
         "nav_tournament_leagues": leagues,
+        "nav_next_matches_leagues": [lg for lg in leagues if lg.league_type == League.Type.SOCCER],
         "nav_has_soccer": any(league.league_type == League.Type.SOCCER for league in leagues),
         "nav_sports": sport_tree(
             leagues,

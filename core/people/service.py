@@ -54,7 +54,7 @@ logger = logging.getLogger(__name__)
 #: add-on gives; results for every match belong to the Soccer committee).
 REFEREE_ROLE = "Soccer: Referee"
 REFEREE_SUMMARY = (
-    "Referees matches (My matches): enters the result of their own matches, no other permissions."
+    "Referees matches (My schedule): enters the result of their own matches, no other permissions."
 )
 
 GENERAL_GROUP_LABEL = "General roles"

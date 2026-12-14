@@ -1,0 +1,45 @@
+{% load picklist_tags %}{% comment %}
+  The venue screen chooser, rendered by {% screen_chooser %} (core.templatetags.screen_tags) in the
+  sidebar's Displays and the public dashboard's Displays card: which leagues and how, then Open shows
+  tournament:venue_screen in a new tab. Sub-leagues sit under their RCJ league; the heading's tick
+  takes the whole league. The GET link holds the leagues and every option, so it can be copied to a
+  TV as it is (core.calendar.screen_setting.Setting.from_query reads it). Nothing ticked:
+  form_checks.js stops the click; the server refuses that link too. A hidden "0" before a checkbox
+  makes an unticked box arrive as "0" (the ticked box's "1" comes last and wins).
+{% endcomment %}
+<form class="screen-chooser" action="{% url 'tournament:venue_screen' slug=tournament.slug %}" method="get" target="_blank" data-checks data-pl-no-submit>
+  <div data-check="picked" data-check-name="leagues" data-check-message="Tick at least one league.">
+    <span class="form-label">Leagues</span>
+    {% picklist "leagues" league_choices label="Leagues" noun="leagues selected" select_all=True empty="No league" id=chooser_id %}
+  </div>
+  <div>
+    <span class="form-label">Show</span>
+    {% picklist "mode" modes single=True selected=default_mode label="Show" empty="Pick one" id=chooser_id|add:"-mode" %}
+  </div>
+  <details class="screen-chooser-more">
+    <summary>More options</summary>
+    <div class="screen-chooser">
+      <div>
+        <span class="form-label">Panels</span>
+        {% picklist "show" panels selected=default_panels label="Panels" noun="panels" empty="No panel" id=chooser_id|add:"-show" %}
+      </div>
+      <div class="form-check">
+        <input type="hidden" name="now" value="0">
+        <input class="form-check-input" type="checkbox" name="now" value="1" id="{{ chooser_id }}-now" checked>
+        <label class="form-check-label" for="{{ chooser_id }}-now">Mark what is playing now</label>
+      </div>
+      <div class="form-check">
+        <input type="hidden" name="qr" value="0">
+        <input class="form-check-input" type="checkbox" name="qr" value="1" id="{{ chooser_id }}-qr" checked>
+        <label class="form-check-label" for="{{ chooser_id }}-qr">QR code to the page</label>
+      </div>
+      {% for name, label, choices, default in options %}
+        <div>
+          <span class="form-label">{{ label }}</span>
+          {% picklist name choices single=True selected=default label=label empty="Pick one" id=chooser_id|add:"-"|add:name %}
+        </div>
+      {% endfor %}
+    </div>
+  </details>
+  <div><button type="submit" class="btn btn-primary">Open</button></div>
+</form>

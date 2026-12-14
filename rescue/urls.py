@@ -59,6 +59,11 @@ urlpatterns = [
         name="stage",
     ),
     path(
+        "leagues/<str:abbrev>/stages/<int:pk>/rescue/status/",
+        setup_views.RescueStageStatusView.as_view(),
+        name="stage_status",
+    ),
+    path(
         "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/",
         map_views.RescueMapListView.as_view(),
         name="stage_maps",

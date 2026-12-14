@@ -335,6 +335,18 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
 
     template_name = "notifications/lookup.html"
 
+    def _row_in_scope(self, state, visible_teams: set[int]) -> bool:
+        """A tracked item shows to a committee only through its own sport: a team item of a
+        league it may mail (to the whole team, or only its members or mentors), a referee item
+        with ``referees.manage``."""
+        scope = (state.current_fp or state.notified_fp or {}).get("_scope") or ()
+        if len(scope) != 2:
+            return False
+        kind, pk = scope
+        if kind in ("team", "team_member", "team_mentor"):
+            return pk in visible_teams
+        return kind == "referee" and self.sees_referees()
+
     def get_context_data(self, **kwargs):
         from core.notifications.planner import plan_tournament
 
@@ -403,9 +415,16 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
         rows, held = [], ""
         if not reasons:
             plans = plan_tournament(self.tournament, timezone.now(), only_email=email, dry_run=True)
+            visible_teams = (
+                None
+                if self.staff.everything
+                else set(self.mail_teams().values_list("pk", flat=True))
+            )
             for plan in plans:
                 held = plan.held
                 for state in plan.save:
+                    if visible_teams is not None and not self._row_in_scope(state, visible_teams):
+                        continue
                     rows.append(
                         {
                             "title": state.title,

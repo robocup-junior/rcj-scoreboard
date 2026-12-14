@@ -1,11 +1,11 @@
 {% load static picklist_tags form_extras ui %}
 <link rel="stylesheet" href="{% static 'css/calendar_app.css' %}">
-{# The calendar component (page and fixtures embed). Context: see core.calendar.component.app_page_context; embed_stage names the stage of an embed; venue is the Fields & rooms page (core.views.locations: locations and venue-wide items, a Show filter, "+ Add fields"). #}
-<div class="cal2{% if embed_stage %} cal2-embed{% endif %}{% if venue %} cal2-venue{% endif %}{% if add_preview %} cal2-addpreview{% endif %}" id="cal-app" data-csrf="{{ csrf_token }}" data-view="{{ view }}" data-level="{{ level }}" data-day="{{ day }}"{% if venue %} data-venue="1"{% endif %}{% if embed_stage %} data-stage="{{ embed_stage }}"{% endif %}{% if compact %} data-compact="1"{% endif %}{% if slice.toggle %} data-slice-toggle="1"{% endif %}{% if slice.tables is not None %} data-slice-tables="{{ slice.tables_csv }}"{% endif %}{% if not slice.events_lane %} data-slice-lane="0"{% endif %}{% if slice.paint %} data-slice-paint="1"{% endif %}{% if grid_size is not None %} data-grid-size-url="{% url 'tournament:calendar_grid_size' slug=tournament.slug %}{% if venue %}?page=venue{% endif %}"{% endif %}>
+{# The calendar component (page and fixtures embed). Context: see core.calendar.component.app_page_context; embed_stage names the stage of an embed; embed_league the league of a league page's embed (core.views.league: that league's items only); venue is the Fields & rooms page (core.views.locations: locations and venue-wide items, a Show filter, "+ Add fields"). #}
+<div class="cal2{% if embed_stage or embed_league %} cal2-embed{% endif %}{% if venue %} cal2-venue{% endif %}{% if add_preview %} cal2-addpreview{% endif %}" id="cal-app" data-csrf="{{ csrf_token }}" data-view="{{ view }}" data-level="{{ level }}" data-day="{{ day }}"{% if venue %} data-venue="1"{% endif %}{% if embed_stage %} data-stage="{{ embed_stage }}"{% endif %}{% if embed_league %} data-league-page="{{ embed_league }}"{% endif %}{% if compact %} data-compact="1"{% endif %}{% if slice.toggle %} data-slice-toggle="1"{% endif %}{% if slice.tables is not None %} data-slice-tables="{{ slice.tables_csv }}"{% endif %}{% if not slice.events_lane %} data-slice-lane="0"{% endif %}{% if slice.paint %} data-slice-paint="1"{% endif %}{% if grid_size is not None %} data-grid-size-url="{% url 'tournament:calendar_grid_size' slug=tournament.slug %}{% if venue %}?page=venue{% endif %}"{% endif %}>
   {# The filter card: the filters on the left, the tools on the right (wrapping below on narrow screens). #}
   <div class="cal2-filtercard">
   <div class="cal2-bar cal2-toolbar" role="toolbar" aria-label="Calendar filters">
-    <div data-day-select title="The day the calendar shows">{% picklist "day" data.days|pairs:"date,full"|and_choice:"tour:Whole tournament" selected=day single=True popover="Day" label="Day" id="cal2-day" %}</div>
+    <div data-day-select title="The day the calendar shows">{% include "calendar/_day_select.html" %}</div>
     {% if venue and show_groups %}
     <details class="cal2-drop cal2-shows" data-drop>
       <summary data-show-summary>Show: all</summary>
@@ -19,18 +19,26 @@
       <button type="button" data-view-btn="calendar" aria-pressed="{% if view == 'calendar' %}true{% else %}false{% endif %}">Calendar</button>
       <button type="button" data-view-btn="list" aria-pressed="{% if view == 'list' %}true{% else %}false{% endif %}">List</button>
     </div>
-    {% if not embed_stage and not venue %}
+    {% if not embed_stage and not embed_league and not venue %}
     <div class="cal2-show" data-calendar-only{% if slice.toggle %} data-slice-hide{% endif %} data-by-select title="One column per location, per person running something, or per team">
       {% picklist "by" by_choices selected=by single=True popover="Show by" label="Show by" id="cal2-by" %}
     </div>
     {% endif %}
-    <details class="cal2-drop cal2-leagues" data-drop data-venue-hide{% if slice.toggle %} data-slice-hide{% endif %}>
+    {# A league page's embed shows its one league: the drop stays (its Clear filters too) but hidden. #}
+    <details class="cal2-drop cal2-leagues" data-drop data-venue-hide{% if slice.toggle %} data-slice-hide{% endif %}{% if embed_league %} hidden{% endif %}>
       <summary data-league-summary>Leagues: all</summary>
       <div class="cal2-dropbox cal2-teambox">
         {% picklist "leagues" league_groups selected=league_picked group="all" option_attrs=league_attrs noun="leagues picked" id="cal2-leagues" rows=9 %}
         <label class="cal2-small"><input type="checkbox" data-league-others{% if league_hide_others %} checked{% endif %}> Hide the other leagues (otherwise they are greyed)</label>
         <p class="cal2-muted">None picked shows every league. A location column with everything hidden collapses.</p>
         <button type="button" class="btn btn-sm" data-clear-filters>Clear filters</button>
+      </div>
+    </details>
+    <details class="cal2-drop cal2-fieldtypes" data-drop{% if slice.toggle %} data-slice-hide{% endif %}>
+      <summary data-field-type-summary>Field types: all</summary>
+      <div class="cal2-dropbox cal2-teambox">
+        {% picklist "field_types" field_type_groups selected=field_type_picked group="all" option_attrs=field_type_attrs noun="field types picked" id="cal2-field-types" rows=9 %}
+        <p class="cal2-muted">None picked shows every location. Otherwise only the fields of the picked types and what is on them; rooms have no type.</p>
       </div>
     </details>
     <details class="cal2-drop cal2-teams" data-drop data-venue-hide{% if slice.toggle %} data-slice-hide{% endif %}>
@@ -40,22 +48,41 @@
         <label class="cal2-small"><input type="checkbox" data-hide-others{% if filters.hide_others %} checked{% endif %}> Hide the others (otherwise they are greyed)</label>
       </div>
     </details>
+    {% if not embed_stage and not venue %}
+    <div class="cal2-chips" role="group" aria-label="Published" data-pub-chips title="Switch a state on to grey everything else; none on shows every item as it is">
+      {% for key, label, on in pub_chips %}<button type="button" class="cal2-chip" data-pub-chip="{{ key }}" aria-pressed="{% if on %}true{% else %}false{% endif %}">{{ label }}</button>{% endfor %}
+    </div>
+    {% endif %}
     {% if slice.toggle %}<button type="button" class="btn cal2-fulltoggle" data-slice-btn aria-pressed="false" title="Show every field, the Calendar items lane and all the toolbars">Full calendar</button>{% endif %}
   </div>
 
   <div class="cal2-bar cal2-tools" role="toolbar" aria-label="Calendar tools">
+    {% if venue and not add_preview and "tournament.settings" in caps %}
+      <a class="btn" href="{% url 'tournament:venue_signs' slug=tournament.slug %}?next={{ request.get_full_path|urlencode }}">Print signs</a>
+    {% endif %}
     {% if venue and can_types %}<a class="btn" href="{% url 'tournament:field_types' slug=tournament.slug %}">Field types</a>{% endif %}
+    <span class="cal2-muted cal2-hint" data-venue-hide>Hold Ctrl or Cmd and click to select or unselect calendar items.</span>
     {% if not venue %}<button type="button" class="btn cal2-toolsbtn" data-tools-btn aria-expanded="false" aria-controls="cal2-toolset">Tools <span class="cal2-caret" aria-hidden="true">&#9662;</span></button>{% endif %}
+    {# The selection controls stay out of the fold: Publish is always one click away. #}
+    <button type="button" class="btn" data-select-all data-venue-hide>Select all</button>
+    {% if can_publish and not venue %}<span class="cal2-pub" data-calendar-publish>
+      <button type="button" class="btn btn-primary" data-pub-open aria-haspopup="menu" aria-expanded="false">Publish <span class="cal2-caret" aria-hidden="true">&#9662;</span></button>
+      <span class="cal2-pubmenu" role="menu" aria-label="Publish" data-pub-menu hidden>
+        <button type="button" role="menuitem" data-pub-pending title="Select the items not published yet and the published ones changed since, then publish them from this menu">Select what waits to be published</button>
+        <button type="button" role="menuitem" data-pub-verb="publish">Publish the selected</button>
+        <button type="button" role="menuitem" data-pub-verb="unpublish">Unpublish the selected</button>
+        <button type="button" role="menuitem" data-pub-verb="hide_placeholders" data-pub-open-side hidden title="Teams and the public see 'Opponent to be decided' where a side is still open">Public: show 'Opponent to be decided'</button>
+        <button type="button" role="menuitem" data-pub-verb="show_placeholders" data-pub-open-side hidden title="Teams and the public see where the open side comes from, such as 'Winner of SF1'">Public: show 'Winner of &hellip;'</button>
+      </span>
+    </span>{% endif %}
     <div class="cal2-toolset" id="cal2-toolset">
     <div class="cal2-seg" role="group" aria-label="Detail" data-calendar-only data-venue-hide>
       <button type="button" data-level-btn="blocks" aria-pressed="{% if level == 'blocks' %}true{% else %}false{% endif %}" title="One block per league and round">Blocks</button>
       <button type="button" data-level-btn="every" aria-pressed="{% if level == 'every' %}true{% else %}false{% endif %}" title="Every match">Every match</button>
     </div>
-    <button type="button" class="btn" data-select-all data-venue-hide>Select all</button>
     <button type="button" class="btn" data-select-area aria-pressed="false" data-calendar-only data-venue-hide>Select area</button>
     <button type="button" class="btn" data-paint-btn aria-pressed="false" data-calendar-only data-venue-hide{% if slice.toggle and not slice.paint %} data-slice-hide{% endif %} title="Drag over a column to say when that field or person is open or closed (available or not); each stroke is saved at once">Open &amp; closed times&hellip;</button>
-    {% if data.canAdd and not venue %}<a class="btn" href="{{ data.urls.publishDrafts }}">Publish drafts</a>{% endif %}
-    {% if not embed_stage and not venue %}
+    {% if not embed_stage and not embed_league and not venue %}
     <a class="btn" href="{% url 'tournament:event_categories' slug=tournament.slug %}">Calendar item categories</a>
     <a class="btn" href="{% url 'tournament:ical_links' slug=tournament.slug %}">Calendar links</a>
     <button type="button" class="btn" data-export-open>Print / Export</button>
@@ -72,7 +99,7 @@
         <p class="cal2-muted">Click a column's name to open that field or room: rename it, change its type and leagues, or delete it. With it open, drag over its column to set when it is open or closed; each stroke is saved at once.</p>
         <p class="cal2-muted">Only calendar items about the whole venue show here (ceremonies, lunch, avoid and try-to-avoid blocks); matches, runs and team items are on the Calendar page.</p>
         {% else %}
-        <p class="cal2-muted">Hold Ctrl or Cmd and click to select or unselect calendar items. Shift-click selects everything between two items. A click selects one; Enter or a double click opens it.</p>
+        <p class="cal2-muted">Shift-click selects everything between two items. A click selects one, a second click unselects it; Enter or a double click opens it.</p>
         <p class="cal2-muted">Open &amp; closed times: drag over a column to mark when that field or person is open or closed; each stroke is saved at once (Undo in the note).</p>
         <div class="cal2-legend" aria-label="Legend">
           <span><i class="lg-warn"></i>drag: warns (amber)</span>
@@ -108,7 +135,7 @@
     <button type="button" class="btn btn-sm" data-shift-pull hidden title="Add the matches this shift collides with to it, until it collides with no other match">Move the colliding matches too</button>
     <button type="button" class="btn btn-sm btn-primary" data-shift-apply>Apply</button>
     <button type="button" class="btn btn-sm" data-shift-cancel>Cancel</button>
-    <ul class="cal2-small cal2-shiftwarn" data-shift-warnings hidden></ul>
+    <div class="cal2-small cal2-shiftwarn" data-shift-warnings hidden></div>
   </div>
 
   <div class="cal2-host{% if grid_size is not None %} cal2-resizable{% endif %}" data-calendar-host{% if view != "calendar" %} hidden{% endif %}{% if grid_size %} style="{% if grid_size.w %}width:{{ grid_size.w }}px;{% endif %}{% if grid_size.h %}height:{{ grid_size.h }}px;{% endif %}"{% endif %}></div>
@@ -135,29 +162,38 @@
   <div class="cal2-bar cal2-selbar cal2-idle" role="toolbar" aria-label="Selection" data-selbar data-venue-hide>
     <strong class="cal2-count" data-sel-count role="status" aria-live="polite">Nothing selected</strong>
     <span class="cal2-bulk" data-bulk-actions>
-      {% if can_publish %}<span class="cal2-pub" data-calendar-publish>
-        <button type="button" class="btn btn-sm btn-primary" data-pub-open aria-haspopup="menu" aria-expanded="false">Publish <span class="cal2-caret" aria-hidden="true">&#9662;</span></button>
-        <span class="cal2-pubmenu" role="menu" aria-label="Publish" data-pub-menu hidden>
-          <button type="button" role="menuitem" data-pub-verb="publish">Publish the selected</button>
-          <button type="button" role="menuitem" data-pub-verb="unpublish">Unpublish the selected</button>
-          <button type="button" role="menuitem" data-pub-verb="hide_placeholders" data-pub-open-side hidden title="Teams and the public see 'Opponent to be decided' where a side is still open">Public: show 'Opponent to be decided'</button>
-          <button type="button" role="menuitem" data-pub-verb="show_placeholders" data-pub-open-side hidden title="Teams and the public see where the open side comes from, such as 'Winner of SF1'">Public: show 'Winner of &hellip;'</button>
-        </span>
-      </span>{% endif %}
       <button type="button" class="btn btn-sm" data-shift-btn disabled title="Move the selected matches or runs earlier or later; the preview draws them on the calendar first">Shift&hellip;</button>
     </span>
     {% if data.canAdd %}<button type="button" class="btn btn-sm" data-rem-btn title="Set the reminders of the selected items, or of everything like them">Reminders&hellip;</button>{% endif %}
     <button type="button" class="btn btn-sm" data-unplace-btn disabled title="Take the selected matches and runs off the calendar (they wait under Matches without a time)">Unplace</button>
-    <button type="button" class="btn btn-sm" data-sel-clear>Unselect all</button>
   </div>
 
+  {% if not venue and not add_preview %}{% include "calendar/_match_panel.html" %}{% endif %}
+
   <section class="cal2-tray panel" data-tray aria-label="Matches without a time" hidden>
-    <div class="panel-head"><div class="panel-title">Matches without a time</div></div>
-    <p class="cal2-muted px-3">Drag one onto a field and a time. Drop a scheduled match here to take it off the calendar.</p>
+    <div class="panel-head">
+      <div class="panel-title">Matches without a time</div>
+      {% if round_groups %}
+      <details class="cal2-drop cal2-rounds" data-drop>
+        <summary data-round-summary>Rounds: all</summary>
+        <div class="cal2-dropbox cal2-teambox">
+          {% picklist "rounds" round_groups group="all" noun="rounds picked" id="cal2-rounds" rows=9 %}
+          <p class="cal2-muted">None picked shows every round.</p>
+        </div>
+      </details>
+      {% endif %}
+    </div>
+    <p class="cal2-muted px-3">Drag one onto a field and a time. Drop a scheduled match here to take it off the calendar. The Leagues and Teams filters of the calendar apply here too.</p>
+    <p class="cal2-muted px-3" data-tray-none hidden>No match of the picked rounds is waiting for a time.</p>
+    <details class="cal2-tray-played" data-tray-played open hidden>
+      <summary>Played matches without a time or field</summary>
+      <ul data-tray-played-list></ul>
+    </details>
+    <p class="cal2-tray-rest-head" data-tray-rest-head hidden>Still to schedule</p>
     <ul data-tray-list></ul>
   </section>
 
-  {% if not embed_stage and not add_preview %}{% include "calendar/_export.html" %}{% endif %}
+  {% if not embed_stage and not embed_league and not add_preview %}{% include "calendar/_export.html" %}{% endif %}
   <dialog id="cal2-publish" aria-labelledby="cal2-publish-h">
     <form method="dialog">
       <h3 id="cal2-publish-h" data-pub-title>Publish</h3>

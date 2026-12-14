@@ -50,6 +50,7 @@ from core.tests.access_matrix_declarations import (
     MEMBERS,
     PORTAL,
     PUBLIC,
+    QUERIES,
     RESCUE,
     SOCCER,
     TOKEN,
@@ -171,27 +172,30 @@ def test_tournament_routes_by_caller(kind, public, settings, tmp_path):
     client = new_client(kind, world)
 
     mismatches = []
+    abbrevs = {sport: league.abbrev for sport, league in world.league.items()}
     for route in TOURNAMENT_ROUTES:
         for sport in route.sports:
-            url = url_for(route, route_kwargs(route, world, sport))
-            for method in ("get", "post"):
-                want = expected_outcome(
-                    route, caller, method.upper(), public=public, sport=sport, world=world
-                )
-                response = send(client, method, url)
-                if note := crash_note(client, response):
-                    mismatches.append(
-                        f"SERVER ERROR {method.upper()} {route.label} [{sport or '-'}] {url} "
-                        f"caller={kind} tournament={'public' if public else 'private'} "
-                        f"(expected {want.name}): {note}"
+            bare = url_for(route, route_kwargs(route, world, sport))
+            queries = (f"?{q.format(**abbrevs)}" for q in QUERIES.get(route.name, ()))
+            for url in (bare, *(bare + query for query in queries)):
+                for method in ("get", "post"):
+                    want = expected_outcome(
+                        route, caller, method.upper(), public=public, sport=sport, world=world
                     )
-                    continue
-                got = observed_outcome(response)
-                if want != got:
-                    mismatches.append(
-                        f"{method.upper()} {route.label} [{sport or '-'}] {url}: "
-                        f"expected {want.name} ({want.value}), got {got.name}"
-                    )
+                    response = send(client, method, url)
+                    if note := crash_note(client, response):
+                        mismatches.append(
+                            f"SERVER ERROR {method.upper()} {route.label} [{sport or '-'}] {url} "
+                            f"caller={kind} tournament={'public' if public else 'private'} "
+                            f"(expected {want.name}): {note}"
+                        )
+                        continue
+                    got = observed_outcome(response)
+                    if want != got:
+                        mismatches.append(
+                            f"{method.upper()} {route.label} [{sport or '-'}] {url}: "
+                            f"expected {want.name} ({want.value}), got {got.name}"
+                        )
     assert not mismatches, f"{kind} on a {'public' if public else 'private'} tournament:\n" + (
         "\n".join(mismatches)
     )
@@ -218,8 +222,8 @@ def _wrong_abbrev_expected(route, caller, method, *, public, sport):
         return _WRONG_ABBREV_HANDLER_STATUS.get(route.name, {}).get(method, 404)
     if caller.anonymous:
         return Outcome.LOGIN
-    # Stage creation resolves a soccer-only league while checking the capability.
-    if route.name in ("tournament:stage_create", "tournament:stage_apply_suggestion"):
+    # Applying a suggested format resolves a soccer-only league while checking the capability.
+    if route.name == "tournament:stage_apply_suggestion":
         return Outcome.NOT_FOUND
     if route.name in EXCEPTIONS:
         assert route.name.startswith("documents:review_"), (

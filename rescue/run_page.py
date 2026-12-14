@@ -27,6 +27,7 @@ from core.concurrency import Stale
 from core.forms.datetime import localize_datetime_fields
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin, archived_response
 from core.models import Field, User
+from core.numbering import order_choices_naturally
 from core.people import service as people
 from core.roles import Cap
 from core.web.nav import safe_next_url
@@ -105,10 +106,12 @@ class RunPageForm(forms.Form):
         # there is refused by the move check, which says why.
         self.fields["field"].queryset = Field.objects.filter(
             Q(pk__in=Field.usable_by(league).values("pk")) | Q(pk=run.field_id)
-        ).order_by("name")
+        )
+        order_choices_naturally(self.fields["field"])
         if run.stage.stage_type in MAP_STAGE_TYPES:
-            self.fields["map"].queryset = run.stage.rescue_maps.order_by("name")
+            self.fields["map"].queryset = run.stage.rescue_maps.all()
             self.fields["map"].label_from_instance = lambda obj: obj.name
+            order_choices_naturally(self.fields["map"])
         else:
             del self.fields["map"]  # Simulation runs have no map.
         choices = [("", "Nobody yet")]

@@ -22,7 +22,7 @@
   <div class="table-wrap">
     <table class="table table-sm table-borderless stack" aria-label="{{ group.label }}">
       <thead>
-        <tr><th>Name</th><th>Subject</th><th>{% if group.key == 'own' %}Saved by{% else %}Scope{% endif %}</th><th style="text-align:right">Actions</th></tr>
+        <tr><th>Name</th><th>Subject</th><th>{% if group.key == 'other' %}Saved by{% else %}Scope{% endif %}</th><th style="text-align:right">Actions</th></tr>
       </thead>
       <tbody>
         {% for t in group.templates %}
@@ -31,7 +31,7 @@
             <td>{{ t.subject }}</td>
             <td>
               {% if t.is_system %}<span class="pill mute">System (read-only)</span>
-              {% elif group.key == 'own' %}{% if t.created_by %}{{ t.created_by.get_full_name|default:t.created_by.email }}{% endif %}
+              {% elif group.key == 'other' %}{% if t.created_by %}{{ t.created_by.get_full_name|default:t.created_by.email }}{% endif %}
               {% else %}<span class="pill accent">This tournament</span>{% endif %}
             </td>
             <td class="stack-actions" style="text-align:right">

@@ -11,7 +11,7 @@ from core.models import TeamEvent
 from core.publish.state import set_published
 from core.tests.factories import TeamFactory, UserFactory
 from rescue.models import RescueRun, RunPerson
-from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
+from rescue.tests.factories import RescueFieldFactory, RescueMapFactory, RescueRunFactory
 from rescue.tests.views_helpers import _rescue_league, _run_stage
 from soccer.tests.scheduling_helpers import at
 from tests.helpers import give_permission, pick_rows
@@ -339,3 +339,15 @@ def test_a_run_without_a_map_starts_the_map_list_empty_and_saving_the_time_keeps
     assert r.status_code == 400 and "required" in r.content.decode().lower()
     w.run.refresh_from_db()
     assert w.run.map_id is None and w.run.field == w.f1  # nothing was saved
+
+
+def test_the_field_and_map_lists_are_in_natural_order(host_client, w):
+    line10 = RescueFieldFactory(tournament=w.t, name="Line 10")
+    for name in ("Map 10", "Map 2"):
+        RescueMapFactory(stage=w.stage, name=name)
+    page = host_client.get(page_url(w.run)).content.decode()
+
+    fields = [value for value, _, _ in pick_rows(page, "field") if value]
+    assert fields == [str(f.pk) for f in (w.f1, w.f2, line10)]
+    maps = [label for _, label, _ in pick_rows(page, "map") if label.startswith("Map ")]
+    assert maps == ["Map 2", "Map 10"]

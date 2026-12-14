@@ -15,6 +15,18 @@
     <span class="pill mute">type {{ stage.stage_type }}</span>
     <span class="pill mute">status {{ stage.get_status_display }}</span>
   </div>
+  {% if "league.configure" in caps %}
+    <form method="post" action="{% url 'rescue:stage_status' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}" class="panel-body" aria-label="Status of {{ stage.name }}">
+      {% csrf_token %}
+      <fieldset class="border-0 p-0 m-0"{% if tournament.is_archived %} disabled{% endif %}>
+        <div class="d-flex flex-wrap gap-2 align-items-end">
+          <div><span class="form-label d-block">Status</span>{{ status_form.status }}</div>
+          {% if not tournament.is_archived %}<button type="submit" class="btn btn-outline-secondary">Save</button>{% endif %}
+        </div>
+        <div class="form-text">While the stage is Draft, teams and the public do not see its runs.</div>
+      </fieldset>
+    </form>
+  {% endif %}
   {% if not is_run_stage and not is_technical_challenge_stage %}
     <p class="muted mt-3" style="padding: 0 16px 16px;">
       This Rescue stage type does not have maps, fields, or runs in the scoreboard-native workflow yet.

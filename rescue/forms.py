@@ -9,6 +9,7 @@ from django.core.exceptions import ValidationError
 
 from core.forms.datetime import localize_datetime_fields
 from core.models import Field, Stage, Team
+from core.numbering import order_choices_naturally
 from core.teams.csv_import import JSON_NUL_ERROR, ParsedImport, contains_nul, decode_upload
 from core.web.widgets import PickList
 from rescue.constants import (
@@ -55,6 +56,18 @@ class RescueStageForm(forms.ModelForm):
     class Meta:
         model = Stage
         fields = ["name", "stage_type"]
+
+
+class RescueStageStatusForm(forms.ModelForm):
+    """A Rescue stage's status (Draft, Open, Complete), set on its stage page.
+
+    Rescue still reads ``Stage.status``: teams and the public never see a draft stage's runs.
+    """
+
+    class Meta:
+        model = Stage
+        fields = ["status"]
+        widgets = {"status": PickList(single=True, label="Status")}
 
 
 def check_attrs(kind, minimum=None, message="", *, required=True, maximum=None) -> dict:
@@ -367,13 +380,14 @@ class RescueRunForm(forms.ModelForm):
         self.stage = stage
         if stage.stage_type not in RUN_STAGE_TYPES:
             raise ValidationError("Runs are only available for Rescue Line/Maze/Simulation stages.")
-        self.fields["round"].queryset = stage.rescue_rounds.order_by("name")
+        self.fields["round"].queryset = stage.rescue_rounds.all()
         self.fields["round"].required = False
         self.fields["team"].queryset = stage.league.teams.order_by("name")
         self.fields["team"].required = False
         # A radio list drops ModelChoiceField's empty_label unless the model field is blank.
         self.fields["round"].empty_label = "No round"
         self.fields["team"].empty_label = "No team yet"
+        order_choices_naturally(self.fields["round"])
 
     def clean(self):
         cleaned = super().clean()
@@ -519,17 +533,17 @@ class RescueScheduleGeneratorForm(forms.Form):
         )
 
         self.fields["teams"].queryset = stage.league.teams.order_by("name")
-        self.fields["rounds"].queryset = stage.rescue_rounds.order_by("name")
+        self.fields["rounds"].queryset = stage.rescue_rounds.all()
         # Like auto-place, the generator never uses a test field.
-        self.fields["fields_"].queryset = (
-            Field.usable_by(stage.league).filter(is_test=False).order_by("name")
-        )
+        self.fields["fields_"].queryset = Field.usable_by(stage.league).filter(is_test=False)
         self.fields["rounds"].label_from_instance = lambda obj: (
             f"{obj.name} · {obj.slot_minutes} min"
         )
-        self.fields["maps"].queryset = stage.rescue_maps.order_by("name")
+        self.fields["maps"].queryset = stage.rescue_maps.all()
         # Every option is of this one stage: the map's name is enough.
         self.fields["maps"].label_from_instance = lambda obj: obj.name
+        for name in ("rounds", "fields_", "maps"):
+            order_choices_naturally(self.fields[name])
         self.fields["judges"].choices = sorted(
             (judges or {}).items(), key=lambda c: c[1].casefold()
         )

@@ -635,44 +635,6 @@ def resolve_match(match, *, version, actor=None, confirmed_kinds=frozenset()):
             raise
 
 
-def overlapping_matches(placement):
-    """Name the fixtures that block a proposed slot for the conflict preview."""
-    match, start, pitch = placement.match, placement.start, placement.field
-    end = start + effective_match_duration(match)
-    team_ids = {match.home_team_id, match.away_team_id} - {None}
-    referee_ids = {ref.pk for ref, _ in placement.assignments}
-    others = (
-        Match.objects.filter(
-            stage__league__tournament=match.stage.league.tournament,
-            scheduled_start__isnull=False,
-            is_bye=False,
-        )
-        .exclude(pk=match.pk)
-        .exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
-        .select_related(
-            "stage__league__tournament__schedule_template",
-            "stage__league__schedule_overrides",
-            "field",
-        )
-        .prefetch_related("match_referees")
-    )
-    collisions = []
-    for other in others:
-        other_start = other.scheduled_start
-        other_end = other_start + effective_match_duration(other)
-        overlap = not (end <= other_start or start >= other_end)
-        field_collision = other.field_id == pitch.pk and overlap
-        people_collision = overlap and (
-            bool(team_ids & {other.home_team_id, other.away_team_id})
-            or bool(
-                referee_ids & {assignment.referee_id for assignment in other.match_referees.all()}
-            )
-        )
-        if field_collision or people_collision:
-            collisions.append(other)
-    return collisions
-
-
 def swap_match_slots(
     a,
     b,
