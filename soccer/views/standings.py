@@ -167,6 +167,14 @@ def _points_table(title, rows, qualifying=None):
     return Table(title, headers, body)
 
 
+def _award_value(row, key):
+    """What a criterion adds: the hand-entered score, else (interview) the computed points."""
+    saved = row.hand_saved[key]
+    if saved is None and key == AwardScore.Criterion.INTERVIEW:
+        saved = row.computed_interview
+    return saved or 0
+
+
 def _award_table(league):
     """The scores that count toward the Overall total, including computed interview points."""
     ranking = award_ranking(league)
@@ -186,7 +194,7 @@ def _award_table(league):
                 row.team.name,
                 floatformat(row.gameplay, -2),
                 floatformat(row.document_points, -2),
-                *(floatformat(row.hand_saved[key] or 0, -2) for key in ranking.criteria),
+                *(floatformat(_award_value(row, key), -2) for key in ranking.criteria),
                 floatformat(row.total, -2) + (" (incomplete)" if row.incomplete else ""),
             ]
             for row in ranking.rows

@@ -56,6 +56,19 @@ def test_soccer_overall_includes_the_award_breakdown(league, stage):
     assert table.rows[0] == ["1", "Alpha", "30", "0", "3", "0", "0", "33"]
 
 
+def test_soccer_overall_shows_computed_interview_points(league):
+    from interviews.tests.factories import InterviewFactory, interviewer_user, score_by_title
+
+    team = TeamFactory(league=league, name="Alpha")
+    interview = InterviewFactory(league=league)
+    # 11 of 22 rubric points: half of the default interview maximum of 5, nothing typed in.
+    person = interviewer_user(league.tournament)
+    score_by_title(interview, team, person, {"Design": 6, "Code": 5, "Teamwork": 0})
+    (table,) = standings_tables(league, None, HOST, overall=True)
+    assert table.headers[4] == "Interview"
+    assert table.rows[0][4] == "2.50"
+
+
 @pytest.fixture
 def rescue_league(tournament):
     return LeagueFactory(tournament=tournament, league_type="rescue")
