@@ -17,7 +17,16 @@ from django.urls import URLPattern, URLResolver, get_resolver
 from core.fields.types import add_type as add_field_type
 from core.ical.links import get_or_create_link
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
-from core.models import BadgeKind, CustomBadge, Enquiry, JoinLink, League, Mailing, TeamEvent
+from core.models import (
+    BadgeKind,
+    CustomBadge,
+    Enquiry,
+    JoinLink,
+    League,
+    Mailing,
+    OutboundEmail,
+    TeamEvent,
+)
 from core.roles import REVIEWER_ROLES, ROLES, Cap, Sport
 from core.team_events.categories import add_category
 from core.teams.contact_kinds import add_kind
@@ -306,6 +315,7 @@ class World:
     volunteer_event: object
     volunteer_request: object
     enquiry: object
+    volunteer_mail: object  # a mail of the volunteer mail record
     export_link: dict  # sport -> an active calendar link of that sport's league
     team_event: dict  # sport -> a team event for that sport's league
     inspection_checklist: object
@@ -442,6 +452,9 @@ def build_world(public: bool) -> World:
         enquiry=Enquiry.objects.create(
             tournament=tournament, source=Enquiry.Source.FORM, from_email="asker@example.org"
         ),
+        volunteer_mail=OutboundEmailFactory(
+            tournament=tournament, team=None, kind=OutboundEmail.Kind.VOLUNTEER
+        ),
         export_link={
             SOCCER: get_or_create_link(tournament, "league", league=so)[0],
             RESCUE: get_or_create_link(tournament, "league", league=rl)[0],
@@ -489,6 +502,7 @@ _PK_KINDS = [
     ("/inspection/checklists/<int:pk>/", "inspection_checklist"),
     ("/calendar/links/<int:pk>/", "export_link"),
     ("/team-events/<int:pk>/", "team_event"),
+    ("/people/applications/mail/<int:pk>/", "volunteer_mail"),
     ("/people/applications/<int:pk>/", "volunteer_request"),
     ("/referees/join-links/<int:pk>/", "join_link"),
     ("/people/join-links/<int:pk>/", "join_link"),
@@ -541,6 +555,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "volunteer_event": world.volunteer_event,
             "volunteer_request": world.volunteer_request,
             "enquiry": world.enquiry,
+            "volunteer_mail": world.volunteer_mail,
             "join_link": world.tournament.join_links.get(),
             "export_link": world.export_link[sport],
             "team_event": world.team_event[sport],
