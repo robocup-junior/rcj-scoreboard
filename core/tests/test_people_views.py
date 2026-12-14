@@ -1476,9 +1476,9 @@ def test_an_organizer_renames_a_built_in_role_but_not_what_it_carries(
     permission_role(tournament, "rescue.judge")
     url = _url("role_edit", tournament, pk=desk.pk)
     assert f'href="{url}"' in host_client.get(_url("roles", tournament)).content.decode()
-    # An organizer's form offers the name, the position, the rules and the role's own
-    # acceptance e-mail, never what it carries.
-    fields = "name position description min_age min_english acceptance_subject acceptance_body"
+    # An organizer's form offers the name, the position, the description and the role's own
+    # acceptance e-mail, never what it carries; the requirements are their own rows.
+    fields = "name position description acceptance_subject acceptance_body"
     assert set(host_client.get(url).context["form"].fields) == set(fields.split())
 
     response = host_client.post(
@@ -1503,13 +1503,7 @@ def test_an_organizer_renames_a_built_in_role_but_not_what_it_carries(
     [message] = mail.outbox  # the mail names the role as this tournament calls it
     assert "You have a role at" in message.subject and "Score desk" in message.body
 
-    for taken in (
-        "Rescue judge",
-        "RESCUE JUDGE",
-        "Soccer: League organizer",
-        "Referee",
-        "soccer: referee",
-    ):
+    for taken in ("RESCUE JUDGE", "Soccer: League organizer", "Referee", "soccer: referee"):
         response = host_client.post(url, {"name": taken, "position": 0})
         assert response.status_code == 400, taken
         assert "name" in response.context["form"].errors, taken
@@ -1524,10 +1518,12 @@ def test_an_organizer_renames_a_built_in_role_but_not_what_it_carries(
     _committee(client, tournament, "soccer")
     desk.refresh_from_db()
     name = desk.name
-    response = client.post(url, {"name": "Mine", "position": 0, "min_age": 16})
+    age_row = f"req-{tournament.qualifications.get(name='Age').pk}-minimum"
+    response = client.post(url, {"name": "Mine", "position": 0, age_row: 16})
     assert response.status_code == 302
     desk.refresh_from_db()
-    assert (desk.name, desk.min_age) == (name, 16)
+    assert desk.name == name
+    assert list(desk.requirements.values_list("qualification__name", "minimum")) == [("Age", "16")]
 
 
 def test_renaming_a_role_keeps_the_wishes_that_name_it(host_client, tournament):

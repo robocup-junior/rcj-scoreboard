@@ -3,7 +3,8 @@
 The Roles page opens to organizers and to the committee of any sport: a committee member sees
 the roles and edits those of their sport (``core.people.role_edit``). A role's edit form opens
 to organizers and to the committee of that role's sport; a committee member gets only the
-description and rules (``RoleRulesForm``), organizers the whole role form. Creating and deleting
+description (``RoleRulesForm``) and the requirements (``core.views.role_requirements``),
+organizers the whole role form. Creating and deleting
 roles stays organizers-only (``RoleEditGate``).
 """
 

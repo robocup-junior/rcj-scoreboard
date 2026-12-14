@@ -446,7 +446,10 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
                 accepted = person.status == Person.Status.APPROVED
                 if accepted:
                     newly = self._approve(person)
-                    if warnings := role_warnings(person, newly):
+                    # A fellow volunteer or group member sees no age, English level or
+                    # qualification value.
+                    shown = newly if self.decider == HOST_OR_COMMITTEE else []
+                    if warnings := role_warnings(person, shown):
                         decided.warnings = warnings
                         decided.save(update_fields=["warnings"])
                 elif person.status == Person.Status.HELD:

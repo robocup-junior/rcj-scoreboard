@@ -20,6 +20,16 @@
   </p>
 {% endif %}
 
+<h3 class="h5 mt-4 mb-2">Qualifications</h3>
+<p class="text-muted">
+  What a role can ask of the people given it. Giving a role to someone who falls short only
+  shows a warning: people often gain a qualification later, and whoever gives the role decides.
+</p>
+<p>
+  {% for qualification in qualifications %}<span class="pill mute">{{ qualification.name }}</span> {% endfor %}
+  {% if organizer %}<a href="{% url 'tournament:qualifications' slug=tournament.slug %}">Manage qualifications</a>{% endif %}
+</p>
+
 <h3 class="h5 mt-4 mb-2">Roles</h3>
 <p class="text-muted">
   <strong>Built-in roles</strong> every tournament has: most carry permissions (Rescue
@@ -33,7 +43,7 @@
 </p>
 {% if not organizer %}
 <p class="text-muted">
-  Committee members can change the description and minimum age and English of their sport's roles; organizers manage the rest.
+  Committee members can change the description and requirements of their sport's roles; organizers manage the rest.
 </p>
 {% endif %}
 <h4 class="h6 mt-3 mb-2">Built-in roles</h4>
@@ -45,7 +55,7 @@
         <th scope="col">Covers</th>
         <th scope="col">Effect</th>
         <th scope="col">Description</th>
-        <th scope="col">Rules</th>
+        <th scope="col">Requirements</th>
         <th scope="col" class="text-end">Actions</th>
       </tr>
     </thead>
@@ -56,7 +66,7 @@
         <td>All of {{ entry.sport }}</td>
         <td class="text-muted">{{ entry.summary }}</td>
         <td>{{ entry.role.description|default:"—" }}</td>
-        <td>{% include "people/_role_rules.html" with role=entry.role %}</td>
+        <td>{% if entry.role %}{% include "people/_role_requirements.html" with role=entry.role %}{% else %}<span class="text-muted">—</span>{% endif %}</td>
         <td class="text-end stack-actions" data-label="">
           {% if entry.role and entry.role.pk in editable_role_ids %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:role_edit' slug=tournament.slug pk=entry.role.pk %}" aria-label="{% if organizer %}Rename{% else %}Edit{% endif %} {{ entry.role.name }}">{% if organizer %}Rename{% else %}Edit{% endif %}</a>{% endif %}
         </td>
@@ -76,7 +86,7 @@
           <th scope="col">League</th>
           <th scope="col">Position</th>
           <th scope="col">Description</th>
-          <th scope="col">Rules</th>
+          <th scope="col">Requirements</th>
           <th scope="col" class="text-end">Actions</th>
         </tr>
       </thead>
@@ -87,7 +97,7 @@
           <td>{% if role.league %}{{ role.league.name }}{% elif role.sport %}{{ role.get_sport_display }}{% else %}General{% endif %}</td>
           <td>{{ role.position }}</td>
           <td>{{ role.description|default:"—" }}</td>
-          <td>{% include "people/_role_rules.html" with role=role %}</td>
+          <td>{% include "people/_role_requirements.html" with role=role %}</td>
           <td class="text-end stack-actions" data-label="">
             <span class="row-actions">
               {% if role.pk in editable_role_ids %}<a class="btn btn-sm btn-outline-secondary"

@@ -1,7 +1,7 @@
 """Who may edit which roles.
 
 Organizers edit every role, and create or delete them. The committee of a sport (holders of
-``Cap.VOLUNTEERS_MANAGE`` there) edits only the description and rules of that sport's existing
+``Cap.VOLUNTEERS_MANAGE`` there) edits only the description and requirements of that sport's existing
 roles. Creating and deleting roles stays with organizers (:func:`core.people.service.may_edit_roles`).
 """
 
@@ -30,7 +30,7 @@ def _committee_sports(user, tournament) -> set[str]:
 
 
 def may_edit_role(user, tournament, role) -> bool:
-    """Whether ``user`` may change ``role``'s description and rules."""
+    """Whether ``user`` may change ``role``'s description and requirements."""
     if may_edit_roles(user, tournament):
         return True
     sport = role.decided_by_sport

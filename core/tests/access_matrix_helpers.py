@@ -24,6 +24,7 @@ from core.models import (
     League,
     Mailing,
     OutboundEmail,
+    Qualification,
     Screen,
     ScreenConfig,
     ScreenGroup,
@@ -206,6 +207,9 @@ class Caller:
     anonymous: bool = False  # logged out, or an account Django treats as logged out
     everything: bool = False  # host, region admin of the tournament, site admin
     roles: tuple[str, ...] = ()
+    # Roles limited to a league of their sport the world's routes never name: a link to the
+    # tournament and its sport, but no capability in the world's leagues.
+    elsewhere: tuple[str, ...] = ()
     reviewer_rows: bool = False
     soccer_reviewer_rows: bool = False
     referee_linked: bool = False
@@ -214,10 +218,15 @@ class Caller:
     any_region_admin: bool = False
 
     @property
+    def held(self) -> tuple[str, ...]:
+        """Every role the caller holds, limited to some leagues or not."""
+        return (*self.roles, *self.elsewhere)
+
+    @property
     def linked(self) -> bool:
         """Linked to the tournament: a seat, a reviewer row or a referee record (or host / admin
         rights over it); admin rights elsewhere are no link. Everyone else is the public."""
-        linked = self.everything or self.roles or self.reviewer_rows or self.soccer_reviewer_rows
+        linked = self.everything or self.held or self.reviewer_rows or self.soccer_reviewer_rows
         return not self.anonymous and bool(linked or self.referee_linked)
 
     def in_sport(self, sport: str | None) -> bool:
@@ -225,7 +234,7 @@ class Caller:
         or a link that is no seat (a referee record). Another sport's staff are the public there."""
         if self.everything or self.referee_linked:
             return True
-        if any(ROLES[k].sport == sport for k in self.roles):
+        if any(ROLES[k].sport == sport for k in self.held):
             return True
         return self.soccer_reviewer_rows if sport == SOCCER else self.reviewer_rows
 
@@ -266,6 +275,7 @@ CALLERS = {
             for key in ROLES
         ),
         Caller("reviewer_row", reviewer_rows=True),
+        Caller("limited_league_organizer", elsewhere=("soccer.committee",)),
         Caller("referee", referee_linked=True),
         Caller("assigned_referee", referee_linked=True, assigned_referee=True),
         Caller("host", everything=True),
@@ -316,6 +326,7 @@ class World:
     volunteer: object
     volunteer_role: object
     volunteer_event: object
+    qualification: object
     volunteer_request: object
     volunteer_mail: object  # a mail of the volunteer mail record
     export_link: dict  # sport -> an active calendar link of that sport's league
@@ -461,6 +472,7 @@ def build_world(public: bool) -> World:
         volunteer=PersonFactory(tournament=tournament),
         volunteer_role=RoleFactory(tournament=tournament),
         volunteer_event=VolunteerEventFactory(tournament=tournament),
+        qualification=Qualification.objects.create(tournament=tournament, name="First aid"),
         volunteer_request=make_applicant(tournament=tournament),
         volunteer_mail=OutboundEmailFactory(
             tournament=tournament, team=None, kind=OutboundEmail.Kind.VOLUNTEER
@@ -526,6 +538,7 @@ _PK_KINDS = [
     ("/badges/kinds/<int:pk>/", "badge_kind"),
     ("/badges/other/<int:pk>/", "custom_badge"),
     ("/people/roles/<int:pk>/", "volunteer_role"),
+    ("/people/qualifications/<int:pk>/", "qualification"),
     ("/people/past-tournaments/<int:pk>/", "volunteer_event"),
     ("/people/<int:pk>/", "volunteer"),
     ("/stages/<int:pk>/", "stage"),
@@ -566,6 +579,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "volunteer": world.volunteer,
             "volunteer_role": world.volunteer_role,
             "volunteer_event": world.volunteer_event,
+            "qualification": world.qualification,
             "volunteer_request": world.volunteer_request,
             "volunteer_mail": world.volunteer_mail,
             "join_link": world.tournament.join_links.get(),

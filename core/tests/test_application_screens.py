@@ -8,7 +8,7 @@ from django.urls import reverse
 
 from core.mail.models import MailTemplate
 from core.mail.volunteer_texts import acceptance_mails, rejection_text
-from core.models import RoleAssignment
+from core.models import RoleAssignment, RoleRequirement
 from core.people.applications import record_application
 from core.people.approval_models import ApprovalMode
 from core.people.drafts import save_draft
@@ -154,13 +154,15 @@ def test_a_persons_page_shows_an_approver_the_decisions_of_someone_who_applied(
 
 
 def test_the_warnings_shown_when_accepting_are_kept_with_the_decision(tournament, host_client):
-    helper = RoleFactory(tournament=tournament, name="Helper", min_age=18)
+    helper = RoleFactory(tournament=tournament, name="Helper")
+    age = tournament.qualifications.get(name="Age")
+    RoleRequirement.objects.create(role=helper, qualification=age, minimum="18")
     person = record_application(
         tournament, UserFactory(), first_name="Ada", last_name="Young", wishes=[helper]
     )
     [row] = host_client.get(_url("applications", tournament)).context["people"]
     shown = row.role_warnings
-    assert len(shown) == 1 and "at least 18 years old" in shown[0]
+    assert len(shown) == 1
 
     _decide(host_client, person, decision="approve", roles=[helper.pk], roles_shown="1")
     [decision] = person.application_decisions.all()

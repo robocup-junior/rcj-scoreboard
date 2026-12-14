@@ -1,0 +1,2 @@
+{# What a role asks for (core.people.qualifications.RoleRequirement); needs role.requirements prefetched with their qualifications. #}
+{% for requirement in role.requirements.all %}<span class="pill warn">{{ requirement.label }}</span> {% empty %}<span class="text-muted">—</span>{% endfor %}
