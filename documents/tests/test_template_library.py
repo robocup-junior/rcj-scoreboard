@@ -24,7 +24,9 @@ SITE = reverse("documents:types")
 
 
 def _bundled():
-    return json.loads(BUNDLED.read_text(encoding="utf-8"))
+    """A small library file (one template per kind of the factories), not the shipped set."""
+    ensure_site_library()
+    return json.loads(json.dumps(export_library()))
 
 
 def _upload(data):
@@ -40,8 +42,8 @@ def _site_count():
     return DocumentType.objects.filter(tournament__isnull=True).count()
 
 
-def test_the_bundled_file_imports_then_updates_in_place():
-    total = len(_bundled()["templates"])
+def test_the_shipped_file_imports_whole_and_a_second_import_adds_nothing():
+    total = len(json.loads(BUNDLED.read_text(encoding="utf-8"))["templates"])
     assert import_bundled() == (total, 0)
     assert _site_count() == total
     assert import_bundled() == (0, total)
@@ -63,12 +65,15 @@ def test_an_export_imports_back_as_the_same_library(client):
 def test_import_updates_a_template_by_name_year_and_sport_and_adds_the_rest():
     ensure_site_library()
     data = _bundled()
-    poster = next(t for t in data["templates"] if t["name"] == "Poster")
+    poster = next(t for t in data["templates"] if t["name"] == "Poster (PDF upload)")
     poster["max_file_mb"] = 3
     data["templates"].append({**poster, "name": "A brand new one"})
     added, updated = import_library(json.dumps(data))
     assert (added, updated) == (1, len(data["templates"]) - 1)
-    assert DocumentType.objects.get(tournament__isnull=True, name="Poster").max_file_mb == 3
+    assert (
+        DocumentType.objects.get(tournament__isnull=True, name="Poster (PDF upload)").max_file_mb
+        == 3
+    )
 
 
 def test_an_import_never_touches_tournament_copies_or_documents(tournament, league):
@@ -85,7 +90,7 @@ def test_an_import_never_touches_tournament_copies_or_documents(tournament, leag
     assert copy.description != "<p>Changed in the file</p>"
 
 
-def test_every_bundled_template_adds_to_a_league_of_its_sport(tournament):
+def test_every_shipped_template_adds_to_a_league_of_its_sport(tournament):
     from core.tests.factories import LeagueFactory
 
     import_bundled()
@@ -123,6 +128,7 @@ def test_every_bundled_template_adds_to_a_league_of_its_sport(tournament):
 )
 def test_a_bad_file_is_refused_whole_with_a_reason(client, change, message):
     data = _bundled()
+    DocumentType.objects.filter(tournament__isnull=True).delete()
     change(data)
     _superuser(client)
     response = client.post(SITE, _upload(data), follow=True)
@@ -146,8 +152,8 @@ def _types_url(tournament):
 
 
 def test_the_library_table_copies_one_template_and_then_links_to_the_copy(client, tournament):
-    import_bundled()
-    poster = DocumentType.objects.get(tournament__isnull=True, name="Poster")
+    ensure_site_library()
+    poster = DocumentType.objects.get(tournament__isnull=True, name="Poster (PDF upload)")
     login_host(client, tournament)
     html = client.get(_types_url(tournament)).content.decode()
     assert "Copy to tournament" in html and "Edit original" not in html
@@ -256,14 +262,15 @@ def test_update_from_template_pulls_the_copys_current_state_into_a_document(
 
 def test_copy_to_tournament_is_idempotent_per_source(tournament):
     ensure_site_library()
-    site = DocumentType.objects.get(tournament__isnull=True, name="Poster")
+    site = DocumentType.objects.get(tournament__isnull=True, name="Poster (PDF upload)")
     assert len(copy_to_tournament([site], tournament)) == 1
     assert copy_to_tournament([site], tournament) == []
 
 
 def test_max_length_travels_in_the_library_file_and_older_files_without_it_stay_valid():
     entry = _bundled()["templates"][0]
-    assert "max_length" not in entry
+    entry.pop("max_length")  # an older file does not carry it
+    DocumentType.objects.filter(tournament__isnull=True).delete()
     import_library(json.dumps({"version": 1, "templates": [entry]}))
     row = DocumentType.objects.get(tournament__isnull=True, name=entry["name"])
     assert row.max_length is None
@@ -291,7 +298,7 @@ def test_an_import_sanitizes_descriptions_and_the_button_loads_the_bundled_set(c
     page = client.get(SITE).content.decode()
     assert "Load the RCJ templates" in page
     client.post(SITE, {"action": "load_bundled"})
-    assert _site_count() == len(_bundled()["templates"])
+    assert _site_count() == len(json.loads(BUNDLED.read_text(encoding="utf-8"))["templates"])
     assert not DocumentType.objects.filter(
         tournament__isnull=True, description__icontains="<script"
     ).exists()
