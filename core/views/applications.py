@@ -8,7 +8,7 @@ Approved tab and settled on the person's page (``core.views.person_page``): this
 only new applications.
 """
 
-from functools import cached_property, partial
+from functools import cached_property
 from urllib.parse import urlencode
 
 from django.contrib import messages
@@ -204,6 +204,13 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
         committees = {s.value for s in Sport if Cap.VOLUNTEERS_MANAGE in self.staff.caps(None, s)}
         return committees | peer_sports(self.request.user, self.tournament)
 
+    def get(self, request, *args, **kwargs):
+        # Held is a tab only while it shows (``application_tabs``): its URL lands on Waiting
+        # in regular mode with nobody held, e.g. from a bookmark kept after a mode switch.
+        if self.tab == "held" and not shows_held(self, held_count(self)):
+            return redirect("tournament:applications", slug=self.tournament.slug)
+        return super().get(request, *args, **kwargs)
+
     def _updated_count(self, rows) -> int:
         """Approved people the caller may decide whose application is updated: new wishes, a
         note not yet read, or (for those who read the answers) a referee's answers with an open
@@ -294,10 +301,11 @@ def application_tabs(view, active) -> list[dict]:
     while the tournament decides in international mode or someone is held, Settings to
     organizers. Waiting, Held and Drafts carry how many they list."""
     tournament = view.tournament
-    count = partial(decidable_count, view.request.user, tournament.slug, view.staff)
     counts = {
-        "waiting": count(where=Q(status=Person.Status.APPLIED)),
-        "held": count(where=Q(status=Person.Status.HELD)),
+        "waiting": decidable_count(
+            view.request.user, tournament.slug, view.staff, where=Q(status=Person.Status.APPLIED)
+        ),
+        "held": held_count(view),
     }
     hidden = set()
     if view.holds(Cap.VOLUNTEERS_MANAGE):
@@ -306,7 +314,7 @@ def application_tabs(view, active) -> list[dict]:
         hidden.add("drafts")
     if not view.holds(Cap.TOURNAMENT_VOLUNTEERS_MANAGE):
         hidden.add("settings")
-    if tournament.approval_mode != ApprovalMode.INTERNATIONAL and not counts["held"]:
+    if not shows_held(view, counts["held"]):
         hidden.add("held")
     spec = [tab for tab in APPLICATION_TABS if tab[0] not in hidden]
     tabs = tab_items(view.request, spec, active, slug=tournament.slug)
@@ -314,6 +322,19 @@ def application_tabs(view, active) -> list[dict]:
         if counts.get(item["key"]):
             item["label"] = f"{item['label']} ({counts[item['key']]})"
     return tabs
+
+
+def held_count(view) -> int:
+    """How many held applications the caller may decide."""
+    return decidable_count(
+        view.request.user, view.tournament.slug, view.staff, where=Q(status=Person.Status.HELD)
+    )
+
+
+def shows_held(view, held: int) -> bool:
+    """Whether the Held tab shows: in international mode, or while ``held`` (the caller's
+    :func:`held_count`) is not zero."""
+    return view.tournament.approval_mode == ApprovalMode.INTERNATIONAL or bool(held)
 
 
 class ApplicationSettingsView(CapabilityRequiredMixin, TemplateView):
