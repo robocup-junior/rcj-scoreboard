@@ -8,6 +8,7 @@ from core.enquiries.access import assignable_users
 from core.enquiries.mailboxes import accounts
 from core.enquiries.models import Enquiry, EnquiryMailbox
 from core.models import League
+from core.web.widgets import PickList
 
 #: The longest text a form takes. An e-mail may be longer (``service.MAX_BODY``).
 MESSAGE_MAX = 5000
@@ -54,8 +55,11 @@ class ContactForm(forms.Form):
             (Enquiry.Category.GENERAL, "Something else"),
         ],
         initial=Enquiry.Category.GENERAL,
+        widget=PickList(single=True, label="What is it about?"),
     )
-    sport = forms.ChoiceField(label="Which league?", required=False)
+    sport = forms.ChoiceField(
+        label="Which league?", required=False, widget=PickList(single=True, label="Which league?")
+    )
     subject = forms.CharField(label="Subject", max_length=200)
     message = _message_field("Your message")
     website = forms.CharField(
@@ -67,7 +71,7 @@ class ContactForm(forms.Form):
 
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["sport"].choices = [("", "Choose a league"), *_sport_choices(tournament)]
+        self.fields["sport"].choices = [("", "None"), *_sport_choices(tournament)]
 
     def clean(self):
         _league_needs_sport(self)
@@ -98,6 +102,12 @@ class EnquiryUpdateForm(forms.ModelForm):
         model = Enquiry
         fields = ("status", "assignee", "category", "sport")
         labels = {"assignee": "Assigned to", "sport": "League"}
+        widgets = {
+            "status": PickList(single=True, label="Status"),
+            "assignee": PickList(single=True, label="Assigned to"),
+            "category": PickList(single=True, label="Category"),
+            "sport": PickList(single=True, label="League"),
+        }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -109,7 +119,7 @@ class EnquiryUpdateForm(forms.ModelForm):
         assignee.queryset = get_user_model().objects.filter(pk__in=users).order_by("email")
         assignee.empty_label = "Nobody"
         assignee.label_from_instance = lambda user: user.get_full_name() or user.email
-        self.fields["sport"].choices = [("", "—"), *_sport_choices(tournament)]
+        self.fields["sport"].choices = [("", "None"), *_sport_choices(tournament)]
         self.fields["sport"].required = False
 
     def clean(self):
@@ -135,6 +145,7 @@ class EnquiryMailboxForm(forms.ModelForm):
             label="Read this mailbox",
             required=False,
             choices=[("", "None: e-mails are not read"), *((a, a) for a in known)],
+            widget=PickList(single=True, label="Read this mailbox"),
             help_text="E-mails sent to this address become enquiries. Replies name it as the "
             "address to answer to.",
         )

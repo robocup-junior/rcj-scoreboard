@@ -480,10 +480,9 @@ In addition to Django request counts and latencies, use these PromQL queries.
   star or a flag in a mail program), and later runs skip it. The same page shows how many
   are set aside and why. Removing the flag in a mail program makes the next run try the
   e-mail again. The command also skips an unread e-mail that a person flagged by hand. The
-  mailboxes and
-  their sign-in come from `ENQUIRY_MAILBOXES` (`.env.portainer.example`); a tournament only
-  picks one of the addresses. Until something calls the command, e-mails stay unread in the
-  mailbox and nothing is lost.
+  mailboxes and their sign-in come from `ENQUIRY_MAILBOXES` (`.env.portainer.example`); a
+  tournament only picks one of the addresses. Until something calls the command, e-mails
+  stay unread in the mailbox and nothing is lost.
   **Test mode:** unless `RCJ_PRODUCTION=1` is set, no mail is delivered: outgoing mail is
   marked sent with the reason "would have been sent (test mode)" and every signed-in user
   sees a "Test mode" strip. Without `PUBLIC_BASE_URL`, links in mail and calendar feeds use

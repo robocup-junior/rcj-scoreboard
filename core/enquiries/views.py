@@ -83,6 +83,7 @@ class EnquiryListView(CapabilityRequiredMixin, TemplateView):
             category=category,
             assigned=assigned,
             categories=Enquiry.Category.choices,
+            assigned_choices=[("me", "Me"), ("nobody", "Nobody")],
             mailbox=mailbox_of(self.tournament),
             is_organizer=access.sees_all(self.staff),
         )
@@ -170,7 +171,7 @@ class EnquiryDetailView(CapabilityRequiredMixin, TemplateView):
                     messages.error(
                         request,
                         "The reply was not sent: the mail server refused it. It is kept here, "
-                        "marked as not sent. Send it again from this page.",
+                        "marked as not sent. To try again, write the reply again.",
                     )
         if not access.visible(self.tournament, self.staff).filter(pk=enquiry.pk).exists():
             return redirect(self.url("tournament:mail_enquiries"))  # handed to another league

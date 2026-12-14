@@ -4,6 +4,7 @@ one it answers. The mail server is a fake ``imaplib.IMAP4_SSL``; everything abov
 import datetime
 import imaplib
 import logging
+import ssl
 from email.message import EmailMessage
 from email.utils import make_msgid
 from io import StringIO
@@ -59,7 +60,9 @@ class Server:
         self.boxes[address] = Box(mails)
         return self.boxes[address]
 
-    def connect(self, host, port, timeout=None):
+    def connect(self, host, port, *, ssl_context, timeout=None):
+        # The password goes only to a server whose certificate and name were checked.
+        assert ssl_context.verify_mode == ssl.CERT_REQUIRED and ssl_context.check_hostname
         return _Connection(self)
 
 
