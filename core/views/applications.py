@@ -455,7 +455,7 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
             messages.info(request, str(exc))
             return self._back()
         if decided.action == A.VETO:
-            messages.info(request, f"Declined the application from {person.full_name}.")
+            messages.info(request, f"Vetoed the application from {person.full_name}.")
             if self.decider in (HOST_OR_COMMITTEE, GROUP):
                 return self._to_rejection(person)
         elif decided.action == A.LIFT_VETO:
