@@ -159,6 +159,7 @@ class InspectionFactory(factory.django.DjangoModelFactory):
     result = Inspection.Result.PASS
     occasion = ""
     point = factory.LazyAttribute(lambda o: point_of(o.robot, o.occasion))
+    checklist_version = factory.LazyAttribute(lambda o: o.point.checklist.current_version())
 
 
 class PhotoFactory(factory.django.DjangoModelFactory):
