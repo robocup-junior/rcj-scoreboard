@@ -74,10 +74,11 @@ class Qualification(models.Model):
         return bool(self.person_field)
 
     def clean(self):
+        # Not tied to the levels field: the Qualifications form edits them as rows.
         if self.kind == self.Kind.LEVELS and not self.levels:
-            raise ValidationError({"levels": "Give at least one level."})
+            raise ValidationError("Give at least one level.")
         if self.kind != self.Kind.LEVELS and self.levels:
-            raise ValidationError({"levels": "Only a qualification with levels has levels."})
+            raise ValidationError("Only a qualification with levels has levels.")
 
 
 class PersonQualification(models.Model):

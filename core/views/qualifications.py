@@ -13,7 +13,7 @@ from django.views.generic import CreateView, TemplateView, UpdateView
 from core.archive_views import TournamentLockedPostMixin
 from core.forms.qualifications import QualificationForm
 from core.models import Qualification
-from core.people.qualification_service import drop_lost_levels
+from core.people.qualification_service import apply_level_changes, held_or_asked
 from core.views.people import _SetupDeleteMixin, _SetupFormMixin, _SetupObjectMixin
 from core.views.role_gates import RoleEditGate
 from core.web.crud import ConfirmDeleteView
@@ -47,24 +47,40 @@ class QualificationCreateView(
     _QualificationMixin, TournamentLockedPostMixin, _SetupFormMixin, CreateView
 ):
     form_class = QualificationForm
+    template_name = "people/qualification_form.html"
     submit_label = "Create"
 
 
 class QualificationUpdateView(
     _QualificationMixin, TournamentLockedPostMixin, _SetupFormMixin, UpdateView
 ):
+    """A renamed level keeps the values and minimums naming it. Removing a level that someone
+    holds or a role asks for is shown on the page first; only the confirming save clears them."""
+
     form_class = QualificationForm
+    template_name = "people/qualification_form.html"
 
     def form_valid(self, form):
-        old_levels = Qualification.objects.values_list("levels", flat=True).get(pk=self.object.pk)
+        removed = sorted(form.removed)
+        if removed and self.request.POST.get("confirm_replace") != "1":
+            held, asked = held_or_asked(self.object, removed)
+            if held or asked:
+                confirm = {
+                    "replaces": f"the level(s) {', '.join(removed)}: held by {held} person(s) "
+                    f"and asked for by {asked} role(s)",
+                    "by": "nothing: those values and role minimums are cleared",
+                    "confirm": "Remove and clear them",
+                }
+                return self.render_to_response(
+                    self.get_context_data(form=form, replace_confirm=confirm)
+                )
         with transaction.atomic():
             response = super().form_valid(form)
-            cleared = drop_lost_levels(self.object, old_levels)
+            cleared = apply_level_changes(self.object, form.renames, form.removed)
         if cleared:
             messages.warning(
                 self.request,
-                f"{cleared} value(s) and role minimum(s) named a level that is gone, and were "
-                "cleared.",
+                f"{cleared} value(s) and role minimum(s) named a removed level, and were cleared.",
             )
         return response
 

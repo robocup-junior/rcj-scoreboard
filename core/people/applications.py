@@ -431,9 +431,10 @@ def record_application(
 
     A declined person is back to ``applied`` with what they sent now. An approved person stays
     approved, with name, decision, ``applied_at`` and roles unchanged: the application only adds
-    to their wishes and replaces the details (with the note), referee answers, availability and
-    review numbers they filled in (a blank one keeps the stored value, so a review number is
-    withdrawn by entering 0). Details, days and review numbers are saved at once; when the wishes
+    to their wishes and replaces the details (with the note), referee answers, availability,
+    review numbers and qualification values they filled in (a blank one keeps the stored value,
+    so a review number is withdrawn by entering 0; an unticked yes/no qualification is a no).
+    Details, days and review numbers are saved at once; when the wishes
     or the referee answers change, ``wishes_changed_at`` marks it for a decider
     (:func:`wishes_changed`, Rulings G and AE), and a changed note is marked by the copy taken
     here (``core.people.updates``). The caller holds the tournament lock.

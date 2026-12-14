@@ -3,6 +3,7 @@ A requirement never blocks; the warnings show beside an approval or an inline as
 committee member sets the requirements of their sport's roles (``core.people.role_edit``)."""
 
 import importlib
+import re
 
 import pytest
 from auditlog.models import LogEntry
@@ -298,7 +299,7 @@ def test_the_public_form_keeps_the_english_level_a_volunteer_chose(tournament):
     assert person.english_proficiency == EnglishLevel.FLUENT
 
 
-def test_an_application_stores_the_custom_values_and_keeps_them_once_approved(tournament):
+def test_an_approved_application_keeps_a_blank_number_but_an_unticked_yes_no_is_a_no(tournament):
     first_aid = _custom(tournament, "First aid", Kind.YES_NO)
     seasons = _custom(tournament, "Seasons judged", Kind.NUMBER)
     user = UserFactory()
@@ -315,10 +316,9 @@ def test_an_application_stores_the_custom_values_and_keeps_them_once_approved(to
 
     person.status = Person.Status.APPROVED
     person.save(update_fields=["status"])
-    record_application(tournament, user, **names, qualifications={first_aid: "", seasons: "4"})
+    record_application(tournament, user, **names, qualifications={first_aid: "", seasons: ""})
     assert dict(person.qualification_values.values_list("qualification__name", "value")) == {
-        "First aid": YES,
-        "Seasons judged": "4",
+        "Seasons judged": "3"
     }
 
 
@@ -345,23 +345,89 @@ def test_the_person_form_has_one_field_per_custom_qualification_and_saves_them(t
     }
 
 
-def test_removing_a_level_clears_the_values_and_minimums_that_named_it(host_client, tournament):
+def _level_rows(*rows):
+    """POST data of the Levels rows, each ``(stored level, name, order)``, stored ones first.
+    An empty stored level is a new row; one starting with "-" has Remove ticked."""
+    data = {
+        "level-TOTAL_FORMS": len(rows),
+        "level-INITIAL_FORMS": sum(bool(key) for key, _, _ in rows),
+        "level-MIN_NUM_FORMS": 0,
+        "level-MAX_NUM_FORMS": 1000,
+    }
+    for index, (key, name, order) in enumerate(rows):
+        if key.startswith("-"):
+            key = key[1:]
+            data[f"level-{index}-DELETE"] = "on"
+        data |= {f"level-{index}-key": key, f"level-{index}-name": name}
+        data[f"level-{index}-ORDER"] = order
+    return data
+
+
+@pytest.fixture
+def licence(tournament):
+    """Licence: Bronze < Silver < Gold; one person holds Bronze, one Silver; IR Judge asks Bronze."""
     licence = _custom(tournament, "Licence", Kind.LEVELS, ["Bronze", "Silver", "Gold"])
     bronze, silver = PersonFactory.create_batch(2, tournament=tournament)
     _holds(bronze, licence, "Bronze")
     _holds(silver, licence, "Silver")
     _judge(tournament, Licence="Bronze")
+    return licence
+
+
+def test_renaming_a_level_keeps_the_values_and_minimums_that_named_it(host_client, licence):
+    url = _url("qualification_edit", licence.tournament, pk=licence.pk)
+    rows = [("Bronze", "Silver", 1), ("Silver", "Bronze", 2), ("Gold", "Gold", 3)]
 
     response = host_client.post(
-        _url("qualification_edit", tournament, pk=licence.pk),
-        {"name": "Licence", "levels": "Gold\nSilver", "position": 0},
+        url, {"name": "Licence", "position": 0, **_level_rows(*rows, ("", "Platinum", ""))}
     )
 
     assert response.status_code == 302
     licence.refresh_from_db()
-    assert licence.kind == Kind.LEVELS and licence.levels == ["Gold", "Silver"]
+    assert licence.levels == ["Silver", "Bronze", "Gold", "Platinum"]
+    # The two names swapped: each person keeps their level under its new name.
+    assert sorted(licence.person_values.values_list("value", flat=True)) == ["Bronze", "Silver"]
+    assert list(licence.requirements.values_list("minimum", flat=True)) == ["Silver"]
+
+
+def test_removing_a_held_level_asks_first_then_clears_what_named_it(host_client, licence):
+    url = _url("qualification_edit", licence.tournament, pk=licence.pk)
+    rows = _level_rows(("-Bronze", "Bronze", 1), ("Silver", "Silver", 3), ("Gold", "Gold", 2))
+    data = {"name": "Licence", "position": 0, **rows}
+
+    asked = host_client.post(url, data)
+
+    assert asked.status_code == 200
+    assert (
+        "held by 1 person(s) and asked for by 1 role(s)"
+        in asked.context["replace_confirm"]["replaces"]
+    )
+    licence.refresh_from_db()
+    assert licence.levels == ["Bronze", "Silver", "Gold"]
+    assert licence.person_values.count() == 2 and licence.requirements.exists()
+
+    response = host_client.post(url, {**data, "confirm_replace": "1"})
+
+    assert response.status_code == 302
+    licence.refresh_from_db()
+    assert licence.levels == ["Gold", "Silver"]
     assert list(licence.person_values.values_list("value", flat=True)) == ["Silver"]
     assert not licence.requirements.exists()
+
+
+def test_an_archived_tournaments_role_form_is_read_only(host_client, tournament):
+    _custom(tournament, "First aid", Kind.YES_NO)
+    role = _judge(tournament, Age="16")
+    tournament.is_archived = True
+    tournament.save(update_fields=["is_archived"])
+
+    response = host_client.get(_url("role_edit", tournament, pk=role.pk))
+
+    assert response.status_code == 200
+    assert response.context["read_only"]
+    assert all(row["minimum"].field.disabled for row in response.context["requirements"])
+    assert all(field.field.disabled for field in response.context["form"])
+    assert re.search(rb'<input[^>]*name="req-0-minimum"[^>]*disabled', response.content)
 
 
 def test_the_migration_seeds_age_and_english_once_per_tournament():

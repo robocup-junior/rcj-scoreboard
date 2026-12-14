@@ -11,7 +11,6 @@ from core.people.qualifications import (
     BUILTINS,
     PersonQualification,
     Qualification,
-    RoleRequirement,
 )
 
 
@@ -36,13 +35,15 @@ def ensure_builtin_qualifications(tournament) -> None:
 
 def save_values(person, values: dict, *, keep_blank: bool = False) -> None:
     """Store ``person``'s values of custom qualifications: ``{Qualification: text}``, where
-    ``""`` means not given (the row is deleted, or kept when ``keep_blank``). One save or delete
-    per changed row, so each reaches the change log."""
+    ``""`` means not given (the row is deleted, or kept when ``keep_blank``; an unticked yes/no
+    is always a no, so it is deleted either way). One save or delete per changed row, so each
+    reaches the change log."""
     current = {row.qualification_id: row for row in person.qualification_values.all()}
     for qualification, value in values.items():
         row = current.get(qualification.pk)
         if not value:
-            if row is not None and not keep_blank:
+            keep = keep_blank and qualification.kind != Qualification.Kind.YES_NO
+            if row is not None and not keep:
                 row.delete()
         elif row is None:
             PersonQualification.objects.create(
@@ -56,16 +57,34 @@ def save_values(person, values: dict, *, keep_blank: bool = False) -> None:
         person._prefetched_objects_cache.pop("qualification_values", None)
 
 
-def drop_lost_levels(qualification: Qualification, old_levels: list[str]) -> int:
-    """After ``qualification``'s levels were edited: delete the values and role minimums that
-    named a level it no longer has. Returns how many were cleared. A reorder keeps them."""
-    lost = set(old_levels) - set(qualification.levels)
-    if not lost:
+def held_or_asked(qualification: Qualification, levels) -> tuple[int, int]:
+    """How many people hold, and how many roles ask for, one of ``levels`` of ``qualification``."""
+    return (
+        qualification.person_values.filter(value__in=levels).count(),
+        qualification.requirements.filter(minimum__in=levels).count(),
+    )
+
+
+def apply_level_changes(qualification: Qualification, renames: dict, removed) -> int:
+    """After ``qualification``'s levels were edited: the values and role minimums of a level in
+    ``renames`` (``{old name: new name}``) take its new name, and those of a ``removed`` level,
+    or of any level it no longer has, are deleted. One save or delete per row, so each reaches
+    the change log. Returns how many were cleared. A reorder keeps them."""
+    if qualification.kind != Qualification.Kind.LEVELS:
         return 0
-    values, _ = PersonQualification.objects.filter(
-        qualification=qualification, value__in=lost
-    ).delete()
-    minimums, _ = RoleRequirement.objects.filter(
-        qualification=qualification, minimum__in=lost
-    ).delete()
-    return values + minimums
+    levels = set(qualification.levels)
+    cleared = 0
+    for rows, field in (
+        (qualification.person_values.all(), "value"),
+        (qualification.requirements.all(), "minimum"),
+    ):
+        for row in rows:
+            old = getattr(row, field)
+            new = renames.get(old, old)
+            if old in removed or new not in levels:
+                row.delete()
+                cleared += 1
+            elif new != old:
+                setattr(row, field, new)
+                row.save(update_fields=[field])
+    return cleared
