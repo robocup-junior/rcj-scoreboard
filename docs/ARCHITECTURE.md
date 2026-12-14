@@ -37,6 +37,7 @@ that many domains build on sits at the top level.
 | `people/` | People and their roles: the one path to give and take roles, volunteer applications, join links, CSV import. |
 | `referees/` | Referee import, the referee calendar, a referee's schedule. |
 | `fields/` | Locations: field (table) types, creating tables in batches, rooms by name. |
+| `standings_pdf/` | Standings downloads and venue signs share the PDF artwork and placement editor. |
 | `ical/` | Calendar export links and feeds. |
 | `web/` | Page chrome and view helpers: navigation, crumbs, widgets, CRUD bases. |
 | `forms/`, `views/`, `templatetags/` | Django forms, views and template tags, one module per area. |
@@ -81,7 +82,8 @@ At the top level: `importance.py` (how important a match is, read by the
 schedule and the referee planner), `match_numbers.py`, `permissions.py`
 (match-scoped access), `todo.py` and `inspection_gate.py` (what `core` and
 `inspection` ask soccer for), `league_provisioning.py` (what a new league
-gets from its catalog row), `activity_context.py` (the context soccer's audit
+gets from its catalog row), `match_codes.py` (what a league's new code does to
+its match codes), `activity_context.py` (the context soccer's audit
 entries are written with), `forms.py` (match forms), `modules.py` and
 `module_forms.py` (communication modules), and the URL modules.
 

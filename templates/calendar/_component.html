@@ -57,6 +57,9 @@
   </div>
 
   <div class="cal2-bar cal2-tools" role="toolbar" aria-label="Calendar tools">
+    {% if venue and not add_preview and "tournament.settings" in caps %}
+      <a class="btn" href="{% url 'tournament:venue_signs' slug=tournament.slug %}?next={{ request.get_full_path|urlencode }}">Print signs</a>
+    {% endif %}
     {% if venue and can_types %}<a class="btn" href="{% url 'tournament:field_types' slug=tournament.slug %}">Field types</a>{% endif %}
     <span class="cal2-muted cal2-hint" data-venue-hide>Hold Ctrl or Cmd and click to select or unselect calendar items.</span>
     {% if not venue %}<button type="button" class="btn cal2-toolsbtn" data-tools-btn aria-expanded="false" aria-controls="cal2-toolset">Tools <span class="cal2-caret" aria-hidden="true">&#9662;</span></button>{% endif %}

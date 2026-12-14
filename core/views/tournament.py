@@ -25,6 +25,7 @@ from core.mixins import (
     archived_response,
 )
 from core.models import (
+    League,
     NotificationSettings,
     Team,
     Tournament,
@@ -55,6 +56,7 @@ from core.teams.contact_retention import archive_tournament, contacts_to_purge
 from core.teams.contacts import linked_teams
 from core.views.join import join_link_context
 from core.views.league import dashboard_leagues
+from core.views.venue_screen import share_links
 from core.views.volunteer_form import volunteer_link
 from core.web.crud import (
     ConfirmDeleteView,
@@ -202,6 +204,8 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         if catigoal_slug and Cap.TOURNAMENT_CATIGOAL_REFRESH in self.staff.caps():
             ctx["catigoal_refresh_note"] = catigoal_refresh_note_for(self.tournament, catigoal_slug)
         if Cap.TOURNAMENT_SETTINGS in self.staff.caps():
+            if self.tournament.is_public:
+                ctx["share_links"] = share_links(self.request, self.tournament)
             # The wizard's banner; its open steps are also items of the to-do list, the one
             # list of what is left (SETUP-6: the old getting-started checklist is gone).
             ctx["wizard_enabled"] = wizard.enabled(self.tournament)
@@ -268,6 +272,8 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
                 (SPORTS_BY_KEY[key], count) for key, count in chips.items() if key in SPORTS_BY_KEY
             ],
             "league_cards": leagues,
+            # The Displays card's Next matches menu (Soccer only), as in the sidebar.
+            "next_matches_leagues": [lg for lg in leagues if lg.league_type == League.Type.SOCCER],
             "team_total": sum(league.team_count for league in leagues),
             # "Help at this tournament" is for people who hold no role or link here yet.
             "show_help": self.public_caller,

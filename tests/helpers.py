@@ -385,6 +385,43 @@ def race_writes(first, second, *, while_blocked=None):
         return future.result(timeout=10)
 
 
+def venue_screen_world(t, stage):
+    """For the venue screen: IR (the ``stage`` fixture's soccer league) and RL (Rescue) each with
+    a slot at 10:00 on field T1, SV with one that is never chosen, and one published interview of
+    an IR and an RL team."""
+    import datetime
+
+    from core.models import Stage, TeamEvent, tournament_tz
+    from core.publish.state import set_published
+    from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TeamFactory
+    from rescue.tests.factories import RescueRunFactory
+    from soccer.tests.factories import MatchFactory
+
+    start = datetime.datetime.combine(t.start_date, datetime.time(10), tzinfo=tournament_tz(t))
+    field = FieldFactory(tournament=t, name="T1")
+    match = MatchFactory(stage=stage, scheduled_start=start, field=field)
+    rescue = LeagueFactory(tournament=t, abbrev="RL", league_type="rescue")
+    run = RescueRunFactory(
+        stage=StageFactory(
+            league=rescue, league_app="rescue", stage_type="line", status=Stage.Status.OPEN
+        ),
+        start_time=start,
+        team=TeamFactory(league=rescue),
+    )
+    other = LeagueFactory(tournament=t, abbrev="SV")
+    MatchFactory(stage=StageFactory(league=other), scheduled_start=start, field=field)
+    talk = TeamEvent.objects.create(
+        tournament=t,
+        kind="interview",
+        name="Joint interview",
+        public=True,
+        starts_at=start,
+        ends_at=start + datetime.timedelta(minutes=30),
+    )
+    talk.teams.add(match.home_team, run.team)
+    set_published([talk], "publish")
+
+
 # --- the calendar page ----------------------------------------------------------------------
 
 

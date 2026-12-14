@@ -53,6 +53,8 @@ _EMPTY_NAV = {
     "display_name": None,
     "role_label": None,
     "nav_tournament_leagues": [],
+    # The sidebar Displays menu: the Soccer leagues, each with its "Next matches" screen.
+    "nav_next_matches_leagues": [],
     # The Leagues tree: one core.sports.NavSport per sport the tournament has.
     "nav_sports": [],
     # The current page sits in one of nav_sports' branches, which marks it there.
@@ -308,6 +310,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
     )
     ctx = {
         "nav_tournament_leagues": leagues,
+        "nav_next_matches_leagues": [lg for lg in leagues if lg.league_type == League.Type.SOCCER],
         "nav_has_soccer": any(league.league_type == League.Type.SOCCER for league in leagues),
         "nav_sports": sport_tree(
             leagues,
