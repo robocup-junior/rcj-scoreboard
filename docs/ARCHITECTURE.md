@@ -37,6 +37,7 @@ that many domains build on sits at the top level.
 | `people/` | People and their roles: the one path to give and take roles, volunteer applications, join links, CSV import. |
 | `referees/` | Referee import, the referee calendar, a referee's schedule. |
 | `fields/` | Locations: field (table) types, creating tables in batches, rooms by name. |
+| `standings_pdf/` | Standings downloads, the tournament’s PDF artwork and table placement. |
 | `ical/` | Calendar export links and feeds. |
 | `web/` | Page chrome and view helpers: navigation, crumbs, widgets, CRUD bases. |
 | `forms/`, `views/`, `templatetags/` | Django forms, views and template tags, one module per area. |
