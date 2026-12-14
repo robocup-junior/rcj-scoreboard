@@ -20,7 +20,7 @@ from rescue import (
 )
 from rescue.elements import views as element_views
 from rescue.rules import views as rules_views
-from rescue.views import map_targets
+from rescue.views import map_check, map_targets
 from rescue.views import maps as map_views
 from rescue.views import ranking as ranking_views
 from rescue.views import runs as run_views
@@ -65,8 +65,18 @@ urlpatterns = [
     ),
     path(
         "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/check/",
-        map_views.RescueMapCheckView.as_view(),
+        map_check.RescueMapCheckView.as_view(),
         name="stage_map_check",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/check/ticks/",
+        map_check.RescueMapCheckTickView.as_view(),
+        name="stage_map_check_tick",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/check/ready/",
+        map_check.RescueMapReadyView.as_view(),
+        name="stage_map_ready",
     ),
     path(
         "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/edit/",

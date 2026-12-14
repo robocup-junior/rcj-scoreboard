@@ -29,6 +29,7 @@ class Migration(migrations.Migration):
                 ('live_victims', models.PositiveSmallIntegerField(default=2, validators=[django.core.validators.MinValueValidator(0)])),
                 ('dead_victims', models.PositiveSmallIntegerField(default=1, validators=[django.core.validators.MinValueValidator(0)])),
                 ('definition', models.JSONField(blank=True, default=dict)),
+                ('course_check', models.JSONField(blank=True, default=dict)),
                 ('created_at', models.DateTimeField(auto_now_add=True)),
                 ('updated_at', models.DateTimeField(auto_now=True)),
                 ('stage', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='rescue_maps', to='core.stage')),

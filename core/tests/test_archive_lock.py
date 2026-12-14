@@ -312,6 +312,8 @@ LOCKED = frozenset(
         "rescue:stage_map_editor",
         "rescue:stage_map_delete",
         "rescue:stage_map_import",
+        "rescue:stage_map_check_tick",
+        "rescue:stage_map_ready",
         "rescue:stage_map_save_as",
         "rescue:stage_runs",
         "rescue:stage_run",

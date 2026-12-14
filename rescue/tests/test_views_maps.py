@@ -276,14 +276,14 @@ def test_map_export_is_the_map_document_and_imports_back_unchanged(client):
     )
     assert resp.status_code in (302, 303)
     other.refresh_from_db()
-    assert map_format.read(other.definition) == map_format.read(exported)
+    assert map_format.read(other.definition) == {**map_format.read(exported), "finished": False}
     entry = LogEntry.objects.get_for_object(other).latest("pk")
     assert (entry.additional_data["source"], entry.additional_data["import"]) == (
         "import",
         "rescue_map_json",
     )
     assert (other.name, other.width, other.length, other.height) == ("CMS Final 2", 5, 6, 2)
-    assert other.is_finished is True
+    assert other.is_finished is False  # a file never makes a map ready: the check does (D95)
     assert (other.live_victims, other.dead_victims) == (3, 2)
 
 

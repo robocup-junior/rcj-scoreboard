@@ -234,7 +234,7 @@ class RescueMapEditorForm(_MapEditorForm):
                     **self._document(cleaned),
                     "league": "line",
                     "name": cleaned["name"],
-                    "finished": self.instance.is_finished,
+                    "finished": False,
                     "victims": {"live": cleaned["live_victims"], "dead": cleaned["dead_victims"]},
                 }
             )
@@ -323,7 +323,7 @@ class RescueMazeMapEditorForm(_MapEditorForm):
                     **self._document(cleaned),
                     "league": "maze",
                     "name": cleaned["name"],
-                    "finished": self.instance.is_finished,
+                    "finished": False,
                     "league_type": cleaned["league_type"],
                 }
             )

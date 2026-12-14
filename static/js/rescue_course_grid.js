@@ -141,7 +141,7 @@
     const doc = JSON.parse(document.getElementById("map-document").textContent);
     const env = JSON.parse(document.getElementById("map-environment").textContent);
     const grid = create(page.querySelector("[data-maze-grid]"), doc, env);
-    const sized = { width: doc.size.width, length: doc.size.length, height: doc.size.floors };
-    root.rcjCourseCheck(page, doc.league === "line" ? { ...sized, tiles: doc.tiles } : sized, (floor) => grid.render(floor));
+    const state = JSON.parse(document.getElementById("check-state").textContent);
+    root.rcjCourseCheck(page, { ...state, floors: doc.size.floors }, (floor) => grid.render(floor));
   });
 })(this);

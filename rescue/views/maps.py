@@ -39,7 +39,6 @@ from rescue.views.guards import (
     _require_rescue_stage,
 )
 from rescue.views.map_elements import (
-    check_environment,
     line_builder_context,
     map_cards,
     maze_builder_context,
@@ -132,29 +131,6 @@ class RescueMapListView(CapabilityRequiredMixin, StageScopedMixin, TemplateView)
         return self.render_to_response(ctx, status=400)
 
 
-class RescueMapCheckView(CapabilityRequiredMixin, StageScopedMixin, TemplateView):
-    """Show the saved course. Each browser tab keeps its own checklist."""
-
-    required_caps = Cap.LEAGUE_CONFIGURE
-    template_name = "rescue/course_check.html"
-
-    def get_context_data(self, **kwargs):
-        stage = _require_map_stage(_require_rescue_stage(self.stage))
-        course = get_object_or_404(RescueMap, stage=stage, pk=kwargs["map_pk"])
-        maze = _is_maze_stage(stage)
-        document = map_model.load(course)
-        return super().get_context_data(
-            **kwargs,
-            tournament=self.tournament,
-            league=stage.league,
-            stage=stage,
-            map=course,
-            maze=maze,
-            map_document=document,
-            builder_environment=check_environment(document),
-        )
-
-
 class RescueMapDeleteView(CapabilityRequiredMixin, StageScopedMixin, View):
     required_caps = Cap.LEAGUE_CONFIGURE
 
@@ -245,6 +221,7 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
         source.pk = None
         source.stage = stage
         source.name = _unique_map_name(stage, f"{source.name} copy")
+        source.is_finished, source.course_check = False, {}  # a copy is checked on its own (D95)
         source.save()
         messages.success(request, "Map duplicated.")
         return redirect(
@@ -397,12 +374,11 @@ class RescueMapImportView(CapabilityRequiredMixin, StageScopedMixin, View):
         size = document["size"]
         map_.name = imported_name[: RescueMap._meta.get_field("name").max_length]
         map_.width, map_.length, map_.height = size["width"], size["length"], size["floors"]
-        map_.is_finished = document["finished"]
         if document["league"] == "line":
             map_.live_victims, map_.dead_victims = (
                 document["victims"][k] for k in ("live", "dead")
             )
-        map_.definition = document
+        map_.definition = {**document, "finished": False}  # ready comes from the check (D95)
         try:
             with import_context("rescue_map_json"), transaction.atomic():
                 map_.save()
@@ -484,7 +460,6 @@ class RescueMapSaveAsView(CapabilityRequiredMixin, StageScopedMixin, View):
             width=map_.width,
             length=map_.length,
             height=map_.height,
-            is_finished=map_.is_finished,
             live_victims=map_.live_victims,
             dead_victims=map_.dead_victims,
             definition=copy.deepcopy(map_.definition),

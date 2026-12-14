@@ -143,6 +143,9 @@ class RescueMap(models.Model):
     live_victims = models.PositiveSmallIntegerField(default=2, validators=[MinValueValidator(0)])
     dead_victims = models.PositiveSmallIntegerField(default=1, validators=[MinValueValidator(0)])
     definition = models.JSONField(default=dict, blank=True)
+    #: The on-field check (D95): ``{"x,y,z": {"by": {"id", "name"}, "at": iso time}}`` for each tile
+    #: someone has ticked. A map is ready (``is_finished``) only through a complete check.
+    course_check = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -154,6 +157,21 @@ class RescueMap(models.Model):
 
     def __str__(self):
         return f"{self.stage}: {self.name}"
+
+    def save(self, *args, **kwargs):
+        """A changed ``definition`` makes the map a Draft again and clears its check (D95): the one
+        place every edit passes through. The check page's own writes name their ``update_fields``."""
+        if (
+            self.pk
+            and kwargs.get("update_fields") is None
+            and (self.is_finished or self.course_check)
+        ):
+            stored = (
+                type(self).objects.filter(pk=self.pk).values_list("definition", flat=True).first()
+            )
+            if stored != self.definition:
+                self.is_finished, self.course_check = False, {}
+        super().save(*args, **kwargs)
 
     def clean(self):
         super().clean()

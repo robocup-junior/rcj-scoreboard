@@ -50,6 +50,9 @@
         </div>
       </div>
 
+      {% if not public and not locked %}{% if map.is_finished or map.course_check %}
+        <p class="inspector-note" data-checked-note>This map was checked. Saving makes it Draft until it is checked again.</p>
+      {% endif %}{% endif %}
       {% if public %}
         <p class="inspector-note" data-public-note>This map lives in your browser only; nothing is stored on the server. Your last map comes back when you return to this page on this browser. <strong>Export JSON</strong> keeps it as a file; <strong>Import JSON</strong> opens one.</p>
       {% endif %}
