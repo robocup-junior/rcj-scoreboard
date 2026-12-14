@@ -296,8 +296,8 @@ def test_list_and_csv_query_counts_are_bounded(
     # would add 60+. The shell also counts the Drafts (P-N12b) and the events waiting to be
     # published (publish bar, P-C19); PostgreSQL counts the session save's savepoint pair too.
     with django_assert_max_num_queries(
-        39
-    ):  # + the running-tournaments banner and the sidebar's application link
+        40
+    ):  # + the running-tournaments banner, the sidebar's application link and the open-enquiry count
         page = host_client.get(activity_url(tournament))
     with django_assert_max_num_queries(17):  # + league and team names, once per chunk
         response = host_client.get(activity_url(tournament, "activity_csv"))
