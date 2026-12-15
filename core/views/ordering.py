@@ -58,9 +58,16 @@ def _reindex(queryset, ordered_ids, actor) -> None:
 
 
 class ReorderMixin:
-    """POST ``{"ordered_ids": [pk, ...]}`` -> 204, or 400 with an ``error`` code."""
+    """POST ``{"ordered_ids": [pk, ...]}`` -> 204, or 400 with an ``error`` code.
+
+    ``reorder_refusal(moved)`` may refuse a valid order: it gets the siblings whose
+    position would change and returns a 400 response, or ``None`` to go ahead.
+    """
 
     http_method_names = ["post", "options"]
+
+    def reorder_refusal(self, moved):
+        return None
 
     def post(self, request, *args, **kwargs):
         try:
@@ -84,5 +91,10 @@ class ReorderMixin:
             if missing or extra:
                 detail = {"missing": missing, "extra": extra}
                 return JsonResponse({"error": "id_set_mismatch", "detail": detail}, status=400)
+            ranks = {pk: rank for rank, pk in enumerate(ordered_ids, start=1)}
+            moved = [row for row in queryset if row.order != ranks[row.pk]]
+            refusal = self.reorder_refusal(moved)
+            if refusal is not None:
+                return refusal
             _reindex(queryset, ordered_ids, request.user)
         return HttpResponse(status=204)
