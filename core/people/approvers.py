@@ -25,9 +25,8 @@ from django.utils import timezone
 from core.mail.volunteer_texts import Purpose, address, queue, volunteer_mail
 from core.models import TournamentMembership
 from core.models.hours import tournament_tz
-from core.people.approval import A, Move, Refused, held_by, plan
+from core.people.approval import A, Move, Refused, held_by, hold_steps, plan
 from core.people.approval_models import (
-    ApplicationDecision,
     ApprovalGroup,
     ApprovalGroupMember,
     Side,
@@ -164,19 +163,6 @@ def notify_hold(person, decision) -> int:
     return queued
 
 
-def _holders(people) -> dict[int, int | None]:
-    """``{person id: held_by}`` for the Held among ``people``, in one query."""
-    held = [person.pk for person in people if person.status == Person.Status.HELD]
-    holders: dict[int, int | None] = {}
-    if held:
-        steps = ApplicationDecision.objects.filter(person__in=held, action=A.APPROVE)
-        for person_id, actor_id in steps.order_by("created_at", "id").values_list(
-            "person_id", "actor_id"
-        ):
-            holders[person_id] = actor_id  # the last approve step wins
-    return holders
-
-
 def queue_pending_digest(tournament, now) -> int:
     """Queue ``pending_approvals`` to each approver with something to decide in ``tournament``:
     a Waiting application they may approve, or a Held one they may confirm. In international
@@ -190,7 +176,7 @@ def queue_pending_digest(tournament, now) -> int:
     )
     if not waiting:
         return 0
-    holders = _holders(waiting)
+    holders = {pk: step.actor_id for pk, step in hold_steps(waiting).items()}
     day = timezone.localdate(now, timezone=tournament_tz(tournament)).isoformat()
     queued = 0
     for user in candidate_users(tournament):

@@ -3,6 +3,7 @@
 import csv
 import datetime
 import io
+import re
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -310,6 +311,35 @@ def test_list_and_csv_query_counts_are_bounded(
 
 def _csv_rows(response):
     return list(csv.reader(io.StringIO(b"".join(response.streaming_content).decode())))
+
+
+def test_a_run_of_daily_digest_entries_folds_into_one_closed_row(host_client, tournament, team):
+    LogEntry.objects.all().delete()
+
+    def digest_sent(day):  # what generate_regular_notifications saves
+        tournament.pending_digest_sent_on = datetime.date(2026, 7, day)
+        tournament.save(update_fields=["pending_digest_sent_on"])
+
+    digest_sent(1)
+    log_team(team)
+    digest_sent(2)
+    digest_sent(3)
+    page = host_client.get(activity_url(tournament))
+    html = page.content.decode()
+
+    # Newest first: the run of two, the team's change, the lone older digest.
+    assert [len(row["digests"]) for row in page.context["rows"]] == [2, 0, 1]
+    [run] = re.findall(r"<details[^>]*data-digest-run[^>]*>.*?</summary>", html, re.S)
+    assert run.endswith("<summary>Daily approval digest sent, 2 times</summary>")
+    assert " open" not in run
+    assert html.count("Daily approval digest sent") == 2
+    rows = _csv_rows(host_client.get(activity_url(tournament, "activity_csv")))
+    assert [row[5] for row in rows[1:]] == [
+        "Daily approval digest sent",
+        "Daily approval digest sent",
+        "name: Old → New",
+        "Daily approval digest sent",
+    ]
 
 
 def test_datetime_diffs_render_in_tournament_time_zone(host_client, tournament, team):

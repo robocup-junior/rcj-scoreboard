@@ -82,11 +82,12 @@ def test_tabs_are_separate_urls_and_waiting_is_default(host_client, tournament):
     assert waiting.status_code == 200
     assert _names(waiting) == {"Wanda Waiting"}
     tabs = waiting.context["tabs"]
+    # Each count is of what its tab lists: Hal, accepted but never an applicant, is not counted.
     assert [(tab["label"], tab["url"], tab["active"]) for tab in tabs] == [
         ("Drafts", _url("applications_drafts", tournament), False),
         ("Waiting (1)", _url("applications", tournament), True),
-        ("Accepted", _url("applications_approved", tournament), False),
-        ("Rejected", _url("applications_declined", tournament), False),
+        ("Accepted (1)", _url("applications_approved", tournament), False),
+        ("Rejected (1)", _url("applications_declined", tournament), False),
         ("Settings", _url("applications_settings", tournament), False),
     ]
     html = waiting.content.decode()
@@ -522,7 +523,7 @@ class TestWishesChanged:
         [row] = approved.context["people"]
         assert row.pk == added.pk and row.wishes_changed
         labels = [tab["label"] for tab in approved.context["tabs"]]
-        assert "Accepted (1 updated)" in labels
+        assert "Accepted (1, 1 updated)" in labels
 
     def test_an_unchanged_approved_person_is_not_decided_again(self, host_client, tournament):
         person = make_applicant(tournament=tournament, status="approved")

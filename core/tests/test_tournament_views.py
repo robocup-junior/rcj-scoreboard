@@ -687,6 +687,21 @@ def test_dashboard_explains_overdue_for_a_past_event(host_client, tournament):
     assert "dates are in the past" in html
 
 
+def test_dashboard_asks_to_archive_an_ended_tournament_until_it_is(host_client, tournament):
+    """The daily approval digest goes on until the tournament is archived (F002)."""
+    tournament.start_date = datetime.date(2025, 7, 3)
+    tournament.end_date = datetime.date(2025, 7, 5)
+    tournament.save()
+    url = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+    html = host_client.get(url).content.decode()
+    assert "This tournament ended on 5 July 2025." in html
+    assert "Archive it to stop daily approval digests." in html
+
+    tournament.is_archived = True
+    tournament.save()
+    assert "data-archive-reminder" not in host_client.get(url).content.decode()
+
+
 # -- one set of settings for create and edit (P-S3) ---------------------------------------------
 
 _SHARED_SETTINGS = [

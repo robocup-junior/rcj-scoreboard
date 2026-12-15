@@ -123,6 +123,15 @@
     </div>
   {% endif %}
 
+  {% if dates_in_past and not tournament.is_archived and "tournament.settings" in caps %}
+    {# The daily approval digest goes on until the tournament is archived. #}
+    <div class="alert alert-info wizard-banner" role="status" data-archive-reminder>
+      <strong>This tournament ended on {{ tournament.end_date|date:"j F Y" }}.</strong>
+      <span>Archive it to stop daily approval digests.</span>
+      <a class="btn btn-sm" href="{% url 'tournament:archive' slug=tournament.slug %}">Archive…</a>
+    </div>
+  {% endif %}
+
   {% include "tournament/_dashboard_approvals.html" %}
 
   {% include "tournament/_dashboard_todo.html" %}

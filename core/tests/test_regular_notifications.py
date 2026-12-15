@@ -9,12 +9,13 @@ from django.utils import timezone
 
 from core.mail.models import OutboundEmail
 from core.mail.volunteer_texts import Purpose
+from core.management.commands import generate_regular_notifications as command
 from core.models import RoleAssignment, Tournament
 from core.models.hours import tournament_tz
 from core.people.approval import plan, record
 from core.people.approval_models import ApplicationDecision, ApprovalMode, Side
 from core.people.models import Person
-from core.tests.factories import make_applicant
+from core.tests.factories import TournamentFactory, make_applicant
 from core.tests.test_approval_rules import group_member
 from tests.audit_guard import unlogged_writes
 from tests.helpers import make_caller
@@ -77,6 +78,31 @@ class TestHoldExpiry:
         expired.refresh_from_db()
         assert expired.status == S.HELD
         assert not OutboundEmail.objects.filter(tournament=international).exists()
+
+    def test_a_tournament_that_fails_is_logged_and_the_next_one_still_runs(
+        self, international, monkeypatch, caplog
+    ):
+        broken = _held(international, hours_left=-1)
+        other = TournamentFactory(approval_mode=ApprovalMode.INTERNATIONAL)
+        expired = _held(other, hours_left=-1)
+        real = command.expire_holds
+
+        def expire(tournament, now):
+            if tournament.pk == international.pk:
+                raise RuntimeError("broken data")
+            return real(tournament, now)
+
+        monkeypatch.setattr(command, "expire_holds", expire)
+        _run()  # ends normally: no CommandError
+        broken.refresh_from_db()
+        expired.refresh_from_db()
+        assert (broken.status, expired.status) == (S.HELD, S.APPROVED)
+        assert [mail.to_email for mail in _mails(other, Purpose.ACCEPTED)] == [expired.email]
+        [record] = [r for r in caplog.records if r.name == command.__name__]
+        assert (
+            record.getMessage() == f"Timed volunteer work failed for tournament {international.pk}"
+        )
+        assert record.exc_info
 
 
 @pytest.mark.django_db

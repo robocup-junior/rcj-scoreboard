@@ -179,6 +179,19 @@ def held_by(person) -> int | None:
     )
 
 
+def hold_steps(people) -> dict[int, ApplicationDecision]:
+    """``{person id: last approve step}`` for the Held among ``people``, with its actor, in one
+    query: the step that holds each one (its actor is :func:`held_by`)."""
+    held = [person.pk for person in people if person.status == S.HELD]
+    if not held:
+        return {}
+    steps = ApplicationDecision.objects.filter(person__in=held, action=A.APPROVE)
+    # The last approve step wins.
+    return {
+        step.person_id: step for step in steps.select_related("actor").order_by("created_at", "id")
+    }
+
+
 def accept_sports(person, disciplines=()) -> None:
     """Set the sports an accepted ``person`` helps with. A person with no sport yet gets the one
     sport their application is for (``Person.wished_sports``) and ``disciplines`` (when there is

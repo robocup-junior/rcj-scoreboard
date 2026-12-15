@@ -8,7 +8,7 @@ Approved tab and settled on the person's page (``core.views.person_page``): this
 only new applications.
 """
 
-from functools import cached_property
+from functools import cached_property, partial
 from urllib.parse import urlencode
 
 from django.contrib import messages
@@ -95,6 +95,12 @@ TAB_STATUS = {
     "declined": (Person.Status.DECLINED,),
 }
 
+#: Who of the Accepted lists: people who applied, and people an organizer added who sent a
+#: change since.
+ACCEPTED_LISTED = (
+    Q(applied_at__isnull=False) | Q(wishes_changed_at__isnull=False) | ~Q(application_decided={})
+)
+
 
 class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, TemplateView):
     """One tab of Volunteer applications (``tab``): the applications of its status that the
@@ -159,12 +165,7 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
     def _people(self, tab):
         people = self.tournament.people.filter(status__in=TAB_STATUS[tab])
         if tab == "approved":
-            # People who applied, and people an organizer added who sent a change since.
-            people = people.filter(
-                Q(applied_at__isnull=False)
-                | Q(wishes_changed_at__isnull=False)
-                | ~Q(application_decided={})
-            )
+            people = people.filter(ACCEPTED_LISTED)
         return people
 
     def _rows(self) -> list[Person]:
@@ -279,13 +280,9 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
             )
         )
         changed = self._updated_count(rows)
-        tabs = application_tabs(self, self.tab)
-        for item in tabs:
-            if item["key"] == "approved" and changed:
-                item["label"] = f"{item['label']} ({changed} updated)"
         ctx.update(
             tab=self.tab,
-            tabs=tabs,
+            tabs=application_tabs(self, self.tab, updated=changed),
             changed_count=changed,
             is_organizer=organizer,
             international=self.tournament.approval_mode == ApprovalMode.INTERNATIONAL,
@@ -301,16 +298,18 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
         return ctx
 
 
-def application_tabs(view, active) -> list[dict]:
+def application_tabs(view, active, *, updated=0) -> list[dict]:
     """The Volunteer applications tab bar. Drafts shows to those who manage volunteers, Held
     while the tournament decides in international mode or someone is held, Settings to
-    organizers. Waiting, Held and Drafts carry how many they list."""
+    organizers. Every tab but Settings carries how many it lists, and Accepted also how many of
+    them are ``updated`` ("Accepted (5, 2 updated)")."""
     tournament = view.tournament
+    count = partial(decidable_count, view.request.user, tournament.slug, view.staff)
     counts = {
-        "waiting": decidable_count(
-            view.request.user, tournament.slug, view.staff, where=Q(status=Person.Status.APPLIED)
-        ),
+        "waiting": count(where=Q(status=Person.Status.APPLIED)),
         "held": held_count(view),
+        "approved": count(where=Q(status=Person.Status.APPROVED) & ACCEPTED_LISTED),
+        "declined": count(where=Q(status=Person.Status.DECLINED)),
     }
     hidden = set()
     if view.holds(Cap.VOLUNTEERS_MANAGE):
@@ -324,8 +323,11 @@ def application_tabs(view, active) -> list[dict]:
     spec = [tab for tab in APPLICATION_TABS if tab[0] not in hidden]
     tabs = tab_items(view.request, spec, active, slug=tournament.slug)
     for item in tabs:
-        if counts.get(item["key"]):
-            item["label"] = f"{item['label']} ({counts[item['key']]})"
+        notes = [str(counts[item["key"]])] if counts.get(item["key"]) else []
+        if item["key"] == "approved" and updated:
+            notes.append(f"{updated} updated")
+        if notes:
+            item["label"] = f"{item['label']} ({', '.join(notes)})"
     return tabs
 
 
@@ -644,27 +646,29 @@ class ApplicationRejectionView(_ApplicationApproverMixin, TemplateView):
 
     def post(self, request, *args, **kwargs):
         action = request.POST.get("action")
-        retry = None
+        skipped = False
         try:
             with transaction.atomic():
                 lock_tournament(self.tournament.pk)
                 decision = self._notice()
-                if decision is None:
-                    messages.error(request, "No rejection notice is waiting for this applicant.")
-                elif action == "skip":
-                    if skip_rejection_notice(decision, by=request.user):
-                        messages.success(request, "Skipped the rejection notice.")
-                elif action == "send":
-                    if not self._send(request, decision):
-                        retry = decision
-                else:
-                    messages.error(request, "Choose send or skip.")
+                if decision is not None and action == "skip":
+                    skipped = skip_rejection_notice(decision, by=request.user)
         except TournamentArchived as exc:
             return archived_response(request, exc.tournament)
-        if retry is not None:  # keep what was typed
-            return self._editor(
-                retry, request.POST.get("subject", ""), request.POST.get("body", "")
-            )
+        if decision is None:
+            messages.error(request, "No rejection notice is waiting for this applicant.")
+        elif action == "skip":
+            if skipped:
+                messages.success(request, "Skipped the rejection notice.")
+        elif action == "send":
+            # Sent once the tournament lock is let go, so a slow mail server holds up nobody
+            # else; the notice's own row lock still lets only one of two approvers send it.
+            if not self._send(request, decision):  # keep what was typed
+                return self._editor(
+                    decision, request.POST.get("subject", ""), request.POST.get("body", "")
+                )
+        else:
+            messages.error(request, "Choose send or skip.")
         return _return_to(request, self.tournament)
 
     def _send(self, request, decision) -> bool:

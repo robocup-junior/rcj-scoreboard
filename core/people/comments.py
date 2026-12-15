@@ -8,6 +8,7 @@ international mode.
 """
 
 from django.core.exceptions import PermissionDenied
+from django.db.models import Prefetch, prefetch_related_objects
 
 from core.mail.volunteer_texts import Purpose, address, queue, volunteer_mail
 from core.people.approval_models import ApprovalMode, PersonComment
@@ -26,12 +27,24 @@ def can_see(comment, viewer: Viewer) -> bool:
     )
 
 
+def load_comments(people) -> None:
+    """Fetch the comments of all ``people``, oldest first with their authors, in one query:
+    :func:`visible_comments` then reads them without one of its own."""
+    prefetch_related_objects(
+        people,
+        Prefetch(
+            "comments",
+            queryset=PersonComment.objects.select_related("author").order_by("created_at", "id"),
+        ),
+    )
+
+
 def visible_comments(person, viewer: Viewer) -> list[PersonComment]:
     """The comments on ``person``'s application that ``viewer`` may read, oldest first."""
     if not viewer.sides:
         return []
-    comments = person.comments.select_related("author").order_by("created_at", "id")
-    return [comment for comment in comments if can_see(comment, viewer)]
+    load_comments([person])  # nothing to do when a list loaded them already
+    return [comment for comment in person.comments.all() if can_see(comment, viewer)]
 
 
 def comment_choices(viewer: Viewer, tournament) -> list[tuple[str, str]]:

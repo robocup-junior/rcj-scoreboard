@@ -465,14 +465,18 @@ In addition to Django request counts and latencies, use these PromQL queries.
   messages stay queued and the Notifications settings page shows "Not running".
   Volunteer application timers (a hold that ran out, the daily list of pending applications,
   draft reminders) are queued by `python manage.py generate_regular_notifications`, which sends
-  nothing itself. Run it every few minutes, just before `send_due_notifications` (on the same
-  cron line is fine); each mail is queued once, so repeated runs are safe. Until something
-  calls it, held applications stay held past their hold and none of these mails go out.
+  nothing itself. Run it every few minutes as its own cron entry, not chained to
+  `send_due_notifications` on one line (for example
+  `*/5 * * * * docker exec <web> python manage.py generate_regular_notifications`), so that a
+  failure in one never stops the other; each mail is queued once, so repeated runs are safe. A
+  tournament whose run fails is logged with its id and skipped; the others still get theirs.
+  Until something calls it, held applications stay held past their hold and none of these
+  mails go out.
   **Enquiries by e-mail** (#690) are read by `python manage.py fetch_enquiry_mail`: it signs
   in to each mailbox a live tournament reads, stores the unread e-mails as enquiries and
   marks them read. It sends nothing. Run it every few minutes on a cron line of its own, for
-  example `*/5 * * * * docker exec <web> python manage.py fetch_enquiry_mail`, not on the
-  line of the two commands above: a mail server that hangs (each call gives up after 20 s)
+  example `*/5 * * * * docker exec <web> python manage.py fetch_enquiry_mail`, not chained to
+  the two commands above: a mail server that hangs (each call gives up after 20 s)
   must not delay the notifications. A mailbox that cannot be read is noted on the
   tournament's "Enquiry mailbox" page and tried again on the next run; the next mailbox is
   still read. An e-mail that cannot be processed (it names no sender address, or storing it

@@ -1,11 +1,11 @@
 """Pages of Volunteer applications for those who manage volunteers: the applications started
-and not sent, and the record of the mails to applicants."""
+and not sent, and the record of the mail sent to volunteers."""
 
 from django.shortcuts import get_object_or_404
 from django.views.generic import TemplateView
 
 from core.mail.html_text import html_to_text
-from core.mail.texts import VOLUNTEER_DEFAULTS
+from core.mail.models import MailTemplate
 from core.mail.volunteer_texts import volunteer_mail_log
 from core.mixins import CapabilityRequiredMixin
 from core.people.applications import applications_closed
@@ -13,13 +13,14 @@ from core.people.drafts import unsent_drafts
 from core.roles import Cap
 from core.views.applications import application_tabs
 
-#: ``{purpose: the text's name}``, to name the text a mail row was written from.
-_TEXT_NAMES = {purpose.value: name for purpose, (name, _, _) in VOLUNTEER_DEFAULTS.items()}
+#: ``{purpose: its label}``, to say which kind of mail a row is.
+_KIND_LABELS = dict(MailTemplate.Purpose.choices)
 
 
-def _named(row):
-    """``row`` with ``text_name``: the volunteer text it was written from."""
-    row.text_name = next((_TEXT_NAMES[kind] for kind in row.types if kind in _TEXT_NAMES), "")
+def _labelled(row):
+    """``row`` with ``kind_label``: which kind of mail it is ("Role assigned"), the label of the
+    purpose it is tagged with."""
+    row.kind_label = next((_KIND_LABELS[tag] for tag in row.types if tag in _KIND_LABELS), "")
     return row
 
 
@@ -47,8 +48,9 @@ class ApplicationDraftsView(CapabilityRequiredMixin, TemplateView):
 
 
 class VolunteerMailLogView(CapabilityRequiredMixin, TemplateView):
-    """The mails to volunteer applicants, newest first, sent or failed. Mail to the approvers,
-    teams and mentors is not listed: it is the organizers' (``core.mail``)."""
+    """Mail sent to volunteers, newest first, sent or failed: the application e-mails and the
+    role e-mails, each with its kind. Mail to the approvers, teams and mentors is not listed: it
+    is the organizers' (``core.mail``)."""
 
     template_name = "people/volunteer_mail_log.html"
     required_caps = Cap.VOLUNTEERS_MANAGE
@@ -58,14 +60,14 @@ class VolunteerMailLogView(CapabilityRequiredMixin, TemplateView):
         log = volunteer_mail_log(self.tournament)
         return super().get_context_data(
             tabs=application_tabs(self, None),
-            emails=[_named(row) for row in log[: self.SHOWN]],
+            emails=[_labelled(row) for row in log[: self.SHOWN]],
             total=log.count(),
             **kwargs,
         )
 
 
 class VolunteerMailDetailView(CapabilityRequiredMixin, TemplateView):
-    """One mail of the volunteer mail record: to whom, its state and what it said."""
+    """One mail sent to a volunteer: to whom, its kind, its state and what it said."""
 
     template_name = "people/volunteer_mail_detail.html"
     required_caps = Cap.VOLUNTEERS_MANAGE
@@ -73,7 +75,7 @@ class VolunteerMailDetailView(CapabilityRequiredMixin, TemplateView):
     def get_context_data(self, **kwargs):
         email = get_object_or_404(volunteer_mail_log(self.tournament), pk=self.kwargs["pk"])
         return super().get_context_data(
-            email=_named(email),
+            email=_labelled(email),
             body=email.plain_body or html_to_text(email.html_body),
             **kwargs,
         )

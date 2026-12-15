@@ -742,7 +742,7 @@ def test_a_personal_change_leaves_the_person_unmarked_everywhere(client_for, tou
     assert "Updated</span>" not in client_for("host").get(url).content.decode()
     approved = reverse("tournament:applications_approved", kwargs={"slug": tour.slug})
     html = client_for("host").get(approved).content.decode()
-    assert "Updated</span>" not in html and "(1 updated)" not in html
+    assert "Updated</span>" not in html and "1 updated)" not in html
 
 
 def test_everyone_marks_a_referee_whose_answers_have_an_open_row_for_those_who_read_them(
@@ -834,14 +834,14 @@ def test_volunteer_applications_link_the_name_sort_updated_first_and_count_them(
     html = page.content.decode()
 
     assert page.context["people"][0].pk == volunteer.pk
-    assert "(1 updated)" in html
+    assert "1 updated)" in html
     assert re.search(rf'<a href="[^"]*/people/{volunteer.pk}/edit/[^"]*#updates">', html)
     assert quiet.pk in [p.pk for p in page.context["people"]]
     assert "applications-update-card" not in html and "Updated in their application" not in html
     assert f'id="person-{volunteer.pk}"' in html
     # The other tabs say it too.
     waiting = client_for("host").get(reverse("tournament:applications", kwargs={"slug": tour.slug}))
-    assert "Accepted (1 updated)" in waiting.content.decode()
+    assert "Accepted (2, 1 updated)" in waiting.content.decode()
 
 
 def test_an_application_row_keeps_the_full_answers_only_for_someone_without_a_record(

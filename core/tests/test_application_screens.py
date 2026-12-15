@@ -3,19 +3,32 @@ tab, the order of the Rejected tab, the way from a veto to its e-mail text and b
 own acceptance text, the approver's panels on a person's page, and the warnings kept with a
 decision."""
 
+import re
+
 import pytest
+from django.contrib.messages import get_messages
+from django.db import connection
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
-from core.mail.models import MailTemplate
+from core.mail.models import MailTemplate, OutboundEmail
 from core.mail.volunteer_texts import acceptance_mails, rejection_text
 from core.models import RoleAssignment, RoleRequirement
 from core.people.applications import record_application
-from core.people.approval_models import ApprovalMode
+from core.people.approval_models import ApprovalMode, PersonComment
+from core.people.comments import add_comment
 from core.people.drafts import save_draft
 from core.people.models import Person
 from core.people.service import permission_role
-from core.tests.factories import PersonFactory, RoleFactory, UserFactory, make_applicant
+from core.scopes import staff_snapshot
+from core.tests.factories import (
+    OutboundEmailFactory,
+    PersonFactory,
+    RoleFactory,
+    UserFactory,
+    make_applicant,
+)
 from core.tests.test_approval_rules import group_member
 
 pytestmark = pytest.mark.django_db
@@ -210,6 +223,71 @@ def test_choosing_the_international_mode_turns_peer_approval_off(tournament, hos
     host_client.post(rules, {**posted, "approval_mode": ApprovalMode.INTERNATIONAL})
     tournament.refresh_from_db()
     assert tournament.volunteers_may_decide_requests
+
+
+def test_the_hold_and_the_reminder_refuse_zero_and_an_empty_reminder_is_off(
+    tournament, host_client
+):
+    rules = _url("applications_rules", tournament)
+    posted = {
+        "approval_mode": tournament.approval_mode,
+        "approval_hold_hours": 48,
+        "draft_reminder_days": 7,
+    }
+    host_client.post(rules, posted)
+    for field in ("approval_hold_hours", "draft_reminder_days"):
+        response = host_client.post(rules, {**posted, field: 0})
+        said = " ".join(str(message) for message in get_messages(response.wsgi_request))
+        assert "greater than or equal to 1" in said
+        tournament.refresh_from_db()
+        assert (tournament.approval_hold_hours, tournament.draft_reminder_days) == (48, 7)
+
+    host_client.post(rules, {**posted, "draft_reminder_days": ""})
+    tournament.refresh_from_db()
+    assert tournament.draft_reminder_days is None
+
+
+@pytest.mark.parametrize(
+    ("tab", "decision"), [("applications_held", "approve"), ("applications_declined", "decline")]
+)
+def test_a_tab_reads_as_much_for_three_rows_as_for_one(
+    tab, decision, tournament, host, host_client, client_for
+):
+    """Each row's comments and hold step ("Approved by") load for all the rows at once."""
+    tournament.approval_mode = ApprovalMode.INTERNATIONAL
+    tournament.save(update_fields=["approval_mode"])
+    decider = client_for("soccer.committee") if decision == "approve" else host_client
+    staff = staff_snapshot(host, tournament)
+
+    def add_row():
+        person = make_applicant(tournament=tournament)
+        add_comment(
+            person, host, staff, "Met them at the regional", PersonComment.Visibility.SHARED
+        )
+        _decide(decider, person, decision=decision)
+
+    def cost():
+        with CaptureQueriesContext(connection) as run:
+            rows = host_client.get(_url(tab, tournament)).context["people"]
+        assert all(row.comment_list for row in rows)
+        return len(rows), len(run)
+
+    add_row()
+    cost()  # the first request warms the caches
+    rows, one = cost()
+    add_row()
+    add_row()
+    assert cost() == (rows + 2, one)
+
+
+def test_the_mail_sent_to_volunteers_says_which_kind_each_is(tournament, host_client):
+    for purpose in (MailTemplate.Purpose.APPLICATION_RECEIVED, MailTemplate.Purpose.ROLE_ASSIGNED):
+        OutboundEmailFactory(
+            tournament=tournament, team=None, types=[OutboundEmail.Kind.VOLUNTEER, purpose]
+        )
+    html = host_client.get(_url("applications_mail", tournament)).content.decode()
+    kinds = re.findall(r'<td data-label="Kind">([^<]*)</td>', html)
+    assert kinds == ["Role assigned", "Application received"]
 
 
 def test_an_acceptance_gives_the_roles_posted_and_no_other(tournament, host_client):
