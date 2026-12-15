@@ -78,7 +78,7 @@ jobs:
       && needs.tested-tree.outputs.tested != 'true'
       && (github.event_name == 'push'
           || github.event.pull_request.head.repo.full_name != github.repository)
-    runs-on: [self-hosted, linux, x64, portainer, docker]
+    runs-on: [self-hosted, linux, x64, docker]
     steps:
       - uses: actions/checkout@v6
 
@@ -113,7 +113,7 @@ jobs:
       && needs.tested-tree.outputs.tested != 'true'
       && (github.event_name == 'push'
           || github.event.pull_request.head.repo.full_name != github.repository)
-    runs-on: [self-hosted, linux, x64, portainer, docker]
+    runs-on: [self-hosted, linux, x64, docker]
     # One job with every core: xdist balances all tests over all workers, and one red test
     # still lets the rest run, so every failure shows.
     # One tests job at a time on the shared host: a second push waits in line instead of
@@ -152,7 +152,8 @@ jobs:
           docker rm -f -v "$NAME" 2>/dev/null || true
           # First network the runner's own container is attached to.
           NET=$(docker inspect "$(hostname)" \
-            --format '{{range $k, $v := .NetworkSettings.Networks}}{{println $k}}{{end}}' | head -n1)
+            --format '{{range $k, $v := .NetworkSettings.Networks}}{{println $k}}{{end}}' 2>/dev/null | head -n1) || true
+          NET=${NET:-bridge}  # runner not in a container (gpu VM): default bridge
           echo "Using docker network: $NET"
           # The default superuser has CREATEDB, which pytest-django
           # needs to create the per-xdist-worker test databases.
@@ -232,7 +233,7 @@ jobs:
       && needs.tested-tree.outputs.tested != 'true'
       && (github.event_name == 'push'
           || github.event.pull_request.head.repo.full_name != github.repository)
-    runs-on: [self-hosted, linux, x64, portainer, docker]
+    runs-on: [self-hosted, linux, x64, docker]
     steps:
       - name: Lint and the tests passed
         run: |
@@ -285,7 +286,7 @@ jobs:
     if: >-
       !cancelled() && needs.lint-and-test.result == 'success'
       && needs.browser-paths.outputs.run != 'false'
-    runs-on: [self-hosted, linux, x64, portainer, docker]
+    runs-on: [self-hosted, linux, x64, docker]
     # One browser-smoke job at a time across all branches: the runners share one host's CPUs.
     concurrency:
       group: ci-browser-smoke
@@ -305,7 +306,8 @@ jobs:
           echo "PG_CONTAINER=$NAME" >> "$GITHUB_ENV"
           docker rm -f -v "$NAME" 2>/dev/null || true
           NET=$(docker inspect "$(hostname)" \
-            --format '{{range $k, $v := .NetworkSettings.Networks}}{{println $k}}{{end}}' | head -n1)
+            --format '{{range $k, $v := .NetworkSettings.Networks}}{{println $k}}{{end}}' 2>/dev/null | head -n1) || true
+          NET=${NET:-bridge}  # runner not in a container (gpu VM): default bridge
           echo "Using docker network: $NET"
           docker run -d --name "$NAME" --network "$NET" \
             --tmpfs /var/lib/postgresql/data \
