@@ -70,7 +70,7 @@ House style matches `rcj-slot-manager`.
      | `inspection/teams/<pk>/photos/` (robot and team photos, kept as originals) | 20 MB | `25m` |
      | `cabinet/everyone/`, `cabinet/sport/<sport>/`, `cabinet/league/<abbrev>/`, `cabinet/team/<pk>/` (host Cabinet uploads) | 100 MB | `105m` |
      | `leagues/<abbrev>/documents/<pk>/files/` (Cabinet picker upload in the description editor) | 100 MB | `105m` |
-     | `team/<pk>/documents/<pk>/answer-file/` (portal file answer, one file per request: picture 5, pdf 20, zip 50, movie 500 MB) | 500 MB | `520m` |
+     | `team/<pk>/documents/<pk>/answer-file/` (portal file answer, one file per request: the largest `max_file_mb` an organizer sets on a question; the shipped templates go up to 500 MB, the default is 20 MB) | the largest `max_file_mb` set on a question (500 MB in the shipped templates) | that size plus 20 MB headroom (`520m` for 500 MB) |
      | `team/<pk>/documents/<pk>/upload-image/` (answer images) | 5 MB | default |
 
      Each cap is the largest file on that route plus headroom for the
@@ -187,6 +187,35 @@ tournament they point to. In `psql`:
 ```sql
 TRUNCATE core_screen, core_screengroup, core_screenconfig CASCADE;
 ```
+
+## Notes for the file upload questions release (Shape 26)
+
+A document or template no longer has Hand in, File formats or Max file mb: a `file` question
+carries its own `formats`, `max_file_mb` and `max_files`, the picture, video, PDF and zip types
+became that one type, `select` became `choice`, and a question may hold several files. Until the
+first production deploy the change lives in documents `0001_initial`, not in a new migration, so
+`migrate` does nothing on a database that already has documents `0001` applied. Wipe such a
+database (`down -v`) and migrate fresh, or keep its data: in `docker exec -i <web> python
+manage.py shell`, convert every row's blocks first (the old settings are still in the columns,
+read with a raw cursor because Django reads jsonb as text there), then drop the columns:
+
+```python
+import json
+from django.db import connection, transaction
+from documents.library.legacy import upgrade_blocks
+
+with transaction.atomic(), connection.cursor() as cursor:
+    for table, formats in (("documents_documenttype", "formats"), ("documents_document", "file_formats")):
+        cursor.execute(f"select id, blocks, {formats}, max_file_mb from {table}")
+        for pk, blocks, old_formats, size in cursor.fetchall():
+            new = upgrade_blocks(json.loads(blocks), json.loads(old_formats), size)
+            cursor.execute(f"update {table} set blocks = %s::jsonb where id = %s", [json.dumps(new), pk])
+        cursor.execute(f"alter table {table} drop column hand_in, drop column {formats}, drop column max_file_mb")
+    cursor.execute("alter table documents_submissionfile drop constraint documents_submissionfile_one_per_question")
+```
+
+Answers already given stay as they are (a `select` answer is a string, which a `choice` reads).
+Template files exported before this release still import: the import upgrades them.
 
 ## Notes for the required checklist version release
 
