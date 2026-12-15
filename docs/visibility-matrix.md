@@ -27,11 +27,12 @@ table in step with that test's expectations by hand when either changes.
   teams and the public see: start time, duration, table, the two teams or placeholders,
   `hide_placeholders`, whether the match is cancelled and the referee assignments
   (`Match.published_snapshot`, `soccer.publish.snapshot`). Results and comments are not in it. The
-  referees' own notices and the full schedule (for people who cannot edit it) read the assigned
-  referees from it: assigning or removing a referee on a published match is an unpublished
-  change, and the referee is told when it is published.
-  The referees' pages and feed show their live assignments of published matches. A match is in
-  one of three states: *internal* (never published, or unpublished: the snapshot is removed),
+  referees' own notices, their My matches list, their calendar feed and the full schedule (for
+  people who cannot edit it) read the assigned referees from it: assigning or removing a referee
+  on a published match is an unpublished change, and the referee sees it and is told when it is
+  published. Someone who can edit the schedule sees the live assignments on the scheduling pages
+  and on a referee's page. A match is in one of three states: *internal* (never published, or
+  unpublished: the snapshot is removed),
   *published* (the snapshot equals the working values) and *published, with unpublished changes*
   (they differ). Staff pages show the working values and mark the difference; every reader in
   the table below, notifications included, reads the snapshot. Saving a published match changes
@@ -46,8 +47,9 @@ table in step with that test's expectations by hand when either changes.
 - **Stage completion is derived** from the matches (`core.stage_summary`, the award ranking).
   `Stage.status` is no longer read for Soccer. Rescue still reads it (V6), so the column stays.
 - **Staff** (organizers and committees) see everything on their pages.
-  **Referees** see their own assignments on their pages whatever the visibility; their calendar
-  *feed* is a shareable link, so like the notifications it carries published items only.
+  **Referees** see their own assignments on their pages whatever the visibility (an internal
+  match as it is, a published one as published); their calendar *feed* is a shareable link, so
+  like the notifications it carries published items only.
 
 ## The table
 
@@ -89,4 +91,5 @@ Columns, and the reader each one runs:
   not drafts, published public calendar items that are not cancelled; no people).
 
 Rescue runs are not in the table: Rescue keeps reading `Stage.status` for now (V6). Teams and
-the public never see the runs of a draft stage (`core.calendar.public.published_runs`).
+the public never see the runs of a draft stage (`core.calendar.public.published_runs`). Hosts
+and the Rescue committee set a stage's status (Draft, Open, Complete) on its Rescue stage page.

@@ -13,11 +13,11 @@ from django.views.generic import View
 from core.roles import Cap
 from documents.blocks import CABINET_LINK_RE, is_empty_answer, render_blocks
 from documents.forms import DocumentFileUploadForm
-from documents.models import DOCUMENT_FILE_QUESTION_TYPES, Document, Submission, items_for_team
+from documents.models import Document, Submission, items_for_team
 from documents.portal import (
     AUTOSAVE_CHOICES,
     TeamPortalMixin,
-    answer_file_url,
+    answer_file_info,
     autosave_seconds,
 )
 from documents.submit import status_of, written_length
@@ -27,30 +27,21 @@ _WORD_RANGE_RE = re.compile(r"(\d+)\s*(?:-|\u2013|\u2014|to)\s*(\d+)\s*words?", 
 
 
 def _is_answered(entry):
-    if entry["type"] in DOCUMENT_FILE_QUESTION_TYPES:
-        return bool(entry["file"])
+    if entry["type"] == "file":
+        return bool(entry["files"])
     return not is_empty_answer(entry["answer"])
 
 
 def _file_info(config, team, entry, tournament):
-    """What the upload widget shows of a question: the draft file (``None`` without one) and the
-    formats and size it accepts."""
-    stored = entry["file"]
-    info = None
-    if stored is not None:
-        try:
-            size = stored.file.size
-        except OSError:
-            size = None
-        info = {
-            "name": stored.original_name,
-            "size": size,
-            "url": answer_file_url(tournament, team, config, entry["question_id"]),
-        }
-    max_bytes, extensions = DocumentFileUploadForm(
-        question_type=entry["type"], formats=config.file_formats, max_mb=config.max_file_mb
-    ).limits()
-    return {"info": info, "max_bytes": max_bytes, "extensions": extensions}
+    """What the upload widget shows of a question: the draft files and the formats, size and
+    number of files it accepts."""
+    max_bytes, extensions = DocumentFileUploadForm(question=entry).limits()
+    return {
+        "files": [answer_file_info(tournament, team, config, f) for f in entry["files"]],
+        "max_files": entry.get("max_files") or 1,
+        "max_bytes": max_bytes,
+        "extensions": extensions,
+    }
 
 
 def prepare_form_blocks(config, team, tournament, blocks):
@@ -68,7 +59,7 @@ def prepare_form_blocks(config, team, tournament, blocks):
             elif entry["type"] == "scale":
                 scale = entry.get("scale") or {}
                 entry["scale_values"] = list(range(scale.get("least", 1), scale.get("most", 5) + 1))
-            elif entry["type"] in DOCUMENT_FILE_QUESTION_TYPES:
+            elif entry["type"] == "file":
                 entry["upload"] = _file_info(config, team, entry, tournament)
         required = [q for q in questions if q.get("required")]
         block["answered_count"] = sum(q["answered"] for q in questions)

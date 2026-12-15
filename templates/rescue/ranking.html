@@ -9,8 +9,9 @@
 {% block tournament_heading %}{{ stage.name }} &middot; Ranking{% endblock %}
 
 {% block tournament_actions %}
+  {% include "standings_pdf/_stage_link.html" %}
   <a class="btn btn-outline-secondary" href="{% url 'soccer:league_standings' slug=tournament.slug abbrev=league.abbrev %}">All standings</a>
-  <a class="btn btn-outline-secondary" href="{% url 'rescue:stage_ranking_print' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}" target="_blank" rel="noopener">Print / Export PDF</a>
+  <a class="btn btn-outline-secondary" href="{% url 'rescue:stage_ranking_print' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}" target="_blank" rel="noopener">Print</a>
 {% endblock %}
 
 {% block tournament_content %}

@@ -337,7 +337,7 @@ def assert_one_column(page, time_card, below):
 
 
 @pytest.mark.parametrize("width", [1600, 390])
-def test_the_item_match_and_run_pages_are_one_column(host_page, smoke, width):
+def test_the_item_and_run_pages_are_one_column(host_page, smoke, width):
     from core.tests.factories import TeamFactory
     from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
     from rescue.tests.views_helpers import _run_stage
@@ -348,11 +348,6 @@ def test_the_item_match_and_run_pages_are_one_column(host_page, smoke, width):
     page.goto(add_url(smoke))
     expect(page.locator(".cal2-mini .cal2-prop")).to_have_count(1)
     assert_one_column(page, "When and where", ["People", "Who it is for", "Checks"])
-
-    match = smoke.matches[0]
-    page.goto(reverse("soccer:match_schedule", kwargs={"slug": slug, "number": match.number}))
-    expect(page.locator(".cal2-mini .cal2-prop")).to_have_count(1)
-    assert_one_column(page, "Time & field", ["Currently saved"])
 
     stage = _run_stage(smoke.tournament)
     team = TeamFactory(league=stage.league, name="Line Bot")
@@ -373,27 +368,3 @@ def test_the_item_match_and_run_pages_are_one_column(host_page, smoke, width):
     )
     expect(page.locator(".cal2-mini .cal2-prop")).to_have_count(1)
     assert_one_column(page, f"Run {run.reference}", ["Line Bot that day"])
-
-
-def test_the_match_page_lists_picked_referees_first(host_page, smoke):
-    from soccer.tests.factories import RefereeFactory
-
-    for name in ("Ann", "Ben", "Cid"):
-        RefereeFactory(
-            tournament=smoke.tournament, person__first_name=name, person__last_name="Ref"
-        )
-    match = smoke.matches[0]
-    page = host_page
-    page.goto(
-        reverse(
-            "soccer:match_schedule",
-            kwargs={"slug": smoke.tournament.slug, "number": match.number},
-        )
-    )
-    rows = page.locator(".soccer-referee-choices [data-pl-row]")
-    open_picklist(page.locator(".soccer-referee-choices"))
-    cid, ann = rows.filter(has_text="Cid"), rows.filter(has_text="Ann")
-    assert cid.bounding_box()["y"] > ann.bounding_box()["y"]
-    cid.get_by_role("checkbox").check()
-    expect(page.locator(".soccer-referee-choices .pl-count")).to_have_text("1 referee selected")
-    assert cid.bounding_box()["y"] < ann.bounding_box()["y"]  # picked: listed first

@@ -1,7 +1,6 @@
 """Schedule change tests for team rest, played matches and red confirmations."""
 
 import datetime
-import re
 
 import pytest
 from auditlog.models import LogEntry
@@ -14,7 +13,8 @@ from soccer.schedule.changes import (
     change_schedule,
 )
 from soccer.schedule.problems import TEAM_REST
-from soccer.tests.schedule_changes_helpers import MIN, change, data, stage_url, url
+from soccer.tests.calendar_moves_helpers import api, post
+from soccer.tests.schedule_changes_helpers import MIN, change, stage_url
 from soccer.tests.scheduling_helpers import (
     at,
     eligible_referee,
@@ -202,34 +202,28 @@ def test_a_cancelled_match_is_refused_with_a_clear_message(stage):
     assert "Only scheduled or played, non-bye matches can be rescheduled." in exc.value.errors[0]
 
 
-def test_match_schedule_page_for_a_played_match_shows_the_red_note_and_confirms_red(
-    host_client, stage
-):
+def test_moving_a_played_match_on_the_calendar_asks_in_red_and_keeps_its_result(host_client, stage):
     tournament = stage.league.tournament
     field = open_field(tournament)
     match = played_match(stage, field)
-    page = host_client.get(url(match)).content.decode()
-    assert "data-played-note" in page and PLAYED_SENTENCE in page
-    assert "Resolve automatically" not in page  # auto-resolve is for matches still to play
-
-    payload = data(match, field, hour=11)
-    asked = host_client.post(url(match), payload)
-    assert asked.status_code == 400
-    body = asked.content.decode()
-    assert PLAYED_SENTENCE in body and 'data-confirm-level="red"' in body
-    assert "the match was already played" in body
+    url = api("calendar_move", tournament)
+    payload = {
+        "match": match.pk,
+        "version": match.version,
+        "start": f"{tournament.start_date.isoformat()}T11:00",
+        "table": field.pk,
+    }
+    asked = post(host_client, url, payload)
+    assert asked.status_code == 409 and asked.json()["strong"]
+    assert any(PLAYED_SENTENCE in line for line in asked.json()["warnings"])
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 9)
 
-    # The amber button never covers it.
-    amber = host_client.post(
-        url(match), {**payload, "confirm_blocked": "1", "confirm_kinds": "played_match"}
-    )
-    assert amber.status_code == 400
-    done = host_client.post(
-        url(match), {**payload, "confirm_red": "1", "confirm_kinds": "played_match"}
-    )
-    assert done.status_code == 302
+    # The amber answer (the kinds alone) never covers it; the red one does.
+    payload["confirm"] = {"kinds": asked.json()["kinds"]}
+    assert post(host_client, url, payload).status_code == 409
+    payload["confirm"] = {"kinds": asked.json()["kinds"], "accepted": asked.json()["accepted"]}
+    assert post(host_client, url, payload).status_code == 200
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 11)
     assert match.status == Match.Status.COMPLETED
@@ -243,55 +237,6 @@ def test_an_out_of_window_refusal_names_the_hours_the_field_is_open(stage):
         change_schedule([change(match, field, at(tournament, 20))])
     text = str(caught.value)
     assert f"{field.name} is open" in text and "10:00-12:00" in text
-
-
-def test_q3_match_form_offers_every_table_and_a_wrong_league_one_asks_in_red(host_client, stage):
-    from core.tests.factories import LeagueFactory
-
-    tournament = stage.league.tournament
-    own = open_field(tournament, name="Table 1")
-    other_league = LeagueFactory(tournament=tournament, abbrev="OTH", league_type="soccer")
-    foreign = open_field(tournament, name="Table 9")
-    foreign.leagues.set([other_league])
-    match = pending_match(stage)
-    page = host_client.get(url(match)).content.decode()
-    assert f"does not serve {stage.league.abbrev}" in page and "Table 9" in page
-    payload = data(match, foreign, hour=9)
-    asked = host_client.post(url(match), payload)
-    body = asked.content.decode()
-    assert asked.status_code == 400
-    assert "is not set up for" in body and 'data-confirm-level="red"' in body
-    assert "the field does not serve this league" in body
-    match.refresh_from_db()
-    assert match.scheduled_start is None
-    # The amber button never covers it; the red one does, and it is logged.
-    amber = host_client.post(
-        url(match), {**payload, "confirm_blocked": "1", "confirm_kinds": "wrong_league_table"}
-    )
-    assert amber.status_code == 400
-    done = host_client.post(
-        url(match), {**payload, "confirm_red": "1", "confirm_kinds": "wrong_league_table"}
-    )
-    assert done.status_code == 302, re.findall(r"<li>(.*?)</li>", done.content.decode())
-    match.refresh_from_db()
-    assert match.field_id == foreign.pk
-    entry = LogEntry.objects.filter(object_pk=str(match.pk)).latest("pk")
-    assert "wrong_league_table" in entry.changes_dict["confirmed_red"][1]
-    assert own.pk != foreign.pk
-
-
-def test_q3_a_match_outside_the_tournament_dates_asks_in_red(host_client, stage):
-    tournament = stage.league.tournament
-    field = open_field(tournament)
-    match = pending_match(stage)
-    late = tournament.end_date + datetime.timedelta(days=5)
-    payload = {
-        **data(match, field),
-        "scheduled_start": f"{late.isoformat()}T10:00",
-    }
-    asked = host_client.post(url(match), payload)
-    assert asked.status_code == 400 and 'data-confirm-level="red"' in asked.content.decode()
-    assert "tournament dates" in asked.content.decode()
 
 
 def test_the_old_stage_schedule_page_sends_everyone_to_the_fixtures_calendar(host_client, stage):

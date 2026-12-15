@@ -9,6 +9,12 @@
 {% block page_title %}{{ league.abbrev }} Standings · {% endblock %}
 {% block tournament_heading %}<span class="lg-code">{{ league.abbrev }}</span> Standings{% endblock %}
 
+{% block tournament_actions %}
+  {% if "tournament.settings" in nav_caps and league.league_type != "onstage" %}
+    <a class="btn btn-outline-secondary" href="{% url 'tournament:league_standings_pdf' slug=tournament.slug abbrev=league.abbrev %}?next={{ request.get_full_path|urlencode }}">Export PDF</a>
+  {% endif %}
+{% endblock %}
+
 {% block tournament_content %}
   {% if overall_rows is not None %}{% include "soccer/standings/_rescue_overall_card.html" with rows=overall_rows only %}{% endif %}
   {% for c in cards %}

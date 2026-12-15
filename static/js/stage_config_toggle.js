@@ -36,26 +36,9 @@
     }
   }
 
-  // Swap the suggested name ([data-stage-name-defaults]) with the type, but
-  // only until the host types in the name field, and only while it is blank or
-  // still one of the suggestions (a re-rendered form keeps the submitted name).
-  const nameInput = document.querySelector("[data-stage-name-defaults]");
-  const defaults = nameInput ? JSON.parse(nameInput.dataset.stageNameDefaults) : {};
-  const suggestions = Object.values(defaults);
-  let nameTyped = false;
-
-  function syncName() {
-    const value = nameInput.value.trim();
-    const type = pick("stage_type");
-    if (nameTyped || !defaults[type]) return;
-    if (value === "" || suggestions.includes(value)) nameInput.value = defaults[type];
-  }
-
   document.addEventListener("change", (e) => {
     const name = e.target && e.target.name;
     if (name === "stage_type" || name === "se_bracket_size") sync();
-    if (name === "stage_type" && nameInput) syncName();
   });
-  if (nameInput) nameInput.addEventListener("input", () => { nameTyped = true; });
   sync();
 })();

@@ -109,6 +109,10 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         if status == Person.Status.APPROVED:
             if tournament.accepts_volunteer_requests or self.referee is not None:
                 return None
+            if not tournament.is_public or tournament.is_archived:
+                # A private or archived tournament takes no requests: someone who already has a
+                # role there gets the same closed 404 as every other signed-in caller (M01).
+                return self._render(status=404, closed=True, approved_request=None)
             # Requests are closed: they still see their application and can retract it, but the
             # form is not offered (a post lands here too and changes nothing).
             return self._render(closed=True)

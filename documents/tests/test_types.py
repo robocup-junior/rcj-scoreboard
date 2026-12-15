@@ -10,42 +10,17 @@ from core.tests.factories import LeagueFactory, UserFactory
 from documents.models import Document, DocumentType
 from documents.scoring import document_max_points
 from documents.tests.factories import add_document, ensure_site_library, login_host
-from documents.types import copy_to_tournament, update_from_template
+from documents.types import blank_type_fields, copy_to_tournament, update_from_template
 from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
 POSTER = "Poster (PDF upload)"
-SOCCER_2026_NAMES = {
-    "Team description paper",
-    "Team description paper (PDF upload)",
-    "Poster",
-    POSTER,
-    "Short-form video",
-    "Short-form video (video upload)",
-    "Community award vote",
-}
 
 
 def _site(name):
     ensure_site_library()
     return DocumentType.objects.get(tournament__isnull=True, name=name)
-
-
-def test_the_bundled_library_has_the_soccer_2026_types():
-    ensure_site_library()
-    types = DocumentType.objects.filter(tournament__isnull=True, year=2026, audience="soccer")
-    assert {t.name for t in types} == SOCCER_2026_NAMES
-    assert all(t.source_id is None for t in types)
-    tdp = _site("Team description paper")
-    assert tdp.requirement == "required" and tdp.hand_in == "form" and tdp.counts_toward_ranking
-    assert [q["title"] for b in tdp.rubric for q in b["questions"]][:4] == [
-        "Electrical",
-        "Mechanical",
-        "Software",
-        "Presentation",
-    ]
-    assert _site("Technical description paper (Line & Maze)").audience == "rescue"
 
 
 def test_only_superuser_edits_site_library(client, tournament):
@@ -82,9 +57,6 @@ def test_copy_from_library_creates_editable_tournament_copies(client, tournament
     data = {
         "name": "Poster (ours)",
         "description": "",
-        "hand_in": "file",
-        "formats": "pdf",
-        "max_file_mb": 5,
         "requirement": "required",
         "counts_toward_ranking": "on",
         "late_policy": "accept_late",
@@ -98,9 +70,9 @@ def test_copy_from_library_creates_editable_tournament_copies(client, tournament
     }
     assert client.post(edit, data).status_code == 302
     copy.refresh_from_db()
-    assert copy.name == "Poster (ours)" and copy.max_file_mb == 5 and copy.formats == ["pdf"]
+    assert copy.name == "Poster (ours)" and copy.requirement == "required"
     poster.refresh_from_db()
-    assert poster.name == POSTER and poster.max_file_mb == 20
+    assert poster.name == POSTER
 
 
 def _json(value):
@@ -112,8 +84,7 @@ def test_add_document_from_type_copies_settings_and_rubric(tournament, league):
     (copy,) = copy_to_tournament([_site(POSTER)], tournament)
     document = add_document(league, copy)
     assert document.type_id == copy.pk and document.league == league
-    assert document.name == POSTER and document.hand_in == "file"
-    assert document.file_formats == ["pdf"] and document.max_file_mb == 20
+    assert document.name == POSTER and document.blocks == copy.blocks
     assert document.requirement == "optional"
     assert document.counts_toward_ranking and document_max_points(document) == 30
     questions = [q for b in document.review_blocks.all() for q in b.questions.all()]
@@ -122,13 +93,21 @@ def test_add_document_from_type_copies_settings_and_rubric(tournament, league):
     assert blank.type_id is None and blank.is_unscored
 
 
+def test_a_new_document_and_a_new_template_start_without_blocks(tournament, league):
+    assert add_document(league, name="Safety form").blocks == []
+    assert (
+        DocumentType.objects.create(tournament=tournament, **blank_type_fields("A form")).blocks
+        == []
+    )
+
+
 def test_editing_type_leaves_documents_unchanged(tournament, league):
     (copy,) = copy_to_tournament([_site(POSTER)], tournament)
     document = add_document(league, copy)
-    copy.hand_in, copy.max_file_mb, copy.rubric = "link", 1, []
+    copy.requirement, copy.rubric = "required", []
     copy.save()
     document.refresh_from_db()
-    assert document.hand_in == "file" and document.max_file_mb == 20
+    assert document.requirement == "optional"
     assert document.review_blocks.exists()
 
 
@@ -191,7 +170,6 @@ def test_a_committee_cannot_file_a_type_under_another_sport(client, tournament):
     )
     data = {
         "name": "Rescue form",
-        "hand_in": "form",
         "requirement": "optional",
         "late_policy": "accept_late",
         "late_penalty_percent": 0,
@@ -211,7 +189,7 @@ def test_the_template_edit_page_is_the_document_settings_form(client, tournament
     url = reverse("documents:tournament_type_edit", kwargs={"slug": tournament.slug, "pk": copy.pk})
     html = client.get(url).content.decode()
     assert 'id="document-config-form"' in html and "data-block-builder" in html
-    assert 'data-rich-text="1"' in html and 'name="hand_in"' in html and "Rubric</a>" in html
+    assert 'data-rich-text="1"' in html and "Rubric</a>" in html
     assert 'name="scope"' not in html and "default_deadline" not in html
     assert "data-pl-group" in html  # the long zone list is grouped by region
 
@@ -226,9 +204,6 @@ def _edit_data(copy, **extra):
     return {
         "name": copy.name,
         "description": "",
-        "hand_in": "file",
-        "formats": "pdf",
-        "max_file_mb": 5,
         "requirement": "required",
         "late_policy": "accept_late",
         "late_penalty_percent": 0,
@@ -282,7 +257,7 @@ def test_the_template_editor_has_the_rubric_as_a_tab_and_saves_it_with_the_setti
 
 def test_a_template_save_without_rubric_json_keeps_the_rubric(client, tournament):
     login_host(client, tournament)
-    copy = copy_to_tournament([_site("Poster")], tournament)[0]
+    copy = copy_to_tournament([_site(POSTER)], tournament)[0]
     before = copy.rubric
 
     response = client.post(_edit_url(tournament, copy), _edit_data(copy, name="Renamed"))
@@ -294,7 +269,7 @@ def test_a_template_save_without_rubric_json_keeps_the_rubric(client, tournament
 
 def test_an_invalid_template_rubric_saves_nothing(client, tournament):
     login_host(client, tournament)
-    copy = copy_to_tournament([_site("Poster")], tournament)[0]
+    copy = copy_to_tournament([_site(POSTER)], tournament)[0]
     before, name = copy.rubric, copy.name
 
     response = client.post(
@@ -370,22 +345,6 @@ def test_max_length_is_copied_from_a_template_to_its_document(tournament, league
     assert document.max_length == 100
 
 
-def test_a_template_refuses_an_unknown_file_format_and_a_file_hand_in_needs_one(client, tournament):
-    login_host(client, tournament)
-    mine = DocumentType.objects.create(tournament=tournament, name="A form")
-    edit = _edit_url(tournament, mine)
-    response = client.post(edit, _edit_data(mine, hand_in="file", formats="pdf, exe"))
-    assert response.status_code == 400
-    assert "Unknown format" in response.context["form"].errors["formats"][0]
-    response = client.post(edit, _edit_data(mine, hand_in="file", formats=" , "))
-    assert response.status_code == 400 and "formats" in response.context["form"].errors
-    assert (
-        client.post(edit, _edit_data(mine, hand_in="file", formats=".PDF, png")).status_code == 302
-    )
-    mine.refresh_from_db()
-    assert mine.formats == ["pdf", "png"]
-
-
 def test_an_unscored_template_does_not_count_toward_the_ranking(client, tournament):
     login_host(client, tournament)
     mine = DocumentType.objects.create(tournament=tournament, name="A form")
@@ -393,13 +352,6 @@ def test_an_unscored_template_does_not_count_toward_the_ranking(client, tourname
     assert client.post(_edit_url(tournament, mine), data).status_code == 302
     mine.refresh_from_db()
     assert mine.unscored and not mine.counts_toward_ranking
-
-
-def test_a_new_template_prefills_the_usual_file_formats(client, tournament):
-    login_host(client, tournament)
-    mine = DocumentType.objects.create(tournament=tournament, name="A form")
-    form = client.get(_edit_url(tournament, mine)).context["form"]
-    assert form["formats"].value() == "pdf, png, jpg, webp, mp4, zip"
 
 
 def test_update_from_template_keeps_the_deadline_zone_and_relinks_the_cabinet_files(

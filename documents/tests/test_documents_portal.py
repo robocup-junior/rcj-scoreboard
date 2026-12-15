@@ -10,9 +10,9 @@ from django.utils import timezone
 
 from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
-from documents.models import Document, Submission
+from documents.models import Submission
 from documents.tests.factories import (
-    SITE_TYPE_NAMES,
+    document_of,
     portal_answer,
     portal_submit,
     seed_standard,
@@ -39,7 +39,7 @@ def contact(client, team):
 
 
 def _config(team, kind):
-    return Document.objects.get(league=team.league, type__name=SITE_TYPE_NAMES[kind])
+    return document_of(team.league, kind)
 
 
 def _url(team, kind, name="document"):

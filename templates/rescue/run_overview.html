@@ -72,7 +72,6 @@
       <button type="submit" class="btn btn-primary">Preview</button>
     </form>
     {% if has_maps %}<script src="{% static 'js/rescue_generator.js' %}" defer></script>{% endif %}
-    <script src="{% static 'js/form_checks.js' %}" defer></script>
     {% if can_set_status %}<script src="{% static 'js/rescue_bulk_status.js' %}" defer></script>{% endif %}
   </div>
   <div data-tab-csv{% if tab != "csv" %} hidden{% endif %}>

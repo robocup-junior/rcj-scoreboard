@@ -29,7 +29,7 @@ from inspection.service import (
 from soccer.inspection_gate import KIND
 from soccer.match_numbers import find_match
 from soccer.models import Match
-from soccer.results.scoring import result_text, result_warnings, unconfirmed
+from soccer.results.scoring import result_rule, result_text, result_warnings, unconfirmed
 from soccer.services.match_writes import (
     SCHEDULED_WITH_TEAMS,
     commit_match_result_cas,
@@ -68,11 +68,9 @@ def annotate_entry_rows(tournament, rows, tz):
         m.is_submittable = scheduled and bool(m.home_team_id and m.away_team_id)
         m.row_state = "scored" if not scheduled else "enterable" if m.is_submittable else "waiting"
         has_result = m.home_goals is not None and m.away_goals is not None
-        m.result_label = (
-            result_text(m, m.stage.league.goal_diff_cap, separator=SCORE_SEPARATOR)
-            if has_result
-            else ""
-        )
+        cap = m.stage.league.goal_diff_cap
+        m.result_label = result_text(m, cap, separator=SCORE_SEPARATOR) if has_result else ""
+        m.result_rule = result_rule(m, cap)
         m.status_display = m.get_status_display()
         local = m.scheduled_start.astimezone(tz) if m.scheduled_start else None
         m.time_label = local.strftime("%H:%M") if local else "Unscheduled"

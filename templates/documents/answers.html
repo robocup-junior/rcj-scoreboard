@@ -57,6 +57,6 @@
 {% endfor %}
 
 {% if not cards %}
-  {% card title="Answers" flush=True %}{% if any_documents %}{% card_empty "No choice questions match these filters." %}{% else %}{% card_empty "No document has a choice question yet. Add one in a document's Blocks tab, such as the Community award vote template." %}{% endif %}{% endcard %}
+  {% card title="Answers" flush=True %}{% if any_documents %}{% card_empty "No choice questions match these filters." %}{% else %}{% card_empty "No document has a choice question yet. Add one in a document's Blocks tab." %}{% endif %}{% endcard %}
 {% endif %}
 {% endblock %}

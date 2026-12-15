@@ -42,6 +42,11 @@ def test_staff_csv_combines_live_calendar_filters_and_export_choices(host_page, 
     page = host_page
     t = smoke.tournament
     start = _at(t)
+    # The smoke matches sit on today, outside the tournament dates, so the calendar would show
+    # that day too; put them on the second day, which the export leaves out below.
+    for i, match in enumerate(smoke.matches):
+        match.scheduled_start = start + dt.timedelta(days=1, minutes=15 * i)
+        match.save()
     other = LeagueFactory(tournament=t)
     hall = room(t, "Main hall")
     briefing = '=Briefing, "East"'
@@ -157,3 +162,13 @@ def test_staff_export_marks_pending_cancellation_and_draft_run(host_page, smoke)
         "Interview": "Cancelled · Changed since published",
         f"#{run.reference}": "Draft",
     }
+
+
+def test_referee_count_blocks_export_in_the_available_column(host_page, smoke):
+    """Show by People, Count: each block is the referees available then, not a place."""
+    t = smoke.tournament
+    host_page.goto(f"/t/{t.slug}/calendar/?by=people&mode=count&day=tour")
+    host_page.locator("[data-export-open]").click()
+    rows = _download(host_page)
+    assert rows and {row["Location"] for row in rows} == {"Available"}
+    assert {row["Item"] for row in rows} == {"0 available"}

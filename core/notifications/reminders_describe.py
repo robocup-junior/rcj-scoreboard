@@ -212,6 +212,51 @@ def category_labels(tournament) -> dict[str, str]:
     return label_map(tournament)
 
 
+def _counted_items(tournament) -> dict:
+    """What a level counts for the "(N)" in the panel: per rule key, one item and every team it
+    concerns (a match is one rule key, and it counts for both of its teams).
+
+    Notifications only concern published matches, but a reminder rule is set up before the
+    schedule is published: placed matches that are not published yet count too, so a league
+    with 72 placed matches does not read "(0)". A match with no team yet counts for nobody, as
+    after Publish."""
+    from core.visibility import Visibility
+    from soccer.models import Match
+
+    counted = {}
+    teams: dict[str, set] = {}
+    for it in item_providers.all_items(tournament):
+        key = it.rule_key or it.key
+        counted.setdefault(key, it)
+        teams.setdefault(key, set()).add(it.team_id)
+    placed = (
+        Match.objects.filter(
+            stage__league__tournament=tournament, is_bye=False, scheduled_start__isnull=False
+        )
+        .exclude(home_team__isnull=True, away_team__isnull=True)
+        .exclude(visibility=Visibility.PUBLISHED)
+        .select_related("stage__league")
+    )
+    for match in placed:
+        rule_key = f"{RULE_PREFIX['match']}:{match.pk}"
+        counted.setdefault(
+            rule_key,
+            item_providers.Item(
+                key=rule_key,
+                scope=("team", match.home_team_id or match.away_team_id),
+                title="",
+                start=match.scheduled_start,
+                fp={},
+                category=reminders.MATCH,
+                discipline="soccer",
+                league_id=match.stage.league_id,
+                rule_key=rule_key,
+            ),
+        )
+        teams.setdefault(rule_key, set()).update((match.home_team_id, match.away_team_id))
+    return {key: (it, teams[key] - {None}) for key, it in counted.items()}
+
+
 def panel(tournament, keys, *, published_only=False) -> dict:
     """What GET returns: the selection by category and the levels it touches, each with what is
     in effect now and how many items it covers."""
@@ -219,9 +264,7 @@ def panel(tournament, keys, *, published_only=False) -> dict:
     names = _names(tournament)
     labels = category_labels(tournament)
     rules = reminders.load_rules(tournament)
-    all_items = {}
-    for it in item_providers.all_items(tournament):
-        all_items.setdefault(it.rule_key or it.key, it)
+    all_items = _counted_items(tournament)
     categories = sorted(
         {s.category for s in sel}, key=lambda c: list(labels).index(c) if c in labels else 99
     )
@@ -305,7 +348,7 @@ def _level_row(ident, level, categories, rules, names, labels, all_items, tz=Non
             f"{labels.get(c, c)}: {_words(eff.befores, eff.fixed_times, tz)} (from {_source(eff)})"
         )
         count += sum(
-            1 for it in all_items.values() if it.category == c and _covers(level, it, names)
+            1 for it, teams in all_items.values() if it.category == c and _covers(level, it, teams)
         )
     cats = " and ".join(f"every {labels.get(c, c)}" for c in categories)
     return {
@@ -319,10 +362,10 @@ def _level_row(ident, level, categories, rules, names, labels, all_items, tz=Non
     }
 
 
-def _covers(level, item, names) -> bool:
+def _covers(level, item, teams) -> bool:
     kind = level["type"]
     if kind == "team":
-        return item.team_id == level["team"]
+        return level["team"] in teams
     if kind == "league":
         return item.league_id == level["league"]
     if kind == "discipline":
@@ -640,11 +683,11 @@ def step_panel(tournament, level: dict, category: str) -> dict:
         raise PanelError("Choose an calendar item category.")
     rules = step_rules(tournament)
     eff = reminders.effective_with_source(rules, level_target(level, category, names))
-    all_items = {}
-    for it in item_providers.all_items(tournament):
-        all_items.setdefault(it.rule_key or it.key, it)
+    all_items = _counted_items(tournament)
     count = sum(
-        1 for it in all_items.values() if it.category == category and _covers(level, it, names)
+        1
+        for it, teams in all_items.values()
+        if it.category == category and _covers(level, it, teams)
     )
     where = _level_name(level, names)
     scope = "" if level["type"] == "tournament" else f" of {where}"

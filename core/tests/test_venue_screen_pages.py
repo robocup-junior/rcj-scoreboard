@@ -1,0 +1,324 @@
+"""The venue screen's pages (``core.calendar.screen.pages``): panels packed onto a shape."""
+
+import datetime
+from itertools import cycle
+
+import pytest
+from django.utils import timezone
+
+from core.calendar.screen import pages
+from core.calendar.screen_setting import (
+    COMBINED,
+    INTERVIEWS,
+    NEXT,
+    RESULTS,
+    STANDINGS,
+    Setting,
+    Shape,
+)
+from core.models import Stage, Team, TeamEvent, tournament_tz
+from core.publish.state import set_published
+from core.tests.factories import (
+    FieldFactory,
+    LeagueFactory,
+    StageEntryFactory,
+    StageFactory,
+    TeamFactory,
+    UserFactory,
+)
+from rescue.models import RescuePublishedRound, RescueRun
+from rescue.tests.factories import RescueFieldFactory, RescueRoundFactory, RescueRunFactory
+from soccer.fixtures import generate_single_elim
+from soccer.models import Match
+from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
+
+pytestmark = pytest.mark.django_db
+
+
+def _at(t, hour, minute=0):
+    return datetime.datetime.combine(
+        t.start_date, datetime.time(hour, minute), tzinfo=tournament_tz(t)
+    )
+
+
+def _lines(found, title):
+    return [
+        row for page in found for s in page.sections if s["title"] == title for row in s["rows"]
+    ]
+
+
+def _event(t, kind, name, start, minutes, team, place):
+    event = TeamEvent.objects.create(
+        tournament=t,
+        kind=kind,
+        name=name,
+        public=True,
+        starts_at=start,
+        ends_at=start + datetime.timedelta(minutes=minutes),
+    )
+    event.teams.add(team)
+    event.fields.add(place)
+    return event
+
+
+def _big_venue(t):
+    """227 teams: four soccer leagues on 10 fields, three Rescue leagues on 6 arenas, OnStage on
+    2 stages, 3 interview rooms; every location busy from 9:00 to 17:00."""
+    sizes = {
+        ("soccer", "SIR"): 34,
+        ("soccer", "SV"): 34,
+        ("soccer", "SESK"): 34,
+        ("soccer", "SEIR"): 34,
+        ("rescue", "RL"): 20,
+        ("rescue", "RLE"): 20,
+        ("rescue", "RM"): 20,
+        ("onstage", "OS"): 31,
+    }
+    teams = {}
+    for (kind, abbrev), size in sizes.items():
+        league = LeagueFactory(tournament=t, abbrev=abbrev, league_type=kind)
+        teams[league] = Team.objects.bulk_create(
+            Team(league=league, name=f"{abbrev} team {n}") for n in range(size)
+        )
+    assert sum(len(group) for group in teams.values()) == 227
+    soccer = [lg for lg in teams if lg.league_type == "soccer"]
+    rescue = [lg for lg in teams if lg.league_type == "rescue"]
+    (onstage,) = [lg for lg in teams if lg.league_type == "onstage"]
+
+    fields = [FieldFactory(tournament=t, name=f"Soccer {n + 1}") for n in range(10)]
+    stages = {lg: StageFactory(league=lg) for lg in soccer}
+    matches, sequence = [], 0
+    for n, field in enumerate(fields):
+        league = soccer[n % len(soccer)]
+        pairs = cycle(zip(teams[league][0::2], teams[league][1::2], strict=False))
+        for slot in range(48):
+            start = _at(t, 9) + datetime.timedelta(minutes=10 * slot)
+            home, away = next(pairs)
+            sequence += 1
+            played = start + datetime.timedelta(minutes=10) <= _at(t, 11, 2)
+            matches.append(
+                MatchFactory.build(
+                    stage=stages[league],
+                    tournament=t,
+                    sequence=sequence,
+                    code=f"M{sequence}",
+                    home_team=home,
+                    away_team=away,
+                    field=field,
+                    scheduled_start=start,
+                    duration=datetime.timedelta(minutes=10),
+                    status=Match.Status.COMPLETED if played else Match.Status.SCHEDULED,
+                    home_goals=2 if played else None,
+                    away_goals=1 if played else None,
+                )
+            )
+    Match.objects.bulk_create(matches)
+
+    arenas = [RescueFieldFactory(tournament=t, name=f"Arena {n + 1}") for n in range(6)]
+    runs = []
+    for n, arena in enumerate(arenas):
+        league = rescue[n % len(rescue)]
+        stage = StageFactory(
+            league=league, league_app="rescue", stage_type="line", status=Stage.Status.OPEN
+        )
+        rnd = RescueRoundFactory(stage=stage, slot_minutes=10)
+        stage_runs = [
+            RescueRun(
+                stage=stage,
+                round=rnd,
+                team=teams[league][slot % len(teams[league])],
+                field=arena,
+                start_time=_at(t, 9) + datetime.timedelta(minutes=10 * slot),
+            )
+            for slot in range(48)
+        ]
+        RescueRun.assign_references(stage, stage_runs)
+        runs.extend(stage_runs)
+    RescueRun.objects.bulk_create(runs)
+
+    shown = []
+    for n in range(2):
+        place = FieldFactory(tournament=t, group="other", name=f"Stage {n + 1}")
+        for slot in range(24):
+            team = teams[onstage][(2 * slot + n) % len(teams[onstage])]
+            start = _at(t, 9) + datetime.timedelta(minutes=20 * slot)
+            shown.append(
+                _event(t, "presentation", f"Performance {team.name}", start, 20, team, place)
+            )
+    everyone = [team for group in teams.values() for team in group]
+    for n in range(3):
+        room = FieldFactory(tournament=t, group="room", name=f"Room {n + 1}")
+        for slot in range(24):
+            team = everyone[(3 * slot + n) * 3 % len(everyone)]
+            start = _at(t, 9) + datetime.timedelta(minutes=20 * slot)
+            shown.append(_event(t, "interview", "Interview", start, 20, team, room))
+    set_published(shown, "publish")
+
+
+@pytest.mark.audit_unlogged("test data: a venue's full day, written in bulk to stay fast")
+def test_a_big_venue_fits_four_pages_of_a_42_inch_widescreen(public_tournament):
+    """The benchmark: every league in one list, the default panels, one minute at 15 s a page."""
+    t = public_tournament
+    _big_venue(t)
+    setting = Setting(leagues=tuple(t.leagues.order_by("order", "name")), mode=COMBINED)
+    found = pages(t, setting, Shape("42", "landscape"), now=_at(t, 11, 2))
+    assert len(found) <= 4
+    # Up next: the slot playing now and the next one on each of 10 fields, 6 arenas, 2 stages.
+    upcoming = _lines(found, "Up next")
+    assert len(upcoming) == 36
+    assert sum(row["now"] for row in upcoming) == 18
+    assert len(_lines(found, "Interviews")) == 6
+    # Only soccer has public results: Rescue publishes no round here.
+    results = _lines(found, "Results")
+    assert len(results) == 10
+    assert {row["score"] for row in results} == {"2 : 1"}
+
+
+def test_now_marks_the_slot_playing_and_finished_slots_drop_out(public_tournament, stage):
+    t = public_tournament
+    field = FieldFactory(tournament=t, name="T1")
+    for hour in (10, 11, 12, 13):
+        MatchFactory(
+            stage=stage,
+            field=field,
+            scheduled_start=_at(t, hour),
+            duration=datetime.timedelta(minutes=20),
+        )
+    setting = Setting(leagues=(stage.league,), panels=(NEXT,))
+    shape = Shape()
+    (page,) = pages(t, setting, shape, now=_at(t, 11, 5))
+    (section,) = page.sections
+    assert [(row["time"], row["now"]) for row in section["rows"]] == [
+        ("11:00", True),
+        ("12:00", False),
+    ]
+    quiet = Setting(leagues=(stage.league,), panels=(NEXT,), now_mark=False)
+    (page,) = pages(t, quiet, shape, now=_at(t, 11, 5))
+    assert not any(row["now"] for row in page.sections[0]["rows"])
+    (page,) = pages(t, setting, shape, now=_at(t, 13, 30))
+    assert page.sections == []
+
+
+def test_an_interview_in_two_rooms_counts_in_each_room(public_tournament, league):
+    t = public_tournament
+    team = TeamFactory(league=league)
+    room_a = FieldFactory(tournament=t, group="room", name="Room A")
+    room_b = FieldFactory(tournament=t, group="room", name="Room B")
+    first = _event(t, "interview", "First", _at(t, 10), 20, team, room_a)
+    second = _event(t, "interview", "Second", _at(t, 10, 30), 20, team, room_b)
+    both = _event(t, "interview", "Both", _at(t, 11), 20, team, room_a)
+    both.fields.add(room_b)
+    set_published([first, second, both], "publish")
+    setting = Setting(leagues=(league,), panels=(INTERVIEWS,), per_location=1)
+    (page,) = pages(t, setting, Shape(), now=_at(t, 9))
+    assert [row["title"] for row in _lines([page], "Interviews")] == [
+        f"First · {team.name}",
+        f"Second · {team.name}",
+    ]
+    (page,) = pages(t, setting, Shape(), now=_at(t, 10, 55))
+    assert [row["title"] for row in _lines([page], "Interviews")] == [f"Both · {team.name}"]
+
+
+def test_results_show_a_rescue_score_only_of_a_published_round(public_tournament):
+    t = public_tournament
+    league = LeagueFactory(tournament=t, abbrev="RL", league_type="rescue")
+    stage = StageFactory(
+        league=league, league_app="rescue", stage_type="line", status=Stage.Status.OPEN
+    )
+    shown_round, held_round = (RescueRoundFactory(stage=stage, name=n) for n in ("R1", "R2"))
+    for rnd, field, score, hour in (
+        (shown_round, "Arena 1", 120, 9),
+        (held_round, "Arena 2", 80, 10),
+    ):
+        RescueRunFactory(
+            stage=stage,
+            round=rnd,
+            team=TeamFactory(league=league, name=f"Team {rnd.name}"),
+            field=RescueFieldFactory(tournament=t, name=field),
+            start_time=_at(t, hour),
+            status=RescueRun.Status.SCORED,
+            score=score,
+        )
+    RescuePublishedRound.objects.create(stage=stage, round=shown_round)
+    setting = Setting(leagues=(league,), panels=(RESULTS,))
+    (page,) = pages(t, setting, Shape(), now=_at(t, 12))
+    (section,) = page.sections
+    assert [(row["title"], row["score"], row["where"]) for row in section["rows"]] == [
+        ("Team R1 · R1", "120 points", "Arena 1")
+    ]
+
+
+def test_standings_show_the_top_rows_of_the_latest_stage(public_tournament, stage):
+    t = public_tournament
+    teams = [TeamFactory(league=stage.league, name=f"Place {n}") for n in range(1, 6)]
+    for team in teams:
+        StageEntryFactory(stage=stage, team=team)
+    for i, home in enumerate(teams):
+        for away in teams[i + 1 :]:
+            MatchFactory(
+                stage=stage,
+                home_team=home,
+                away_team=away,
+                status=Match.Status.COMPLETED,
+                home_goals=2,
+                away_goals=0,
+                reported_by=UserFactory(),
+                reported_at=timezone.now(),
+            )
+    rescue = LeagueFactory(tournament=t, abbrev="RL", league_type="rescue")
+    setting = Setting(leagues=(stage.league, rescue), panels=(STANDINGS,), standings_top=3)
+    (page,) = pages(t, setting, Shape(), now=_at(t, 12))
+    # The Rescue league has no published Overall ranking: no section.
+    (section,) = page.sections
+    assert section["kind"] == "soccer"
+    assert [
+        (r["place"], r["team"], r["wdl"], r["goals"], r["points"]) for r in section["rows"]
+    ] == [
+        ("1", "Place 1", "4-0-0", "8:0", 12),
+        ("2", "Place 2", "3-0-1", "6:2", 9),
+        ("3", "Place 3", "2-0-2", "4:4", 6),
+    ]
+
+
+def test_standings_of_a_finished_knockout_show_its_places(public_tournament):
+    t = public_tournament
+    stage = StageFactory(
+        league=LeagueFactory(tournament=t), stage_type="single_elim", name="Finals"
+    )
+    SoccerStageConfigFactory(stage=stage, se_bracket_size=2)
+    for seed, name in enumerate(("Alpha", "Beta"), start=1):
+        StageEntryFactory(stage=stage, team=TeamFactory(league=stage.league, name=name), seed=seed)
+    (final,) = generate_single_elim(stage)
+    report_match(final, 3, 1)
+    setting = Setting(leagues=(stage.league,), panels=(STANDINGS,))
+    (page,) = pages(t, setting, Shape(), now=_at(t, 12))
+    (section,) = page.sections
+    assert (section["kind"], section["detail"]) == ("ranking", "Finals")
+    assert [(r["place"], r["team"], r["how"]) for r in section["rows"]] == [
+        ("1", "Alpha", "Won the final"),
+        ("2", "Beta", "Lost the final"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "shape, columns", [(Shape("42", "landscape"), {1, 2}), (Shape("42", "portrait"), {1})]
+)
+def test_sections_fill_the_shapes_columns_and_continue_under_their_heading(
+    public_tournament, stage, shape, columns
+):
+    t = public_tournament
+    for n in range(30):
+        MatchFactory(
+            stage=stage,
+            field=FieldFactory(tournament=t, name=f"Field {n + 1:02d}"),
+            scheduled_start=_at(t, 10),
+        )
+    setting = Setting(leagues=(stage.league,), panels=(NEXT,), per_location=1)
+    found = pages(t, setting, shape, now=_at(t, 9))
+    placed = [s for page in found for s in page.sections]
+    assert {s["column"] for s in placed} == columns
+    assert all(s["line"] + s["span"] - 1 <= shape.rows for s in placed)
+    assert all(s["span"] == len(s["rows"]) + 1 for s in placed)
+    assert [s["more"] for s in placed] == [False] + [True] * (len(placed) - 1)
+    assert sum(len(s["rows"]) for s in placed) == 30
+    assert len(found) == -(-30 // (shape.columns * shape.rows - shape.columns))

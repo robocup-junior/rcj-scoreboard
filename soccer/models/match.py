@@ -5,7 +5,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
-from core.models import Field, Stage, Team
+from core.models import Field, Stage, Team, Tournament
 from core.visibility import Visibility
 from soccer.models.config import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS
 
@@ -43,6 +43,16 @@ class Match(models.Model):
     REOPENABLE_STATUSES = frozenset({Status.COMPLETED, Status.FORFEITED})
 
     stage = models.ForeignKey(Stage, on_delete=models.CASCADE, related_name="matches")
+    # The stage's tournament, copied on save (bulk writers set it themselves), so the database
+    # can hold numbers and codes unique per tournament. Not indexed on its own: the two
+    # unique constraints below start with it.
+    tournament = models.ForeignKey(
+        Tournament,
+        on_delete=models.CASCADE,
+        related_name="+",
+        editable=False,
+        db_index=False,
+    )
     group = models.PositiveIntegerField(
         null=True,
         blank=True,
@@ -63,7 +73,7 @@ class Match(models.Model):
         db_index=True,
         help_text=(
             "The match number, unique in the tournament (byes have none). Given out when the "
-            "fixtures are made; never renumbered. Checked on save (soccer.match_numbers)."
+            "fixtures are made; never renumbered (soccer.match_numbers)."
         ),
     )
 
@@ -206,8 +216,12 @@ class Match(models.Model):
                 name="soccer_match_stage_sequence_uniq",
             ),
             models.UniqueConstraint(
-                fields=["stage", "code"],
-                name="soccer_match_stage_code_uniq",
+                fields=["tournament", "code"],
+                name="soccer_match_tournament_code_uniq",
+            ),
+            models.UniqueConstraint(
+                fields=["tournament", "number"],
+                name="soccer_match_tournament_number_uniq",
             ),
             # Inner Meta cannot see ``Status``; a test pins this list to ``Status.values``.
             models.CheckConstraint(
@@ -257,7 +271,7 @@ class Match(models.Model):
     _RESULT_FIELDS = ("home_goals", "away_goals", "home_points", "away_points")
     # Columns save() may auto-fill; joined onto any caller-supplied update_fields.
     _AUTOFILL_FIELDS = frozenset(
-        {"code", "number", "status", "version", "updated_at", *_RESULT_FIELDS}
+        {"code", "number", "tournament", "status", "version", "updated_at", *_RESULT_FIELDS}
     )
 
     def __str__(self):
@@ -292,6 +306,8 @@ class Match(models.Model):
     def clean(self):
         """Normalise then validate; shared by save() and ModelForm callers."""
         super().clean()
+        if self.stage_id is not None:
+            self.tournament_id = self.stage.league.tournament_id
         self._apply_auto_fills()
         self._normalize_code()
         self._normalize_number()
@@ -312,6 +328,12 @@ class Match(models.Model):
         from soccer.publish.snapshot import publish_state
 
         return publish_state(self)
+
+    @property
+    def publish_state_label(self) -> str:
+        from core.publish.state import label
+
+        return label(self.publish_state)
 
     @property
     def unpublished_changes(self) -> list[str]:
@@ -365,12 +387,9 @@ class Match(models.Model):
     @property
     def capped_goals(self):
         """Counted ``(home, away)`` when the league's goal-difference cap cut the game down."""
-        from soccer.results.scoring import match_counted_goals
+        from soccer.results.scoring import capped_goals
 
-        counted = match_counted_goals(self, self.stage.league.goal_diff_cap)
-        if counted is None or counted == (self.home_goals, self.away_goals):
-            return None
-        return counted
+        return capped_goals(self, self.stage.league.goal_diff_cap)
 
     @property
     def is_reopenable(self) -> bool:
@@ -623,7 +642,7 @@ class Match(models.Model):
                 err("stage_round", "stage_round must belong to the same stage as the match.")
 
     def _record_code_uniqueness(self, err, stage):
-        """Codes are unique per tournament; the DB only guarantees (stage, code)."""
+        """Codes are unique per tournament (a database constraint too); this names the field."""
         code = self.code or self._generate_code()
         qs = type(self)._base_manager.filter(
             stage__league__tournament_id=stage.league.tournament_id, code=code
@@ -634,7 +653,7 @@ class Match(models.Model):
             err("code", f"Match code {code!r} already exists in this tournament.")
 
     def _record_number_uniqueness(self, err, stage):
-        """Numbers are unique per tournament; the DB cannot see the tournament from here."""
+        """Numbers are unique per tournament (a database constraint too); this names the field."""
         if self.number is None:
             return
         qs = type(self)._base_manager.filter(

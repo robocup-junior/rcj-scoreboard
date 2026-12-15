@@ -1,4 +1,4 @@
-// The "Send a mail" screen: the template picker, "Save as template…", the hand-in filter and the
+// The "Send a message" screen: the template picker, "Save as template…", the hand-in filter and the
 // live recipients block. The audience tree is the shared one (static/js/audience_tree.js, the
 // same as the event form); this script reads its ticked values, posts them with the hand-in
 // filter, and the server evaluates them and renders the recipients.
@@ -26,12 +26,12 @@
     var box = pick.querySelector('input[type="radio"]:checked');
     return box ? box.value : "";
   };
-  // A template saved here becomes a row of "Your templates" (or the last row while that heading
+  // A template saved here becomes a row of "Other message templates" (or the last row while that heading
   // is not there yet), picked.
   var addRow = function (value, text) {
     var heading = Array.prototype.find.call(pick.querySelectorAll("[data-pl-group]"), function (g) {
       var title = g.querySelector(".pl-title");
-      return title && title.textContent.trim() === "Your templates";
+      return title && title.textContent.trim() === "Other message templates";
     });
     var row = document.createElement("div");
     row.className = "form-check pl-row";
@@ -60,7 +60,7 @@
     setBody(t.html_body);
     purposeField.value = t.purpose || "";
     saveText.hidden = !t.purpose;
-    saveText.textContent = t.purpose ? 'Save as the saved text "' + t.name + '"' : "";
+    saveText.textContent = t.purpose ? 'Save to "' + t.name + '"' : "";
   });
   var post = function (url, data) {
     var body = new URLSearchParams(data);
@@ -90,11 +90,11 @@
   saveText.addEventListener("click", function () {
     var t = templates[picked()];
     if (!t || !t.purpose) { return; }
-    window.rcjConfirm('Replace the saved text "' + t.name + '" with this subject and body? Teams get the new text from the next message on.', function () {
+    window.rcjConfirm('Replace the message template "' + t.name + '" with this subject and body? Teams get the new text from the next message on.', function () {
       post(form.dataset.saveTextUrl, { purpose: t.purpose, subject: subject.value, html_body: body.value }).then(function (res) {
-        if (!res.ok) { say(res.json.error || "The saved text was not replaced."); return; }
+        if (!res.ok) { say(res.json.error || "The message template was not replaced."); return; }
         t.subject = subject.value; t.html_body = body.value;
-        say('The saved text "' + t.name + '" was replaced.');
+        say('The message template "' + t.name + '" was replaced.');
       });
     }, 'Replace "' + t.name + '" with this text', { anchor: saveText });
   });
@@ -104,7 +104,7 @@
       if (templates[id].purpose === initialPurpose) { pick.value = id; }
     });
     var chosen = templates[pick.value];
-    if (chosen) { saveText.hidden = false; saveText.textContent = 'Save as the saved text "' + chosen.name + '"'; }
+    if (chosen) { saveText.hidden = false; saveText.textContent = 'Save to "' + chosen.name + '"'; }
   }
 
   // ---- the audience tree (the shared one) ----------------------------------------------------

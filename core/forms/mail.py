@@ -103,7 +103,7 @@ class MailComposeForm(forms.Form):
         widget=forms.Textarea(attrs={"rows": 6}),
         required=False,
         label="Plain-text body",
-        help_text="Leave blank to auto-derive from the HTML body.",
+        help_text="Leave blank to derive it from the HTML body (links become numbered references, [1]).",
     )
 
     def clean(self):
