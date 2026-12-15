@@ -697,6 +697,8 @@ def test_script_records_a_base_that_predates_the_plugin(tmp_path):
     recorded = impact.ImpactMap.load(tmp_path / "cache" / "maps" / f"{base}.json.gz")
     assert recorded.tests == ["test_x.py::test_x"]
     assert "1 passed" in done.stdout
+    # The plugin prints the summary when the session starts; the script must not print it too.
+    assert (done.stdout + done.stderr).count("impact: details in") == 1
 
 
 def test_script_rejects_a_recording_that_pytest_failed(tmp_path):

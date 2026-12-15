@@ -108,7 +108,6 @@ export PYTHONPATH=$tool IMPACT_DIR=$state
 sel=$state/selection.json
 uv run -q python "$tool/impact.py" select --map "$map" --out "$sel" 2>"$state/summary.txt" \
   || { cat "$state/summary.txt" >&2; exit 2; }
-cat "$state/summary.txt" >&2
 
 # Each xdist worker builds its own test database, so a small selection gets fewer workers.
 workers=${IMPACT_WORKERS:-}
