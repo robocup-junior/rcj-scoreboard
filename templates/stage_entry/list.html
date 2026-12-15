@@ -92,7 +92,8 @@
 {% if fx %}
   {% include "soccer/_unpublished_banner.html" %}
   {% include "stage_entry/_fixtures_page.html" %}
-  <details class="panel teams-collapsed" id="fx-groups" style="margin-top:14px">
+  {# A refused save opens it: its "Not saved" box and the kept values are inside. #}
+  <details class="panel teams-collapsed" id="fx-groups" style="margin-top:14px"{% if bulk_errors %} open{% endif %}>
     <summary class="panel-head" style="cursor:pointer">
       <span class="panel-title">Groups and seeds · {{ entries|length }} team{{ entries|length|pluralize }}{% if is_frozen %} (team list locked){% endif %}</span>
     </summary>
@@ -100,7 +101,7 @@
   </details>
 {% elif is_frozen and fixture_count %}
   {% include "stage_entry/_fixtures_panel.html" %}
-  <details class="panel teams-collapsed" style="margin-top:14px">
+  <details class="panel teams-collapsed" style="margin-top:14px"{% if bulk_errors %} open{% endif %}>
     <summary class="panel-head" style="cursor:pointer">
       <span class="panel-title">Teams · {{ entries|length }} {% if "league.configure" in caps or "schedule.edit" in caps %}(team list locked){% endif %}</span>
     </summary>
