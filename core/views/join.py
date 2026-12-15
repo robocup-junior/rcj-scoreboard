@@ -221,8 +221,9 @@ class JoinView(FormView):
 
     @cached_property
     def own_person(self) -> Person | None:
-        """The caller's record here, if any: the form starts from their stored answers."""
-        return self.tournament.people.filter(user=self.request.user).first()
+        """The caller's record here, if any (one an organizer added by hand counts, found by
+        e-mail): the form starts from their stored answers."""
+        return applicant_person(self.tournament, self.request.user)
 
     def _my_matches(self):
         return redirect("tournament:my_matches", slug=self.tournament.slug)
@@ -230,14 +231,13 @@ class JoinView(FormView):
     def get_initial(self):
         # The custom qualification values of the person this application updates, so an
         # untouched yes/no box posts back as it is stored instead of clearing it.
-        user = self.request.user
-        person = applicant_person(self.tournament, user)
+        user, person = self.request.user, self.own_person
         initial = {
             "first_name": user.first_name,
             "last_name": user.last_name,
             **(initial_values(person) if person else {}),
         }
-        if self.own_person is None:
+        if person is None:
             # Someone new here ticks the two boxes as they did at their last tournament.
             initial.update(earlier_answers(user, self.tournament))
         return initial
