@@ -104,6 +104,16 @@ def test_a_referee_who_judges_and_staffs_is_busy_in_every_drag_path(host_client,
     assert_warns(move_item(host_client, w, w.item, "11:05"), f"is on {run} at")
 
 
+def test_a_calendar_item_sees_a_team_match_longer_than_three_hours(host_client, w, stage):
+    """Calendar items looked only 3 hours back for a team's matches; the match and run checks
+    use the exact length, and so do calendar items now."""
+    table = open_field(w.t, name="Table 2", end=datetime.time(18))
+    long = scheduled_match(
+        stage, start=at(w.t, 9), field=table, duration=datetime.timedelta(hours=4)
+    )
+    assert_warns(move_item(host_client, w, w.item, "12:30"), f"plays {long.code} at 09:00-13:00")
+
+
 STATUSES = [Match.Status.SCHEDULED, Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT]
 
 
