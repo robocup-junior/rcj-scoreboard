@@ -21,7 +21,13 @@ from core.models import League, Person, Role, VolunteerEvent
 from core.people.applications import HOST_OR_COMMITTEE, offered_roles
 from core.people.availability import availability_problems, save_days, uncovered_assignments
 from core.people.default_roles import default_keys_given_by, may_move_account
-from core.people.league_limits import limit_fields, save_league_limits, unticked_limits
+from core.people.league_limits import (
+    field_name,
+    limit_errors,
+    limit_fields,
+    no_limit_name,
+    save_league_limits,
+)
 from core.people.models import next_external_id
 from core.people.qualification_service import save_values
 from core.people.referee_loss import referee_loss_to_confirm
@@ -572,8 +578,8 @@ class VolunteerForm(
         self._clean_availability_change(cleaned)
         self._clean_referee_loss(cleaned)
         if self.organizer and "assigned_roles" in cleaned:
-            for name in unticked_limits(cleaned, cleaned["assigned_roles"]):
-                self.add_error(name, "Give this role too, or clear its leagues.")
+            for name, message in limit_errors(self.instance, cleaned, cleaned["assigned_roles"]):
+                self.add_error(name, message)
         return cleaned
 
     def _clean_referee_loss(self, cleaned) -> None:
@@ -739,8 +745,13 @@ class VolunteerForm(
 
     @property
     def league_limit_fields(self):
-        """The league pick of each committee role an organizer may limit (``limit_fields``)."""
-        return [self[name] for name in self.fields if name.startswith("league_limit_")]
+        """``(No limit tick, league pick)`` of each committee role an organizer may limit
+        (``limit_fields``)."""
+        return [
+            (self[no_limit_name(key)], self[field_name(key)])
+            for key in ROLES
+            if field_name(key) in self.fields
+        ]
 
     def sync_related(self, volunteer, *, granted_by) -> list[str]:
         """Write the proxy fields; called inside the view's transaction.
