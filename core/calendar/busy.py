@@ -42,7 +42,8 @@ class Hold:
 
 def holding_matches(matches):
     """``matches`` (a ``Match`` queryset) without the ones that hold nothing: a cancelled or
-    withdrawn match keeps no location, team or person busy. The one place that says so."""
+    withdrawn match keeps no location, team or person busy. ``holds``, the auto-place preload,
+    the shift preview and the schedule scan all read the rule here."""
     from soccer.models import Match
 
     return matches.exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
