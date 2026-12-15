@@ -255,7 +255,7 @@ class Command(BaseCommand):
     def _league_organizer(self, user):
         assignment, _ = grant_permission(user, self.tournament, "soccer.committee", by=self.host)
         league = self.tournament.leagues.get(name=LIMITED_TO)
-        set_league_limit(assignment, [league], by=self.host)
+        set_league_limit(assignment, [league], limited=True, by=self.host)
         self._confirm_notice(assignment.person)
 
     def _enquiries(self, volunteer):
