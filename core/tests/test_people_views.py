@@ -146,6 +146,7 @@ def test_add_person_by_email_with_roles(client, host_client, tournament, vocabul
             "last_name": "Lovelace",
             "email": "Ada@Example.org",
             "assigned_roles": ["rescue.judge", "rescue.committee"],
+            "no_limit_rescue_committee": "on",  # ticked on the page unless a limit is chosen
             "link_account": "on",
         },
     )
