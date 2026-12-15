@@ -34,8 +34,7 @@ in the tournament. The window starts the day before that date and ends after the
 following the tournament, in its local time zone. Leave the date blank to opt out.
 Archived tournaments never request extra backups.
 
-Install the updated cron file even if you previously enabled hourly backups. Cron
-runs one job at each five-minute mark, regardless of how many tournaments are live.
+Cron runs one job at each five-minute mark, regardless of how many tournaments are live.
 The 02:00 daily job always runs. At the start of other hours `--hourly` takes a snapshot
 inside the window. Every five minutes from :05 to :55, `--live` takes extra snapshots
 inside the same window. Times in cron use the Docker host's clock.
@@ -48,8 +47,7 @@ timestamps and investigate missed jobs or runs approaching five minutes.
 ## Encrypted off-host copies with rclone
 
 Run the uploader on the Docker host as the cron user (root in the example). Use an
-rclone version supporting `listremotes --type crypt --exact`. When upgrading, replace
-both the script and the cron entry. The script now needs both volume paths.
+rclone version supporting `listremotes --type crypt --exact`.
 
 1. Run `sudo rclone config` and create a private remote named `federation`. Choose
    one provider and use an account dedicated to backups.
