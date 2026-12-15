@@ -29,6 +29,7 @@ app_name = "soccer"
 match_patterns = [
     path("schedule/", schedule.MatchScheduleView.as_view(), name="match_schedule"),
     path("edit/", match_edit.MatchEditView.as_view(), name="match_edit"),
+    path("teams/", match_edit.MatchTeamsView.as_view(), name="match_teams"),
     path(
         "referee-app/",
         match_edit.MatchCapabilityTokenCreateView.as_view(),

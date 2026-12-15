@@ -1,31 +1,31 @@
 {% extends "tournament/_base_confirm.html" %}
 
-{% block confirm_heading %}Unlock the team list of {{ stage.name }}?{% endblock %}
+{% block title %}Delete all matches of {{ stage.name }}? · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+
+{% block confirm_heading %}Delete all matches of {{ stage.name }}?{% endblock %}
+
+{% block confirm_lead %}
+  <div class="alert alert-danger" role="alert">
+    <strong>This deletes every match in every round of {{ stage.name }}, including results, not just one round.</strong>
+    Teams lose them from their schedule.
+  </div>
+{% endblock %}
 
 {% block confirm_warning %}
-  <strong>This is a destructive action.</strong>
-  <p class="mb-2 mt-2">
-    Unlocking the team list resets this stage to its pre-generation state so you
-    can edit the teams and regenerate fixtures.
-  </p>
   <ul class="mb-0">
-    <li>{{ frozen_count }} teams currently locked.</li>
     <li>
       {% if match_count %}
-        <strong>{{ match_count }} match{{ match_count|pluralize:"es" }} will be deleted</strong>,
-        including any results entered on them.
+        <strong>{{ match_count }} match{{ match_count|pluralize:"es" }} will be deleted.</strong>
       {% else %}
-        No matches to remove.
+        No matches to delete.
       {% endif %}
     </li>
+    <li>The team list unlocks ({{ frozen_count }} team{{ frozen_count|pluralize }}), so you can change teams, groups and seeds and generate the fixtures again.</li>
+    <li>To change the teams of one match, use its match page instead.</li>
     <li>The action is audit-logged ({{ request.user.email }}).</li>
   </ul>
 {% endblock %}
 
-{% block confirm_submit %}
-  <button type="submit" class="btn btn-warning">
-    Yes, unlock the team list of {{ stage.name }}{% if match_count %} and delete {{ match_count }} match{{ match_count|pluralize:"es" }}{% endif %}
-  </button>
-{% endblock %}
+{% block confirm_submit_label %}Delete all {{ match_count }} match{{ match_count|pluralize:"es" }} of {{ stage.name }}{% endblock %}
 
 {% block confirm_cancel_url %}{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}{% endblock %}

@@ -548,9 +548,9 @@ def reach_world(public: bool):
 
     * (the stages sit in this order: Bracket, Group, the stage Group feeds, Swiss)
     * a Swiss stage with round 1 generated (so its team list is locked) and reported, rounds
-      left: the fixtures page offers "Next round" and "Unlock the team list", and the to-do list
-      offers "Generate round 2" (``stage_next_round``, ``stage_next_round_confirm``,
-      ``stage_unfreeze``);
+      left: the fixtures page offers "Next round" and "Delete all matches of this stage", and
+      the to-do list offers "Generate round 2" (``stage_next_round``,
+      ``stage_next_round_confirm``, ``stage_unfreeze``);
     * a finished round-robin stage that a later stage takes teams from: the League page's
       "Advance to ..." button (``advance_preview``);
     * an empty single-elimination stage: "Plan the bracket ahead" (``stage_plan_fixtures_confirm``);

@@ -332,6 +332,7 @@ CAPABILITIES = {
     "soccer:advance_generate": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:advance_placement": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:match_schedule": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
+    "soccer:match_teams": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:stage_schedule": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:stage_rest_clashes": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:stage_ripple": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),

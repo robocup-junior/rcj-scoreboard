@@ -64,6 +64,10 @@
     </div>
   </form>
 
+  {% if team_options %}
+    {% include "soccer/_match_teams.html" %}
+  {% endif %}
+
   {% if "referees.manage" in caps and match.is_assignable %}
     {% include "soccer/_match_referees.html" %}
   {% endif %}

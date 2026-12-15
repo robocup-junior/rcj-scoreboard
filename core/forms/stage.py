@@ -187,7 +187,7 @@ class StageForm(forms.ModelForm):
             third.disabled = True
             # Marks the lock for stage_config_toggle.js, which re-enables inputs it shows.
             third.widget.attrs["data-locked"] = "true"
-            third.help_text = "Fixtures exist; unlock the team list to change."
+            third.help_text = "Fixtures exist; delete all matches of this stage to change this."
 
     def _set_up_feeds(self):
         """The stages that take their teams from this one, and the cut they take (read-only).
@@ -230,7 +230,7 @@ class StageForm(forms.ModelForm):
                 self.fields[name].disabled = True
             self.fields[
                 "seed_source_stage"
-            ].help_text = "Fixtures exist; unlock the team list to change."
+            ].help_text = "Fixtures exist; delete all matches of this stage to change this."
 
     def clean(self):
         cleaned = super().clean()

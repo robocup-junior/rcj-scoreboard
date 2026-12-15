@@ -1,6 +1,7 @@
 from django import forms
 from django.contrib import admin
 from django.db import models
+from django.http import QueryDict
 
 from core.admin import FrozenOneToOneMixin, PickListAdminMixin
 from core.models import TournamentMembership
@@ -58,6 +59,38 @@ class HostOnlyFieldMixin:
         super().save_model(request, obj, form, change)
 
 
+UNDERSTOOD = "understood"
+
+
+class UncheckedEditForm(forms.ModelForm):
+    understood = forms.BooleanField(label="I understand this skips the app's checks")
+
+
+class UncheckedEditMixin:
+    """Red banner and a required tick on the add, change and delete pages (AD-01): these
+    writes skip the app's services (tournament lock, clash checks, Publish). No bulk delete."""
+
+    form = UncheckedEditForm
+    change_form_template = "admin/soccer/unchecked_change_form.html"
+    delete_confirmation_template = "admin/soccer/unchecked_delete_confirmation.html"
+
+    def get_fields(self, request, obj=None):
+        # The tick stays on the form; the template shows it next to Save, not in a fieldset.
+        return [name for name in super().get_fields(request, obj) if name != UNDERSTOOD]
+
+    def get_actions(self, request):
+        actions = super().get_actions(request)
+        actions.pop("delete_selected", None)
+        return actions
+
+    def delete_view(self, request, object_id, extra_context=None):
+        if request.method == "POST" and not request.POST.get(UNDERSTOOD):
+            # Empty POST data makes Django render the confirmation page again, not delete.
+            request.POST = QueryDict()
+            extra_context = {**(extra_context or {}), "understood_missing": True}
+        return super().delete_view(request, object_id, extra_context)
+
+
 class MatchRefereeInline(admin.TabularInline):
     model = MatchReferee
     extra = 0
@@ -101,7 +134,7 @@ class FieldAvailabilityAdmin(admin.ModelAdmin):
 
 
 @admin.register(Match)
-class MatchAdmin(admin.ModelAdmin):
+class MatchAdmin(UncheckedEditMixin, admin.ModelAdmin):
     list_display = (
         "code",
         "stage",
@@ -226,7 +259,7 @@ class RefereeTeamConflictAdmin(PickListAdminMixin, HostOnlyFieldMixin, admin.Mod
 
 
 @admin.register(MatchReferee)
-class MatchRefereeAdmin(admin.ModelAdmin):
+class MatchRefereeAdmin(UncheckedEditMixin, admin.ModelAdmin):
     list_display = ("match", "referee", "role", "pinned", "assigned_at")
     list_filter = ("role", "match__stage__league__tournament", "match__stage")
     list_select_related = ("match__stage__league__tournament", "referee")

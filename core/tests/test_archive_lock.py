@@ -287,6 +287,7 @@ LOCKED = frozenset(
         "tournament:mail_template_edit",
         "tournament:mail_template_delete",
         "soccer:match_edit",
+        "soccer:match_teams",
         "soccer:match_referee_app",
         "soccer:match_referee_app_revoke",
         "soccer:match_inspection_confirm",
