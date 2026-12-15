@@ -8,11 +8,12 @@ from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 
 from core.forms.volunteer import VolunteerForm
-from core.people.league_limits import field_name, save_league_limits, set_league_limit
+from core.people.league_limits import NO_LEAGUE, field_name, no_limit_name, set_league_limit
 from core.people.service import grantable_keys, permission_role
 from core.roles import Cap
 from core.scopes import staff_snapshot
 from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
+from core.tests.person_page_helpers import person_url, post_person_page
 from documents.review_mail import docs_managers
 from interviews.assign import interviewer_users
 from tests.helpers import give_permission, make_caller
@@ -20,12 +21,13 @@ from tests.helpers import give_permission, make_caller
 pytestmark = pytest.mark.django_db
 
 KEY = "soccer.committee"
+NAME = {"first_name": "Eva", "last_name": "Lind"}  # a person grant_permission made has neither
 
 
 def _limited_holder(tournament, leagues, *, by):
     user = UserFactory()
     assignment = give_permission(user, tournament, KEY, by=by)
-    set_league_limit(assignment, leagues, by=by)
+    set_league_limit(assignment, leagues, limited=True, by=by)
     return user, assignment
 
 
@@ -78,7 +80,7 @@ def test_limit_picks_leagues_of_this_tournament_and_sport():
     foreign = LeagueFactory(tournament=other, league_type="soccer")
     for leagues in ([rescue], [foreign]):
         with pytest.raises(ValidationError):
-            set_league_limit(assignment, leagues, by=host)
+            set_league_limit(assignment, leagues, limited=True, by=host)
     assignment.refresh_from_db()
     assert not assignment.limited
 
@@ -88,7 +90,7 @@ def test_only_an_organizer_limits_a_role():
     league = LeagueFactory(tournament=tournament, league_type="soccer")
     assignment = give_permission(UserFactory(), tournament, KEY)
     with pytest.raises(PermissionDenied):
-        set_league_limit(assignment, [league], by=UserFactory())
+        set_league_limit(assignment, [league], limited=True, by=UserFactory())
 
 
 def test_only_a_league_organizer_role_takes_a_limit():
@@ -97,16 +99,55 @@ def test_only_a_league_organizer_role_takes_a_limit():
     league = LeagueFactory(tournament=tournament, league_type="soccer")
     assignment = give_permission(UserFactory(), tournament, "soccer.inspector")
     with pytest.raises(ValidationError):
-        set_league_limit(assignment, [league], by=host)
+        set_league_limit(assignment, [league], limited=True, by=host)
 
 
-def test_an_empty_pick_lifts_the_limit():
-    tournament = TournamentFactory()
-    host = make_caller("host", tournament)
+def test_an_unrelated_save_keeps_a_limit_whose_leagues_were_deleted(host_client, tournament, host):
+    gone = LeagueFactory(tournament=tournament, league_type="soccer")
+    LeagueFactory(tournament=tournament, league_type="soccer")
+    user, assignment = _limited_holder(tournament, [gone], by=host)
+    gone.delete()
+    response = post_person_page(host_client, tournament, assignment.person, **NAME)
+    assert response.status_code == 302
+    assignment.refresh_from_db()
+    assert assignment.limited
+    assert Cap.RESULTS_ENTER not in staff_snapshot(user, tournament).caps(sport="soccer")
+
+
+@pytest.mark.parametrize(
+    ("no_limit", "picked", "message"),
+    [(None, False, NO_LEAGUE), ("on", True, "Clear these leagues, or untick No limit.")],
+    ids=["no-league", "leagues-with-no-limit"],
+)
+def test_a_limit_that_cannot_be_saved_is_refused(
+    host_client, tournament, host, no_limit, picked, message
+):
+    league = LeagueFactory(tournament=tournament, league_type="soccer")
+    _, assignment = _limited_holder(tournament, [league], by=host)
+    fields = {no_limit_name(KEY): no_limit, field_name(KEY): [league.pk] if picked else None}
+    response = post_person_page(host_client, tournament, assignment.person, **NAME, **fields)
+    assert response.context["form"].errors == {field_name(KEY): [message]}
+    assert list(assignment.leagues.all()) == [league]
+
+
+def test_no_limit_lifts_the_limit(host_client, tournament, host):
     league = LeagueFactory(tournament=tournament, league_type="soccer")
     user, assignment = _limited_holder(tournament, [league], by=host)
-    save_league_limits(assignment.person, {field_name(KEY): []}, by=host)
+    fields = {**NAME, no_limit_name(KEY): "on"}
+    assert post_person_page(host_client, tournament, assignment.person, **fields).status_code == 302
     assert Cap.RESULTS_ENTER in staff_snapshot(user, tournament).caps(sport="soccer")
+
+
+@pytest.mark.parametrize("deleted", [True, False])
+def test_the_person_page_warns_when_a_limit_lost_all_its_leagues(
+    host_client, tournament, host, deleted
+):
+    league = LeagueFactory(tournament=tournament, league_type="soccer")
+    _, assignment = _limited_holder(tournament, [league], by=host)
+    if deleted:
+        league.delete()
+    page = host_client.get(person_url(tournament, assignment.person)).content.decode()
+    assert ("data-empty-limit" in page) is deleted
 
 
 def test_limited_organizer_is_asked_only_about_its_leagues():
