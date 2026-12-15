@@ -18,7 +18,7 @@ class DocumentQuerySet(models.QuerySet):
 
 class Document(models.Model):
     """One document a league's teams hand in (a poster, a safety form, a document
-    submission): its own requirement, deadline, hand-in mode, rubric and ranking weight. A
+    submission): its own requirement, deadline, rubric and ranking weight. A
     league has as many as its host sets up, none by default. ``blocks`` is the question tree;
     see ``validate_blocks_shape`` for its required shape.
 
@@ -30,11 +30,6 @@ class Document(models.Model):
         REQUIRED = "required", "Required"
         OPTIONAL = "optional", "Optional"
         OFF = "off", "Off"
-
-    class HandIn(models.TextChoices):
-        FILE = "file", "File upload"
-        LINK = "link", "Link"
-        FORM = "form", "Online form"
 
     class LatePolicy(models.TextChoices):
         CLOSED = "closed", "Closed at the deadline"
@@ -66,9 +61,6 @@ class Document(models.Model):
     requirement = models.CharField(
         max_length=10, choices=Requirement.choices, default=Requirement.OPTIONAL
     )
-    hand_in = models.CharField(max_length=8, choices=HandIn.choices, default=HandIn.FORM)
-    file_formats = models.JSONField(default=list, blank=True)
-    max_file_mb = models.PositiveIntegerField(null=True, blank=True)
     default_deadline = models.DateTimeField(null=True, blank=True)
     #: The zone the host read and typed ``default_deadline`` in: ``"aoe"`` (Anywhere on Earth,
     #: UTC-12), an IANA name such as ``"Europe/Berlin"``, or blank for the tournament's zone.
@@ -155,11 +147,6 @@ class DocumentType(models.Model):
     uid = models.UUIDField(default=uuid.uuid4, editable=False)
     name = models.CharField(max_length=120)
     description = models.TextField(blank=True, default="")
-    hand_in = models.CharField(
-        max_length=8, choices=Document.HandIn.choices, default=Document.HandIn.FORM
-    )
-    formats = models.JSONField(default=list, blank=True)
-    max_file_mb = models.PositiveIntegerField(null=True, blank=True)
     #: The longest text answer a team may give, in characters; blank for no limit.
     max_length = models.PositiveIntegerField(null=True, blank=True)
     blocks = models.JSONField(default=list)

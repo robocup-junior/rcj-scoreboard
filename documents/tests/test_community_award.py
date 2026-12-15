@@ -86,6 +86,30 @@ def test_the_template_is_added_to_a_league_and_shows_in_the_answers_tab(
     assert page.status_code == 200 and "Community award vote" in page.content.decode()
 
 
+def test_a_teams_as_options_question_gets_the_leagues_teams_and_update_refills_them(
+    tournament, world
+):
+    from documents.tests.factories import add_document, tournament_type
+    from documents.types import update_from_template
+
+    template = tournament_type(tournament, "community_award")
+    template.blocks[0]["questions"][0]["teams_as_options"] = True
+    template.save()
+    assert template.blocks[0]["questions"][0]["options"] == []
+    config = add_document(world["se"], template)
+    question = config.blocks[0]["questions"][0]
+    assert [(o["team_id"], o["label"]) for o in question["options"]] == [
+        (world["porto"].pk, "Porto Pythons"),
+        (world["kiel"].pk, "Team Kiel 1"),
+    ]
+    assert question["exclude_own_team"] is True
+    late = TeamFactory(league=world["se"], name="Zzz Zebras")
+    update_from_template(config)
+    config.refresh_from_db()
+    options = config.blocks[0]["questions"][0]["options"]
+    assert options[-1]["team_id"] == late.pk and len(options) == 3
+
+
 def test_the_shape_allows_an_empty_list_and_rejects_a_bad_choice(tournament):
     from documents.tests.factories import tournament_type
 
@@ -157,8 +181,6 @@ def test_saving_the_builder_keeps_the_options_and_the_import_meta(client, tourna
             "unscored": "on",
             "description": "",
             "requirement": "optional",
-            "hand_in": "form",
-            "formats": "",
             "late_policy": "accept_late",
             "late_penalty_percent": "0",
             "blocks_json": json.dumps(blocks),
