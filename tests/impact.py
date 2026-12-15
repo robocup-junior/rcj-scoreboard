@@ -61,6 +61,7 @@ class ModuleIndex:
         self.blank.update(_docstring_lines(tree))  # no code here reads __doc__
         self._func = {}
         self._body = {}
+        self._decorator = {}
         self.functions = set()
         self.imports = set()  # lines of module-level import statements
         self.bindings = {}  # name -> what module-level imports bind it to
@@ -86,6 +87,8 @@ class ModuleIndex:
                 self.cached = self.cached or any(_is_memoiser(d) for d in node.decorator_list)
                 for line in range(_start(node), node.end_lineno + 1):
                     self._func[line] = qual  # inner functions overwrite their parent's lines
+                for line in range(_start(node), node.lineno):
+                    self._decorator[line] = qual
                 for line in range(node.body[0].lineno, node.end_lineno + 1):
                     self._body[line] = qual
                 self._walk(node.body, qual + ".", in_function=True)
@@ -104,6 +107,10 @@ class ModuleIndex:
 
     def body_function_at(self, line):
         return self._body.get(line, MODULE)
+
+    def decorates(self, line):
+        """The function whose decorator is on ``line``, else None."""
+        return self._decorator.get(line)
 
 
 def _docstring_lines(tree):
@@ -180,6 +187,9 @@ def _index(source):
 @dataclass
 class PythonChange:
     functions: set = field(default_factory=set)  # qualified names whose code changed
+    # Of those, the ones whose decorators changed: a decorator can turn a caller away before
+    # the body runs, so the tests that ran the body are not all the tests it reaches.
+    decorated: set = field(default_factory=set)
     imports: bool = False  # a module-level import line changed
     level: str | None = None  # None, "imports" or "module"
 
@@ -208,6 +218,8 @@ def python_change(old_source, new_source, old_lines, new_lines):
             qual = old.function_at(line)
             if qual != MODULE:
                 change.functions.add(qual)
+                if old.decorates(line) == qual:
+                    change.decorated.add(qual)
             elif line in old.imports:
                 change.imports = True
             else:
@@ -223,6 +235,8 @@ def python_change(old_source, new_source, old_lines, new_lines):
                 qual = qual.rsplit(".", 1)[0]  # a new inner function changes its parent
             if qual in known:
                 change.functions.add(qual)
+                if new.decorates(line) == qual:
+                    change.decorated.add(qual)
             elif _inert_new_definition(new, line, old_names):
                 continue  # a new, undecorated function or class does nothing until called
             elif line in new.imports:
@@ -463,8 +477,15 @@ def decide(changes, impact_map, rules, *, test_files=(), sources=None):
         sel.reasons.append((path, what, len(tests)))
 
     def mentions(path):
+        """Test files that name ``path``. A node script among them runs only through the
+        Python test that names it, so that test comes too."""
+        texts = test_files()
         name = PurePosixPath(path).name
-        return {f for f, text in test_files().items() if name in text}
+        found = {f for f, text in texts.items() if name in text}
+        scripts = {PurePosixPath(f).name for f in found if f.endswith(".cjs")}
+        return found | {
+            f for f, text in texts.items() if f.endswith(".py") and any(s in text for s in scripts)
+        }
 
     for change in changes:
         path = change.path
@@ -513,6 +534,13 @@ def decide(changes, impact_map, rules, *, test_files=(), sources=None):
                     pc.widen("imports")  # no test ran it: judge the whole file
                 tests |= found
             what = f"{len(pc.functions)} changed functions"
+            if pc.decorated:
+                reached = set().union(
+                    *(impact_map.tests_for_key(f"{path}::{q}") for q in pc.decorated)
+                )
+                files = {test.split("::", 1)[0] for test in reached}
+                sel.files |= files
+                what += f", changed decorators: {len(files)} test files in full"
             if pc.level:
                 tests |= impact_map.tests_for_file(path)
             if pc.level == "module":
@@ -677,7 +705,7 @@ def select(root, map_path=None, *, base=None, also=(), also_k=(), with_sweeps=Fa
     """Compute the selection for the working tree at ``root``; never raises for a bad map."""
     root = Path(root)
     map_path = Path(map_path or os.environ.get("IMPACT_MAP") or root / DEFAULT_MAP)
-    extra_ids, extra_k = read_extra(state_path(root, EXTRA_FILE))
+    extra_ids, extra_k = read_extra(root / EXTRA_FILE)  # the worktree's, also under the script
     also, also_k = [*also, *extra_ids], [*also_k, *extra_k]
 
     def everything(why):

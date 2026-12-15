@@ -42,7 +42,6 @@ map=$cache/maps/$base.json.gz
 state=$cache/state/$(printf %s "$root" | md5sum | cut -c1-12)
 tool=$cache/tool
 mkdir -p "$cache/maps" "$state" "$tool"
-cp "$own"/tests/impact.py "$own"/tests/impact_plugin.py "$own"/tests/impact_rules.toml "$tool"/
 
 # A checkout that already has the plugin registers it through conftest.py; load it only into a
 # tree without it. Ask for each tree: the base being recorded may predate the plugin.
@@ -72,10 +71,14 @@ while [ "${IMPACT_WAIT:-1}" != 0 ] && pytest_running; do
   echo "impact-run: another pytest is running; waiting" >&2
   sleep 20
 done
+# Under the lock: a run from another checkout must not swap the files a running run imports.
+cp "$own"/tests/impact.py "$own"/tests/impact_plugin.py "$own"/tests/impact_rules.toml "$tool"/
 
 if [ ! -f "$map" ]; then
   echo "impact-run: no map for ${base:0:12}; recording one (a full run with coverage)" >&2
   rec=$(mktemp -d "${TMPDIR:-/tmp}/impact-record.XXXXXX")
+  # An interrupted recording must not leave the worktree registered.
+  trap 'git worktree remove --force "$rec/tree" 2>/dev/null; rm -rf "$rec"' EXIT
   git worktree add -q --detach "$rec/tree" "$base"
   rc=0
   plugin_for "$rec/tree"
@@ -90,6 +93,7 @@ if [ ! -f "$map" ]; then
   cp "$rec/log" "$cache/maps/$base.log" 2>/dev/null || true
   git worktree remove --force "$rec/tree"
   rm -rf "$rec"
+  trap - EXIT
   # 1: some tests failed at the base. The map lists them and they always run.
   if [ "$rc" -gt 1 ] || [ ! -f "$map.tmp" ]; then
     echo "impact-run: recording failed (exit $rc); see $cache/maps/$base.log" >&2

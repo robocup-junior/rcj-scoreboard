@@ -71,6 +71,11 @@ mentions = true
 paths = ["**/tests/js/**", "**/tests/*.cjs"]
 
 [[rule]]
+why = "CatiGoal payloads are loaded by slug (soccer/tests/catigoal_fixtures.py), not by file name"
+code = ["soccer/tests/catigoal_fixtures.py"]
+paths = ["soccer/tests/fixtures/catigoal/**"]
+
+[[rule]]
 why = "test data and fixtures are read by the tests that name them"
 mentions = true
 paths = ["**/tests/data/**", "**/tests/fixtures/**"]

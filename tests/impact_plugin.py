@@ -169,6 +169,9 @@ class Recorder:
         self.current = None
         self.ran = []
         self.failed = set()
+        # Skipped here (PostgreSQL only, RUN_SLOW_TESTS, no node) says nothing about the code a
+        # test needs where it runs: left out of the map, it counts as unknown and always runs.
+        self.skipped = set()
         self.sweeps = set()
         self.templates = defaultdict(set)
         self.uses = defaultdict(set)  # test -> scoped (not per-test) fixtures it requests
@@ -231,6 +234,8 @@ class Recorder:
     def pytest_runtest_logreport(self, report):
         if report.failed:
             self.failed.add(report.nodeid)
+        elif report.skipped and not hasattr(report, "wasxfail"):
+            self.skipped.add(report.nodeid)
 
     def _part(self):
         """This process's recording, compact enough to send from a worker."""
@@ -258,7 +263,7 @@ class Recorder:
                 used[test] |= used.get(fixture, set())
         return {
             "keys": keys,
-            "tests": {t: sorted(used.get(t, ())) for t in self.ran},
+            "tests": {t: sorted(used.get(t, ())) for t in self.ran if t not in self.skipped},
             "templates": {t: sorted(names) for t, names in self.templates.items()},
             "failed": sorted(self.failed),
             "sweeps": sorted(self.sweeps),
