@@ -124,24 +124,189 @@ class ReviewAssignmentFactory(factory.django.DjangoModelFactory):
     reviewer = factory.SubFactory(ReviewerFactory)
 
 
-SITE_TYPE_NAMES = {
-    "tdp": "Team description paper",
-    "poster": "Poster (PDF upload)",
-    "video": "Short-form video",
-    "community_award": "Community award vote",
+def _rubric(title, key, questions, levels, binary=()):
+    """One rubric block of ``questions`` (titles), each graded on the point ``levels``;
+    the ``binary`` ones are graded 0 or 1."""
+    labels = ["Developing", "Satisfactory", "Proficient", "Excellent"]
+    return [
+        {
+            "title": title,
+            "weight": 1,
+            "client_key": key,
+            "questions": [
+                {
+                    "title": q,
+                    "client_key": f"{key}-{n}",
+                    "levels": [
+                        {"label": labels[i], "points": pts, "description": f"{q}: {labels[i]}"}
+                        for i, pts in enumerate(scale)
+                    ],
+                    "required": True,
+                    "scale_least": scale[0],
+                    "scale_most": scale[-1],
+                }
+                for n, q in enumerate(questions)
+                for scale in [[0, 1] if q in binary else levels]
+            ],
+        }
+    ]
+
+
+class DocumentTypeFactory(factory.django.DjangoModelFactory):
+    """A site template (no tournament): a one-question form by default. The kinds below are the
+    ones the feature tests need."""
+
+    class Meta:
+        model = "documents.DocumentType"
+
+    name = factory.Sequence(lambda n: f"Template {n}")
+    year = 2026
+    audience = "soccer"
+    requirement = "optional"
+    blocks = factory.LazyAttribute(
+        lambda t: [
+            {
+                "title": t.name,
+                "block_id": "main",
+                "questions": [
+                    {"type": "input", "title": "Answer", "required": True, "question_id": "a"}
+                ],
+            }
+        ]
+    )
+
+
+class TdpTypeFactory(DocumentTypeFactory):
+    """Required form, ranked, graded on four levels."""
+
+    name = "Team description paper"
+    requirement = "required"
+    counts_toward_ranking = True
+    rubric = factory.LazyFunction(
+        lambda: _rubric(
+            "TDP rubric",
+            "tdp",
+            ["Electrical", "Mechanical", "Software", "Presentation", "Open CAD", "Open code"],
+            [0, 1, 3, 5],
+            binary=("Open CAD", "Open code"),
+        )
+    )
+    scoring = {"levels": [0, 1, 3, 5]}
+
+
+class PosterTypeFactory(DocumentTypeFactory):
+    """Optional PDF upload (20 MB), ranked."""
+
+    name = "Poster (PDF upload)"
+    counts_toward_ranking = True
+    blocks = [
+        {
+            "title": "Poster",
+            "block_id": "main",
+            "questions": [
+                {
+                    "type": "file",
+                    "formats": ["pdf"],
+                    "max_file_mb": 20,
+                    "title": "Poster as a PDF",
+                    "required": True,
+                    "question_id": "file",
+                }
+            ],
+        }
+    ]
+    rubric = factory.LazyFunction(
+        lambda: _rubric(
+            "Poster rubric",
+            "poster",
+            ["Abstract", "Method", "Results", "Graphics", "Layout", "Presentation"],
+            [0, 1, 3, 5],
+        )
+    )
+    scoring = {"levels": [0, 1, 3, 5]}
+
+
+class VideoTypeFactory(DocumentTypeFactory):
+    """Optional link, ranked, graded 0 or 1."""
+
+    name = "Short-form video"
+    counts_toward_ranking = True
+    blocks = [
+        {
+            "title": "Short-form video",
+            "block_id": "main",
+            "questions": [
+                {
+                    "type": "url",
+                    "title": "Link to your video",
+                    "required": True,
+                    "question_id": "link",
+                }
+            ],
+        }
+    ]
+    rubric = factory.LazyFunction(
+        lambda: _rubric("Video rubric", "video", ["Short form video"], [0, 1])
+    )
+    scoring = {"levels": [0, 1]}
+
+
+class CommunityAwardTypeFactory(DocumentTypeFactory):
+    """Unscored vote: a choice among the league's teams (own team excluded) and a free reason."""
+
+    name = "Community award vote"
+    unscored = True
+    blocks = [
+        {
+            "title": "Community award vote",
+            "block_id": "vote",
+            "questions": [
+                {
+                    "type": "choice",
+                    "title": "Which team deserves the community award?",
+                    "options": [],
+                    "required": True,
+                    "max_choices": 1,
+                    "question_id": "team",
+                    "exclude_own_team": True,
+                },
+                {"type": "input", "title": "Why?", "required": False, "question_id": "why"},
+            ],
+        }
+    ]
+
+
+#: The kinds of site template the feature tests use, by the key their helpers take.
+SITE_KINDS = {
+    "tdp": TdpTypeFactory,
+    "poster": PosterTypeFactory,
+    "video": VideoTypeFactory,
+    "community_award": CommunityAwardTypeFactory,
 }
 #: What a standard document used to be worth in points; seed_standard turns them into weights.
 STANDARD_POINTS = {"tdp": 7, "poster": 5, "video": 1}
 
 
-def ensure_site_library():
-    """The site library, loaded from the bundled file when it is empty (the migrations seed
-    nothing, and a transactional test flushes every table)."""
-    from documents.library import import_bundled
-    from documents.models import DocumentType
+def site_type(key):
+    """The site template of kind ``key`` (made on first use)."""
+    kind = SITE_KINDS[key]
+    return (
+        kind._meta.model.objects.filter(tournament__isnull=True, name=kind.name).first() or kind()
+    )
 
-    if not DocumentType.objects.filter(tournament__isnull=True).exists():
-        import_bundled()
+
+def ensure_site_library():
+    """The kinds above as site templates (the migrations seed nothing, and a transactional test
+    flushes every table)."""
+    for key in SITE_KINDS:
+        site_type(key)
+
+
+def document_of(league, key):
+    """The league's document made from the template kind ``key``."""
+    from documents.models import Document
+
+    return Document.objects.get(league=league, type__name=SITE_KINDS[key].name)
 
 
 def tournament_type(tournament, key):
@@ -149,20 +314,16 @@ def tournament_type(tournament, key):
     from documents.models import DocumentType
     from documents.types import copy_to_tournament
 
-    name = SITE_TYPE_NAMES[key]
+    name = SITE_KINDS[key].name
     existing = DocumentType.objects.filter(tournament=tournament, name=name).first()
     if existing:
         return existing
-    ensure_site_library()
-    site = DocumentType.objects.get(tournament__isnull=True, name=name)
-    return copy_to_tournament([site], tournament)[0]
+    return copy_to_tournament([site_type(key)], tournament)[0]
 
 
 def item_pk(league, key):
     """The pk of the league's document made from the site type ``key`` (the URLs are by pk)."""
-    from documents.models import Document
-
-    return Document.objects.get(league=league, type__name=SITE_TYPE_NAMES[key]).pk
+    return document_of(league, key).pk
 
 
 def add_document(league, type=None, name=None, *, deadline=None):
@@ -186,7 +347,7 @@ def seed_item(league, key, tournament=None, deadline=None):
     from documents.models import Document
 
     tournament = tournament or league.tournament
-    existing = Document.objects.filter(league=league, type__name=SITE_TYPE_NAMES[key]).first()
+    existing = Document.objects.filter(league=league, type__name=SITE_KINDS[key].name).first()
     if existing is not None:
         return existing, False
     return add_document(league, tournament_type(tournament, key), deadline=deadline), True
@@ -207,7 +368,7 @@ def seed_standard(league):
         )
         if not d.is_unscored
     ]
-    points = {d.pk: STANDARD_POINTS[_key_of(d)] for d in counting}
+    points = {d.pk: STANDARD_POINTS[key_of(d)] for d in counting}
     total = sum(points.values())
     given = Decimal(0)
     for index, d in enumerate(counting):
@@ -224,8 +385,9 @@ def seed_standard(league):
     return created
 
 
-def _key_of(document):
-    return next(k for k, name in SITE_TYPE_NAMES.items() if name == document.type.name)
+def key_of(document):
+    """The template kind (``SITE_KINDS`` key) ``document`` was made from."""
+    return next(k for k, kind in SITE_KINDS.items() if kind.name == document.type.name)
 
 
 def first_document(league):
@@ -251,14 +413,15 @@ SCALE_QUESTION = {
 }
 SELECT_QUESTION = {
     "question_id": "q_select",
-    "type": "select",
+    "type": "choice",
     "title": "Team category",
     "required": True,
     "options": [{"key": "junior", "label": "Junior"}, {"key": "senior", "label": "Senior"}],
 }
 PDF_QUESTION = {
     "question_id": "q_pdf",
-    "type": "pdf",
+    "type": "file",
+    "formats": ["pdf"],
     "title": "Team description PDF",
     "required": True,
 }

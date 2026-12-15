@@ -8,9 +8,10 @@ import zoneinfo
 from dataclasses import dataclass
 
 from django.db import transaction
+from django.db.models import Count, Q
 from django.utils import timezone
 
-from core.models import StageRound
+from core.models import StageEntry, StageRound
 from core.numbering import natural_name_key
 from soccer.fixtures.common import actor_context, lock_stage
 from soccer.fixtures.edits import commit_review, review
@@ -333,11 +334,16 @@ def prior_bye_team_ids(stage):
 @dataclass(frozen=True, slots=True)
 class PreviousRoundStatus:
     """``state`` is ``none`` (no previous round), ``empty`` (row without matches),
-    ``incomplete`` (``outstanding`` scheduled matches) or ``ok``."""
+    ``incomplete`` (``outstanding`` scheduled matches) or ``ok``.
+
+    ``withdrawn_open``: scheduled matches of withdrawn teams. They wait for the organizers'
+    decision (forfeit or reschedule) and do not hold up the next round.
+    """
 
     state: str
     previous_index: int | None
     outstanding: int
+    withdrawn_open: int = 0
 
 
 def previous_round_status(stage, target_round_index: int) -> PreviousRoundStatus:
@@ -351,8 +357,17 @@ def previous_round_status(stage, target_round_index: int) -> PreviousRoundStatus
         return PreviousRoundStatus("none", previous_index, 0)
     if not prev.matches.exists():
         return PreviousRoundStatus("empty", previous_index, 0)
-    outstanding = prev.matches.filter(status=Match.Status.SCHEDULED).count()
-    return PreviousRoundStatus("incomplete" if outstanding else "ok", previous_index, outstanding)
+    withdrawn = StageEntry.objects.filter(stage=stage, status=StageEntry.Status.WITHDRAWN).values(
+        "team_id"
+    )
+    of_withdrawn = Q(home_team_id__in=withdrawn) | Q(away_team_id__in=withdrawn)
+    counts = prev.matches.filter(status=Match.Status.SCHEDULED).aggregate(
+        scheduled=Count("pk"), withdrawn=Count("pk", filter=of_withdrawn)
+    )
+    outstanding = counts["scheduled"] - counts["withdrawn"]
+    return PreviousRoundStatus(
+        "incomplete" if outstanding else "ok", previous_index, outstanding, counts["withdrawn"]
+    )
 
 
 def _played_pairs(stage):

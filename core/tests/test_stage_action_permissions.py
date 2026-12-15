@@ -1,4 +1,4 @@
-"""Access matrix shared by the host stage actions (fixtures, Swiss, auto-place, advance, seed, next stage)."""
+"""Access matrix shared by the host stage actions (fixtures, Swiss, auto-place, advance, seed)."""
 
 import pytest
 from django.urls import reverse
@@ -17,7 +17,6 @@ GET_URLS = [
     "soccer:advance_preview",
     "soccer:advance_report",
     "soccer:advance_placement",
-    "tournament:stage_create_next",
 ]
 POST_ONLY_URLS = ["soccer:advance_confirm", "soccer:advance_teams"]
 # The old auto-place report redirects to Progress (#376), behind the same gate.

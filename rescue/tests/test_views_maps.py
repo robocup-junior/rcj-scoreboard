@@ -433,3 +433,15 @@ def test_map_delete_refused_when_pending_run_references_it(client):
     assert resp.status_code in (302, 303)
     assert _error_messages(resp)
     assert RescueMap.objects.filter(pk=map_.pk).exists()
+
+
+def test_the_maps_page_lists_maps_in_natural_order(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    for name in ("Map 10", "Map 2", "Map 1"):
+        RescueMapFactory(stage=stage, name=name)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.get(_maps_url(tournament, stage.league, stage))
+
+    assert [m.name for m in resp.context["maps"]] == ["Map 1", "Map 2", "Map 10"]

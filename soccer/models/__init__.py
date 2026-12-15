@@ -91,7 +91,8 @@ __all__ = [
 _REDACT = "core.activity.audit.redact_for_audit"
 _AUDIT_OPTIONS = {
     # ``version`` is an optimistic-lock counter bumped on every save; logging it is noise.
-    Match: {"exclude_fields": ["version"]},
+    # ``tournament`` is copied from the stage, which the entry names already.
+    Match: {"exclude_fields": ["version", "tournament"]},
     # The match-number counter moves with every new match; the matches' own entries say it all.
     ScheduleTemplate: {"exclude_fields": ["last_match_number"]},
     MatchNoteReview: {"mask_fields": ["reviewed_comment", "note"], "mask_callable": _REDACT},

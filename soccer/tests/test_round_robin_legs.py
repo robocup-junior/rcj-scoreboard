@@ -8,7 +8,6 @@ from django.db import IntegrityError
 from django.urls import reverse
 
 from core.forms.stage import StageForm
-from core.models import Stage
 from core.setup import setup_templates, wizard
 from core.setup.apply_template import apply_template
 from core.stage_summary import fixture_summaries
@@ -89,16 +88,6 @@ def test_the_stage_form_takes_a_number_of_legs(legs, valid):
     form = StageForm(data={"name": "Groups", "stage_type": RR, "rr_legs": legs})
     assert form.is_valid() is valid
     assert ("rr_legs" in form.errors) is not valid
-
-
-@pytest.mark.django_db
-def test_creating_a_stage_with_three_legs_saves_them(host_client, league):
-    url = reverse(
-        "tournament:stage_create",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
-    )
-    host_client.post(url, {"name": "Groups", "stage_type": RR, "rr_legs": 3})
-    assert Stage.objects.get(league=league).soccer_config.rr_legs == 3
 
 
 def test_the_wizard_reads_a_typed_number_of_legs():

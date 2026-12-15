@@ -71,8 +71,9 @@ def _inspected_match(stage, home_results, away_results, home_notes=()):
     return match
 
 
-def row(robot, status, note=""):
-    """A per-robot inspection row as the payload spells it (daily mode, the default)."""
+def row(robot, status, note="", league=None):
+    """A per-robot inspection row as the payload spells it (daily mode, the default). A robot with
+    a record (``league`` given) shows the checklist version that record was asked on."""
     needs = {"missing": ["inspection_today"], "failed": ["failed"], "conditional": ["conditions"]}
     return {
         "robot": robot,
@@ -81,7 +82,7 @@ def row(robot, status, note=""):
         "can_play": status == "ok",
         "needs": needs.get(status, []),
         "pregame_inspected": None,
-        "checklist": None,
+        "checklist": {"name": f"{league.name} checklist", "version": 1} if league else None,
     }
 
 
@@ -212,15 +213,16 @@ def test_inspection_notes_and_robots_per_fielded_robot(stage, get_detail):
         {"robot": 1, "note": "battery low"},
         {"robot": 2, "note": "battery below spec"},
     ]
+    league = stage.league
     assert body["home_inspection_robots"] == [
-        row(1, "conditional", "battery low"),
-        row(2, "failed", "battery below spec"),
-        row(3, "ok", ""),
+        row(1, "conditional", "battery low", league),
+        row(2, "failed", "battery below spec", league),
+        row(3, "ok", "", league),
         row(4, "missing", ""),
     ]
     assert body["away_inspection_notes"] == []
     assert body["away_inspection_robots"] == [
-        row(1, "ok", ""),
+        row(1, "ok", "", league),
         *(row(n, "missing") for n in (2, 3, 4)),
     ]
 
@@ -233,7 +235,7 @@ def test_inspection_fields_reflect_the_current_day_only(stage, get_detail):
     body = get_detail(match)
     assert body["home_inspection_status"] == "missing"
     assert body["home_inspection_notes"] == []
-    assert body["home_inspection_robots"] == [row(1, "missing", "")]
+    assert body["home_inspection_robots"] == [row(1, "missing", "", stage.league)]
     assert body["away_inspection_status"] == "ok"
 
 
@@ -249,7 +251,7 @@ def test_unresolved_side_reports_the_empty_shape(stage, get_detail):
     assert body["home_inspection_notes"] == []
     assert body["home_inspection_robots"] == []
     assert body["away_inspection_status"] == "ok"
-    assert body["away_inspection_robots"] == [row(1, "ok", "")]
+    assert body["away_inspection_robots"] == [row(1, "ok", "", stage.league)]
 
 
 def test_field_short_name_is_also_sent_as_legacy_venue_key(stage, get_detail):

@@ -9,6 +9,9 @@
         {% if plan.note %}
           <div class="alert alert-warning" role="status" id="advance-note">{{ plan.note }}</div>
         {% endif %}
+        {% if show_no_group and plan.no_group_note %}
+          <div class="alert alert-warning" role="status" id="advance-no-group">{{ plan.no_group_note }}</div>
+        {% endif %}
         <div class="table-wrap">
           <table class="table table-sm align-middle" id="advance-picks">
             <thead>

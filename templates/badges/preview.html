@@ -5,61 +5,41 @@
 {% block tournament_heading %}Print badges{% endblock %}
 {% block tournament_actions %}
   <a class="btn" href="{{ request.path }}{% querystring badges=None %}">Back to {{ back_label }}</a>
-  {% if badges %}<button type="submit" class="btn btn-primary" form="badge-settings">Print / Save as PDF</button>{% endif %}
+  {% if "tournament.settings" in caps %}<a class="btn" href="{% url 'tournament:badge_setup' slug=tournament.slug %}">Badge setup</a>{% endif %}
+  {% if badges %}<button type="submit" class="btn btn-primary" form="badge-settings" formtarget="_blank">Open PDF</button>{% endif %}
 {% endblock %}
 
 {% block tournament_content %}
 <link rel="stylesheet" href="{% static 'css/badges.css' %}">
 {% if badges %}
-  <style id="badge-paper"></style>
-  <form id="badge-settings" class="panel">
-    <div class="badge-controls">
-      <div class="badge-people">
-        <div class="form-label">People</div>
-        {% picklist "badges" badge_choices selected=badge_ids id="badge-picker" label="People" select_all=True search_label="Search by name, team or role" submit=False %}
-      </div>
-      <label>Width (mm)
-        <input class="form-control" type="number" min="25" max="500" step="0.1" required value="90" id="badge-width">
-      </label>
-      <label>Height (mm)
-        <input class="form-control" type="number" min="20" max="500" step="0.1" required value="55" id="badge-height">
-      </label>
-      <label class="form-check">
-        <input type="checkbox" class="form-check-input" id="badge-single">
-        One badge per page
-      </label>
+  <div class="panel badge-settings">
+    <div class="badge-people">
+      <div class="form-label">Badges</div>
+      {% picklist "badges" badge_choices selected=badge_ids id="badge-picker" label="Badges" select_all=True search_label="Search by name, team or role" submit=False %}
     </div>
-    <fieldset id="badge-paper-controls" class="badge-controls">
-      <label>Paper width (mm)
-        <input class="form-control" type="number" min="25" max="1000" step="0.1" required value="210" id="paper-width">
-      </label>
-      <label>Paper height (mm)
-        <input class="form-control" type="number" min="20" max="1000" step="0.1" required value="297" id="paper-height">
-      </label>
-      <label>Margin (mm)
-        <input class="form-control" type="number" min="0" step="0.1" required value="10" id="paper-margin">
-      </label>
-    </fieldset>
-    <p>To reprint a badge, clear the selection in People and search by name. Print at 100% scale with headers and footers off. Write missing names on the blank lines.</p>
-  </form>
+    <form id="badge-settings" method="post" action="{{ pdf_url }}" target="badge-pdf" novalidate>
+      {% csrf_token %}
+      <input type="hidden" name="picks" id="badge-picks" value="{{ badge_ids|join:',' }}">
+      <div class="badge-controls">
+        {% with f=sheet_form %}
+        <label>{{ f.badge_width.label }} {{ f.badge_width }}</label>
+        <label>{{ f.badge_height.label }} {{ f.badge_height }}</label>
+        <label class="form-check">{{ f.one_per_page }} {{ f.one_per_page.label }}</label>
+        <fieldset id="badge-paper-controls" class="badge-controls">
+          <label>{{ f.paper_width.label }} {{ f.paper_width }}</label>
+          <label>{{ f.paper_height.label }} {{ f.paper_height }}</label>
+          <label>{{ f.margin.label }} {{ f.margin }}</label>
+        </fieldset>
+        {% endwith %}
+      </div>
+    </form>
+    <p>The size starts from Badge setup; a change here is for this print only. To reprint a badge, clear the selection and search by name. Print at 100% scale. Write missing names on the blank lines.</p>
+  </div>
   <div class="badge-navigation">
     <strong>Print preview</strong>
     <output id="badge-count" aria-live="polite"></output>
-    <button class="btn btn-sm" id="badge-previous">Previous page</button>
-    <button class="btn btn-sm" id="badge-next">Next page</button>
   </div>
-  <div class="badge-preview">
-    {% for badge in badges %}
-      <div class="name-tag">
-        <span class="tag-face">
-          <span class="tag-event">{{ tournament.name }}</span>
-          <strong class="tag-name">{% if badge.name %}{{ badge.name }}{% else %}<span class="visually-hidden">Blank name</span>{% endif %}</strong>
-          {% if badge.group %}<span class="tag-group">{{ badge.group }}</span>{% endif %}
-          <span class="tag-role">{{ badge.role }}</span>
-        </span>
-      </div>
-    {% endfor %}
-  </div>
+  <iframe class="badge-pdf" name="badge-pdf" title="Badge PDF"></iframe>
   <script src="{% static 'js/badges.js' %}" defer></script>
 {% else %}
   <div class="panel"><div class="panel-empty">No badges to print. Check the filters on {{ back_label }}.</div></div>

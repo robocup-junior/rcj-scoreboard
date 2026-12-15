@@ -24,7 +24,7 @@
   <div class="mre-row is-scored" data-code="{{ m.code }}">
     <div class="mre-team mre-team-home">{{ m.home_label }}</div>
     <div class="mre-score">
-      <span class="mre-result">{{ m.result_label|default:"—" }}</span>
+      {% include "soccer/_score.html" with label=m.result_label|default:"—" rule=m.result_rule css="mre-result" %}
     </div>
     <div class="mre-team mre-team-away">{{ m.away_label }}</div>
     <span class="pill {% if m.row_state == "readonly" %}mute{% else %}ok{% endif %} mre-state">{{ m.status_display }}</span>

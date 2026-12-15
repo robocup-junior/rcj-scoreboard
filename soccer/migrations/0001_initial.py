@@ -29,7 +29,7 @@ class Migration(migrations.Migration):
                 ('group', models.PositiveIntegerField(blank=True, help_text='Group number for multi-group round-robin stages (1, 2, ...).', null=True)),
                 ('code', models.CharField(blank=True, default='', help_text='Auto-generated on save from league/stage/sequence if blank.', max_length=32)),
                 ('sequence', models.PositiveIntegerField(help_text='Ordering within stage. Part of the unique key.')),
-                ('number', models.PositiveIntegerField(blank=True, db_index=True, help_text='The match number, unique in the tournament (byes have none). Given out when the fixtures are made; never renumbered. Checked on save (soccer.match_numbers).', null=True)),
+                ('number', models.PositiveIntegerField(blank=True, db_index=True, help_text='The match number, unique in the tournament (byes have none). Given out when the fixtures are made; never renumbered (soccer.match_numbers).', null=True)),
                 ('home_placeholder', models.CharField(blank=True, default='', max_length=100)),
                 ('away_placeholder', models.CharField(blank=True, default='', max_length=100)),
                 ('home_goals', models.PositiveIntegerField(blank=True, null=True)),
@@ -61,6 +61,7 @@ class Migration(migrations.Migration):
                 ('reported_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='reported_matches', to=settings.AUTH_USER_MODEL)),
                 ('stage', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='matches', to='core.stage')),
                 ('stage_round', models.ForeignKey(blank=True, help_text='Swiss-only (v1): which round this match belongs to. Round-robin and single-elim leave this null.', null=True, on_delete=django.db.models.deletion.RESTRICT, related_name='matches', to='core.stageround')),
+                ('tournament', models.ForeignKey(db_index=False, editable=False, on_delete=django.db.models.deletion.CASCADE, related_name='+', to='core.tournament')),
             ],
             options={
                 'ordering': ['stage', 'sequence', 'id'],
@@ -363,7 +364,11 @@ class Migration(migrations.Migration):
         ),
         migrations.AddConstraint(
             model_name='match',
-            constraint=models.UniqueConstraint(fields=('stage', 'code'), name='soccer_match_stage_code_uniq'),
+            constraint=models.UniqueConstraint(fields=('tournament', 'code'), name='soccer_match_tournament_code_uniq'),
+        ),
+        migrations.AddConstraint(
+            model_name='match',
+            constraint=models.UniqueConstraint(fields=('tournament', 'number'), name='soccer_match_tournament_number_uniq'),
         ),
         migrations.AddConstraint(
             model_name='match',

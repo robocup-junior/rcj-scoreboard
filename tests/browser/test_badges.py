@@ -1,4 +1,4 @@
-"""The badge preview and print layout use the same selection and physical dimensions."""
+"""The badge preview posts the picked badges to the server; the PDF it returns is the preview."""
 
 from playwright.sync_api import expect
 
@@ -6,31 +6,30 @@ from core.tests.factories import TeamFactory
 from tests.browser.conftest import open_picklist
 
 
-def test_reprint_only_the_chosen_badge_at_the_chosen_size(host_page, smoke):
-    """Use a real browser to switch print media and measure a custom badge page."""
+def test_the_picks_and_the_size_go_to_the_pdf(host_page, smoke):
     team = TeamFactory(league=smoke.league, name="Comets")
     for name in ("Eva", "Jo"):
         team.contacts.create(name=name, email=f"{name}@example.test")
     page = host_page
     page.goto(f"/t/{smoke.tournament.slug}/teams/?q=Comets")
     page.get_by_role("link", name="Print badges").click()
-    page.get_by_label("One badge per page").check()
-    page.get_by_role("button", name="Next page").click()
-    expect(page.locator(".name-tag:visible")).to_have_count(1)
+    count = page.locator("#badge-count")
+    expect(count).to_have_text("2 of 2 selected")
+
     picker = open_picklist(page, "#badge-picker")
     picker.get_by_role("button", name="Clear").click()
-    print_button = page.get_by_role("button", name="Print / Save as PDF")
-    expect(print_button).to_be_disabled()
+    open_pdf = page.get_by_role("button", name="Open PDF")
+    expect(open_pdf).to_be_disabled()
+    expect(count).to_have_text("Select at least one badge.")
     picker.get_by_role("checkbox", name="Jo", exact=False).check()
     page.keyboard.press("Escape")
-    expect(print_button).to_be_enabled()
-    page.get_by_label("Width (mm)", exact=True).fill("101.6")
-    page.get_by_label("Height (mm)", exact=True).fill("63.5")
+    expect(open_pdf).to_be_enabled()
+    expect(count).to_have_text("1 of 2 selected")
 
-    page.emulate_media(media="print")
-    tag = page.locator(".name-tag:visible")
-    expect(tag).to_have_count(1)
-    expect(tag).to_contain_text("Jo")
-    box = tag.bounding_box()
-    assert abs(box["width"] * 25.4 / 96 - 101.6) < 0.1
-    assert abs(box["height"] * 25.4 / 96 - 63.5) < 0.1
+    with page.expect_response(lambda r: r.url.endswith("/badges.pdf?q=Comets&badges=1")) as sent:
+        page.get_by_label("Width (mm)", exact=True).fill("101.6")
+    request = sent.value.request
+    assert sent.value.headers["content-type"] == "application/pdf"
+    assert "badge_width=101.6" in request.post_data
+    jo = team.contacts.get(name="Jo")
+    assert f"picks=c{jo.pk}&" in request.post_data

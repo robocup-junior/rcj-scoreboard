@@ -2,13 +2,13 @@
 {% if can_publish_overall and final_ready and not tournament.is_archived %}
   <form method="post" action="{% url 'soccer:final_ranking_publish' slug=tournament.slug abbrev=league.abbrev %}"
         class="d-inline-flex flex-wrap gap-2 align-items-center" data-final-ranking-publish
-        {% if not final_published %}data-confirm-label="Publish the final ranking" data-confirm="Publish the final ranking of {{ league.name }}? Everyone who can see this tournament will see this table as the final ranking. You can make it internal again."{% endif %}>
+        {% if not final_published %}data-confirm-label="Publish the final ranking" data-confirm="Publish the final ranking of {{ league.name }}? Everyone who can see this tournament will see this table as the final ranking. You can unpublish it later."{% endif %}>
     {% csrf_token %}
     <input type="hidden" name="next" value="{{ request.path }}">
     {% if final_published %}
       <span class="pill ok">Final ranking published</span>
       {% if unpublished_ranking_change %}<span class="pill warn" data-unpublished-change>Places changed since publishing</span>{% endif %}
-      <button type="submit" class="btn btn-sm" name="action" value="unpublish">Make internal again</button>
+      <button type="submit" class="btn btn-sm" name="action" value="unpublish">Unpublish</button>
     {% else %}
       <span class="pill mute">Final ranking internal</span>
       <span class="small text-muted">The public sees the live standings only until you publish.</span>
