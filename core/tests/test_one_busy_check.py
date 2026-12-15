@@ -14,6 +14,7 @@ from rescue.models import RunPerson
 from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
 from rescue.tests.views_helpers import _run_stage
 from soccer.models import Match
+from soccer.schedule.timing import effective_match_duration
 from soccer.tests.calendar_moves_helpers import api, move_payload, post
 from soccer.tests.factories import MatchRefereeFactory
 from soccer.tests.scheduling_helpers import (
@@ -113,6 +114,27 @@ def test_a_calendar_item_sees_a_team_match_longer_than_three_hours(host_client, 
         stage, start=at(w.t, 9), field=table, duration=datetime.timedelta(hours=4)
     )
     assert_warns(move_item(host_client, w, w.item, "12:30"), f"plays {long.code} at 09:00-13:00")
+
+
+def test_a_calendar_item_sees_a_team_match_of_any_length(host_client, w, stage):
+    """``holds`` looked back only a day for a match's start; it now finds a match by its end,
+    so one that began two days earlier and still runs is in the way."""
+    table = open_field(w.t, name="Table 2", end=datetime.time(18))
+    long = scheduled_match(
+        stage,
+        start=at(w.t, 9) - datetime.timedelta(days=2),
+        field=table,
+        duration=datetime.timedelta(days=2, hours=4),
+    )
+    assert_warns(move_item(host_client, w, w.item, "12:30"), f"plays {long.code} at")
+
+
+def test_holds_ends_agree_with_the_python_lengths(w):
+    """The query finds a hold by its end, so it must compute the same end as the models."""
+    w.run.refresh_from_db()
+    held = {hold.kind: hold for hold in holds(w.t, location_ids=[w.table.pk, w.line.pk])}
+    assert held["match"].end == w.match.scheduled_start + effective_match_duration(w.match)
+    assert held["run"].end == w.run.start_time + w.run.length
 
 
 @pytest.mark.parametrize(

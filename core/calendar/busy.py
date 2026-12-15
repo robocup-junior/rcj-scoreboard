@@ -16,9 +16,6 @@ from dataclasses import dataclass
 
 from django.db.models import Prefetch, Q
 
-#: No match or run is longer than a day: a cheap lower bound before the exact length check.
-_DAY = datetime.timedelta(days=1)
-
 
 @dataclass(frozen=True)
 class Hold:
@@ -68,7 +65,7 @@ def holds(
     account counts for that account too. Matches come first, each kind in its model's order."""
     from rescue.models import RescueRun
     from soccer.models import Match, MatchReferee
-    from soccer.schedule.timing import effective_match_duration
+    from soccer.schedule.timing import match_finish_expression
 
     locations, teams = set(location_ids), set(team_ids)
     users, referees = set(user_ids), set(referee_ids)
@@ -76,11 +73,13 @@ def holds(
         return []
     out = []
 
-    def window(qs, column):
+    def window(qs, column, finish):
+        """Rows starting before ``end`` and finishing after ``start``, by their exact length."""
+        qs = qs.annotate(finish=finish)
         if end is not None:
             qs = qs.filter(**{f"{column}__lt": end})
         if start is not None:
-            qs = qs.filter(**{f"{column}__gt": start - _DAY})
+            qs = qs.filter(finish__gt=start)
         return qs
 
     matches = holding_matches(
@@ -89,6 +88,7 @@ def holds(
                 stage__league__tournament=tournament, scheduled_start__isnull=False, is_bye=False
             ),
             "scheduled_start",
+            match_finish_expression(),
         )
     ).exclude(pk__in=list(exclude_matches))
     if not everything:
@@ -99,9 +99,7 @@ def holds(
             | Q(match_referees__referee_id__in=referees)
             | Q(match_referees__referee__person__user_id__in=users)
         ).distinct()
-    matches = matches.select_related(
-        "stage__league__tournament__schedule_template", "stage__league__schedule_overrides"
-    ).prefetch_related(
+    matches = matches.prefetch_related(
         Prefetch(
             "match_referees",
             queryset=MatchReferee.objects.select_related("referee__person"),
@@ -109,16 +107,13 @@ def holds(
         )
     )
     for match in matches:
-        finish = match.scheduled_start + effective_match_duration(match)
-        if start is not None and finish <= start:
-            continue
         rows = [row.referee for row in match.holding_referees]
         out.append(
             Hold(
                 kind="match",
                 pk=match.pk,
                 start=match.scheduled_start,
-                end=finish,
+                end=match.finish,
                 label=match.code,
                 location_id=match.field_id,
                 team_ids=frozenset(t for t in (match.home_team_id, match.away_team_id) if t),
@@ -129,23 +124,21 @@ def holds(
     runs = window(
         RescueRun.objects.filter(stage__league__tournament=tournament, start_time__isnull=False),
         "start_time",
+        RescueRun.finish_expression(),
     ).exclude(pk__in=list(exclude_runs))
     if not everything:
         runs = runs.filter(
             Q(field_id__in=locations) | Q(team_id__in=teams) | Q(people__user_id__in=users)
         ).distinct()
-    runs = runs.select_related("team", "map", "round").prefetch_related("people")
+    runs = runs.select_related("team").prefetch_related("people")
     for run in runs:
-        finish = run.start_time + run.length
-        if start is not None and finish <= start:
-            continue
         team = run.team.name if run.team_id else "no team"
         out.append(
             Hold(
                 kind="run",
                 pk=run.pk,
                 start=run.start_time,
-                end=finish,
+                end=run.finish,
                 label=f"run {run.pk} ({team})",
                 location_id=run.field_id,
                 team_ids=frozenset([run.team_id] if run.team_id else ()),
