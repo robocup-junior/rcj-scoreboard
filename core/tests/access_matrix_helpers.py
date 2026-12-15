@@ -477,7 +477,7 @@ def build_world(public: bool) -> World:
         volunteer_event=VolunteerEventFactory(tournament=tournament),
         qualification=Qualification.objects.create(tournament=tournament, name="First aid"),
         volunteer_request=make_applicant(tournament=tournament),
-        volunteer_mail=OutboundEmailFactory(  # the record lists only the mail to applicants
+        volunteer_mail=OutboundEmailFactory(  # the record lists only the mail to volunteers
             tournament=tournament,
             team=None,
             types=[OutboundEmail.Kind.VOLUNTEER, MailTemplate.Purpose.APPLICATION_RECEIVED],

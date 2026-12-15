@@ -36,8 +36,9 @@ NoticeState = ApplicationDecision.NoticeState
 
 #: The purposes the volunteer flow sends.
 PURPOSES = tuple(VOLUNTEER_DEFAULTS)
-#: Those of them whose mail goes to an applicant (or to someone with a draft), not to approvers.
-APPLICANT_PURPOSES = (
+#: Those of them whose mail goes to a volunteer (an applicant, someone with a draft, someone given
+#: a role), not to approvers: the ones :func:`volunteer_mail_log` lists.
+VOLUNTEER_LOG_PURPOSES = (
     Purpose.APPLICATION_RECEIVED,
     Purpose.ACCEPTED,
     Purpose.ROLE_ASSIGNED,
@@ -311,12 +312,13 @@ def skip_rejection_notice(decision, by) -> bool:
 
 
 def volunteer_mail_log(tournament):
-    """The mails of ``tournament`` to volunteer applicants, newest first, whether they went out or
-    failed: :data:`APPLICANT_PURPOSES`. Those who manage volunteers read it; the mail to the
-    approvers is not in it (shape 8, must-have 2), only in the organizers' outbox."""
-    to_applicants = Q()
-    for purpose in APPLICANT_PURPOSES:
-        to_applicants |= Q(types__has_tag=purpose)
+    """The mail ``tournament`` sent to volunteers, newest first, whether it went out or failed:
+    the application e-mails and the role e-mails, :data:`VOLUNTEER_LOG_PURPOSES`. Those who
+    manage volunteers read it; the mail to the approvers is not in it (shape 8, must-have 2), only
+    in the organizers' outbox."""
+    to_volunteers = Q()
+    for purpose in VOLUNTEER_LOG_PURPOSES:
+        to_volunteers |= Q(types__has_tag=purpose)
     return OutboundEmail.objects.filter(
-        to_applicants, tournament=tournament, kind=OutboundEmail.Kind.VOLUNTEER
+        to_volunteers, tournament=tournament, kind=OutboundEmail.Kind.VOLUNTEER
     ).order_by("-created_at", "-id")

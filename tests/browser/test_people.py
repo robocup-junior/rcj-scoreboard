@@ -118,7 +118,7 @@ def test_apply_with_ranked_roles_and_languages_then_the_approved_role_shows_in_t
         Role.objects.filter(assignments__person__user=applicant).values_list("pk", flat=True)
     )
     assert referee.pk in given and Role.objects.filter(pk__in=given, name="Runner").exists()
-    page.get_by_role("link", name="Accepted", exact=True).click()
+    page.get_by_role("link", name=re.compile(r"^Accepted \(\d+")).click()
     expect(page.get_by_role("row").filter(has_text="Vera Newcomer")).to_contain_text(
         f"Accepted by {smoke.host.email}"
     )
@@ -144,7 +144,7 @@ def test_a_veto_moves_the_application_to_rejected_and_tells_the_applicant(
     expect(page.get_by_role("heading", name="Send the rejection e-mail")).to_be_visible()
     page.get_by_role("button", name="Send", exact=True).click()
     expect(page.get_by_text("Nobody is waiting for approval.")).to_be_visible()
-    page.get_by_role("link", name="Rejected", exact=True).click()
+    page.get_by_role("link", name=re.compile(r"^Rejected \(\d+")).click()
     expect(page.get_by_role("row").filter(has_text="Dan Declined")).to_contain_text("Rejected by")
 
     _sign_in(context, live_server, applicant.user)

@@ -465,9 +465,13 @@ In addition to Django request counts and latencies, use these PromQL queries.
   messages stay queued and the Notifications settings page shows "Not running".
   Volunteer application timers (a hold that ran out, the daily list of pending applications,
   draft reminders) are queued by `python manage.py generate_regular_notifications`, which sends
-  nothing itself. Run it every few minutes, just before `send_due_notifications` (on the same
-  cron line is fine); each mail is queued once, so repeated runs are safe. Until something
-  calls it, held applications stay held past their hold and none of these mails go out.
+  nothing itself. Run it every few minutes as its own cron entry, not chained to
+  `send_due_notifications` on one line (for example
+  `*/5 * * * * docker exec <web> python manage.py generate_regular_notifications`), so that a
+  failure in one never stops the other; each mail is queued once, so repeated runs are safe. A
+  tournament whose run fails is logged with its id and skipped; the others still get theirs.
+  Until something calls it, held applications stay held past their hold and none of these
+  mails go out.
   **Test mode:** unless `RCJ_PRODUCTION=1` is set, no mail is delivered: outgoing mail is
   marked sent with the reason "would have been sent (test mode)" and every signed-in user
   sees a "Test mode" strip. Without `PUBLIC_BASE_URL`, links in mail and calendar feeds use
