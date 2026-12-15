@@ -190,8 +190,9 @@ def _zone_problems(doc: dict, passages: list[dict]) -> list:
                 _problem(
                     MUST,
                     "zone-not-closed",
-                    "The evacuation zone is not closed: its walls leave a gap to "
-                    f"tile {_name(leaks[0])}.",
+                    "The evacuation zone is not closed: its walls leave a gap besides its entrance and exit, "
+                    "so the zone reaches "
+                    f"tile {_name(leaks[0])} (it must stay outside).",
                     leaks,
                 )
             )

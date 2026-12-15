@@ -49,8 +49,8 @@ EFFECTS = {
 EFFECT_HINTS = {
     "no_entry": "The robot treats it as walled all round.",
     "ends_stretch": "The route is cut into stretches here.",
-    "zone_entrance": "The line ends here; the edge is the door.",
-    "zone_exit": "The line begins again here; the edge is the door.",
+    "zone_entrance": "The line ends here, on the tile before the zone; the edge faces the gap.",
+    "zone_exit": "The line begins again here, on the tile before the exit gap; the edge faces the gap.",
 }
 WHOLE_TILE = ("icon", "fill")
 #: Where an effect applies: the leagues and placements it is valid for (a name left out is valid
