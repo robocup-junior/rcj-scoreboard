@@ -20,9 +20,10 @@ from dataclasses import dataclass
 from functools import cache, partial
 
 from django.contrib.auth import get_user_model
+from django.template.defaultfilters import pluralize
 from django.utils import timezone
 
-from core.mail.volunteer_texts import Purpose, address, queue, volunteer_mail
+from core.mail.volunteer_texts import DASHBOARD_PAGE, Purpose, address, queue, volunteer_mail
 from core.models import TournamentMembership
 from core.models.hours import tournament_tz
 from core.people.approval import A, Move, Refused, held_by, hold_steps, plan
@@ -163,10 +164,33 @@ def notify_hold(person, decision) -> int:
     return queued
 
 
+def waiting_summary(count: int, waited) -> str:
+    """What the approval digest says waits: ``count`` applications, the oldest of them for
+    ``waited`` (a ``timedelta``). It names nobody."""
+    if count == 1:
+        return f"1 application is waiting for your approval. It has waited {_span(waited)}."
+    return (
+        f"{count} applications are waiting for your approval. "
+        f"The oldest has waited {_span(waited)}."
+    )
+
+
+def _span(waited) -> str:
+    """``waited`` in whole days, else in whole hours: "4 days", "1 hour", "less than an hour"."""
+    days, hours = waited.days, waited.seconds // 3600
+    if days:
+        return f"{days} day{pluralize(days)}"
+    if hours:
+        return f"{hours} hour{pluralize(hours)}"
+    return "less than an hour"
+
+
 def queue_pending_digest(tournament, now) -> int:
     """Queue ``pending_approvals`` to each approver with something to decide in ``tournament``:
     a Waiting application they may approve, or a Held one they may confirm. In international
     mode that reaches both sides; peers get none. One per approver and day of the tournament.
+    The mail names no applicant: it says how many wait for that approver and how long the
+    oldest has (:func:`waiting_summary`), and links to the dashboard, where they decide.
     Returns how many were queued."""
     waiting = share_leagues(
         tournament.people.filter(status__in=(Person.Status.APPLIED, Person.Status.HELD))
@@ -182,17 +206,22 @@ def queue_pending_digest(tournament, now) -> int:
     for user in candidate_users(tournament):
         staff = staff_snapshot(user, tournament)
         given = {"now": now, "groups": cache(partial(group_sides, user, tournament))}
-        if any(
-            may_move(
+        theirs = [
+            person
+            for person in waiting
+            if may_move(
                 user, tournament, staff, person, A.APPROVE, holder=holders.get(person.pk), **given
             )
-            for person in waiting
-        ):
+        ]
+        if theirs:
+            oldest = min(person.applied_at or person.created_at for person in theirs)
             queued += queue(
                 volunteer_mail(
                     tournament,
                     Purpose.PENDING_APPROVALS,
                     to=address(user),
+                    page=DASHBOARD_PAGE,
+                    waiting=waiting_summary(len(theirs), now - oldest),
                     dedupe_key=f"pending-approvals:{tournament.pk}:{user.pk}:{day}",
                 )
             )

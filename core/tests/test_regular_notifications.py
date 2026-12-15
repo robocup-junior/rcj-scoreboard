@@ -5,6 +5,7 @@ import datetime
 
 import pytest
 from django.core.management import call_command
+from django.urls import reverse
 from django.utils import timezone
 
 from core.mail.models import OutboundEmail
@@ -14,6 +15,7 @@ from core.models import RoleAssignment, Tournament
 from core.models.hours import tournament_tz
 from core.people.approval import plan, record
 from core.people.approval_models import ApplicationDecision, ApprovalMode, Side
+from core.people.approvers import waiting_summary
 from core.people.models import Person
 from core.tests.factories import TournamentFactory, make_applicant
 from core.tests.test_approval_rules import group_member
@@ -145,6 +147,44 @@ class TestPendingDigest:
         _run()
         digests = _mails(international, Purpose.PENDING_APPROVALS)
         assert [mail.to_email for mail in digests] == [soccer.email]
+
+    def test_the_digest_counts_what_waits_and_names_nobody(self, international, host, settings):
+        settings.PUBLIC_BASE_URL = "https://scores.example.test"
+        now = timezone.now()
+        names = [("Ottilie", "Brandauer"), ("Kasimir", "Wendeborn"), ("Ludmila", "Ravensbrook")]
+        for (first, last), days in zip(names, (4, 1, 0), strict=True):
+            make_applicant(
+                tournament=international,
+                first_name=first,
+                last_name=last,
+                applied_at=now - datetime.timedelta(days=days, hours=2),
+            )
+        _run()
+        [mail] = _mails(international, Purpose.PENDING_APPROVALS)
+        assert mail.to_email == host.email
+        assert (
+            "3 applications are waiting for your approval. The oldest has waited 4 days."
+            in mail.html_body
+        )
+        dashboard = reverse("tournament:dashboard", kwargs={"slug": international.slug})
+        assert f'href="https://scores.example.test{dashboard}"' in mail.html_body
+        text = mail.subject + mail.html_body
+        assert [name for pair in names for name in pair if name in text] == []
+
+    @pytest.mark.parametrize(
+        ("count", "waited", "said"),
+        [
+            (1, {"hours": 5}, "1 application is waiting for your approval. It has waited 5 hours."),
+            (
+                2,
+                {"minutes": 20},
+                "2 applications are waiting for your approval. "
+                "The oldest has waited less than an hour.",
+            ),
+        ],
+    )
+    def test_the_count_and_the_wait_read_as_sentences(self, count, waited, said):
+        assert waiting_summary(count, datetime.timedelta(**waited)) == said
 
     def test_nobody_is_written_to_when_nothing_waits(self, international, host):
         make_applicant(tournament=international, status=S.APPROVED)
