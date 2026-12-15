@@ -149,7 +149,7 @@ def _settings(node: dict) -> dict:
     return settings if isinstance(settings, dict) else {}
 
 
-def _apply(node: dict, ins: dict, run_value, strict: bool) -> dict:
+def apply_node(node: dict, ins: dict, run_value, strict: bool) -> dict:
     """The outputs of one node for one run."""
     node_type, settings = node.get("type"), _settings(node)
     if node_type == "list":
@@ -177,7 +177,7 @@ def evaluate(graph: dict, run: dict, *, strict: bool = False) -> Result:
             outputs[node_id] = {}
             continue
         ins = _inputs(node, spec, wired, outputs)
-        out = _guarded(node, spec, partial(_apply, node, ins, run.get(node_id), strict))
+        out = _guarded(node, spec, partial(apply_node, node, ins, run.get(node_id), strict))
         outputs[node_id] = out
         if spec.kind == "final":
             final_out = out
@@ -227,7 +227,7 @@ def evaluate_scores(
                 continue
             run_value = shared if shared is not None else run.get(node_id)
             outputs[team][node_id] = _guarded(
-                node, spec, partial(_apply, node, ins[team], run_value, strict)
+                node, spec, partial(apply_node, node, ins[team], run_value, strict)
             )
         if spec.kind == "final":
             final_id = node_id

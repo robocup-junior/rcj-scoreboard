@@ -45,6 +45,9 @@
       current = { kind: target.kind, id: target.id };
       shown = mine;
       body.innerHTML = html;
+      var slot = body.querySelector("[data-rg-help-slot]");
+      var tip = slot && RG.helpTip ? RG.helpTip(slot.dataset.rgHelpSlot) : null;
+      if (slot && tip) slot.replaceWith(tip);
       if (!dialog.open) dialog.showModal();
       initPicklists(body);
       applyVisibility();

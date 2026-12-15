@@ -4,6 +4,11 @@
 .rg-pgroup { min-width: 0; }
 .rg-palette-title { margin: 0 0 4px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); }
 .rg-palette-items { display: flex; flex-wrap: wrap; gap: 6px; }
+.rg-chipbox { display: inline-flex; align-items: center; gap: 2px; }
+.rg-chipbox .info-tip-body, .rg-dialog .info-tip-body { left: 0; right: auto; text-align: left; }
+.rg-info table { width: auto; margin-bottom: 0; }
+.rg-info th, .rg-info td { padding: 1px 10px 1px 0; vertical-align: top; }
+.rg-info th { font-weight: 600; white-space: nowrap; }
 .rg-chip { border-left: 4px solid var(--c); text-align: left; }
 /* Toolbar under the palette: Duplicate and the view tools on the left, the info-tip and the problem count on the right */
 .rg-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; align-items: center; margin-bottom: 8px; }

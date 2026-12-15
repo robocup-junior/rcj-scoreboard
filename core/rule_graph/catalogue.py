@@ -459,12 +459,17 @@ def can_connect(graph, from_node, from_port, to_node, to_port) -> tuple[bool, st
 
 def describe(scope=None) -> dict:
     """JSON for the palette: the types, groups and link types of ``scope`` (everything when ``None``)."""
+    from core.rule_graph.node_help import (
+        help_json,  # it reads the node functions, which read this module
+    )
+
     types = {
         t.type: {
             "label": t.label,
             "kind": t.kind,
             "group": t.group,
             "blurb": t.blurb,
+            "help": help_json(t.type),
             "color": t.color,
             "defaults": t.defaults,
             "ports": [asdict(p) for p in t.ports({"settings": t.defaults})],

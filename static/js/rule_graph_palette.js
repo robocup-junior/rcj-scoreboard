@@ -4,7 +4,10 @@
 // focus to it); a button can also be dragged onto the canvas, and the node is centred on the drop point. The blurb
 // of a kind is its tooltip and its accessible description. The Final score button waits while the graph has one.
 // The legend of the link colours goes into [data-rg-legend] (the toolbar's info-tip). Hooks: [data-rg-palette]
-// holds the groups, each button is button.rg-chip[data-type]. Needs rule_graph_canvas.js and rule_graph_view.js.
+// holds the groups, each button is button.rg-chip[data-type]. Next to each button is its info button (the
+// .info-tip of docs/DESIGN.md): what the node is and does, its inputs and output, and a worked example
+// where the node works on a table (the texts are the server's, core/rule_graph/node_help.py). RG.helpTip(type)
+// builds the same box for the node pop-up (rule_graph_dialogs.js). Needs rule_graph_canvas.js and rule_graph_view.js.
 (function () {
   "use strict";
   var RG = window.RuleGraph;
@@ -23,6 +26,66 @@
     if (text != null) e.textContent = text;
     return e;
   }
+
+  function paragraph(title, text) {
+    var p = el("p", "mb-2");
+    p.appendChild(el("strong", "", title + ": "));
+    p.appendChild(document.createTextNode(text));
+    return p;
+  }
+
+  function exampleTable(example) {
+    var wrap = el("div", "rg-example");
+    wrap.appendChild(el("p", "mb-1", example.steps));
+    var table = el("table", "table table-sm table-borderless mb-2");
+    var head = el("tr", "");
+    example.head.forEach(function (text) { head.appendChild(el("th", "", text)); });
+    var thead = el("thead", ""); thead.appendChild(head); table.appendChild(thead);
+    var tbody = el("tbody", "");
+    example.rows.forEach(function (row, index) {
+      var tr = el("tr", example.total && index === example.rows.length - 1 ? "fw-bold" : "");
+      row.forEach(function (text) { tr.appendChild(el("td", "", text)); });
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    wrap.appendChild(table);
+    return wrap;
+  }
+
+  var openTips = [];
+  // The "i" button of a kind of node: a <details> (docs/DESIGN.md .info-tip) with the kind's help.
+  RG.helpTip = function (type) {
+    var help = types[type] && types[type].help;
+    if (!help) return null;
+    var label = "About " + types[type].label;
+    var tip = el("details", "info-tip");
+    var summary = el("summary", "", "i");
+    summary.setAttribute("aria-label", label);
+    summary.title = label;
+    var body = el("div", "info-tip-body rg-info");
+    body.appendChild(el("strong", "", types[type].label));
+    body.appendChild(el("p", "mb-2", help.what));
+    body.appendChild(paragraph("In", help.inputs));
+    body.appendChild(paragraph("Out", help.output));
+    help.examples.forEach(function (example, index) {
+      body.appendChild(el("strong", "", help.examples.length > 1 ? "Example " + (index + 1) : "Example"));
+      body.appendChild(exampleTable(example));
+    });
+    tip.appendChild(summary);
+    tip.appendChild(body);
+    tip.addEventListener("toggle", function () {
+      if (!tip.open) return;
+      openTips.forEach(function (other) { if (other !== tip) other.open = false; });
+      openTips = openTips.filter(function (other) { return other.open; });
+      openTips.push(tip);
+      body.style.left = body.style.right = ""; // flip to the other side when it would leave the window
+      if (body.getBoundingClientRect().right > window.innerWidth - 8) { body.style.left = "auto"; body.style.right = "0"; }
+    });
+    tip.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape" && tip.open) { tip.open = false; summary.focus(); ev.stopPropagation(); }
+    });
+    return tip;
+  };
 
   var byGroup = {};
   Object.keys(types).forEach(function (type) {
@@ -55,7 +118,11 @@
         ev.dataTransfer.setData("text/plain", types[type].label);
         ev.dataTransfer.effectAllowed = "copy";
       });
-      items.appendChild(button);
+      var box = el("span", "rg-chipbox");
+      box.appendChild(button);
+      var tip = RG.helpTip(type);
+      if (tip) box.appendChild(tip);
+      items.appendChild(box);
       items.appendChild(blurb);
       if (types[type].kind === "final") finals.push({ button: button, type: type });
     });

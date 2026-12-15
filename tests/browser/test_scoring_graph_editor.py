@@ -71,3 +71,31 @@ def test_the_picked_document_shows_its_name_on_the_node_and_is_saved(host_page, 
     saved = RankingSettings.objects.get(league=league).scoring_graph
     stored = next(n for n in saved.definition["nodes"] if n["id"] == node["id"])
     assert stored["settings"]["part"] == f"document:{report.pk}"
+
+
+def test_an_info_box_opens_with_the_keyboard_in_the_palette_and_in_a_node_pop_up(host_page, smoke):
+    """The info boxes are built by script: the palette's "i" and the pop-up's "i" both open with
+    Enter, show the example table and close with Escape."""
+    league = LeagueFactory(
+        tournament=smoke.tournament, league_type="rescue", abbrev="RSC", catalog_key="rescue_line"
+    )
+    DocumentFactory(league=league, name="Poster", counts_toward_ranking=True)
+    page = host_page
+    open_editor(page, smoke, league)
+
+    palette_info = page.get_by_role("group", name="Add a node").locator(
+        'summary[aria-label="About Normalize"]'
+    )
+    palette_info.focus()
+    page.keyboard.press("Enter")
+    box = palette_info.locator("xpath=..")
+    expect(box.get_by_role("cell", name="Team B", exact=True).first).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(box.get_by_role("cell", name="Team B", exact=True).first).to_be_hidden()
+
+    normalize = next(n for n in rg.graph(page)["nodes"] if n["type"] == "normalize")
+    dialog = rg.open_pop_up(page, normalize["id"])
+    pop_up_info = dialog.locator('summary[aria-label="About Normalize"]')
+    pop_up_info.focus()
+    page.keyboard.press("Enter")
+    expect(dialog.get_by_role("cell", name="Team B", exact=True).first).to_be_visible()
