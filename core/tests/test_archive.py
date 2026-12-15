@@ -440,6 +440,7 @@ class TestCatigoal:
 
 # Every project management command, with what it does to an archived tournament.
 COMMANDS = {
+    "backup_nightly": "allowed: pg_dump reads all tournaments without changing any rows",
     "import_catigoal": "refused: commit_plan raises ImportConflict (TestCatigoal)",
     "seed_demo": "refused: CommandError (soccer/tests/test_seed_demo_command.py)",
     "seed_inspection_demo": (
