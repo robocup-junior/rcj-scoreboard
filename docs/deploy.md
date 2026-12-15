@@ -40,6 +40,16 @@ House style matches `rcj-slot-manager`.
    URL into this repo's GitHub Actions secret `PORTAINER_WEBHOOK_URL`.
    The `deploy` job in `.github/workflows/ci.yml` POSTs to it after
    every green build of `main`; Portainer then pulls and redeploys.
+   The repository is public, so two GitHub settings keep strangers off the
+   self-hosted runner that runs this job and the push builds:
+   - The organization's `portainer-runners` runner group must allow public
+     repositories (*Organization settings → Actions → Runner groups*), or
+     every self-hosted job waits in the queue forever.
+   - *Settings → Actions → General → Approval for running fork pull request
+     workflows* is set to *Require approval for all external contributors*.
+     `ci.yml` sends a fork PR's jobs to GitHub-hosted runners, but a fork PR
+     can edit `ci.yml` itself. Before approving a run, check that the PR
+     does not change anything under `.github/`.
 4. **Front with a TLS-terminating reverse proxy** (nginx/traefik/Caddy):
    - Forward to the stack's `APP_PORT` (default 8000).
    - Set `X-Forwarded-Proto` (and strip it from inbound requests). The

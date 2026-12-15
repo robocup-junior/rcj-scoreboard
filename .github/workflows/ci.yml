@@ -7,6 +7,15 @@ on:
     branches: ["**"]
   pull_request:
 
+# Jobs read the repository only; a job that needs more says so itself.
+permissions:
+  contents: read
+
+# Where each run's jobs go: a push (only people with write access can push here) uses the shared
+# self-hosted runner, and a pull request from a fork uses GitHub-hosted runners only. A fork PR
+# could change this file, so the self-hosted runner's protection is the repository setting that
+# makes a maintainer approve every fork PR run, not this routing (see docs/deploy.md).
+
 # One run per branch (or PR) at a time: a newer push to the same branch or PR cancels the older run,
 # whether it is still queued or already running, so the shared runner only tests the latest commit.
 # Main keeps one group per commit and is never cancelled, so every main commit is tested and may
@@ -78,7 +87,10 @@ jobs:
       && needs.tested-tree.outputs.tested != 'true'
       && (github.event_name == 'push'
           || github.event.pull_request.head.repo.full_name != github.repository)
-    runs-on: [self-hosted, linux, x64, portainer, docker]
+    # The pull_request run of this job only happens for a fork PR (see the condition above).
+    runs-on: >-
+      ${{ github.event_name == 'pull_request' && 'ubuntu-latest'
+          || fromJSON('["self-hosted", "linux", "x64", "portainer", "docker"]') }}
     steps:
       - uses: actions/checkout@v6
 
@@ -106,13 +118,13 @@ jobs:
           DEBUG: "1"
         run: uv run python manage.py makemigrations --check --dry-run
 
+  # Pushes only; a fork PR runs tests-fork instead.
   tests:
     needs: tested-tree
     if: >-
       !cancelled()
       && needs.tested-tree.outputs.tested != 'true'
-      && (github.event_name == 'push'
-          || github.event.pull_request.head.repo.full_name != github.repository)
+      && github.event_name == 'push'
     runs-on: [self-hosted, linux, x64, portainer, docker]
     # One job with every core: xdist balances all tests over all workers, and one red test
     # still lets the rest run, so every failure shows.
@@ -225,19 +237,59 @@ jobs:
           df -i / /tmp
           docker system df
 
+  # The same suite for a PR from a fork, on a GitHub-hosted runner with a Postgres service
+  # container (which works there, unlike on the self-hosted runner). pytest-django creates and
+  # migrates each worker's test database. The nightly-backup restore check is left to the
+  # push run of the merged commit.
+  tests-fork:
+    if: >-
+      github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: rcj_scoreboard_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d rcj_scoreboard_ci"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/rcj_scoreboard_ci
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.14"
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: pytest
+        run: uv run pytest -v -n auto --dist loadgroup
+
   lint-and-test:
-    needs: [tested-tree, lint, tests]
+    needs: [tested-tree, lint, tests, tests-fork]
     if: >-
       !cancelled()
       && needs.tested-tree.outputs.tested != 'true'
       && (github.event_name == 'push'
           || github.event.pull_request.head.repo.full_name != github.repository)
-    runs-on: [self-hosted, linux, x64, portainer, docker]
+    runs-on: ubuntu-latest
     steps:
       - name: Lint and the tests passed
         run: |
-          echo "lint: ${{ needs.lint.result }}, tests: ${{ needs.tests.result }}"
-          test "${{ needs.lint.result }}" = success && test "${{ needs.tests.result }}" = success
+          echo "lint: ${{ needs.lint.result }}, tests: ${{ needs.tests.result }}," \
+            "tests-fork: ${{ needs.tests-fork.result }}"
+          test "${{ needs.lint.result }}" = success
+          test "${{ needs.tests.result }}" = success || test "${{ needs.tests-fork.result }}" = success
 
   # Whether browser-smoke can be affected. It is skipped only when every changed file is one no
   # page depends on: Markdown, docs/, a unit-test module (`<app>/tests/test_*.py`, not
@@ -245,9 +297,7 @@ jobs:
   # main; main runs it when it runs the suite. A skipped job counts as passed, so if browser-smoke becomes a
   # required check, this list is what it trusts.
   browser-paths:
-    if: >-
-      github.event_name == 'push'
-      || github.event.pull_request.head.repo.full_name != github.repository
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     outputs:
       run: ${{ steps.diff.outputs.run }}
@@ -275,6 +325,7 @@ jobs:
           fi
 
   # Browser smoke tests (tests/browser): a handful of Playwright checks against a live server.
+  # Pushes only: it needs the self-hosted runner's Docker network.
   # Non-blocking for now: continue-on-error keeps a red run from failing the workflow or the PR
   # check. To make it required, delete `continue-on-error` below and add "browser-smoke" to the
   # required checks in the branch protection rules (see README, "Browser smoke tests").
@@ -283,7 +334,8 @@ jobs:
     # lint-and-test needs tested-tree, which is skipped off main; without this explicit
     # condition the implicit success() would skip this job too. A failed browser-paths runs it.
     if: >-
-      !cancelled() && needs.lint-and-test.result == 'success'
+      !cancelled() && github.event_name == 'push'
+      && needs.lint-and-test.result == 'success'
       && needs.browser-paths.outputs.run != 'false'
     runs-on: [self-hosted, linux, x64, portainer, docker]
     # One browser-smoke job at a time across all branches: the runners share one host's CPUs.
