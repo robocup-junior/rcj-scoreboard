@@ -406,6 +406,7 @@ EXPECTED_GATES = {
         "tournament:applications_rules",
         "tournament:applications_groups",
         "tournament:applications_notice",
+        "tournament:applications_notice_mail",
         "tournament:join_links",
         "tournament:join_link_new",
         "tournament:join_link_edit",

@@ -45,6 +45,7 @@ VOLUNTEER_PURPOSES = {
     Purpose.PENDING_APPROVALS,
     Purpose.DRAFT_REMINDER,
     Purpose.NEW_COMMENT,
+    Purpose.NOTICE_CHANGED,
 }
 
 

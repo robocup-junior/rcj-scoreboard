@@ -46,4 +46,9 @@ class Migration(migrations.Migration):
             name='privacy_notice',
             field=models.ForeignKey(blank=True, help_text='The privacy notice text they confirmed last (core.people.consent); empty: they were not asked, or confirmed none.', null=True, on_delete=django.db.models.deletion.RESTRICT, related_name='+', to='core.privacynotice'),
         ),
+        migrations.AlterField(
+            model_name='mailtemplate',
+            name='purpose',
+            field=models.CharField(blank=True, choices=[('handin_reminder', 'Document reminder'), ('application_received', 'Application received'), ('approval_waiting', 'Waiting for the other side'), ('accepted', 'Accepted'), ('role_assigned', 'Role assigned'), ('rejected', 'Rejected'), ('pending_approvals', 'Pending approvals'), ('new_comment', 'New comment'), ('draft_reminder', 'Draft reminder'), ('notice_changed', 'Privacy notice changed')], default='', max_length=24),
+        ),
     ]

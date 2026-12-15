@@ -300,6 +300,7 @@ CAPABILITIES = {
     "tournament:applications_rules": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:applications_groups": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:applications_notice": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:applications_notice_mail": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:applications_remind_drafts": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
     "tournament:applications_drafts": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
     "tournament:applications_mail": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
