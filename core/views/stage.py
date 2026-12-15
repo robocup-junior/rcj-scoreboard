@@ -61,8 +61,8 @@ class _StageOrderMixin:
         messages.error(
             self.request,
             "A stage with matches keeps its place, because match codes contain the stage's "
-            "position (IR#2:07 is match 7 of stage 2). To move it, unlock its team list "
-            f"first, which deletes its matches. Not moved: {', '.join(fixed)}.",
+            f"position ({self.league.abbrev}#2:07 is match 7 of stage 2). To move it, unlock "
+            f"its team list first, which deletes its matches. Not moved: {', '.join(fixed)}.",
         )
         return JsonResponse({"error": "stage_has_matches", "detail": {"stages": fixed}}, status=400)
 

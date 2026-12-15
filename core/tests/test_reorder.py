@@ -90,28 +90,31 @@ def test_id_set_mismatch_reports_missing_and_extra(host_client, tournament, kind
 
 
 @pytest.mark.parametrize(
-    ("permutation", "status"),
+    ("orders", "permutation", "status"),
     [
-        ((1, 0, 2), 400),  # the stage with matches would become second
-        ((0, 2, 1), 204),  # it stays first; the stages without matches swap
+        ((1, 2, 3), (1, 0, 2), 400),  # the stage with matches would become first
+        ((1, 2, 3), (2, 1, 0), 204),  # it stays second; the stages without matches swap
+        # A deleted stage left a gap: the others swap around the stage with matches,
+        # which keeps its 3 instead of being renumbered to 2.
+        ((1, 3, 4), (2, 1, 0), 204),
     ],
 )
-def test_a_stage_with_matches_keeps_its_place(host_client, tournament, permutation, status):
+def test_a_stage_with_matches_keeps_its_place(host_client, tournament, orders, permutation, status):
     """Its codes carry its position (#710): moving it would let another stage repeat them."""
-    url, rows, _ = _setup("stage", tournament)
-    MatchFactory(stage=rows[0], sequence=1)
+    url, rows, _ = _setup("stage", tournament, orders=orders)
+    MatchFactory(stage=rows[1], sequence=1)
     ordered = [rows[i] for i in permutation]
     response = _post(host_client, url, {"ordered_ids": [row.pk for row in ordered]})
     assert response.status_code == status
     if status == 400:
         assert response.json() == {
             "error": "stage_has_matches",
-            "detail": {"stages": [rows[0].name]},
+            "detail": {"stages": [rows[1].name]},
         }
-        assert _orders(rows) == [1, 2, 3]
+        assert _orders(rows) == list(orders)
         assert len(list(get_messages(response.wsgi_request))) == 1
     else:
-        assert _orders(ordered) == [1, 2, 3]
+        assert _orders(ordered) == list(orders)
 
 
 def test_stage_reorder_404s_for_a_league_of_another_tournament(host_client, tournament):
