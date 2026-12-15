@@ -359,7 +359,7 @@ def test_a_committee_member_edits_only_their_sports_roles(tournament, chair):
 def test_a_league_organizer_limited_to_some_leagues_cannot_edit_its_sports_roles(tournament):
     league = LeagueFactory(tournament=tournament, league_type="soccer")
     user = UserFactory()
-    set_league_limit(give_permission(user, tournament, "soccer.committee"), [league])
+    set_league_limit(give_permission(user, tournament, "soccer.committee"), [league], limited=True)
     scorer = RoleFactory(tournament=tournament, sport="soccer", name="Scorer")
 
     assert scorer.pk not in editable_role_ids(user, tournament)
