@@ -449,6 +449,8 @@ class VolunteerForm(
             choices = list(self.fields[name].choices)
             if choices and choices[0][0] == "":
                 self.fields[name].choices = [("", "Not given"), *choices[1:]]
+        if not tournament.tshirts_enabled:
+            del self.fields["tshirt_size"]  # the tournament gives no T-shirt: nothing to ask
         self.fields["experience"].queryset = tournament.volunteer_events.all()
         self.add_availability_fields(tournament, self.instance)
         self.add_qualification_fields(tournament, self.instance)
