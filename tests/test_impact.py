@@ -546,6 +546,20 @@ def test_select_runs_everything_without_a_usable_map(repo):
     assert not sel.no_map  # a fetch fixes this one, not a new recording
 
 
+def test_select_asks_for_a_new_recording_only_when_the_map_cannot_be_read(repo):
+    make_map(repo / ".impact", commit=impact.head_commit(repo))
+    path = repo / ".impact" / "map.json.gz"
+    whole = path.read_bytes()
+    path.write_bytes(whole[: len(whole) // 2])  # an interrupted copy
+    sel = impact.select(repo, path)
+    assert sel.full and sel.no_map and "cannot read" in sel.summary[0]
+    data = json.loads(gzip.decompress(whole)) | {"python": "2.7"}
+    path.write_bytes(gzip.compress(json.dumps(data).encode()))
+    sel = impact.select(repo, path)
+    assert sel.full and "Python 2.7" in sel.summary[0]
+    assert not sel.no_map  # recorded again at the same base, it would be the same Python
+
+
 def test_select_reads_the_worktree_extra_file_when_state_lives_elsewhere(repo, monkeypatch):
     # impact-run.sh keeps its state outside the worktree; extra.txt is still the worktree's.
     monkeypatch.setenv("IMPACT_DIR", str(repo.parent / "state"))
@@ -796,6 +810,21 @@ def test_script_records_again_over_a_cached_map_it_cannot_use(tmp_path):
     )
     assert done.returncode == 0, done.stdout[-800:] + done.stderr[-800:]
     assert impact.ImpactMap.load(cached).tests == ["test_x.py::test_x"]
+
+
+def test_script_runs_everything_when_the_new_recording_is_unusable_too(tmp_path):
+    uv = (  # the recording writes a map no version can read; other uv calls run python
+        'case "$*" in *--impact-record*)\n  for a; do case "$a" in --impact-map=*)\n'
+        '    echo garbage >"${a#--impact-map=}" ;; esac; done\n  exit 0 ;;\nesac\n'
+        f'shift 3\nexec {sys.executable} "$@"\n'
+    )
+    repo, base, env = script_repo(tmp_path, TEST_X, uv=uv)
+    done = subprocess.run(
+        ["bash", str(SCRIPT), base], cwd=repo, capture_output=True, text=True, env=env
+    )
+    assert done.returncode == 0, done.stdout[-800:] + done.stderr[-800:]
+    assert "cannot use the map just recorded" in done.stderr
+    assert "1 passed" in done.stdout
 
 
 HELD_UV = (  # a recording runs until the test releases it; other uv calls run python

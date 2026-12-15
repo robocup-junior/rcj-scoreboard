@@ -109,6 +109,10 @@ if [ "$rc" = 3 ]; then
   mv "$map.tmp" "$map"
   rc=0
   select_tests || rc=$?
+  if [ "$rc" = 3 ]; then # the selection (written all the same) runs everything
+    echo "impact-run: cannot use the map just recorded; running everything" >&2
+    rc=0
+  fi
 fi
 [ "$rc" = 0 ] || { cat "$state/summary.txt" >&2; exit 2; }
 

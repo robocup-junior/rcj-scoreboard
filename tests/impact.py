@@ -25,6 +25,7 @@ import re
 import subprocess
 import sys
 import tomllib
+import zlib
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -736,12 +737,13 @@ def select(root, map_path=None, *, base=None, also=(), also_k=()):
         )
     try:
         impact_map = ImpactMap.load(map_path)
-    except (OSError, ValueError, KeyError) as exc:
+    except (OSError, EOFError, zlib.error, ValueError, KeyError) as exc:  # EOFError: truncated
         return everything(f"cannot read {map_path}: {exc}")
     python = f"{sys.version_info.major}.{sys.version_info.minor}"
-    if impact_map.data.get("python") != python:
+    if impact_map.data.get("python") != python:  # recording again at the base would not help
         return everything(
-            f"map recorded on Python {impact_map.data.get('python')}, this is {python}"
+            f"map recorded on Python {impact_map.data.get('python')}, this is {python}",
+            no_map=False,
         )
     base = base or impact_map.commit
     if not has_commit(root, base):
