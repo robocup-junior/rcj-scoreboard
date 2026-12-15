@@ -11,6 +11,7 @@ from core.tests.factories import (
     TournamentMembershipFactory,
     UserFactory,
 )
+from core.tests.volunteer_form_helpers import TICK
 from tests.helpers import link_keys
 
 pytestmark = pytest.mark.django_db
@@ -99,7 +100,7 @@ def test_a_no_roles_link_sends_a_request_even_with_auto_approve(client, tourname
         {
             "first_name": "A",
             "last_name": "B",
-            "privacy_notice": "on",
+            **TICK,
             "leagues": [tournament.leagues.first().pk],
         },
     )

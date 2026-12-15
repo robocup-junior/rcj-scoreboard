@@ -15,7 +15,7 @@ from core.forms.application_rules import ApplicationRulesForm
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, Side
 from core.people.approvers import may_join_group
-from core.people.consent import NOTICE_MAX, clean_text, save_notice
+from core.people.consent import NOTICE_MAX, NOTICE_TOO_LONG, clean_text, save_notice
 from core.people.drafts import remind_drafts
 from core.people.notice_mail import mail_notice_change
 from core.roles import Cap
@@ -84,7 +84,7 @@ class ApplicationNoticeView(_SettingsWrite):
         # field's maxlength) but sends two.
         body = clean_text(request.POST.get("body") or "")
         if len(body) > NOTICE_MAX:
-            messages.error(request, f"The notice can have {NOTICE_MAX} characters at most.")
+            messages.error(request, NOTICE_TOO_LONG)
         elif not save_notice(tournament, body, by=request.user):
             messages.info(request, "The privacy notice is unchanged.")
         elif body:

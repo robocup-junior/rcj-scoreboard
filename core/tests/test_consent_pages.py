@@ -11,6 +11,7 @@ from django.utils import timezone
 from core.people.consent import BUILT_IN_NOTICE, current_notice, record_answers, save_notice
 from core.tests.archive_lock_helpers import set_archived
 from core.tests.factories import make_applicant
+from core.tests.volunteer_form_helpers import TICK, ticked
 from core.tests.volunteer_form_helpers import clear_cache as clear_cache
 from core.tests.volunteer_form_helpers import volunteer as volunteer
 
@@ -52,7 +53,7 @@ class TestYourData:
         assert not page.context["consent"]["asked"]
         assert 'data-consent="not-asked"' in page.content.decode()
 
-        _save(client, public_tournament, privacy_notice="on")
+        _save(client, public_tournament, **TICK)
         person.refresh_from_db()
         assert person.privacy_notice.body == BUILT_IN_NOTICE
         page = _data(client, public_tournament)
@@ -76,7 +77,7 @@ class TestYourData:
         person.refresh_from_db()
         assert person.privacy_notice == first
 
-        _save(client, public_tournament, privacy_notice="on")
+        _save(client, public_tournament, **ticked(NEW_WORDS))
         person.refresh_from_db()
         assert person.privacy_notice.body == NEW_WORDS
         page = _data(client, public_tournament)
@@ -152,6 +153,21 @@ class TestYourData:
         assert person.retain_data_at is None
 
 
+@pytest.mark.parametrize("archived", [False, True])
+def test_a_rejected_applicant_of_a_private_tournament_can_withdraw_a_box(
+    client, volunteer, tournament, archived
+):
+    person = make_applicant(
+        tournament=tournament, user=volunteer, status="declined", retain_data_at=timezone.now()
+    )
+    set_archived(tournament, archived)
+    assert _data(client, tournament).status_code == 200
+
+    _save(client, tournament)
+    person.refresh_from_db()
+    assert person.retain_data_at is None
+
+
 def test_the_staff_see_what_a_volunteer_answered(host_client, tournament):
     person = make_applicant(tournament=tournament)
     url = _url("person_edit", tournament, pk=person.pk)
@@ -182,7 +198,7 @@ def test_the_privacy_step_follows_the_confirmation(client, volunteer, public_tou
     assert (step["state"], step["action"][0]) == ("todo", "tournament:volunteer_data")
     assert "changed" in step["detail"]
 
-    _save(client, public_tournament, privacy_notice="on")
+    _save(client, public_tournament, **ticked(NEW_WORDS))
     assert _privacy_step(client, public_tournament)["state"] == "done"
 
 

@@ -68,12 +68,11 @@ class ConsentFieldsMixin:
         return notice_token(self.notice)
 
     def clean_privacy_notice(self) -> bool:
-        """A tick sent from a page that showed other words (the notice was changed while it
-        was open) confirms nothing: the form comes back with the new text. A post without the
-        token is taken as it is."""
+        """A tick confirms the words the page showed. Sent without their token, or from a page
+        that showed other words (the notice was changed while it was open), it confirms
+        nothing: the form comes back with the text it shows now."""
         ticked = self.cleaned_data[NOTICE_FIELD]
-        posted = self.data.get(self.add_prefix(NOTICE_SHOWN))
-        if ticked and posted is not None and posted != self.notice_token:
+        if ticked and self.data.get(self.add_prefix(NOTICE_SHOWN)) != self.notice_token:
             raise forms.ValidationError(
                 "The privacy notice changed while you had this page open. Read it again and "
                 "confirm it."

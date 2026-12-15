@@ -856,9 +856,10 @@ EXCEPTIONS: dict[str, Rule] = {
     ),
     "tournament:volunteer_data": Rule(
         lambda c, w: c.sees(w.tournament.is_public),
-        "whoever can see the tournament: it shows and changes only the caller's own answers, "
-        "if they have an application (a private tournament is a 404 for the rest; "
-        "core/tests/test_consent_pages.py)",
+        "whoever can see the tournament, and whoever has a record there whatever its "
+        "visibility (a rejected applicant of a private tournament; no caller here has one): it "
+        "shows and changes only the caller's own answers, if they have an application (a "
+        "private tournament is a 404 for the rest; core/tests/test_consent_pages.py)",
         denied=Outcome.NOT_FOUND,
     ),
     **{

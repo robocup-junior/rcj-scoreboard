@@ -19,7 +19,9 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   - **Archive:** archiving a tournament (the Archive page or the Django admin) deletes the
     handle, phone and consent of every contact without `keep_after_archive`, under the
     tournament row lock, in the same transaction. Unarchiving does not bring them back. The
-    confirm page shows how many contacts are affected.
+    confirm page shows how many contacts are affected. In the Django admin, the help text of
+    the archive checkbox says what archiving deletes, and a warning after saving says how many
+    contacts it cleared.
   - **Audit log:** the values are masked (`[redacted]`); the log shows only that they were
     set, changed or cleared, and who cleared them on archive.
 - **Team contact and mentor emails stay readable in the audit log** (organizer-only). Decided
@@ -207,10 +209,10 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     tick without requiring it.
   - *What is kept:* on the volunteer's record of that tournament: which text of the notice they
     confirmed and when, and since when each box is ticked. Every saved text of a notice is kept
-    and never changed, so the record names the words that were read. A tick sent from a page
-    that showed other words (the text changed while it was open) is refused, and the form comes
-    back with the new text and the choices as sent; nothing is saved until the new text is
-    confirmed.
+    and never changed, so the record names the words that were read. A tick is refused when the
+    post does not name the words the page showed (a hidden field of the form), or names other
+    words because the text changed while the page was open. The form comes back with the text
+    shown now and the choices as sent; nothing is saved until that text is confirmed.
   - *How long:* the answers are part of the application: deleting it deletes them, and the
     marker of a deleted application (#590) keeps none of them. A tournament's notice texts stay
     until the tournament is deleted, the site's for good.
@@ -226,17 +228,19 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     change. Archiving also deletes every application draft of the tournament that nobody sent,
     with "Retain my data" ticked or not: a draft was never sent, so its tick was never given.
     The archive page says how many volunteers it will blank and how many drafts it will
-    delete, and the message after archiving says how many it did. Unarchiving does not bring
-    anything back. Nobody is e-mailed. The activity log records that each field was cleared
+    delete, and the message after archiving says how many it did. Archiving in the Django
+    admin gives the same counts as a warning after saving. Unarchiving does not bring anything
+    back. Nobody is e-mailed. The activity log records that each field was cleared
     and who archived (`archive_purge`), never a value before or after: every blanked field is
     masked there (decided 2026-12-15). Entries written before that date keep what they held
     (see "Audit log and deleted people" under Open). Those who ticked "Retain my data" keep
     everything. Withdrawing that tick after the archive blanks nothing; the volunteer asks the
     organizers, as for any deletion.
   - *The next tournament:* the answers are stored per tournament. A volunteer's first form
-    at another tournament starts with the boxes as they answered them last (the record with
-    the latest confirmation or tick); they can change them before sending, and the answer is
-    stored for that tournament only. A saved draft starts from its own boxes.
+    at another tournament starts with the boxes as they answered them last (the record whose
+    answers changed last, where withdrawing a box is a change); they can change them before
+    sending, and the answer is stored for that tournament only. A saved draft starts from its
+    own boxes.
   - *"Notify me" is a record only:* nobody can read a list of these people or write to them
     yet (see Open).
   - *Minors:* no guardian step; the organizers review each application. The age field allows
@@ -245,7 +249,8 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     a built-in draft is shown. The first confirmation keeps that draft as the site's text, so a
     later change of the draft in the code reaches the site only when an admin saves it there.
     A text an admin saves always replaces the kept draft, even when a volunteer confirms the
-    draft at the same moment.
+    draft at the same moment. The admin counts a line break once, as the Settings page does,
+    and refuses the text the site already shows, so the same words never get a second row.
     A tournament's organizers may replace it with their own text
     (Volunteer applications, Settings). A blank site text with no tournament text means no
     notice is shown and none is confirmed.
@@ -262,7 +267,9 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     copied onto the site's notice.
   - *Who sees the answers:* the volunteer on "Your data", where they also change them, and
     whoever may open the person's page (organizers, and a sport's committee for the people of
-    its sport), read-only. Not other tournaments.
+    its sport), read-only. Not other tournaments. Anyone with a record at the tournament opens
+    their own "Your data" there, whether the tournament is private or archived and whether
+    their application was rejected, and can withdraw a box.
   - *Archived tournaments:* withdrawing a box works; ticking one or confirming the notice
     there is refused.
   - *Not asked:* people the organizers entered or imported, and applications from before the

@@ -10,6 +10,7 @@ from core.models import JoinLink, Tournament
 from core.people.join_links import ensure_default_join_links
 from core.people.service import referee_role
 from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
+from core.tests.volunteer_form_helpers import TICK
 from tests.helpers import roles
 
 pytestmark = pytest.mark.django_db
@@ -157,9 +158,7 @@ class TestJoinCodes:
         html = response.content.decode()
         assert "slot manager" in html and "(link coming)" in html
         assert 'name="first_name"' not in html
-        sent = client.post(
-            _join(link.code), {"first_name": "Ada", "last_name": "Lovelace", "privacy_notice": "on"}
-        )
+        sent = client.post(_join(link.code), {"first_name": "Ada", "last_name": "Lovelace", **TICK})
         assert sent.status_code == 200
         assert not tournament.people.filter(user=user).exists()
 
@@ -189,9 +188,7 @@ class TestJoinCodes:
         _slot_manager(tournament)
         user = UserFactory()
         client.force_login(user)
-        client.post(
-            _join(auto.code), {"first_name": "Ada", "last_name": "Lovelace", "privacy_notice": "on"}
-        )
+        client.post(_join(auto.code), {"first_name": "Ada", "last_name": "Lovelace", **TICK})
         assert not tournament.people.filter(user=user).exists()
 
     def test_a_signed_out_caller_is_sent_to_sign_in_first(self, client, tournament, link):
@@ -210,7 +207,7 @@ class TestJoinCodes:
         assert page.status_code == 200 and b'name="first_name"' in page.content
         client.post(
             _join(working.code),
-            {"first_name": "Ada", "last_name": "Lovelace", "privacy_notice": "on"},
+            {"first_name": "Ada", "last_name": "Lovelace", **TICK},
         )
         assert other.people.filter(user=user).exists()
         assert not tournament.people.filter(user=user).exists()
@@ -235,9 +232,7 @@ class TestSwitchingBack:
         page = client.get(_join(on.code))
         assert page.status_code == 200 and b'name="first_name"' in page.content
         assert client.get(_join(off.code)).status_code == 404  # still off
-        client.post(
-            _join(on.code), {"first_name": "Ada", "last_name": "Lovelace", "privacy_notice": "on"}
-        )
+        client.post(_join(on.code), {"first_name": "Ada", "last_name": "Lovelace", **TICK})
         assert tournament.people.filter(user=user).exists()
 
 

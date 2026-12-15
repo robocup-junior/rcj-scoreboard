@@ -17,6 +17,10 @@ class VolunteerDataView(LoginRequiredVisibleMixin, TemplateView):
     the newer one, if the text changed since), their two boxes, and what is recorded of both.
     They confirm the notice and change the boxes here.
 
+    Whoever has a record here opens it, whatever the tournament's visibility: a rejected
+    applicant of a private tournament can still see and withdraw their answers. It shows and
+    changes only the caller's own record.
+
     An archived tournament is read-only with one exception, which this page makes: a box can
     still be withdrawn. Ticking one or confirming the notice is not taken there
     (``ConsentForm.withdraw_only``).
@@ -25,9 +29,12 @@ class VolunteerDataView(LoginRequiredVisibleMixin, TemplateView):
     template_name = "people/volunteer_data.html"
     allow_when_archived = True
 
-    def dispatch(self, request, *args, **kwargs):
-        self.ensure_visible(request)  # first: a missing slug must answer like a private one
-        return super().dispatch(request, *args, **kwargs)
+    def ensure_visible(self, request):
+        user = request.user
+        slug = self.kwargs.get("slug")
+        if user.is_authenticated and user.person_records.filter(tournament__slug=slug).exists():
+            return
+        super().ensure_visible(request)
 
     def get_context_data(self, form=None, **kwargs):
         ctx = super().get_context_data(**kwargs)
