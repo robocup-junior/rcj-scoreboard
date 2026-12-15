@@ -11,7 +11,7 @@ from django.urls import reverse
 from core.tests.factories import LeagueFactory, TeamFactory
 from documents.blocks import choice_labels
 from documents.models import Document, validate_blocks_shape
-from documents.tests.factories import SITE_TYPE_NAMES, item_kwargs, seed_item
+from documents.tests.factories import SITE_KINDS, item_kwargs, seed_item
 
 pytestmark = pytest.mark.django_db
 
@@ -79,7 +79,7 @@ def test_the_template_is_added_to_a_league_and_shows_in_the_answers_tab(
     assert f'value="{_type_pk(tournament)}"' in client.get(hub).content.decode()
     response = add_and_save(client, world["se"], type=_type_pk(tournament))
     assert response.status_code == 302
-    config = Document.objects.get(type__name=SITE_TYPE_NAMES["community_award"])
+    config = Document.objects.get(type__name=SITE_KINDS["community_award"].name)
     assert config.league_id == world["se"].pk and config.is_unscored
     answers = reverse("documents:answers", kwargs={"slug": tournament.slug})
     page = client.get(answers)
