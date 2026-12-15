@@ -36,7 +36,7 @@ def _doc_post(client, url, **over):
     form = client.get(url).context["form"]
     data = _data(
         form,
-        requirement="optional", hand_in="form", formats="", late_policy="accept_late",
+        requirement="optional", late_policy="accept_late",
         late_penalty_percent="0", blocks_json="[]",
     )  # fmt: skip
     return client.post(url, {**data, "name": "Doc", **over})

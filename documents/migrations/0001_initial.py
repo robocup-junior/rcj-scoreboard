@@ -51,9 +51,6 @@ class Migration(migrations.Migration):
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
                 ('name', models.CharField(max_length=120)),
                 ('description', models.TextField(blank=True, default='')),
-                ('hand_in', models.CharField(choices=[('file', 'File upload'), ('link', 'Link'), ('form', 'Online form')], default='form', max_length=8)),
-                ('formats', models.JSONField(blank=True, default=list)),
-                ('max_file_mb', models.PositiveIntegerField(blank=True, null=True)),
                 ('max_length', models.PositiveIntegerField(blank=True, null=True)),
                 ('blocks', models.JSONField(default=list)),
                 ('requirement', models.CharField(choices=[('required', 'Required'), ('optional', 'Optional'), ('off', 'Off')], default='optional', max_length=10)),
@@ -81,9 +78,6 @@ class Migration(migrations.Migration):
                 ('name', models.CharField(blank=True, default='', max_length=120)),
                 ('description', models.TextField(blank=True, default='')),
                 ('requirement', models.CharField(choices=[('required', 'Required'), ('optional', 'Optional'), ('off', 'Off')], default='optional', max_length=10)),
-                ('hand_in', models.CharField(choices=[('file', 'File upload'), ('link', 'Link'), ('form', 'Online form')], default='form', max_length=8)),
-                ('file_formats', models.JSONField(blank=True, default=list)),
-                ('max_file_mb', models.PositiveIntegerField(blank=True, null=True)),
                 ('default_deadline', models.DateTimeField(blank=True, null=True)),
                 ('deadline_zone', models.CharField(blank=True, default='', max_length=64)),
                 ('late_policy', models.CharField(choices=[('closed', 'Closed at the deadline'), ('accept_late', 'Accept late, marked late')], default='accept_late', max_length=12)),
@@ -198,6 +192,9 @@ class Migration(migrations.Migration):
                 ('uploaded_at', models.DateTimeField(auto_now=True)),
                 ('submission', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='files', to='documents.submission')),
             ],
+            options={
+                'ordering': ['id'],
+            },
         ),
         migrations.CreateModel(
             name='SubmissionImage',
@@ -279,10 +276,6 @@ class Migration(migrations.Migration):
         migrations.AddConstraint(
             model_name='submission',
             constraint=models.UniqueConstraint(fields=('team', 'document'), name='documents_submission_one_per_team_document'),
-        ),
-        migrations.AddConstraint(
-            model_name='submissionfile',
-            constraint=models.UniqueConstraint(fields=('submission', 'question_id'), name='documents_submissionfile_one_per_question'),
         ),
         migrations.AddConstraint(
             model_name='review',

@@ -14,6 +14,7 @@ from documents.library import (
     import_bundled,
     import_library,
 )
+from documents.library.legacy import upgrade_blocks
 from documents.models import Document, DocumentType
 from documents.tests.factories import add_document, ensure_site_library, login_host, tournament_type
 from documents.types import copy_to_tournament
@@ -67,14 +68,68 @@ def test_import_updates_a_template_by_name_year_and_sport_and_adds_the_rest():
     ensure_site_library()
     data = _bundled()
     poster = next(t for t in data["templates"] if t["name"] == "Poster (PDF upload)")
-    poster["max_file_mb"] = 3
+    poster["late_penalty_percent"] = 3
     data["templates"].append({**poster, "name": "A brand new one"})
     added, updated = import_library(json.dumps(data))
     assert (added, updated) == (1, len(data["templates"]) - 1)
     assert (
-        DocumentType.objects.get(tournament__isnull=True, name="Poster (PDF upload)").max_file_mb
+        DocumentType.objects.get(
+            tournament__isnull=True, name="Poster (PDF upload)"
+        ).late_penalty_percent
         == 3
     )
+
+
+def _q(block_id="b", **fields):
+    return [{"block_id": block_id, "title": "B", "questions": [{"title": "Q", **fields}]}]
+
+
+@pytest.mark.parametrize(
+    "old, settings, new",
+    [
+        (
+            {"type": "picture"},
+            {},
+            {"formats": ["png", "jpg", "jpeg", "gif", "webp", "bmp"], "max_file_mb": 5},
+        ),
+        ({"type": "movie"}, {}, {"formats": ["mp4"], "max_file_mb": 500}),
+        ({"type": "pdf"}, {}, {"formats": ["pdf"], "max_file_mb": 20}),
+        ({"type": "zip"}, {}, {"formats": ["zip"], "max_file_mb": 50}),
+        (
+            {"type": "file"},
+            {"formats": [".PNG", "zip"], "max_file_mb": 7},
+            {"formats": ["png", "zip"], "max_file_mb": 7},
+        ),
+        ({"type": "file"}, {}, {"formats": ["pdf"], "max_file_mb": 20}),
+        ({"type": "select"}, {}, {"type": "choice", "max_choices": 1}),
+    ],
+)
+def test_upgrade_blocks_turns_old_questions_into_todays(old, settings, new):
+    (block,) = upgrade_blocks(_q(**old), **settings)
+    question = block["questions"][0]
+    assert {"type": "file", **new}.items() <= question.items()
+
+
+def test_an_import_accepts_an_old_template_file_and_stores_upgraded_blocks(client):
+    data = _bundled()
+    DocumentType.objects.filter(tournament__isnull=True).delete()
+    old = {
+        **data["templates"][0],
+        "name": "Old poster",
+        "hand_in": "file",
+        "formats": ["pdf", "png"],
+        "max_file_mb": 7,
+        "blocks": _q("b1", type="file", question_id="a")
+        + _q("b2", type="picture", question_id="b"),
+    }
+    data["templates"] = [old]
+    _superuser(client)
+    client.post(SITE, _upload(data), follow=True)
+    row = DocumentType.objects.get(tournament__isnull=True)
+    first, second = (b["questions"][0] for b in row.blocks)
+    assert (first["type"], first["formats"], first["max_file_mb"]) == ("file", ["pdf", "png"], 7)
+    assert (second["type"], second["max_file_mb"]) == ("file", 5)
+    assert not {"hand_in", "formats", "max_file_mb"} & set(export_library()["templates"][0])
 
 
 def test_an_import_never_touches_tournament_copies_or_documents(tournament, league):
@@ -83,11 +138,11 @@ def test_an_import_never_touches_tournament_copies_or_documents(tournament, leag
     data = _bundled()
     for template in data["templates"]:
         template["description"] = "<p>Changed in the file</p>"
-        template["max_file_mb"] = 1
+        template["late_penalty_percent"] = 1
     import_library(json.dumps(data))
     copy.refresh_from_db()
     document.refresh_from_db()
-    assert copy.max_file_mb == 20 and document.max_file_mb == 20
+    assert copy.late_penalty_percent == 0 and document.late_penalty_percent == 0
     assert copy.description != "<p>Changed in the file</p>"
 
 
@@ -111,8 +166,6 @@ def test_every_shipped_template_adds_to_a_league_of_its_sport(tournament):
     "change, message",
     [
         (lambda d: d.update(version=2), "version"),
-        (lambda d: d["templates"][0].update(hand_in="carrier pigeon"), "hand_in"),
-        (lambda d: d["templates"][0].update(max_file_mb="big"), "max_file_mb"),
         (lambda d: d["templates"][0].update(year=True), "year"),
         (lambda d: d["templates"][0].update(surprise=1), "surprise"),
         (lambda d: d["templates"][0].update(blocks=[{"nope": 1}]), "blocks"),
@@ -182,24 +235,24 @@ def test_editing_the_original_changes_no_copy_and_no_document(client, tournament
     edit = reverse("documents:type_edit", kwargs={"pk": site.pk})
     form = client.get(edit).context["form"]
     data = {name: form[name].value() for name in form.fields}
-    data.update(name="Poster v2", max_file_mb=1, blocks_json=json.dumps(site.blocks), formats="pdf")
+    data.update(name="Poster v2", late_penalty_percent=1, blocks_json=json.dumps(site.blocks))
     data = {k: ("" if v is None else v) for k, v in data.items()}
     assert client.post(edit, data).status_code == 302
     site.refresh_from_db()
     copy.refresh_from_db()
     document.refresh_from_db()
-    assert site.max_file_mb == 1
-    assert copy.name == "Poster (PDF upload)" and copy.max_file_mb == 20
-    assert document.max_file_mb == 20
+    assert site.late_penalty_percent == 1
+    assert copy.name == "Poster (PDF upload)" and copy.late_penalty_percent == 0
+    assert document.late_penalty_percent == 0
 
 
 def test_editing_a_copy_changes_no_document(tournament, league):
     copy = tournament_type(tournament, "poster")
     document = add_document(league, copy)
-    copy.max_file_mb = 1
+    copy.late_penalty_percent = 1
     copy.save()
     document.refresh_from_db()
-    assert document.max_file_mb == 20
+    assert document.late_penalty_percent == 0
 
 
 def test_update_from_library_confirms_then_replaces_the_copy_but_not_documents(
@@ -208,9 +261,9 @@ def test_update_from_library_confirms_then_replaces_the_copy_but_not_documents(
     copy = tournament_type(tournament, "poster")
     document = add_document(league, copy)
     site = copy.source
-    site.max_file_mb = 9
+    site.late_penalty_percent = 9
     site.save()
-    copy.name, copy.max_file_mb = "Our poster", 3
+    copy.name, copy.late_penalty_percent = "Our poster", 3
     copy.save()
     login_host(client, tournament)
     url = reverse(
@@ -222,12 +275,12 @@ def test_update_from_library_confirms_then_replaces_the_copy_but_not_documents(
     assert "Update from library" in client.get(edit).content.decode()
     assert "your edits to them are lost" in client.get(url).content.decode()
     copy.refresh_from_db()
-    assert copy.max_file_mb == 3  # the confirm page changes nothing
+    assert copy.late_penalty_percent == 3  # the confirm page changes nothing
     assert client.post(url).status_code == 302
     copy.refresh_from_db()
     document.refresh_from_db()
-    assert (copy.name, copy.max_file_mb) == ("Poster (PDF upload)", 9)
-    assert document.max_file_mb == 20
+    assert (copy.name, copy.late_penalty_percent) == ("Poster (PDF upload)", 9)
+    assert document.late_penalty_percent == 0
 
 
 def test_a_template_of_the_tournaments_own_has_no_update_from_library(client, tournament):
@@ -245,7 +298,7 @@ def test_update_from_template_pulls_the_copys_current_state_into_a_document(
 ):
     copy = tournament_type(tournament, "poster")
     document = add_document(league, copy)
-    copy.max_file_mb = 7
+    copy.late_penalty_percent = 7
     copy.save()
     login_host(client, tournament)
     hub = reverse("documents:hub", kwargs={"slug": tournament.slug})
@@ -257,7 +310,7 @@ def test_update_from_template_pulls_the_copys_current_state_into_a_document(
     assert "Replaced:" in client.get(url).content.decode()
     client.post(url)
     document.refresh_from_db()
-    assert document.max_file_mb == 7
+    assert document.late_penalty_percent == 7
     assert Document.objects.filter(pk=document.pk, type=copy).exists()
 
 
