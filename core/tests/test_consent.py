@@ -12,7 +12,7 @@ from core.people.consent import BUILT_IN_NOTICE, current_notice, record_answers,
 from core.people.drafts import draft_for
 from core.people.models import Person
 from core.people.service import referee_role
-from core.tests.factories import RoleFactory, make_applicant
+from core.tests.factories import RoleFactory, UserFactory, make_applicant
 from core.tests.volunteer_form_helpers import clear_cache as clear_cache
 from core.tests.volunteer_form_helpers import volunteer as volunteer
 from core.tests.volunteer_form_helpers import volunteer_url, wishes
@@ -126,19 +126,58 @@ class TestApplying:
 class TestLater:
     """Someone who already has an application here sends the form again."""
 
-    def test_an_earlier_applicant_is_asked_but_not_held_up(
+    def test_an_earlier_applicant_who_has_not_confirmed_must_tick_to_send_again(
         self, client, volunteer, public_tournament, runner
     ):
         person = make_applicant(tournament=public_tournament, user=volunteer, status="approved")
-        assert "privacy_notice" in _form(client, public_tournament).fields
+        assert _form(client, public_tournament).fields["privacy_notice"].required
 
-        _send(client, public_tournament, runner)
+        refused = _send(client, public_tournament, runner)
+        assert refused.context["form"].errors == {"privacy_notice": [REFUSED]}
         person.refresh_from_db()
-        assert person.wishes_changed_at is not None  # the form went through
+        assert person.wishes_changed_at is None  # nothing was saved
         assert person.privacy_notice_id is None
 
         _send(client, public_tournament, runner, privacy_notice="on")
         person.refresh_from_db()
+        assert person.wishes_changed_at is not None
+        assert person.privacy_notice.body == BUILT_IN_NOTICE
+
+    @pytest.mark.parametrize("page", ["volunteer_form", "join_link"])
+    def test_someone_an_organizer_entered_must_tick_to_send_the_form(
+        self, client, volunteer, public_tournament, runner, page
+    ):
+        """Found by e-mail, not by account: the tick is required all the same."""
+        person = make_applicant(
+            tournament=public_tournament,
+            user=UserFactory(),
+            email=volunteer.email,
+            last_name="Entered",
+            status="approved",
+        )
+        Person.objects.filter(pk=person.pk).update(user=None)
+        if page == "join_link":
+            link = JoinLink.create_for(
+                public_tournament, auto_approve=False, roles=[referee_role(public_tournament)]
+            )
+            url, extra = reverse("core:join_code", args=[link.code]), {}
+        else:
+            url, extra = volunteer_url(public_tournament), wishes(runner)
+        names = {"first_name": "Grace", "last_name": "Hopper", **extra}
+
+        refused = client.post(url, names)
+        assert refused.status_code == 200
+        assert refused.context["form"].errors == {"privacy_notice": [REFUSED]}
+        person.refresh_from_db()
+        assert (person.user_id, person.last_name, person.privacy_notice_id) == (
+            None,
+            "Entered",
+            None,
+        )
+
+        client.post(url, {**names, "privacy_notice": "on"})
+        person.refresh_from_db()
+        assert person.user_id == volunteer.pk
         assert person.privacy_notice.body == BUILT_IN_NOTICE
 
     def test_sending_again_keeps_a_ticked_box_and_its_time_and_can_withdraw_it(
@@ -154,7 +193,7 @@ class TestLater:
         )
         assert _form(client, public_tournament)["retain_data"].value()
 
-        _send(client, public_tournament, runner, retain_data="on")
+        _send(client, public_tournament, runner, privacy_notice="on", retain_data="on")
         person.refresh_from_db()
         assert person.retain_data_at == since
         assert person.other_events_at is None
@@ -172,7 +211,7 @@ class TestLater:
         save_notice(public_tournament, "We now also print your name on a badge.", by=None)
         form = _form(client, public_tournament)
         assert form.notice.body == "We now also print your name on a badge."
-        assert not form.fields["privacy_notice"].required
+        assert form.fields["privacy_notice"].required
 
         # The words they confirmed are shown again: nothing to confirm.
         save_notice(public_tournament, "", by=None)
