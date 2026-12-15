@@ -66,7 +66,9 @@ def test_maze_check_keeps_walls_fixed(host_page, smoke):
     page = host_page
     open_check(page, _maze_stage(smoke.tournament), _cms_maze_map_definition())
     walls = page.locator(".maze-edge.is-wall:not(.is-border)")
-    expect(walls.first).to_be_visible()  # the grid is drawn on DOMContentLoaded; count() does not wait
+    expect(
+        walls.first
+    ).to_be_visible()  # the grid is drawn on DOMContentLoaded; count() does not wait
     before = walls.count()
     assert before
     walls.first.click()
