@@ -168,14 +168,16 @@ it, from any worktree. The script waits while another pytest runs on the machine
 
 The selected run compares your working tree (commits, edits and new files) with the base. It
 keeps the tests that ran a changed function or rendered a changed template, every test the map
-does not know, and changed test files in full. A change to settings, models, migrations,
-`urls.py`, `conftest.py` or the lockfile runs everything, and so does a selection of more than
-60% of the tests. Other non-Python files follow `tests/impact_rules.toml`; a file no rule covers
-runs everything. A change in a file with a `functools.cache` function, or to a function called
-from module-level code or `AppConfig.ready`, selects more tests, and code run by a module- or
-session-scoped fixture counts for every test that requests it. The `sweep` tests are skipped
-unless you add `--with-sweeps -m ""`, and browser tests never run. The selection and what each
-changed file selected are written to `~/.cache/rcj-impact/state/`.
+does not know (tests skipped while recording count as unknown), and changed test files in full.
+A changed decorator also selects, in full, the test files of the tests that ran its function: a
+test the decorator turned away never reached the function body. A change to settings, models,
+migrations, `urls.py`, `conftest.py` or the lockfile runs everything, and so does a selection of
+more than 60% of the tests. Other non-Python files follow `tests/impact_rules.toml`; a file no
+rule covers runs everything. A change in a file with a `functools.cache` function, or to a
+function called from module-level code or `AppConfig.ready`, selects more tests, and code run by
+a module- or session-scoped fixture counts for every test that requests it. The `sweep` tests
+are skipped unless you add `--with-sweeps -m ""`, and browser tests never run. The selection and
+what each changed file selected are written to `~/.cache/rcj-impact/state/`.
 
 The plugin also works without the script: `uv run pytest --impact-record -n auto` records
 `.impact/map.json.gz` on a clean checkout, `uv run pytest --impact -n auto` runs the tests
