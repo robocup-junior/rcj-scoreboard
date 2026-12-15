@@ -231,3 +231,9 @@ The settings module carries production-safety tripwires: with
 - **Model-level invariants**: anything that must hold gets a DB
   constraint and/or a `clean()` enforced from `save()`, not just form
   validation.
+
+## License
+
+Apache License 2.0; see [LICENSE](LICENSE). Third-party code and assets
+bundled in this repository keep their own licenses, listed in
+[NOTICE](NOTICE).

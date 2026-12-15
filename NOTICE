@@ -1,0 +1,15 @@
+rcj-scoreboard
+Copyright 2026 The rcj-scoreboard contributors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes third-party software and assets, each under its own license:
+
+- Bootstrap 5.3.3, MIT: static/vendor/bootstrap/ (license: static/vendor/bootstrap/LICENSE)
+- SortableJS 1.15.2, MIT: static/vendor/sortablejs/ (license: static/vendor/sortablejs/LICENSE)
+- jsQR 1.4.0, Apache-2.0: static/js/jsqr.min.js (license: static/js/jsqr.min.js.LICENSE.txt)
+- Quill 2.0.3, BSD-3-Clause: static/js/quill.min.js, static/css/quill.snow.min.css
+  (license: static/js/quill.min.js.LICENSE.txt)
+- RoboCupJunior Rescue CMS (https://github.com/robocup-junior/rcj-rescue-cms), MIT:
+  the Rescue map tiles under static/images/rescue/ and the map, path-finding and scoring
+  logic ported in rescue/ and static/js/rescue_*.js (license: licenses/rcj-rescue-cms.txt)
