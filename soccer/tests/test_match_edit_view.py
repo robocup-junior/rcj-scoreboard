@@ -330,6 +330,34 @@ def test_resubmit_at_current_version_saves(scorer_client, scorer, match, resolut
     assert match.version == 2
 
 
+def test_a_save_that_loses_the_race_offers_the_current_version(scorer_client, scorer, match):
+    """The page was current when validated, but another write landed before the UPDATE."""
+    from soccer.views import match_edit
+
+    real = match_edit.commit_match_result_cas
+
+    def race(**kwargs):
+        _write_elsewhere(match, scorer)
+        return real(**kwargs)
+
+    with patch.object(match_edit, "commit_match_result_cas", race):
+        lost = _post(scorer_client, match, home_goals="9", away_goals="0", comment="mine")
+    assert lost.status_code == 409
+    version = lost.context["form"]["version"].value()
+    assert version == "1"
+    response = _post(
+        scorer_client,
+        match,
+        version=version,
+        home_goals="9",
+        away_goals="0",
+        resolution="keep_mine",
+    )
+    assert response.status_code == 302
+    match.refresh_from_db()
+    assert (match.home_goals, match.version) == (9, 2)
+
+
 def test_use_theirs_writes_nothing(scorer_client, scorer, match):
     _write_elsewhere(match, scorer)
     match.refresh_from_db()

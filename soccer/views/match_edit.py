@@ -283,8 +283,10 @@ class MatchEditView(MatchEditAccessMixin, View):
     def _render_conflict(self, request, match, user_submission):
         """409 page: current row vs the user's entry, with the form pre-filled from the latter."""
         current = Match.objects.select_related("reported_by").get(pk=match.pk)
-        form = MatchResultForm(instance=current)  # its token is the current version
-        form.initial.update(user_submission)
+        form = MatchResultForm(instance=current)
+        # Pre-filled with the user's entry; the token stays the current version, never the one
+        # the entry was made against, so saving from this page lines up.
+        form.initial.update({k: v for k, v in user_submission.items() if k != form.token_field})
         other_editor, other_timestamp = self._last_editor_info(current, request.user)
         # The clock of the press that lost the race goes along with "Keep mine" only.
         device_time = parse_device_time(request.POST.get("device_submitted_at"))
