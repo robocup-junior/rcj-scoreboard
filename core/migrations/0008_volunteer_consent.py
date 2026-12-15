@@ -15,6 +15,11 @@ class Migration(migrations.Migration):
     operations = [
         migrations.AddField(
             model_name='person',
+            name='answered_at',
+            field=models.DateTimeField(blank=True, help_text='When they last changed their answers here: confirmed the notice, or ticked or withdrew a box. A new application elsewhere starts from the answers changed last.', null=True),
+        ),
+        migrations.AddField(
+            model_name='person',
             name='other_events_at',
             field=models.DateTimeField(blank=True, help_text='Since when they want to hear of other RoboCup and related volunteering; empty: they do not.', null=True),
         ),

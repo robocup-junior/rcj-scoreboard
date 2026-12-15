@@ -5,7 +5,17 @@ import pytest
 from django.core.cache import cache
 from django.urls import reverse
 
+from core.models import PrivacyNotice
+from core.people.consent import BUILT_IN_NOTICE, notice_token
 from core.tests.factories import UserFactory
+
+
+def ticked(body=BUILT_IN_NOTICE):
+    """The notice confirmed as the page posts it: the tick, and the token of the words shown."""
+    return {"privacy_notice": "on", "shown_notice": notice_token(PrivacyNotice(body=body))}
+
+
+TICK = ticked()
 
 
 @pytest.fixture(autouse=True)
@@ -34,5 +44,5 @@ def wishes(*roles):
 def sent(*roles, **answers):
     """What a new applicant sends: their name, the privacy notice confirmed, wishes for ``roles``
     (best first) and ``answers``."""
-    names = {"first_name": "Grace", "last_name": "Hopper", "privacy_notice": "on"}
+    names = {"first_name": "Grace", "last_name": "Hopper", **TICK}
     return {**names, **wishes(*roles), **answers}

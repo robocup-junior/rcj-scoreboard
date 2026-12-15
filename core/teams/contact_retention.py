@@ -10,6 +10,7 @@ between. The writes are normal saves: the audit log records that each value was 
 from typing import NamedTuple
 
 from django.db.models import Q
+from django.template.defaultfilters import pluralize
 
 from core.activity.audit import audit_context
 from core.archive import lock_tournament
@@ -56,6 +57,22 @@ class Purged(NamedTuple):
     contacts: int = 0
     people: int = 0
     drafts: int = 0
+
+    def summary(self) -> str:
+        """What archiving removed, a sentence for each kind; empty when it removed nothing."""
+        said = []
+        if self.contacts:
+            said.append(
+                f"Deleted the Discord handles and phone numbers of {self.contacts} contacts."
+            )
+        if self.people:
+            said.append(
+                f"Blanked the personal details of {self.people} volunteer{pluralize(self.people)}"
+                ' who did not tick "Retain my data".'
+            )
+        if self.drafts:
+            said.append(f"Deleted {self.drafts} unsent application draft{pluralize(self.drafts)}.")
+        return " ".join(said)
 
 
 def archive_tournament(tournament_id, *, actor=None, archived=True, refuse_archived=False):

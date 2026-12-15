@@ -10,6 +10,7 @@ from core.models import JoinLink
 from core.people.models import Person
 from core.people.service import permission_role
 from core.tests.factories import LeagueFactory, PersonFactory, RoleFactory, UserFactory
+from core.tests.volunteer_form_helpers import TICK
 from documents.models import ReviewOffer
 from documents.review_offers import TOO_FEW
 from documents.tests.factories import DocumentFactory, ReviewBlockFactory, login_host
@@ -64,7 +65,7 @@ def _url(tournament):
 def _post(client, world, *roles, **counts):
     """Send the volunteer form wishing ``roles`` with ``counts`` (``tdp=3``: the number for the
     world's ``tdp`` document)."""
-    data = {"first_name": "Grace", "last_name": "Hopper", "privacy_notice": "on"}
+    data = {"first_name": "Grace", "last_name": "Hopper", **TICK}
     data.update({f"wish_roles_{role.pk}": str(n) for n, role in enumerate(roles, start=1)})
     data.update({f"review_{world[key].pk}": str(value) for key, value in counts.items()})
     return client.post(_url(world["tournament"]), data)
@@ -170,7 +171,7 @@ def test_an_auto_approve_link_giving_the_reviewer_role_asks_the_numbers(client, 
     assert {doc.name for doc in form.review_documents} == {"TDP", "Poster", "Maze TDP"}
     assert form.review_always == [world["rescue_reviewer"].pk]
 
-    names = {"first_name": "Grace", "last_name": "Hopper", "privacy_notice": "on"}
+    names = {"first_name": "Grace", "last_name": "Hopper", **TICK}
     refused = client.post(url, names)
     assert TOO_FEW in refused.content.decode()
 

@@ -43,6 +43,7 @@ from core.tests.factories import (
     make_applicant,
 )
 from core.tests.people_views_helpers import _url
+from core.tests.volunteer_form_helpers import TICK
 from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
@@ -631,7 +632,7 @@ def test_an_approved_persons_yes_no_value_is_shown_ticked_and_kept(client, page,
     assert shown.context["form"].initial[name] is True
     assert re.search(rf'<input[^>]*name="{name}"[^>]*checked'.encode(), shown.content)
 
-    data = {"first_name": "Ava", "last_name": "Helper", name: "on", "privacy_notice": "on"}
+    data = {"first_name": "Ava", "last_name": "Helper", name: "on", **TICK}
     sent = client.post(url, {**data, **extra})
     assert sent.status_code == 302
     person.refresh_from_db()

@@ -13,9 +13,9 @@ from core.people.drafts import draft_for
 from core.people.models import Person
 from core.people.service import referee_role
 from core.tests.factories import RoleFactory, UserFactory, make_applicant
+from core.tests.volunteer_form_helpers import TICK, volunteer_url, wishes
 from core.tests.volunteer_form_helpers import clear_cache as clear_cache
 from core.tests.volunteer_form_helpers import volunteer as volunteer
-from core.tests.volunteer_form_helpers import volunteer_url, wishes
 
 pytestmark = pytest.mark.django_db
 
@@ -54,10 +54,17 @@ class TestApplying:
         assert refused.context["form"].errors == {"privacy_notice": [REFUSED]}
         assert not Person.objects.exists()
 
-        _send(client, public_tournament, runner, privacy_notice="on")
+        _send(client, public_tournament, runner, **TICK)
         person = Person.objects.get(user=volunteer)
         assert person.privacy_notice.body == BUILT_IN_NOTICE
         assert person.privacy_notice_at is not None
+
+    def test_a_tick_without_the_token_of_the_shown_words_is_refused(
+        self, client, volunteer, public_tournament, runner
+    ):
+        refused = _send(client, public_tournament, runner, privacy_notice="on")
+        assert "privacy_notice" in refused.context["form"].errors
+        assert not Person.objects.exists()
 
     def test_a_tick_from_a_page_that_showed_other_words_is_refused(
         self, client, volunteer, public_tournament, runner
@@ -80,7 +87,7 @@ class TestApplying:
         assert not form["other_events"].value()
 
         before = timezone.now()
-        _send(client, public_tournament, runner, privacy_notice="on", retain_data="on")
+        _send(client, public_tournament, runner, **TICK, retain_data="on")
         person = Person.objects.get(user=volunteer)
         assert person.retain_data_at >= before
         assert person.other_events_at is None
@@ -93,7 +100,7 @@ class TestApplying:
             public_tournament,
             runner,
             save_draft="1",
-            privacy_notice="on",
+            **TICK,
             other_events="on",
         )
         assert "privacy_notice" not in draft_for(public_tournament, volunteer).data
@@ -116,7 +123,7 @@ class TestApplying:
         assert refused.context["form"].errors == {"privacy_notice": [REFUSED]}
         assert not Person.objects.exists()
 
-        client.post(url, {**names, "privacy_notice": "on", "retain_data": "on"})
+        client.post(url, {**names, **TICK, "retain_data": "on"})
         person = Person.objects.get(user=volunteer)
         assert person.privacy_notice.body == BUILT_IN_NOTICE
         assert person.retain_data_at is not None
@@ -138,7 +145,7 @@ class TestLater:
         assert person.wishes_changed_at is None  # nothing was saved
         assert person.privacy_notice_id is None
 
-        _send(client, public_tournament, runner, privacy_notice="on")
+        _send(client, public_tournament, runner, **TICK)
         person.refresh_from_db()
         assert person.wishes_changed_at is not None
         assert person.privacy_notice.body == BUILT_IN_NOTICE
@@ -175,7 +182,7 @@ class TestLater:
             None,
         )
 
-        client.post(url, {**names, "privacy_notice": "on"})
+        client.post(url, {**names, **TICK})
         person.refresh_from_db()
         assert person.user_id == volunteer.pk
         assert person.privacy_notice.body == BUILT_IN_NOTICE
@@ -193,7 +200,7 @@ class TestLater:
         )
         assert _form(client, public_tournament)["retain_data"].value()
 
-        _send(client, public_tournament, runner, privacy_notice="on", retain_data="on")
+        _send(client, public_tournament, runner, **TICK, retain_data="on")
         person.refresh_from_db()
         assert person.retain_data_at == since
         assert person.other_events_at is None
@@ -202,7 +209,7 @@ class TestLater:
         self, client, volunteer, public_tournament, runner
     ):
         person = make_applicant(tournament=public_tournament, user=volunteer, status="approved")
-        _send(client, public_tournament, runner, privacy_notice="on")
+        _send(client, public_tournament, runner, **TICK)
         person.refresh_from_db()
         form = _form(client, public_tournament)
         assert "privacy_notice" not in form.fields
@@ -266,6 +273,16 @@ class TestNoticeText:
         host_client.post(_notice_url(public_tournament), {"body": "x\r\n" * 5000})
         assert len(PrivacyNotice.objects.get(tournament=public_tournament).body) == 9999
 
+    def test_the_admin_measures_and_compares_the_sites_text_as_it_is_stored(self, admin_client):
+        url = reverse("admin:core_privacynotice_add")
+        text = "x\r\n" * 5000  # 9,999 characters as stored
+        assert admin_client.post(url, {"body": text}).status_code == 302
+        assert len(PrivacyNotice.objects.get(tournament=None).body) == 9999
+
+        again = admin_client.post(url, {"body": text})
+        assert "This is the site&#x27;s notice already." in again.content.decode()
+        assert PrivacyNotice.objects.filter(tournament=None).count() == 1
+
     def test_without_any_notice_text_nothing_is_confirmed(
         self, client, volunteer, public_tournament, runner
     ):
@@ -287,6 +304,6 @@ def test_a_withdrawn_box_loses_its_time_and_a_ticked_one_gets_one(tournament):
     person = make_applicant(tournament=tournament, retain_data_at=since)
     changed = record_answers(person, retain=False, other_events=True)
     person.refresh_from_db()
-    assert set(changed) == {"retain_data_at", "other_events_at"}
+    assert set(changed) == {"retain_data_at", "other_events_at", "answered_at"}
     assert person.retain_data_at is None
     assert person.other_events_at > since

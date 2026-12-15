@@ -408,6 +408,14 @@ class Person(models.Model):
             "do not."
         ),
     )
+    answered_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text=(
+            "When they last changed their answers here: confirmed the notice, or ticked or "
+            "withdrew a box. A new application elsewhere starts from the answers changed last."
+        ),
+    )
     wishes_changed_at = models.DateTimeField(
         null=True,
         blank=True,

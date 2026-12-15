@@ -7,7 +7,6 @@ from django.db import IntegrityError, transaction
 from django.db.models import Count
 from django.http import Http404, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
-from django.template.defaultfilters import pluralize
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -616,16 +615,7 @@ class TournamentArchiveView(CapabilityRequiredMixin, TemplateView):
             if target and tournament.archive_changed:
                 purge_notifications_for_archive(tournament)
         if target:
-            message = "Tournament archived; it is now read-only."
-            if contacts := purged.contacts:
-                message += f" Deleted the Discord handles and phone numbers of {contacts} contacts."
-            if people := purged.people:
-                message += (
-                    f" Blanked the personal details of {people} volunteer{pluralize(people)}"
-                    ' who did not tick "Retain my data".'
-                )
-            if drafts := purged.drafts:
-                message += f" Deleted {drafts} unsent application draft{pluralize(drafts)}."
+            message = f"Tournament archived; it is now read-only. {purged.summary()}".rstrip()
         else:
             message = "Tournament unarchived; editing is enabled again."
         messages.success(request, message)

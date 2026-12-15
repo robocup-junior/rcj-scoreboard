@@ -16,7 +16,7 @@ from core.people.approval_models import ApplicationDraft
 from core.people.drafts import draft_for, remind_drafts, remind_due_drafts, save_draft
 from core.people.models import Person
 from core.tests.factories import RoleFactory, UserFactory, make_applicant
-from core.tests.volunteer_form_helpers import wishes
+from core.tests.volunteer_form_helpers import TICK, wishes
 from tests.audit_guard import unlogged_writes
 from tests.helpers import make_caller
 
@@ -71,7 +71,7 @@ class TestSavingADraft:
             {
                 "first_name": "Grace",
                 "last_name": "Hopper",
-                "privacy_notice": "on",
+                **TICK,
                 **wishes(runner),
             },
         )

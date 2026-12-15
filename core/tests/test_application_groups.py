@@ -7,9 +7,9 @@ from django.urls import reverse
 
 from core.people.models import Person
 from core.tests.factories import LeagueFactory, RoleFactory, make_applicant
+from core.tests.volunteer_form_helpers import TICK, volunteer_url, wishes
 from core.tests.volunteer_form_helpers import clear_cache as clear_cache
 from core.tests.volunteer_form_helpers import volunteer as volunteer
-from core.tests.volunteer_form_helpers import volunteer_url, wishes
 from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
@@ -85,7 +85,7 @@ def test_switching_t_shirts_off_takes_the_size_off_the_volunteer_form(
         {
             "first_name": "Grace",
             "last_name": "Hopper",
-            "privacy_notice": "on",
+            **TICK,
             "tshirt_size": "m",
             **wishes(runner),
         },

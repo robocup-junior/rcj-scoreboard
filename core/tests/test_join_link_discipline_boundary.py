@@ -6,6 +6,7 @@ from django.urls import reverse
 
 from core.people.models import Person
 from core.tests.join_link_discipline_boundary_helpers import setup_link
+from core.tests.volunteer_form_helpers import TICK
 from soccer.models import Referee
 from tests.helpers import held_keys, link_keys
 
@@ -37,7 +38,7 @@ def test_non_soccer_helper_can_submit_their_name_without_referee_selection(clien
     tournament, _, _, link, user = setup_link(client, discipline, True)
     response = client.post(
         reverse("core:join_code", args=[link.code]),
-        {"first_name": "Ava", "last_name": "Helper", "privacy_notice": "on"},
+        {"first_name": "Ava", "last_name": "Helper", **TICK},
     )
     assert response.status_code == 302
     assert Person.objects.filter(tournament=tournament, user=user).exists()
@@ -59,7 +60,7 @@ def test_following_rendered_join_form_preserves_discipline_through_approval(
         {
             "first_name": "Ava",
             "last_name": "Helper",
-            "privacy_notice": "on",
+            **TICK,
             "wanted_leagues": [league.pk],
         },
     )
@@ -118,7 +119,7 @@ def test_non_soccer_join_records_discipline_through_approval(client, discipline,
         )
     response = client.post(
         reverse("core:join_code", args=[link.code]),
-        {"first_name": "Ava", "last_name": "Helper", "privacy_notice": "on"},
+        {"first_name": "Ava", "last_name": "Helper", **TICK},
     )
     assert response.status_code == 302
     request = Person.objects.get(tournament=tournament, user=user)
@@ -165,7 +166,7 @@ def test_renamed_seeded_onstage_link_remains_onstage(client):
     assert (
         client.post(
             reverse("core:join_code", args=[link.code]),
-            {"first_name": "Ava", "last_name": "Helper", "privacy_notice": "on"},
+            {"first_name": "Ava", "last_name": "Helper", **TICK},
         ).status_code
         == 302
     )

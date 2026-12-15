@@ -14,7 +14,8 @@ when, and since when each of the two boxes is ticked (empty: not ticked). Archiv
 tournament blanks the personal details of those without "Retain my data"
 (``core.people.retention``); a new application elsewhere starts from their latest answers
 (:func:`earlier_answers`). Nothing is mailed because of them. Withdrawing a box empties its
-time; the activity log keeps the earlier one.
+time; the activity log keeps the earlier one. ``answered_at`` says when the answers last
+changed, a withdrawal too.
 
 Lives beside ``core.models`` (which imports it, so Django registers the model under the
 ``core`` app label); FKs are declared as strings so this module never imports it back.
@@ -37,6 +38,7 @@ BOXES_HELP = (
 )
 #: The longest notice text.
 NOTICE_MAX = 10000
+NOTICE_TOO_LONG = f"The notice can have {NOTICE_MAX} characters at most."
 #: The site's notice until a site admin saves one in the Django admin.
 BUILT_IN_NOTICE = """\
 This tournament stores what you enter on this form to organise its volunteers: your name and \
@@ -128,14 +130,13 @@ def clean_text(body: str) -> str:
     return "\n".join(body.replace("\x00", "").strip().splitlines())
 
 
-def save_notice(tournament, body: str, *, by) -> bool:
+def save_notice(tournament, body: str, *, by) -> PrivacyNotice | None:
     """Keep ``body`` as the newest text of ``tournament``'s own notice (None: the site's). The
-    text it already has changes nothing; returns whether a new text was saved."""
+    text it already has changes nothing; returns the new row, or None when nothing was saved."""
     body = clean_text(body)
     if body == (own_text(tournament) if tournament is not None else site_notice().body):
-        return False
-    PrivacyNotice.objects.create(tournament=tournament, body=body, created_by=by)
-    return True
+        return None
+    return PrivacyNotice.objects.create(tournament=tournament, body=body, created_by=by)
 
 
 def notice_token(notice) -> str:
@@ -155,23 +156,15 @@ def confirmed_current(person, notice) -> bool:
 def earlier_answers(user, tournament) -> dict:
     """The two boxes as ``user`` answered them last at another tournament, as form initial
     values; empty when they never answered. A new application starts from them, and is still
-    stored for ``tournament`` alone. "Last" is the record with the latest stamp (confirmed
-    notice or ticked box): a withdrawal leaves no stamp of its own."""
-    answered = (
+    stored for ``tournament`` alone. "Last" is the record whose answers changed last
+    (``answered_at``), so a withdrawal there counts as the latest answer."""
+    last = (
         user.person_records.exclude(tournament=tournament)
-        .filter(
-            models.Q(privacy_notice_at__isnull=False)
-            | models.Q(retain_data_at__isnull=False)
-            | models.Q(other_events_at__isnull=False)
-        )
-        .only("privacy_notice_at", "retain_data_at", "other_events_at")
+        .filter(answered_at__isnull=False)
+        .only("retain_data_at", "other_events_at")
+        .order_by("-answered_at")
+        .first()
     )
-
-    def stamp(person):
-        times = (person.privacy_notice_at, person.retain_data_at, person.other_events_at)
-        return max(t for t in times if t is not None)
-
-    last = max(answered, key=stamp, default=None)
     if last is None:
         return {}
     return {
@@ -202,7 +195,8 @@ def record_answers(person, *, notice=None, retain=None, other_events=None) -> li
     confirmed none now), ``retain`` and ``other_events`` are the two boxes (None: not asked now).
 
     A box keeps its time while it stays ticked, gets one when it is ticked and loses it when it
-    is withdrawn. Returns the names of the changed fields (already saved).
+    is withdrawn; any change sets ``answered_at``. Returns the names of the changed fields
+    (already saved).
     """
     now = timezone.now()
     changed = []
@@ -219,5 +213,7 @@ def record_answers(person, *, notice=None, retain=None, other_events=None) -> li
         setattr(person, name, now if ticked else None)
         changed.append(name)
     if changed:
+        person.answered_at = now
+        changed.append("answered_at")
         person.save(update_fields=changed)
     return changed

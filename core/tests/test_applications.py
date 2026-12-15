@@ -30,7 +30,7 @@ from core.tests.factories import (
     VolunteerEventFactory,
     make_applicant,
 )
-from core.tests.volunteer_form_helpers import sent
+from core.tests.volunteer_form_helpers import TICK, sent
 from documents.models import Reviewer
 from soccer.models import Referee
 from soccer.tests.factories import RefereeFactory
@@ -1130,7 +1130,7 @@ def test_ranked_wishes_and_languages_show_on_the_applications_page(host_client, 
         {
             "first_name": "Rana",
             "last_name": "Ranked",
-            "privacy_notice": "on",
+            **TICK,
             # Ranked: Judge first, then the referee role, then Runner.
             f"wish_roles_{runner.pk}": "3",
             f"wish_roles_{judge.pk}": "1",

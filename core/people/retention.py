@@ -53,18 +53,15 @@ def people_to_blank(tournament):
     """The people an archive of ``tournament`` would blank: no "Retain my data", and something
     left to blank."""
     has_details = (
-        Q(age__isnull=False)
-        | Q(experience__isnull=False)
+        Q(experience__isnull=False)
         | Q(availability__isnull=False)
         | Q(qualification_values__isnull=False)
-        | ~Q(preferred_roles=[])
-        | ~Q(referee_answers={})
-        | ~Q(referee_answers_decided={})
-        | ~Q(application_decided={})
     )
     for name, blank in BLANK.items():
-        if blank == "":
-            has_details |= ~Q(**{name: ""})
+        if blank is None:
+            has_details |= Q(**{f"{name}__isnull": False})
+        else:
+            has_details |= ~Q(**{name: blank() if callable(blank) else blank})
     return (
         Person.objects.filter(has_details, tournament=tournament, retain_data_at__isnull=True)
         .distinct()

@@ -26,6 +26,7 @@ from core.tests.factories import (
     UserFactory,
     make_applicant,
 )
+from core.tests.volunteer_form_helpers import TICK
 from core.views.join import JoinView, join_link_context
 from soccer.models import Referee
 from soccer.tests.factories import RefereeFactory
@@ -35,7 +36,7 @@ pytestmark = pytest.mark.django_db
 
 ENTRY_URL = reverse("core:join")
 #: What someone who joins sends: their name, and the privacy notice confirmed.
-GRACE = {"first_name": "Grace", "last_name": "Hopper", "privacy_notice": "on"}
+GRACE = {"first_name": "Grace", "last_name": "Hopper", **TICK}
 G_H = {**GRACE, "first_name": "G", "last_name": "H"}
 
 

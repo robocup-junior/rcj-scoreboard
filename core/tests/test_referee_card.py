@@ -26,9 +26,9 @@ from core.tests.factories import (
     TeamFactory,
 )
 from core.tests.person_page_helpers import post_person_page
+from core.tests.volunteer_form_helpers import TICK, volunteer_url, wishes
 from core.tests.volunteer_form_helpers import clear_cache as clear_cache
 from core.tests.volunteer_form_helpers import volunteer as volunteer
-from core.tests.volunteer_form_helpers import volunteer_url, wishes
 from soccer.referees.conflicts import conflict_map
 from soccer.referees.experience import fill_level_if_blank, suggested_level
 from soccer.tests.factories import RefereeFactory
@@ -53,7 +53,7 @@ def _post(client, tournament, *roles, **extra):
         {
             "first_name": "Grace",
             "last_name": "Hopper",
-            "privacy_notice": "on",
+            **TICK,
             **wishes(*roles),
             **extra,
         },

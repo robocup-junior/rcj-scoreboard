@@ -10,7 +10,9 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import JoinLink
+from core.people import retention
 from core.people.approval_models import ApplicationDraft
+from core.people.consent import record_answers
 from core.people.models import Person
 from core.people.qualifications import PersonQualification, Qualification
 from core.people.service import referee_role
@@ -21,8 +23,8 @@ from core.tests.factories import (
     VolunteerEventFactory,
     make_applicant,
 )
+from core.tests.volunteer_form_helpers import TICK, volunteer_url
 from core.tests.volunteer_form_helpers import volunteer as volunteer
-from core.tests.volunteer_form_helpers import volunteer_url
 from soccer.models import MatchReferee
 from soccer.tests.factories import MatchFactory
 from soccer.tests.scheduling_helpers import at, eligible_referee
@@ -127,7 +129,7 @@ def test_archiving_blanks_who_did_not_tick_retain_and_keeps_who_did(
     assert "Archiving blanks" not in host_client.get(url).content.decode()
 
 
-def test_archiving_in_the_django_admin_blanks_too(admin_client, tournament, stage):
+def test_archiving_in_the_django_admin_blanks_too_and_says_so(admin_client, tournament, stage):
     plain = _volunteer_with_everything(tournament, stage)
     _draft(tournament)
     data = {
@@ -141,12 +143,30 @@ def test_archiving_in_the_django_admin_blanks_too(admin_client, tournament, stag
         "is_archived": "on",
         "external_ref": "{}",
     }
-    response = admin_client.post(
-        reverse("admin:core_tournament_change", args=[tournament.pk]), data
-    )
-    assert response.status_code == 302, response.content.decode()[:2000]
+    url = reverse("admin:core_tournament_change", args=[tournament.pk])
+    assert "Unarchiving brings none of it back." in admin_client.get(url).content.decode()
+
+    response = admin_client.post(url, data, follow=True)
+    assert response.redirect_chain, response.content.decode()[:2000]
     _assert_blanked(plain)
     assert not ApplicationDraft.objects.exists()
+    said = [(m.level_tag, m.message) for m in response.context["messages"]]
+    assert (
+        "warning",
+        'Blanked the personal details of 1 volunteer who did not tick "Retain my data". '
+        "Deleted 1 unsent application draft.",
+    ) in said
+
+
+def test_a_field_added_to_the_blanked_ones_is_looked_for_too(monkeypatch, tournament):
+    person = PersonFactory(tournament=tournament, wishes_changed_at=timezone.now())
+    for name, blank in retention.BLANK.items():
+        setattr(person, name, blank() if callable(blank) else blank)
+    person.save()
+    assert not retention.people_to_blank(tournament).exists()
+
+    monkeypatch.setitem(retention.BLANK, "wishes_changed_at", None)
+    assert list(retention.people_to_blank(tournament)) == [person]
 
 
 def test_the_log_says_what_changed_but_never_the_values(host_client, tournament, stage):
@@ -184,10 +204,11 @@ class TestEarlierAnswers:
 
     def _answered(self, user, days_ago, **ticked):
         at = timezone.now() - datetime.timedelta(days=days_ago)
-        make_applicant(
+        return make_applicant(
             tournament=TournamentFactory(),
             user=user,
             privacy_notice_at=at,
+            answered_at=at,
             **{f"{name}_at": at for name in ticked},
         )
 
@@ -208,10 +229,17 @@ class TestEarlierAnswers:
         url = reverse("core:join_code", args=[link.code])
         assert client.get(url).context["form"]["retain_data"].value()
 
-        names = {"first_name": "Grace", "last_name": "Hopper", "privacy_notice": "on"}
+        names = {"first_name": "Grace", "last_name": "Hopper", **TICK}
         client.post(url, names)
         assert Person.objects.get(tournament=tournament).retain_data_at is None
         assert Person.objects.exclude(tournament=tournament).get().retain_data_at is not None
+
+    def test_a_withdrawal_is_the_latest_answer(self, client, volunteer, public_tournament):
+        first = self._answered(volunteer, 30, retain_data=True)
+        self._answered(volunteer, 2, retain_data=True)
+        record_answers(first, retain=False)
+        form = client.get(volunteer_url(public_tournament)).context["form"]
+        assert not form["retain_data"].value()
 
     def test_someone_who_never_answered_starts_unticked(self, client, volunteer, public_tournament):
         make_applicant(tournament=TournamentFactory(), user=volunteer)
