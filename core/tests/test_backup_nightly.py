@@ -1,11 +1,14 @@
 """Backup policy and error paths. scripts/check-backup.sh exercises PostgreSQL in CI."""
 
+import os
+import re
 import subprocess
 import sys
 from datetime import UTC, date, datetime, timedelta
 from unittest.mock import Mock
 
 import pytest
+from django.conf import settings
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db.backends.postgresql.client import DatabaseClient
@@ -122,3 +125,75 @@ def test_offsite_failure_preserves_private_local_dump(tmp_path, postgres_dump, m
     assert path.stat().st_mode & 0o077 == 0
     postgres_dump.client.assert_called_once_with("s3", endpoint_url="https://s3.example.test")
     store.upload_file.assert_called_once_with(str(path), "backups", path.name)
+
+
+@pytest.fixture
+def copy_backups(tmp_path):
+    """Run the host job with a local stand-in for rclone, even on CI without rclone."""
+    for folder in ("dumps", "uploads"):
+        (tmp_path / folder).mkdir()
+    rclone = tmp_path / "rclone"
+    rclone.write_text(
+        """#!/bin/sh
+case "$1" in
+    listremotes)
+        echo 'private:'
+        if [ "$*" != "listremotes --type crypt --exact" ]; then echo 'plain:'; fi ;;
+    lsf) echo "$RECENT" ;;
+    copy|sync)
+        echo "$@"
+        if [ "$1" = "$FAIL" ]; then exit 7; fi ;;
+    *) exit 2 ;;
+esac
+"""
+    )
+    rclone.chmod(0o700)
+
+    def run(remote="private", recent="rcj-live-20270303T150000.000000Z.dump", fail=""):
+        return subprocess.run(
+            [settings.BASE_DIR / "scripts/copy-backups.sh", "dumps", "uploads", remote],
+            cwd=tmp_path,
+            env={"PATH": f"{tmp_path}:{os.defpath}", "RECENT": recent, "FAIL": fail},
+            text=True,
+            capture_output=True,
+        )
+
+    return run
+
+
+def test_offsite_media_uses_same_crypt_remote_and_separate_history(copy_backups):
+    result = copy_backups()
+    assert result.returncode == 0, result.stderr
+    dumps, media = result.stdout.splitlines()
+    assert dumps.startswith("copy dumps private: ")
+    assert "--immutable" in dumps and "--max-age 1h" in dumps
+    assert re.fullmatch(
+        r"sync uploads private:media --backup-dir private:media-versions/\d{8}T\d{6}Z", media
+    )
+
+
+def test_offsite_rejects_plain_remote_before_either_transfer(copy_backups):
+    result = copy_backups(remote="plain")
+    assert result.returncode == 1
+    assert not result.stdout
+
+
+def test_offsite_skips_media_without_recent_dumps(copy_backups):
+    result = copy_backups(recent="")
+    assert result.returncode == 0
+    assert not result.stdout
+
+
+def test_missing_media_reports_failure_after_copying_dumps(copy_backups, tmp_path):
+    (tmp_path / "uploads").rename(tmp_path / "unmounted")
+    result = copy_backups()
+    assert result.returncode != 0 and result.stderr
+    assert result.stdout.startswith("copy dumps private: ")
+    assert "sync" not in result.stdout
+
+
+@pytest.mark.parametrize("fail", ["copy", "sync"])
+def test_offsite_transfer_failure_reaches_cron(copy_backups, fail):
+    result = copy_backups(fail=fail)
+    assert result.returncode == 7
+    assert result.stdout.splitlines()[-1].startswith(f"{fail} ")

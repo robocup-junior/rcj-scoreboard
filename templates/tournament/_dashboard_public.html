@@ -1,4 +1,4 @@
-{% load ui picklist_tags %}{% comment %}
+{% load ui picklist_tags screen_tags %}{% comment %}
   The dashboard of visitors and of people below the committee (referees, judges, volunteers, team
   mentors): the hero is in dashboard.html; here first what is theirs (tasks, requests they may decide),
   then Invite people (only for those who may hand the join links out), the finder, calendar and
@@ -11,7 +11,7 @@
     {% if nav_my_matches_url %}
       <li>
         <span class="dash-task-icon" aria-hidden="true">◷</span>
-        <a href="{{ nav_my_matches_url }}">My matches</a>
+        <a href="{{ nav_my_matches_url }}">My schedule</a>
         {% with a=my_tasks.next_match %}
           {% if a %}<span class="muted">next: {{ a.match.home_label }} vs {{ a.match.away_label }}, <span class="mono">{{ a.match.scheduled_start|date:"D j M H:i" }}</span>{% if a.match.field %} · {{ a.match.field.short_name|default:a.match.field.name }}{% endif %}{% if my_tasks.upcoming_count > 1 %} · {{ my_tasks.upcoming_count }} upcoming{% endif %}</span>
           {% else %}<span class="muted">no upcoming matches</span>{% endif %}
@@ -85,6 +85,18 @@
     <div class="panel-empty">No leagues yet.</div>
   {% endif %}
 </div>
+
+{% if tournament.is_public and league_cards %}
+  {# The venue screen, as in the organizers' sidebar: only on a public tournament's page. #}
+  <div class="panel" aria-labelledby="displays-title">
+    <div class="panel-head"><div class="panel-title" id="displays-title">Displays</div></div>
+    <div class="panel-body">
+      <p class="muted mb-2">The schedule on a big screen, in a new tab. Copy its address to show it on a TV at the venue.</p>
+      {% screen_chooser league_cards "dash-displays" %}
+      {% include "calendar/_next_matches_menu.html" with leagues=next_matches_leagues %}
+    </div>
+  </div>
+{% endif %}
 
 {% if volunteer_link and show_help %}
   <div class="panel pub-help" aria-labelledby="volunteer-title">

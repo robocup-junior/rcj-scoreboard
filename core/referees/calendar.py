@@ -485,6 +485,7 @@ def _block_event(day, block, index, per_url="") -> dict:
         "held": [-1],
         "table": -1,
         "tables": [],
+        "locations": [],  # on no location: the Field types filter keeps it
         "where": ", ".join(block["names"][:12]),
         "teamCount": 0,
         "conflicts": 0,

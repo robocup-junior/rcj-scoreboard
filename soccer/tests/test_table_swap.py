@@ -78,7 +78,15 @@ def test_preview_changes_nothing_but_judges_as_applying_would(tournament, stage,
     assert FieldAvailability.objects.filter(field=broken).count() == 1
 
 
-def test_a_hard_conflict_on_the_new_table_refuses_that_match_only(tournament, stage, tables):
+def _windows(field_obj, day):
+    return sorted(
+        (w.starts_at, w.ends_at)
+        for w in FieldAvailability.objects.filter(field=field_obj, date=day)
+    )
+
+
+def test_a_hard_conflict_on_the_new_table_moves_nothing(tournament, stage, tables):
+    # SSC-073: the move is all or nothing, so no match is left behind on the dropped table.
     broken, spare = tables
     clash = _on(stage, broken, 10)
     fine = _on(stage, broken, 10, 50)
@@ -87,8 +95,36 @@ def test_a_hard_conflict_on_the_new_table_refuses_that_match_only(tournament, st
     by_pk = {r.match.pk: r for r in plan.rows}
     assert by_pk[clash.pk].status == REFUSED
     assert by_pk[fine.pk].status == MOVED
+    assert not plan.applied
     clash.refresh_from_db(), fine.refresh_from_db(), blocker.refresh_from_db()
-    assert clash.field == broken and fine.field == spare and blocker.field == spare
+    assert clash.field == broken and fine.field == broken and blocker.field == spare
+    # The hours stay as they were too, and no move is logged.
+    day = tournament.start_date
+    assert _windows(broken, day) == [(datetime.time(9), datetime.time(12))]
+    entries = LogEntry.objects.filter(content_type__model="field", object_pk=str(broken.pk))
+    assert not any("table_swap" in entry.changes for entry in entries)
+
+
+def test_an_unaccepted_warning_keeps_every_match_on_the_old_table(tournament, stage, tables):
+    broken, spare = tables
+    warned = _on(stage, broken, 10)
+    fine = _on(stage, broken, 11)
+    make_event_block(
+        tournament=tournament,
+        name="Avoid",
+        date=tournament.start_date,
+        starts_at=datetime.time(10),
+        ends_at=datetime.time(10, 25),
+        kind="soft",
+    )
+    plan = _swap(tournament, broken, spare, apply=True)
+    assert [r.status for r in plan.rows] == [NEEDS_CONFIRM, MOVED]
+    assert not plan.applied
+    fine.refresh_from_db()
+    assert fine.field == broken
+    plan = _swap(tournament, broken, spare, apply=True, confirm_pks=[warned.pk])
+    assert plan.applied
+    assert {m.field for m in Match.objects.filter(pk__in=[warned.pk, fine.pk])} == {spare}
 
 
 def test_a_closed_new_table_asks_unless_the_playing_times_come_along(tournament, stage):

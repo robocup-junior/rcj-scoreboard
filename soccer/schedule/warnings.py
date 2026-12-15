@@ -48,6 +48,9 @@ PLAYED_MATCH = "played_match"
 WRONG_LEAGUE_TABLE = "wrong_league_table"
 OUTSIDE_TOURNAMENT_DATES = "outside_tournament_dates"
 REFEREE_CONFLICT = "referee_conflict"
+# Filling a planned row whose start time is already in the past (Q53 b). Confirmed with the
+# short-notice confirmation, so it is not a placement kind of its own.
+PAST_START = "past_start"
 
 
 PLAYED_MATCH_SENTENCE = (
@@ -144,6 +147,13 @@ REGISTRY: dict[str, WarningKind] = {
             "this starts less than {minutes} minutes from now, so the teams get very short notice.",
             detail="starts very soon, so the teams get very short notice",
             collision="starts very soon after",
+        ),
+        WarningKind(
+            PAST_START,
+            "Start time already passed",
+            AMBER,
+            "The start time has already passed.",
+            placement=False,
         ),
         WarningKind(
             BLOCKED_PERIOD,

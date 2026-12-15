@@ -181,6 +181,8 @@ main .table:not(.table-borderless) {
 /* The in-panel save row of the teams list (a plain button: the page's one primary is in the bar). */
 .teams-save-row { display: flex; align-items: center; gap: 10px; padding: 10px 14px; }
 .teams-save-help { flex: 1; font-size: 12.5px; color: var(--ink-2); text-align: right; padding-right: 4px; }
+/* The one line above the stage team list that says what Withdraw does (ST-035). */
+.teams-help { margin: 0; padding: 10px 14px 0; font-size: 12.5px; color: var(--ink-2); }
 /* A precondition's second fix, posted back to the confirm page (auto-place: no referees). */
 .precondition-alt { margin: 6px 0 0; }
 .autoplace-report-next { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -492,8 +494,9 @@ dl.kv .desc { white-space: pre-wrap; line-height: 1.55; color: var(--ink-2); }
   font-size: 11px;
   margin: 0 7px;
 }
-.progress-status-result { display: flex; align-items: center; gap: 8px; }
+.progress-status-result { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .progress-result { font-weight: 600; white-space: nowrap; }
+.progress-result[data-cap-rule] { white-space: normal; } /* "15–1 (counts as 11–1)" may wrap in a narrow column */
 .progress-nowrap { white-space: nowrap; }
 .progress-missing { color: var(--mute); font-style: italic; }
 .progress-action, .progress-action-head { text-align: right; }

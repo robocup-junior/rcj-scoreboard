@@ -62,11 +62,10 @@ def league_plan(league) -> PhotoPlan:
 def plan_of(inspection, live: PhotoPlan) -> PhotoPlan:
     """What ``inspection`` was checked against: the slots and team photo of its checklist
     version, so editing the checklist later does not change a recorded inspection. ``live``
-    (``league_plan``, the checklists as they are now) is for no inspection, or one recorded
-    before versions were pinned."""
-    version = inspection.checklist_version if inspection is not None else None
-    if version is None:
+    (``league_plan``, the checklists as they are now) is for no inspection."""
+    if inspection is None:
         return live
+    version = inspection.checklist_version
     return PhotoPlan(tuple(version.photo_slots), version.team_photo)
 
 

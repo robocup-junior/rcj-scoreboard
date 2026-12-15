@@ -52,6 +52,15 @@ def pytest_collection_modifyitems(items):
             item.add_marker(pytest.mark.sweep)
 
 
+@pytest.fixture(autouse=True)
+def _forget_served_address():
+    """Test-mode requests remember the served address in the cache, which outlives a test."""
+    yield
+    from core import site_address
+
+    site_address.forget()
+
+
 @pytest.fixture
 def user(db):
     from core.tests.factories import UserFactory

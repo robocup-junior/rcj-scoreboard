@@ -42,7 +42,10 @@ from soccer.schedule.slot_checks import (
 from soccer.schedule.timing import effective_match_duration, rest_gap
 
 TOKEN_SALT = "soccer.ripple"
-TOKEN_MAX_AGE = 60 * 60
+#: "Apply anyway" applies the held plan only while it is this fresh (SSC-071).
+TOKEN_MAX_AGE = 10 * 60
+EXPIRED_NOTE = "The plan you confirmed is more than 10 minutes old. Check it again."
+CHANGED_NOTE = "The shift changed since you confirmed it. Check it again."
 MAX_ROUNDS = 100
 OFF_GRID = registry.OFF_GRID
 
@@ -58,6 +61,10 @@ class Collision:
     def warning(self) -> bool:
         """Amber, not red: events and soft blocks warn the way the schedule scan does."""
         return self.kind in kinds.WARNING_KINDS
+
+
+class PreviewExpired(ScheduleChangeError):
+    """The held plan is older than ``TOKEN_MAX_AGE``."""
 
 
 @dataclass(frozen=True)
@@ -283,5 +290,7 @@ def expand(stage, selection: dict[int, int], minutes: int, *, allowed=lambda mat
 def load_token(token: str) -> dict:
     try:
         return signing.loads(token, salt=TOKEN_SALT, max_age=TOKEN_MAX_AGE)
+    except signing.SignatureExpired as exc:
+        raise PreviewExpired(["This preview has expired. Preview the shift again."]) from exc
     except signing.BadSignature as exc:
         raise ScheduleChangeError(["This preview has expired. Preview the shift again."]) from exc

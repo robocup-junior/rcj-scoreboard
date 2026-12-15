@@ -337,7 +337,8 @@ def test_soccer_tools_link_to_schedule_and_mark_it_active(client_for, public_tou
 
 
 def test_league_up_next_links_to_its_filtered_schedule(client, public_tournament, stage):
-    MatchFactory(stage=stage, scheduled_start=local(12, 9))
+    # Still to start: "Up next" leaves out a match whose start has passed.
+    MatchFactory(stage=stage, scheduled_start=dt.datetime.now(dt.UTC) + dt.timedelta(days=1))
     league = stage.league
     url = reverse(
         "tournament:league_detail", kwargs={"slug": public_tournament.slug, "abbrev": league.abbrev}

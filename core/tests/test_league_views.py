@@ -109,6 +109,30 @@ def test_committee_edits_but_cannot_delete_a_league(client, public_tournament, l
     assert delete not in detail
 
 
+def test_committee_cannot_set_the_tournament_grid_start_from_a_league(
+    client, public_tournament, league
+):
+    """The "every soccer league" start is the tournament's setting (Schedule settings needs
+    tournament settings), so a league editor without it neither sees nor uses it."""
+    template = public_tournament.schedule_template
+    template.grid_anchor = datetime.time(9)
+    template.save(update_fields=["grid_anchor"])
+    committee = UserFactory()
+    give_permission(committee, public_tournament, "soccer.committee")
+    client.force_login(committee)
+    edit = _league_url("league_edit", league)
+    assert "apply_grid_anchor_to_leagues" not in client.get(edit).content.decode()
+    data = _soccer(
+        name=league.name,
+        abbrev=league.abbrev,
+        grid_anchor="10:30",
+        apply_grid_anchor_to_leagues="on",
+    )
+    assert client.post(edit, data).status_code == 302
+    template.refresh_from_db()
+    assert template.grid_anchor == datetime.time(9)
+
+
 # --- create / edit ---------------------------------------------------------
 
 
@@ -245,6 +269,36 @@ def test_edit_duplicate_abbrev_re_renders(host_client, league):
     LeagueFactory(tournament=league.tournament, abbrev="VIS")
     url = _league_url("league_edit", league)
     assert host_client.post(url, _soccer(name="Renamed", abbrev="VIS")).status_code == 400
+
+
+def test_add_league_asks_what_it_plays_before_name_and_code(host_client, tournament):
+    text = host_client.get(_create_url(tournament)).content.decode()
+    question = text.index("What does this league play?")
+    assert question < text.index('name="name"') and question < text.index('name="abbrev"')
+    assert question < text.index('value="soccer_vision"')  # "Start from" follows the answer
+    # Each answer offers only its own standard leagues, shown with it, and keeps the answer when
+    # "Own league (empty)" reloads the form.
+    soccer = text[text.index("data-league-type-soccer-config data-pl-no-submit") :]
+    soccer = soccer[: soccer.index('id="id_template_soccer_help"')]
+    assert 'value="soccer_vision"' in soccer and "rescue_maze" not in soccer
+    assert '<input type="hidden" name="league_type" value="soccer" form="league-template">' in (
+        soccer
+    )
+    initial = host_client.get(f"{_create_url(tournament)}?league_type=rescue&template=")
+    assert initial.context["form"]["league_type"].value() == "rescue"
+
+
+def test_edit_keeps_the_code_of_a_league_in_use(host_client, league):
+    url = _league_url("league_edit", league)
+    assert host_client.post(url, _soccer(name=league.name, abbrev="IR2")).status_code == 302
+    league.refresh_from_db()
+    assert league.abbrev == "IR2"  # nothing hangs off it yet: the code may still change
+    TeamFactory(league=league)
+    url = _league_url("league_edit", league)
+    assert "In use: 1 team." in host_client.get(url).content.decode()
+    assert host_client.post(url, _soccer(name="Renamed", abbrev="XX")).status_code == 302
+    league.refresh_from_db()
+    assert (league.name, league.abbrev) == ("Renamed", "IR2")
 
 
 def test_edit_cannot_turn_a_soccer_league_with_matches_into_rescue(host_client, stage):
@@ -417,7 +471,8 @@ def test_detail_rescue_stage_has_no_empty_more_menu(host_client, tournament):
     assert f'<a href="{url}">{stage.name}</a>' in body
 
 
-def test_detail_stage_create_link_matches_league_type(host_client, tournament, league):
+@pytest.mark.parametrize("role", ["host", "soccer.committee"])
+def test_detail_stage_create_link_matches_league_type(client_for, tournament, league, role):
     rescue = LeagueFactory(
         tournament=tournament,
         abbrev="RSC",
@@ -426,14 +481,16 @@ def test_detail_stage_create_link_matches_league_type(host_client, tournament, l
         points_draw=None,
         points_loss=None,
     )
-    for lg, shown, hidden in (
-        (league, "tournament:stage_create", "rescue:stage_create"),
-        (rescue, "rescue:stage_create", "tournament:stage_create"),
-    ):
-        html = host_client.get(_league_url("league_detail", lg)).content.decode()
+    client = client_for(role)
+    series_url = reverse("tournament:stage_series", kwargs={"slug": tournament.slug})
+    for lg, series_shown in ((league, True), (rescue, False)):
+        html = client.get(_league_url("league_detail", lg)).content.decode()
         kwargs = {"slug": tournament.slug, "abbrev": lg.abbrev}
-        assert reverse(shown, kwargs=kwargs) in html
-        assert reverse(hidden, kwargs=kwargs) not in html
+        # A soccer league's stages are made on the Stages step, a rescue league's on its own form,
+        # which the soccer committee cannot use.
+        assert (f'{series_url}#series-{lg.abbrev}"' in html) is series_shown
+        rescue_form = lg == rescue and role == "host"
+        assert (reverse("rescue:stage_create", kwargs=kwargs) in html) is rescue_form
 
 
 @pytest.mark.parametrize(
@@ -542,7 +599,7 @@ def test_up_next_day_heads_use_the_tournament_timezone(client, public_tournament
     public_tournament.timezone = "Australia/Sydney"
     public_tournament.save(update_fields=["timezone"])
     for hour in (13, 15):
-        start = datetime.datetime(2026, 6, 27, hour, 0, tzinfo=datetime.UTC)
+        start = datetime.datetime(2099, 6, 27, hour, 0, tzinfo=datetime.UTC)
         MatchFactory(stage=stage, scheduled_start=start)
     body = client.get(_league_url("league_detail", stage.league)).content.decode()
     assert body.count("upnext-dayhead") == 2
@@ -653,17 +710,6 @@ def test_detail_query_count_does_not_grow_per_stage(host_client, fixture_league)
         assert phrase in response.content
 
 
-def _next_stage_link(stage):
-    return reverse(
-        "tournament:stage_create_next",
-        kwargs={
-            "slug": stage.league.tournament.slug,
-            "abbrev": stage.league.abbrev,
-            "pk": stage.pk,
-        },
-    )
-
-
 def _flags(response):
     """``(name, row links to Final ranking)`` per stage row."""
     return [
@@ -691,9 +737,6 @@ def test_final_ranking_is_offered_on_a_finished_last_stage(host_client, stage, s
     assert _flags(response) == [(stage.name, offered)]
     body = response.content.decode()
     assert ("Publish the final ranking →" in body) is offered
-    # Adding a stage after it is a secondary link under More, never the primary step.
-    assert (_next_stage_link(stage) in body) is offered
-    assert "Generate next stage<" not in body
 
 
 def test_final_ranking_is_only_for_the_last_stage(host_client, stage):
@@ -703,13 +746,11 @@ def test_final_ranking_is_only_for_the_last_stage(host_client, stage):
     assert _flags(response) == [(stage.name, False), (later.name, False)]
 
 
-def test_final_ranking_and_add_stage_are_hidden_from_non_hosts(
-    client_for, public_tournament, stage
-):
+def test_final_ranking_is_hidden_from_non_hosts(client_for, public_tournament, stage):
     report_match(MatchFactory(stage=stage), 1, 0)
     for role in ("referee", "viewer", "anon"):
         response = client_for(role).get(_league_url("league_detail", stage.league))
-        assert _next_stage_link(stage) not in response.content.decode(), role
+        assert "Publish the final ranking" not in response.content.decode(), role
 
 
 # --- detail: multi-round Swiss (#372) ----------------------------------------
@@ -764,9 +805,6 @@ def test_swiss_with_rounds_left_is_not_complete_and_offers_the_next_round(
     assert "Complete" not in body
     assert "2 of 6 matches · round 1 of 3" in body
     assert _next_round_link(stage) in body
-    # Ending early is a plain link under "More", never the primary step.
-    assert body.count(_next_stage_link(stage)) == 1
-    assert "Generate next stage now" in body
     # The link opens the same confirm page as Progress, ready to run.
     confirm = host_client.get(_next_round_link(stage))
     assert confirm.context["plan"].can_run
@@ -778,8 +816,8 @@ def test_swiss_with_rounds_left_is_not_complete_and_offers_the_next_round(
     assert _steps(response) == {"Swiss": None}
     assert "Complete" not in body
     assert "Rounds unknown" in body
-    assert "None" not in body
-    assert _next_stage_link(stage) not in body
+    # The stages panel (the calendar's pick lists below it say "None" for an empty pick).
+    assert "None" not in body.split('id="stages-panel"')[1].split('id="league-calendar"')[0]
 
 
 def test_swiss_round_in_progress_offers_no_next_step(host_client, swiss_after_round_1):
@@ -790,9 +828,6 @@ def test_swiss_round_in_progress_offers_no_next_step(host_client, swiss_after_ro
     assert _steps(response) == {"Swiss": None}
     assert "● 2/6 done" in body
     assert "4 of 6 matches · round 2 of 3" in body
-    # With a round scheduled, ending the stage early is not offered.
-    assert "Generate next stage now" not in body
-    assert _next_stage_link(stage) not in body
 
 
 def test_swiss_round_with_only_cancelled_matches_offers_the_next_round(host_client, fixture_league):
@@ -835,7 +870,6 @@ def test_fully_cancelled_stage_shows_no_results_not_complete(host_client, fixtur
     assert "No results" in body
     assert "Complete" not in body
     assert _steps(response) == {stage.name: None}
-    assert _next_stage_link(stage) not in body
 
 
 def test_swiss_before_finals_offers_its_next_round_and_keeps_advance_secondary(
@@ -854,8 +888,6 @@ def test_swiss_before_finals_offers_its_next_round_and_keeps_advance_secondary(
     }
     # Advancing early stays possible, but only as a plain link under "More".
     assert "Advance to Finals now" in body
-    # A stage after it means no early exit to a next stage.
-    assert "Generate next stage now" not in body
 
 
 def test_source_without_results_offers_no_advance_step_and_says_why(host_client, fixture_league):
@@ -879,7 +911,6 @@ def test_next_swiss_round_is_hidden_from_non_hosts(client_for, swiss_after_round
         body = response.content.decode()
         assert _steps(response) == {"Swiss": None}, role
         assert _next_round_link(stage) not in body, role
-        assert "Generate next stage now" not in body, role
 
 
 def test_stage_name_links_to_the_stage(client_for, public_tournament, stage):

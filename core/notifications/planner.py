@@ -177,42 +177,54 @@ def _recipient_items(ctx: TournamentContext, aud: Audience) -> dict[str, Item]:
     return found
 
 
-def _describe_change(state: NotifiedItemState, tz: ZoneInfo) -> str:
+NONE_YET = "none yet"
+CHANGED_SINCE = "Changed since your last notice"
+
+
+def _describe_change(state: NotifiedItemState, tz: ZoneInfo) -> tuple[str, dict | None]:
+    """``(line, change)`` for one pending item. ``line`` is the plain text. ``change`` is set
+    when values changed: ``{"item": "Opening ceremony, Fri 09 Apr 09:00", "rows": [{"label",
+    "old", "new"}]}``, which the HTML e-mail shows with the old value struck through and the
+    new one in bold. A new, cancelled or removed item is one sentence and has no ``change``."""
     old, new, title = state.notified_fp, state.current_fp, state.title
     if new is None:
-        return f"No longer on your schedule: {title} (was {fmt_when(old.get('start'), tz)})."
+        return f"No longer on your schedule: {title} (was {fmt_when(old.get('start'), tz)}).", None
     when = fmt_when(new.get("start"), tz)
     place = f", {new['field']}" if new.get("field") else ""
-    word = "location" if state.item_key.startswith("event:") else "field"
+    word = "Location" if state.item_key.startswith("event:") else "Field"
     if old is None:
-        return f"New: {title}, {when}{place}."
+        return f"New: {title}, {when}{place}.", None
     if new.get("status") == "cancelled" and old.get("status") != "cancelled":
-        return f"Cancelled: {title} ({fmt_when(old.get('start'), tz)})."
-    parts = []
+        return f"Cancelled: {title} ({fmt_when(old.get('start'), tz)}).", None
+    rows = []
+
+    def row(label, before, after):
+        rows.append({"label": label, "old": before or NONE_YET, "new": after or NONE_YET})
+
     if new.get("start") != old.get("start"):
-        parts.append(f"moved from {fmt_when(old.get('start'), tz)} to {when}")
+        row("Time", fmt_when(old.get("start"), tz), when)
     if "end" in old and new.get("end") != old.get("end") and new.get("end"):
-        parts.append(f"ends at {fmt_when(new['end'], tz)}")
+        row("Ends", old.get("end") and fmt_when(old["end"], tz), fmt_when(new["end"], tz))
     if new.get("field") != old.get("field"):
-        parts.append(
-            f"{word} changed from {old.get('field') or 'none yet'} to "
-            f"{new.get('field') or 'none yet'}"
-        )
+        row(word, old.get("field"), new.get("field"))
     if "opponent" in new and new.get("opponent") != old.get("opponent"):
         from core.notifications.items import display_opponent
 
-        opponent = display_opponent(new["opponent"], bool(new.get("opponent_known")))
-        if new.get("opponent_known") and not old.get("opponent_known"):
-            parts.append(f"your opponent is {opponent}")
-        else:
-            parts.append(f"opponent changed to {opponent}")
+        before = old.get("opponent")
+        row(
+            "Opponent",
+            before and display_opponent(before, bool(old.get("opponent_known"))),
+            display_opponent(new["opponent"], bool(new.get("opponent_known"))),
+        )
     if new.get("role") != old.get("role"):
-        parts.append(f"your role is now {new.get('role')}")
+        row("Your role", old.get("role"), new.get("role"))
     if new.get("round") != old.get("round"):
-        parts.append(f"round is now {new.get('round')}")
-    if not parts:
-        parts.append("details changed")
-    return f"{title}: {'; '.join(parts)}."
+        row("Round", old.get("round"), new.get("round"))
+    item = f"{title}, {when}"
+    if not rows:
+        return f"{item}: details changed.", None
+    lines = [item] + [f"{r['label']}: {r['old']} → {r['new']}" for r in rows]
+    return "\n".join(lines), {"item": item, "rows": rows}
 
 
 def _link_path(ctx: TournamentContext, aud: Audience, teams_by_id: dict[int, Team]) -> str:
@@ -322,7 +334,18 @@ def plan_recipient(
     link = _link_path(ctx, aud, teams_by_id)
     team_ids = set(aud.all_team_ids)
 
-    def make(kind, key, subject, lines, heading, expires=None, item=None, types=None, scopes=()):
+    def make(
+        kind,
+        key,
+        subject,
+        lines,
+        heading,
+        expires=None,
+        item=None,
+        types=None,
+        scopes=(),
+        changes=None,
+    ):
         key = fit_key(key)
         represented = [item.scope] if item is not None else scopes
         payload = {
@@ -348,6 +371,9 @@ def plan_recipient(
             }
             for index, (line, scope) in enumerate(zip(lines, line_scopes, strict=True))
         ]
+        for part, change in zip(payload["parts"], changes or (), strict=False):
+            if change:
+                part["change"] = change
         if item is not None:
             payload["item_fp"] = item.fp
         content_teams = sorted({scope[1] for scope in represented if scope and scope[0] == "team"})
@@ -444,9 +470,11 @@ def plan_recipient(
             lines = [f"{item.title}, {fmt_when(item.start, tz)}{place}."]
             subject = f"Reminder: {item.title} at {fmt_when(item.start, tz)}"
         types = [Kind.REMINDER]
-        change_from = st.notified_fp
+        change_from, changes = st.notified_fp, None
         if st.pending_since and want_changes:
-            lines.append("Changed since your last notice: " + _describe_change(st, tz))
+            line, change = _describe_change(st, tz)
+            lines.append(f"{CHANGED_SINCE}: {line}")
+            changes = [None, change and {**change, "lead": CHANGED_SINCE}]
             st.notified_fp, st.pending_since = st.current_fp, None
             types.append(Kind.CHANGE)  # a reminder that also tells about a change is both
         suffix = f":{chosen_key}"
@@ -459,6 +487,7 @@ def plan_recipient(
             expires=item.start,
             item=item,
             types=types,
+            changes=changes,
         )
         if Kind.CHANGE in types:
             delivery.payload["change_from"] = change_from
@@ -501,9 +530,11 @@ def plan_recipient(
             plan.held = "change notices per hour reached: held for the next window"
         else:
             ordered_pending = sorted(pending, key=lambda s: s.item_key)
-            lines, scopes = [], []
+            lines, scopes, changes = [], [], []
             for st in ordered_pending:
-                lines.append(_describe_change(st, tz))
+                line, change = _describe_change(st, tz)
+                lines.append(line)
+                changes.append(change)
                 scope = (st.current_fp or st.notified_fp or {}).get("_scope")
                 if scope is None and st.item_key in items:
                     scope = items[st.item_key].scope
@@ -515,6 +546,7 @@ def plan_recipient(
                 lines,
                 "Your schedule changed",
                 scopes=scopes,
+                changes=changes,
             )
             for st in pending:
                 if st.current_fp is None:

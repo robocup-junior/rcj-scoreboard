@@ -1,0 +1,6 @@
+{# The match's publish state on its page, the same line as a calendar item's (team_events/_publication_status.html). #}{% with state=match.publish_state %}<div class="alert alert-{% if state == 'changed' %}warning{% elif state == 'internal' %}secondary{% else %}success{% endif %} mb-3" role="status" data-status-line data-state="{{ state }}">
+    <strong>{{ match.publish_state_label }}</strong>
+    {% if state == "changed" %}&mdash; {{ match.unpublished_changes|join:", " }}. Teams and the public see the published version until the change is published.
+    {% elif state == "internal" %}Only the organizers see it until it is published.
+    {% endif %}
+  </div>{% endwith %}

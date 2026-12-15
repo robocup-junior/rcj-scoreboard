@@ -165,15 +165,19 @@ def _first_codes(rows) -> dict[int, str]:
 
 
 def _team_rows(stage, preview, entries, matches, *, withdraw_link: bool) -> list[TeamRow]:
+    # Only an active entry of this stage can be withdrawn (tournament:entry_withdraw).
+    active = {e.team_id: e.pk for e in entries if e.status == StageEntry.Status.ACTIVE}
+
     def withdraw_url(team):
-        if not withdraw_link:
+        if not withdraw_link or team.pk not in active:
             return ""
         return reverse(
-            "tournament:team_edit",
+            "tournament:entry_withdraw",
             kwargs={
                 "slug": stage.league.tournament.slug,
                 "abbrev": stage.league.abbrev,
-                "pk": team.pk,
+                "pk": stage.pk,
+                "eid": active[team.pk],
             },
         )
 
@@ -267,10 +271,14 @@ def _steps(page: FixturesPage) -> list[dict]:
         fixtures_state = "todo"
     else:
         fixtures, fixtures_state = "Not generated", "todo"
+    # A played match without a time is not one still to schedule (``Match.is_unscheduled``).
+    scheduling = page.placed + page.unplaced
     if not page.total:
         placement, placement_state = "Nothing to schedule yet", "todo"
+    elif not scheduling:
+        placement, placement_state = "Nothing to schedule", "done"
     else:
-        placement = f"{page.placed} of {page.total} scheduled"
+        placement = f"{page.placed} of {scheduling} scheduled"
         placement_state = "warn" if page.unplaced else "done"
     return [
         {
