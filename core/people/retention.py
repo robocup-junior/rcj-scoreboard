@@ -9,15 +9,22 @@ sign-in account, the status and roles they had, the referee record and the match
 the decisions and comments on the application, and the two answers themselves. So the
 tournament's records (who refereed which match, who did which job) stay as they were.
 
+The application drafts nobody sent are deleted, whatever their boxes say: a draft is no
+application, so its "Retain my data" was never given.
+
 Called by ``core.teams.contact_retention.archive_tournament`` and the Django admin, under the
 tournament row lock in the archiving transaction. The writes are normal saves inside an
-``archive_purge`` audit context, so the activity log says who blanked what. Unarchiving does
-not bring anything back.
+``archive_purge`` audit context, so the activity log says who blanked which field; it never
+holds the values, before or after (every one is masked there). Unarchiving does not bring
+anything back.
 """
+
+from typing import NamedTuple
 
 from django.db.models import Q
 
 from core.activity.audit import audit_context
+from core.people.approval_models import ApplicationDraft
 from core.people.models import Person, PersonAvailability
 from core.people.qualifications import PersonQualification
 
@@ -65,9 +72,23 @@ def people_to_blank(tournament):
     )
 
 
-def blank_unretained_people(tournament, actor=None) -> int:
+def drafts_to_delete(tournament):
+    """The application drafts an archive of ``tournament`` would delete: all of them, as
+    sending an application deletes its draft."""
+    return ApplicationDraft.objects.filter(tournament=tournament)
+
+
+class Blanked(NamedTuple):
+    """What :func:`blank_unretained_people` did: volunteers blanked, drafts deleted."""
+
+    people: int
+    drafts: int
+
+
+def blank_unretained_people(tournament, actor=None) -> Blanked:
     """Blank the personal details of everyone in ``tournament`` who did not tick "Retain my
-    data". The caller holds the tournament row lock in its transaction. Returns how many."""
+    data", and delete the drafts nobody sent. The caller holds the tournament row lock in its
+    transaction."""
     people = list(people_to_blank(tournament))
     with audit_context(actor=actor, additional_data={"operation": "archive_purge"}):
         for person in people:
@@ -77,4 +98,5 @@ def blank_unretained_people(tournament, actor=None) -> int:
             person.experience.clear()
         PersonAvailability.objects.filter(person__in=people).delete()
         PersonQualification.objects.filter(person__in=people).delete()
-    return len(people)
+        drafts = drafts_to_delete(tournament).delete()[1].get(ApplicationDraft._meta.label, 0)
+    return Blanked(people=len(people), drafts=drafts)

@@ -2,6 +2,7 @@
 data", and a new application starts from the answers given at the last tournament."""
 
 import datetime
+import json
 
 import pytest
 from auditlog.models import LogEntry
@@ -9,12 +10,14 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import JoinLink
+from core.people.approval_models import ApplicationDraft
 from core.people.models import Person
 from core.people.qualifications import PersonQualification, Qualification
 from core.people.service import referee_role
 from core.tests.factories import (
     PersonFactory,
     TournamentFactory,
+    UserFactory,
     VolunteerEventFactory,
     make_applicant,
 )
@@ -67,6 +70,13 @@ def _archive_url(tournament):
     return reverse("tournament:archive", kwargs={"slug": tournament.slug})
 
 
+def _draft(tournament):
+    """An application nobody sent, "Retain my data" ticked."""
+    return ApplicationDraft.objects.create(
+        tournament=tournament, user=UserFactory(), data={"retain_data": "on"}
+    )
+
+
 def _assert_blanked(person):
     person.refresh_from_db()
     assert person.email == ""
@@ -92,12 +102,18 @@ def test_archiving_blanks_who_did_not_tick_retain_and_keeps_who_did(
     plain = _volunteer_with_everything(tournament, stage)
     kept_details = {**DETAILS, "external_id": "ext-8"}
     kept = PersonFactory(tournament=tournament, retain_data_at=timezone.now(), **kept_details)
+    _draft(tournament)
+    elsewhere = _draft(TournamentFactory())
     url = _archive_url(tournament)
     body = " ".join(host_client.get(url).content.decode().split())
     assert "Archiving blanks the personal details of 1 volunteer who" in body
+    assert "Archiving deletes 1 unsent volunteer application draft, also one with" in body
 
     response = host_client.post(url, {"archive": "1"}, follow=True)
-    assert "Blanked the personal details of 1 volunteer who" in response.content.decode()
+    message = response.content.decode()
+    assert "Blanked the personal details of 1 volunteer who" in message
+    assert "Deleted 1 unsent application draft." in message
+    assert list(ApplicationDraft.objects.all()) == [elsewhere]
     _assert_blanked(plain)
     entry = LogEntry.objects.filter(object_pk=plain.pk, content_type__model="person").latest("pk")
     assert entry.actor == host
@@ -113,6 +129,7 @@ def test_archiving_blanks_who_did_not_tick_retain_and_keeps_who_did(
 
 def test_archiving_in_the_django_admin_blanks_too(admin_client, tournament, stage):
     plain = _volunteer_with_everything(tournament, stage)
+    _draft(tournament)
     data = {
         "name": tournament.name,
         "slug": tournament.slug,
@@ -129,6 +146,37 @@ def test_archiving_in_the_django_admin_blanks_too(admin_client, tournament, stag
     )
     assert response.status_code == 302, response.content.decode()[:2000]
     _assert_blanked(plain)
+    assert not ApplicationDraft.objects.exists()
+
+
+def test_the_log_says_what_changed_but_never_the_values(host_client, tournament, stage):
+    # The log keeps none of what archiving blanks (#692), from the application to the archive.
+    plain = _volunteer_with_everything(tournament, stage)
+    plain.email, plain.tshirt_size = "ada@lovelace.test", "xl"
+    plain.preferred_roles = [{"rank": 1, "role_name": "Maze judge 7", "league": None}]
+    plain.save()
+    event = plain.experience.get()
+    host_client.post(_archive_url(tournament), {"archive": "1"})
+
+    person = LogEntry.objects.filter(content_type__model="person", object_pk=plain.pk)
+    windows = LogEntry.objects.filter(content_type__model="personavailability")
+    assert windows.exists()
+    logged = json.dumps(
+        [(e.object_repr, e.changes_dict, e.additional_data) for e in [*person, *windows]]
+    )
+    for secret in ("ada@example.test", "ada@lovelace.test", "Maze judge 7", event.name):
+        assert secret not in logged
+    sizes = {size for e in person for size in e.changes_dict.get("tshirt_size", [])}
+    assert "[redacted]" in sizes and sizes <= {"[redacted]", "None", ""}
+    links = [e.changes_dict["experience"] for e in person if "experience" in e.changes_dict]
+    assert sorted((link["operation"], link["objects"]) for link in links) == [
+        ("add", ["[redacted]"]),
+        ("delete", ["[redacted]"]),
+    ]
+    for entry in windows:
+        assert entry.object_repr == str(plain)
+        times = {*entry.changes_dict["starts_at"], *entry.changes_dict["ends_at"]}
+        assert times == {"None", "[redacted]"}
 
 
 class TestEarlierAnswers:

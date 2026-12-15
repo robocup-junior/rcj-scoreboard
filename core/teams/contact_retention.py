@@ -7,6 +7,8 @@ between. The writes are normal saves: the audit log records that each value was 
 (``[redacted]`` before, blank after) and who did it.
 """
 
+from typing import NamedTuple
+
 from django.db.models import Q
 
 from core.activity.audit import audit_context
@@ -47,22 +49,30 @@ def purge_unconsented_messaging(tournament, actor=None) -> int:
     return cleared
 
 
-def archive_tournament(tournament_id, *, actor=None, archived=True, refuse_archived=False):
-    """Set ``is_archived`` under the tournament lock; archiving also purges contacts and blanks
-    the volunteers who did not ask to be retained (``core.people.retention``).
+class Purged(NamedTuple):
+    """What archiving removed: contacts' Discord and phone, volunteers' personal details and
+    the application drafts nobody sent."""
 
-    Returns ``(tournament, purged)``; ``purged`` is 0 unless this call archived it. The number
-    of volunteers blanked is ``tournament.people_blanked``.
+    contacts: int = 0
+    people: int = 0
+    drafts: int = 0
+
+
+def archive_tournament(tournament_id, *, actor=None, archived=True, refuse_archived=False):
+    """Set ``is_archived`` under the tournament lock; archiving also purges contacts, blanks
+    the volunteers who did not ask to be retained and deletes the unsent application drafts
+    (``core.people.retention``).
+
+    Returns ``(tournament, purged)``; ``purged`` counts nothing unless this call archived it.
     """
     tournament = lock_tournament(tournament_id, refuse_archived=refuse_archived)
-    purged = 0
-    tournament.people_blanked = 0
+    purged = Purged()
     # Read by callers that must act only when this call flipped the state.
     tournament.archive_changed = tournament.is_archived != archived
     if tournament.archive_changed:
         if archived:
-            purged = purge_unconsented_messaging(tournament, actor)
-            tournament.people_blanked = blank_unretained_people(tournament, actor)
+            contacts = purge_unconsented_messaging(tournament, actor)
+            purged = Purged(contacts, *blank_unretained_people(tournament, actor))
         tournament.is_archived = archived
         tournament.save(update_fields=["is_archived", "updated_at"])
     return tournament, purged

@@ -33,12 +33,15 @@ open. Add an entry (with its date) whenever a decision is made or changed.
 - **Inspection photos** ([#380](https://github.com/robocup-junior/rcj-scoreboard/issues/380))
   are kept at their original resolution.
 - **Masked fields in the audit log.** The log records that a value was set, changed or
-  cleared, never what it was, for: referee notes, a person's personal fields (gender, age,
-  country, English level, notes, preferences, languages, application note), the person's
-  values of the tournament's own qualifications (`PersonQualification.value`) and
-  `Person.external_id`. A
-  person's days available, T-shirt size and application status are stored as written. Other
-  audited fields are stored as written.
+  cleared, never what it was, for: referee notes, a person's personal fields (e-mail, gender,
+  age, country, English level, T-shirt size, notes, preferences, languages, the wishes, the
+  application note, the retraction reason), the past tournaments they worked at, the days and
+  times they can help, the person's values of the tournament's own qualifications
+  (`PersonQualification.value`), `Person.external_id`, and the e-mail and reason of a deleted
+  application's marker. Since 2026-12-15 (#692) that covers everything archiving blanks; a
+  past tournament or a time to help is logged as `[redacted]`, and an entry about when a
+  person can help is named by the person alone. Entries written before stay as they are. A
+  person's application status and other audited fields are stored as written.
 - **Gender and age stay on Person.** Decided 2026-11-20 by the user: `Person.gender` and
   `Person.age` are kept (both optional, masked in the audit log; organizers and the committee of the person's sport see them, see "Sport committees see volunteers' age, gender and preferences"); the volunteer form
   asks for them.
@@ -76,10 +79,10 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   organizers' alone), and the peer-deciding switch never widens that page or its badge. Other
   volunteers or referees who may decide (where the organizers allow it) decide only on the
   tournament dashboard, which shows the name, the referee offer, the wished leagues and a note
-  excerpt of up to 80 characters, and no role warnings. In the audit log gender, age, English
-  level, languages, the note, the qualification values and the referee card's answers (and the
-  copies the deciders last decided on) are masked;
-  days, T-shirt size and `wishes_changed_at` are stored as written. The fields are kept with the
+  excerpt of up to 80 characters, and no role warnings. In the audit log the e-mail, gender,
+  age, English level, languages, the wishes, the T-shirt size, the days and times, the note, the
+  qualification values and the referee card's answers (and the copies the deciders last decided
+  on) are masked; `wishes_changed_at` is stored as written. The fields are kept with the
   tournament like the rest of the person. A person's notes are for organizers only: the person's
   page (the only page of a person, with the Referee card for a referee) shows them to organizers alone.
 - **Mail open and click tracking continues on archived tournaments.** Decided 2026-10-29:
@@ -168,7 +171,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     applications of a later application with the same e-mail. Not committees, not other
     tournaments (see #602).
   - *How long:* kept until deleted by hand for now; automatic deletion is #601.
-  - *Audit log:* the marker's reason is masked like a person's notes.
+  - *Audit log:* the marker's e-mail and reason are masked like a person's.
 
 - **Enquiries: volunteer questions, the contact form and e-mails to the tournament** (#690,
   proposed 2026-12-13, to be confirmed by the owner):
@@ -203,7 +206,8 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     confirmed and when, and since when each box is ticked. Every saved text of a notice is kept
     and never changed, so the record names the words that were read. A tick sent from a page
     that showed other words (the text changed while it was open) is refused, and the form comes
-    back with the new text.
+    back with the new text and the choices as sent; nothing is saved until the new text is
+    confirmed.
   - *How long:* the answers are part of the application: deleting it deletes them, and the
     marker of a deleted application (#590) keeps none of them. A tournament's notice texts stay
     until the tournament is deleted, the site's for good.
@@ -216,12 +220,16 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     tournaments they worked at, their availability and their custom qualifications. Kept: the
     name, the sign-in account, the status and roles, the referee record and its matches, the
     decisions and comments on the application, and the two answers. Match records do not
-    change. The archive page says how many volunteers it will blank. Unarchiving does not bring
+    change. Archiving also deletes every application draft of the tournament that nobody sent,
+    with "Retain my data" ticked or not: a draft was never sent, so its tick was never given.
+    The archive page says how many volunteers it will blank and how many drafts it will
+    delete, and the message after archiving says how many it did. Unarchiving does not bring
     anything back. Nobody is e-mailed. The activity log records that each field was cleared
-    and who archived (`archive_purge`), masked like any other change to these fields; what it
-    already held stays (see "Audit log and deleted people" under Open). Those who ticked
-    "Retain my data" keep everything. Withdrawing that tick after the archive blanks nothing;
-    the volunteer asks the organizers, as for any deletion.
+    and who archived (`archive_purge`), never a value before or after: every blanked field is
+    masked there (decided 2026-12-15). Entries written before that date keep what they held
+    (see "Audit log and deleted people" under Open). Those who ticked "Retain my data" keep
+    everything. Withdrawing that tick after the archive blanks nothing; the volunteer asks the
+    organizers, as for any deletion.
   - *The next tournament:* the answers are stored per tournament. A volunteer's first form
     at another tournament starts with the boxes as they answered them last (the record with
     the latest confirmation or tick); they can change them before sending, and the answer is
@@ -255,6 +263,8 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   - *Not asked:* people the organizers entered or imported, and applications from before the
     notice, have no answer. Their pages say "not asked".
   - *Audit log:* a changed answer is logged like any other change to the volunteer's record.
+    The log never holds what archiving blanks: those fields are masked (see "Masked fields in
+    the audit log").
 
 ## Open
 
