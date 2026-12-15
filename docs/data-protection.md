@@ -236,9 +236,17 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     A tournament's organizers may replace it with their own text
     (Volunteer applications, Settings). A blank site text with no tournament text means no
     notice is shown and none is confirmed.
-  - *A changed notice:* nobody is e-mailed or blocked. The volunteer's page "Your data" and
-    their checklist say that the text changed since they confirmed it, and they can confirm
-    the new one there.
+  - *A changed notice:* nobody is blocked. The volunteer's page "Your data" and their
+    checklist say that the text changed since they confirmed it, and they can confirm the new
+    one there. An organizer can send one e-mail about it (Volunteer applications, Settings,
+    with the number of recipients shown before sending; the owner decided this 2026-12-15): to
+    every volunteer of the tournament who confirmed an older text and has an address. It is the
+    saved text "Privacy notice changed" and links their page "Your data". A volunteer gets it
+    once per text; the site never sends it on its own, and an archived tournament refuses it.
+  - *A tournament copied from another* ("Copy the setup of"): starts with the other
+    tournament's own notice text, saved as its own; its organizers can change it, and its
+    volunteers confirm the copy. Nobody is e-mailed. A tournament on the site's notice is
+    copied onto the site's notice.
   - *Who sees the answers:* the volunteer on "Your data", where they also change them, and
     whoever may open the person's page (organizers, and a sport's committee for the people of
     its sport), read-only. Not other tournaments.
@@ -273,7 +281,5 @@ open. Add an entry (with its date) whenever a decision is made or changed.
 - **Writing to the people who ticked "Notify me of other events"** (#692). Who may read that
   list or write to them, and for which events? Today nobody can: there is no list and no mail.
   A follow-up issue will settle it.
-- **A changed privacy notice** (#692). Should volunteers have to confirm the new text, and be
-  told by e-mail? Today their own page offers it and nothing else happens.
 - **Who may edit the site's notice text** (#692). Today a site admin in the Django admin; a
   tournament's organizers replace it for their tournament.

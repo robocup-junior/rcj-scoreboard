@@ -26,7 +26,8 @@ DEFAULTS = {
 #: name the applicant (``first_name``, ``last_name``); ``league_name`` is the league of the role
 #: they were given, empty when none; ``role_names`` lists the roles the mail is about;
 #: ``my_page_url`` is the address of the reader's own page in the tournament (the volunteer page,
-#: or the tournament overview in a mail about a role). Mail to approvers greets nobody by name.
+#: the tournament overview in a mail about a role, or "Your data" in a mail about the privacy
+#: notice). Mail to approvers greets nobody by name.
 VOLUNTEER_DEFAULTS = {
     MailTemplate.Purpose.APPLICATION_RECEIVED: (
         "Application received",
@@ -84,6 +85,14 @@ VOLUNTEER_DEFAULTS = {
         "<p>Hi ${first_name},</p>"
         "<p>You started an application to volunteer at <strong>${tournament_name}</strong> "
         "but have not sent it yet.</p>",
+    ),
+    MailTemplate.Purpose.NOTICE_CHANGED: (
+        "Privacy notice changed",
+        "The privacy notice of ${tournament_name} changed",
+        "<p>Hi ${first_name},</p>"
+        "<p>The privacy notice of <strong>${tournament_name}</strong> changed since you "
+        'confirmed it. Read the new text and confirm it on your page "Your data": '
+        "${my_page_url}</p>",
     ),
 }
 

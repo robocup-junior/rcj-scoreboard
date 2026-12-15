@@ -62,6 +62,7 @@ from core.people.consent import current_notice, own_text
 from core.people.drafts import unsent_drafts
 from core.people.models import REFEREE_WISH, VOLUNTEER_WISH, Person
 from core.people.nav import APPLICATION_TABS, APPLICATIONS_LIST
+from core.people.notice_mail import notice_mail_recipients
 from core.people.referee_answers import answer_names, describe, keep_decided, may_see_answers
 from core.people.retract import application_email, markers_by_email
 from core.people.role_rules import role_warnings
@@ -359,6 +360,7 @@ class ApplicationSettingsView(CapabilityRequiredMixin, TemplateView):
             rules_form=ApplicationRulesForm(instance=self.tournament) if organizer else None,
             notice_own=own_text(self.tournament) if organizer else "",
             notice_shown=current_notice(self.tournament) if organizer else None,
+            notice_mail_count=len(notice_mail_recipients(self.tournament)) if organizer else 0,
             approval_groups=self.tournament.approval_groups.prefetch_related("members__user"),
             draft_count=unsent_drafts(self.tournament).count(),
             group_purposes=group_purposes(),

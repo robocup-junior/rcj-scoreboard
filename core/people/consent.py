@@ -29,9 +29,9 @@ RETAIN_LABEL = "Retain my data and my volunteering record for easier sign up in 
 OTHER_EVENTS_LABEL = "Notify me of other RoboCup and related events that are looking for volunteers"
 #: Said next to the boxes: what ticking one does today.
 BOXES_HELP = (
-    'Both are your choice, and you can change them later. Without "Retain my data", your '
-    "personal details are blanked when the tournament is archived; your name and the roles you "
-    "had stay in its records."
+    "Both are your choice, and you can change them until the tournament is archived; after that "
+    'you can only withdraw them. Without "Retain my data", your personal details are blanked when '
+    "the tournament is archived; your name and the roles you had stay in its records."
 )
 #: The longest notice text.
 NOTICE_MAX = 10000
@@ -49,8 +49,8 @@ do not tick "Retain my data" below; then your personal details are blanked, and 
 the roles you had stay in the tournament's records. You can ask to retract your application on \
 its page, and you can ask the organizers to correct or delete your data.
 
-The two boxes below this notice are your choice. You can change them later on the page \
-"Your data" of this tournament."""
+The two boxes below this notice are your choice. You can change them on the page "Your data" \
+of this tournament until it is archived; after that you can only withdraw them."""
 
 
 class PrivacyNotice(models.Model):

@@ -1,7 +1,7 @@
 """The changes the Settings tab of Volunteer applications posts: the decision rules, the
-groups, approvers or junior execs, and the privacy notice (organizers), and the draft reminder
-(anyone who manages volunteers). Each change runs under the tournament lock and an archived
-tournament refuses it."""
+groups, approvers or junior execs, the privacy notice and the mail about its change
+(organizers), and the draft reminder (anyone who manages volunteers). Each change runs under the
+tournament lock and an archived tournament refuses it."""
 
 from django.contrib import messages
 from django.contrib.auth import get_user_model
@@ -17,6 +17,7 @@ from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, Side
 from core.people.approvers import may_join_group
 from core.people.consent import NOTICE_MAX, clean_text, save_notice
 from core.people.drafts import remind_drafts
+from core.people.notice_mail import mail_notice_change
 from core.roles import Cap
 from core.web.nav import safe_next_url
 
@@ -90,6 +91,20 @@ class ApplicationNoticeView(_SettingsWrite):
             messages.success(request, "Saved the privacy notice.")
         else:
             messages.success(request, "This tournament shows the site's privacy notice again.")
+
+
+class ApplicationNoticeMailView(_SettingsWrite):
+    """Send the mail about the changed privacy notice (``core.people.notice_mail``) to every
+    volunteer who confirmed an older text and has not had it for this one."""
+
+    required_caps = Cap.TOURNAMENT_SETTINGS
+
+    def _apply(self, request, tournament):
+        count = mail_notice_change(tournament, request.user)
+        messages.success(
+            request,
+            f"Queued {count} e-mail{'' if count == 1 else 's'} about the changed privacy notice.",
+        )
 
 
 class ApplicationGroupsView(_SettingsWrite):

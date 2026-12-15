@@ -343,6 +343,11 @@ people_patterns = [
         name="applications_notice",
     ),
     path(
+        "applications/notice/mail/",
+        application_settings.ApplicationNoticeMailView.as_view(),
+        name="applications_notice_mail",
+    ),
+    path(
         "applications/drafts/",
         application_pages.ApplicationDraftsView.as_view(),
         name="applications_drafts",
