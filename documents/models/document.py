@@ -1,5 +1,7 @@
 """Documents and document types, and the per-tournament and per-league settings."""
 
+import uuid
+
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator
 from django.db import models
@@ -148,6 +150,9 @@ class DocumentType(models.Model):
     source = models.ForeignKey(
         "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="copies"
     )
+    #: The template's stable identity: a copy keeps its source's, a copy in the library gets its
+    #: own. Scoring graphs name a document by it (``documents.graphs.templates``). Never shown.
+    uid = models.UUIDField(default=uuid.uuid4, editable=False)
     name = models.CharField(max_length=120)
     description = models.TextField(blank=True, default="")
     hand_in = models.CharField(
@@ -187,6 +192,13 @@ class DocumentType(models.Model):
 
     class Meta:
         ordering = ["tournament_id", "name", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["uid"],
+                condition=models.Q(tournament__isnull=True),
+                name="documents_documenttype_site_uid_uniq",
+            )
+        ]
 
     def __str__(self):
         return self.name

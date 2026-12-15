@@ -1,7 +1,9 @@
 """Starting a league from a library graph: bind the graph's role keys to the league's real parts.
 
 A library graph is written for a typical league (``run#1``, ``document#1``..``#3``, ``interview#1``,
-``gameplay``). ``adopt`` gives each role the league's part of that kind in order, renames the nodes
+``gameplay``); a document or interview may instead be named by its template (``document#<uid>``).
+``adopt`` gives each role the league's part of that kind in order (a template role: the one part
+made from that template, none when there are none or several), renames the nodes
 to the part names, takes out the chains of roles the league has no part for (and what only they
 fed), adds unwired chains for league parts the graph lacks and reads the rubric questions into the
 assessed nodes.
@@ -12,7 +14,7 @@ import copy
 from core.rule_graph import model
 from core.rule_graph.catalogue import form_questions, ports_of, weighted_entries
 from documents.graphs import bundled
-from documents.graphs.bundled import ROLE, ROW, slug
+from documents.graphs.bundled import ROLE, ROW, TEMPLATE_ROLE, slug
 from documents.graphs.parts import (
     CHALLENGE,
     DOCUMENT,
@@ -24,6 +26,7 @@ from documents.graphs.parts import (
     parts_of,
     question_rows,
 )
+from documents.graphs.templates import uid_of
 
 
 class Index:
@@ -76,18 +79,35 @@ def _roles(graph) -> set[str]:
         for n in graph["nodes"]
         if n["type"] in ITEMS
         and isinstance(n["settings"].get("part"), str)
-        and (ROLE.match(n["settings"]["part"]) or n["settings"]["part"] == GAMEPLAY_KEY)
+        and (
+            ROLE.match(n["settings"]["part"])
+            or TEMPLATE_ROLE.match(n["settings"]["part"])
+            or n["settings"]["part"] == GAMEPLAY_KEY
+        )
     }
 
 
 def _bindings(roles, parts) -> dict:
-    """``{role: Part | None}``: the n-th ``kind#n`` role is the league's n-th part of that kind."""
-    by_kind = {
-        kind: [p for p in parts if p.kind == kind] for kind in (RUN, CHALLENGE, DOCUMENT, INTERVIEW)
-    }
-    gameplay = next((p for p in parts if p.kind == GAMEPLAY), None)
+    """``{role: Part | None}``: a template role is the one part made from that template; the n-th
+    ``kind#n`` role is the league's n-th part of that kind that no template role took."""
+    made_from: dict = {}
+    for part in parts:
+        if part.judged and (uid := uid_of(part.item)):
+            made_from.setdefault((part.kind, uid), []).append(part)
     out = {}
     for role in roles:
+        if match := TEMPLATE_ROLE.match(role):
+            found = made_from.get((match[1], match[2]), [])
+            out[role] = found[0] if len(found) == 1 else None
+    taken = {p.key for p in out.values() if p is not None}
+    by_kind = {
+        kind: [p for p in parts if p.kind == kind and p.key not in taken]
+        for kind in (RUN, CHALLENGE, DOCUMENT, INTERVIEW)
+    }
+    gameplay = next((p for p in parts if p.kind == GAMEPLAY), None)
+    for role in roles:
+        if role in out:
+            continue
         match = ROLE.match(role)
         if match:
             ofkind = by_kind[match[1]]
@@ -96,6 +116,14 @@ def _bindings(roles, parts) -> dict:
         else:
             out[role] = gameplay
     return out
+
+
+def _prefix(graph, role) -> str:
+    """The id prefix of a role's chain: its slug, or for a template role (the editor picks the
+    template on a node of any id) the id of its ``assessed`` node without ``_item``."""
+    if TEMPLATE_ROLE.match(role):
+        return item_nodes(graph, role)[0]["id"].removesuffix("_item")
+    return slug(role)
 
 
 def _ids_of(graph, prefix) -> list[str]:
@@ -110,7 +138,7 @@ def _rebind(graph, bindings) -> None:
     moves = {role: part for role, part in bindings.items() if part is not None and part.key != role}
     ids, entries = {}, {}
     for role, part in moves.items():
-        old, new = slug(role), slug(part.key)
+        old, new = _prefix(graph, role), slug(part.key)
         entries[old] = (new, part.label)
         role_label = next((n["label"] for n in item_nodes(graph, role)), "")
         for node in graph["nodes"]:

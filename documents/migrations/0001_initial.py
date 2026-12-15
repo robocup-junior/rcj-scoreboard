@@ -2,6 +2,7 @@
 
 import django.core.validators
 import django.db.models.deletion
+import uuid
 import documents.models.cabinet
 import documents.models.submission
 from django.conf import settings
@@ -66,11 +67,13 @@ class Migration(migrations.Migration):
                 ('late_penalty_percent', models.PositiveSmallIntegerField(default=0, validators=[django.core.validators.MaxValueValidator(100)])),
                 ('deadline_zone', models.CharField(blank=True, default='', max_length=64)),
                 ('year', models.PositiveSmallIntegerField(blank=True, null=True)),
+                ('uid', models.UUIDField(default=uuid.uuid4, editable=False)),
                 ('source', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='copies', to='documents.documenttype')),
                 ('tournament', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.CASCADE, related_name='document_types', to='core.tournament')),
             ],
             options={
                 'ordering': ['tournament_id', 'name', 'id'],
+                'constraints': [models.UniqueConstraint(condition=models.Q(('tournament__isnull', True)), fields=('uid',), name='documents_documenttype_site_uid_uniq')],
             },
         ),
         migrations.CreateModel(

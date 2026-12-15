@@ -38,7 +38,8 @@ def default_blocks(hand_in: str, label: str) -> list[dict]:
 
 @transaction.atomic
 def copy_to_tournament(site_types, tournament) -> list[DocumentType]:
-    """Editable copies of ``site_types`` for ``tournament``, linked to their source."""
+    """Editable copies of ``site_types`` for ``tournament``, linked to their source and carrying
+    its ``uid`` (so a document made from a copy still traces to the template)."""
     copies = []
     done = set(
         DocumentType.objects.filter(tournament=tournament, source__isnull=False).values_list(
@@ -48,7 +49,7 @@ def copy_to_tournament(site_types, tournament) -> list[DocumentType]:
     for site in site_types:
         if site.pk in done:
             continue
-        copy = DocumentType(tournament=tournament, source=site)
+        copy = DocumentType(tournament=tournament, source=site, uid=site.uid)
         _take_from(copy, site)
         copy.save()
         copies.append(copy)

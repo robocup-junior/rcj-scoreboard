@@ -23,6 +23,10 @@ MAIN_WEIGHT, DOCUMENTS_WEIGHT = "80", "20"
 SOCCER_MAXIMA = {"documents": "13", "interview": "5", "sportsmanship": "3", "community": "5"}
 
 ROLE = re.compile(r"^(run|challenge|document|interview)#(\d+)$")
+#: A document or interview named by its template's ``uid`` (``documents.graphs.templates``): the
+#: part is whichever of the league's documents was made from that template.
+UID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+TEMPLATE_ROLE = re.compile(rf"^(document|interview)#({UID})$")
 
 
 def slug(text) -> str:

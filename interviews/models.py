@@ -5,6 +5,8 @@ starting points, as document types are for documents.
 The rubric rows mirror ``documents.ReviewBlock``/``ReviewQuestion`` field for field (and
 ``related_name``), so the duck-typed rubric helpers of ``documents`` work on an interview."""
 
+import uuid
+
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
@@ -74,6 +76,9 @@ class InterviewTemplate(InterviewSettings):
     source = models.ForeignKey(
         "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="copies"
     )
+    #: The template's stable identity: a copy keeps its source's, a copy in the library gets its
+    #: own. Scoring graphs name an interview by it (``documents.graphs.templates``). Never shown.
+    uid = models.UUIDField(default=uuid.uuid4, editable=False)
     #: Blank for everyone, else a league type: offered only in that sport's leagues.
     audience = models.CharField(
         max_length=16,
@@ -89,6 +94,13 @@ class InterviewTemplate(InterviewSettings):
 
     class Meta:
         ordering = ["tournament_id", "name", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["uid"],
+                condition=models.Q(tournament__isnull=True),
+                name="interviews_interviewtemplate_site_uid_uniq",
+            )
+        ]
 
     def __str__(self):
         return self.name

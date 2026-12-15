@@ -21,7 +21,7 @@ from core.rule_graph import model as graph_model
 from core.rule_graph.check import check, errors
 from core.rule_graph.editor_views import STALE, EditorMixin
 from core.rule_graph.model import content_hash
-from documents.graphs import adopt, choices, library, overall
+from documents.graphs import adopt, choices, library, overall, templates
 from documents.models import RankingSettings, ScoringGraph
 from documents.ranking_page import RankingPageMixin
 
@@ -47,9 +47,12 @@ class ScoringEditorMixin(EditorMixin):
         return None
 
     def field_choices(self, item, node, graph):
-        """The pick list of an ``assessed`` or ``competition`` node: the league's own items."""
+        """The pick list of an ``assessed`` or ``competition`` node: the league's own items; a site
+        graph's ``assessed`` node picks a site library template."""
         league = self.league_of_item(item)
         if league is None:
+            if node["type"] == "assessed":
+                return {"part": templates.library_choices(item, node, graph)}
             return None
         if node["type"] == "assessed":
             return {"part": choices.assessed_choices(league, node, graph)}
@@ -59,14 +62,20 @@ class ScoringEditorMixin(EditorMixin):
 
     def after_apply(self, item, node, graph, before):
         league = self.league_of_item(item)
-        if league is None or node["type"] != "assessed":
+        if node["type"] != "assessed":
             return []
+        if league is None:
+            return templates.apply_library_pick(node, graph, before)
         return choices.apply_pick(league, node, graph, before)
 
     def problems_of(self, item, graph):
         found = super().problems_of(item, graph)
         if league := self.league_of_item(item):
             found = [*found, *overall.part_problems(graph, overall.parts_of(league))]
+            if item.source_id:
+                found += templates.template_problems(item.source.definition, league)
+        else:
+            found = [*found, *templates.library_problems(graph)]
         return found
 
     def do_sync_parts(self, request, item, graph):
@@ -255,7 +264,10 @@ def _problem_count(league, own) -> int:
         found = errors(check(graph_model.read(graph)))
     except graph_model.GraphFormatError:
         return 1
-    return len(found) + len(overall.part_problems(graph, overall.parts_of(league)))
+    notes = overall.part_problems(graph, overall.parts_of(league))
+    if own is not None and own.source_id:
+        notes += templates.template_problems(own.source.definition, league)
+    return len(found) + len(notes)
 
 
 class ScoringGraphListMixin(RankingPageMixin):
