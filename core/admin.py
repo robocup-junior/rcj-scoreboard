@@ -27,6 +27,7 @@ from core.models import (
     _leagues_error,
 )
 from core.people.consent import clean_text, site_notice
+from core.people.retention import blank_unretained_people
 from core.teams.contact_retention import purge_unconsented_messaging
 from core.web.widgets import PickList
 from soccer.match_codes import MatchCodeTaken, renaming_matches
@@ -96,12 +97,14 @@ class TournamentModelAdmin(admin.ModelAdmin):
     )
 
     def save_model(self, request, obj, form, change):
-        # Archiving from here purges contacts' Discord/phone like the Archive page does
-        # (#384), under the same tournament lock; the admin changeform is one transaction.
+        # Archiving from here purges contacts' Discord/phone (#384) and blanks volunteers not
+        # retained (#692) like the Archive page does, under the same tournament lock; the
+        # admin changeform is one transaction.
         if change and "is_archived" in form.changed_data and obj.is_archived:
             locked = lock_tournament(obj.pk, refuse_archived=False)
             if not locked.is_archived:
                 purge_unconsented_messaging(locked, request.user)
+                blank_unretained_people(locked, request.user)
         super().save_model(request, obj, form, change)
 
 

@@ -31,7 +31,7 @@ from core.models import (
 )
 from core.people.applications import WAITING, record_application
 from core.people.approval import Rejected
-from core.people.consent import record_answers
+from core.people.consent import earlier_answers, record_answers
 from core.people.default_roles import (
     HOST_ADDED,
     RoleTick,
@@ -228,7 +228,11 @@ class JoinView(FormView):
 
     def get_initial(self):
         user = self.request.user
-        return {"first_name": user.first_name, "last_name": user.last_name}
+        initial = {"first_name": user.first_name, "last_name": user.last_name}
+        if self.own_person is None:
+            # Someone new here ticks the two boxes as they did at their last tournament.
+            initial.update(earlier_answers(user, self.tournament))
+        return initial
 
     def get_form_kwargs(self):
         # A link for Rescue or OnStage volunteers asks no "Can referee" (VA-04).

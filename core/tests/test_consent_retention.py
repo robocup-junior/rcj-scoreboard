@@ -1,0 +1,172 @@
+"""What the two answers do (#692): archiving blanks the volunteers who did not tick "Retain my
+data", and a new application starts from the answers given at the last tournament."""
+
+import datetime
+
+import pytest
+from auditlog.models import LogEntry
+from django.urls import reverse
+from django.utils import timezone
+
+from core.models import JoinLink
+from core.people.models import Person
+from core.people.qualifications import PersonQualification, Qualification
+from core.people.service import referee_role
+from core.tests.factories import (
+    PersonFactory,
+    TournamentFactory,
+    VolunteerEventFactory,
+    make_applicant,
+)
+from core.tests.volunteer_form_helpers import volunteer as volunteer
+from core.tests.volunteer_form_helpers import volunteer_url
+from soccer.models import MatchReferee
+from soccer.tests.factories import MatchFactory
+from soccer.tests.scheduling_helpers import at, eligible_referee
+
+pytestmark = pytest.mark.django_db
+
+DETAILS = {
+    "external_id": "ext-7",
+    "gender": "female",
+    "age": 31,
+    "country": "AT",
+    "english_proficiency": "fluent",
+    "notes": "Arrives Friday",
+    "preferences": "Maze judge",
+    "languages": "German",
+    "tshirt_size": "m",
+    "application_note": "I judged in 2023",
+    "retraction_reason": "Exams",
+    "preferred_roles": [{"rank": 1, "role_name": "Referee", "league": None}],
+    "referee_answers": {"organizations": ["RCJ"]},
+    "referee_answers_decided": {"organizations": ["RCJ"]},
+    "application_decided": {"note": "I judged in 2023"},
+}
+
+
+def _volunteer_with_everything(tournament, stage):
+    """A referee of a match with every detail the archive may blank (available all morning)."""
+    referee = eligible_referee(
+        stage.league,
+        person__email="ada@example.test",
+        person__first_name="Ada",
+        person__last_name="Lovelace",
+        **{f"person__{name}": value for name, value in DETAILS.items()},
+    )
+    person = referee.person
+    person.experience.add(VolunteerEventFactory(tournament=tournament))
+    first_aid = Qualification.objects.create(tournament=tournament, name="First aid", kind="yes_no")
+    PersonQualification.objects.create(person=person, qualification=first_aid, value="yes")
+    match = MatchFactory(stage=stage, scheduled_start=at(tournament, 9))
+    MatchReferee.objects.create(match=match, referee=referee)
+    return person
+
+
+def _archive_url(tournament):
+    return reverse("tournament:archive", kwargs={"slug": tournament.slug})
+
+
+def _assert_blanked(person):
+    person.refresh_from_db()
+    assert person.email == ""
+    assert {name: getattr(person, name) for name in DETAILS} == {
+        **dict.fromkeys(DETAILS, ""),
+        "age": None,
+        "preferred_roles": [],
+        "referee_answers": {},
+        "referee_answers_decided": {},
+        "application_decided": {},
+    }
+    assert not person.experience.exists()
+    assert not person.availability.exists()
+    assert not person.qualification_values.exists()
+    # The tournament's records stay: the name, and the referee on their match.
+    assert (person.first_name, person.last_name) == ("Ada", "Lovelace")
+    assert person.referee.match_assignments.exists()
+
+
+def test_archiving_blanks_who_did_not_tick_retain_and_keeps_who_did(
+    host_client, host, tournament, stage
+):
+    plain = _volunteer_with_everything(tournament, stage)
+    kept_details = {**DETAILS, "external_id": "ext-8"}
+    kept = PersonFactory(tournament=tournament, retain_data_at=timezone.now(), **kept_details)
+    url = _archive_url(tournament)
+    body = " ".join(host_client.get(url).content.decode().split())
+    assert "Archiving blanks the personal details of 1 volunteer who" in body
+
+    response = host_client.post(url, {"archive": "1"}, follow=True)
+    assert "Blanked the personal details of 1 volunteer who" in response.content.decode()
+    _assert_blanked(plain)
+    entry = LogEntry.objects.filter(object_pk=plain.pk, content_type__model="person").latest("pk")
+    assert entry.actor == host
+    kept.refresh_from_db()
+    assert {name: getattr(kept, name) for name in DETAILS} == kept_details
+
+    host_client.post(url, {"archive": "0"})
+    plain.refresh_from_db()
+    assert plain.application_note == ""
+    # Nothing is left to blank: archiving again says nothing about volunteers.
+    assert "Archiving blanks" not in host_client.get(url).content.decode()
+
+
+def test_archiving_in_the_django_admin_blanks_too(admin_client, tournament, stage):
+    plain = _volunteer_with_everything(tournament, stage)
+    data = {
+        "name": tournament.name,
+        "slug": tournament.slug,
+        "region": tournament.region or "",
+        "description": tournament.description,
+        "start_date": tournament.start_date.isoformat(),
+        "end_date": tournament.end_date.isoformat(),
+        "timezone": tournament.timezone,
+        "is_archived": "on",
+        "external_ref": "{}",
+    }
+    response = admin_client.post(
+        reverse("admin:core_tournament_change", args=[tournament.pk]), data
+    )
+    assert response.status_code == 302, response.content.decode()[:2000]
+    _assert_blanked(plain)
+
+
+class TestEarlierAnswers:
+    """A new application starts from the boxes as they were ticked at the last tournament."""
+
+    def _answered(self, user, days_ago, **ticked):
+        at = timezone.now() - datetime.timedelta(days=days_ago)
+        make_applicant(
+            tournament=TournamentFactory(),
+            user=user,
+            privacy_notice_at=at,
+            **{f"{name}_at": at for name in ticked},
+        )
+
+    def test_the_volunteer_form_starts_from_the_latest_answers(
+        self, client, volunteer, public_tournament
+    ):
+        self._answered(volunteer, 30, retain_data=True)
+        self._answered(volunteer, 2, other_events=True)
+        form = client.get(volunteer_url(public_tournament)).context["form"]
+        assert not form["retain_data"].value()
+        assert form["other_events"].value()
+
+    def test_the_join_form_starts_from_them_and_the_answer_stays_with_its_tournament(
+        self, client, volunteer, tournament
+    ):
+        self._answered(volunteer, 2, retain_data=True)
+        link = JoinLink.create_for(tournament, roles=[referee_role(tournament)])
+        url = reverse("core:join_code", args=[link.code])
+        assert client.get(url).context["form"]["retain_data"].value()
+
+        names = {"first_name": "Grace", "last_name": "Hopper", "privacy_notice": "on"}
+        client.post(url, names)
+        assert Person.objects.get(tournament=tournament).retain_data_at is None
+        assert Person.objects.exclude(tournament=tournament).get().retain_data_at is not None
+
+    def test_someone_who_never_answered_starts_unticked(self, client, volunteer, public_tournament):
+        make_applicant(tournament=TournamentFactory(), user=volunteer)
+        form = client.get(volunteer_url(public_tournament)).context["form"]
+        assert not form["retain_data"].value()
+        assert not form["other_events"].value()

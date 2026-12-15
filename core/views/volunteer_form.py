@@ -28,7 +28,7 @@ from core.models import PendingToast
 from core.people.applications import DETAILS, WAITING, record_application, wished_roles
 from core.people.approval import Rejected, accept_sports
 from core.people.availability import day_picks
-from core.people.consent import record_answers
+from core.people.consent import earlier_answers, record_answers
 from core.people.default_roles import grant_default_roles
 from core.people.drafts import delete_draft, draft_for, save_draft
 from core.people.models import Person
@@ -179,9 +179,14 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
     def get_initial(self):
         user, person = self.request.user, self.person
         initial = self._sent_initial(user, person)
-        draft = draft_for(self.tournament, user) if person is None else None
-        # A new applicant picks up where their saved draft left off.
-        return {**initial, **draft.data} if draft is not None else initial
+        if person is not None:
+            return initial
+        # A new applicant picks up where their saved draft left off, and else ticks the two
+        # boxes as they did at their last tournament.
+        draft = draft_for(self.tournament, user)
+        if draft is not None:
+            return {**initial, **draft.data}
+        return {**earlier_answers(user, self.tournament), **initial}
 
     def _sent_initial(self, user, person):
         if person is None or person.status in WAITING:

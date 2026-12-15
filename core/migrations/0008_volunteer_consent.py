@@ -26,7 +26,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='person',
             name='retain_data_at',
-            field=models.DateTimeField(blank=True, help_text='Since when they agree that their data and volunteering record are retained for a later sign-up; empty: they do not. A record only: nothing is deleted by it.', null=True),
+            field=models.DateTimeField(blank=True, help_text='Since when they agree that their data and volunteering record are retained for a later sign-up; empty: they do not, and archiving the tournament blanks their personal details (core.people.retention).', null=True),
         ),
         migrations.CreateModel(
             name='PrivacyNotice',

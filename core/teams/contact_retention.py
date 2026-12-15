@@ -12,6 +12,7 @@ from django.db.models import Q
 from core.activity.audit import audit_context
 from core.archive import lock_tournament
 from core.models import TeamContact
+from core.people.retention import blank_unretained_people
 
 
 def contacts_to_purge(tournament):
@@ -47,17 +48,21 @@ def purge_unconsented_messaging(tournament, actor=None) -> int:
 
 
 def archive_tournament(tournament_id, *, actor=None, archived=True, refuse_archived=False):
-    """Set ``is_archived`` under the tournament lock; archiving also purges contacts.
+    """Set ``is_archived`` under the tournament lock; archiving also purges contacts and blanks
+    the volunteers who did not ask to be retained (``core.people.retention``).
 
-    Returns ``(tournament, purged)``; ``purged`` is 0 unless this call archived it.
+    Returns ``(tournament, purged)``; ``purged`` is 0 unless this call archived it. The number
+    of volunteers blanked is ``tournament.people_blanked``.
     """
     tournament = lock_tournament(tournament_id, refuse_archived=refuse_archived)
     purged = 0
+    tournament.people_blanked = 0
     # Read by callers that must act only when this call flipped the state.
     tournament.archive_changed = tournament.is_archived != archived
     if tournament.archive_changed:
         if archived:
             purged = purge_unconsented_messaging(tournament, actor)
+            tournament.people_blanked = blank_unretained_people(tournament, actor)
         tournament.is_archived = archived
         tournament.save(update_fields=["is_archived", "updated_at"])
     return tournament, purged

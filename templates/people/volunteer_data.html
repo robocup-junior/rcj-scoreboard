@@ -37,7 +37,7 @@
       {% include "people/_consent_record.html" %}
     {% endcard %}
     <p class="small">
-      Nothing is deleted automatically, whichever you choose. To have your data corrected or deleted,
+      Without "Retain my data", your personal details are blanked when the tournament is archived. To have your data corrected or deleted,
       <a href="{% url 'tournament:volunteer_ask' slug=tournament.slug %}">ask the organizers</a>{% if can_retract %},
       or <a href="{% url 'tournament:volunteer_retract' slug=tournament.slug %}">ask them to delete your whole application</a>{% endif %}.
     </p>

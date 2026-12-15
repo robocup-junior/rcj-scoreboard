@@ -191,8 +191,9 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   - *The mailbox's password* is a deployment setting (`ENQUIRY_MAILBOXES`). It is not in the
     database, the audit log or any page.
 
-- **Volunteer privacy notice and the two opt-in boxes** (#692, proposed 2026-12-14, to be
-  confirmed by the owner):
+- **Volunteer privacy notice and the two opt-in boxes** (#692, proposed 2026-12-14; archive
+  blanking, the start from earlier answers and the notice draft decided by the owner
+  2026-12-15):
   - *What is asked:* the volunteer form and the join-link form show a privacy notice and two
     boxes, both unticked: "Retain my data and my volunteering record for easier sign up in the
     future" and "Notify me of other RoboCup and related events that are looking for
@@ -206,11 +207,29 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   - *How long:* the answers are part of the application: deleting it deletes them, and the
     marker of a deleted application (#590) keeps none of them. A tournament's notice texts stay
     until the tournament is deleted, the site's for good.
-  - *The boxes are a record and nothing else.* No data is deleted, kept longer, copied to
-    another tournament or mailed because of them. Nothing is deleted automatically, whichever
-    box is ticked; the form says so next to the boxes. What happens to the data of people who
-    did not tick "Retain my data", and who may write to the people who ticked "Notify me", is
-    open (see Open).
+  - *Archive:* archiving a tournament (the Archive page or the Django admin) blanks the
+    personal details of every volunteer there without "Retain my data", including people the
+    organizers entered or imported, under the tournament row lock in the same transaction.
+    Blanked: the contact address, the id from an imported CSV, gender, age, country, English
+    level, languages, T-shirt size, notes, preferences, the application note, the retraction
+    reason, the wishes, the referee answers (and the copies a decider last saw), the past
+    tournaments they worked at, their availability and their custom qualifications. Kept: the
+    name, the sign-in account, the status and roles, the referee record and its matches, the
+    decisions and comments on the application, and the two answers. Match records do not
+    change. The archive page says how many volunteers it will blank. Unarchiving does not bring
+    anything back. Nobody is e-mailed. The activity log records that each field was cleared
+    and who archived (`archive_purge`), masked like any other change to these fields; what it
+    already held stays (see "Audit log and deleted people" under Open). Those who ticked
+    "Retain my data" keep everything. Withdrawing that tick after the archive blanks nothing;
+    the volunteer asks the organizers, as for any deletion.
+  - *The next tournament:* the answers are stored per tournament. A volunteer's first form
+    at another tournament starts with the boxes as they answered them last (the record with
+    the latest confirmation or tick); they can change them before sending, and the answer is
+    stored for that tournament only. A saved draft starts from its own boxes.
+  - *"Notify me" is a record only:* nobody can read a list of these people or write to them
+    yet (see Open).
+  - *Minors:* no guardian step; the organizers review each application. The age field allows
+    10 to 120, a rule from before #692.
   - *Who writes the notice:* a site admin sets the site's text in the Django admin; until then
     a built-in draft is shown. The first confirmation keeps that draft as the site's text, so a
     later change of the draft in the code reaches the site only when an admin saves it there.
@@ -251,15 +270,10 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   in the same edit; review whether a separate confirmation from the contact is needed.
 - **Notifications are on by default.** Notifications are on by default; depending on how we
   notify, some form of authorization or consent may be needed. Review before production.
-- **Volunteers who did not tick "Retain my data"** (#692). The answer is recorded and nothing
-  is deleted. What should happen to their data, and when? A referee of a played match cannot
-  be deleted without changing the match record; their personal details could only be blanked.
 - **Writing to the people who ticked "Notify me of other events"** (#692). Who may read that
   list or write to them, and for which events? Today nobody can: there is no list and no mail.
-- **Where the two answers belong** (#692). They are stored per tournament, on the volunteer's
-  record there. Should they belong to the account instead, so one answer covers every
-  tournament?
+  A follow-up issue will settle it.
 - **A changed privacy notice** (#692). Should volunteers have to confirm the new text, and be
   told by e-mail? Today their own page offers it and nothing else happens.
-- **The words of the built-in privacy notice** (#692) are a draft and need the owner's review.
-  So does who may edit the site's text, and what the notice says to minors.
+- **Who may edit the site's notice text** (#692). Today a site admin in the Django admin; a
+  tournament's organizers replace it for their tournament.

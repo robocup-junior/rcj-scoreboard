@@ -7,6 +7,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Count
 from django.http import Http404, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
+from django.template.defaultfilters import pluralize
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -36,6 +37,7 @@ from core.notifications.archive import purge_for_archive as purge_notifications_
 from core.people.applications import WAITING, decidable_count, decidable_requests
 from core.people.join_links import shown_join_links
 from core.people.peers import may_manage_peers, peer_rows, viewer_columns
+from core.people.retention import people_to_blank
 from core.referees.schedule import (
     partition_assignments,
     published_assignments,
@@ -593,6 +595,7 @@ class TournamentArchiveView(CapabilityRequiredMixin, TemplateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["purge_count"] = contacts_to_purge(self.tournament).count()
+        ctx["blank_count"] = people_to_blank(self.tournament).count()
         return ctx
 
     def post(self, request, *args, **kwargs):
@@ -609,6 +612,11 @@ class TournamentArchiveView(CapabilityRequiredMixin, TemplateView):
             message = "Tournament archived; it is now read-only."
             if purged:
                 message += f" Deleted the Discord handles and phone numbers of {purged} contacts."
+            if blanked := tournament.people_blanked:
+                message += (
+                    f" Blanked the personal details of {blanked} volunteer{pluralize(blanked)}"
+                    ' who did not tick "Retain my data".'
+                )
         else:
             message = "Tournament unarchived; editing is enabled again."
         messages.success(request, message)

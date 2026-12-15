@@ -8,9 +8,11 @@ the first time someone confirms it. It is in the code and not seeded by a migrat
 every volunteer form depends on it and seeded rows do not survive a database flush.
 
 The answers live on the volunteer's ``Person`` of one tournament: the notice they confirmed and
-when, and since when each of the two boxes is ticked (empty: not ticked). They are a record and
-nothing else: no data is deleted, copied to another tournament or mailed because of them.
-Withdrawing a box empties its time; the activity log keeps the earlier one.
+when, and since when each of the two boxes is ticked (empty: not ticked). Archiving the
+tournament blanks the personal details of those without "Retain my data"
+(``core.people.retention``); a new application elsewhere starts from their latest answers
+(:func:`earlier_answers`). Nothing is mailed because of them. Withdrawing a box empties its
+time; the activity log keeps the earlier one.
 
 Lives beside ``core.models`` (which imports it, so Django registers the model under the
 ``core`` app label); FKs are declared as strings so this module never imports it back.
@@ -27,8 +29,9 @@ RETAIN_LABEL = "Retain my data and my volunteering record for easier sign up in 
 OTHER_EVENTS_LABEL = "Notify me of other RoboCup and related events that are looking for volunteers"
 #: Said next to the boxes: what ticking one does today.
 BOXES_HELP = (
-    "Both are your choice, and you can change them later. For now your answer is only recorded: "
-    "nothing is deleted automatically, whichever you choose."
+    'Both are your choice, and you can change them later. Without "Retain my data", your '
+    "personal details are blanked when the tournament is archived; your name and the roles you "
+    "had stay in its records."
 )
 #: The longest notice text.
 NOTICE_MAX = 10000
@@ -41,9 +44,10 @@ your application.
 Who sees it: the organizers of this tournament and the people who help them decide applications \
 and plan the volunteers, such as the committee of a league you want to help in.
 
-How long it is kept: until an organizer deletes it. Nothing is deleted automatically. You can \
-ask to retract your application on its page, and you can ask the organizers to correct or \
-delete your data.
+How long it is kept: until an organizer deletes it, or until the tournament is archived if you \
+do not tick "Retain my data" below; then your personal details are blanked, and your name and \
+the roles you had stay in the tournament's records. You can ask to retract your application on \
+its page, and you can ask the organizers to correct or delete your data.
 
 The two boxes below this notice are your choice. You can change them later on the page \
 "Your data" of this tournament."""
@@ -133,6 +137,34 @@ def confirmed_current(person, notice) -> bool:
     if notice is None or person.privacy_notice_id is None:
         return False
     return person.privacy_notice_id == notice.pk or person.privacy_notice.body == notice.body
+
+
+def earlier_answers(user, tournament) -> dict:
+    """The two boxes as ``user`` answered them last at another tournament, as form initial
+    values; empty when they never answered. A new application starts from them, and is still
+    stored for ``tournament`` alone. "Last" is the record with the latest stamp (confirmed
+    notice or ticked box): a withdrawal leaves no stamp of its own."""
+    answered = (
+        user.person_records.exclude(tournament=tournament)
+        .filter(
+            models.Q(privacy_notice_at__isnull=False)
+            | models.Q(retain_data_at__isnull=False)
+            | models.Q(other_events_at__isnull=False)
+        )
+        .only("privacy_notice_at", "retain_data_at", "other_events_at")
+    )
+
+    def stamp(person):
+        times = (person.privacy_notice_at, person.retain_data_at, person.other_events_at)
+        return max(t for t in times if t is not None)
+
+    last = max(answered, key=stamp, default=None)
+    if last is None:
+        return {}
+    return {
+        "retain_data": last.retain_data_at is not None,
+        "other_events": last.other_events_at is not None,
+    }
 
 
 def consent_record(person) -> dict:

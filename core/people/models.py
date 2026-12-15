@@ -398,7 +398,8 @@ class Person(models.Model):
         blank=True,
         help_text=(
             "Since when they agree that their data and volunteering record are retained for a "
-            "later sign-up; empty: they do not. A record only: nothing is deleted by it."
+            "later sign-up; empty: they do not, and archiving the tournament blanks their "
+            "personal details (core.people.retention)."
         ),
     )
     other_events_at = models.DateTimeField(
