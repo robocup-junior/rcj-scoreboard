@@ -3,12 +3,14 @@
 from urllib.parse import quote, urlencode
 
 import pytest
+from django.db import connection
 from django.urls import reverse
 
 from core.models import TournamentMembership
 from core.tests.factories import UserFactory
 from documents.models import Document, DocumentType
 from documents.tests.factories import add_url, editor_data, seed_item, tournament_type
+from tests.helpers import race_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -108,6 +110,27 @@ def test_site_template_save_goes_to_next_or_the_library(client, tournament):
         ]
         == back
     )
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
+def test_a_site_template_save_waits_for_a_concurrent_save_and_keeps_it(client, tournament):
+    """The site editors have no tournament lock: the form's own check must wait on the row."""
+    _host(client, tournament)
+    site = DocumentType.objects.create(tournament=None, name="Site one", blocks=[])
+    edit = reverse("documents:type_edit", kwargs={"pk": site.pk})
+    draft = _data(client.get(edit).context["form"], blocks_json="[]", name="My draft")
+
+    def theirs():
+        row = DocumentType.objects.select_for_update().get(pk=site.pk)
+        row.name = "Theirs"
+        row.save()
+
+    response = race_writes(theirs, lambda: client.post(edit, draft))
+
+    assert response.status_code == 409
+    site.refresh_from_db()
+    assert site.name == "Theirs"
 
 
 def test_the_edit_links_carry_the_page_they_are_on(client, tournament, league, hub_url):
