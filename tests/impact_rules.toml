@@ -1,0 +1,82 @@
+# What `pytest --impact` runs when a file changes that the coverage map cannot judge on its own
+# (see tests/impact.py). Rules are checked from top to bottom; the first rule whose `paths` glob
+# matches a changed file decides for that file. Globs are relative to the repository root, and
+# `**` spans any number of folders.
+#
+#   run = "all"       the change can affect any test: run everything
+#   run = "none"      the change cannot affect a test
+#   tests = [...]     run these test files, folders or node ids
+#   code = [...]      run every test that executed code in these Python files
+#   mentions = true   run every test file (test_*.py, *.cjs) whose text names the changed file
+#
+# A file no rule matches is judged by the map: Python by the functions that changed, templates by
+# the tests that rendered them. Any other file no rule matches runs everything (`unmatched`).
+# When a selected run misses a failure, add a rule here rather than remembering the case.
+unmatched = "all"
+
+[[rule]]
+why = "settings, dependencies, schema, URL routing or test set-up reach every test"
+run = "all"
+paths = [
+    "pyproject.toml",
+    "uv.lock",
+    ".python-version",
+    "**/conftest.py",
+    "rcj_scoreboard/*.py",
+    "**/models.py",
+    "**/models/**",
+    "**/migrations/**",
+    "**/apps.py",
+    "**/urls.py",
+    "**/signals.py",
+    ".github/workflows/**",
+]
+
+[[rule]]
+why = "documentation and deployment files"
+run = "none"
+paths = [
+    "docs/**",
+    "**/*.md",
+    ".gitignore",
+    ".dockerignore",
+    ".pre-commit-config.yaml",
+    ".env*.example",
+    "Dockerfile",
+    "compose.yml",
+    "docker-compose*.yml",
+    "scripts/*.sh",
+    "**/LICENSE*",
+]
+
+[[rule]]
+why = "browser tests run apart (scripts/browser-tests.sh), never in a selected run"
+run = "none"
+paths = ["tests/browser/**"]
+
+[[rule]]
+why = "the selector itself"
+tests = ["tests/test_impact.py"]
+paths = ["tests/impact_plugin.py", "tests/impact_rules.toml"]
+
+[[rule]]
+why = "JavaScript, CSS and images: the node tests plus tests that name the file"
+tests = ["core/tests/test_rcj_js.py"]
+mentions = true
+paths = ["static/**"]
+
+[[rule]]
+why = "node test scripts are run by the Python test that names them"
+mentions = true
+paths = ["**/tests/js/**", "**/tests/*.cjs"]
+
+[[rule]]
+why = "test data and fixtures are read by the tests that name them"
+mentions = true
+paths = ["**/tests/data/**", "**/tests/fixtures/**"]
+
+[[rule]]
+why = "setup templates are JSON read by core.setup_templates"
+code = ["core/setup/setup_templates/__init__.py"]
+mentions = true
+paths = ["core/setup/setup_templates/**"]

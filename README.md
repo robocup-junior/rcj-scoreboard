@@ -151,6 +151,52 @@ deselected by default and run nightly in
 workflow", any branch) after changing routes, permissions, navigation,
 user-facing wording or migrations. Running a sweep file directly needs `-m sweep`.
 
+### Running only the affected tests
+
+While you work, `scripts/impact-run.sh` runs only the tests that your changes can affect:
+
+```sh
+bash scripts/impact-run.sh               # changes since the merge-base with origin/main
+bash scripts/impact-run.sh HEAD~3        # or since another commit: here, the last three
+bash scripts/impact-run.sh origin/main -x  # further arguments go to pytest
+```
+
+It needs a map of which code and templates each test uses. The first run for a merge-base
+records one: a full run with per-test coverage (about twice the normal time) in a temporary
+worktree at that commit, kept in `~/.cache/rcj-impact/maps/`. Later runs for the same base reuse
+it, from any worktree. The script waits while another pytest runs on the machine.
+
+The selected run compares your working tree (commits, edits and new files) with the base. It
+keeps the tests that ran a changed function or rendered a changed template, every test the map
+does not know, and changed test files in full. A change to settings, models, migrations,
+`urls.py`, `conftest.py` or the lockfile runs everything, and so does a selection of more than
+60% of the tests. Other non-Python files follow `tests/impact_rules.toml`; a file no rule covers
+runs everything. The `sweep` tests are skipped unless you add `--with-sweeps -m ""`, and browser
+tests never run. The selection and what each changed file selected are written to
+`~/.cache/rcj-impact/state/`.
+
+The plugin also works without the script: `uv run pytest --impact-record -n auto` records
+`.impact/map.json.gz` on a clean checkout, `uv run pytest --impact -n auto` runs the tests
+affected since it, and `uv run python -m tests.impact select` prints the choice without running
+it. To add tests the map cannot know about, use `--impact-also <file, folder or test id>`,
+`--impact-also-k <expression>`, or a line in `.impact/extra.txt` (`-k <expression>` lines work
+there too).
+
+**A selected run is a progress signal, not a gate.** It can miss failures that coverage
+cannot see: code that runs at import time, behaviour reached through a name in a string, a
+template no test renders, PostgreSQL-only behaviour (the map is recorded on SQLite), or a data
+file without a rule. CI still runs the full suite on every push and PR. When a selected run
+misses a failure, add a rule to `tests/impact_rules.toml`.
+
+How well it finds older tests was checked with planted faults, one at a time, over 455 tests of
+two apps. Eleven faults in Python code, a test helper, templates and JavaScript found no miss.
+Seven more, aimed at what coverage sees badly, found three kinds of miss: a function memoised
+with `functools.cache`, a function called while the app starts up, and code run once by a
+module-scoped fixture. Each is now handled (a change in a file with a memoised function, or of a
+function called from module-level code or `AppConfig.ready`, selects wider; code run by a
+module- or session-scoped fixture counts for every test that requests it) and re-measured
+with no miss. That is a small sample, not a guarantee.
+
 Test settings notes: `[tool.pytest_env]` in `pyproject.toml` pins a
 test secret key, `testserver` host, and the plain static-files backend
 (the WhiteNoise manifest backend needs a `collectstatic` run that test
