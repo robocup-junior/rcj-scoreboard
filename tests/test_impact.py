@@ -519,3 +519,68 @@ def test_function_called_at_start_up_counts_as_module_level(tmp_path):
         sources={"a/views.py": "from a import logic\n"},
     )
     assert sel.ids == {tests[0]}
+
+
+def run_script(tmp_path, base_files):
+    """impact-run.sh in a repo whose base commit has `base_files` and no plugin; the commit on
+    top adds the plugin through conftest.py. Returns the finished run and the base commit."""
+    real = Path(__file__).resolve().parent.parent
+    repo, bin_dir = tmp_path / "repo", tmp_path / "bin"
+    repo.mkdir()
+    bin_dir.mkdir()
+    (bin_dir / "uv").write_text(
+        f'#!/bin/sh\nshift 3  # run -q python\nexec {sys.executable} "$@"\n'
+    )
+    (bin_dir / "uv").chmod(0o755)
+    git(repo, "init", "-q")
+    for name, text in base_files.items():
+        (repo / name).write_text(text)
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "base")
+    base = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
+    ).stdout.strip()
+    (repo / "tests").mkdir()
+    for name in ("impact.py", "impact_plugin.py", "impact_rules.toml"):
+        (repo / "tests" / name).write_text((real / "tests" / name).read_text())
+    (repo / "conftest.py").write_text('pytest_plugins = ["tests.impact_plugin"]\n')
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "add the plugin")
+    env = {k: v for k, v in os.environ.items() if k not in ("DJANGO_SETTINGS_MODULE", "PYTHONPATH")}
+    env |= {
+        "PATH": f"{bin_dir}{os.pathsep}{env['PATH']}",
+        "IMPACT_CACHE": str(tmp_path / "cache"),
+        "IMPACT_WORKERS": "1",
+        "IMPACT_WAIT": "0",  # the pytest running this test is one
+    }
+    done = subprocess.run(
+        ["bash", str(real / "scripts" / "impact-run.sh"), base],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    return done, base
+
+
+TEST_X = {"test_x.py": "def test_x():\n    pass\n"}
+
+
+def test_script_records_a_base_that_predates_the_plugin(tmp_path):
+    # The checkout has the plugin (in conftest.py), the base it records at does not: the
+    # recording needs `-p impact_plugin` all the same.
+    done, base = run_script(tmp_path, TEST_X)
+    assert done.returncode == 0, done.stdout[-800:] + done.stderr[-800:]
+    recorded = impact.ImpactMap.load(tmp_path / "cache" / "maps" / f"{base}.json.gz")
+    assert recorded.tests == ["test_x.py::test_x"]
+    assert "1 passed" in done.stdout
+
+
+def test_script_rejects_a_recording_that_pytest_failed(tmp_path):
+    # The plugin writes the map even when the session ends in an error; pytest's exit status
+    # tells the script not to keep it.
+    conftest = "def pytest_sessionfinish(session):\n    session.exitstatus = 3\n"
+    done, base = run_script(tmp_path, TEST_X | {"conftest.py": conftest})
+    assert done.returncode == 2
+    assert "recording failed (exit 3)" in done.stderr
+    assert not (tmp_path / "cache" / "maps" / f"{base}.json.gz").exists()

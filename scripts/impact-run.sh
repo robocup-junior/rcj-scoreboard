@@ -24,7 +24,7 @@
 # Only one pytest runs at a time: the script waits while another pytest runs on this machine.
 #
 # Environment: IMPACT_CACHE (default ~/.cache/rcj-impact), IMPACT_WORKERS (default: by the
-# number of selected tests).
+# number of selected tests), IMPACT_WAIT=0 (do not wait for other pytest runs).
 set -euo pipefail
 
 own=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd) # the checkout this script comes from
@@ -44,9 +44,12 @@ tool=$cache/tool
 mkdir -p "$cache/maps" "$state" "$tool"
 cp "$own"/tests/impact.py "$own"/tests/impact_plugin.py "$own"/tests/impact_rules.toml "$tool"/
 
-# A checkout that already has the plugin registers it through conftest.py.
-plugin=(-p impact_plugin)
-if [ -f "$root/tests/impact_plugin.py" ]; then plugin=(); fi
+# A checkout that already has the plugin registers it through conftest.py; load it only into a
+# tree without it. Ask for each tree: the base being recorded may predate the plugin.
+plugin_for() {
+  plugin=(-p impact_plugin)
+  if [ -f "$1/tests/impact_plugin.py" ]; then plugin=(); fi
+}
 common=(--dist loadgroup -q -p no:cacheprovider --create-db)
 # Path options below use "=": pytest finds its rootdir (and so the Django settings) before it
 # knows plugin options, and would take a separate path value for a test path.
@@ -65,7 +68,7 @@ pytest_running() {
 }
 exec 9>"$cache/pytest.lock"
 flock 9
-while pytest_running; do
+while [ "${IMPACT_WAIT:-1}" != 0 ] && pytest_running; do
   echo "impact-run: another pytest is running; waiting" >&2
   sleep 20
 done
@@ -75,13 +78,15 @@ if [ ! -f "$map" ]; then
   rec=$(mktemp -d "${TMPDIR:-/tmp}/impact-record.XXXXXX")
   git worktree add -q --detach "$rec/tree" "$base"
   rc=0
+  plugin_for "$rec/tree"
+  start=$SECONDS
+  # pytest runs last in the subshell, so rc is its exit status.
   (
     cd "$rec/tree"
-    start=$SECONDS
     PYTHONPATH=$tool uv run -q python -m pytest "${plugin[@]}" --impact-record \
       --impact-commit="$base" --impact-map="$map.tmp" -n auto "${common[@]}" >"$rec/log" 2>&1
-    echo "impact-run: recorded in $((SECONDS - start)) s; log $cache/maps/$base.log" >&2
   ) || rc=$?
+  echo "impact-run: recorded in $((SECONDS - start)) s; log $cache/maps/$base.log" >&2
   cp "$rec/log" "$cache/maps/$base.log" 2>/dev/null || true
   git worktree remove --force "$rec/tree"
   rm -rf "$rec"
@@ -93,6 +98,7 @@ if [ ! -f "$map" ]; then
   mv "$map.tmp" "$map"
 fi
 
+plugin_for "$root"
 export PYTHONPATH=$tool IMPACT_DIR=$state
 sel=$state/selection.json
 uv run -q python "$tool/impact.py" select --map "$map" --out "$sel" 2>"$state/summary.txt" \
