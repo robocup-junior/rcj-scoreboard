@@ -657,7 +657,7 @@ def test_the_statistics_cover_the_whole_tournament_whatever_the_filter(
     } == {
         ("RES · Rescue", "Maze Judge"): 2,
         ("SOC · Soccer", "Timekeeper"): 0,
-        ("Event Volunteers", "Desk"): 1,
+        ("General Volunteers", "Desk"): 1,
     }
 
 
@@ -683,7 +683,7 @@ def test_the_grid_lays_out_filtered_rows_against_the_roles_that_matter(
     assert list(response.context["people"]) == [ada], "the filters narrow the grid too"
     groups = response.context["grid_groups"]
     assert [g.label for g in groups] == [
-        "Event Volunteers",
+        "General Volunteers",
         "Rescue",
         "OnStage",
         "Soccer",

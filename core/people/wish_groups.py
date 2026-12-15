@@ -2,7 +2,7 @@
 
 A wish for a role of a league counts for that league's sport; a wish for a role of no league
 counts for the role's sport (the Referee wish: Soccer). An application whose first wish is for a
-role of no sport, or that has no wish, is in the group "Event Volunteers".
+role of no sport, or that has no wish, is in the group "General Volunteers".
 """
 
 from dataclasses import dataclass
@@ -37,7 +37,7 @@ class WishGroup:
 
 def wish_groups(people, picked_sports=()) -> list[WishGroup]:
     """``people`` in groups by :func:`first_wish_sport`, the sports in the site's order and
-    "Event Volunteers" last, each group in the order of ``people``. Empty groups are left out.
+    "General Volunteers" last, each group in the order of ``people``. Empty groups are left out.
     With ``picked_sports`` (the page's sport filter) only those groups start unfolded."""
     by_sport: dict[str, list] = {}
     for person in people:
