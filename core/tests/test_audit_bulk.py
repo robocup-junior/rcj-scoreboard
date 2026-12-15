@@ -375,11 +375,11 @@ def test_catigoal_referee_sync_logs_create_and_role_change():
     actor = UserFactory()
     _import(actor, "RCJI25")
     match = Match.objects.get(sequence=1, stage__league__tournament__slug="rcji25")
-    paulo = MatchReferee.objects.get(match=match, referee__person__first_name="Paulo")
+    paulo = MatchReferee.objects.get(match=match, referee__person__last_name="057")
     assert paulo.role == MatchReferee.Role.ASSISTANT
     before = snapshot()
     officials = [
-        {"first_name": "Paulo", "last_name": "Torda"},
+        {"first_name": "Referee", "last_name": "057"},
         {"first_name": "Nora", "last_name": "Newby"},
     ]
 
