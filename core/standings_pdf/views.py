@@ -10,6 +10,7 @@ from django.utils.text import slugify
 from django.views import View
 
 from core.archive import lock_tournament
+from core.concurrency import posted_token_matches, snapshot_token
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, StageScopedMixin
 from core.models import Field, StandingsTemplate
 from core.roles import Cap
@@ -20,7 +21,7 @@ from core.web.nav import NextUrlMixin, append_next
 
 DEFAULT_BOX = (8, 18, 84, 74)
 COORDINATES = ("Left", "Top", "Width", "Height")
-STALE = "Someone replaced the artwork after you opened this page. Reload to place the table on it."
+STALE = "The tournament template changed since you opened this page."
 
 
 def _fractions(box):
@@ -30,6 +31,22 @@ def _fractions(box):
 def _coordinates(saved):
     """The placement fields, filled from the saved template or the default box."""
     return zip(COORDINATES, saved.box if saved else DEFAULT_BOX, strict=True)
+
+
+def _saved(tournament):
+    return StandingsTemplate.objects.filter(tournament=tournament).defer("background").first()
+
+
+def _token(tournament, saved, *, placement=True):
+    """The saved sheet the page was built from: its artwork and, on the template editor, the
+    placement it saves. A sign batch only reads the artwork."""
+    if saved is None:
+        return snapshot_token(tournament, None)
+    return snapshot_token(tournament, [saved.digest, saved.box] if placement else saved.digest)
+
+
+def _stale_reply(outcome="Nothing was saved."):
+    return JsonResponse({"error": f"{STALE} {outcome}", "stale": True}, status=409)
 
 
 def _artwork_response(saved):
@@ -46,8 +63,6 @@ def _template_data(request, saved):
         return upload.name, image, sha256(image).hexdigest()
     if not saved:
         raise ValueError("Choose a single-page PDF first.")
-    if request.POST.get("digest") != saved.digest:
-        raise ValueError(STALE)
     return saved.filename, bytes(saved.background), saved.digest
 
 
@@ -104,6 +119,7 @@ class StandingsPDFView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin,
             tables=tables,
             overall=self.overall,
             coordinates=_coordinates(saved),
+            token=_token(self.tournament, saved),
         )
         return render(request, "standings_pdf/export.html", ctx)
 
@@ -120,6 +136,8 @@ class StandingsPDFView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin,
             return redirect(request.get_full_path())
         if action not in ("preview", "save"):
             return JsonResponse({"error": "Choose a template action."}, status=400)
+        if action == "save" and not self._current(request):
+            return _stale_reply()
         try:
             name, image, digest = _template_data(request, templates.first())
             if action == "preview":
@@ -130,14 +148,17 @@ class StandingsPDFView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin,
         with transaction.atomic():
             lock_tournament(self.tournament.pk)
             # Checked again under the lock: another host may have saved since the read above.
-            if "artwork" not in request.FILES and not templates.filter(digest=digest).exists():
-                return JsonResponse({"error": STALE}, status=400)
+            if not self._current(request):
+                return _stale_reply()
             StandingsTemplate.objects.update_or_create(
                 tournament=self.tournament,
                 defaults={"filename": name, "background": image, "digest": digest, "box": box},
             )
         messages.success(request, "Saved the standings template for all leagues and stages.")
         return JsonResponse({"ok": True})
+
+    def _current(self, request):
+        return posted_token_matches(_token(self.tournament, _saved(self.tournament)), request.POST)
 
 
 class StageStandingsPDFView(StageScopedMixin, StandingsPDFView):
@@ -182,6 +203,7 @@ class VenueSignsView(NextUrlMixin, CapabilityRequiredMixin, View):
                 for label, signs in groups.items()
             ],
             fonts=SIGN_FONTS,
+            token=_token(self.tournament, saved, placement=False),
             sign_kinds={key: sign.kind for signs in groups.values() for key, sign in signs.items()},
         )
         return render(request, "standings_pdf/signs.html", ctx)
@@ -194,6 +216,11 @@ class VenueSignsView(NextUrlMixin, CapabilityRequiredMixin, View):
             options = {}
             if action != "plain":
                 saved = StandingsTemplate.objects.filter(tournament=self.tournament).first()
+                current = _token(self.tournament, saved, placement=False)
+                if "artwork" not in request.FILES and not posted_token_matches(
+                    current, request.POST
+                ):
+                    return _stale_reply("Nothing was printed.")
                 _, image, _ = _template_data(request, saved)
                 if action == "preview":
                     return HttpResponse(image, content_type="image/png")
