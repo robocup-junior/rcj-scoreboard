@@ -36,8 +36,9 @@ NoticeState = ApplicationDecision.NoticeState
 
 #: The purposes the volunteer flow sends.
 PURPOSES = tuple(VOLUNTEER_DEFAULTS)
-#: Those of them whose mail goes to an applicant (or to someone with a draft), not to approvers.
-APPLICANT_PURPOSES = (
+#: Those of them whose mail goes to a volunteer (an applicant, someone with a draft, someone given
+#: a role), not to approvers: the ones :func:`volunteer_mail_log` lists.
+VOLUNTEER_LOG_PURPOSES = (
     Purpose.APPLICATION_RECEIVED,
     Purpose.ACCEPTED,
     Purpose.ROLE_ASSIGNED,
@@ -46,9 +47,10 @@ APPLICANT_PURPOSES = (
 )
 #: A rejection notice nobody has sent yet.
 OPEN_NOTICES = (NoticeState.PENDING, NoticeState.SKIPPED)
-#: ``${my_page_url}`` of a mail about an application, and of one about a role.
+#: ``${my_page_url}`` of a mail about an application, and of one about a role or the approval
+#: digest.
 VOLUNTEER_PAGE = "tournament:volunteer_form"
-ROLE_PAGE = "tournament:dashboard"
+DASHBOARD_PAGE = "tournament:dashboard"
 
 
 class NoticeNotSent(Exception):
@@ -102,12 +104,14 @@ def compose(
     league_name: str = "",
     role_names: str = "",
     page: str = VOLUNTEER_PAGE,
+    waiting: str = "",
     dedupe_key: str | None = None,
 ) -> OutboundEmail:
     """An unsaved volunteer mail with its text filled in. ``${first_name}`` and ``${last_name}``
     are ``applicant``'s, empty for no applicant; ``${role_names}`` names the roles the mail is
-    about and ``${my_page_url}`` is the address of ``page``, the reader's own page in the
-    tournament. ``html`` is cleaned here, so a caller may pass what a staff member typed."""
+    about, ``${my_page_url}`` is the address of ``page``, the reader's own page in the
+    tournament, and ``${waiting}`` is what the approval digest says waits. ``html`` is cleaned
+    here, so a caller may pass what a staff member typed."""
     variables = {
         "first_name": getattr(applicant, "first_name", ""),
         "last_name": getattr(applicant, "last_name", ""),
@@ -115,6 +119,7 @@ def compose(
         "league_name": league_name,
         "role_names": role_names,
         "my_page_url": page_url(tournament, page),
+        "waiting": waiting,
     }
     return OutboundEmail(
         tournament=tournament,
@@ -128,8 +133,11 @@ def compose(
     )
 
 
-def volunteer_mail(tournament, purpose, *, to: str, applicant=None, dedupe_key: str | None = None):
-    """An unsaved mail of the tournament's saved text for ``purpose``, greeting ``applicant``."""
+def volunteer_mail(
+    tournament, purpose, *, to: str, applicant=None, dedupe_key: str | None = None, **fill
+):
+    """An unsaved mail of the tournament's saved text for ``purpose``, greeting ``applicant``
+    (``fill``: the other values :func:`compose` fills in)."""
     text = ensure_volunteer_texts(tournament)[purpose]
     return compose(
         tournament,
@@ -139,6 +147,7 @@ def volunteer_mail(tournament, purpose, *, to: str, applicant=None, dedupe_key: 
         html=text.html_body,
         applicant=applicant,
         dedupe_key=dedupe_key,
+        **fill,
     )
 
 
@@ -200,7 +209,7 @@ def grant_mails(recipient, tournament, roles) -> list[OutboundEmail]:
             applicant=recipient,
             league_name=_league_name(group),
             role_names=get_text_list([role.label for role in group], "and") or "Organizer",
-            page=ROLE_PAGE,
+            page=DASHBOARD_PAGE,
         )
         for text, group in texts
     ]
@@ -311,12 +320,13 @@ def skip_rejection_notice(decision, by) -> bool:
 
 
 def volunteer_mail_log(tournament):
-    """The mails of ``tournament`` to volunteer applicants, newest first, whether they went out or
-    failed: :data:`APPLICANT_PURPOSES`. Those who manage volunteers read it; the mail to the
-    approvers is not in it (shape 8, must-have 2), only in the organizers' outbox."""
-    to_applicants = Q()
-    for purpose in APPLICANT_PURPOSES:
-        to_applicants |= Q(types__has_tag=purpose)
+    """The mail ``tournament`` sent to volunteers, newest first, whether it went out or failed:
+    the application e-mails and the role e-mails, :data:`VOLUNTEER_LOG_PURPOSES`. Those who
+    manage volunteers read it; the mail to the approvers is not in it (shape 8, must-have 2), only
+    in the organizers' outbox."""
+    to_volunteers = Q()
+    for purpose in VOLUNTEER_LOG_PURPOSES:
+        to_volunteers |= Q(types__has_tag=purpose)
     return OutboundEmail.objects.filter(
-        to_applicants, tournament=tournament, kind=OutboundEmail.Kind.VOLUNTEER
+        to_volunteers, tournament=tournament, kind=OutboundEmail.Kind.VOLUNTEER
     ).order_by("-created_at", "-id")

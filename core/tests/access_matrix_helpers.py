@@ -483,7 +483,7 @@ def build_world(public: bool) -> World:
         enquiry=Enquiry.objects.create(
             tournament=tournament, source=Enquiry.Source.FORM, from_email="asker@example.org"
         ),
-        volunteer_mail=OutboundEmailFactory(  # the record lists only the mail to applicants
+        volunteer_mail=OutboundEmailFactory(  # the record lists only the mail to volunteers
             tournament=tournament,
             team=None,
             types=[OutboundEmail.Kind.VOLUNTEER, MailTemplate.Purpose.APPLICATION_RECEIVED],

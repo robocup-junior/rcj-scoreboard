@@ -12,6 +12,7 @@ from django.views.generic.edit import UpdateView
 from core.archive_views import TournamentLockedPostMixin
 from core.mixins import CapabilityRequiredMixin
 from core.people.applications import person_in_scope, scope_sports, shown_wishes, wishes_changed
+from core.people.league_limits import empty_limits
 from core.people.models import Person
 from core.people.referee_answers import keep_decided, may_see_answers
 from core.people.retract import application_email, markers_by_email, retractable
@@ -182,6 +183,7 @@ class PersonUpdateView(
                 [role.label for role in person.join_link.roles.all()] if person.join_link_id else []
             ),
             is_referee=Referee.objects.filter(person=person).first(),
+            empty_limits=empty_limits(person),
         )
         ctx.update(self.referee_context())
         ctx.update(person_panels(self, person))  # the approvers': decisions and comments

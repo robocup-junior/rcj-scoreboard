@@ -21,7 +21,13 @@ from core.models import League, Person, Role, VolunteerEvent
 from core.people.applications import HOST_OR_COMMITTEE, offered_roles
 from core.people.availability import availability_problems, save_days, uncovered_assignments
 from core.people.default_roles import default_keys_given_by, may_move_account
-from core.people.league_limits import limit_fields, save_league_limits, unticked_limits
+from core.people.league_limits import (
+    field_name,
+    limit_errors,
+    limit_fields,
+    no_limit_name,
+    save_league_limits,
+)
 from core.people.models import next_external_id
 from core.people.qualification_service import save_values
 from core.people.referee_loss import referee_loss_to_confirm
@@ -572,8 +578,8 @@ class VolunteerForm(
         self._clean_availability_change(cleaned)
         self._clean_referee_loss(cleaned)
         if self.organizer and "assigned_roles" in cleaned:
-            for name in unticked_limits(cleaned, cleaned["assigned_roles"]):
-                self.add_error(name, "Give this role too, or clear its leagues.")
+            for name, message in limit_errors(self.instance, cleaned, cleaned["assigned_roles"]):
+                self.add_error(name, message)
         return cleaned
 
     def _clean_referee_loss(self, cleaned) -> None:
@@ -589,9 +595,10 @@ class VolunteerForm(
             )
 
     def _clean_stale_details(self) -> None:
-        """The page was built from the personal details, days and review numbers stored then:
-        when they changed meanwhile (a re-sent application, staff, the referee calendar or
-        an import), saving this page would write the old ones
+        """The page was built from the personal details, qualification values, days and review
+        numbers stored then: when they changed meanwhile (a re-sent application, staff, a
+        qualification renamed or deleted on the Qualifications page, the referee calendar or an
+        import), saving this page would write the old ones
         back with no mark, so the save is refused. The page that comes back keeps this page's
         token (a reload would send the same post again), so it offers the way out: the person's
         page opened afresh, with ``stale_changes`` listing what this post would have changed."""
@@ -602,9 +609,10 @@ class VolunteerForm(
             self.stale_details, self.stale_changes = True, self._differing_values()
             self.add_error(
                 None,
-                f"{self.instance.first_name}'s details, days or review numbers changed while "
-                "you had this page open. Nothing was saved: open the current details (the link "
-                "below) and enter your changes again.",
+                f"{self.instance.first_name}'s details, qualifications, days or review numbers "
+                "changed while you had this page open, or a qualification was renamed or "
+                "deleted. Nothing was saved: open the current details (the link below) and enter "
+                "your changes again.",
             )
 
     def _differing_values(self) -> list[tuple[str, str]]:
@@ -739,8 +747,13 @@ class VolunteerForm(
 
     @property
     def league_limit_fields(self):
-        """The league pick of each committee role an organizer may limit (``limit_fields``)."""
-        return [self[name] for name in self.fields if name.startswith("league_limit_")]
+        """``(No limit tick, league pick)`` of each committee role an organizer may limit
+        (``limit_fields``)."""
+        return [
+            (self[no_limit_name(key)], self[field_name(key)])
+            for key in ROLES
+            if field_name(key) in self.fields
+        ]
 
     def sync_related(self, volunteer, *, granted_by) -> list[str]:
         """Write the proxy fields; called inside the view's transaction.

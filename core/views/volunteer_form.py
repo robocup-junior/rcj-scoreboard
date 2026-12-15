@@ -27,6 +27,7 @@ from core.models import PendingToast
 from core.people.applications import (
     DETAILS,
     WAITING,
+    applicant_person,
     applications_closed,
     record_application,
     wished_roles,
@@ -189,7 +190,14 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
 
     def _sent_initial(self, user, person):
         if person is None or person.status in WAITING:
-            return {"first_name": user.first_name, "last_name": user.last_name}
+            # The custom qualification values of the person this application updates (one an
+            # organizer added by hand, found by e-mail), so an untouched yes/no box keeps them.
+            found = person or applicant_person(self.tournament, user)
+            return {
+                "first_name": user.first_name,
+                "last_name": user.last_name,
+                **(initial_values(found) if found else {}),
+            }
         # Asking again (after a decline, or changing an approved application) starts from what
         # they sent last time.
         initial = {"first_name": person.first_name, "last_name": person.last_name}

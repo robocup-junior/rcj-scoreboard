@@ -4,12 +4,16 @@
 - queue the pending digest to the approvers, once per day of the tournament;
 - queue the reminder for each draft that is due.
 
-It sends nothing: ``send_due_notifications`` sends what it queues, so run it on a schedule just
-before that command. Safe to run again, and from several places at once: each tournament is
+It sends nothing: ``send_due_notifications`` sends what it queues, so schedule both, each as its
+own job: a failure here never holds back the sending. A tournament whose pass fails is logged
+with its id and left for the next run; the other tournaments still get theirs, and the command
+still ends with success. Safe to run again, and from several places at once: each tournament is
 handled under its row lock, and each mail is queued once.
 
     python manage.py generate_regular_notifications
 """
+
+import logging
 
 from django.core.management.base import BaseCommand
 from django.db import transaction
@@ -22,6 +26,8 @@ from core.models.hours import tournament_tz
 from core.people.approval import expire_holds
 from core.people.approvers import queue_pending_digest
 from core.people.drafts import remind_due_drafts
+
+logger = logging.getLogger(__name__)
 
 
 def run_timed_work(tournament, now) -> None:
@@ -57,3 +63,7 @@ class Command(BaseCommand):
                     run_timed_work(lock_tournament(tournament_id), now)
             except TournamentArchived:
                 continue  # archived since the list was read: read-only
+            except Exception:
+                # Rolled back; one tournament's broken data must not stop the others' holds
+                # and mail.
+                logger.exception("Timed volunteer work failed for tournament %s", tournament_id)
