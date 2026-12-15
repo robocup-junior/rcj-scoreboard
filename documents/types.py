@@ -137,6 +137,9 @@ def new_document(league, type=None, name=None, *, deadline=None) -> Document:
         fields = _blank_fields(name)
     else:
         fields = {**_fields_of(type, league), "name": name or free_name(league, type.name)}
+    if deadline is None and league.document_deadline:
+        deadline = league.document_deadline
+        fields["deadline_zone"] = league.document_deadline_zone
     return Document(
         league=league,
         tournament=league.tournament,

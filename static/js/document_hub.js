@@ -13,7 +13,7 @@
 
   var bar = document.getElementById("deadline-bar");
   if (!bar) { return; }
-  var ticks = function () { return document.querySelectorAll('input[name="items"][form="deadline-bar"]'); };
+  var ticks = function () { return document.querySelectorAll('input[type="checkbox"][form="deadline-bar"]'); };
   var button = bar.querySelector("[data-apply]");
   var count = function () {
     var n = 0;
@@ -22,13 +22,13 @@
   };
   var refresh = function () {
     var n = count();
-    button.textContent = "Set on the ticked rows (" + n + ")";
+    button.textContent = "Set deadline (" + n + ")";
     button.disabled = n === 0;
   };
   // On the page's own root, so the listener goes with the page when tab_swap.js swaps it out.
   (bar.closest("[data-swap-root]") || document).addEventListener("change", function (event) {
     var t = event.target;
-    if (t.matches('input[name="items"][form="deadline-bar"]')) { refresh(); }
+    if (t.matches('input[type="checkbox"][form="deadline-bar"]')) { refresh(); }
     // select_rows.js ticks the rows after this listener has run.
     if (t.matches("[data-select-rows]")) { window.setTimeout(refresh, 0); }
   });
