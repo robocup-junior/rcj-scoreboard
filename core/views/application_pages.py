@@ -8,6 +8,7 @@ from core.mail.html_text import html_to_text
 from core.mail.texts import VOLUNTEER_DEFAULTS
 from core.mail.volunteer_texts import volunteer_mail_log
 from core.mixins import CapabilityRequiredMixin
+from core.people.applications import applications_closed
 from core.people.drafts import unsent_drafts
 from core.roles import Cap
 from core.views.applications import application_tabs
@@ -40,6 +41,7 @@ class ApplicationDraftsView(CapabilityRequiredMixin, TemplateView):
             tabs=application_tabs(self, "drafts"),
             drafts=drafts,
             last_reminder=max(reminded, key=lambda draft: draft.last_reminded_at, default=None),
+            closed=applications_closed(self.tournament),
             **kwargs,
         )
 

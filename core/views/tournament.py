@@ -33,7 +33,12 @@ from core.models import (
     tournament_tz,
 )
 from core.notifications.archive import purge_for_archive as purge_notifications_for_archive
-from core.people.applications import WAITING, decidable_count, decidable_requests
+from core.people.applications import (
+    WAITING,
+    decidable_count,
+    decidable_requests,
+    liftable_vetoes,
+)
 from core.people.join_links import shown_join_links
 from core.people.peers import may_manage_peers, peer_rows, viewer_columns
 from core.referees.schedule import (
@@ -222,6 +227,7 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             requests = decidable_requests(self.request.user, self.tournament, self.staff)
             mark_rows(self, requests, "waiting")
             ctx["decidable_requests"] = requests
+            ctx["liftable_vetoes"] = liftable_vetoes(self.request.user, self.tournament, self.staff)
             if may_manage_peers(self.request.user, self.tournament, self.staff):
                 ctx["peer_rows"] = peer_rows(self.request.user, self.tournament)
                 ctx["peer_columns"] = viewer_columns(self.request.user, self.tournament)

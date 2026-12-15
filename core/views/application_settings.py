@@ -56,8 +56,15 @@ class ApplicationRulesView(_SettingsWrite):
     def _apply(self, request, tournament):
         form = ApplicationRulesForm(request.POST, instance=tournament)
         if form.is_valid():
+            turned_off = form.peer_approval_turned_off
             form.save()
             messages.success(request, "Saved the volunteer application rules.")
+            if turned_off:
+                messages.info(
+                    request,
+                    "Peer approval is now off: in the international mode the two sides decide. "
+                    "You can turn it on again under Peer approval.",
+                )
         else:
             errors = [error for errs in form.errors.values() for error in errs]
             messages.error(request, " ".join(errors))

@@ -15,6 +15,7 @@ from django.utils import timezone
 from sesame.utils import get_query_string
 
 from core.models import JoinLink, PendingToast
+from core.models.hours import tournament_tz
 from core.people.applications import record_application
 from core.people.availability import day_picks, save_days
 from core.people.models import Person, RoleAssignment
@@ -115,6 +116,21 @@ class TestAccess:
 
 
 class TestForm:
+    def test_after_the_closing_day_a_banner_says_the_application_is_late(
+        self, client, volunteer, public_tournament
+    ):
+        today = timezone.localdate(timezone=tournament_tz(public_tournament))
+        public_tournament.volunteer_applications_close_on = today
+        public_tournament.save(update_fields=["volunteer_applications_close_on"])
+        assert (
+            "data-late-banner" not in client.get(volunteer_url(public_tournament)).content.decode()
+        )
+
+        public_tournament.volunteer_applications_close_on = today - datetime.timedelta(days=1)
+        public_tournament.save(update_fields=["volunteer_applications_close_on"])
+        html = client.get(volunteer_url(public_tournament)).content.decode()
+        assert "data-late-banner" in html and "may not consider it" in html
+
     def test_prefills_names_and_offers_the_roles_and_days(
         self, client, volunteer, public_tournament, runner
     ):
