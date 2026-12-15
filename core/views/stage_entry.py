@@ -26,7 +26,6 @@ from core.activity.audit import created_changes, log_bulk, not_yet_logged
 from core.archive import lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.calendar.component import app_page_context
-from core.concurrency import token_matches
 from core.forms.stage import StageEntryBulkFormSet, StageEntryForm, blank_if_none
 from core.mixins import (
     CapabilityRequiredMixin,
@@ -140,7 +139,7 @@ class _FixturesPageMixin:
     def build_bulk_formset(self, data=None):
         return StageEntryBulkFormSet(data, queryset=self.bulk_queryset())
 
-    def get_context_data(self, bulk_formset=None, bulk_errors=(), **kwargs):
+    def get_context_data(self, bulk_formset=None, bulk_errors=(), bulk_stale=False, **kwargs):
         ctx = super().get_context_data(**kwargs)
         entries = list(self.stage.entries.select_related("team").order_by("group", "seed", "id"))
         ctx["entries"] = entries
@@ -170,6 +169,7 @@ class _FixturesPageMixin:
                 entry.bulk_form = by_pk.get(entry.pk)
             ctx["bulk_formset"] = formset
             ctx["bulk_errors"] = list(bulk_errors)
+            ctx["bulk_stale"] = bulk_stale
         return ctx
 
 
@@ -203,6 +203,7 @@ class StageEntryBulkUpdateView(_FixturesPageMixin, _EntryPageMixin, TemplateView
                         "The team list changed meanwhile, so nothing was saved. "
                         "The page now shows the current rows with your values kept."
                     ],
+                    bulk_stale=True,
                 ),
                 status=409,
             )
@@ -220,12 +221,7 @@ class StageEntryBulkUpdateView(_FixturesPageMixin, _EntryPageMixin, TemplateView
                 if row is None:
                     conflicts.append((form.instance.pk, form.instance.team.name))
                     continue
-                if any(
-                    not token_matches(
-                        blank_if_none(getattr(row, f)), form.cleaned_data[f"orig_{f}"].strip()
-                    )
-                    for f in fields
-                ):
+                if form.stale_fields(row, fields):
                     conflicts.append((row.pk, row.team.name))
                     continue
                 edits.append((row, form, fields))
@@ -243,6 +239,7 @@ class StageEntryBulkUpdateView(_FixturesPageMixin, _EntryPageMixin, TemplateView
                         "nothing was saved. Your values are kept and the changed rows are "
                         "highlighted; save again to overwrite them."
                     ],
+                    bulk_stale=True,
                 ),
                 status=409,
             )
@@ -271,11 +268,13 @@ class StageEntryBulkUpdateView(_FixturesPageMixin, _EntryPageMixin, TemplateView
         """A bound formset over the *current* rows that keeps the host's submitted values.
 
         Rows that left the stage are dropped (the management form stays consistent with
-        the inputs rendered). A conflicting row's "original" is reset to what is stored
-        now, so saving again is an explicit overwrite instead of another conflict.
+        the inputs rendered). A conflicting row's token is reset to what is stored now, so
+        saving again is an explicit overwrite instead of another conflict.
         """
         sent = {f.instance.pk: f for f in submitted if f.instance.pk is not None}
-        rows = [f.instance for f in self.build_bulk_formset()]
+        fresh = list(self.build_bulk_formset())
+        rows = [f.instance for f in fresh]
+        tokens = {f.instance.pk: f["token"].value() for f in fresh}
         data = {
             "form-TOTAL_FORMS": str(len(rows)),
             "form-INITIAL_FORMS": str(len(rows)),
@@ -285,19 +284,17 @@ class StageEntryBulkUpdateView(_FixturesPageMixin, _EntryPageMixin, TemplateView
         for i, row in enumerate(rows):
             form = sent.get(row.pk)
             group, seed = row.group, row.seed
-            o_group, o_seed = group, seed
+            token = tokens[row.pk]
             if form is not None:
                 group, seed = form.cleaned_data["group"], form.cleaned_data["seed"]
                 if row.pk not in conflict_pks:
-                    o_group = form.cleaned_data["orig_group"].strip()
-                    o_seed = form.cleaned_data["orig_seed"].strip()
+                    token = form.cleaned_data["token"]
             data.update(
                 {
                     f"form-{i}-id": str(row.pk),
                     f"form-{i}-group": blank_if_none(group),
                     f"form-{i}-seed": blank_if_none(seed),
-                    f"form-{i}-orig_group": blank_if_none(o_group),
-                    f"form-{i}-orig_seed": blank_if_none(o_seed),
+                    f"form-{i}-token": token,
                 }
             )
         rebuilt = self.build_bulk_formset(data)

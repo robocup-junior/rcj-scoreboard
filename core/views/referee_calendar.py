@@ -14,6 +14,7 @@ from django.views import View
 
 from core.archive import lock_tournament
 from core.calendar.availability import AVAILABLE, UNAVAILABLE
+from core.concurrency import token_matches
 from core.forms.calendar import RESTORE, CalendarPaintForm
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.referees import calendar as rc
@@ -73,11 +74,16 @@ class RefereePaintView(CapabilityRequiredMixin, View):
         )
         if len(referees) != len(set(data["fields"])):
             raise Http404
-        stale = [rc.rname(r) for r in referees if rc.digest(r) != data["digests"].get(str(r.pk))]
+        stale = [
+            rc.rname(r)
+            for r in referees
+            if not token_matches(rc.digest(r), data["digests"].get(str(r.pk)))
+        ]
         if stale:
             return JsonResponse(
                 {
                     "ok": False,
+                    "stale": True,
                     "errors": [
                         f"The hours of {', '.join(stale)} changed since you loaded the page. Nothing was saved."
                     ],

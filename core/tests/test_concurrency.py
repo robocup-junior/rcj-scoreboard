@@ -170,11 +170,10 @@ def test_project_model_forms_use_the_shared_guard():
     from django.apps import apps
     from django.conf import settings
 
-    from core.forms.stage import StageEntryBulkForm
     from core.forms.team import TeamContactForm
 
-    # These are checked as a group with their page.
-    commands = {StageEntryBulkForm, TeamContactForm}
+    # Checked as a group with the team page.
+    commands = {TeamContactForm}
     unexpected = []
     for form in forms.ModelForm.__subclasses__():
         app = apps.get_containing_app_config(form.__module__)

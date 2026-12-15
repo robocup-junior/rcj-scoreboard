@@ -23,7 +23,7 @@ from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match, Socce
 from soccer.publish import matches as publishing
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from tests.audit_guard import unlogged_writes
-from tests.helpers import give_permission
+from tests.helpers import give_permission, stage_entry_tokens
 
 pytestmark = pytest.mark.django_db
 
@@ -181,9 +181,11 @@ def test_create_rejects_ineligible_team(host_client, entry, case):
     assert StageEntry.objects.count() == 1
 
 
-def _bulk_body(entries, edits=None, orig=None):
-    """POST body of the inline form for ``entries``; ``edits`` maps entry -> (group, seed)."""
+def _bulk_body(entries, edits=None, opened=None):
+    """POST body of the inline form for ``entries``; ``edits`` maps entry -> (group, seed),
+    ``opened`` entry -> the token of the page (default: a page opened now)."""
     edits = edits or {}
+    opened = opened or stage_entry_tokens(entries)
     body = {
         "form-TOTAL_FORMS": str(len(entries)),
         "form-INITIAL_FORMS": str(len(entries)),
@@ -192,14 +194,12 @@ def _bulk_body(entries, edits=None, orig=None):
     }
     for i, entry in enumerate(entries):
         group, seed = edits.get(entry, (entry.group, entry.seed))
-        o_group, o_seed = (orig or {}).get(entry, (entry.group, entry.seed))
         body.update(
             {
                 f"form-{i}-id": str(entry.pk),
                 f"form-{i}-group": "" if group is None else str(group),
                 f"form-{i}-seed": "" if seed is None else str(seed),
-                f"form-{i}-orig_group": "" if o_group is None else str(o_group),
-                f"form-{i}-orig_seed": "" if o_seed is None else str(o_seed),
+                f"form-{i}-token": opened.get(entry, ""),
             }
         )
     return body
@@ -258,9 +258,9 @@ def test_bulk_update_without_changes_says_so(host_client, stage):
 def test_bulk_update_reports_a_concurrent_edit_and_writes_nothing(host_client, stage):
     a = StageEntryFactory(stage=stage, group=1, seed=1)
     b = StageEntryFactory(stage=stage, group=1, seed=2)
-    page_values = {a: (1, 1), b: (1, 2)}
+    opened = stage_entry_tokens([a, b])
     StageEntry.objects.filter(pk=b.pk).update(seed=9)  # someone else saved meanwhile
-    body = _bulk_body([a, b], {a: (1, 5), b: (1, 3)}, orig=page_values)
+    body = _bulk_body([a, b], {a: (1, 5), b: (1, 3)}, opened)
     response = host_client.post(_url("entry_bulk_update", stage), body)
     assert response.status_code == 409
     body = response.content.decode()
@@ -278,10 +278,12 @@ def test_bulk_update_reports_a_concurrent_edit_and_writes_nothing(host_client, s
     assert forms[b.pk].conflict
     assert body.count("table-warning") == 1
     assert 'aria-describedby="id_form-1-seed_errors"' in body
-    # Its "original" is now the stored value, so saving again is an explicit overwrite.
-    assert forms[b.pk]["orig_seed"].value() == "9"
-    assert forms[a.pk]["orig_seed"].value() == "1"
-    body2 = _bulk_body([a, b], {a: (1, 5), b: (1, 3)}, orig={a: (1, 1), b: (1, 9)})
+    assert "data-stale-reload" in body
+    # Its token is now the stored row's, so saving again is an explicit overwrite.
+    assert forms[b.pk]["token"].value() == stage_entry_tokens([b])[b]
+    assert forms[a.pk]["token"].value() == opened[a]
+    again = {a: opened[a], b: forms[b.pk]["token"].value()}
+    body2 = _bulk_body([a, b], {a: (1, 5), b: (1, 3)}, again)
     assert host_client.post(_url("entry_bulk_update", stage), body2).status_code == 302
     b.refresh_from_db()
     assert b.seed == 3
@@ -290,9 +292,10 @@ def test_bulk_update_reports_a_concurrent_edit_and_writes_nothing(host_client, s
 def test_bulk_update_does_not_conflict_on_an_untouched_row_edited_meanwhile(host_client, stage):
     a = StageEntryFactory(stage=stage, group=1, seed=1)
     b = StageEntryFactory(stage=stage, group=1, seed=2)
+    opened = stage_entry_tokens([a, b])
     with unlogged_writes("test data: a concurrent edit of one row"):
         StageEntry.objects.filter(pk=b.pk).update(seed=9)
-    body = _bulk_body([a, b], {a: (1, 5)}, orig={a: (1, 1), b: (1, 2)})
+    body = _bulk_body([a, b], {a: (1, 5)}, opened)
     # b is submitted with its old values: not a host edit, so it is left alone.
     response = host_client.post(_url("entry_bulk_update", stage), body)
     assert response.status_code == 302

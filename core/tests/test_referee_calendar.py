@@ -247,7 +247,7 @@ def test_a_stale_page_and_a_foreign_referee_are_refused(host_client, tournament,
         },
         HTTP_ACCEPT="application/json",
     )
-    assert stale.status_code == 409
+    assert stale.status_code == 409 and stale.json()["stale"] is True
     other = RefereeFactory()
     assert paint(host_client, tournament, [other]).status_code == 404
 

@@ -4,7 +4,7 @@ from django import forms
 from django.db import transaction
 from django.utils.html import format_html
 
-from core.concurrency import ModelForm
+from core.concurrency import ModelForm, TokenFormMixin, field_tokens, token_matches
 from core.forms.team import PinnedParentUniqueMixin
 from core.models import Stage, StageEntry, Team
 from core.web.widgets import PickList, team_league_group
@@ -390,15 +390,18 @@ def blank_if_none(value) -> str:
     return "" if value is None else str(value)
 
 
-class StageEntryBulkForm(forms.ModelForm):
+class StageEntryBulkForm(TokenFormMixin, forms.ModelForm):
     """Inline group / seed of one entry (#374).
 
-    ``orig_group`` / ``orig_seed`` carry the values the page was rendered with, so
-    the view can tell "the host changed this" from "someone else changed it meanwhile".
+    Its token holds a digest per field as the page showed it, so the view can tell "the host
+    changed this" (the posted value lost that digest) from "someone else changed it meanwhile"
+    (the stored value lost it). The view checks the edited fields under the stage lock
+    (``stale_fields``): a row nobody edited on this page never blocks the others.
     """
 
-    orig_group = forms.CharField(required=False, widget=forms.HiddenInput)
-    orig_seed = forms.CharField(required=False, widget=forms.HiddenInput)
+    EDITABLE = ("group", "seed")
+    use_version = False
+    check_in_clean = False
 
     class Meta:
         model = StageEntry
@@ -407,8 +410,6 @@ class StageEntryBulkForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         instance = self.instance
-        self.initial.setdefault("orig_group", blank_if_none(instance.group))
-        self.initial.setdefault("orig_seed", blank_if_none(instance.seed))
         name = instance.team.name if instance.team_id else "entry"
         for field_name, label in (("group", "Group"), ("seed", "Seed")):
             widget = self.fields[field_name].widget
@@ -417,8 +418,8 @@ class StageEntryBulkForm(forms.ModelForm):
             )
             widget.attrs["aria-label"] = f"{label} for {name}"
             self.fields[field_name].label = f"{label} ({name})"
-        for field_name in ("orig_group", "orig_seed"):
-            self.fields[field_name].widget.attrs["form"] = "bulk-form"
+        if self.token_field in self.fields:  # an id outside the stage's rows has none
+            self.fields[self.token_field].widget.attrs["form"] = "bulk-form"
 
     conflict = False
 
@@ -440,14 +441,21 @@ class StageEntryBulkForm(forms.ModelForm):
         self.conflict = True
         self._flag_invalid(("group", "seed"))
 
+    def _shown(self) -> dict:
+        """The posted token by field; empty for a page that posted none (every field counts
+        as edited, and as changed meanwhile)."""
+        return self.posted_parts(self._parts(self.instance)) or {}
+
     def changed_fields(self) -> list[str]:
-        """The fields the host edited: submitted value differs from the rendered original."""
-        return [
-            name
-            for name in ("group", "seed")
-            if blank_if_none(self.cleaned_data.get(name))
-            != (self.cleaned_data.get(f"orig_{name}") or "").strip()
-        ]
+        """The fields the host edited: the submitted value is not the one the page showed."""
+        shown = self._shown()
+        posted = field_tokens(self.instance, {n: self.cleaned_data.get(n) for n in self.EDITABLE})
+        return [name for name in self.EDITABLE if shown.get(name) != posted[name]]
+
+    def stale_fields(self, row, fields) -> list[str]:
+        """Of ``fields``, those ``row`` (as stored now) no longer holds as the page showed."""
+        shown, current = self._shown(), self._parts(row)
+        return [name for name in fields if not token_matches(current[name], shown.get(name))]
 
 
 class _BaseStageEntryBulkFormSet(forms.BaseModelFormSet):

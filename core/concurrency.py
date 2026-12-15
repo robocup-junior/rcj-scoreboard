@@ -120,6 +120,8 @@ class TokenFormMixin:
     token_extra_fields = ()
     token_required = True
     use_version = True
+    # Off for a form whose view compares single parts under its own lock (``posted_parts``).
+    check_in_clean = True
 
     @property
     def stale(self):
@@ -156,7 +158,7 @@ class TokenFormMixin:
 
     def clean(self):
         cleaned = super().clean()
-        if self.token_field not in self.fields:
+        if self.token_field not in self.fields or not self.check_in_clean:
             return cleaned
         if not self.token_required and not page_submitted(
             self.data, self.add_prefix(self.token_field)
@@ -169,14 +171,10 @@ class TokenFormMixin:
         if current is None:
             raise forms.ValidationError(FORM_STALE, code="stale")
         parts = self._parts(current)
-        posted = cleaned.get(self.token_field, "").split("|")
-        if len(posted) != len(parts) or not all(posted):
+        posted = self.posted_parts(parts)
+        if posted is None:
             raise forms.ValidationError("Reload the page before saving this edit.", code="stale")
-        changed = [
-            key
-            for key, seen in zip(parts, posted, strict=True)
-            if not token_matches(parts[key], seen)
-        ]
+        changed = [key for key in parts if not token_matches(parts[key], posted[key])]
         if changed:
             message = (
                 self.version_conflict(current)
@@ -185,6 +183,14 @@ class TokenFormMixin:
             )
             raise forms.ValidationError(message, code="stale")
         return cleaned
+
+    def posted_parts(self, parts):
+        """The posted token keyed like ``parts`` (from ``_parts``); None when the page posted
+        none it could have rendered."""
+        posted = (self.cleaned_data.get(self.token_field) or "").split("|")
+        if len(posted) != len(parts) or not all(posted):
+            return None
+        return dict(zip(parts, posted, strict=True))
 
     def version_conflict(self, current):
         return FORM_STALE
