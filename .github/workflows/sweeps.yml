@@ -2,21 +2,19 @@ name: sweeps
 
 # The exhaustive archive-lock and access-matrix sweeps, the link crawls and the migration
 # tests (marked `sweep` by conftest.py) take more than twice the CPU of the whole ci.yml gate.
-# Running them after every push slowed the next push's gate on the shared runner, so they run
-# nightly on main instead, and on demand ("Run workflow", any branch) for a change that touches
-# routes, permissions, navigation or migrations.
+# They run nightly on main, after ci.yml. There is no "Run workflow" button: in a public
+# repository only code merged to main runs on the self-hosted runner.
 on:
   schedule:
     - cron: "0 2 * * *"
-  workflow_dispatch:
 
 permissions:
   contents: read
 
-# One sweeps run at a time across all branches: the runners share one host's CPUs, and two or
+# ci and sweeps share one host's CPUs, so their nightly runs queue behind each other: two or
 # three sweeps side by side each ran past the timeout. `queue: max` keeps every waiting run.
 concurrency:
-  group: sweeps
+  group: nightly
   cancel-in-progress: false
   queue: max
 

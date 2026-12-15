@@ -38,18 +38,16 @@ House style matches `rcj-slot-manager`.
    overrides them.
 3. **Enable the stack webhook.** Stack → *Webhooks* → enable, copy the
    URL into this repo's GitHub Actions secret `PORTAINER_WEBHOOK_URL`.
-   The `deploy` job in `.github/workflows/ci.yml` POSTs to it after
-   every green build of `main`; Portainer then pulls and redeploys.
-   The repository is public, so two GitHub settings keep strangers off the
-   self-hosted runner that runs this job and the push builds:
+   `.github/workflows/deploy.yml` POSTs to it on every push to `main`;
+   Portainer then pulls and redeploys.
+   The repository is public, and the self-hosted runner only runs code on
+   `main`: the deploy on each push, and the nightly `ci.yml` and `sweeps.yml`
+   runs. No workflow runs on a pull request or has a "Run workflow" button.
+   - Only the `rcj-scoreboard-maintainers` team can update `main`, through a
+     pull request with one approving review (the repository's rulesets).
    - The organization's `portainer-runners` runner group must allow public
      repositories (*Organization settings → Actions → Runner groups*), or
      every self-hosted job waits in the queue forever.
-   - *Settings → Actions → General → Approval for running fork pull request
-     workflows* is set to *Require approval for all external contributors*.
-     `ci.yml` sends a fork PR's jobs to GitHub-hosted runners, but a fork PR
-     can edit `ci.yml` itself. Before approving a run, check that the PR
-     does not change anything under `.github/`.
 4. **Front with a TLS-terminating reverse proxy** (nginx/traefik/Caddy):
    - Forward to the stack's `APP_PORT` (default 8000).
    - Set `X-Forwarded-Proto` (and strip it from inbound requests). The
@@ -146,8 +144,9 @@ House style matches `rcj-slot-manager`.
 
 ## What happens on each deploy
 
-- CI (`lint-and-test`) must pass first; the `deploy` job only runs on
-  `push` to `main`.
+- Every push to `main` deploys; the tests do not run first. They run
+  nightly on `main` (`ci.yml`), so check the next morning's run after a
+  merge.
 - Portainer pulls the repo, rebuilds the image (dependency install and
   `collectstatic` happen at build time, off the startup critical path)
   and recreates the containers.
