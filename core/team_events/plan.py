@@ -137,37 +137,17 @@ def scope_teams(tournament, params: Params) -> list[Team]:
 def _busy(tournament, team_ids, table_ids):
     """Spans that keep teams and tables busy: games, Rescue runs and events."""
     from core.calendar.busy import holds
-    from rescue.models import RescueRun
-    from soccer.models import Match
-    from soccer.schedule.timing import effective_match_duration
 
     teams = {t: [] for t in team_ids}
     tables = {t: [] for t in table_ids}
-    games = (
-        Match.objects.filter(
-            stage__league__tournament=tournament, scheduled_start__isnull=False, is_bye=False
-        )
-        .exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
-        .select_related(
-            "stage__league__tournament__schedule_template", "stage__league__schedule_overrides"
-        )
-    )
-    for match in games:
-        span = (match.scheduled_start, match.scheduled_start + effective_match_duration(match))
-        for team_id in (match.home_team_id, match.away_team_id):
-            if team_id in teams:
-                teams[team_id].append(span)
-    # Matches and runs on the tables (core.calendar.busy, the check every write shares).
-    for hold in holds(tournament, location_ids=table_ids):
-        tables[hold.location_id].append((hold.start, hold.end))
-    from core.team_events.overlaps import run_end
-
-    for run in RescueRun.objects.filter(
-        stage__league__tournament=tournament,
-        team_id__in=list(team_ids),
-        start_time__isnull=False,
-    ).select_related("round", "map"):
-        teams[run.team_id].append((run.start_time, run_end(run)))
+    # Matches and runs of the teams or on the tables (core.calendar.busy, the check every
+    # write shares).
+    for hold in holds(tournament, location_ids=table_ids, team_ids=team_ids):
+        span = (hold.start, hold.end)
+        if hold.location_id in tables:
+            tables[hold.location_id].append(span)
+        for team_id in hold.team_ids & teams.keys():
+            teams[team_id].append(span)
     for team_id, spans in team_event_intervals(tournament, team_ids).items():
         teams.setdefault(team_id, []).extend(spans)
     for table_id, spans in field_event_spans(tournament, table_ids).items():

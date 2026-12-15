@@ -7,7 +7,7 @@ import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
-from core.tests.factories import UserFactory
+from core.tests.factories import LeagueFactory, UserFactory
 from documents.library import (
     BUNDLED,
     LibraryFileError,
@@ -19,6 +19,7 @@ from documents.library.legacy import upgrade_blocks
 from documents.models import Document, DocumentType
 from documents.tests.factories import add_document, ensure_site_library, login_host, tournament_type
 from documents.types import copy_to_tournament
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -411,3 +412,31 @@ def test_an_import_sanitizes_descriptions_and_the_button_loads_the_bundled_set(c
     assert not DocumentType.objects.filter(
         tournament__isnull=True, description__icontains="<script"
     ).exists()
+
+
+@pytest.mark.parametrize("entry", ["list", "editor"])
+def test_update_from_library_keeps_a_committees_sport_and_returns_where_it_came_from(
+    client, tournament, entry
+):
+    LeagueFactory(tournament=tournament, abbrev="SOC", league_type="soccer")
+    user = UserFactory()
+    give_permission(user, tournament, "soccer.committee")
+    client.force_login(user)
+    copy = tournament_type(tournament, "poster")
+    copy.audience = "soccer"
+    copy.save()
+    kwargs = {"slug": tournament.slug}
+    listing = reverse("documents:tournament_types", kwargs=kwargs) + "?sport=soccer"
+    page = client.get(listing)
+    if entry == "list":
+        update = next(r["update_url"] for r in page.context["types"] if r["type"] == copy)
+    else:
+        edit = next(r["url"] for r in page.context["types"] if r["type"] == copy)
+        update = client.get(edit).context["update_url"]
+    confirm = client.get(update)
+    assert confirm.status_code == 200 and confirm.context["sport"] == "soccer"
+    landed = client.post(update, follow=True)
+    assert landed.status_code == 200
+    assert landed.context["sport"] == "soccer"
+    assert landed.context["doc_type"] == copy
+    assert landed.context["cancel_url"] == listing
