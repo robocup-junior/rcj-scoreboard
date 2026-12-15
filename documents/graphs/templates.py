@@ -85,15 +85,15 @@ def library_choices(item, node, graph) -> list:
 
 def _position_label(role, used) -> str:
     kind, number = role.split("#")
-    return f"{kind.capitalize()} {number}, whichever the league has" + (
+    return f"{kind.capitalize()} {number} (by order in the league)" + (
         IN_GRAPH if role in used else ""
     )
 
 
 def apply_library_pick(node, graph, before) -> list[str]:
-    """After a site graph's ``assessed`` node got a template: its name (and the chain's names that
-    carry it) follows the template when it was empty, a placeholder (``Document 1``) or the previous
-    template's name."""
+    """After a site graph's ``assessed`` node got a template: its name follows the template when it
+    was empty, a placeholder (``Document 1``) or the previous template's name. (The editor takes
+    only the node back from an Apply, so the chain's other names are left; adoption renames them.)"""
     pick, previous = _part(node), _part(before)
     match = TEMPLATE_ROLE.match(pick)
     if pick == previous or not match:
@@ -102,13 +102,8 @@ def apply_library_pick(node, graph, before) -> list[str]:
     old_match = TEMPLATE_ROLE.match(previous)
     old_name = _template_name(old_match[1], old_match[2], "") if old_match else ""
     old = before.get("label", "")
-    if not name or not (old in ("", old_name) or PLACEHOLDER.match(old)):
-        return []
-    prefix = node["id"].removesuffix("_item")
-    for other in graph["nodes"]:
-        if old and (other is node or other["id"].startswith(prefix + "_")):
-            other["label"] = other["label"].replace(old, name)
-    node["label"] = name
+    if name and (old in ("", old_name) or PLACEHOLDER.match(old)):
+        node["label"] = name
     return []
 
 

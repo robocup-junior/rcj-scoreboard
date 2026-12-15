@@ -52,12 +52,14 @@ def test_a_template_node_takes_the_leagues_document_made_from_it_and_a_position_
     poster_copy, tdp_copy = (tournament_type(tournament, k) for k in ("poster", "tdp"))
     poster, tdp = add_document(league, poster_copy), add_document(league, tdp_copy)
     graph = site_graph(role(site_type("tdp")), "document#1", prefix="x")
+    graph["nodes"][0]["label"] = "Renamed by the editor's pick"  # the chain keeps "Document 1 in %"
 
     adopted = adopt.adopt(graph, league)
 
     # The template node follows the copy's uid to the TDP; "document#1" is the first document
     # that no template node took, not the first document.
     assert picks(adopted) == [f"document:{tdp.pk}", f"document:{poster.pk}"]
+    assert "Team description paper in %" in [n["label"] for n in adopted["nodes"]]
     assert f"document_{tdp.pk}_trim" in [n["id"] for n in adopted["nodes"]]
 
 
@@ -139,7 +141,7 @@ def test_the_picker_lists_the_site_templates_for_the_graphs_sport(tournament):
     assert "document#1" in options
 
 
-def test_a_pick_names_the_node_and_its_chain_after_the_template():
+def test_a_pick_names_the_node_after_the_template():
     template = DocumentTypeFactory(name="Poster")
     graph = site_graph("document#1", prefix="doc")
     node = graph["nodes"][0]
@@ -149,7 +151,6 @@ def test_a_pick_names_the_node_and_its_chain_after_the_template():
     templates.apply_library_pick(node, graph, before)
 
     assert node["label"] == "Poster"
-    assert "Poster in %" in [n["label"] for n in graph["nodes"]]
 
 
 def test_a_node_with_hand_filled_text_or_a_deleted_template_is_flagged_and_a_position_is_not():

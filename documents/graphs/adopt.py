@@ -10,6 +10,7 @@ assessed nodes.
 """
 
 import copy
+import re
 
 from core.rule_graph import model
 from core.rule_graph.catalogue import form_questions, ports_of, weighted_entries
@@ -27,6 +28,8 @@ from documents.graphs.parts import (
     question_rows,
 )
 from documents.graphs.templates import uid_of
+
+PLACEHOLDER_IN = re.compile(r"^(Document|Interview)( \d+)? in %$")
 
 
 class Index:
@@ -148,6 +151,8 @@ def _rebind(graph, bindings) -> None:
                 ids[node["id"]] = new + node["id"][len(old) :]
             if (carrier or owned) and role_label:
                 node["label"] = node["label"].replace(role_label, part.label)
+            if owned and TEMPLATE_ROLE.match(role) and PLACEHOLDER_IN.match(node["label"]):
+                node["label"] = f"{part.label} in %"  # the chain's "Document 1 in %" placeholder
     for node in graph["nodes"]:
         for role, part in moves.items():
             if node["type"] in ITEMS and node["settings"].get("part") == role:
