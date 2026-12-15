@@ -61,7 +61,7 @@ def library_choices(item, node, graph) -> list:
     stored = _part(node)
     groups = []
     for title, kind in (("Document templates", DOCUMENT), ("Interview templates", INTERVIEW)):
-        rows = _site_templates(kind).order_by("name", "year", "pk")
+        rows = _site_templates(kind).order_by("name", "pk")
         if entry is not None:
             rows = rows.filter(audience__in=["", entry.league_type])
         options = []

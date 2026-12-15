@@ -9,6 +9,7 @@ from documents.graphs.bundled import TEMPLATE_ROLE
 from documents.graphs.parts import DOCUMENT, INTERVIEW, Part
 from documents.models import ScoringGraph
 from documents.tests.factories import DocumentTypeFactory, add_document, site_type, tournament_type
+from documents.types import copy_to_tournament
 from interviews.templates_lib import copy_to_tournament as copy_interview_template
 from interviews.tests.factories import InterviewFactory, InterviewTemplateFactory
 
@@ -25,7 +26,10 @@ def site_graph(*keys, prefix=None):
     graph = bundled.new_graph("Site")
     for n, key in enumerate(keys):
         kind = DOCUMENT if key.startswith("document") else INTERVIEW
-        chain = bundled.chain_for(Part(key, "Placeholder", kind), prefix=prefix and f"{prefix}{n}")
+        chain = bundled.chain_for(
+            Part(key, "Document 1" if kind == DOCUMENT else "Interview", kind),
+            prefix=prefix and f"{prefix}{n}",
+        )
         bundled.add_chain(graph, chain)
     return graph
 
@@ -82,12 +86,11 @@ def test_a_template_with_no_single_counting_document_is_left_out_and_said_so(
 ):
     copy = tournament_type(tournament, "poster")
     other = add_document(league, tournament_type(tournament, "tdp"))
-    made = {
-        "none": [],
-        "several": [add_document(league, copy, "One"), add_document(league, copy, "Two")],
-        "not_counting": [add_document(league, copy)],
-    }[arrangement]
-    if arrangement == "not_counting":
+    made = []
+    if arrangement == "several":
+        made = [add_document(league, copy, "One"), add_document(league, copy, "Two")]
+    elif arrangement == "not_counting":
+        made = [add_document(league, copy)]
         made[0].counts_toward_ranking = False
         made[0].save()
     graph = site_graph(role(site_type("poster")))
@@ -118,7 +121,7 @@ def test_the_picker_lists_the_site_templates_for_the_graphs_sport(tournament):
     soccer = DocumentTypeFactory(name="Soccer poster", audience="soccer")
     shared = DocumentTypeFactory(name="Shared form", audience="", year=None)
     DocumentTypeFactory(name="Rescue poster", audience="rescue")
-    tournament_type(tournament, "poster")  # a tournament's copy is not a library template
+    copy_to_tournament([soccer], tournament)  # a tournament's copy is not a library template
     interview = InterviewTemplateFactory(
         tournament=None, name="Soccer interview", audience="soccer"
     )

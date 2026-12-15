@@ -1,6 +1,7 @@
 """The template library as a file, the Library table and the two "update" actions."""
 
 import json
+import uuid
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -68,7 +69,7 @@ def test_import_updates_a_template_by_name_year_and_sport_and_adds_the_rest():
     data = _bundled()
     poster = next(t for t in data["templates"] if t["name"] == "Poster (PDF upload)")
     poster["late_penalty_percent"] = 3
-    data["templates"].append({**poster, "name": "A brand new one"})
+    data["templates"].append({**poster, "uid": str(uuid.uuid4()), "name": "A brand new one"})
     added, updated = import_library(json.dumps(data))
     assert (added, updated) == (1, len(data["templates"]) - 1)
     assert (
