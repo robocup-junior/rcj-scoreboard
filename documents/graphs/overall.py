@@ -26,6 +26,7 @@ from documents.graphs.adopt import (
     merge_questions,
     stage_carriers_of,
 )
+from documents.graphs.bundled import TEMPLATE_ROLE
 from documents.graphs.parts import (
     CHALLENGE,
     DOCUMENT,
@@ -196,13 +197,17 @@ def decimal_of(value) -> Decimal:
     return Decimal(value.numerator) / Decimal(value.denominator)
 
 
-def _stored(league) -> dict | None:
+def _stored(league, parts=None) -> dict | None:
+    """The league's own graph if it passes the check, with the nodes that name a template bound
+    to the league's documents made from it (nothing is written)."""
     row = RankingSettings.objects.filter(league=league).select_related("scoring_graph").first()
     if row is None or row.scoring_graph is None:
         return None
     try:
         definition = row.scoring_graph.definition
-        return None if errors(check(model.read(definition))) else definition
+        if errors(check(model.read(definition))):
+            return None
+        return adopting.link_templates(definition, league, parts)
     except model.GraphFormatError:
         return None
 
@@ -215,7 +220,7 @@ def default_graph(league, parts=None) -> dict:
 
 def graph_of(league, parts=None) -> dict:
     """The league's own graph when it has one that passes the check, else the bundled one."""
-    return _stored(league) or default_graph(league, parts)
+    return _stored(league, parts) or default_graph(league, parts)
 
 
 @dataclass
@@ -346,7 +351,8 @@ def _removed(graph, parts) -> dict[str, list[dict]]:
     out: dict = {}
     for node in graph["nodes"]:
         key = node["settings"].get("part") if node["type"] in ITEMS else None
-        if isinstance(key, str) and key and key not in keys:
+        # A node that names a template is unlinked, not removed: ``templates.template_problems``.
+        if isinstance(key, str) and key and key not in keys and not TEMPLATE_ROLE.match(key):
             out.setdefault(key, []).append(node)
     return out
 

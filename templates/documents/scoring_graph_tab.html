@@ -1,6 +1,6 @@
 {% extends "rule_graph/editor.html" %}
 {% load ui picklist_tags %}
-{# The editor of one league's scoring graph (documents/graphs/tab.py), opened from the Scoring graph list of a Ranking page: the tab bar, the library card (its own forms, so they sit before the editor's form), then the editor with the League parts and Try these changes cards. #}
+{# The editor of one league's scoring graph (documents/graphs/tab.py), opened from the Scoring graph list of a Ranking page: the tab bar, the library card (its own forms, so they sit before the editor's form), then the editor with the Add the missing parts button and the Try these changes card. #}
 {% block page_title %}Scoring graph · {{ graph_league.name }} · Ranking · {% endblock %}
 {% block tournament_heading %}Scoring graph · {{ graph_league.name }}{% endblock %}
 {% block topbar_crumbs_extra %}<span class="sep">/</span><a href="{{ back_url }}">Scoring graph</a><span class="sep">/</span><span class="cur">{{ graph_league.name }}</span>{% endblock %}
@@ -34,12 +34,8 @@
 {% block canvas_inputs %}Inputs on the left are what the reviewers, interviewers and the league give; they flow through calculations into the score.{% endblock %}
 
 {% block editor_extra %}
-{% card title="League parts" id="rg-parts-card" %}
-  <p class="card-intro">What {{ graph_league.abbrev }}'s ranking is made of. A part the graph lacks adds nothing to the score.</p>
-  <ul class="list-unstyled mb-2">{% for part in league_parts %}<li>{% if part.node %}<button type="button" class="btn btn-sm btn-link text-start p-0" data-rg-problem data-node="{{ part.node }}">{{ part.label }}</button>{% else %}{{ part.label }}{% endif %} <span class="pill {% if part.ok %}ok{% else %}warn{% endif %}">{{ part.status }}</span></li>{% endfor %}</ul>
-  {% if writable %}<button type="submit" name="action" value="sync_parts" class="btn btn-sm btn-outline-secondary">Add the missing parts</button>
-  <span class="muted small">{% if missing_parts %}Adds: {{ missing_parts|join:", " }}.{% else %}Nothing is missing.{% endif %}</span>{% endif %}
-{% endcard %}
+{% if writable %}<p class="mb-3"><button type="submit" name="action" value="sync_parts" class="btn btn-sm btn-outline-secondary">Add the missing parts</button>
+  <span class="muted small">{% if missing_parts %}Adds: {{ missing_parts|join:", " }}.{% else %}Nothing is missing.{% endif %}</span></p>{% endif %}
 {% if can_preview %}
 {% card title="Try these changes" id="rg-try-card" %}
   <p class="muted">Score {{ graph_league.abbrev }}'s teams with the changes on this page, before you save them. Nothing is stored.</p>

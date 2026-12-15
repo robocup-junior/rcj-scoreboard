@@ -12,6 +12,7 @@ or a template the league has no single document of.
 """
 
 import re
+from collections import Counter
 
 from core.league_catalog import BY_KEY
 from core.rule_graph.check import Problem
@@ -51,7 +52,7 @@ def _site_templates(kind):
     )
 
 
-def _template_name(kind, uid, fallback) -> str:
+def template_name(kind, uid, fallback) -> str:
     row = _site_templates(kind).filter(uid=uid).first()
     return row.name if row else fallback
 
@@ -107,9 +108,9 @@ def apply_library_pick(node, graph, before) -> list[str]:
     match = TEMPLATE_ROLE.match(pick)
     if pick == previous or not match:
         return []
-    name = _template_name(match[1], match[2], "")
+    name = template_name(match[1], match[2], "")
     old_match = TEMPLATE_ROLE.match(previous)
-    old_name = _template_name(old_match[1], old_match[2], "") if old_match else ""
+    old_name = template_name(old_match[1], old_match[2], "") if old_match else ""
     old = before.get("label", "")
     if name and (old in ("", old_name) or PLACEHOLDER.match(old)):
         node["label"] = name
@@ -158,42 +159,49 @@ def library_problems(graph) -> list[Problem]:
     return problems
 
 
-def template_problems(definition, league) -> list[Problem]:
-    """Notes about the template nodes of the library graph ``definition`` that a league cannot
-    take: no document made from the template, several (none is taken: no silent wrong match), or
-    one that does not count toward the ranking."""
-    counting = {(p.kind, p.item.pk) for p in parts_of(league) if p.judged}
+def template_problems(graph, league) -> list[Problem]:
+    """Errors for the nodes of a league's graph that still name a template (``document#<uid>``)
+    instead of a document: the league has no document made from it, several, or one that does not
+    count toward the ranking. The node stays, unlinked, and scores 0 for every team; it never
+    stops the ranking or a Save. Making the document links it the next time the graph is read."""
     made = made_from(league)
+    counting = {(p.kind, p.item.pk) for p in parts_of(league) if p.judged}
+    named = Counter(_part(n) for n in graph["nodes"] if n["type"] == "assessed")
     problems = []
-    seen = set()
-    for node in definition["nodes"]:
+    for node in graph["nodes"]:
         match = TEMPLATE_ROLE.match(_part(node)) if node["type"] == "assessed" else None
-        if not match or match[0] in seen:
+        if not match:
             continue
-        seen.add(match[0])
         kind, uid = match[1], match[2]
-        name = _template_name(kind, uid, node.get("label") or "a template")
+        name = template_name(kind, uid, node.get("label") or "a template")
         items = made.get((kind, uid), [])
         label = KIND_NAMES[kind]
-        if not items:
-            code, message = (
+        if named[_part(node)] > 1:
+            code, why = "template-twice", f"Another node names “{name}” too, so neither is linked."
+        elif not items:
+            code, why = (
                 "template-none",
-                f"The library graph scores “{name}”, but no {label} of this league is made from "
-                "that template, so it is left out.",
+                f"No {label} of this league is made from “{name}”. Add one from that template to "
+                "link this node, or delete the node.",
             )
         elif len(items) > 1:
-            code, message = (
+            code, why = (
                 "template-several",
                 f"{len(items)} {label}s of this league are made from “{name}” "
-                f"({', '.join(i.name for i in items)}), so none is taken for it.",
+                f"({', '.join(i.name for i in items)}), so none is linked. Keep one, or delete "
+                "this node.",
             )
         elif (kind, items[0].pk) not in counting:
-            code, message = (
+            code, why = (
                 "template-not-counting",
                 f"“{items[0].name}” is made from “{name}” but does not count toward the ranking, "
-                "so it is left out.",
+                "so it is not linked. Make it count, or delete this node.",
             )
         else:
             continue
-        problems.append(Problem("note", code, message))
+        message = (
+            f"“{node.get('label') or node['id']}” is not linked to a {label}. {why} "
+            "Until then it adds 0 points for every team."
+        )
+        problems.append(Problem("error", code, message, nodes=[node["id"]], blocking=False))
     return problems

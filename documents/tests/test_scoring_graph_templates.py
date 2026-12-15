@@ -76,42 +76,62 @@ def test_a_document_still_traces_to_its_template_when_the_library_template_is_go
 
 
 @pytest.mark.parametrize(
-    ("arrangement", "code"),
+    ("arrangement", "code", "words"),
     [
-        ("none", "template-none"),
-        ("several", "template-several"),
-        ("not_counting", "template-not-counting"),
+        ("none", "template-none", "No document of this league"),
+        ("several", "template-several", "One, Two"),
+        ("several_one_counting", "template-several", "One, Two"),
+        ("not_counting", "template-not-counting", "does not count"),
     ],
 )
-def test_a_template_with_no_single_counting_document_is_left_out_and_said_so(
-    tournament, league, arrangement, code
+def test_a_template_node_with_no_single_counting_document_stays_unlinked_with_an_error(
+    tournament, league, arrangement, code, words
 ):
     copy = tournament_type(tournament, "poster")
     other = add_document(league, tournament_type(tournament, "tdp"))
     made = []
-    if arrangement == "several":
+    if arrangement.startswith("several"):
         made = [add_document(league, copy, "One"), add_document(league, copy, "Two")]
-    elif arrangement == "several_one_counting":
-        made = [add_document(league, copy, "One"), add_document(league, copy, "Two")]
+    if arrangement == "several_one_counting":
         made[1].counts_toward_ranking = False
         made[1].save()
-    elif arrangement == "not_counting":
+    if arrangement == "not_counting":
         made = [add_document(league, copy)]
         made[0].counts_toward_ranking = False
         made[0].save()
-    graph = site_graph(role(site_type("poster")))
+    graph = site_graph(role(site_type("poster")), prefix="x")
 
     adopted = adopt.adopt(graph, league)
 
-    # Never a guess: no node holds a document of the template; the ones that count join unwired.
-    taken = (
-        {f"document:{d.pk}" for d in made if d.counts_toward_ranking} if len(made) > 1 else set()
-    )
-    assert set(picks(adopted)) == {f"document:{other.pk}"} | taken
-    [problem] = templates.template_problems(graph, league)
-    assert problem.code == code
-    if len(made) > 1:
-        assert "One" in problem.message and "Two" in problem.message
+    # The node and its chain stay as written; the league's counting documents join unwired.
+    counting = {f"document:{d.pk}" for d in [other, *made] if d.counts_toward_ranking}
+    assert set(picks(adopted)) == {role(site_type("poster")), *counting}
+    assert "x0_item" in [n["id"] for n in adopted["nodes"]]
+    [problem] = templates.template_problems(adopted, league)
+    assert (problem.code, problem.nodes, problem.level) == (code, ["x0_item"], "error")
+    assert words in problem.message and "0 points" in problem.message
+    assert problem.blocking is False
+
+
+def test_an_unlinked_node_links_when_the_document_is_made_and_not_before(tournament, league):
+    graph = adopt.adopt(site_graph(role(site_type("poster")), prefix="x"), league)
+    assert adopt.link_templates(graph, league) == graph
+
+    document = add_document(league, tournament_type(tournament, "poster"))
+    linked = adopt.link_templates(graph, league)
+
+    assert picks(linked) == [f"document:{document.pk}"]
+    assert f"document_{document.pk}_trim" in [n["id"] for n in linked["nodes"]]
+    assert templates.template_problems(linked, league) == []
+
+
+def test_two_nodes_naming_one_template_are_both_unlinked_even_with_its_document(tournament, league):
+    add_document(league, tournament_type(tournament, "poster"))
+    graph = site_graph(role(site_type("poster")), role(site_type("poster")), prefix="x")
+
+    adopted = adopt.adopt(graph, league)
+
+    assert [p.code for p in templates.template_problems(adopted, league)] == ["template-twice"] * 2
 
 
 def test_an_interview_node_takes_the_interview_made_from_its_template(tournament, league):

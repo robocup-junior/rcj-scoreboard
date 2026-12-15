@@ -11,6 +11,7 @@ assessed nodes.
 
 import copy
 import re
+from collections import Counter
 
 from core.rule_graph import model
 from core.rule_graph.catalogue import form_questions, ports_of, weighted_entries
@@ -90,16 +91,20 @@ def _roles(graph) -> set[str]:
     }
 
 
-def _bindings(roles, parts, made) -> dict:
+def _bindings(graph, parts, made) -> dict:
     """``{role: Part | None}``: a template role is the part of the one document or interview made
-    from that template (``made``: ``templates.made_from``), none when there are none or several;
-    the n-th ``kind#n`` role is the league's n-th part of that kind that no template role took."""
+    from that template (``made``: ``templates.made_from``) when it counts, else ``None`` (the node
+    stays, unlinked); a template named by two nodes is unlinked too. The n-th ``kind#n`` role is
+    the league's n-th part of that kind that no template role took."""
+    roles = _roles(graph)
+    named = Counter(n["settings"].get("part") for n in graph["nodes"] if n["type"] in ITEMS)
     part_of = {(p.kind, p.item.pk): p for p in parts if p.judged}
     out = {}
     for role in roles:
         if match := TEMPLATE_ROLE.match(role):
             items = made.get((match[1], match[2]), [])
-            out[role] = part_of.get((match[1], items[0].pk)) if len(items) == 1 else None
+            one = len(items) == 1 and named[role] == 1
+            out[role] = part_of.get((match[1], items[0].pk)) if one else None
     taken = {p.key for p in out.values() if p is not None}
     by_kind = {
         kind: [p for p in parts if p.kind == kind and p.key not in taken]
@@ -303,14 +308,42 @@ def merge_questions(graph, parts) -> None:
         node["settings"]["questions"] = kept + [r for k, r in rows.items() if k not in known]
 
 
-def adopt(definition, league, parts=None) -> dict:
-    """A copy of the library graph ``definition`` for ``league``'s parts (``parts_of(league)``)."""
+def has_template_nodes(graph) -> bool:
+    return any(TEMPLATE_ROLE.match(role) for role in _roles(graph))
+
+
+def link_templates(definition, league, parts=None) -> dict:
+    """``definition`` with each node that names a template (``document#<uid>``) bound to the
+    league's document made from it, when there now is exactly one that counts. Nodes the league
+    has no such document for stay as they are (``templates.template_problems`` says why). The
+    league's graph goes through this whenever it is read, so a document made later is found
+    without any step."""
+    if not has_template_nodes(definition):
+        return definition
     graph = copy.deepcopy(definition)
     parts = parts_of(league) if parts is None else parts
-    bindings = _bindings(_roles(graph), parts, made_from(league))
+    bindings = {
+        role: part
+        for role, part in _bindings(graph, parts, made_from(league)).items()
+        if part is not None and TEMPLATE_ROLE.match(role)
+    }
+    if not bindings:
+        return definition
+    _rebind(graph, bindings)
+    merge_questions(graph, parts)
+    return model.read(graph)
+
+
+def adopt(definition, league, parts=None) -> dict:
+    """A copy of the library graph ``definition`` for ``league``'s parts (``parts_of(league)``).
+    A node that names a template stays when the league has no single counting document made from
+    it: unlinked, it scores 0 (its inputs are empty) until a document is made or it is deleted."""
+    graph = copy.deepcopy(definition)
+    parts = parts_of(league) if parts is None else parts
+    bindings = _bindings(graph, parts, made_from(league))
     doomed = set()
     for role, part in bindings.items():
-        if part is None:
+        if part is None and not TEMPLATE_ROLE.match(role):
             doomed |= {n["id"] for n in carriers_of(graph, role)}
     _remove(graph, _cascade(graph, doomed))
     _rebind(graph, bindings)

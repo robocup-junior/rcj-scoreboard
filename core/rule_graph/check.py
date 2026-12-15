@@ -38,6 +38,9 @@ class Problem:
     nodes: list = field(default_factory=list)
     links: list = field(default_factory=list)
     field: str = ""  # pop-up field key ("port:score", "table", "value"), or ""
+    #: An error that is shown (red, on the node) but does not stop a Save or a preview: the graph
+    #: still works, the page only tells what is wrong with it.
+    blocking: bool = True
 
     def as_json(self) -> dict:
         return {
@@ -51,7 +54,7 @@ class Problem:
 
 
 def errors(problems: list[Problem]) -> list[Problem]:
-    return [p for p in problems if p.level == "error"]
+    return [p for p in problems if p.level == "error" and p.blocking]
 
 
 def _type_label(type_id) -> str:

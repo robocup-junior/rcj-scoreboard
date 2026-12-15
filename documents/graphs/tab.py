@@ -2,7 +2,7 @@
 
 ``ScoringEditorMixin`` is the rule graph editor for scoring graphs (``scope_of`` is ``ranking``);
 the site library's editor uses it as is. ``ScoringGraphTabMixin`` adds what only a league's graph
-has: the league switcher, the League parts card, "Try these changes" on the league's teams and the
+has: the league switcher, the Add the missing parts button, "Try these changes" on the league's teams and the
 library card (Based on, Update from library, Start from another library graph). A sport's Ranking
 page mixes it into its page class (``rescue.ranking_page``, ``soccer.results.ranking_page``).
 """
@@ -72,8 +72,7 @@ class ScoringEditorMixin(EditorMixin):
         found = super().problems_of(item, graph)
         if league := self.league_of_item(item):
             found = [*found, *overall.part_problems(graph, overall.parts_of(league))]
-            if item.source_id:
-                found += templates.template_problems(item.source.definition, league)
+            found += templates.template_problems(graph, league)
         else:
             found = [*found, *templates.library_problems(graph)]
         return found
@@ -147,6 +146,12 @@ class ScoringGraphEditMixin(RankingPageMixin, ScoringEditorMixin):
     def rule_set(self):
         return self.item
 
+    def stored_graph(self, rule_set):
+        """The stored graph as the league is scored with it: a node that names a template is bound
+        to the league's document made from it once there is one. It is stored by the next Save."""
+        graph = super().stored_graph(rule_set)
+        return adopt.link_templates(graph, self.graph_league) if graph is not None else None
+
     def league_of_item(self, item):
         return self.graph_league
 
@@ -217,16 +222,18 @@ class ScoringGraphEditMixin(RankingPageMixin, ScoringEditorMixin):
         if item is None:
             return ctx
         league = self.graph_league
-        parts = [
-            {"label": label, "status": status, "node": node, "ok": status == "counts"}
-            for label, status, node in overall.part_status(league, json.loads(kwargs["graph_text"]))
+        missing = [
+            label
+            for label, _status, node in overall.part_status(
+                league, json.loads(kwargs["graph_text"])
+            )
+            if not node
         ]
         ctx.update(
             base_template="tournament/_base_tournament.html",
             start_full=True,
             graph_league=league,
-            league_parts=parts,
-            missing_parts=[p["label"] for p in parts if not p["node"]],
+            missing_parts=missing,
             can_preview=not self.tournament.is_archived,
             source=item.source,
             other_rows=[
@@ -247,9 +254,9 @@ def _graph_text(league, own) -> str:
     if own.source is None:
         return "Own graph (no library graph)"
     try:
-        same = graph_model.canonical(own.definition) == graph_model.canonical(
-            adopt.adopt(own.source.definition, league)
-        )
+        same = graph_model.canonical(
+            adopt.link_templates(own.definition, league)
+        ) == graph_model.canonical(adopt.adopt(own.source.definition, league))
     except graph_model.GraphFormatError:
         same = False
     return f"Library: {own.source.name} ({own.source.year}) \u00b7 " + (
@@ -259,15 +266,15 @@ def _graph_text(league, own) -> str:
 
 def _problem_count(league, own) -> int:
     """The errors of the league's graph plus the notes about its parts."""
-    graph = own.definition if own is not None else overall.graph_of(league)
+    graph = (
+        overall.graph_of(league) if own is None else adopt.link_templates(own.definition, league)
+    )
     try:
         found = errors(check(graph_model.read(graph)))
     except graph_model.GraphFormatError:
         return 1
     notes = overall.part_problems(graph, overall.parts_of(league))
-    if own is not None and own.source_id:
-        notes += templates.template_problems(own.source.definition, league)
-    return len(found) + len(notes)
+    return len(found) + len(notes) + len(templates.template_problems(graph, league))
 
 
 class ScoringGraphListMixin(RankingPageMixin):

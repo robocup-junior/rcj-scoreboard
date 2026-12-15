@@ -8,18 +8,21 @@ part keys (``document:<pk>``, ``interview:<pk>``, ``stage:<pk>``, ``gameplay``).
 from __future__ import annotations
 
 from core.web.widgets import PickGroup
+from documents.graphs.bundled import TEMPLATE_ROLE
 from documents.graphs.parts import (
     DOCUMENT,
     INTERVIEW,
     parts_of,
     question_rows,
 )
+from documents.graphs.templates import template_name
 from documents.models import Document
 from interviews.models import Interview
 
 REMOVED = " (removed from the league)"
 NOT_COUNTING = " (not counting)"
 IN_GRAPH = " (in the graph)"
+UNLINKED = " (no document of this league yet)"
 
 
 def _pick(node) -> str:
@@ -43,6 +46,9 @@ def _removed(node, known) -> list[tuple[str, str]]:
     stored = _pick(node)
     if not stored or stored in known:
         return []
+    if match := TEMPLATE_ROLE.match(stored):  # a site graph's template, no document of it yet
+        name = template_name(match[1], match[2], node.get("label") or stored)
+        return [(stored, f"{name}{UNLINKED}")]
     return [(stored, f"{node.get('label') or stored}{REMOVED}")]
 
 

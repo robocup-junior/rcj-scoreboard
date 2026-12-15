@@ -8,9 +8,15 @@ from django.urls import reverse
 
 from core.rule_graph.model import content_hash
 from core.tests.factories import LeagueFactory
-from documents.graphs import bundled, choices, library
+from documents.graphs import adopt, bundled, choices, library, overall
 from documents.models import RankingSettings, ScoringGraph
-from documents.tests.factories import DocumentFactory, ReviewBlockFactory, ReviewQuestionFactory
+from documents.tests.factories import (
+    DocumentFactory,
+    DocumentTypeFactory,
+    ReviewBlockFactory,
+    ReviewQuestionFactory,
+    add_document,
+)
 from interviews.tests.factories import InterviewFactory
 
 pytestmark = pytest.mark.django_db
@@ -247,16 +253,12 @@ def test_a_stored_pick_the_league_lost_still_shows(ir_league):
     assert options[0] == ("document:999999", "Old poster (removed from the league)")
 
 
-def test_the_parts_card_says_what_counts_and_what_the_graph_lacks(
-    host_client, tournament, ir_league
-):
+def test_add_the_missing_parts_lists_what_the_graph_lacks(host_client, tournament, ir_league):
     library.ensure_graph(ir_league)
     judged_document(ir_league, "Poster", "Look")
 
     page = host_client.get(tab_url(tournament, ir_league))
 
-    rows = {r["label"]: (r["status"], bool(r["node"])) for r in page.context["league_parts"]}
-    assert rows == {"Gameplay": ("counts", True), "Poster": ("missing from the graph", False)}
     assert page.context["missing_parts"] == ["Poster"]
 
 
@@ -345,3 +347,81 @@ def test_the_editor_names_the_league_and_links_back_to_the_list(host_client, tou
     html = page.content.decode()
     assert f"Scoring graph \u00b7 {ir_league.name}" in html
     assert f'<a href="{tab_url(tournament)}">Scoring graph</a>' in html
+
+
+@pytest.fixture
+def template_graph(ir_league, row):
+    """The league's graph started from a library graph whose first document node names the
+    "Poster" template; the league has no document from it. Returns ``(template, league row)``."""
+    template = DocumentTypeFactory(name="Poster", audience="soccer", counts_toward_ranking=True)
+    node = next(n for n in row.definition["nodes"] if n["settings"].get("part") == "document#1")
+    node["settings"]["part"] = f"document#{template.uid}"
+    row.save()
+    library.copy_to_league(row, ir_league)
+    return template
+
+
+def template_errors(page):
+    return [p for p in page.context["problems"] if p["code"].startswith("template-")]
+
+
+def made_document(tournament, league, template):
+    from documents.types import copy_to_tournament
+
+    [copy] = copy_to_tournament([template], tournament)
+    return add_document(league, copy)
+
+
+def test_an_unlinked_template_node_is_kept_with_an_error_and_never_blocks_scoring_or_saving(
+    host_client, tournament, ir_league, template_graph
+):
+    page = host_client.get(tab_url(tournament, ir_league))
+
+    [error] = template_errors(page)
+    assert error["level"] == "error" and "0 points" in error["message"]
+    assert error["nodes"] == ["document_1_item"]
+    node = next(n for n in own_graph(ir_league).definition["nodes"] if n["id"] == "document_1_item")
+    [first, *_] = choices.assessed_choices(ir_league, node, own_graph(ir_league).definition)
+    assert first == (node["settings"]["part"], "Poster (no document of this league yet)")
+    assert f"document#{template_graph.uid}" in page.context["graph_text"]
+    assert overall.evaluate(ir_league).error == ""  # scored; the node adds nothing
+    url = tab_url(tournament, ir_league)
+    base = own_graph(ir_league).definition
+    assert save(host_client, url, base, base).status_code == 302
+
+
+def test_the_node_links_to_the_document_made_later_and_a_save_keeps_the_link(
+    host_client, tournament, ir_league, template_graph
+):
+    document = made_document(tournament, ir_league, template_graph)
+
+    page = host_client.get(tab_url(tournament, ir_league))
+
+    assert template_errors(page) == []
+    assert f"document:{document.pk}" in page.context["graph_text"]
+    assert f"document:{document.pk}" in str(overall.graph_of(ir_league))
+    stored = own_graph(ir_league).definition  # nothing was written by the reads
+    assert f"document#{template_graph.uid}" in json.dumps(stored)
+    saved = json.loads(page.context["graph_text"])
+    saved["nodes"][0]["pos"]["x"] += 10
+    assert save(host_client, tab_url(tournament, ir_league), saved, stored).status_code == 302
+    assert f"document:{document.pk}" in json.dumps(own_graph(ir_league).definition)
+
+
+def test_deleting_the_unlinked_node_removes_its_error_and_update_from_library_brings_it_back(
+    host_client, tournament, ir_league, template_graph
+):
+    url = tab_url(tournament, ir_league)
+    stored = own_graph(ir_league).definition
+    chain = {n["id"] for n in stored["nodes"] if n["id"].startswith("document_1")}
+    graph = copy.deepcopy(stored)
+    adopt._remove(graph, adopt._cascade(graph, chain))
+    assert save(host_client, url, graph, stored).status_code == 302
+
+    assert template_errors(host_client.get(url)) == []
+    assert f"document#{template_graph.uid}" not in json.dumps(own_graph(ir_league).definition)
+
+    host_client.post(url, {"action": "update_library"})
+
+    page = host_client.get(url)
+    assert [e["code"] for e in template_errors(page)] == ["template-none"]
