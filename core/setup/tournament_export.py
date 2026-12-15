@@ -79,6 +79,8 @@ _LEFT_OUT = {
     "core.League.day_ends_at": PLANNING,
     "core.League.table_type": "default for new fields; each field's table type is exported",
     "core.League.catalog_key": "catalog entry the league was created from; its name and type are exported",
+    "core.League.document_deadline": "default for new documents, not a competition record",
+    "core.League.document_deadline_zone": "default for new documents, not a competition record",
     "core.League.created_at": BOOKKEEPING,
     "core.Stage.created_at": BOOKKEEPING,
     "core.StageEntry.entered_at": BOOKKEEPING,
