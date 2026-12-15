@@ -175,8 +175,9 @@ migrations, `urls.py`, `conftest.py` or the lockfile runs everything, and so doe
 more than 60% of the tests. Other non-Python files follow `tests/impact_rules.toml`; a file no
 rule covers runs everything. A change in a file with a `functools.cache` function, or to a
 function called from module-level code or `AppConfig.ready`, selects more tests, and code run by
-a module- or session-scoped fixture counts for every test that requests it. The `sweep` tests
-are skipped unless you add `--with-sweeps -m ""`, and browser tests never run. The selection and
+a module- or session-scoped fixture counts for every test that requests it. The map is recorded
+under the `-m 'not sweep'` from `addopts`, so it holds no `sweep` test: they stay deselected as
+in a plain run, and with `-m ""` all of them run. Browser tests never run. The selection and
 what each changed file selected are written to `~/.cache/rcj-impact/state/`.
 
 The plugin also works without the script: `uv run pytest --impact-record -n auto` records

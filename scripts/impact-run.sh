@@ -17,7 +17,8 @@
 #
 # It runs everything when the change touches models, migrations, settings, urls.py, apps.py,
 # signals.py, conftest.py, pyproject.toml or uv.lock, or a non-Python file that no rule in
-# tests/impact_rules.toml covers. Sweep tests are skipped; `--with-sweeps -m ""` adds them.
+# tests/impact_rules.toml covers. The map holds no sweep tests: they are deselected as in a plain
+# run, and `-m ""` runs all of them.
 # Browser tests (tests/browser) never run here. A selected run is a progress signal; the full
 # suite in CI is the gate.
 #

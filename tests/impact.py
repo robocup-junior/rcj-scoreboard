@@ -348,7 +348,7 @@ class ImpactMap:
         return {self.tests[i] for i in decode_ids(self.templates[name])}
 
 
-def write_map(path, *, commit, tests, code, templates, failed, sweeps, outside, dirty):
+def write_map(path, *, commit, tests, code, templates, failed, outside, dirty):
     """``code``/``templates``: key -> set of test ids; ``outside``: keys run outside any test.
 
     Writes atomically."""
@@ -361,7 +361,6 @@ def write_map(path, *, commit, tests, code, templates, failed, sweeps, outside, 
         "python": f"{sys.version_info.major}.{sys.version_info.minor}",
         "tests": tests,
         "failed": sorted(failed),
-        "sweeps": sorted(sweeps),
         "outside": sorted(outside),
         "code": {k: encode_ids(index[t] for t in v) for k, v in sorted(code.items())},
         "templates": {k: encode_ids(index[t] for t in v) for k, v in sorted(templates.items())},
@@ -426,7 +425,6 @@ class Selection:
     ids: set = field(default_factory=set)  # mapped test ids to keep
     files: set = field(default_factory=set)  # test files, folders and ids to keep whole
     known: set = field(default_factory=set)  # every test id in the map
-    sweeps: set = field(default_factory=set)
     also_k: list = field(default_factory=list)
     summary: list = field(default_factory=list)
 
@@ -701,7 +699,7 @@ def _texts(root, wanted):
 # -- the whole selection ------------------------------------------------------------------------
 
 
-def select(root, map_path=None, *, base=None, also=(), also_k=(), with_sweeps=False):
+def select(root, map_path=None, *, base=None, also=(), also_k=()):
     """Compute the selection for the working tree at ``root``; never raises for a bad map."""
     root = Path(root)
     map_path = Path(map_path or os.environ.get("IMPACT_MAP") or root / DEFAULT_MAP)
@@ -745,14 +743,12 @@ def select(root, map_path=None, *, base=None, also=(), also_k=(), with_sweeps=Fa
     sel = decide(changes, impact_map, rules, test_files=test_files, sources=sources)
     sel.files |= set(also)
     sel.also_k = also_k
-    sel.sweeps = set(impact_map.data.get("sweeps", []))
 
-    counted = sel.known if with_sweeps else sel.known - sel.sweeps
-    chosen = (sel.ids & counted) | {t for t in counted if matches_prefix(t, sel.files)}
-    share = len(chosen) / max(len(counted), 1)
+    chosen = (sel.ids & sel.known) | {t for t in sel.known if matches_prefix(t, sel.files)}
+    share = len(chosen) / max(len(sel.known), 1)
     if not sel.full and share > RUN_ALL_SHARE:
         sel.run_all("(all changes)", f"they select {share:.0%} of the tests")
-    sel.summary = _summary(sel, impact_map, base, changes, chosen, counted, with_sweeps)
+    sel.summary = _summary(sel, impact_map, base, changes, chosen)
     _write_why(state_path(root, WHY_FILE), sel, impact_map, base)
     return sel
 
@@ -770,7 +766,7 @@ def rules_path(root):
     return own if own.exists() else Path(__file__).with_name(Path(RULES_FILE).name)
 
 
-def _summary(sel, impact_map, base, changes, chosen, counted, with_sweeps):
+def _summary(sel, impact_map, base, changes, chosen):
     since = f"{base[:8]}" + ("" if base == impact_map.commit else f" (map {impact_map.commit[:8]})")
     out = []
     if sel.full:
@@ -779,13 +775,11 @@ def _summary(sel, impact_map, base, changes, chosen, counted, with_sweeps):
             f" {len(changes)} files changed since {since}"
         )
     else:
-        share = len(chosen) / max(len(counted), 1)
+        share = len(chosen) / max(len(sel.known), 1)
         out.append(
-            f"impact: {len(chosen)} of {len(counted)} mapped tests selected ({share:.1%}),"
+            f"impact: {len(chosen)} of {len(sel.known)} mapped tests selected ({share:.1%}),"
             f" plus tests new since the map; {len(changes)} files changed since {since}"
         )
-    if not with_sweeps:
-        out.append("impact: sweep tests skipped; add --with-sweeps to include them")
     recorded = impact_map.data.get("recorded_at", "")
     try:
         age = (datetime.now(UTC) - datetime.fromisoformat(recorded)).days
@@ -847,21 +841,16 @@ def main(argv=None):
     s.add_argument("--base", help="compare with this commit instead of the map's")
     s.add_argument("--also", action="append", default=[], help="also run this test file/id")
     s.add_argument("--also-k", action="append", default=[], help="also run tests matching -k EXPR")
-    s.add_argument("--with-sweeps", action="store_true")
     s.add_argument("--out", help="write the selection for `pytest --impact-selection FILE`")
     s.add_argument("--list", action="store_true", help="print the selected mapped test ids")
     args = parser.parse_args(argv)
     root = Path(git(".", "rev-parse", "--show-toplevel").stdout.strip())
-    sel = select(
-        root, args.map, base=args.base, also=args.also, also_k=args.also_k,
-        with_sweeps=args.with_sweeps,
-    )  # fmt: skip
+    sel = select(root, args.map, base=args.base, also=args.also, also_k=args.also_k)
     if args.list:
         print("\n".join(sorted(sel.ids)))
     print("\n".join(sel.summary), file=sys.stderr)
     if args.out:
-        out = sel.to_json() | {"with_sweeps": args.with_sweeps}
-        Path(args.out).write_text(json.dumps(out), encoding="utf-8")
+        Path(args.out).write_text(json.dumps(sel.to_json()), encoding="utf-8")
 
 
 if __name__ == "__main__":

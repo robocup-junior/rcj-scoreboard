@@ -210,7 +210,6 @@ def make_map(tmp_path, **overrides):
         },
         "templates": {"a/page.html": {tests[2]}},
         "failed": set(),
-        "sweeps": {tests[1]},
         "outside": {"a/boot.py::setup"},
         "dirty": False,
     }

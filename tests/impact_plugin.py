@@ -2,7 +2,6 @@
 
     pytest --impact-record -n auto     # record .impact/map.json.gz (slow: coverage per test)
     pytest --impact -n auto            # run the tests affected by changes since the map
-    pytest --impact --with-sweeps      # ... including the route sweeps and migration tests
 
 Works with pytest-xdist: workers record their part and send it to the controller, which
 writes the map; for a selected run the controller decides once and hands the result to the
@@ -53,11 +52,6 @@ def pytest_addoption(parser):
         help="apply a selection written by `python -m tests.impact select --out FILE`",
     )
     group.addoption(
-        "--with-sweeps",
-        action="store_true",
-        help="with --impact: keep the sweep tests (route sweeps, migrations), skipped by default",
-    )
-    group.addoption(
         "--impact-record",
         action="store_true",
         help=f"record which code and templates each test uses into the map ({impact.DEFAULT_MAP})",
@@ -93,9 +87,7 @@ def pytest_configure(config):
                 base=config.getoption("impact_base"),
                 also=config.getoption("impact_also"),
                 also_k=config.getoption("impact_also_k"),
-                with_sweeps=config.getoption("with_sweeps"),
             ).to_json()
-        data["with_sweeps"] = data.get("with_sweeps") or config.getoption("with_sweeps")
         config.pluginmanager.register(Selector(config, data), "impact-selector")
 
 
@@ -128,13 +120,11 @@ class Selector:
             return True
         return any(match(item) for match in self.keywords)
 
-    @pytest.hookimpl(trylast=True)  # after conftest.py marks the sweeps
+    @pytest.hookimpl(trylast=True)  # after conftest.py adds the markers --impact-also-k can match
     def pytest_collection_modifyitems(self, config, items):
-        sweeps = self.data["with_sweeps"]
         kept, dropped = [], []
         for item in items:
-            wanted = (sweeps or not item.get_closest_marker("sweep")) and self.keep(item)
-            (kept if wanted else dropped).append(item)
+            (kept if self.keep(item) else dropped).append(item)
         if dropped:
             config.hook.pytest_deselected(items=dropped)
             items[:] = kept
@@ -172,7 +162,6 @@ class Recorder:
         # Skipped here (PostgreSQL only, RUN_SLOW_TESTS, no node) says nothing about the code a
         # test needs where it runs: left out of the map, it counts as unknown and always runs.
         self.skipped = set()
-        self.sweeps = set()
         self.templates = defaultdict(set)
         self.uses = defaultdict(set)  # test -> scoped (not per-test) fixtures it requests
 
@@ -209,8 +198,6 @@ class Recorder:
             return
         self.current = item.nodeid
         self.ran.append(item.nodeid)
-        if item.get_closest_marker("sweep"):
-            self.sweeps.add(item.nodeid)
         info = getattr(item, "_fixtureinfo", None)
         for defs in (info.name2fixturedefs if info else {}).values():
             if defs and defs[-1].scope != "function":
@@ -266,7 +253,6 @@ class Recorder:
             "tests": {t: sorted(used.get(t, ())) for t in self.ran if t not in self.skipped},
             "templates": {t: sorted(names) for t, names in self.templates.items()},
             "failed": sorted(self.failed),
-            "sweeps": sorted(self.sweeps),
             "outside": sorted(outside),
         }
 
@@ -290,7 +276,7 @@ class Recorder:
 
     def _write(self):
         tests, code, templates = set(), defaultdict(set), defaultdict(set)
-        failed, sweeps, outside = set(self.failed), set(), set()
+        failed, outside = set(self.failed), set()
         for part in self.parts:
             for test, key_ids in part["tests"].items():
                 tests.add(test)
@@ -300,7 +286,6 @@ class Recorder:
                 for name in names:
                     templates[name].add(test)
             failed.update(part["failed"])
-            sweeps.update(part["sweeps"])
             outside.update(part["outside"])
         commit = self.config.getoption("impact_commit") or impact.head_commit(self.root)
         if not commit:
@@ -314,7 +299,6 @@ class Recorder:
             code=code,
             templates=templates,
             failed=failed,
-            sweeps=sweeps,
             outside=outside,
             dirty=bool(
                 self.config.getoption("impact_commit") is None and impact.is_dirty(self.root)
