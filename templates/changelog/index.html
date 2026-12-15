@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+
+{% block title %}What's new · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  <span class="cur">What's new</span>
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div>
+    <div class="eyebrow">what's new</div>
+    <h1>What changed</h1>
+    <div class="sub">New features, improvements and fixes in RCJ Scoreboard.</div>
+  </div>
+</div>
+
+<div class="page changelog-page">
+  {% for release in releases %}
+    <article class="changelog-release" id="release-{{ release.date|date:'Y-m-d' }}">
+      <h2 class="changelog-date">{{ release.date|date:"D j M Y" }}</h2>
+      {% include "changelog/_release_body.html" %}
+    </article>
+  {% empty %}
+    <p class="muted">No changes have been published yet.</p>
+  {% endfor %}
+</div>
+{% endblock %}

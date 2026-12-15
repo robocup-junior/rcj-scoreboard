@@ -16,6 +16,7 @@ from django.views.generic.edit import FormView, UpdateView
 from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.calendar.public import page_context, public_data
+from core.changelog.loader import latest_release
 from core.forms.schedule_template import ScheduleTemplateForm
 from core.forms.tournament import TournamentCreateForm, TournamentUpdateForm
 from core.mixins import (
@@ -104,6 +105,7 @@ class HomeView(TemplateView):
         ctx["can_create_tournament"] = can_create_tournaments(user)
         if not user.is_authenticated:
             return ctx
+        ctx["changelog_latest"] = latest_release()
         if ctx["can_create_tournament"]:
             ctx["requests_to_review"] = reviewable_requests(user).count()
         else:

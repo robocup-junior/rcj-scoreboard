@@ -77,6 +77,10 @@
     {% endif %}
   {% endif %}
 
+  {% if request.user.is_authenticated and changelog_latest %}
+    {% include "changelog/_latest.html" with latest=changelog_latest %}
+  {% endif %}
+
   {% if team_cards.count %}
     {% include "_tournament_group.html" with group=team_cards title="Your teams" gid="teams" card_template="_team_card.html" past_label="Show past teams" %}
   {% endif %}

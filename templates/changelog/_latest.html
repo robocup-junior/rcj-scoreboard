@@ -1,0 +1,12 @@
+{% if latest %}
+<section class="changelog-home" aria-labelledby="changelog-latest-title">
+  <div class="changelog-card">
+    <div class="changelog-card-head">
+      <h2 class="changelog-card-title" id="changelog-latest-title">What changed</h2>
+      <span class="changelog-date">{{ latest.date|date:"D j M Y" }}</span>
+    </div>
+    {% include "changelog/_release_body.html" with release=latest %}
+    <a class="changelog-all" href="{% url 'core:whats_new' %}">All changes <span aria-hidden="true">→</span></a>
+  </div>
+</section>
+{% endif %}
