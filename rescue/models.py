@@ -19,6 +19,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models, transaction
+from django.db.models.functions import Coalesce, Greatest, NullIf
 
 from core.activity.audit import audit_register
 from rescue.constants import (
@@ -26,6 +27,19 @@ from rescue.constants import (
     RESCUE_STAGE_TYPE_MAZE,
     RESCUE_STAGE_TYPE_SIMULATION,
 )
+
+
+class _Seconds(models.Func):
+    """A whole number of seconds as a duration (SQLite stores durations as microseconds)."""
+
+    template = "make_interval(secs => %(expressions)s)"
+    output_field = models.DurationField()
+
+    def as_sqlite(self, compiler, connection, **extra_context):
+        return self.as_sql(
+            compiler, connection, template="(%(expressions)s * 1000000)", **extra_context
+        )
+
 
 #: Stage types that own ``RescueMap`` rows -- Simulation runs have no map
 #: concept at all in the source (``models/simRun.js`` carries no ``map``
@@ -320,12 +334,35 @@ class RescueRun(models.Model):
         """How long the run holds its field, team and judge: its round's slot ("Run length" on
         the round form); with no round, its map's duration (at least ``MIN_LENGTH``). The one
         rule for the calendar card, the move checks, clashes with calendar items and the team
-        schedule. Select ``round`` and ``map`` with the run."""
+        schedule. Select ``round`` and ``map`` with the run. ``finish_expression`` is its SQL
+        copy for queries; change both together."""
         if self.round_id is not None:
             return datetime.timedelta(minutes=self.round.slot_minutes)
         seconds = self.map.duration_seconds if self.map_id else None
         return max(
             self.MIN_LENGTH, datetime.timedelta(seconds=seconds) if seconds else self.DEFAULT_LENGTH
+        )
+
+    @classmethod
+    def finish_expression(cls) -> models.ExpressionWrapper:
+        """When a run row finishes, as a query expression: its start plus ``length``, so a query
+        can find a run of any length by its end."""
+        round_length = _Seconds(models.F("round__slot_minutes") * 60)
+        map_length = Greatest(
+            models.Value(cls.MIN_LENGTH),
+            Coalesce(
+                _Seconds(NullIf("map__duration_seconds", models.Value(0))),
+                models.Value(cls.DEFAULT_LENGTH),
+            ),
+        )
+        return models.ExpressionWrapper(
+            models.F("start_time")
+            + models.Case(
+                models.When(round__isnull=False, then=round_length),
+                default=map_length,
+                output_field=models.DurationField(),
+            ),
+            output_field=models.DateTimeField(),
         )
 
     #: Statuses of a run that has not been played; such runs are not ranked.

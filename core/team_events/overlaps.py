@@ -5,7 +5,6 @@ Soccer imports this module, so it imports soccer and rescue only inside function
 
 from __future__ import annotations
 
-import datetime
 import zoneinfo
 from collections import defaultdict
 from collections.abc import Iterable
@@ -34,10 +33,6 @@ from core.team_events.service import (
     audiences,
 )
 
-#: The longest a round's slot can be (the model's cap), for the pre-filter on run starts.
-_LONGEST_RUN = datetime.timedelta(minutes=480)
-#: The longest soccer slot the pre-filter allows for; the exact end is checked afterwards.
-_LONGEST_MATCH = datetime.timedelta(hours=3)
 #: Warning lines shown at most (a whole-league event can overlap hundreds of games).
 WARNING_LIMIT = 25
 
@@ -52,11 +47,6 @@ def _span_label(start, end, tz) -> str:
 
 def _clash(a_start, a_end, b_start, b_end) -> bool:
     return a_start < b_end and b_start < a_end
-
-
-def run_end(run) -> datetime.datetime:
-    """When a Rescue run ends: its start plus ``RescueRun.length``."""
-    return run.start_time + run.length
 
 
 @dataclass(frozen=True)
@@ -122,10 +112,6 @@ def overlap_warnings(
     Everything is read in a handful of queries for all the probes together, so a series of
     150 slots is as cheap as one event.
     """
-    from rescue.models import RescueRun
-    from soccer.models import Match
-    from soccer.schedule.timing import effective_match_duration
-
     result: dict[object, list[EventWarning]] = {probe.key: [] for probe in probes}
     if not probes:
         return result
@@ -159,41 +145,14 @@ def overlap_warnings(
     names = dict(Team.objects.filter(pk__in=watched_teams).values_list("pk", "name"))
     field_names = dict(Field.objects.filter(pk__in=field_ids).values_list("pk", "name"))
 
-    games = []
-    if watched_teams:
-        games = list(
-            Match.objects.filter(
-                stage__league__tournament=tournament,
-                scheduled_start__gte=lo - _LONGEST_MATCH,
-                scheduled_start__lt=hi,
-                is_bye=False,
-            )
-            .filter(Q(home_team_id__in=watched_teams) | Q(away_team_id__in=watched_teams))
-            .distinct()
-            .exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
-            .select_related(
-                "stage__league__tournament__schedule_template",
-                "stage__league__schedule_overrides",
-            )
-        )
-    runs = (
-        list(
-            RescueRun.objects.filter(
-                stage__league__tournament=tournament,
-                team_id__in=watched_teams,
-                start_time__gte=lo - _LONGEST_RUN,
-                start_time__lt=hi,
-            ).select_related("round", "map")
-        )
-        if watched_teams
-        else []
-    )
-    # Matches and runs on the probes' locations or with their people on them (core.calendar.busy).
+    # Matches and runs on the probes' locations, of their teams or the staff's own teams, or
+    # with their people on them (core.calendar.busy).
     held = holds(
         tournament,
         lo,
         hi,
         location_ids=field_ids,
+        team_ids=watched_teams,
         user_ids={p.user_id for p in people.values() if p.user_id is not None},
         referee_ids=staff_referee_ids,
     )
@@ -212,7 +171,7 @@ def overlap_warnings(
             if not hold.clashes(probe.starts_at, probe.ends_at):
                 continue
             label = f"{hold.label} at {_span_label(hold.start, hold.end, tz)}"
-            if hold.location_id is not None and hold.location_id in probe.field_ids:
+            if hold.location_id in probe.field_ids:
                 out.append(
                     EventWarning(FIELD_GAME, f"{field_names[hold.location_id]} is used by {label}")
                 )
@@ -220,12 +179,11 @@ def overlap_warnings(
                 if person.referee_id in hold.referee_ids or person.user_id in hold.user_ids:
                     doing = "referees" if hold.kind == "match" else "is on"
                     out.append(EventWarning(STAFF_REFEREEING, f"{person.name} {doing} {label}"))
-        for match in games:
-            start = match.scheduled_start
-            end = start + effective_match_duration(match)
+        for match in (hold for hold in held if hold.kind == "match"):
+            start, end = match.start, match.end
             if not _clash(probe.starts_at, probe.ends_at, start, end):
                 pad = probe.transition
-                close = probe.team_ids & {match.home_team_id, match.away_team_id}
+                close = probe.team_ids & match.team_ids
                 if pad and close and _clash(probe.starts_at - pad, probe.ends_at + pad, start, end):
                     after = start >= probe.ends_at
                     gap = int(
@@ -238,42 +196,36 @@ def overlap_warnings(
                         out.append(
                             EventWarning(
                                 TEAM_TRANSITION,
-                                f"{names[team_id]} has {match.code} at {_span_label(start, end, tz)}, "
+                                f"{names[team_id]} has {match.label} at {_span_label(start, end, tz)}, "
                                 f"{gap} min {'after' if after else 'before'} this slot "
                                 f"(transition {int(pad.total_seconds() // 60)} min)",
                             )
                         )
                 continue
-            label = f"{match.code} at {_span_label(start, end, tz)}"
-            for team_id in sorted(
-                probe.team_ids & {match.home_team_id, match.away_team_id}, key=names.get
-            ):
+            label = f"{match.label} at {_span_label(start, end, tz)}"
+            for team_id in sorted(probe.team_ids & match.team_ids, key=names.get):
                 out.append(EventWarning(TEAM_GAME, f"{names[team_id]} plays {label}"))
             for person in crew:
-                if {match.home_team_id, match.away_team_id} & own_teams.get(person.key, set()):
+                if match.team_ids & own_teams.get(person.key, set()):
                     out.append(EventWarning(STAFF_GAME, f"{person.name}'s team plays {label}"))
-        for run in runs:
+        for run in (hold for hold in held if hold.kind == "run" and hold.team_ids):
+            if not run.clashes(probe.starts_at, probe.ends_at):
+                continue
+            (team_id,) = run.team_ids
             for person in crew:
-                if run.team_id in own_teams.get(person.key, ()) and _clash(
-                    probe.starts_at, probe.ends_at, run.start_time, run_end(run)
-                ):
+                if team_id in own_teams.get(person.key, ()):
                     out.append(
                         EventWarning(
                             STAFF_GAME,
-                            f"{person.name}'s team {names[run.team_id]} has a Rescue run "
-                            f"at {_hhmm(run.start_time, tz)}",
+                            f"{person.name}'s team {names[team_id]} has a Rescue run "
+                            f"at {_hhmm(run.start, tz)}",
                         )
                     )
-            if run.team_id in probe.team_ids and _clash(
-                probe.starts_at,
-                probe.ends_at,
-                run.start_time,
-                run_end(run),
-            ):
+            if team_id in probe.team_ids:
                 out.append(
                     EventWarning(
                         TEAM_RUN,
-                        f"{names[run.team_id]} has a Rescue run at {_hhmm(run.start_time, tz)}",
+                        f"{names[team_id]} has a Rescue run at {_hhmm(run.start, tz)}",
                     )
                 )
         for event in events:

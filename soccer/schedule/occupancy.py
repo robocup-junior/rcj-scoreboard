@@ -6,6 +6,7 @@ import datetime
 import zoneinfo
 from dataclasses import dataclass, field
 
+from core.calendar.busy import holding_matches, holds
 from core.calendar.hours import TournamentHours, tournament_days
 from core.models import Field, PersonAvailability, TeamEvent
 from core.numbering import natural_name_key
@@ -20,7 +21,6 @@ from core.team_events.service import (
 from soccer.importance import ImportanceContext
 from soccer.models import (
     Match,
-    MatchReferee,
     Referee,
     RefereeLeagueEligibility,
     ScheduleTemplate,
@@ -292,35 +292,25 @@ def _grouped(pairs) -> dict:
     return out
 
 
-def _run_seat_spans(tournament) -> dict[int, list]:
-    """``{referee id: [(start, end, "run 12 (Team)"), ...]}``: the Rescue runs a referee judges
-    with the account they sign in with (#553). Hard like a match: a person judging a run is busy
-    then, as the run move check says from the other side (``rescue.calendar_moves``)."""
-    from rescue.models import RunPerson
-
+def _run_seat_spans(tournament, held) -> dict[int, list]:
+    """``{referee id: [(start, end, "run 12 (Team)"), ...]}``: the Rescue runs among ``held``
+    (``core.calendar.busy.holds``) a referee judges with the account they sign in with (#553).
+    Hard like a match: a person judging a run is busy then, as the run move check says from
+    the other side (``rescue.calendar_moves``). A run is never on a soccer table (each league
+    uses its own group's fields), so only its judges matter here."""
+    runs = [hold for hold in held if hold.kind == "run" and hold.user_ids]
+    if not runs:
+        return {}
     referees = _grouped(
         Referee.objects.filter(tournament=tournament, person__user__isnull=False).values_list(
             "person__user_id", "pk"
         )
     )
-    if not referees:
-        return {}
-    seats = RunPerson.objects.filter(
-        run__stage__league__tournament=tournament,
-        run__start_time__isnull=False,
-        user_id__in=referees,
-    ).select_related("run__team", "run__map", "run__round")
     return _grouped(
-        (
-            ref_id,
-            (
-                seat.run.start_time,
-                seat.run.start_time + seat.run.length,
-                f"run {seat.run.reference} ({seat.run.team.name if seat.run.team_id else 'no team'})",
-            ),
-        )
-        for seat in seats
-        for ref_id in referees[seat.user_id]
+        (ref_id, (hold.start, hold.end, hold.label))
+        for hold in runs
+        for user_id in hold.user_ids
+        for ref_id in referees.get(user_id, ())
     )
 
 
@@ -389,9 +379,8 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
         eligible_fields.append((pitch, windows))
 
     dependency_matches = list(
-        Match.objects.filter(stage__league__tournament=tournament, is_bye=False)
+        holding_matches(Match.objects.filter(stage__league__tournament=tournament, is_bye=False))
         .exclude(pk__in=exclude_match_ids)
-        .exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
         .select_related(
             "stage__league__tournament__schedule_template",
             "stage__league__schedule_overrides",
@@ -400,23 +389,16 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
         )
     )
     scheduled = [match for match in dependency_matches if match.scheduled_start is not None]
-    assignments = (
-        MatchReferee.objects.filter(
-            match__stage__league__tournament=tournament, match__scheduled_start__isnull=False
-        )
-        .exclude(match_id__in=exclude_match_ids)
-        .exclude(match__status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
-        .select_related(
-            "match__stage__league__tournament__schedule_template",
-            "match__stage__league__schedule_overrides",
-        )
-    )
+    # Who and what is busy (core.calendar.busy, the check every move shares): a match holds its
+    # table, its teams and its referees; a run its judges.
+    held = holds(tournament, everything=True, exclude_matches=exclude_match_ids)
+    games = [hold for hold in held if hold.kind == "match"]
+    run_seats = _run_seat_spans(tournament, held)
     per_ref = {"referee__tournament": tournament}
     eligibilities = RefereeLeagueEligibility.objects.filter(**per_ref)
     availability = PersonAvailability.objects.filter(person__referee__tournament=tournament)
     team_events = team_event_spans(tournament)
     field_events = field_event_spans(tournament)
-    run_seats = _run_seat_spans(tournament)
     ref_events = _with_run_seats(staff_event_spans(tournament), run_seats)
     has_try_events = (
         TeamEvent.objects.filter(
@@ -430,15 +412,16 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
         eligible_fields=eligible_fields,
         hours=hours,
         field_occupancy=_grouped(
-            (m.field_id, _span(m)) for m in scheduled if m.field_id is not None
+            (hold.location_id, (hold.start, hold.end))
+            for hold in games
+            if hold.location_id is not None
         ),
         team_occupancy=_grouped(
-            (tid, _span(m))
-            for m in scheduled
-            for tid in (m.home_team_id, m.away_team_id)
-            if tid is not None
+            (team_id, (hold.start, hold.end)) for hold in games for team_id in hold.team_ids
         ),
-        ref_occupancy=_grouped((mr.referee_id, _span(mr.match)) for mr in assignments),
+        ref_occupancy=_grouped(
+            (ref_id, (hold.start, hold.end)) for hold in games for ref_id in hold.referee_ids
+        ),
         active_referees=list(
             Referee.objects.filter(tournament=tournament, active=True).select_related("person")
         ),

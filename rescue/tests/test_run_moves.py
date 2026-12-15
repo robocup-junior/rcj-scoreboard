@@ -111,6 +111,14 @@ def test_a_field_busy_with_another_run_warns_then_saves_when_confirmed(host_clie
     assert (w.run.field, w.run.start_time) == (w.f2, at(w.t, 10, 5))
 
 
+def test_a_team_busy_with_its_other_run_names_that_run_and_field(host_client, w):
+    second = RescueRunFactory(stage=w.stage, team=w.ann, field=w.f2, start_time=at(w.t, 11))
+    r = move(host_client, w.run, w.f1, "11:05")
+    assert r.status_code == 409
+    expected = f"Ann already has run {second.reference} on Line 2."
+    assert any(line.endswith(expected) for line in r.json()["warnings"])
+
+
 def test_a_team_busy_in_a_calendar_item_warns(host_client, w):
     item = TeamEvent.objects.create(
         tournament=w.t,
