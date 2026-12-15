@@ -1,0 +1,48 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static picklist_tags %}
+{% comment %}
+  A configuration's form beside a live preview (core.views.screens._ConfigPreviewMixin): a frame
+  of the ad hoc screen link with the form's values, at the shape's real size and scaled down
+  (static/js/screen_preview.js). Context: FormPageMixin's, plus preview_base, preview_src,
+  preview_shapes ([(value, label)]), preview_picked and preview_shape.
+{% endcomment %}
+
+{% block page_title %}{{ form_title }} · {% endblock %}
+{% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">{{ page_crumb }}</span>{% endblock %}
+
+{% block tournament_content %}
+<h2 class="h4 mb-3">{{ form_title }}</h2>
+<div class="row g-4">
+  <div class="col-lg-5">
+    <form method="post" id="screen-config-form" novalidate>
+      {% csrf_token %}{{ form.token }}
+      {% include "_error_summary.html" %}
+      {% for field in form.visible_fields %}
+        {% include "tournament/_form_field.html" with field=field %}
+      {% endfor %}
+      <div class="d-flex gap-2">
+        {% if not tournament.is_archived %}<button type="submit" class="btn btn-primary">{{ submit_label }}</button>{% endif %}
+        <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>
+      </div>
+    </form>
+  </div>
+  <section class="col-lg-7" aria-labelledby="preview-heading"
+           data-screen-preview data-form="screen-config-form" data-base="{{ preview_base }}">
+    <h3 class="h5" id="preview-heading">Preview</h3>
+    <div class="mb-2" data-preview-as>
+      <span class="form-label">Preview as</span>
+      {% picklist "preview_as" preview_shapes single=True selected=preview_picked label="Preview as" empty="Pick a shape" id="preview-as" %}
+    </div>
+    <div data-preview-box style="position:relative;overflow:hidden;max-width:100%;border:1px solid #d0d5dd">
+      <iframe title="Preview of the screen" src="{{ preview_src }}" tabindex="-1"
+              width="{{ preview_shape.width }}" height="{{ preview_shape.height }}"
+              style="position:absolute;top:0;left:0;border:0;transform-origin:0 0"></iframe>
+    </div>
+    <p class="form-text">
+      What the screen shows right now with these settings: only public data, as on the TV.
+      <a href="{{ preview_src }}" target="_blank" rel="noopener" data-preview-open>Open the preview in a new tab</a>
+    </p>
+  </section>
+</div>
+<script src="{% static 'js/screen_preview.js' %}" defer></script>
+{% endblock %}

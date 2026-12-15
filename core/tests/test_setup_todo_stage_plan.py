@@ -130,12 +130,13 @@ def test_a_tick_on_a_stage_that_is_no_longer_last_does_not_count(soccer):
     assert not _plan_item(soccer).done
 
 
-def test_only_a_host_can_act_on_it_since_the_stages_step_is_theirs(soccer):
+def test_whoever_configures_the_league_can_act_on_it(soccer):
     committee = StaffSnapshot(grants=frozenset({"soccer.committee"}))
     item = _plan_item(soccer, staff=committee)
-    assert not item.actionable_by(committee)
-    assert next_step([item], committee) is None
-    assert next_step([item], HOST) == item
+    assert item.actionable_by(committee)
+    assert next_step([item], committee) == item
+    rescue = StaffSnapshot(grants=frozenset({"rescue.committee"}))
+    assert not _plan_item(soccer, staff=rescue).actionable_by(rescue)
 
 
 # -- the tick on the Stages page --------------------------------------------------------------

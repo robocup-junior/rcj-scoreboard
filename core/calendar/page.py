@@ -24,7 +24,8 @@ from django.utils import timezone
 from core.calendar import feed as calendar_feed
 from core.calendar.default_hours import DEFAULT_DAY_END, DEFAULT_DAY_START
 from core.calendar.filters import HIDE
-from core.models import OTHER_TABLE_TYPE, Field
+from core.fields import types as field_types
+from core.models import OTHER_TABLE_TYPE, Field, FieldType
 from core.numbering import natural_name_key
 from core.roles import Cap
 from core.team_events.models import TeamEvent
@@ -42,12 +43,30 @@ def event_days(tournament) -> list[datetime.date]:
     return [first + datetime.timedelta(days=n) for n in range((last - first).days + 1)]
 
 
-def day_list(days) -> list[dict]:
-    """The days as the calendar's script reads them (``data["days"]``)."""
-    return [
-        {"date": d.isoformat(), "short": f"{d:%a} {d.day} {d:%b}", "full": f"{d:%A} {d.day} {d:%B}"}
-        for d in days
-    ]
+def day_list(days, outside=frozenset()) -> list[dict]:
+    """The days as the calendar's script reads them (``data["days"]``). A day in ``outside`` is
+    not a tournament day but holds a placed item: it is listed and marked ``outside``."""
+    out = []
+    for d in days:
+        row = {
+            "date": d.isoformat(),
+            "short": f"{d:%a} {d.day} {d:%b}",
+            "full": f"{d:%A} {d.day} {d:%B}",
+        }
+        if d in outside:
+            row["outside"] = True
+            row["full"] += " (outside the tournament dates)"
+        out.append(row)
+    return out
+
+
+def outside_days(tournament_days, placed, events) -> set[datetime.date]:
+    """The days of placed matches, runs and calendar items that are not tournament days."""
+    held = {item["day"] for item in placed} | {
+        seg["day"] for event in events for seg in event["segments"]
+    }
+    known = {d.isoformat() for d in tournament_days}
+    return {datetime.date.fromisoformat(day) for day in held if day and day not in known}
 
 
 def league_hue(index: int) -> int:
@@ -196,6 +215,15 @@ class CalendarData:
             )
         return out
 
+    def type_choices(self) -> list[dict]:
+        """Every field type of the tournament for the Field types filter, used or not: the
+        soccer types and Other, then the rescue types."""
+        return [
+            {"code": code, "name": name, "group": group}
+            for group in (FieldType.Group.SOCCER, FieldType.Group.RESCUE)
+            for code, name in field_types.choices(self.tournament, group)
+        ]
+
     def teams(self):
         from core.models import Team
 
@@ -243,6 +271,8 @@ class CalendarData:
             "swap": self._url("tournament:calendar_swap"),
             "shift": self._url("tournament:calendar_shift"),
             "unplace": self._url("tournament:calendar_unplace"),
+            "importance": self._url("tournament:calendar_importance"),
+            "resolve": self._url("tournament:calendar_resolve"),
             "publish": self._url("tournament:calendar_publish"),
             "publishPreview": self._url("tournament:calendar_publish_preview"),
             "eventMove": self._url("tournament:calendar_event_move"),
@@ -251,7 +281,6 @@ class CalendarData:
                 "/0/", "/{id}/"
             ),
             "paint": self._url("tournament:calendar_paint"),
-            "publishDrafts": self._url("tournament:team_event_publish"),
             "reminders": self._url("tournament:calendar_reminders"),
             "moveColumn": self._url("tournament:calendar_move_column"),
         }
@@ -280,15 +309,22 @@ class CalendarData:
         items = [item for key in sorted(feed) for item in feed[key]]
         placed = [item for item in items if item["day"] is not None]
         unplaced = [item for item in items if item["day"] is None]
+        # A day outside the tournament dates that holds something is shown too, marked, and its
+        # items look out of place (``outside``) until they are moved into the tournament.
+        outside = outside_days(self.days, placed, events)
+        for item in placed:
+            if datetime.date.fromisoformat(item["day"]) in outside:
+                item["outside"] = True
         first, last = self.window(placed, events, tables)
         can_add = Cap.TOURNAMENT_SETTINGS in self.staff.caps() or any(
             lg["editable"] for lg in leagues
         )
         present = {lg["discipline"] for lg in leagues}
+        shown = {t["id"] for t in tables}
         return {
             "tz": self.tournament.timezone,
             "archived": self.tournament.is_archived,
-            "days": day_list(self.days),
+            "days": day_list(sorted({*self.days, *outside}), outside),
             "from": first,
             "to": last,
             "disciplines": [
@@ -297,6 +333,12 @@ class CalendarData:
             "leagues": leagues,
             "teams": self.teams(),
             "tables": tables,
+            # The Field types filter: every type, and the type of each shown location (rooms have
+            # none). Show by People or Team keeps both while its columns are not locations.
+            "fieldTypes": self.type_choices(),
+            "locationTypes": {
+                f.pk: f.table_type for f in self._fields if f.pk in shown and f.table_type
+            },
             "matches": placed,
             "unplaced": unplaced,
             "events": events,
@@ -363,6 +405,57 @@ def venue_only(data: dict) -> dict:
         "venue": True,
         "by": "location",
         "urls": {**data["urls"], "data": url if "venue=1" in url else f"{url}?venue=1"},
+    }
+
+
+# --- a league's page (``core.views.league``): that league's part of the calendar -----------
+
+
+def league_only(data: dict, league_id: int) -> dict:
+    """The calendar data cut to a league's page: that league's matches, runs, teams and stages,
+    the calendar items its calendar draws (``drawnFor``: for everyone, its discipline, the league,
+    one of its teams or its referees or volunteers) and the locations it plays on or those use;
+    no Show by copies (``base``). A league the caller does not see leaves nothing. Its refreshes
+    ask the data endpoint for the same cut (``?league_page=<pk>``)."""
+    league = next((lg for lg in data["leagues"] if lg["id"] == league_id), None)
+    team_ids = {t["id"] for t in data["teams"] if t["league"] == league_id}
+
+    def ours(event) -> bool:
+        drawn = event["drawnFor"]
+        return league is not None and (drawn is None or league_id in drawn)
+
+    matches = [m for m in data["matches"] if m["league"] == league_id]
+    events = [e for e in data["events"] if ours(e)]
+    group = Field.LEAGUE_GROUPS[league["discipline"]] if league is not None else None
+    used = {m["table"] for m in matches} | {t for e in events for t in e["locations"]}
+    tables = [
+        t
+        for t in data["tables"]
+        if t["id"] in used
+        or (t["group"] == group and (not t["leagues"] or league_id in t["leagues"]))
+    ]
+    url = data["urls"]["data"]
+    return {
+        **{k: v for k, v in data.items() if k != "base"},
+        "disciplines": [
+            d
+            for d in data["disciplines"]
+            if league is not None and d["key"] == league["discipline"]
+        ],
+        "leagues": [league] if league is not None else [],
+        "teams": [t for t in data["teams"] if t["id"] in team_ids],
+        "tables": tables,
+        "matches": matches,
+        "unplaced": [m for m in data["unplaced"] if m["league"] == league_id],
+        "events": events,
+        "stages": [s for s in data["stages"] if s["league"] == league_id],
+        "canPaint": any(t["paintable"] for t in tables),
+        "leaguePage": league_id,
+        "by": "location",
+        "urls": {
+            **data["urls"],
+            "data": url if "league_page=" in url else f"{url}?league_page={league_id}",
+        },
     }
 
 

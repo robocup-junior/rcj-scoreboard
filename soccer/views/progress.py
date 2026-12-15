@@ -10,7 +10,7 @@ from core.teams.reach import attach_reach
 from soccer.models import Match
 from soccer.publish import matches as publishing
 from soccer.publish.snapshot import published_view
-from soccer.results.scoring import result_text
+from soccer.results.scoring import result_rule, result_text
 from soccer.stages import run_state
 from soccer.stages.sections import sections
 from soccer.views import autoplace
@@ -41,6 +41,7 @@ def _row(match, cap=None, *, public=False):
         "is_unplaced": match.is_unscheduled,
         "referee_initials": ", ".join(filter(None, initials)),
         "result_label": result_text(match, cap, separator=SCORE_SEPARATOR) if has_result else "",
+        "result_rule": result_rule(match, cap),
     }
 
 

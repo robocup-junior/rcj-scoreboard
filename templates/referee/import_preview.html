@@ -78,18 +78,28 @@
       {% endif %}
     </div>
   {% endif %}
-  {% if affiliation_conflicts %}
+  {% if unassign_count %}
     <div class="confirm-box" role="alert">
-      <h3>&#9888; {{ affiliation_conflicts|length }} assigned referee{{ affiliation_conflicts|length|pluralize }} would conflict with a team</h3>
-      <p class="small mb-1">After this import the organizations or regions below match. They will be unassigned from these upcoming matches.</p>
-      <ul>
-        {% for c in affiliation_conflicts %}
-          <li><strong>{{ c.referee }}</strong> in {{ c.match }}: {{ c.reason }}</li>
-        {% endfor %}
-      </ul>
+      <h3>&#9888; {{ unassign_count }} assigned referee{{ unassign_count|pluralize }} would conflict with a team</h3>
+      {% if team_conflicts %}
+        <p class="small mb-1">The file adds these teams to the ones they can't referee. They will be unassigned from these upcoming matches.</p>
+        <ul>
+          {% for c in team_conflicts %}
+            <li><strong>{{ c.referee }}</strong> in {{ c.match }}: can't referee {{ c.teams }}</li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+      {% if affiliation_conflicts %}
+        <p class="small mb-1">After this import the organizations or regions below match. They will be unassigned from these upcoming matches.</p>
+        <ul>
+          {% for c in affiliation_conflicts %}
+            <li><strong>{{ c.referee }}</strong> in {{ c.match }}: {{ c.reason }}</li>
+          {% endfor %}
+        </ul>
+      {% endif %}
       {% if not has_errors %}
         <label class="d-flex gap-2 align-items-center small">
-          <input type="checkbox" name="confirm_unassign" id="confirm-unassign"> Yes, unassign {% if affiliation_conflicts|length == 1 %}this referee{% else %}these {{ affiliation_conflicts|length }} referees{% endif %}
+          <input type="checkbox" name="confirm_unassign" id="confirm-unassign"> Yes, unassign {% if unassign_count == 1 %}this referee{% else %}these {{ unassign_count }} referees{% endif %}
         </label>
       {% endif %}
     </div>

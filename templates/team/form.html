@@ -43,7 +43,7 @@
         {% if form.affiliation_retry %}<p class="invalid-feedback d-block mb-0">Tick the box to unassign them, or change the organization or region back.</p>{% endif %}
       </div>
     {% endif %}
-    <div class="team-edit-footer"><button type="submit" class="btn btn-primary">{% if object %}Save{% else %}Create team{% endif %}</button><a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>{% if object %}{% url 'tournament:team_list_all' slug=tournament.slug as teams_url %}<a class="btn btn-outline-danger ms-auto" href="{% url 'tournament:team_delete' slug=object.league.tournament.slug abbrev=object.league.abbrev pk=object.pk %}?next={{ next_url|default:teams_url|urlencode }}">Delete</a>{% endif %}</div>
+    <div class="team-edit-footer"><button type="submit" class="btn btn-primary">{% if object %}Save{% else %}Create team{% endif %}</button><a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>{% if object %}{% url 'tournament:team_list_all' slug=tournament.slug as teams_url %}<a class="btn btn-outline-warning ms-auto" id="team-withdraw" href="{% url 'tournament:team_withdraw' slug=object.league.tournament.slug abbrev=object.league.abbrev pk=object.pk %}">Withdraw from tournament</a><a class="btn btn-outline-danger" href="{% url 'tournament:team_delete' slug=object.league.tournament.slug abbrev=object.league.abbrev pk=object.pk %}?next={{ next_url|default:teams_url|urlencode }}">Delete</a>{% endif %}</div>
     {% if form.stale %}</fieldset>{% endif %}
   </form>
   {% if object %}

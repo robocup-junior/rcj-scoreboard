@@ -21,19 +21,23 @@ from documents.models import Document, DocumentType, ReviewAssignment
 from documents.rubric import sync_review_blocks
 
 
-def default_blocks(hand_in: str, label: str) -> list[dict]:
-    """The team-facing question tree of an empty document handed in as ``hand_in``."""
+def team_options(league) -> list[dict]:
+    """The options of a choice question that takes the league's teams: one per team, by name."""
+    return [
+        {"key": f"t{team.pk}", "label": team.name, "team_id": team.pk, "league": league.abbrev}
+        for team in league.teams.order_by("name")
+    ]
 
-    def question(qid, qtype, title):
-        return {"question_id": qid, "type": qtype, "title": title, "required": False}
 
-    if hand_in == Document.HandIn.FILE:
-        questions = [question("file", "file", f"{label} (file)")]
-    elif hand_in == Document.HandIn.LINK:
-        questions = [question("link", "url", f"Link to your {label.lower()}")]
-    else:
-        questions = [question("text", "input", f"{label} (text)")]
-    return [{"block_id": "main", "title": label, "questions": questions}]
+def fill_team_options(blocks, league) -> list[dict]:
+    """``blocks`` (a template's, copied) with the options of every choice question that has
+    ``teams_as_options`` filled in with the teams of ``league``."""
+    blocks = deepcopy(blocks)
+    for block in blocks:
+        for question in block.get("questions", []):
+            if question.get("type") == "choice" and question.get("teams_as_options"):
+                question["options"] = team_options(league)
+    return blocks
 
 
 @transaction.atomic
@@ -80,33 +84,26 @@ def update_from_library(copy: DocumentType) -> None:
     copy.save()
 
 
-def _fields_of(type: DocumentType) -> dict:
-    """The ``Document`` columns a type fills."""
+def _fields_of(type: DocumentType, league=None) -> dict:
+    """The ``Document`` columns a type fills; with ``league``, the choice questions that take
+    teams as options get that league's teams."""
     return {
         "type": type,
         "description": type.description,
         "requirement": type.requirement,
-        "hand_in": type.hand_in,
-        "file_formats": list(type.formats),
-        "max_file_mb": type.max_file_mb,
         "max_length": type.max_length,
         "deadline_zone": type.deadline_zone,
         "late_policy": type.late_policy,
         "late_penalty_percent": type.late_penalty_percent,
         "counts_toward_ranking": type.counts_toward_ranking and not type.unscored,
         "scoring": {**deepcopy(type.scoring), **({"unscored": True} if type.unscored else {})},
-        "blocks": deepcopy(type.blocks),
+        "blocks": fill_team_options(type.blocks, league) if league else deepcopy(type.blocks),
     }
 
 
 def blank_type_fields(name: str) -> dict:
-    """The settings of a new empty template: the model's defaults, unscored, with the
-    one-question form."""
-    return {
-        "name": name,
-        "unscored": True,
-        "blocks": default_blocks(Document.HandIn.FORM, name),
-    }
+    """The settings of a new empty template: the model's defaults, unscored, no blocks."""
+    return {"name": name, "unscored": True, "blocks": []}
 
 
 def _blank_fields(name: str) -> dict:
@@ -139,7 +136,7 @@ def new_document(league, type=None, name=None, *, deadline=None) -> Document:
     if type is None:
         fields = _blank_fields(name)
     else:
-        fields = {**_fields_of(type), "name": name or free_name(league, type.name)}
+        fields = {**_fields_of(type, league), "name": name or free_name(league, type.name)}
     return Document(
         league=league,
         tournament=league.tournament,
@@ -164,9 +161,6 @@ def templates_for_league(league):
 #: The ``Document`` attributes a type governs.
 TYPE_FIELDS = (
     "requirement",
-    "hand_in",
-    "file_formats",
-    "max_file_mb",
     "max_length",
     "counts_toward_ranking",
     "scoring",
@@ -208,10 +202,32 @@ def rubric_signature(payload) -> list:
     ]
 
 
+def _comparable_blocks(blocks):
+    """``blocks`` as the template comparison reads them: the options of the choice questions that
+    take teams as options left out (a document has its league's teams there, a template none),
+    and a block without a ``weight`` has the default 1."""
+    return [
+        {
+            "weight": 1,
+            **block,
+            "questions": [
+                {k: v for k, v in q.items() if k not in ("options", "import")}
+                if isinstance(q, dict) and q.get("teams_as_options")
+                else q
+                for q in block.get("questions", [])
+            ],
+        }
+        if isinstance(block, dict)
+        else block
+        for block in blocks or []
+    ]
+
+
 def _type_values(type: DocumentType) -> dict:
     fields = _fields_of(type)
     return {
         **{key: fields[key] for key in TYPE_FIELDS if key in fields},
+        "blocks": _comparable_blocks(fields["blocks"]),
         "scoring": _scoring_of(fields["scoring"]),
         "rubric": rubric_signature(type.rubric),
     }
@@ -242,7 +258,7 @@ def _document_values(document: Document) -> dict:
     ]
     return {
         **{key: getattr(document, key) for key in TYPE_FIELDS if key != "rubric"},
-        "file_formats": list(document.file_formats or []),
+        "blocks": _comparable_blocks(document.blocks),
         "scoring": _scoring_of(document.scoring),
         "rubric": rubric_signature(rubric),
         "description": document.description or "",
@@ -251,9 +267,10 @@ def _document_values(document: Document) -> dict:
 
 def type_differences(document: Document, type_values: dict | None = None) -> list[str]:
     """The keys of ``TYPE_FIELDS`` in which ``document`` differs from its type; empty for a
-    document with no type and for one right after it was added. File formats count only when a
-    file is handed in: the settings page stores its default list for any other hand-in.
-    ``type_values``: a dict a caller checking many documents passes, so each type is read once."""
+    document with no type and for one right after it was added. The blocks include the settings
+    of their questions (a file upload's formats and size); the options of a choice question that
+    takes teams as options do not count. ``type_values``: a dict a caller checking many documents
+    passes, so each type is read once."""
     if document.type_id is None:
         return []
     if type_values is None:
@@ -263,10 +280,7 @@ def type_differences(document: Document, type_values: dict | None = None) -> lis
             type_values[document.type_id] = _type_values(document.type)
         want = type_values[document.type_id]
     have = _document_values(document)
-    differing = [key for key in TYPE_FIELDS if want[key] != have[key]]
-    if Document.HandIn.FILE not in (want["hand_in"], have["hand_in"]):
-        differing = [key for key in differing if key != "file_formats"]
-    return differing
+    return [key for key in TYPE_FIELDS if want[key] != have[key]]
 
 
 #: The parts of a document the template governs: the settings (and the name), the team-facing
@@ -278,14 +292,14 @@ PARTS = ("general", "blocks", "rubric")
 @transaction.atomic
 def update_from_template(document: Document, parts=PARTS) -> int:
     """Make ``document`` its template again, whatever was edited, for ``parts`` (all by
-    default). ``general``: every template-governed setting, including the description, file
-    formats and scoring, and the name (``free_name`` when the league already has a document of
+    default). ``general``: every template-governed setting, including the description and
+    scoring, and the name (``free_name`` when the league already has a document of
     that name). ``blocks``: the team-facing blocks. ``rubric``: the whole rubric with its
     descriptions, required flags and levels. The deadline, the teams' hand-ins and the reviewer assignments of rubric blocks that still
     exist stay; those of blocks that go are removed. Returns how many reviewer assignments that
     removed."""
     type = document.type
-    fields = _fields_of(type)
+    fields = _fields_of(type, document.league)
     if "general" in parts:
         for field, value in fields.items():
             # The deadline and the zone it is read in stay together: both are the document's.

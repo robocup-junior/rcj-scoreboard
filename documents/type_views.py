@@ -7,6 +7,7 @@ from django.db.models import Prefetch
 from django.http import Http404, HttpResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
+from django.utils.http import urlencode
 from django.views import View
 from django.views.generic import TemplateView
 
@@ -89,8 +90,21 @@ class _TypePages:
             context.update(self.tab_context())
         return render(request, template, context, status=status)
 
+    def scoped(self, url):
+        """``url`` in the sport the page was opened in (``?sport=``), so the sidebar entry and
+        the sport's leagues follow."""
+        sport = getattr(self, "sport", "")
+        return f"{url}{'&' if '?' in url else '?'}{urlencode({'sport': sport})}" if sport else url
+
     def edit_url(self, doc_type):
-        return reverse(self.edit_name, kwargs=self.type_route_kwargs(pk=doc_type.pk))
+        return self.scoped(reverse(self.edit_name, kwargs=self.type_route_kwargs(pk=doc_type.pk)))
+
+    def update_url(self, doc_type):
+        """The confirm page of a copy's "Update from library", back here when done."""
+        url = reverse(
+            "documents:tournament_type_update", kwargs=self.type_route_kwargs(pk=doc_type.pk)
+        )
+        return append_next(self.scoped(url), self.request.get_full_path())
 
     def edit_link(self, doc_type, url=None):
         """The editor of ``doc_type`` (``url``) opened from this page: Save returns here."""
@@ -132,7 +146,12 @@ class _ListPage(_TypePages):
 
     def rows(self, qs):
         return [
-            {"type": t, "url": self.edit_link(t), "in_use": self.in_use(t)}
+            {
+                "type": t,
+                "url": self.edit_link(t),
+                "update_url": self.update_url(t) if t.source_id and self.scope_tournament() else "",
+                "in_use": self.in_use(t),
+            }
             for t in _with_documents(qs)
         ]
 
@@ -207,9 +226,11 @@ class _EditPage(_TypePages):
             is_document=False,
             doc_type=chosen,
             update_url=append_next(
-                reverse(
-                    "documents:tournament_type_update",
-                    kwargs=self.type_route_kwargs(pk=chosen.pk),
+                self.scoped(
+                    reverse(
+                        "documents:tournament_type_update",
+                        kwargs=self.type_route_kwargs(pk=chosen.pk),
+                    )
                 ),
                 safe_next_url(request),
             )

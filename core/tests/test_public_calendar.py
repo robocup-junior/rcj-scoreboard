@@ -186,6 +186,27 @@ def test_a_team_sees_neither_another_team_s_match_nor_an_unpublished_reassignmen
     assert other.pk in {m["id"] for m in public(world)["matches"]}
 
 
+def test_the_public_calendar_keeps_to_the_tournament_s_days(world):
+    # The staff calendar shows an item's days outside the tournament dates; the public one does not.
+    t, day = world.t, datetime.timedelta(days=1)
+    late = datetime.datetime.combine(
+        t.end_date, datetime.time(22), tzinfo=zoneinfo.ZoneInfo(t.timezone)
+    )
+    eve = world.item("Setup", 18, publish=False)
+    night = world.item("Night watch", 9, publish=False)
+    eve.starts_at, eve.ends_at = eve.starts_at - day, eve.ends_at - day
+    night.starts_at, night.ends_at = late, late + datetime.timedelta(hours=4)
+    for event in (eve, night):
+        event.save()
+    set_published([eve, night], "publish")
+    data = public(world)
+    segments = {e["name"]: e["segments"] for e in data["events"]}
+    assert "Setup" not in segments
+    assert segments["Night watch"] == [
+        {"day": t.end_date.isoformat(), "start": 22 * 60, "end": 1440}
+    ]
+
+
 def test_a_league_calendar_has_only_that_league_s_items(world):
     assert names(public(world, "SO")) == sorted(["Opening", "Lions interview", world.final.code])
     assert names(public(world, "IR")) == sorted(["Opening", "Bears interview", world.ir_match.code])

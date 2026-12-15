@@ -2,14 +2,54 @@
 own fields and, for a referee, the Referee card under the ``referee`` prefix. Both start from what
 is stored, so a test names only what it changes."""
 
+import datetime
 import re
+import types
+import zoneinfo
 
+import pytest
 from django.urls import reverse
 
 from core.forms.availability import availability_initial
-from core.people.availability import day_picks
+from core.people.availability import day_picks, save_days
+from core.people.models import Person
 from core.people.service import assigned_tokens
+from core.tests.factories import LeagueFactory, StageFactory, UserFactory
 from soccer.models import Referee
+from soccer.tests.factories import (
+    MatchFactory,
+    MatchRefereeFactory,
+    RefereeFactory,
+    RefereeLeagueEligibilityFactory,
+)
+
+
+@pytest.fixture
+def assigned(public_tournament):
+    """An approved referee with a person (and account), the whole of day 0 and day 1, and a match
+    at 10:00 on day 0 that they are assigned to."""
+    tournament = public_tournament
+    tournament.day_starts_at, tournament.day_ends_at = datetime.time(9), datetime.time(17)
+    tournament.save()
+    league = LeagueFactory(tournament=tournament, league_type="soccer")
+    user = UserFactory()
+    referee = RefereeFactory(
+        tournament=tournament, person__user=user, person__status=Person.Status.APPROVED
+    )
+    RefereeLeagueEligibilityFactory(referee=referee, league=league)
+    person = referee.person
+    day_0 = tournament.start_date
+    save_days(person, {day_0: None, day_0 + datetime.timedelta(days=1): None})
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    match = MatchFactory(
+        stage=StageFactory(league=league),
+        scheduled_start=datetime.datetime.combine(day_0, datetime.time(10), tzinfo=tz),
+        duration=datetime.timedelta(minutes=25),
+    )
+    MatchRefereeFactory(match=match, referee=referee)
+    return types.SimpleNamespace(
+        tournament=tournament, user=user, person=person, referee=referee, match=match
+    )
 
 
 def person_url(tournament, person):
@@ -53,7 +93,7 @@ def person_page_data(person, card=None, **fields) -> dict:
         "experience": list(person.experience.values_list("pk", flat=True)),
         "disciplines": person.discipline_list,
         "assigned_roles": sorted(assigned_tokens([person])[person.pk]),
-        "confirm_availability": "on",  # a day left out goes, as the box allows
+        "confirm_availability": "keep",  # a day left out goes; its matches stay assigned
         "confirm_referee": "on",  # the last referee role may go, as the box allows
         **availability_initial(day_picks(person)),
     }

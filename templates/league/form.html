@@ -44,6 +44,12 @@
       {% include "soccer/_setup_field.html" with field=form.name %}
       {% include "soccer/_setup_field.html" with field=form.abbrev %}
     </div>
+    {% if form.renamed_matches %}
+    <div class="alert alert-danger mb-0" role="alert" data-rename-warning>
+      <strong>Changing the short code renames this league's {{ form.renamed_matches }} match{{ form.renamed_matches|pluralize:"es" }}.</strong>
+      Match codes start with the league's code: with the code NEW, {{ form.rename_example.0 }} becomes {{ form.rename_example.1 }}.
+    </div>
+    {% endif %}
   </fieldset>
   <fieldset class="setup-section">
     <legend>Hours</legend>
@@ -60,6 +66,7 @@
       <div class="setup-grid">
         {% include "soccer/_setup_field.html" with field=form.grid_anchor hide_help=True %}
       </div>
+      {% if form.apply_grid_anchor_to_leagues %}{% include "soccer/_setup_field.html" with field=form.apply_grid_anchor_to_leagues %}{% endif %}
     </div>
   </fieldset>
   <div data-league-type-soccer-config>

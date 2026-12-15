@@ -7,6 +7,9 @@
 {% for card in cards %}
 {% with pk=card.league.pk|stringformat:"s" ranking=card.ranking %}
 {% card title=card.league.abbrev subtitle=card.league.name id="rank-overall-"|add:pk collapsible=True remember=True %}
+  {% if "tournament.settings" in nav_caps %}{% card_actions %}
+    <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:overall_standings_pdf' slug=tournament.slug abbrev=card.league.abbrev %}?next={{ request.get_full_path|urlencode }}">Export PDF</a>
+  {% endcard_actions %}{% endif %}
   {% if forloop.first %}<p class="card-intro">The award total in points: gameplay (Table 1) + documents + the interview, sportsmanship and community scores entered here. When the league's interview counts toward the ranking, its score is computed from the interviewers' scores, scaled to the interview maximum; a score entered here overrides it, and clearing it returns to the computed one. Ties go to the better gameplay place. A team with no gameplay place, no scored document or no interview score counts 0 for it and is marked incomplete.</p>{% endif %}
   {% if not ranking.has_gameplay %}<p class="muted">No stage is finished yet, so no gameplay points are counted.</p>{% endif %}
   <form method="post" id="rank-max-form-{{ pk }}" class="rank-settings mb-3" data-rank-form aria-label="Highest scores of {{ card.league.abbrev }}">{% csrf_token %}

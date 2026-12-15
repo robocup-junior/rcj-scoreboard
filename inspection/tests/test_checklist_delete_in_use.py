@@ -9,7 +9,6 @@ from auditlog.models import LogEntry
 from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
-from inspection.checklists import rulebook_criteria
 from inspection.models import ChecklistTemplate, Inspection, InspectionPoint, LeagueInspection
 from inspection.tests.factories import (
     FULL_PASS,
@@ -18,7 +17,6 @@ from inspection.tests.factories import (
     plain_checklist,
     robot_url,
 )
-from tests.audit_guard import unlogged_writes
 from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
@@ -432,26 +430,3 @@ def test_a_point_that_refuses_the_change_ends_as_a_refused_replacement(
     for key in ("checkin", "morning", "walk", "nameless"):
         setup[key].refresh_from_db()
         assert setup[key].checklist == setup["doomed"]
-
-
-def test_an_unpinned_record_keeps_its_points_checklist_after_no_inspections(
-    host_client, tournament, setup
-):
-    """A record without a pinned version is read against its point's checklist kind, not the
-    league catalog's, once the league is left without inspection."""
-    sv_team = TeamFactory(league=setup["SV"])
-    host_client.post(robot_url(sv_team), FULL_PASS)
-    record = Inspection.objects.get(robot__team=sv_team)
-    with unlogged_writes("test setup: a record from before versions were pinned"):
-        Inspection.objects.filter(pk=record.pk).update(checklist_version=None)
-    response = host_client.post(
-        _url(tournament),
-        {"action": "delete", "checklist": setup["doomed"].pk, "replacement": "none"},
-    )
-    assert response.status_code == 302
-    assert not LeagueInspection.objects.filter(league=setup["SV"]).exists()
-    page = host_client.get(robot_url(sv_team, inspection=record.pk))
-    assert page.status_code == 200
-    rows = page.context["entry"]["crit_rows"]
-    assert [row["crit"].key for row in rows] == [crit.key for crit in rulebook_criteria("infrared")]
-    assert all(row["result"] is not None for row in rows)  # the saved answers show

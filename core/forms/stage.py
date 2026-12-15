@@ -1,9 +1,8 @@
 """The stage form and the forms for a stage's team entries."""
 
-import json
-
 from django import forms
 from django.db import transaction
+from django.utils.html import format_html
 
 from core.concurrency import ModelForm
 from core.forms.team import PinnedParentUniqueMixin
@@ -32,12 +31,21 @@ _STAGE_TYPE_CHOICES = [
     (STAGE_TYPE_SINGLE_ELIM, "Single elimination"),
 ]
 
-# Suggested stage names, used while the host hasn't typed one.
-_STAGE_DEFAULT_NAMES = {
-    STAGE_TYPE_ROUND_ROBIN: "Group stage",
-    STAGE_TYPE_SWISS: "Swiss",
-    STAGE_TYPE_SINGLE_ELIM: "Knockout",
-}
+
+class _CheckboxWithMarker(forms.CheckboxInput):
+    """A checkbox that also posts a hidden ``false`` under its own name, before the box.
+
+    An unticked box posts nothing, so without the marker it looks the same as a form that has
+    no such box (a page opened before the box existed). The box's own value comes last and wins.
+    """
+
+    def render(self, name, value, attrs=None, renderer=None):
+        return format_html(
+            '<input type="hidden" name="{}" value="false">{}',
+            name,
+            super().render(name, value, attrs, renderer),
+        )
+
 
 #: The stage name's explanation, on the stage form and the wizard's Stages step.
 STAGE_NAME_HELP = (
@@ -77,6 +85,7 @@ class StageForm(ModelForm):
     )
     auto_pair_next_round = forms.BooleanField(
         required=False,
+        widget=_CheckboxWithMarker,
         label="Pair the next round automatically when all results are in",
         help_text=(
             "Off by default. When on, the next Swiss round is paired as soon as the last "
@@ -161,20 +170,6 @@ class StageForm(ModelForm):
         self._set_up_source(league)
         name = self.fields["name"]
         name.help_text = STAGE_NAME_HELP
-        if self.instance.pk is None:
-            # Suggest a name on create only; an edit keeps the stored name required.
-            name.required = False
-            # stage_config_toggle.js swaps the suggestion while the name is untouched;
-            # a re-rendered (bound) form shows the host's submitted name, so no swap.
-            if not self.is_bound:
-                name.widget.attrs["data-stage-name-defaults"] = json.dumps(_STAGE_DEFAULT_NAMES)
-            self._suggest_swiss_rounds(league)
-            stage_type = self.initial.get("stage_type", _STAGE_TYPE_CHOICES[0][0])
-            if stage_type:
-                self.initial.setdefault("name", _STAGE_DEFAULT_NAMES[stage_type])
-            else:
-                # Nothing is suggested after a final: the host chooses the type.
-                self.fields["stage_type"].choices = [("", "Choose a type"), *_STAGE_TYPE_CHOICES]
         if self.is_bound:
             # Drop the other types' values (stale JS-hidden inputs) before field
             # validation, or an invalid one would block a submit on a hidden field.
@@ -205,27 +200,6 @@ class StageForm(ModelForm):
             # Marks the lock for stage_config_toggle.js, which re-enables inputs it shows.
             third.widget.attrs["data-locked"] = "true"
             third.help_text = "Fixtures exist; unlock the team list to change."
-
-    def _suggest_swiss_rounds(self, league):
-        """A new stage's Swiss rounds start at the count suggested for the teams it plays with,
-        as the wizard's Stages step suggests it: the active entries of the stage it takes its
-        teams from ("Add a stage after this…"), else the league's teams (5 without teams).
-        The create view checks the rounds against the same source entries."""
-        from soccer.stages.series import suggested_rounds
-
-        league = league or getattr(self.instance, "league", None)
-        if league is None or not league.pk:
-            self.initial.setdefault("swiss_rounds", suggested_rounds(0))
-            return
-        source = self.initial.get("seed_source_stage")
-        teams = 0
-        if source is not None:
-            teams = StageEntry.objects.filter(
-                stage_id=getattr(source, "pk", source),
-                stage__league=league,
-                status=StageEntry.Status.ACTIVE,
-            ).count()
-        self.initial.setdefault("swiss_rounds", suggested_rounds(teams or league.teams.count()))
 
     def _set_up_feeds(self):
         """The stages that take their teams from this one, and the cut they take (read-only).
@@ -274,12 +248,6 @@ class StageForm(ModelForm):
         cleaned = super().clean()
         if cleaned.get("takes_left_out") and not self._effective_source(cleaned):
             self.add_error("takes_left_out", "Choose the stage the teams come from first.")
-        if (
-            self.instance.pk is None
-            and not cleaned.get("name")
-            and cleaned.get("stage_type") in _STAGE_DEFAULT_NAMES
-        ):
-            cleaned["name"] = _STAGE_DEFAULT_NAMES[cleaned["stage_type"]]
         field = _STAGE_TYPE_CONFIG_FIELD.get(cleaned.get("stage_type"))
         # A field that failed its own validation is absent from cleaned_data;
         # don't stack a misleading "required" error on top.
@@ -303,25 +271,12 @@ class StageForm(ModelForm):
                 cleaned["third_place_match"] = False  # one round, nothing else
         return cleaned
 
-    def check_entry_count(self, entry_count):
-        """Check Swiss rounds for a new stage the view fills with ``entry_count`` teams.
-
-        Called by the view under its lock, after ``is_valid()``; returns whether the
-        form is still valid.
-        """
-        rounds = self.cleaned_data.get("swiss_rounds")
-        if self.cleaned_data.get("stage_type") == STAGE_TYPE_SWISS and rounds is not None:
-            self._check_swiss_rounds_feasible(rounds, entry_count)
-        return not self.errors
-
-    def _check_swiss_rounds_feasible(self, swiss_rounds, n=None):
+    def _check_swiss_rounds_feasible(self, swiss_rounds):
         # Only checkable once the stage has >= 2 active entries; before that the
-        # fixture generator is the gate, as in SoccerStageConfig.clean(). A new
-        # stage has none unless the view passes the count it will enter.
-        if n is None:
-            if self.instance.pk is None:
-                return
-            n = self.instance.entries.filter(status=StageEntry.Status.ACTIVE).count()
+        # fixture generator is the gate, as in SoccerStageConfig.clean().
+        if self.instance.pk is None:
+            return
+        n = self.instance.entries.filter(status=StageEntry.Status.ACTIVE).count()
         if n >= 2 and swiss_rounds > max_rounds_for(n):
             self.add_error(
                 "swiss_rounds",
@@ -347,9 +302,12 @@ class StageForm(ModelForm):
         field_name = _STAGE_TYPE_CONFIG_FIELD[stage.stage_type]
         defaults[field_name] = self.cleaned_data[field_name]
         defaults["knockout_format"] = KNOCKOUT_BRACKET
-        defaults["auto_pair_next_round"] = bool(
-            stage.stage_type == STAGE_TYPE_SWISS and self.cleaned_data.get("auto_pair_next_round")
-        )
+        # A form that lacks the box (a page opened before it existed) must not switch it off.
+        swiss = stage.stage_type == STAGE_TYPE_SWISS
+        if not swiss or self.add_prefix("auto_pair_next_round") in self.data:
+            defaults["auto_pair_next_round"] = bool(
+                swiss and self.cleaned_data.get("auto_pair_next_round")
+            )
         if stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
             defaults["knockout_format"] = self.cleaned_data["knockout_format"]
             defaults["third_place_match"] = self.cleaned_data["third_place_match"]

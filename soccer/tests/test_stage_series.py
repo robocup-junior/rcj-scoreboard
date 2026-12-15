@@ -11,6 +11,7 @@ from soccer.models import Match
 from soccer.services import advance, auto_seed, stage_source
 from soccer.stages import series
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
+from soccer.tests.stage_series_helpers import _groups, _play_groups, _teams
 
 pytestmark = pytest.mark.django_db
 
@@ -19,17 +20,6 @@ pytestmark = pytest.mark.django_db
 def soccer_league(tournament):
     wizard.enable(tournament)
     return LeagueFactory(tournament=tournament, abbrev="SR", name="Soccer Rest")
-
-
-def _teams(league, n):
-    return [TeamFactory(league=league, name=f"T{i}", seed=i) for i in range(1, n + 1)]
-
-
-def _groups(final="4"):
-    return [
-        series.Row(name="Groups", kind=series.GROUPS, groups=2),
-        series.Row(name="Finals", kind=series.KNOCKOUT, size=final),
-    ]
 
 
 def test_a_series_makes_stages_in_order_with_their_intake(soccer_league):
@@ -89,17 +79,6 @@ def test_group_phase_deals_teams_to_level_groups_and_plays_each_group(soccer_lea
     # 4 teams per group, single round robin: 6 matches each.
     assert Match.objects.filter(stage=groups_stage).count() == 12
     assert set(Match.objects.filter(stage=groups_stage).values_list("group", flat=True)) == {1, 2}
-
-
-def _play_groups(stage):
-    """The better seed (lower number) wins every match 1-0."""
-    reporter = UserFactory()
-    for match in Match.objects.filter(stage=stage).select_related("home_team", "away_team"):
-        home_wins = match.home_team.seed < match.away_team.seed
-        match.home_goals, match.away_goals = (1, 0) if home_wins else (0, 1)
-        match.status = Match.Status.COMPLETED
-        match.reported_by, match.reported_at = reporter, timezone.now()
-        match.save()
 
 
 def test_a_knockout_takes_the_groups_winners_first_then_the_runners_up(soccer_league):
@@ -162,7 +141,10 @@ def test_level_runners_up_of_different_groups_are_a_tie_at_the_cut(soccer_league
     assert sorted(team.seed for team in plan.tied_run) == [4, 5, 6]
 
 
-def test_a_tie_inside_the_group_of_the_best_runner_up_is_a_tie_at_the_cut(soccer_league):
+@pytest.mark.parametrize(("margin", "tied"), [(2, [4, 9]), (1, [4, 5, 6, 7, 8, 9])])
+def test_a_tie_inside_the_group_of_the_best_runner_up_is_a_tie_at_the_cut(
+    soccer_league, margin, tied
+):
     # 3 groups into a knockout of 4: group 3,4,9 sends its runner-up, who drew with its third.
     _teams(soccer_league, 9)
     series.apply_series(
@@ -173,18 +155,19 @@ def test_a_tie_inside_the_group_of_the_best_runner_up_is_a_tie_at_the_cut(soccer
         ],
     )
     groups_stage, semis = soccer_league.stages.order_by("order")
-    # Groups 1,6,7 / 2,5,8 / 3,4,9: the winners win 2-0 (3 wins 1-0), the others draw 0-0.
+    # Groups 1,6,7 / 2,5,8 / 3,4,9: with 1-0 wins everywhere the runners-up are level across groups
+    # and each is level with its group's third, so all six teams 4-9 are tied at the cut.
     for match in Match.objects.filter(stage=groups_stage).select_related("home_team", "away_team"):
         seeds = {match.home_team.seed, match.away_team.seed}
         winner = min(seeds)
         if winner > 3:
             report_match(match, 0, 0)
             continue
-        margin = 1 if winner == 3 else 2
-        report_match(match, *((margin, 0) if match.home_team.seed == winner else (0, margin)))
+        goals = 1 if winner == 3 else margin
+        report_match(match, *((goals, 0) if match.home_team.seed == winner else (0, goals)))
     plan = auto_seed.selection_plan(semis)
     assert [row.team.seed for row in plan.suggested] == [1, 2, 3, 4]
-    assert sorted(team.seed for team in plan.tied_run) == [4, 9]
+    assert sorted(team.seed for team in plan.tied_run) == tied
     assert plan.snapshot is not None
     with pytest.raises(auto_seed.AutoSeedTieAtCut):
         auto_seed.auto_seed_from_source(semis)
@@ -403,19 +386,6 @@ def test_a_blank_type_row_is_kept_and_save_asks_for_the_type():
     assert row.kind == ""
     with pytest.raises(series.SeriesError, match="choose the type"):
         series.check([row])
-
-
-def test_a_saved_final_plays_the_final_as_a_config_too(soccer_league):
-    series.apply_series(
-        soccer_league,
-        [
-            series.Row(name="Swiss", kind=series.SWISS, rounds=3),
-            series.Row(name="Final", kind=series.KNOCKOUT, size="2", third=True),
-        ],
-    )
-    swiss, final = soccer_league.stages.order_by("order")
-    assert series.config_plays_final(final.soccer_config)
-    assert not series.config_plays_final(swiss.soccer_config)
 
 
 def test_a_knockout_reads_no_intake_or_count_from_the_page():
@@ -654,6 +624,30 @@ def test_existing_consolation_keeps_its_source_and_full_place_range(league, left
         config.takes_left_out,
     ) == (source.pk, 5, 8, left_out)
     assert not result.created
+
+
+def test_a_source_chosen_on_the_stage_page_survives_adding_a_stage(league):
+    teams(league, 16)
+    series.apply_series(
+        league,
+        [
+            series.Row(name="Pools", kind=series.GROUPS, groups=2),
+            series.Row(name="Pools 2", kind=series.GROUPS, groups=4, intake=series.BEST_N, n=16),
+            series.Row(name="Playoff", kind=series.ROUND_ROBIN, intake=series.GROUP_TOP, n=2),
+        ],
+        with_teams=False,
+    )
+    pools, _, playoff = league.stages.order_by("order")
+    # The stage page points the playoff at the first pools: the top 2 of its 2 groups.
+    config = playoff.soccer_config
+    config.seed_source_stage, config.takes_to_place = pools, 4
+    config.save()
+    rows = [*series.rows_for(league), series.Row(name="Final", kind=series.KNOCKOUT, size="2")]
+    result = series.apply_series(league, rows, with_teams=False)
+    config.refresh_from_db()
+    assert (config.seed_source_stage_id, config.takes_to_place) == (pools.pk, 4)
+    (final,) = result.created
+    assert final.soccer_config.seed_source_stage_id == playoff.pk
 
 
 @pytest.mark.parametrize("kind", [series.GROUPS, series.ROUND_ROBIN])

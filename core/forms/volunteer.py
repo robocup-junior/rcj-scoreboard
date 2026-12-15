@@ -18,7 +18,12 @@ from core.forms.availability import DAYS_FIELD, AvailabilityFieldsMixin
 from core.forms.team import PinnedParentUniqueMixin
 from core.models import League, Person, Role, VolunteerEvent
 from core.people.applications import HOST_OR_COMMITTEE, offered_roles
-from core.people.availability import availability_problems, day_picks, save_days
+from core.people.availability import (
+    availability_problems,
+    day_picks,
+    save_days,
+    uncovered_assignments,
+)
 from core.people.default_roles import default_keys_given_by, may_move_account
 from core.people.models import next_external_id
 from core.people.referee_loss import referee_loss_to_confirm
@@ -45,6 +50,7 @@ from documents.review_offers import (
     person_documents,
     save_offers,
 )
+from soccer.referees.assignments import unassign_from
 from soccer.referees.experience import fill_level_if_blank
 
 
@@ -275,10 +281,14 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
         widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
         label="Save anyway: their referee record is deleted",
     )
-    confirm_availability = forms.BooleanField(
+    confirm_availability = forms.ChoiceField(
         required=False,
-        widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
-        label="Save anyway: their assigned matches stay, outside these hours",
+        choices=[
+            ("unassign", "Save and unassign them from these matches"),
+            ("keep", "Save anyway: their assigned matches stay, outside these hours"),
+        ],
+        widget=forms.RadioSelect,
+        label="Their assigned matches outside these hours",
     )
 
     class Meta:
@@ -312,6 +322,13 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
         #: Whether ``actor`` may take hours from a referee's assigned matches (Soccer
         #: ``referees.manage``), as the referee calendar and the referee import allow.
         self.referee_hours = referee_hours
+        #: The matches a referee manager chose to unassign the referee from (hours closed
+        #: under them), filled by ``clean()``.
+        self.unassign_match_ids: list[int] = []
+        #: The match ids the unassign question named, comma-separated: posted back with the
+        #: answer, so a match assigned after the question asks again.
+        self.unassign_shown = self.data.get("unassign_shown", "") if self.is_bound else ""
+        self.unassigned: list = []
         # An organizer (or no actor: scripts, tests) sets everything. Anyone else (a sport's
         # committee adding a person) offers only the roles it may give, never sees the notes,
         # and adds the person to its ``sport``.
@@ -511,7 +528,9 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
         return found
 
     def _clean_availability_change(self, cleaned) -> None:
-        """Require permission and confirmation to leave an assigned match uncovered."""
+        """Require permission and confirmation to leave an assigned match uncovered: the
+        error names the matches, and a referee manager saves by unassigning the referee from
+        them or by keeping them assigned outside the hours."""
         person = self.instance
         if self.errors or person.pk is None:
             return
@@ -526,13 +545,32 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
                 "hours from under an assigned match: keep those hours.",
             )
             return
-        if problems and not cleaned.get("confirm_availability"):
+        if not problems:
+            return
+        choice = cleaned.get("confirm_availability")
+        # Bound to the matches the question named (posted back as ``unassign_shown``), as the
+        # referee card's unassign step is: a match assigned since then asks again.
+        current = [
+            row.match_id
+            for row in uncovered_assignments(person, self.availability_picks(), changed)
+        ]
+        shown = {int(pk) for pk in self.unassign_shown.split(",") if pk.isdigit()}
+        if not choice:
+            self.unassign_shown = ",".join(map(str, current))
             self.add_error(
                 "confirm_availability",
-                f"{'; '.join(problems[:3])}"
-                f"{f' (and {len(problems) - 3} more)' if len(problems) > 3 else ''}. "
-                "Tick the box to save anyway, or keep those hours.",
+                f"{'; '.join(problems)}. Choose whether to unassign them from these matches "
+                "or keep them assigned, or keep those hours.",
             )
+        elif choice == "unassign" and not set(current) <= shown:
+            self.unassign_shown = ",".join(map(str, current))
+            self.add_error(
+                "confirm_availability",
+                f"{'; '.join(problems)}. The list changed since you chose: choose again whether "
+                "to unassign them from these matches or keep them assigned, or keep those hours.",
+            )
+        elif choice == "unassign":
+            self.unassign_match_ids = current
 
     def _clean_unlink(self, cleaned) -> None:
         """Unlinking the account drops the review assignments their reviewer roles gave it
@@ -612,6 +650,8 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
         referee = getattr(volunteer, "referee", None)
         if referee is not None:
             fill_level_if_blank(referee)  # more past tournaments ticked: a blank level follows
+            if self.unassign_match_ids:
+                self.unassigned = unassign_from(referee, self.unassign_match_ids)
         save_offers(volunteer, self.review_values(self.review_documents))
         newly_granted = assign_roles(
             volunteer, data["assigned_roles"], by=granted_by, shown=self._shown, scope=self._scope

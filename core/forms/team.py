@@ -396,3 +396,22 @@ class CsvUploadForm(forms.Form):
                 params={"size": f.size},
             )
         return f
+
+
+class TeamWithdrawForm(forms.Form):
+    """Withdrawing a team from the whole tournament is confirmed by typing its code (TM-030).
+
+    Teams have no code of their own yet, so the code is the team's name (unique in its league).
+    """
+
+    team_code = forms.CharField(label="Team code")
+
+    def __init__(self, *args, team, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.team = team
+
+    def clean_team_code(self):
+        typed = self.cleaned_data["team_code"]
+        if typed != self.team.name:
+            raise forms.ValidationError(f"Type '{self.team.name}' exactly to confirm.")
+        return typed

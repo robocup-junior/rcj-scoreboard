@@ -1,6 +1,11 @@
 from django import forms
 
-from core.affiliation import OrganizationsField, add_regions_fields, clean_regions_fields
+from core.affiliation import (
+    OrganizationsField,
+    add_regions_fields,
+    clean_regions_fields,
+    regions_text,
+)
 from core.concurrency import ModelForm
 from core.ids import parse_pk
 from core.models import League, Team
@@ -42,9 +47,9 @@ def conflict_team_choices(tournament, *, exclude=(), reasons=(), schools=True):
     """The tournament's soccer teams, grouped by league, for a conflict checkbox list.
 
     Teams in ``reasons`` (conflicts with a reason) say so, without the reason itself. The
-    team's organizations (schools) follow its name, so the search box finds them too; ``schools``
-    False leaves them out, for the volunteer application, which any signed-in account can open
-    (a team's school and region are not public).
+    team's organizations (schools) and regions follow its name in brackets, so the search box
+    finds them too; ``schools`` False leaves both out, for the volunteer application, which any
+    signed-in account can open (a team's school and region are not public).
     """
     teams = (
         Team.objects.filter(league__tournament=tournament, league__league_type=League.Type.SOCCER)
@@ -55,8 +60,11 @@ def conflict_team_choices(tournament, *, exclude=(), reasons=(), schools=True):
     groups: dict[str, list[tuple[int, str]]] = {}
     for team in teams:
         label = team.name
-        if schools and team.organizations:
-            label = f"{label} ({'; '.join(team.organizations)})"
+        if schools:
+            schools_text = "; ".join(team.organizations)
+            affiliation = [part for part in (schools_text, regions_text(team.regions)) if part]
+            if affiliation:
+                label = f"{label} ({', '.join(affiliation)})"
         if team.pk in reasons:
             label = f"{label} ({REASON_RECORDED})"
         groups.setdefault(team.league.name, []).append((team.pk, label))

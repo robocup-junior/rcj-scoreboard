@@ -91,7 +91,7 @@ from core.people.updates import note_unread, referee_updated_ids
 from core.roles import CAP_LABELS, REVIEWER_ROLES, ROLES, SPORTS_ORDERED, Cap, Sport
 from core.teams.csv_import import MAX_ROWS
 from core.views.auth import _get_or_create_user
-from core.views.badges import badge_context, people_badges
+from core.views.badges import people_badge_context
 from core.views.team_import import failure_reason
 from core.web.crud import ConfirmDeleteView, FormPageMixin
 from core.web.nav import NextUrlMixin, append_next, safe_next_url
@@ -345,7 +345,7 @@ class PeopleListView(_PeopleAccessMixin, ListView):
         attach_role_summaries(people, self.options)
         if self.request.GET.get("badges") == "1":
             self.template_name = "badges/preview.html"
-            return {**ctx, **badge_context(people_badges(people, self.sport), "People")}
+            return {**ctx, **people_badge_context(self, people)}
         ctx["is_host"] = self.is_host
         ctx["may_manage_organizers"] = Cap.TOURNAMENT_HOSTS_MANAGE in self.staff.caps()
         if ctx["may_manage_organizers"]:

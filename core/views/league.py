@@ -11,16 +11,22 @@ from urllib.parse import urlencode
 from django.contrib import messages
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Exists, F, OuterRef, Q
+from django.http import QueryDict
 from django.shortcuts import redirect
+from django.template.loader import render_to_string
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.functional import cached_property
+from django.utils.safestring import mark_safe
 from django.views import View
 from django.views.generic import TemplateView
 from django.views.generic.edit import CreateView, UpdateView
 
 from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
+from core.calendar.component import app_page_context
 from core.calendar.hours import TournamentHours, tournament_days
+from core.calendar.page import build_calendar_data, league_only
 from core.calendar.public import page_context
 from core.forms.league import LeagueForm
 from core.league_catalog import BY_KEY, CATALOG, CatalogLeague, catalog_entry_by_name
@@ -43,6 +49,7 @@ from core.web.nav import NextUrlMixin
 from rescue.league_provisioning import ADDABLE_STAGES, free_stage_name, provision_rescue_league
 from rescue.publishing import overall_published, published_stages
 from soccer.league_provisioning import provision_catalog_league
+from soccer.match_codes import MatchCodeTaken
 from soccer.models import (
     STAGE_TYPE_SINGLE_ELIM,
     Match,
@@ -136,7 +143,11 @@ class _LeagueFormMixin(FormPageMixin, UniqueRaceMixin):
     )
 
     def get_form_kwargs(self):
-        return {**super().get_form_kwargs(), "tournament": self.tournament}
+        return {
+            **super().get_form_kwargs(),
+            "tournament": self.tournament,
+            "may_set_tournament_grid": Cap.TOURNAMENT_SETTINGS in self.staff.caps(),
+        }
 
     def get_success_url(self):
         return self.url("tournament:league_detail", abbrev=self.object.abbrev)
@@ -287,6 +298,8 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             ctx["public_calendar"] = page_context(
                 self.tournament, f"{url}?{urlencode({'league': self.league.abbrev})}"
             )
+        elif Cap.SCHEDULE_VIEW in self.staff.caps(self.league):
+            ctx["league_calendar_html"] = self._calendar_html()
         # EXISTS annotation gates the per-stage Unfreeze button without N+1 queries.
         stages = list(
             self.league.stages.select_related("soccer_config")
@@ -318,8 +331,6 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             stage.advance_state = None
             # The row's one plain link: next round, Advance or Final ranking (the engine).
             stage.next_step = stage_step(todo_items, stage, self.staff)
-            stage.can_end_early = False
-            stage.can_add_after = False
         # The Advance CTA needs schedule rights; skip its standings compute for everyone else.
         if can_schedule_edit:
             for stage, nxt in pairwise(stages):
@@ -328,13 +339,6 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
                 stage.advance_state = advance_state(nxt)
                 stage.advance_target_pk = nxt.pk
                 stage.advance_target_name = nxt.name
-        # Only the last stage can end early into a new stage; earlier ones use Advance.
-        if stages and stages[-1].fixture_summary is not None:
-            stages[-1].can_end_early = stages[-1].fixture_summary.can_end_early
-        # Only a finished last stage can take a new one after it, through "More".
-        last = stages[-1] if stages else None
-        if last is not None and last.league_app == "soccer" and last.fixture_summary is not None:
-            last.can_add_after = last.fixture_summary.is_complete
         ctx["stages"] = stages
         names = {stage.name for stage in stages}
         ctx["rescue_stage_picks"] = [
@@ -384,8 +388,14 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
                     )
                 )
 
+        # "Up next" is for matches still to start: one whose start has passed is not upcoming,
+        # even while unreported (PUB-070); a match without a start time stays, listed last.
+        now = timezone.now()
         queue = Match.objects.filter(
-            stage__league=self.league, status=Match.Status.SCHEDULED, is_bye=False
+            Q(scheduled_start__isnull=True) | Q(scheduled_start__gt=now),
+            stage__league=self.league,
+            status=Match.Status.SCHEDULED,
+            is_bye=False,
         )
         # Internal matches are for schedule editors; a viewer sees the published ones (Q6).
         is_staff = Cap.SCHEDULE_EDIT in self.staff.caps(self.league)
@@ -410,6 +420,7 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
                     .select_related("home_team", "away_team", "field", "stage")
                 )
                 if m.status == Match.Status.SCHEDULED
+                and (m.scheduled_start is None or m.scheduled_start > now)
             ]
             public_queue.sort(
                 key=lambda m: (
@@ -424,10 +435,31 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
         # Stage tags on each row are noise unless the queue spans several stages.
         ctx["upcoming_multistage"] = len({m.stage_id for m in upcoming}) > 1
         if is_staff:
-            ctx["upcoming_total"] = sum(s.outstanding_count for s in summaries.values())
+            ctx["upcoming_total"] = queue.count()
         else:
             ctx["upcoming_total"] = len(public_queue)
         return ctx
+
+    def _calendar_html(self):
+        """The calendar component cut to this league (``league_only``): its matches or runs and
+        its calendar items, editable as the caller's rights allow. An embed: the league page
+        owns the URL."""
+        data = league_only(build_calendar_data(self.tournament, self.staff), self.league.pk)
+        calendar = app_page_context(
+            self.tournament,
+            self.staff,
+            QueryDict(),
+            self.request.get_full_path(),
+            data=data,
+            compact=True,
+        )
+        return mark_safe(
+            render_to_string(
+                "calendar/_component.html",
+                {**calendar, "tournament": self.tournament, "embed_league": self.league.pk},
+                request=self.request,
+            )
+        )
 
     def _public_featured(self, stages, ctx):
         """The soccer stage whose table the public league page shows: the last stage once the
@@ -515,7 +547,11 @@ class LeagueUpdateView(
         return {**super().get_form_kwargs(), "in_use": _in_use(used)}
 
     def form_valid(self, form):
-        response = super().form_valid(form)
+        try:
+            response = super().form_valid(form)
+        except MatchCodeTaken as taken:  # the rename rolled back with the save
+            form.add_error("abbrev", str(taken))
+            return self.form_invalid(form)
         if response.status_code == 302 and wizard.on_step(
             self.request, self.tournament, wizard.WALK, league=self._opened_abbrev
         ):

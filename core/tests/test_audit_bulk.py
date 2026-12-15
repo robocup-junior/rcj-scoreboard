@@ -108,12 +108,18 @@ def test_bulk_copy_entries_logs_create_per_entry(host_client, stage, host):
 def test_first_stage_logs_create_per_entered_team(host_client, league, host):
     teams = TeamFactory.create_batch(3, league=league)
     before = snapshot()
-    url = reverse(
-        "tournament:stage_create",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
-    )
+    url = reverse("tournament:stage_series", kwargs={"slug": league.tournament.slug})
+    a = league.abbrev
 
-    host_client.post(url, {"name": "Swiss", "stage_type": "swiss", "swiss_rounds": 2})
+    host_client.post(
+        url,
+        {
+            "save_league": a,
+            f"s.{a}.0.name": "Swiss",
+            f"s.{a}.0.kind": "swiss",
+            f"s.{a}.0.rounds": 2,
+        },
+    )
 
     stage = league.stages.get()
     created = new_entries(before, StageEntry, LogEntry.Action.CREATE)

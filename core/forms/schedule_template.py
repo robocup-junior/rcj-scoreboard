@@ -191,6 +191,8 @@ class ScheduleTemplateForm(ModelForm):
                 leagues = League.objects.filter(
                     tournament=template.tournament, league_type=League.Type.SOCCER
                 )
+                # Cleared, not copied: every league then follows the tournament's start, as the
+                # league form's box of the same name leaves them.
                 for league in leagues:
-                    set_league_overrides(league, grid_anchor=template.grid_anchor)
+                    set_league_overrides(league, grid_anchor=None)
         return template
