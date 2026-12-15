@@ -9,24 +9,36 @@ import pytest
 from auditlog.models import LogEntry
 from django.contrib import messages
 from django.contrib.messages import get_messages
+from django.core.cache import cache
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
+from django.http import QueryDict
+from django.urls import reverse
 
 from core.forms.volunteer import VolunteerForm as PersonForm
-from core.models import PersonQualification, Qualification, RoleAssignment, RoleRequirement
+from core.models import (
+    JoinLink,
+    PersonQualification,
+    Qualification,
+    RoleAssignment,
+    RoleRequirement,
+)
 from core.people.applications import record_application
 from core.people.assign_warnings import gained_warnings
+from core.people.join_links import discipline_label, discipline_roles
 from core.people.league_limits import set_league_limit
 from core.people.models import EnglishLevel, Person
 from core.people.qualifications import YES
 from core.people.role_edit import editable_role_ids
 from core.people.role_rules import warnings_for
 from core.people.service import assign_role, assigned_tokens
+from core.people.updates import shown_details
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
     RoleFactory,
     TournamentFactory,
+    TournamentMembershipFactory,
     UserFactory,
     make_applicant,
 )
@@ -528,3 +540,99 @@ def test_the_migration_seeds_age_and_english_once_per_tournament():
         object_pk=str(tournament.pk), additional_data__migration="core.0005_role_rules"
     )
     assert entry.changes_dict == {"Qualifications": ["", "Age, English"]}
+
+
+def _person_page_post(tournament, person, seasons, token):
+    """What the person page built for ``person`` posts back unchanged, with ``token``."""
+    data = QueryDict(mutable=True)
+    data.update(
+        {
+            "first_name": person.first_name,
+            "last_name": person.last_name,
+            "email": person.email,
+            "gender": person.gender,
+            "age": str(person.age),
+            "country": "GB",
+            "english_proficiency": person.english_proficiency,
+            f"qualification_{seasons.pk}": "1",
+            "shown_details": token,
+        }
+    )
+    return PersonForm(data, tournament=tournament, instance=Person.objects.get(pk=person.pk))
+
+
+def test_a_re_sent_english_level_or_value_refuses_a_person_page_opened_before(tournament):
+    seasons = _custom(tournament, "Seasons judged", Kind.NUMBER)
+    user = UserFactory()
+    sent = {"first_name": "Ada", "last_name": "Lovelace"}
+    person = record_application(
+        tournament,
+        user,
+        **sent,
+        details={"gender": "female", "age": 30, "english_proficiency": "basic"},
+        qualifications={seasons: "1"},
+    )
+    person.status = Person.Status.APPROVED
+    person.save(update_fields=["status"])
+    page = Person.objects.get(pk=person.pk)
+    token = shown_details(page)
+
+    record_application(
+        tournament,
+        user,
+        **sent,
+        details={"english_proficiency": "fluent"},
+        qualifications={seasons: "5"},
+    )
+
+    stale = _person_page_post(tournament, page, seasons, token)
+    assert not stale.is_valid() and stale.stale_details
+    # A page opened after the re-send carries the new token and saves.
+    now = Person.objects.get(pk=person.pk)
+    fresh = _person_page_post(tournament, now, seasons, shown_details(now))
+    assert fresh.is_valid(), fresh.errors
+    fresh.sync_related(fresh.save(), granted_by=UserFactory())
+    assert person.qualification_values.get().value == "1"
+
+
+@pytest.mark.parametrize("page", ["join_link", "tournament_page"])
+@pytest.mark.parametrize("found_by", ["account", "email"])
+def test_an_approved_persons_yes_no_value_is_shown_ticked_and_kept(client, page, found_by):
+    cache.clear()
+    tournament = TournamentFactory(is_public=True)
+    LeagueFactory(tournament=tournament, league_type="rescue")
+    runner = RoleFactory(tournament=tournament, name="Runner")
+    first_aid = _custom(tournament, "First aid", Kind.YES_NO)
+    user = UserFactory(first_name="Ava", last_name="Helper")
+    person = PersonFactory(
+        tournament=tournament,
+        user=user if found_by == "account" else None,
+        email=user.email,
+        status=Person.Status.APPROVED,
+    )
+    _holds(person, first_aid, YES)  # set by an organizer
+    if page == "join_link":
+        host = TournamentMembershipFactory(tournament=tournament).user
+        link = JoinLink.create_for(
+            tournament,
+            created_by=host,
+            label=discipline_label("rescue"),
+            roles=discipline_roles(tournament, "rescue"),
+            auto_approve=False,
+        )
+        url, extra = reverse("core:join_code", args=[link.code]), {}
+    else:
+        url = reverse("tournament:volunteer_form", kwargs={"slug": tournament.slug})
+        extra = {f"wish_roles_{runner.pk}": "1"}
+    client.force_login(user)
+    name = f"qualification_{first_aid.pk}"
+
+    shown = client.get(url)
+    assert shown.context["form"].initial[name] is True
+    assert re.search(rf'<input[^>]*name="{name}"[^>]*checked'.encode(), shown.content)
+
+    sent = client.post(url, {"first_name": "Ava", "last_name": "Helper", name: "on", **extra})
+    assert sent.status_code == 302
+    person.refresh_from_db()
+    assert person.status == Person.Status.APPROVED
+    assert person.qualification_values.get().value == YES

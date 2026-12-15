@@ -21,6 +21,7 @@ from django_ratelimit.core import is_ratelimited
 
 from core.archive import TournamentArchived, lock_tournament
 from core.forms.join import VolunteerForm
+from core.forms.qualification_fields import initial_values
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import (
     JoinLink,
@@ -29,7 +30,7 @@ from core.models import (
     TournamentMembership,
     normalize_join_code,
 )
-from core.people.applications import WAITING, record_application
+from core.people.applications import WAITING, applicant_person, record_application
 from core.people.approval import Rejected
 from core.people.consent import earlier_answers, record_answers
 from core.people.default_roles import (
@@ -227,8 +228,15 @@ class JoinView(FormView):
         return redirect("tournament:my_matches", slug=self.tournament.slug)
 
     def get_initial(self):
+        # The custom qualification values of the person this application updates, so an
+        # untouched yes/no box posts back as it is stored instead of clearing it.
         user = self.request.user
-        initial = {"first_name": user.first_name, "last_name": user.last_name}
+        person = applicant_person(self.tournament, user)
+        initial = {
+            "first_name": user.first_name,
+            "last_name": user.last_name,
+            **(initial_values(person) if person else {}),
+        }
         if self.own_person is None:
             # Someone new here ticks the two boxes as they did at their last tournament.
             initial.update(earlier_answers(user, self.tournament))
