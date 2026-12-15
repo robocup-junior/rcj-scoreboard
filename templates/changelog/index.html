@@ -17,9 +17,13 @@
 
 <div class="page changelog-page">
   {% for release in releases %}
-    <article class="changelog-release" id="release-{{ release.date|date:'Y-m-d' }}">
-      <h2 class="changelog-date">{{ release.date|date:"D j M Y" }}</h2>
-      {% include "changelog/_release_body.html" %}
+    <article class="panel changelog-release" id="release-{{ release.date|date:'Y-m-d' }}">
+      <div class="panel-head">
+        <h2 class="panel-title changelog-date">{{ release.date|date:"D j M Y" }}</h2>
+      </div>
+      <div class="panel-body">
+        {% include "changelog/_release_body.html" %}
+      </div>
     </article>
   {% empty %}
     <p class="muted">No changes have been published yet.</p>

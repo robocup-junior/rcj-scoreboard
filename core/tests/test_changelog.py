@@ -1,6 +1,7 @@
 """The changelog parser and the What's new page."""
 
 import datetime
+import logging
 
 import pytest
 from django.urls import reverse
@@ -51,6 +52,14 @@ def test_parse_changelog_escapes_raw_html():
     assert "&lt;script&gt;" in html
 
 
+def test_parse_changelog_joins_continuation_lines():
+    releases = parse_changelog(
+        "## 2026-12-15\n\n### Added\n- **Calendar** first line\n  second line\n"
+    )
+    entry = releases[0].sections[0].entries[0].html
+    assert entry == "<strong>Calendar</strong> first line second line"
+
+
 @pytest.mark.parametrize(
     "text",
     [
@@ -59,6 +68,8 @@ def test_parse_changelog_escapes_raw_html():
         "## 2026-12-15\n- item\n",
         "## 2026-12-15\n### Added\nplain text\n",
         "## 2026-12-15\n### Added\n- item\n## 2026-12-15\n### Fixed\n- item\n",
+        "## 2026-02-31\n### Added\n- item\n",
+        "## 2026-12-15\n### Deprecated\n- item\n",
     ],
 )
 def test_parse_changelog_rejects_malformed_files(text):
@@ -99,7 +110,7 @@ def test_whats_new_lists_releases_newest_first(client, releases):
 def test_home_shows_the_latest_release_to_signed_in_users(client, releases):
     client.force_login(UserFactory())
     html = client.get(reverse("core:home")).content.decode()
-    assert 'class="changelog-card"' in html
+    assert "changelog-card" in html
     assert "Public schedules rotate on venue TVs." in html
     assert "Renaming a code renames its matches too." not in html
     assert f'href="{reverse("core:whats_new")}"' in html
@@ -107,7 +118,7 @@ def test_home_shows_the_latest_release_to_signed_in_users(client, releases):
 
 def test_home_hides_the_release_card_from_visitors(client, releases):
     html = client.get(reverse("core:home")).content.decode()
-    assert 'class="changelog-card"' not in html
+    assert "changelog-card" not in html
 
 
 @pytest.mark.parametrize("content", ["", "## not-a-date\n", None])
@@ -120,11 +131,24 @@ def test_unavailable_changelog_hides_notes_without_error(client, tmp_path, monke
 
     home = client.get(reverse("core:home"))
     assert home.status_code == 200
-    assert 'class="changelog-card"' not in home.content.decode()
+    assert "changelog-card" not in home.content.decode()
 
     whats_new = client.get(reverse("core:whats_new"))
     assert whats_new.status_code == 200
     assert "changelog-release" not in whats_new.content.decode()
+
+
+def test_unavailable_changelog_logs_once(client, tmp_path, monkeypatch, caplog):
+    path = tmp_path / "CHANGELOG.md"
+    path.write_text("## not-a-date\n")
+    monkeypatch.setattr(loader, "CHANGELOG_PATH", path)
+    client.force_login(UserFactory())
+
+    with caplog.at_level(logging.ERROR, logger="core.changelog.loader"):
+        client.get(reverse("core:home"))
+        client.get(reverse("core:whats_new"))
+
+    assert len(caplog.records) == 1
 
 
 def test_sidebar_links_to_whats_new(client, releases):

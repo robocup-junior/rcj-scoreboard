@@ -20,6 +20,7 @@ _MARKDOWN = MarkdownIt("commonmark", {"html": False, "linkify": False})
 _DATE_LINE = re.compile(r"^##\s+(\d{4}-\d{2}-\d{2})\s*$")
 _CATEGORY_LINE = re.compile(r"^###\s+(.+?)\s*$")
 _ENTRY_LINE = re.compile(r"^-\s+(.+?)\s*$")
+_KINDS = frozenset({"added", "changed", "improved", "fixed", "removed"})
 
 
 @dataclass(frozen=True)
@@ -93,7 +94,10 @@ def parse_changelog(text: str) -> tuple[Release, ...]:
             if current is None:
                 raise ValueError(f"line {line_no}: section before the first release")
             title = match.group(1)
-            section = {"title": title, "kind": title.lower(), "entries": []}
+            kind = title.lower()
+            if kind not in _KINDS:
+                raise ValueError(f"line {line_no}: unknown category {title!r}")
+            section = {"title": title, "kind": kind, "entries": []}
             current.append(section)
             continue
         if line.startswith("### "):
@@ -131,15 +135,15 @@ def parse_changelog(text: str) -> tuple[Release, ...]:
 
 @cache
 def _load_releases(path: Path) -> tuple[Release, ...]:
-    return parse_changelog(path.read_text(encoding="utf-8"))
-
-
-def get_releases() -> tuple[Release, ...]:
     try:
-        return _load_releases(CHANGELOG_PATH)
+        return parse_changelog(path.read_text(encoding="utf-8"))
     except OSError, ValueError:
         logger.exception("Could not load CHANGELOG.md; hiding release notes")
         return ()
+
+
+def get_releases() -> tuple[Release, ...]:
+    return _load_releases(CHANGELOG_PATH)
 
 
 def latest_release() -> Release | None:
