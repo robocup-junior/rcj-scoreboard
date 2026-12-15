@@ -256,11 +256,33 @@ packages to install.
 
 Rescue runs take numbers from the same sequence as soccer matches (`RescueRun.number`). Each
 stage also has a `RescueRunCounter` for codes like `RL#1:05` (`RescueRun.code`), and a unique
-constraint (`rescue_run_stage_code_uniq`) keeps two runs of one stage from sharing a code. Both
+constraint (`rescue_run_stage_code_uniq`) keeps two runs of one stage from sharing a code. A code that another stage of the
+tournament already holds (after a stage reorder) is skipped. Both
 identifiers work in Jump to. Until the first production deploy these changes live in rescue
 `0001_initial`. On databases that already applied it, `migrate` skips the new columns, the
 constraint and the counter table. Recreate disposable databases (the Portainer test stack, local
 demos) with `down -v` and migrate fresh.
+
+To roll back a database whose results must be kept, pause writes and take a snapshot first.
+Before restarting the old app, allow missing identifiers and drop the counter's stage foreign
+key; these PostgreSQL statements keep the values in place:
+
+```sql
+BEGIN;
+ALTER TABLE rescue_rescuerun ALTER COLUMN number DROP NOT NULL,
+    ALTER COLUMN code DROP NOT NULL;
+DO $$
+DECLARE fk text;
+BEGIN
+    SELECT conname INTO STRICT fk FROM pg_constraint
+    WHERE conrelid = 'rescue_rescueruncounter'::regclass AND contype = 'f';
+    EXECUTE format('ALTER TABLE rescue_rescueruncounter DROP CONSTRAINT %I', fk);
+END $$;
+COMMIT;
+```
+
+Before returning to this version, reconcile deleted stages, give identifiers to runs created
+meanwhile, and restore the foreign key and the required columns.
 
 ## Notes for the round-robin legs release
 

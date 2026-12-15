@@ -5,6 +5,7 @@ import pytest
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 
+from core.models import Stage
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE
 from rescue.models import RescueMap, RescueRound, RescueRun
@@ -94,6 +95,22 @@ class TestRescueRun:
         first.delete()
         assert RescueRunFactory(stage=stages[1]).code == "RL#2:01"
         assert RescueRunFactory(stage=stages[0]).code == "RL#1:02"
+
+    @pytest.mark.audit_unlogged("test data: the reorder view logs its own updates")
+    def test_a_reordered_stage_skips_codes_another_stage_printed(self, tournament):
+        league = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
+        first, second = (
+            StageFactory(league=league, league_app="rescue", stage_type="line", order=i)
+            for i in (1, 2)
+        )
+        printed = RescueRunFactory(stage=first)
+        # What StageReorderView does: the second stage moves to the front.
+        Stage.objects.filter(pk=first.pk).update(order=3)
+        Stage.objects.filter(pk=second.pk).update(order=1)
+        second.refresh_from_db()
+        moved = RescueRunFactory(stage=second)
+        assert (printed.code, moved.code) == ("RL#1:01", "RL#1:02")
+        assert RescueRunFactory(stage=second).code == "RL#1:03"
 
     def test_a_manual_match_number_cannot_claim_a_run(self, tournament, stage):
         run = RescueRunFactory(stage=_run_stage(tournament))

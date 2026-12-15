@@ -1,6 +1,7 @@
 """The top-bar number and code lookup shared by soccer results and Rescue judging."""
 
 from django.contrib import messages
+from django.db.models import Q
 from django.http import Http404, JsonResponse
 from django.shortcuts import redirect
 from django.views.generic import View
@@ -8,6 +9,7 @@ from django.views.generic import View
 from core.mixins import RoleRequiredMixin
 from core.people.service import JUDGE
 from core.roles import Cap, Sport
+from core.scopes import leagues_for
 from core.web.nav import safe_next_url
 from rescue.models import RUN_STAGE_TYPES, RescueRun
 from soccer.match_numbers import find_match, parse_number
@@ -31,10 +33,16 @@ class JumpView(RoleRequiredMixin, View):
         ).select_related("stage__league")
         number = parse_number(ref)
         runs = runs.filter(number=number) if number is not None else runs.filter(code=ref.upper())
-        if not self.rescue:
-            # Like JudgeRunViewBase, a judge needs both the role and this seat.
-            runs = runs.filter(people__user=self.request.user, people__role=JUDGE)
-        run = runs.first()
+        # Like JudgeRunViewBase: results access in the run's league, or (with the judge role)
+        # a seat on the run. Anything else is "no run", not the judge page's 403.
+        allowed = Q(
+            stage__league__in=leagues_for(
+                self.request.user, self.tournament, Cap.RESULTS_ENTER, Sport.RESCUE
+            )
+        )
+        if self.judge:
+            allowed |= Q(people__user=self.request.user, people__role=JUDGE)
+        run = runs.filter(allowed).distinct().first()
         if not run:
             return None
         stage = run.stage

@@ -278,17 +278,32 @@ class RescueRun(models.Model):
     @staticmethod
     @transaction.atomic
     def assign_references(stage, runs):
-        """Reserve both sequences once for a single run or a batch in creation order."""
+        """Reserve both sequences once for a single run or a batch in creation order.
+
+        Codes are unique in the tournament, as soccer's are; the tournament lock taken by
+        ``reserve_numbers`` serialises writers, and the database refuses a repeat in one stage.
+        """
         from soccer.match_numbers import reserve_numbers
         from soccer.models.match import match_code
 
         # reserve_numbers holds the tournament's counter lock until this transaction ends.
         first = reserve_numbers(stage.league.tournament_id, len(runs))
         counter, _ = RescueRunCounter.objects.get_or_create(stage=stage)
+        # The code follows the stage's order, which a reorder can change: skip a code another
+        # stage already printed, so a code names one run in the tournament.
+        taken = set(
+            RescueRun._base_manager.filter(
+                stage__league__tournament_id=stage.league.tournament_id,
+                code__startswith=match_code(stage.league.abbrev, stage.order, 0)[:-2],
+            ).values_list("code", flat=True)
+        )
         for offset, run in enumerate(runs):
-            counter.last_sequence += 1
+            code = None
+            while code is None or code in taken:
+                counter.last_sequence += 1
+                code = match_code(stage.league.abbrev, stage.order, counter.last_sequence)
             run.number = first + offset
-            run.code = match_code(stage.league.abbrev, stage.order, counter.last_sequence)
+            run.code = code
         counter.save(update_fields=["last_sequence"])
 
     @property
