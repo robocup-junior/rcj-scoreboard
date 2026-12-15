@@ -23,7 +23,7 @@
   "soccer": {
     "slot_minutes": 40,
     "transition_minutes": 15,
-    "grid_anchor": null,
+    "grid_anchor": "09:00",
     "referees_per_match": 1,
     "tables": [
       {"table_type": "2v2", "prefix": "Field"},

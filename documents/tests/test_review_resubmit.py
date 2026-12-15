@@ -58,7 +58,9 @@ BLOCKS = [
     {
         "block_id": "b_poster",
         "title": "Poster",
-        "questions": [{"question_id": "q_pdf", "type": "pdf", "title": "Poster"}],
+        "questions": [
+            {"question_id": "q_pdf", "type": "file", "formats": ["pdf"], "title": "Poster"}
+        ],
     },
     {
         "block_id": "b_same",
@@ -164,11 +166,16 @@ def test_changed_block_ids_only_blocks_with_different_answers(world):
         files=[{"question_id": "q_pdf", "name": "a/second.pdf", "original_name": "second.pdf"}],
     )
     only_note = SubmissionVersion(answers={**FIRST, "q_note": "x"}, files=list(first.files))
+    one_more = SubmissionVersion(
+        answers=dict(FIRST),
+        files=[*first.files, {"question_id": "q_pdf", "name": "a/b.pdf", "original_name": "b.pdf"}],
+    )
 
     config = world["config"]
     assert changed_block_ids(config, first, changed) == {"b_robot", "b_pick", "b_poster"}
     assert changed_block_ids(config, first, same) == set()
     assert changed_block_ids(config, first, only_note) == set()  # explanation texts are no answers
+    assert changed_block_ids(config, first, one_more) == {"b_poster"}  # a file added
     assert changed_block_ids(config, None, changed) == set()
 
 

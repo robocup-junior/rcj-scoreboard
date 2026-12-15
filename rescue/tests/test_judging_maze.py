@@ -218,3 +218,15 @@ def test_judge_maze_get_rejected_for_line_stage():
 
     resp = client.get(_judge_url(tournament, line_stage.league, line_stage, run))
     assert resp.status_code == 404
+
+
+def test_judge_maze_get_run_without_map_says_so(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _maze_stage(tournament)
+    run = RescueRunFactory(stage=stage, map=None, status=RescueRun.Status.PENDING)
+    client.force_login(_staff(tournament, "rescue.committee"))
+
+    resp = client.get(_judge_url(tournament, stage.league, stage, run))
+
+    assert resp.status_code == 200
+    assert b"This run has no map yet" in resp.content

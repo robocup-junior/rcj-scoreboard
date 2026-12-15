@@ -7,12 +7,13 @@ on:
     branches: ["**"]
   pull_request:
 
-# A newer push to the same branch (or PR) cancels the run it supersedes, so the shared
-# self-hosted runner only works on the latest commit. Main keeps one group per commit, so
-# its runs (which may deploy) are never cancelled (their tests jobs queue one at a time).
+# One run per branch (or PR) at a time: a newer push to the same branch or PR cancels the older run,
+# whether it is still queued or already running, so the shared runner only tests the latest commit.
+# Main keeps one group per commit and is never cancelled, so every main commit is tested and may
+# deploy; its tests jobs queue one at a time.
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   # A PR merged with its branch up to date lands on main with exactly the tree its branch push

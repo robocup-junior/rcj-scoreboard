@@ -1,0 +1,103 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block page_title %}Screens · {% endblock %}
+{% block tournament_heading %}Screens{% endblock %}
+
+{% block tournament_content %}
+<p class="text-muted">
+  Each screen is one TV with its own link: open the link on the TV and it changes page by itself.
+  A configuration says what a screen shows. Screens in a group show the group's configurations, each at the same moment.
+  The screens show only what is public, and only while the tournament is public.
+</p>
+
+<h2 class="h5">Screens</h2>
+<div class="panel mb-3">
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless stack" aria-label="Screens">
+      <thead><tr><th>Screen</th><th>Link</th><th>Shape</th><th>Group</th><th>Configurations</th><th style="text-align:right">Actions</th></tr></thead>
+      <tbody>
+        {% for screen in screens %}
+          <tr id="screen-{{ screen.code }}">
+            <td class="stack-title">{{ screen.name }}</td>
+            <td>
+              <input type="text" class="form-control form-control-sm" readonly value="{{ screen.link }}"
+                     aria-label="Link of {{ screen.name }}" onfocus="this.select()" style="min-width:16rem">
+            </td>
+            <td>{{ screen.shape.label }}</td>
+            <td>{{ screen.group.name|default:"—" }}</td>
+            <td>
+              {% for config in screen.shown_configs %}{{ config.name }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="text-muted">None yet</span>{% endfor %}
+              {% if screen.group %}<span class="pill mute">from the group</span>{% endif %}
+            </td>
+            <td class="stack-actions" style="text-align:right">
+              <button type="button" class="btn btn-sm btn-outline-secondary" data-copy-text="{{ screen.link }}">Copy</button>
+              <a class="btn btn-sm btn-outline-secondary" href="{{ screen.link }}{% if not tournament.is_public %}?preview=1{% endif %}" target="_blank" rel="noopener">Open</a>
+              {% if can_edit %}
+                <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:screen_edit' slug=tournament.slug pk=screen.pk %}">Edit</a>
+                <a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:screen_delete' slug=tournament.slug pk=screen.pk %}">Delete</a>
+              {% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="6" class="text-muted">No screens yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% if can_edit %}<p><a class="btn btn-primary" href="{% url 'tournament:screen_create' slug=tournament.slug %}">Add screen</a></p>{% endif %}
+
+<h2 class="h5 mt-4">Screen groups</h2>
+<div class="panel mb-3">
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless stack" aria-label="Screen groups">
+      <thead><tr><th>Group</th><th>Screens</th><th>Configurations</th><th style="text-align:right">Actions</th></tr></thead>
+      <tbody>
+        {% for group in groups %}
+          <tr>
+            <td class="stack-title">{{ group.name }}</td>
+            <td>{% for screen in group.screens.all %}{{ screen.name }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="text-muted">None yet</span>{% endfor %}</td>
+            <td>{% for config in group.configs.all %}{{ config.name }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="text-muted">None yet</span>{% endfor %}</td>
+            <td class="stack-actions" style="text-align:right">
+              {% if can_edit %}
+                <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:screen_group_edit' slug=tournament.slug pk=group.pk %}">Edit</a>
+                <a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:screen_group_delete' slug=tournament.slug pk=group.pk %}">Delete</a>
+              {% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="4" class="text-muted">No screen groups yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% if can_edit %}<p><a class="btn btn-primary" href="{% url 'tournament:screen_group_create' slug=tournament.slug %}">Add screen group</a></p>{% endif %}
+
+<h2 class="h5 mt-4">Configurations</h2>
+<div class="panel mb-3">
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless stack" aria-label="Configurations">
+      <thead><tr><th>Configuration</th><th>Leagues</th><th>Panels</th><th style="text-align:right">Actions</th></tr></thead>
+      <tbody>
+        {% for config in configs %}
+          <tr>
+            <td class="stack-title">{{ config.name }}</td>
+            <td>{% for league in config.leagues.all %}{{ league.abbrev }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
+            <td>{{ config.panel_labels|join:", " }}</td>
+            <td class="stack-actions" style="text-align:right">
+              <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:screen_config_edit' slug=tournament.slug pk=config.pk %}">{% if can_edit %}Edit{% else %}View{% endif %}</a>
+              {% if can_edit %}
+                <a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:screen_config_delete' slug=tournament.slug pk=config.pk %}">Delete</a>
+              {% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="4" class="text-muted">No configurations yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% if can_edit %}<p><a class="btn btn-primary" href="{% url 'tournament:screen_config_create' slug=tournament.slug %}">Add configuration</a></p>{% endif %}
+{% endblock %}

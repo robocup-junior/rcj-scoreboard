@@ -89,3 +89,11 @@ def test_plain_paper_has_a_band_of_diagonal_lines_on_the_second_row():
         assert rows[0].get_bounds()[1] > top
         assert bottom < rows[1].get_bounds()[1] < top
         assert rows[2].get_bounds()[3] < bottom
+
+
+def test_box_too_small_for_one_row_is_refused():
+    # 200 x 140 points passes the minimum box, but one team wraps onto more lines than fit.
+    table = Table("Final", ["Rank", "Team", "Points"], [["1", "Robotics " * 15, "54"]])
+    render_pdf("Open", [table])
+    with pytest.raises(ValueError, match="needs more room"):
+        render_pdf("Open", [table], background=template_png(_artwork()), box=(0, 0, 0.5, 0.28))

@@ -12,8 +12,10 @@ from __future__ import annotations
 import datetime
 import zoneinfo
 
+from django.db import transaction
 from django.http import Http404
 
+from core.archive import lock_tournament
 from core.calendar.api_replies import (
     BadRequest,
     accepted_keys,
@@ -28,15 +30,25 @@ from core.concurrency import check_token
 from core.mixins import archived_response
 from core.models import Field
 from core.roles import Cap
+from soccer import importance as match_importance
 from soccer.calendar import moves as calendar_moves
 from soccer.models import Match
 from soccer.publish import matches as publishing
 from soccer.schedule import warnings as registry
-from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
+from soccer.schedule.changes import (
+    KEEP_SLOT,
+    ScheduleChange,
+    ScheduleChangeError,
+    change_schedule,
+    resolve_match,
+)
+from soccer.schedule.timing import league_slot
 
 
 def move(api, request, body):
-    """Move one match to a table and start (``schedule.edit`` in its league)."""
+    """Move one match to a table and start (``schedule.edit`` in its league). ``length`` also
+    sets its own slot length: minutes in 5-minute steps (the match panel's Length box), or
+    ``"league"`` for the league's slot length again."""
     match = _match(api, body.get("match"))
     if not _may_move(api, match):
         return json_reply({"error": "You may not move this match."}, 403)
@@ -54,8 +66,13 @@ def move(api, request, body):
     faded = bool(body.get("faded")) or (
         isinstance(stage_hint, int) and stage_hint != match.stage_id
     )
-    changes = [ScheduleChange(match, version, start, table)]
-    verdict = calendar_moves.evaluate(changes, confirmed_kinds=confirm["kinds"])
+    length = _length(body)
+    changes = [ScheduleChange(match, version, start, table, duration=length)]
+    # A longer slot that runs into the next match on the table is no swap: drop the swap hint.
+    resized = length is not KEEP_SLOT and start == match.scheduled_start and table == match.field
+    verdict = calendar_moves.evaluate(
+        changes, confirmed_kinds=confirm["kinds"], swap_hint=not resized
+    )
     if verdict.refused:
         return refuse(verdict.refused, stale=verdict.stale)
     lines = []
@@ -82,7 +99,30 @@ def move(api, request, body):
         if exc.needs_confirm:
             return ask_confirm(exc.errors, kinds=exc.confirm_kinds, faded=faded)
         return refuse(exc.errors, stale=exc.stale)
-    return json_reply({"ok": True, "message": f"Moved {match.code}."})
+    return json_reply({"ok": True, "message": _moved_message(match, length, resized)})
+
+
+def _length(body):
+    """The ``length`` of a move body as a ``ScheduleChange.duration``."""
+    if "length" not in body:
+        return KEEP_SLOT
+    raw = body["length"]
+    if raw == "league":
+        return None
+    if type(raw) is not int or raw < 5 or raw > 1440 or raw % 5:
+        raise BadRequest("Give the match's length in 5-minute steps.")
+    return datetime.timedelta(minutes=raw)
+
+
+def _moved_message(match, length, resized) -> str:
+    if length is KEEP_SLOT:
+        return f"Moved {match.code}."
+    if length is None:
+        minutes = int(league_slot(match.stage.league).total_seconds() // 60)
+        tail = f"uses the league slot length ({minutes} min)"
+    else:
+        tail = f"takes {int(length.total_seconds() // 60)} min"
+    return f"{match.code} {tail}." if resized else f"Moved {match.code}; it {tail}."
 
 
 def unplace(api, request, body):
@@ -135,6 +175,90 @@ def unplace(api, request, body):
     return json_reply({"ok": True, "message": f"{match.code} is unscheduled."})
 
 
+def _version(body) -> int:
+    version = body.get("version")
+    if not isinstance(version, int):
+        raise BadRequest("Name the match's version.")
+    return version
+
+
+def set_importance(api, request, body):
+    """The match panel's Important value (``importance``: ``""`` works it out again,
+    ``"normal"``, ``"important"``). The choice the match already shows keeps its value, so a
+    finer value set elsewhere stays."""
+    match = _match(api, body.get("match"))
+    if not _may_move(api, match):
+        return json_reply({"error": "You may not change this match."}, 403)
+    version = _version(body)
+    choice = body.get("importance")
+    if not isinstance(choice, str) or choice not in dict(match_importance.CHOICES):
+        raise BadRequest("Choose Automatic, Normal or Important.")
+    check_token(match, version)
+    with transaction.atomic():
+        lock_tournament(api.tournament.pk)
+        match = Match.objects.select_for_update().get(pk=match.pk)
+        check_token(match, version)  # it changed between the first check and the lock
+        value = match_importance.chosen_value(choice, match.importance_override)
+        if value != match.importance_override:
+            match.importance_override = value
+            match.save(update_fields=["importance_override"])  # audited (auditlog)
+    label = dict(match_importance.CHOICES)[choice]
+    return json_reply({"ok": True, "message": f"{match.code}: Important is {label}."})
+
+
+def resolve(api, request, body):
+    """Schedule automatically, for one match: the scheduler picks its time, field and referees;
+    every other match keeps its slot. Its warnings ask first, with the proposal named."""
+    match = _match(api, body.get("match"))
+    if not _may_move(api, match):
+        return json_reply({"error": "You may not move this match."}, 403)
+    if Cap.REFEREES_MANAGE not in api.staff.caps(match.stage.league):
+        # It replaces the referees as well as the time and field.
+        return json_reply(
+            {"error": "Scheduling automatically also assigns referees, which you may not do."},
+            403,
+        )
+    version = _version(body)
+    check_token(match, version)
+    confirm = read_confirm(body)
+    # As the form's buttons did (``registry.confirmed_from_post``): only the stronger
+    # confirmation covers red kinds.
+    allowed = registry.CONFIRMABLE_KINDS if confirm["strong"] else registry.AMBER_KINDS
+    tz = zoneinfo.ZoneInfo(api.tournament.timezone)
+    try:
+        resolve_match(
+            match, version=version, actor=request.user, confirmed_kinds=confirm["kinds"] & allowed
+        )
+    except ScheduleChangeError as exc:
+        if exc.needs_confirm:
+            return ask_confirm(
+                [_proposal(exc.proposed_placement, tz), *exc.errors],
+                strong=exc.level == registry.RED,
+                kinds=exc.confirm_kinds,
+            )
+        return refuse(exc.errors, stale=exc.stale)
+    match.refresh_from_db()
+    return json_reply(
+        {"ok": True, "message": f"Scheduled {match.code} automatically: {_slot(match, tz)}."}
+    )
+
+
+def _slot(match, tz) -> str:
+    return f"{match.scheduled_start.astimezone(tz):%a %-d %b %H:%M}, {match.field.name}"
+
+
+def _proposal(placement, tz) -> str:
+    """The slot Schedule automatically found, as the conflict notice names it."""
+    referees = ", ".join(
+        f"{referee.person.full_name} ({role})" for referee, role in placement.assignments
+    )
+    return (
+        f"Proposed: {placement.start.astimezone(tz):%a %-d %b %H:%M}, {placement.field.name}"
+        + (f"; referees {referees}" if referees else "")
+        + "."
+    )
+
+
 def shift(api, request, body, minutes):
     """Move the selected matches of one stage together by ``minutes``. The ripple says what the
     shift collides with: ``preview`` answers per match for the drag, the first real call asks,
@@ -175,14 +299,19 @@ def shift(api, request, body, minutes):
     if result.errors:
         return refuse(result.errors, stale=False)
     if body.get("preview"):
+        codes = {move.match.pk: move.match.code for move in result.moves}
         return json_reply(
             {
                 "ok": True,
                 "levels": _levels_by_match(result),
                 # The shift as previewed (``expand`` adds to it) and what it could still pull in.
-                "matches": [{"id": pk, "version": v} for pk, v in selection.items()],
+                "matches": [
+                    {"id": pk, "version": v, "code": codes.get(pk, "")}
+                    for pk, v in selection.items()
+                ],
                 "pullable": [m.pk for m in result.pullable if m.pk not in selection and allowed(m)],
                 "warnings": [f"{c.match.code}: {c.message}" for c in result.collisions],
+                "collisions": _collision_rows(result, selection, allowed),
             }
         )
     raw = body.get("confirm")
@@ -200,19 +329,31 @@ def shift(api, request, body, minutes):
         return _ask_shift(result, minutes, api.tournament.timezone, published)
     try:
         data = ripple.load_token(raw["token"])
+    except ripple.PreviewExpired:
+        # The held plan is older than ten minutes: the current one is asked about again.
+        return _ask_shift(
+            result, minutes, api.tournament.timezone, published, note=ripple.EXPIRED_NOTE
+        )
+    except ScheduleChangeError as exc:
+        return refuse(exc.errors, stale=exc.stale)
+    try:
         current = ripple.load_token(result.token)
-        if data["t"] != api.tournament.pk or data["moves"] != current["moves"]:
+        if data["t"] != api.tournament.pk:
             raise ScheduleChangeError(["The selected shift changed. Preview it again."], stale=True)
         accepted = {tuple(pair) for pair in data["accepted"]}
         if (
-            "warnings" not in data
+            data["moves"] != current["moves"]
+            or "warnings" not in data
             or {tuple(row) for row in current["warnings"]}
             - {tuple(row) for row in data["warnings"]}
             or {tuple(pair) for pair in current["accepted"]} - accepted
             or set(dict(current["watched"])) - set(dict(data["watched"]))
             or (current.get("confirm_grid") and not data.get("confirm_grid"))
         ):
-            return _ask_shift(result, minutes, api.tournament.timezone, published)
+            # Not the plan that was confirmed: the current one is shown, with its warnings.
+            return _ask_shift(
+                result, minutes, api.tournament.timezone, published, note=ripple.CHANGED_NOTE
+            )
         changes = [
             ScheduleChange(m, selection[m.pk], datetime.datetime.fromisoformat(start), m.field)
             for m in matches
@@ -248,7 +389,29 @@ def _levels_by_match(result) -> dict[str, str]:
     return {str(pk): level for pk, level in levels.items()}
 
 
-def _ask_shift(result, minutes, tz_name, published=0):
+def _collision_rows(result, selection, allowed) -> list[dict]:
+    """The ripple per moved match and kind, for the preview's choice: ``pull`` when the match in
+    the way may be shifted too, otherwise the collision can only be left flagged."""
+    return [
+        {
+            "match": c.match.pk,
+            "code": c.match.code,
+            "kind": c.kind,
+            "name": registry.name(c.kind),
+            "level": registry.level_of([c.kind]) or registry.AMBER,
+            "message": c.message,
+            "other": (
+                {"id": c.other.pk, "code": c.other.code, "version": c.other.version}
+                if c.other is not None
+                else None
+            ),
+            "pull": c.other is not None and c.other.pk not in selection and allowed(c.other),
+        }
+        for c in result.collisions
+    ]
+
+
+def _ask_shift(result, minutes, tz_name, published=0, note=None):
     tz = zoneinfo.ZoneInfo(tz_name)
     first = min(result.moves, key=lambda m: m.old_start)
     old, new = first.old_start.astimezone(tz), first.new_start.astimezone(tz)
@@ -269,6 +432,8 @@ def _ask_shift(result, minutes, tz_name, published=0):
             "strong": strong,
             "head": head,
             "warnings": warnings,
+            # Why the plan is asked about again (expired, changed): a notice, not a clash.
+            "note": note,
             "published": published,
             "token": result.token,
         },
@@ -393,10 +558,10 @@ def move_column(api, request, body):
     """Move matches to another table, the regular gesture (P-C12; CAL-13 b, CAL-14 b, K-7).
 
     ``{target, matches: [ids]}`` (select them and drag them to another column) or
-    ``{target, source, since}`` (a table is out from ``since`` on: every match left on it moves),
-    with ``move_hours`` (the table's hours from ``since`` on go to the target too; the older
-    ``availability`` still works), ``confirm`` (match ids whose warnings were accepted) and
-    ``preview`` (judge and roll back). Anyone who may change a league's schedule moves its
+    ``{target, source, since}`` (a table is out from ``since`` on: every match left on it moves,
+    or none does), with ``move_hours`` (the table's hours from ``since`` on go to the target too;
+    the older ``availability`` still works), ``confirm`` (match ids whose warnings were accepted)
+    and ``preview`` (judge and roll back). Anyone who may change a league's schedule moves its
     matches; the fields capability grants the move for that table's matches; the tables'
     playing times follow only for someone who may change them."""
     from core.views.calendar import may_write_field
@@ -474,7 +639,7 @@ def move_column(api, request, body):
     return json_reply(
         {
             "ok": True,
-            "applied": apply,
+            "applied": plan.applied,
             "target": target.name,
             "availability": plan.availability,
             "moved": [_swap_row(r) for r in plan.of("moved")],
@@ -515,5 +680,8 @@ register_mover(
         publish_rows=publish_rows,
         publish=publish,
         placeholders=placeholders,
+        importance=set_importance,
+        importance_choices=tuple(match_importance.CHOICES),
+        resolve=resolve,
     ),
 )

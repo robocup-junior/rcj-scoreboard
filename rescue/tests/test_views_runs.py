@@ -26,6 +26,7 @@ from rescue.tests.views_helpers import (
     _runs_url,
     _staff,
 )
+from tests.helpers import pick_rows
 
 pytestmark = pytest.mark.django_db
 
@@ -284,3 +285,38 @@ def test_add_rounds_refuses_a_count_and_a_length_past_their_maximum(client):
         )
         assert resp.status_code == 400
     assert not stage.rescue_rounds.exists()
+
+
+# ---------------------------------------------------------------------------
+# Natural order: R2 before R10, Line 2 before Line 10
+# ---------------------------------------------------------------------------
+
+
+def test_the_runs_page_lists_rounds_and_fields_in_natural_order(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    for name in ("R10", "R2", "R1"):
+        RescueRoundFactory(stage=stage, name=name)
+    for name in ("Line 10", "Line 2", "Line 1"):
+        RescueFieldFactory(tournament=tournament, name=name)
+    client.force_login(_staff(tournament, "rescue.committee"))
+
+    ctx = client.get(_runs_url(tournament, stage.league, stage)).context
+
+    assert [r.name for r in ctx["rounds"]] == ["R1", "R2", "R10"]  # the Rounds card
+    assert [name for _, name in ctx["round_choices"]] == ["R1", "R2", "R10"]
+    assert [name for _, name in ctx["field_choices"]] == ["Line 1", "Line 2", "Line 10"]
+
+
+def test_the_run_edit_form_offers_rounds_in_natural_order(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    r10, r2, r1 = (RescueRoundFactory(stage=stage, name=n) for n in ("R10", "R2", "R1"))
+    run = RescueRunFactory(stage=stage)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    page = client.get(_run_edit_url(tournament, stage.league, stage, run)).content.decode()
+
+    rows = pick_rows(page, "round")
+    assert rows[0][:2] == ("", "No round")
+    assert [value for value, _, _ in rows[1:]] == [str(r.pk) for r in (r1, r2, r10)]

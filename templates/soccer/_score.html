@@ -1,0 +1,2 @@
+{# A match result as text: "15–3 (counts as 13–3)" when the league's goal-difference cap cut it down, with the cap rule as its tooltip (#433). Pass `label` (soccer.results.scoring.result_text), `rule` (result_rule; empty: no tooltip) and optional `css`. #}
+<span{% if css %} class="{{ css }}"{% endif %}{% if rule %} title="{{ rule }}" data-cap-rule{% endif %}>{{ label }}</span>

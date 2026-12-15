@@ -157,6 +157,8 @@ main .table:has(.pl-pop-panel:not([hidden]):not([popover])) { overflow: visible;
   box-shadow: 0 8px 28px rgb(0 0 0 / 30%);
 }
 .rcj-dialog.rcj-anchored { position: absolute; transform: none; }
+/* A modal question (opts.modal, e.g. "Publish this one too?") dims the page it blocks. */
+.rcj-dialog::backdrop { background: rgba(0, 0, 0, .45); }
 .rcj-dialog-title { font-size: 1.05rem; margin: 0 0 .5rem; }
 .rcj-dialog-box { border-radius: .4rem; padding: .1rem 0; }
 .rcj-dialog-box.rcj-tone-amber { background: var(--warn-soft); color: var(--warn); border: 1px solid var(--warn); padding: .5rem .8rem; }
@@ -242,9 +244,10 @@ main .table:has(.pl-pop-panel:not([hidden]):not([popover])) { overflow: visible;
 .builder-weight { width: 5.5rem; }
 .builder-weight-label { white-space: nowrap; }
 .builder-weight-text { font-size: .8rem; }
-.builder-option-label { max-width: 16rem; }
 .builder-max-length { max-width: 10rem; }
 .builder-choice-max { width: 5rem; }
+.builder-question-type { flex: 0 0 13rem; max-width: 100%; }
+.builder-question-title { flex: 1 1 16rem; min-width: 0; }
 
 /* ═══ Components (docs/DESIGN.md "Page layout components"):
    page header -> {% page_tabs %} -> filter bar -> {% card %}s ═══ */
@@ -392,6 +395,7 @@ details.card-block:not([open]) > summary { border-bottom: 0; }
 .review-file-viewer { display: block; width: 100%; border: 1px solid var(--line); border-radius: 6px; margin-bottom: 4px; }
 object.review-file-viewer { height: 70vh; }
 video.review-file-viewer { max-height: 70vh; background: #000; }
+.review-file-image { display: block; max-width: 100%; max-height: 70vh; border: 1px solid var(--line); border-radius: 6px; margin-bottom: 4px; }
 .review-pane .is-uncounted { opacity: .55; text-decoration: line-through; text-decoration-thickness: 1px; }
 .review-pane li.is-uncounted, .review-pane div.is-uncounted { text-decoration: none; }
 .review-bar { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 0; margin-top: 8px; background: var(--bg, #fff); border-top: 1px solid var(--line); }
@@ -580,6 +584,13 @@ fieldset:disabled .score-reset { display: none; }
 @media (max-width: 480px) { .team-finder-row { flex-direction: column; align-items: stretch; } .team-finder-go { width: 100%; } }
 /* The pick list's panel sits in the panel's flow, so the panel's overflow never clips it. */
 .team-finder { overflow: visible; }
+
+/* The venue screen chooser (calendar/_screen_chooser.html): leagues, mode, More options, then the button. */
+.screen-chooser { display: grid; gap: 8px; max-width: 28rem; }
+.screen-chooser .form-label { margin-bottom: 2px; }
+.panel:has(.screen-chooser) { overflow: visible; }
+.screen-chooser-more > summary { cursor: pointer; color: var(--ink-2); }
+.screen-chooser-more > .screen-chooser { margin-top: 8px; }
 
 .pub-league-grid {
   display: grid;

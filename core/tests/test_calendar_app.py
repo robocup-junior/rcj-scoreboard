@@ -3,30 +3,21 @@
 import datetime
 import json
 import re
+import urllib.parse
 
 import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import TeamEvent
-from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
-from soccer.tests.factories import MatchFactory
-from soccer.tests.scheduling_helpers import at, open_field, slot_25
+from core.tests.factories import LeagueFactory
+from soccer.models import Match
+from soccer.tests.factories import MatchFactory, report_match
+from soccer.tests.scheduling_helpers import at
+from tests.helpers import calendar_world, data_of, event, page
 
 pytestmark = pytest.mark.django_db
 
 MIN25 = datetime.timedelta(minutes=25)
-
-
-def page(tournament, **query):
-    base = reverse("tournament:calendar", kwargs={"slug": tournament.slug})
-    return base + ("?" + "&".join(f"{k}={v}" for k, v in query.items()) if query else "")
-
-
-def data_of(response):
-    html = response.content.decode()
-    raw = re.search(r'<script id="cal-data" type="application/json">(.*?)</script>', html, re.S)
-    return json.loads(raw.group(1))
 
 
 def league_pick(html):
@@ -37,69 +28,9 @@ def league_pick(html):
     return picked, " checked" in others
 
 
-def event(tournament, *, teams=(), leagues=(), disciplines="", hour=14, **fields):
-    table = fields.pop("field", None)
-    row = TeamEvent.objects.create(
-        tournament=tournament,
-        disciplines=disciplines,
-        **{
-            "name": "Calendar item",
-            "kind": "briefing",
-            "starts_at": at(tournament, hour),
-            "ends_at": at(tournament, hour, 30),
-            "published_at": timezone.now(),
-            **fields,
-        },
-    )
-    row.teams.set(teams)
-    row.leagues.set(leagues)
-    if table:
-        row.fields.set([table])
-    return row
-
-
-def _world(tournament, league, stage):
-    slot_25(tournament)
-    w = type("W", (), {})()
-    w.t, w.ir = tournament, league
-    w.rescue = LeagueFactory(
-        tournament=tournament, abbrev="RMZ", name="Rescue Maze", league_type="rescue"
-    )
-    w.vis = LeagueFactory(tournament=tournament, abbrev="VIS", name="Vision", league_type="soccer")
-    vstage = StageFactory(league=w.vis, name="Round 1", stage_type="round_robin")
-    w.alpha, w.beta = (
-        TeamFactory(league=league, name="Alpha"),
-        TeamFactory(league=league, name="Beta"),
-    )
-    w.gamma, w.delta = (
-        TeamFactory(league=w.vis, name="Gamma"),
-        TeamFactory(league=w.vis, name="Delta"),
-    )
-    w.rho = TeamFactory(league=w.rescue, name="Rho")
-    w.f1 = open_field(tournament, name="Table 1")
-    w.f2 = open_field(tournament, name="Table 2")
-    w.m1 = MatchFactory(
-        stage=stage,
-        home_team=w.alpha,
-        away_team=w.beta,
-        field=w.f1,
-        scheduled_start=at(tournament, 9),
-        duration=MIN25,
-    )
-    w.m2 = MatchFactory(
-        stage=vstage,
-        home_team=w.gamma,
-        away_team=w.delta,
-        field=w.f2,
-        scheduled_start=at(tournament, 9, 25),
-        duration=MIN25,
-    )
-    return w
-
-
 @pytest.fixture
 def w(tournament, league, stage):
-    return _world(tournament, league, stage)
+    return calendar_world(tournament, league, stage)
 
 
 # --- the data and the page ------------------------------------------------------------------
@@ -119,7 +50,7 @@ def test_the_new_page_renders_with_its_data(host_client, w):
     assert {m["code"] for m in data["matches"]} == {w.m1.code, w.m2.code}
     mine = next(m for m in data["matches"] if m["id"] == w.m1.pk)
     assert (mine["start"], mine["dur"], mine["table"], mine["edit"]) == (540, 25, w.f1.pk, True)
-    assert mine["url"].endswith(f"/matches/{w.m1.code}/schedule/") or "schedule" in mine["url"]
+    assert mine["url"] is None  # scheduled on the calendar (its match panel), no page of its own
     # Every event day is in the data for a long tournament.
     w.t.end_date = w.t.start_date + datetime.timedelta(days=5)
     w.t.save()
@@ -201,7 +132,7 @@ def test_an_archived_tournament_shows_the_calendar_without_edit_rights(host_clie
 
 def test_the_data_endpoint_is_the_page_load_with_the_same_query(host_client, w):
     """Filters and Show by change in place through the data endpoint: with the page's query it
-    answers what the page opened with that query has (dataset, list, Show by bar)."""
+    answers what the page opened with that query has (dataset, list, Show by bar, Day list)."""
     queries = [
         {},
         {"by": "team", "team": "{alpha}"},
@@ -217,6 +148,7 @@ def test_the_data_endpoint_is_the_page_load_with_the_same_query(host_client, w):
         data = r.json()
         markup = data.pop("list_html")
         bar = data.pop("by_html")
+        days = data.pop("day_html")
         loaded = host_client.get(page(w.t, **query))
         html = loaded.content.decode()
         assert data == data_of(loaded), query
@@ -225,6 +157,7 @@ def test_the_data_endpoint_is_the_page_load_with_the_same_query(host_client, w):
         assert rows and rows == re.findall(r'data-item="([^"]+)" data-state="(\w+)"', markup)
         assert ("data-people-form" in bar) == (query.get("by") == "people")
         assert ("data-people-form" in html) == (query.get("by") == "people")
+        assert 'id="cal2-day"' in days and days in html
 
 
 # --- the filters ----------------------------------------------------------------------------
@@ -295,6 +228,84 @@ def test_hide_and_grey_chips_set_the_state_of_each_list_row(host_client, w):
         assert shown == expected, grey
 
 
+def test_the_published_chips_grey_what_is_in_none_of_the_states_switched_on(host_client, w):
+    # m1: published, changed since (its snapshot differs); m2: published as it is.
+    w.m1.published_snapshot = {"start": None}
+    w.m1.save()
+    internal = MatchFactory(
+        stage=w.m1.stage,
+        home_team=w.alpha,
+        away_team=w.beta,
+        field=w.f1,
+        scheduled_start=at(w.t, 10),
+        duration=MIN25,
+        visibility="internal",
+    )
+    rows = {
+        "changed": f"match:{w.m1.pk}",
+        "published": f"match:{w.m2.pk}",
+        "internal": f"match:{internal.pk}",
+        "draft": f"event:{event(w.t, name='Draft', hour=11, published_at=None).pk}",
+        "live": f"event:{event(w.t, name='Live', hour=12).pk}",
+    }
+
+    def states(**query):
+        html = host_client.get(page(w.t, view="list", **query)).content.decode()
+        found = {
+            name: re.search(rf'data-item="{item}" data-state="(\w+)"', html).group(1)
+            for name, item in rows.items()
+        }
+        on = set(re.findall(r'data-pub-chip="(\w+)" aria-pressed="true"', html))
+        return found, on
+
+    assert states() == (dict.fromkeys(rows, "show"), set())
+    assert states(pub="not") == (
+        {
+            "changed": "grey",
+            "published": "grey",
+            "internal": "show",
+            "draft": "show",
+            "live": "grey",
+        },
+        {"not"},
+    )
+    assert states(pub="published,changed") == (
+        {
+            "changed": "show",
+            "published": "show",
+            "internal": "grey",
+            "draft": "grey",
+            "live": "show",
+        },
+        {"published", "changed"},
+    )
+    # "Review on the calendar" switches on what waits for Publish.
+    assert states(review=1) == (
+        {
+            "changed": "show",
+            "published": "grey",
+            "internal": "show",
+            "draft": "show",
+            "live": "grey",
+        },
+        {"not", "changed"},
+    )
+
+
+def test_a_return_from_an_item_keeps_the_review_chips_but_does_not_review_again(host_client, w):
+    """The list's item links send people back to the calendar: ``?review=1&focus=…`` selects
+    and jumps once, so the way back carries the chips Review switched on, not Review itself."""
+    draft = event(w.t, name="Draft", hour=11, published_at=None)
+    html = host_client.get(
+        page(w.t, view="list", review=1, focus=f"event:{draft.pk}")
+    ).content.decode()
+    nexts = re.findall(r'\?next=([^"]+)"', html)
+    assert nexts  # the item's link and "+ Add item"
+    calendar = reverse("tournament:calendar", kwargs={"slug": w.t.slug})
+    for back in nexts:
+        assert urllib.parse.unquote(back) == f"{calendar}?view=list&pub=not,changed"
+
+
 def test_an_old_league_link_hides_the_other_leagues(host_client, w):
     html = host_client.get(
         page(w.t, view="day", date=w.t.start_date.isoformat(), league=w.ir.pk)
@@ -315,12 +326,16 @@ def test_the_list_is_chronological_per_day_with_a_checkbox_per_row(host_client, 
     assert first_event < order.index(f"match:{w.m1.pk}") < order.index(f"match:{w.m2.pk}")
     assert html.count("data-row-select") >= 3  # events and matches can be selected
     assert "Select all" in html and "Select area" in html
-    assert "Clear selection" not in html  # Unselect all sits in the selection bar
+    assert "Clear selection" not in html and "data-sel-clear" not in html  # one Select all toggle
     assert "Open &amp; closed times&hellip;" in html and "Hours&hellip;" not in html
-    assert "Hold Ctrl or Cmd and click to select or unselect calendar items." in html
-    assert html.index("Select all") < html.index(
-        "Publish drafts"
-    )  # publish sits in the selection bar
+    # The Ctrl/Cmd note sits by the tools, not behind the help button.
+    hint = html.index("Hold Ctrl or Cmd and click to select or unselect calendar items.")
+    assert hint < html.index('aria-label="Help and legend"')
+    assert "Publish drafts" not in html  # retired: Publish sits beside Select all
+    tools = html.split('aria-label="Calendar tools"')[1].split("data-selbar")[0]
+    assert tools.index("data-select-all") < tools.index("data-calendar-publish")
+    assert tools.index("data-calendar-publish") < tools.index("data-select-area")
+    assert "data-calendar-publish" not in html.split("data-selbar")[1]  # one Publish button
 
 
 # --- the old URLs ---------------------------------------------------------------------------
@@ -355,6 +370,102 @@ def test_v3_6_a_match_with_a_start_but_no_table_waits_in_the_tray(host_client, w
     tray = next(m for m in data["unplaced"] if m["id"] == loose.pk)
     assert (tray["table"], tray["start"], tray["day"]) == (None, None, None) and tray["edit"]
     assert w.m1.pk in {m["id"] for m in data["matches"]}
+
+
+def test_a_played_match_without_a_time_waits_in_the_tray_under_its_own_heading(
+    host_client, w, stage
+):
+    played = report_match(MatchFactory(stage=stage, home_team=w.alpha, away_team=w.beta), 2, 1)
+    forfeited = report_match(
+        MatchFactory(stage=stage, home_team=w.beta, away_team=w.alpha),
+        status=Match.Status.FORFEITED,
+        home_points=3,
+        away_points=0,
+    )
+    response = host_client.get(page(w.t))
+    data = data_of(response)
+    tray = next(m for m in data["unplaced"] if m["id"] == played.pk)
+    # Done (the tray's played section) and still draggable back onto the calendar.
+    assert tray["done"] and tray["edit"] and (tray["day"], tray["table"]) == (None, None)
+    assert forfeited.pk not in {m["id"] for m in data["unplaced"] + data["matches"]}
+    html = response.content.decode()
+    assert "data-tray-played" in html and "Played matches without a time or field" in html
+
+
+def test_a_day_outside_the_tournament_dates_with_a_match_is_shown_and_marked(host_client, w):
+    late = at(w.t, 10) + datetime.timedelta(days=(w.t.end_date - w.t.start_date).days + 2)
+    # Saved there after a confirmed warning; the factory writes it directly.
+    stray = MatchFactory(
+        stage=w.m1.stage, home_team=w.alpha, away_team=w.beta, field=w.f1, scheduled_start=late
+    )
+    data = data_of(host_client.get(page(w.t)))
+    day = late.date().isoformat()
+    shown = {d["date"]: d for d in data["days"]}
+    assert shown[day]["outside"] and "outside the tournament dates" in shown[day]["full"]
+    assert not shown[w.t.start_date.isoformat()].get("outside")
+    assert [d["date"] for d in data["days"]] == sorted(shown)  # in date order
+    card = next(m for m in data["matches"] if m["id"] == stray.pk)
+    assert card["day"] == day and card["outside"]
+    assert not next(m for m in data["matches"] if m["id"] == w.m1.pk).get("outside")
+
+    # The calendar still opens on a tournament day, and the outside day can be picked.
+    def state(response):
+        html = response.content.decode()
+        raw = re.search(
+            r'<script id="cal-state" type="application/json">(.*?)</script>', html, re.S
+        )
+        return json.loads(raw.group(1))
+
+    assert state(host_client.get(page(w.t)))["day"] != day
+    assert state(host_client.get(page(w.t, day=day)))["day"] == day
+
+
+def test_a_calendar_item_outside_the_tournament_dates_puts_its_days_on_the_calendar(host_client, w):
+    # A setup evening the day before, saved after a confirmed warning, one across the last night
+    # into the day after, and one ending at midnight: each keeps its time on its own days.
+    before = datetime.timedelta(days=-1)
+    after = datetime.timedelta(days=(w.t.end_date - w.t.start_date).days)
+    setup = event(w.t, starts_at=at(w.t, 18) + before, ends_at=at(w.t, 20) + before)
+    late = at(w.t, 22) + after
+    night = event(w.t, starts_at=late, ends_at=late + datetime.timedelta(hours=4))
+    to_midnight = event(w.t, starts_at=at(w.t, 22), ends_at=at(w.t, 0) + datetime.timedelta(days=1))
+    data = data_of(host_client.get(page(w.t)))
+    last = w.t.end_date
+    eve = (w.t.start_date + before).isoformat()
+    next_day = (last + datetime.timedelta(days=1)).isoformat()
+    shown = {d["date"]: d for d in data["days"]}
+    assert shown[eve]["outside"] and shown[next_day]["outside"]
+    segments = {e["id"]: e["segments"] for e in data["events"]}
+    assert segments[setup.pk] == [{"day": eve, "start": 18 * 60, "end": 20 * 60}]
+    assert segments[night.pk] == [
+        {"day": last.isoformat(), "start": 22 * 60, "end": 1440},
+        {"day": next_day, "start": 0, "end": 2 * 60},
+    ]
+    first = w.t.start_date.isoformat()
+    assert segments[to_midnight.pk] == [{"day": first, "start": 22 * 60, "end": 1440}]
+
+
+def test_a_played_match_with_a_time_but_no_field_waits_in_the_tray_to_get_one(
+    host_client, w, stage
+):
+    played = report_match(
+        MatchFactory(stage=stage, home_team=w.alpha, away_team=w.beta, field=None),
+        2,
+        1,
+        scheduled_start=at(w.t, 11),
+    )
+    data = data_of(host_client.get(page(w.t)))
+    assert played.pk not in {m["id"] for m in data["matches"]}
+    tray = next(m for m in data["unplaced"] if m["id"] == played.pk)
+    assert tray["done"] and tray["edit"] and (tray["day"], tray["table"]) == (None, None)
+
+
+def test_a_played_match_without_a_time_stays_in_the_results_list(host_client, w, stage):
+    played = report_match(MatchFactory(stage=stage, home_team=w.alpha, away_team=w.beta), 2, 1)
+    html = host_client.get(
+        reverse("soccer:results_entry", kwargs={"slug": w.t.slug})
+    ).content.decode()
+    assert played.code in html
 
 
 def test_v3_23_the_grid_range_follows_the_playing_times_not_where_the_matches_are(

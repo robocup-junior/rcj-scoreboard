@@ -8,6 +8,9 @@ class StandingsTemplate(models.Model):
     filename = models.CharField(max_length=255)
     # Store only the rendered page, never the source PDF or its interactive elements.
     background = models.BinaryField()
+    # SHA-256 of ``background``: Activity shows a replaced sheet, and the editor sends the one it
+    # showed so a placement never lands on artwork its host did not see.
+    digest = models.CharField(max_length=64)
     box = models.JSONField(help_text="Left, top, width and height in percent of the page.")
     updated_at = models.DateTimeField(auto_now=True)
 
