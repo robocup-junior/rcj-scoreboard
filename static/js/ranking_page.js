@@ -53,9 +53,33 @@
     });
   }
 
+  // Which card a form is, the same across a redraw: what it saves, and for which league or stage.
+  function cardKey(form) {
+    return ["action", "league", "stage"].map(function (name) {
+      var input = form.elements[name];
+      return input ? input.value : "";
+    }).join(":");
+  }
+
+  // Redraw the page so the tables show the saved numbers. A card refused as stale keeps its
+  // draft: the redrawn copy of that card is replaced by the one on screen.
   function refresh() {
     var bar = document.querySelector("form[data-saved-filter]");
-    if (bar && bar.requestSubmit) { bar.requestSubmit(); }
+    if (!bar || !bar.requestSubmit) { return; }
+    var kept = Array.prototype.slice.call(root.querySelectorAll("form[data-rank-stale]"));
+    if (kept.length) {
+      document.addEventListener("content:swapped", function put(event) {
+        document.removeEventListener("content:swapped", put);
+        var fresh = event.detail.root.querySelectorAll("form[data-rank-form]");
+        kept.forEach(function (form) {
+          var key = cardKey(form);
+          Array.prototype.forEach.call(fresh, function (twin) {
+            if (cardKey(twin) === key) { twin.replaceWith(form); }
+          });
+        });
+      });
+    }
+    bar.requestSubmit();
   }
 
   // The Documents form in "Sum of points" mode has no weights, so no "Weights: 100%" message.
@@ -133,6 +157,7 @@
           refresh();
         } else {
           if (result.data.stale) {
+            form.setAttribute("data-rank-stale", "");
             var link = document.createElement("a");
             link.href = window.location.href;
             link.target = "_blank";
