@@ -3,7 +3,8 @@ reminder to finish it.
 
 A draft is no ``Person``: no list, count or export of volunteers can pick one up. Sending the
 application deletes it. The reminders are queued; the notifier sends them, and the outbox row
-is the record of each one.
+is the record of each one. None goes out once the applications have closed
+(:func:`core.people.applications.applications_closed`).
 """
 
 import logging
@@ -14,6 +15,7 @@ from django.utils import timezone
 
 from core.mail.volunteer_texts import Purpose, address, queue, volunteer_mail
 from core.models.hours import tournament_tz
+from core.people.applications import applications_closed
 from core.people.approval_models import ApplicationDraft
 
 logger = logging.getLogger(__name__)
@@ -75,7 +77,10 @@ def remind_drafts(tournament, by, *, only=None) -> int:
 
 def _remind(tournament, drafts, now, *, by=None) -> int:
     """Queue one reminder per draft of ``drafts`` and note when and who asked (``by``: nobody
-    for the timed one). One per draft and day of the tournament, however often this runs."""
+    for the timed one). One per draft and day of the tournament, however often this runs; none
+    after the applications closed."""
+    if applications_closed(tournament, now):
+        return 0
     day = timezone.localdate(now, timezone=tournament_tz(tournament)).isoformat()
     queued = 0
     for draft in drafts.select_related("user").order_by("pk"):

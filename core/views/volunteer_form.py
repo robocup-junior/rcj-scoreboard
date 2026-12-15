@@ -25,7 +25,13 @@ from core.forms.referee_card import card_initial
 from core.mail.volunteer_texts import Purpose, address, send_now, volunteer_mail
 from core.mixins import LoginRequiredVisibleMixin, archived_response
 from core.models import PendingToast
-from core.people.applications import DETAILS, WAITING, record_application, wished_roles
+from core.people.applications import (
+    DETAILS,
+    WAITING,
+    applications_closed,
+    record_application,
+    wished_roles,
+)
 from core.people.approval import Rejected, accept_sports
 from core.people.availability import day_picks
 from core.people.consent import earlier_answers, record_answers
@@ -208,6 +214,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
     def get_context_data(self, **kwargs):
         person = self.person
         kwargs.setdefault("can_save_draft", person is None)
+        kwargs.setdefault("past_closing", applications_closed(self.tournament))
         if person is None and self.request.user.is_authenticated:
             kwargs.setdefault("draft", draft_for(self.tournament, self.request.user))
         if person is not None and person.status == Person.Status.DECLINED:

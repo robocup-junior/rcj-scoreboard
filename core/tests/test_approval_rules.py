@@ -360,6 +360,24 @@ class TestInternationalDecisions:
         steps = person.application_decisions.order_by("id").values_list("action", flat=True)
         assert list(steps) == [A.VETO, A.LIFT_VETO]
 
+    def test_a_group_member_lifts_from_the_dashboard_only_a_veto_of_their_side(
+        self, host_client, tournament
+    ):
+        committee = _client(make_caller("soccer.committee", tournament))
+        ours, theirs = make_applicant(tournament=tournament), make_applicant(tournament=tournament)
+        _decide(host_client, tournament, ours, "decline")  # the local side's veto
+        _decide(committee, tournament, theirs, "decline")  # the international side's
+        member = _client(group_member(tournament, LOCAL))
+        dashboard = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+        assert member.get(dashboard).context["liftable_vetoes"] == [ours]
+
+        _decide(member, tournament, theirs, "lift")
+        _decide(member, tournament, ours, "lift")
+        ours.refresh_from_db()
+        theirs.refresh_from_db()
+        assert (ours.status, theirs.status) == (S.APPLIED, S.DECLINED)
+        assert member.get(dashboard).context["liftable_vetoes"] == []
+
     def test_a_peer_accepts_a_waiting_application_and_does_nothing_else(self, tournament):
         tournament.volunteers_may_decide_requests = True
         tournament.save(update_fields=["volunteers_may_decide_requests"])
