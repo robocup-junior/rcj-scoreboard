@@ -107,6 +107,7 @@ class Migration(migrations.Migration):
                 ('round', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name='runs', to='rescue.rescueround')),
                 ('stage', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='rescue_runs', to='core.stage')),
                 ('team', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name='rescue_runs', to='core.team')),
+                ('tournament', models.ForeignKey(db_index=False, editable=False, on_delete=django.db.models.deletion.CASCADE, related_name='+', to='core.tournament')),
             ],
             options={
                 'ordering': ['stage', 'start_time', 'id'],
@@ -170,7 +171,11 @@ class Migration(migrations.Migration):
         ),
         migrations.AddConstraint(
             model_name='rescuerun',
-            constraint=models.UniqueConstraint(fields=('stage', 'code'), name='rescue_run_stage_code_uniq'),
+            constraint=models.UniqueConstraint(fields=('tournament', 'code'), name='rescue_run_tournament_code_uniq'),
+        ),
+        migrations.AddConstraint(
+            model_name='rescuerun',
+            constraint=models.UniqueConstraint(fields=('tournament', 'number'), name='rescue_run_tournament_number_uniq'),
         ),
         migrations.AddConstraint(
             model_name='rescuetechnicalchallengescore',

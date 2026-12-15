@@ -118,13 +118,22 @@ class TestRescueRun:
             MatchFactory(stage=stage, number=run.number)
         assert "number" in caught.value.message_dict
 
-    def test_the_database_refuses_a_duplicate_code_in_one_stage(self):
+    @pytest.mark.parametrize("shared", ["code", "number"])
+    def test_the_database_refuses_a_repeat_in_the_tournament(self, shared):
         taken = RescueRunFactory(stage=_run_stage())
-        row = RescueRunFactory.build(stage=taken.stage, field=taken.field, number=999)
-        row.code = taken.code
+        other = _run_stage(taken.stage.league.tournament)
+        row = RescueRunFactory.build(stage=other, field=taken.field)
+        row.tournament_id, row.number, row.code = taken.tournament_id, 999, "RL#9:99"
+        setattr(row, shared, getattr(taken, shared))
         # bulk_create skips save() and its code assignment: only the database stands in the way.
         with pytest.raises(IntegrityError):
             RescueRun.objects.bulk_create([row])
+
+    def test_a_code_skips_one_a_soccer_match_holds(self, tournament, stage):
+        run_stage = _run_stage(tournament)
+        code = f"{run_stage.league.abbrev}#{run_stage.order}:01"
+        MatchFactory(stage=stage, code=code)  # typed by hand, or left by an admin rename
+        assert RescueRunFactory(stage=run_stage).code.endswith(":02")
 
     def test_round_must_belong_to_the_runs_stage(self):
         stage = _run_stage()

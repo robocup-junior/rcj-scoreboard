@@ -254,35 +254,176 @@ packages to install.
 
 ## Notes for the run numbers release (#651)
 
-Rescue runs take numbers from the same sequence as soccer matches (`RescueRun.number`). Each
-stage also has a `RescueRunCounter` for codes like `RL#1:05` (`RescueRun.code`), and a unique
-constraint (`rescue_run_stage_code_uniq`) keeps two runs of one stage from sharing a code. A code that another stage of the
-tournament already holds (after a stage reorder) is skipped. Both
-identifiers work in Jump to. Until the first production deploy these changes live in rescue
-`0001_initial`. On databases that already applied it, `migrate` skips the new columns, the
-constraint and the counter table. Recreate disposable databases (the Portainer test stack, local
-demos) with `down -v` and migrate fresh.
+Rescue runs take numbers from the same sequence as soccer matches (`RescueRun.number`) and get a
+code like `RL#1:05` (`RescueRun.code`: league code, stage order, the stage's next sequence from
+`RescueRunCounter`). A run carries its tournament (`rescue_rescuerun.tournament_id`, copied from
+its stage), and two unique constraints keep numbers and codes unique per tournament, as for
+soccer matches. A new code skips one that another run or match of the tournament already holds.
+Both identifiers work in Jump to.
 
-To roll back a database whose results must be kept, pause writes and take a snapshot first.
-Before restarting the old app, allow missing identifiers and drop the counter's stage foreign
-key; these PostgreSQL statements keep the values in place:
+Until the first production deploy these changes live in rescue `0001_initial`, so `migrate`
+does nothing on a database that already has rescue `0001` applied. Recreate disposable databases
+(the Portainer test stack, local demos) with `down -v` and migrate fresh. To keep a database's
+results instead, stop the app, take a snapshot, and run this once on PostgreSQL. It numbers the
+existing runs after the highest number their tournament has handed out and codes them per stage,
+both in creation order:
 
 ```sql
 BEGIN;
-ALTER TABLE rescue_rescuerun ALTER COLUMN number DROP NOT NULL,
-    ALTER COLUMN code DROP NOT NULL;
+SET CONSTRAINTS ALL IMMEDIATE;
+LOCK TABLE soccer_scheduletemplate, soccer_match, rescue_rescuerun IN SHARE ROW EXCLUSIVE MODE;
+ALTER TABLE rescue_rescuerun
+    ADD COLUMN "number" integer NULL CHECK ("number" >= 0),
+    ADD COLUMN "code" varchar(40) NULL,
+    ADD COLUMN "tournament_id" bigint NULL;
+CREATE TABLE "rescue_rescueruncounter" ("stage_id" bigint NOT NULL PRIMARY KEY, "last_sequence" integer NOT NULL CHECK ("last_sequence" >= 0));
+UPDATE rescue_rescuerun AS run SET tournament_id = league.tournament_id
+FROM core_stage AS stage JOIN core_league AS league ON league.id = stage.league_id
+WHERE stage.id = run.stage_id AND run.tournament_id IS NULL;
+-- Numbers: after the highest the tournament has handed out, in creation order.
+WITH top AS (
+    SELECT t.id AS tournament_id, GREATEST(
+        (SELECT max(last_match_number) FROM soccer_scheduletemplate WHERE tournament_id = t.id),
+        (SELECT max("number") FROM soccer_match WHERE tournament_id = t.id),
+        (SELECT max("number") FROM rescue_rescuerun WHERE tournament_id = t.id), 0) AS top
+    FROM core_tournament AS t
+)
+UPDATE rescue_rescuerun AS run SET "number" = numbered.n
+FROM (
+    SELECT run.id, top.top + row_number() OVER (PARTITION BY run.tournament_id ORDER BY run.id) AS n
+    FROM rescue_rescuerun AS run JOIN top USING (tournament_id) WHERE run."number" IS NULL
+) AS numbered
+WHERE numbered.id = run.id;
+UPDATE soccer_scheduletemplate AS template SET last_match_number = runs.top
+FROM (SELECT tournament_id, max("number") AS top FROM rescue_rescuerun GROUP BY tournament_id) AS runs
+WHERE runs.tournament_id = template.tournament_id AND runs.top > template.last_match_number;
+-- Codes: league code, stage order, then the stage's next sequence (01, 02, ...), skipping a
+-- code another run or match of the tournament holds, as the app does.
 DO $$
-DECLARE fk text;
+DECLARE
+    run record;
+    seq integer;
+    new_code text;
 BEGIN
-    SELECT conname INTO STRICT fk FROM pg_constraint
-    WHERE conrelid = 'rescue_rescueruncounter'::regclass AND contype = 'f';
-    EXECUTE format('ALTER TABLE rescue_rescueruncounter DROP CONSTRAINT %I', fk);
+    FOR run IN
+        SELECT r.id, r.stage_id, r.tournament_id, league.abbrev, stage."order"
+        FROM rescue_rescuerun AS r
+        JOIN core_stage AS stage ON stage.id = r.stage_id
+        JOIN core_league AS league ON league.id = stage.league_id
+        WHERE r.code IS NULL ORDER BY r.id
+    LOOP
+        INSERT INTO rescue_rescueruncounter (stage_id, last_sequence) VALUES (run.stage_id, 0)
+        ON CONFLICT (stage_id) DO NOTHING;
+        SELECT last_sequence INTO seq FROM rescue_rescueruncounter WHERE stage_id = run.stage_id;
+        LOOP
+            seq := seq + 1;
+            new_code := run.abbrev || '#' || run."order" || ':'
+                || lpad(seq::text, GREATEST(2, length(seq::text)), '0');
+            EXIT WHEN NOT EXISTS (SELECT FROM rescue_rescuerun
+                                  WHERE tournament_id = run.tournament_id AND code = new_code)
+                  AND NOT EXISTS (SELECT FROM soccer_match
+                                  WHERE tournament_id = run.tournament_id AND code = new_code);
+        END LOOP;
+        UPDATE rescue_rescuerun SET code = new_code WHERE id = run.id;
+        UPDATE rescue_rescueruncounter SET last_sequence = seq WHERE stage_id = run.stage_id;
+    END LOOP;
 END $$;
+ALTER TABLE "rescue_rescueruncounter" ADD CONSTRAINT "rescue_rescueruncounter_stage_id_b7e9428c_fk_core_stage_id" FOREIGN KEY ("stage_id") REFERENCES "core_stage" ("id") DEFERRABLE INITIALLY DEFERRED;
+ALTER TABLE rescue_rescuerun
+    ALTER COLUMN "number" SET NOT NULL,
+    ALTER COLUMN "code" SET NOT NULL,
+    ALTER COLUMN "tournament_id" SET NOT NULL;
+ALTER TABLE "rescue_rescuerun" ADD CONSTRAINT "rescue_rescuerun_tournament_id_7c51b868_fk_core_tournament_id" FOREIGN KEY ("tournament_id") REFERENCES "core_tournament" ("id") DEFERRABLE INITIALLY DEFERRED;
+ALTER TABLE "rescue_rescuerun" ADD CONSTRAINT "rescue_run_tournament_code_uniq" UNIQUE ("tournament_id", "code");
+ALTER TABLE "rescue_rescuerun" ADD CONSTRAINT "rescue_run_tournament_number_uniq" UNIQUE ("tournament_id", "number");
+CREATE INDEX "rescue_rescuerun_number_bbf684a9" ON "rescue_rescuerun" ("number");
+CREATE INDEX "rescue_rescuerun_code_d0a8ec44" ON "rescue_rescuerun" ("code");
+CREATE INDEX "rescue_rescuerun_code_d0a8ec44_like" ON "rescue_rescuerun" ("code" varchar_pattern_ops);
 COMMIT;
 ```
 
-Before returning to this version, reconcile deleted stages, give identifiers to runs created
-meanwhile, and restore the foreign key and the required columns.
+To roll back to the previous version, stop the app and run this. It keeps the numbers and codes
+but lets the previous version create runs without them and delete stages:
+
+```sql
+BEGIN;
+ALTER TABLE rescue_rescuerun
+    ALTER COLUMN "number" DROP NOT NULL,
+    ALTER COLUMN "code" DROP NOT NULL,
+    ALTER COLUMN "tournament_id" DROP NOT NULL;
+ALTER TABLE rescue_rescueruncounter
+    DROP CONSTRAINT "rescue_rescueruncounter_stage_id_b7e9428c_fk_core_stage_id";
+COMMIT;
+```
+
+To return to this version after a rollback, stop the app and run this. It removes the counters
+of stages deleted meanwhile and numbers and codes the runs created meanwhile:
+
+```sql
+BEGIN;
+SET CONSTRAINTS ALL IMMEDIATE;
+LOCK TABLE soccer_scheduletemplate, soccer_match, rescue_rescuerun, rescue_rescueruncounter IN SHARE ROW EXCLUSIVE MODE;
+-- Counters of stages deleted meanwhile.
+DELETE FROM rescue_rescueruncounter AS counter
+WHERE NOT EXISTS (SELECT FROM core_stage WHERE id = counter.stage_id);
+UPDATE rescue_rescuerun AS run SET tournament_id = league.tournament_id
+FROM core_stage AS stage JOIN core_league AS league ON league.id = stage.league_id
+WHERE stage.id = run.stage_id AND run.tournament_id IS NULL;
+-- Numbers: after the highest the tournament has handed out, in creation order.
+WITH top AS (
+    SELECT t.id AS tournament_id, GREATEST(
+        (SELECT max(last_match_number) FROM soccer_scheduletemplate WHERE tournament_id = t.id),
+        (SELECT max("number") FROM soccer_match WHERE tournament_id = t.id),
+        (SELECT max("number") FROM rescue_rescuerun WHERE tournament_id = t.id), 0) AS top
+    FROM core_tournament AS t
+)
+UPDATE rescue_rescuerun AS run SET "number" = numbered.n
+FROM (
+    SELECT run.id, top.top + row_number() OVER (PARTITION BY run.tournament_id ORDER BY run.id) AS n
+    FROM rescue_rescuerun AS run JOIN top USING (tournament_id) WHERE run."number" IS NULL
+) AS numbered
+WHERE numbered.id = run.id;
+UPDATE soccer_scheduletemplate AS template SET last_match_number = runs.top
+FROM (SELECT tournament_id, max("number") AS top FROM rescue_rescuerun GROUP BY tournament_id) AS runs
+WHERE runs.tournament_id = template.tournament_id AND runs.top > template.last_match_number;
+-- Codes: league code, stage order, then the stage's next sequence (01, 02, ...), skipping a
+-- code another run or match of the tournament holds, as the app does.
+DO $$
+DECLARE
+    run record;
+    seq integer;
+    new_code text;
+BEGIN
+    FOR run IN
+        SELECT r.id, r.stage_id, r.tournament_id, league.abbrev, stage."order"
+        FROM rescue_rescuerun AS r
+        JOIN core_stage AS stage ON stage.id = r.stage_id
+        JOIN core_league AS league ON league.id = stage.league_id
+        WHERE r.code IS NULL ORDER BY r.id
+    LOOP
+        INSERT INTO rescue_rescueruncounter (stage_id, last_sequence) VALUES (run.stage_id, 0)
+        ON CONFLICT (stage_id) DO NOTHING;
+        SELECT last_sequence INTO seq FROM rescue_rescueruncounter WHERE stage_id = run.stage_id;
+        LOOP
+            seq := seq + 1;
+            new_code := run.abbrev || '#' || run."order" || ':'
+                || lpad(seq::text, GREATEST(2, length(seq::text)), '0');
+            EXIT WHEN NOT EXISTS (SELECT FROM rescue_rescuerun
+                                  WHERE tournament_id = run.tournament_id AND code = new_code)
+                  AND NOT EXISTS (SELECT FROM soccer_match
+                                  WHERE tournament_id = run.tournament_id AND code = new_code);
+        END LOOP;
+        UPDATE rescue_rescuerun SET code = new_code WHERE id = run.id;
+        UPDATE rescue_rescueruncounter SET last_sequence = seq WHERE stage_id = run.stage_id;
+    END LOOP;
+END $$;
+ALTER TABLE "rescue_rescueruncounter" ADD CONSTRAINT "rescue_rescueruncounter_stage_id_b7e9428c_fk_core_stage_id" FOREIGN KEY ("stage_id") REFERENCES "core_stage" ("id") DEFERRABLE INITIALLY DEFERRED;
+ALTER TABLE rescue_rescuerun
+    ALTER COLUMN "number" SET NOT NULL,
+    ALTER COLUMN "code" SET NOT NULL,
+    ALTER COLUMN "tournament_id" SET NOT NULL;
+COMMIT;
+```
 
 ## Notes for the round-robin legs release
 
