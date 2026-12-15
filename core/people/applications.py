@@ -402,6 +402,16 @@ def add_role_picks(user, tournament, people, kinds) -> list[Person]:
 DETAILS = ("gender", "age", "english_proficiency", "tshirt_size", "languages", "application_note")
 
 
+def applicant_person(tournament, user) -> Person | None:
+    """The person an application by ``user`` updates in ``tournament``: theirs by account, else
+    the unlinked person with their e-mail (one an organizer added by hand); None for a new one."""
+    person = tournament.people.filter(user=user).first()
+    email = (user.email or "").strip().lower()
+    if person is None and email:
+        person = tournament.people.filter(email__iexact=email, user=None).first()
+    return person
+
+
 def record_application(
     tournament,
     user,
@@ -447,12 +457,10 @@ def record_application(
     picks = [role_wish(role) for role in wishes]
     offer = referee or any(pick["role_name"] == REFEREE_WISH for pick in picks)
     details = details or {}
-    person = tournament.people.filter(user=user).first()
-    email = (user.email or "").strip().lower()
-    if person is None and email:
-        person = tournament.people.filter(email__iexact=email, user=None).first()
+    person = applicant_person(tournament, user)
     if person is None:
         # The address may belong to another account's person here: then this one has none.
+        email = (user.email or "").strip().lower()
         taken = bool(email) and tournament.people.filter(email__iexact=email).exists()
         person = Person(
             tournament=tournament,
