@@ -1,0 +1,22 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static %}
+{% comment %}
+  A room added from a calendar item (core.views.locations.FieldsAddView, from=item). The script
+  (static/js/location_saved.js) hands it to the calendar item's tab, which ticks it, and closes
+  this tab. Without that tab (closed, or this page opened on its own) the page stays: Saved, with
+  a link back.
+{% endcomment %}
+{% block page_title %}Saved &middot; {% endblock %}
+{% block tournament_heading %}Saved{% endblock %}
+
+{% block tournament_content %}
+<section class="panel item-card" aria-labelledby="card-saved" data-loc-saved>
+  <div class="panel-head"><h2 class="panel-title" id="card-saved">{{ room.name }} is added</h2></div>
+  <div class="panel-body">
+    <p>It is a room now, on the Fields &amp; rooms page. Tick it on the calendar item to use it.</p>
+    <a class="btn btn-primary" href="{{ back_url }}" data-loc-back>Back to Add calendar items</a>
+  </div>
+</section>
+{{ added|json_script:"loc-added" }}
+<script src="{% static 'js/location_saved.js' %}" defer></script>
+{% endblock %}

@@ -361,7 +361,6 @@ def test_lookup_rows_keep_a_mentor_only_event_for_the_teams_committee(client, wo
             "kind": "interview",
             "starts_at": start,
             "ends_at": start + dt.timedelta(hours=1),
-            "new_room": "Hall",
             "audience": aud.from_values(
                 [f"l:teams:{team.league.pk}", f"c:{team.league.league_type}:mentor"], tournament
             ),

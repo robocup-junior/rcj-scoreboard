@@ -241,21 +241,59 @@
   redrawOn(catPick, drawCategories);
   drawCategories();
 
-  /* When and where: the locations picked, and a new room typed. */
+  /* When and where: the locations picked. */
   const locPick = $('[data-loc-pick]'), locChips = $('[data-loc-chips]');
   function drawLocations() {
     if (!locChips) return;
-    const on = $$('input[name="tables"]', locPick).filter((b) => b.checked), room = field('new_room');
-    const chips = on.map((b) => { const name = labelOf(b).replace(/\s\([^)]*\)$/, ''); return chip(name + ' ×', { cls: 'on loc', label: 'Remove ' + name, click: () => tick(b, false) }); });
-    if (room && room.value.trim()) chips.push(chip(room.value.trim() + ' (new room) ×', { cls: 'on loc', label: 'Remove the new room', click: () => { room.value = ''; room.dispatchEvent(new Event('input', { bubbles: true })); drawLocations(); } }));
+    const on = $$('input[name="tables"]', locPick).filter((b) => b.checked);
+    const chips = on.map((b) => { const name = labelOf(b); return chip(name + ' ×', { cls: 'on loc', label: 'Remove ' + name, click: () => tick(b, false) }); });
     if (!chips.length) { const none = document.createElement('span'); none.className = 'item-none'; none.textContent = 'No location: the item sits in the Calendar items lane.'; chips.push(none); }
-    locChips.replaceChildren(...chips, opener(locPick, '+ add location or new room'));
+    locChips.replaceChildren(...chips, opener(locPick, '+ add location'));
   }
   form.addEventListener('change', (e) => { if (e.target && e.target.name === 'tables') drawLocations(); });
   if (locPick) locPick.addEventListener('picklist:change', drawLocations);
-  if (field('new_room')) field('new_room').addEventListener('input', drawLocations);
   redrawOn(locPick, drawLocations);
   drawLocations();
+
+  /* A location the search does not find: a warning, and (for who may add rooms) "Set up “X”…",
+     which opens the room page in a new tab with the name as typed (FieldsAddView, from=item). Its
+     Save posts the new room back here ("rcj:location-added"): it is added to the list and ticked,
+     and the tab closes itself. Nothing on this page is left or reloaded. */
+  const missing = $('[data-loc-missing]');
+  let roomTab = null;
+  function drawMissing() {
+    if (!missing || !locList || !locList.picklist) return;
+    const q = locList.picklist.query();
+    const found = $$('[data-pl-row]', locList).some((r) => !r.hidden);
+    missing.hidden = !q || found;
+    if (missing.hidden) return;
+    const setup = $('[data-loc-setup]', missing);
+    $('[data-loc-missing-text]', missing).textContent = 'No location called “' + q + '”. ' + (setup
+      ? 'Check the spelling, or set it up as a new location.'
+      : 'Check the spelling, or ask a host to set it up on the Fields & rooms page.');
+    if (setup) setup.textContent = 'Set up “' + q + '”…';
+  }
+  if (missing && locList) {
+    // The search box sits above the list, in the same drop-down.
+    locPick.addEventListener('input', (e) => { if (e.target.classList.contains('pl-search')) drawMissing(); });
+    const setup = $('[data-loc-setup]', missing);
+    if (setup) setup.addEventListener('click', () => {
+      const url = new URL(missing.dataset.setupUrl, location.href);
+      url.searchParams.set('name', locList.picklist.query());
+      url.searchParams.set('next', location.pathname + location.search);
+      roomTab = window.open(url.toString(), '_blank');
+    });
+    window.addEventListener('message', (e) => {
+      const d = e.data || {};
+      if (e.origin !== location.origin || !roomTab || e.source !== roomTab || d.type !== 'rcj:location-added') return;
+      locList.picklist.add(String(d.id), String(d.label), missing.dataset.heading || '');
+      drawMissing();
+      const note = $('[data-loc-added]') || document.createElement('div');
+      note.className = 'form-text'; note.setAttribute('data-loc-added', ''); note.setAttribute('role', 'status');
+      note.textContent = d.label + ' added and ticked.';
+      if (!note.parentNode) locChips.after(note);
+    });
+  }
 
   /* Who it is for: what is ticked (a ticked group stands for everything under it), the people
      added, and the live "This will tell" line under them. */

@@ -51,24 +51,30 @@ def add_fields(
     group=Field.Group.SOCCER,
     is_test: bool = False,
     feature_table: bool = False,
+    exact: bool = False,
 ) -> list[Field]:
     """Create ``count`` locations "<prefix> N" of ``group`` and ``table_type`` for ``leagues``
     (none: any league of the group), numbered on from the highest number in use, each a test
-    or feature field when asked. Raises ``NamesError`` for a name that is not valid. The caller
-    holds the tournament lock in its transaction."""
+    or feature field when asked. ``exact`` (a room set up from a calendar item): the one
+    location ``prefix`` as typed, no number. Raises ``NamesError`` for a name that is not
+    valid. The caller holds the tournament lock in its transaction."""
+    if exact and count != 1:
+        raise NamesError("Only one location is set up at a time from a calendar item.")
     leagues = list(leagues)
     made = []
     field_types.ensure_code(tournament, table_type)
-    for name in numbered_names(tournament, prefix, count):
-        _check(name, derive_short_name(name))
+    for name in [prefix] if exact else numbered_names(tournament, prefix, count):
+        short = Field.free_short_name(tournament.pk, name) if exact else derive_short_name(name)
+        _check(name, short, group)
         # Names differ by more than case, as on a rename ("field 1" and "Field 1" are one place).
         if tournament.fields.filter(name__iexact=name).exists():
-            raise NamesError(f"{name!r} is already in use; pick another name start.")
+            hint = "name" if exact else "name start"
+            raise NamesError(f"{name!r} is already in use; pick another {hint}.")
         field = Field.objects.create(
             tournament=tournament,
             group=group,
             name=name,
-            short_name=derive_short_name(name),
+            short_name=short,
             table_type=table_type,
             is_test=is_test,
             feature_table=feature_table,
@@ -79,8 +85,8 @@ def add_fields(
     return made
 
 
-def _check(name: str, short_name: str) -> None:
-    probe = Field(name=name, short_name=short_name)
+def _check(name: str, short_name: str, group) -> None:
+    probe = Field(name=name, short_name=short_name, group=group)
     try:
         probe.clean_fields(exclude=["tournament"])
         probe.clean()  # the soccer digit rule

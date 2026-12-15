@@ -52,6 +52,7 @@ class ImportResult:
     skipped: dict = field(default_factory=dict)
     warnings: list = field(default_factory=list)  # ImportWarning, for what the plan missed
     tournament_slug: str = ""  # local slug; may differ from the CatiGoal code after a rename
+    new_locations: list = field(default_factory=list)  # names of the rooms the entries created
 
 
 def _parse_dt(value, tzname):
@@ -482,7 +483,15 @@ def commit_plan(plan, params, *, actor):
     counts[Action.UPDATE] += promoted
     counts[Action.SKIP] -= promoted
 
+    known = set(Field.objects.filter(tournament=tournament).values_list("pk", flat=True))
     event_counts = _sync_events(plan, tournament, team_by_cid, cat_slug, warnings)
+    # An entry naming a place this tournament has no location for adds it as a room.
+    new_locations = list(
+        Field.objects.filter(tournament=tournament)
+        .exclude(pk__in=known)
+        .order_by("pk")
+        .values_list("name", flat=True)
+    )
 
     return ImportResult(
         created={"matches": counts[Action.CREATE], "events": event_counts["created"]},
@@ -493,6 +502,7 @@ def commit_plan(plan, params, *, actor):
         },
         warnings=warnings,
         tournament_slug=tournament.slug,
+        new_locations=new_locations,
     )
 
 

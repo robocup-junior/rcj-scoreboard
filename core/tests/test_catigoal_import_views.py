@@ -252,6 +252,22 @@ class TestInterviewNotice:
         assert self.NOTICE in _flashed(resp)
         assert TeamEvent.objects.filter(kind="interview").exists()
 
+    def test_the_import_lists_the_rooms_its_entries_added(self, client, region, monkeypatch):
+        feed = raw_feed("RCJI25")
+        monkeypatch.setattr(FETCH, lambda slug, **kwargs: feed)
+        client.post(PREVIEW_URL, _form(region, slug="RCJI25", default_country="BR"))
+        resp = client.post(CONFIRM_URL, follow=True)
+        rooms = list(
+            Field.objects.filter(group=Field.Group.ROOM)
+            .order_by("pk")
+            .values_list("name", flat=True)
+        )
+        assert rooms
+        noun = "location" if len(rooms) == 1 else "locations"
+        assert any(
+            f"Added {len(rooms)} new {noun}: {', '.join(rooms)}." in m for m in _flashed(resp)
+        )
+
 
 class TestRefresh:
     def test_refresh_is_idempotent_and_picks_up_changes(self, client, region, monkeypatch):
