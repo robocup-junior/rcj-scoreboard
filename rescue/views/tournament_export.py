@@ -1,5 +1,6 @@
 """Internal Rescue standings for the tournament ZIP."""
 
+from core.setup.tournament_export import ACCOUNT, BOOKKEEPING, PRIVATE_NOTE
 from rescue.models import (
     RUN_STAGE_TYPES,
     RescueRankingConfig,
@@ -18,6 +19,29 @@ FIELDS = {
     "rescue.RescueRankingConfig": "stage count_mode best_n",
     "rescue.RescuePublishing": "league score_display rerun_rule",
     "rescue.RescuePublishedRound": "stage round",
+}
+
+# Left out of tournament.json on purpose; see core.setup.tournament_export._LEFT_OUT.
+RULES = "scoring rules and map layouts for the judge app; the run scores are exported"
+LEFT_OUT = {
+    "rescue.RescueRound.created_at": BOOKKEEPING,
+    "rescue.RescueMap.is_finished": "map editor state",
+    "rescue.RescueMap.live_victims": RULES,
+    "rescue.RescueMap.dead_victims": RULES,
+    "rescue.RescueMap.definition": RULES,
+    "rescue.RescueMap.created_at": BOOKKEEPING,
+    "rescue.RescueMap.updated_at": BOOKKEEPING,
+    "rescue.RescueRun.comment": PRIVATE_NOTE,
+    "rescue.RescueRun.judge_log": "raw judge app events behind the exported score and raw_score",
+    "rescue.RescueRun.rule_version": RULES,
+    "rescue.RescueRun.version": BOOKKEEPING,
+    "rescue.RescueRun.created_at": BOOKKEEPING,
+    "rescue.RescueRun.updated_at": BOOKKEEPING,
+    "rescue.RescueTechnicalChallengeScore.updated_at": BOOKKEEPING,
+    "rescue.RescueRuleSet": RULES,
+    "rescue.RescueRuleSetVersion": RULES,
+    "rescue.RescueStageRules": RULES,
+    "rescue.RunPerson": ACCOUNT,
 }
 
 # These records belong to the stage but are not part of the activity log.

@@ -17,10 +17,11 @@ from core.csv_safe import csv_safe
 from core.models import Team, tournament_tz
 
 # The same scope paths that keep a tournament's Activity page separate. A model or field
-# added later (e.g. a token, contact address or free-text note) stays out by default.
+# added later (e.g. a token, contact address or free-text note) stays out until it is listed
+# here or in _LEFT_OUT below.
 _FIELDS = {
-    "core.Tournament": "name slug region timezone start_date end_date is_public is_archived archived_at",
-    "core.League": "tournament name abbrev order league_type points_win points_draw points_loss goal_diff_cap tiebreak_order",
+    "core.Tournament": "name slug region timezone start_date end_date is_public is_archived archived_at award_scoring",
+    "core.League": "tournament name abbrev order league_type points_win points_draw points_loss bye_home_goals goal_diff_cap tiebreak_order final_ranking_published_at final_ranking_published_places",
     "core.Stage": "league name order league_app stage_type status",
     "core.StageEntry": "stage team group seed status",
     "core.StageRound": "stage index paired_at",
@@ -31,8 +32,156 @@ _FIELDS = {
     "core.QualifyOverride": "stage team qualifies",
     "core.TeamEvent": "tournament name kind starts_at ends_at status public published_at",
     "documents.RankingSettings": "league documents_mode normalize_to_best overall",
-    "inspection.Robot": "team number",
-    "inspection.Inspection": "robot inspection_date result occasion cleared_at",
+    "inspection.Robot": "team number name",
+    "inspection.Inspection": "robot inspection_date result occasion cleared_at cleared_how",
+}
+
+# What tournament.json leaves out on purpose, and why: a model label leaves out the whole model,
+# "label.field" one field of a model in _FIELDS. A new scoped model, or a new field of an exported
+# one, fails the coverage tests in core/tests/test_tournament_export.py until it is exported or
+# listed here. Each sport lists its own models next to its FIELDS.
+BOOKKEEPING = "bookkeeping time or edit counter; audit.csv records when a record changed"
+IMPORT_REF = "reference into an import source (CatiGoal, slot manager), not a competition record"
+PLANNING = "scheduling or planner input; the exported matches and runs hold the outcome"
+PRIVATE_NOTE = "private free-text note"
+ACCOUNT = "points at a login account; the copy leaves out account details, audit.csv has the ID"
+SETUP = "venue or admin setup (screens, badges, calendar, permissions), not a competition record"
+MAIL = "mail content, recipient addresses or delivery state"
+TOKEN = "secret link code or access token"
+PERSONAL = "personal data of a volunteer or team member; the copy leaves out contact records"
+UPLOAD = "uploaded file; the copy leaves out uploaded files"
+UI_STATE = "editor or dashboard state"
+JUDGING = "document or interview judging: rubrics, reviewers, scores and comments about teams"
+INSPECTION_SETUP = "inspection setup; each exported inspection keeps its result"
+
+_LEFT_OUT = {
+    "core.Tournament.description": "public page text, not a competition record",
+    "core.Tournament.points_win": "legacy CatiGoal import default; each league's points are exported",
+    "core.Tournament.points_draw": "legacy CatiGoal import default; each league's points are exported",
+    "core.Tournament.points_loss": "legacy CatiGoal import default; each league's points are exported",
+    "core.Tournament.default_roles": SETUP,
+    "core.Tournament.default_roles_for_self_added": SETUP,
+    "core.Tournament.people_source": "where volunteers apply, not a competition record",
+    "core.Tournament.slot_manager_season": IMPORT_REF,
+    "core.Tournament.goes_live_on": "backup schedule, not a competition record",
+    "core.Tournament.setup_checklist_hidden": UI_STATE,
+    "core.Tournament.setup_template": UI_STATE,
+    "core.Tournament.setup_wizard": UI_STATE,
+    "core.Tournament.day_starts_at": PLANNING,
+    "core.Tournament.day_ends_at": PLANNING,
+    "core.Tournament.show_join_link_to_members": "volunteer sign-up setting",
+    "core.Tournament.accept_volunteer_requests": "volunteer sign-up setting",
+    "core.Tournament.volunteers_may_decide_requests": "volunteer sign-up setting",
+    "core.Tournament.external_ref": IMPORT_REF,
+    "core.Tournament.created_at": BOOKKEEPING,
+    "core.Tournament.updated_at": BOOKKEEPING,
+    "core.League.day_starts_at": PLANNING,
+    "core.League.day_ends_at": PLANNING,
+    "core.League.table_type": "default for new fields; each field's table type is exported",
+    "core.League.catalog_key": "catalog entry the league was created from; its name and type are exported",
+    "core.League.created_at": BOOKKEEPING,
+    "core.Stage.created_at": BOOKKEEPING,
+    "core.StageEntry.entered_at": BOOKKEEPING,
+    "core.StageEntry.frozen_at": BOOKKEEPING,
+    "core.StageRound.created_at": BOOKKEEPING,
+    "core.Team.mentor_name": PERSONAL,
+    "core.Team.mentor_email": PERSONAL,
+    "core.Team.members": PERSONAL,
+    "core.Team.organizations": "staff-only school or club; it can identify team members",
+    "core.Team.regions": "staff-only home regions; they can identify team members",
+    "core.Team.external_ref": IMPORT_REF,
+    "core.Team.created_at": BOOKKEEPING,
+    "core.Field.feature_table": PLANNING,
+    "core.Field.is_test": PLANNING,
+    "core.Field.leagues": PLANNING,
+    "core.Field.created_at": BOOKKEEPING,
+    "core.FieldType.order": "display order on setup pages",
+    "core.PlaceOverride.reason": PRIVATE_NOTE,
+    "core.PlaceOverride.set_by": ACCOUNT,
+    "core.PlaceOverride.set_at": BOOKKEEPING,
+    "core.QualifyOverride.reason": PRIVATE_NOTE,
+    "core.QualifyOverride.set_by": ACCOUNT,
+    "core.QualifyOverride.set_at": BOOKKEEPING,
+    "core.TeamEvent.categories": "calendar colour and defaults, not a competition record",
+    "core.TeamEvent.disciplines": "who a calendar item invites, not a competition record",
+    "core.TeamEvent.audience": "who a calendar item invites, not a competition record",
+    "core.TeamEvent.leagues": "who a calendar item invites, not a competition record",
+    "core.TeamEvent.teams": "who a calendar item invites, not a competition record",
+    "core.TeamEvent.scheduling": PLANNING,
+    "core.TeamEvent.grid_after": PLANNING,
+    "core.TeamEvent.custom_start": PLANNING,
+    "core.TeamEvent.fields": PLANNING,
+    "core.TeamEvent.staff": "staff-only label, never shown to teams",
+    "core.TeamEvent.staff_referees": "staff rota, not a competition record",
+    "core.TeamEvent.staff_users": ACCOUNT,
+    "core.TeamEvent.published_snapshot": "copy of the published fields, kept to show changes",
+    "core.TeamEvent.series": "groups repeated items for editing",
+    "core.TeamEvent.external_ref": IMPORT_REF,
+    "core.TeamEvent.created_at": BOOKKEEPING,
+    "core.TeamEvent.updated_at": BOOKKEEPING,
+    "core.ApplicationMarker": PERSONAL,
+    "core.BadgeKind": SETUP,
+    "core.BadgeLayout": SETUP,
+    "core.CustomBadge": "names printed on badges for people without a role: personal data",
+    "core.CalendarExportLink": TOKEN,
+    "core.ContactKind": "labels of team contact records, which the copy leaves out",
+    "core.EventCategory": SETUP,
+    "core.JoinLink": TOKEN,
+    "core.MailTemplate": MAIL,
+    "core.Mailing": MAIL,
+    "core.NotificationOptIn": "subscriber e-mail address and manage token",
+    "core.NotificationSettings": MAIL,
+    "core.OutboundEmail": MAIL,
+    "core.Person": PERSONAL,
+    "core.PersonAvailability": PERSONAL,
+    "core.ReminderRule": MAIL,
+    "core.Role": SETUP,
+    "core.RoleAssignment": ACCOUNT,
+    "core.Screen": TOKEN,
+    "core.ScreenConfig": SETUP,
+    "core.ScreenGroup": SETUP,
+    "core.StandingsTemplate": UPLOAD,
+    "core.TeamContact": "team contact record (e-mail, phone, Discord)",
+    "core.TeamEventReferee": "staff rota, not a competition record",
+    "core.TeamEventUser": ACCOUNT,
+    "core.TeamFollow": "follower e-mail address and unsubscribe token",
+    "core.TodoDismissal": UI_STATE,
+    "core.TournamentMembership": ACCOUNT,
+    "core.VolunteerEvent": "volunteer sign-up choices, not a competition record",
+    "documents.CabinetFile": UPLOAD,
+    "documents.Document": JUDGING,
+    "documents.DocumentSettings": JUDGING,
+    "documents.Review": JUDGING,
+    "documents.ReviewAssignment": JUDGING,
+    "documents.ReviewBlock": JUDGING,
+    "documents.ReviewOffer": JUDGING,
+    "documents.ReviewQuestion": JUDGING,
+    "documents.Reviewer": JUDGING,
+    "documents.Submission": "team answers: free text written by team members",
+    "documents.SubmissionFile": UPLOAD,
+    "inspection.Robot.created_at": BOOKKEEPING,
+    "inspection.Inspection.inspected_by": ACCOUNT,
+    "inspection.Inspection.cleared_by": ACCOUNT,
+    "inspection.Inspection.point": INSPECTION_SETUP,
+    "inspection.Inspection.checklist_version": INSPECTION_SETUP,
+    "inspection.Inspection.notes": PRIVATE_NOTE,
+    "inspection.Inspection.clear_note": PRIVATE_NOTE,
+    "inspection.Inspection.created_at": BOOKKEEPING,
+    "inspection.Inspection.updated_at": BOOKKEEPING,
+    "inspection.ChecklistItem": INSPECTION_SETUP,
+    "inspection.ChecklistTemplate": INSPECTION_SETUP,
+    "inspection.ChecklistVersion": INSPECTION_SETUP,
+    "inspection.InspectionCondition": PRIVATE_NOTE,
+    "inspection.InspectionPoint": INSPECTION_SETUP,
+    "inspection.InspectionResult": "per-criterion measurements; each inspection's result is exported",
+    "inspection.LeagueInspection": INSPECTION_SETUP,
+    "inspection.Photo": UPLOAD,
+    "interviews.Interview": JUDGING,
+    "interviews.InterviewAssignment": JUDGING,
+    "interviews.InterviewBlock": JUDGING,
+    "interviews.InterviewQuestion": JUDGING,
+    "interviews.InterviewScore": JUDGING,
+    "interviews.InterviewTemplate": JUDGING,
 }
 
 _providers = {}
@@ -43,12 +192,19 @@ def register(sport, provider):
     _providers[sport] = provider
 
 
-def _records(tournament):
-    scopes = scoped_models()
-    fields_by_model = _FIELDS.copy()
+def catalog():
+    """Exported fields by model label, left-out entries with reasons, and each model's scope
+    path, including the sports'."""
+    fields_by_model, left_out, scopes = _FIELDS.copy(), _LEFT_OUT.copy(), scoped_models()
     for provider in _providers.values():
         fields_by_model.update(provider.FIELDS)
+        left_out.update(provider.LEFT_OUT)
         scopes.update(getattr(provider, "EXTRA_SCOPES", {}))
+    return fields_by_model, left_out, scopes
+
+
+def _records(tournament):
+    fields_by_model, _left_out, scopes = catalog()
     for label, fields in fields_by_model.items():
         model = apps.get_model(label)
         path = scopes[model]

@@ -6,9 +6,11 @@ from datetime import datetime, time
 from io import BytesIO, StringIO
 from zipfile import ZipFile
 
+from django.apps import apps
 from django.urls import reverse
 
 from core.models import TeamFollow, tournament_tz
+from core.setup.tournament_export import catalog
 from core.teams.contact_retention import archive_tournament
 from core.tests.factories import (
     FieldFactory,
@@ -110,6 +112,37 @@ def test_rescue_run_is_in_the_model_dump_and_internal_ranking(host_client, tourn
     assert rows(files, "runs.csv")[0]["score"] == "37"
     assert team.name in files[f"standings/RL-stage-{stage.pk}.html"]
     assert team.name in files["standings/RL-overall.html"]
+
+
+def test_every_scoped_model_is_exported_or_left_out():
+    """A new tournament model goes in the export's FIELDS, or in LEFT_OUT with a reason."""
+    fields, left_out, scopes = catalog()
+    labels = {model._meta.label for model in scopes}
+    unlisted = sorted(labels - fields.keys() - left_out.keys())
+    assert not unlisted, f"export these or add them to LEFT_OUT with a reason: {unlisted}"
+    left_out_models = {key for key in left_out if key.count(".") == 1}
+    assert not left_out_models - labels, "LEFT_OUT names a model that is not tournament-scoped"
+    assert not left_out_models & fields.keys(), "a model is both exported and left out"
+    assert all(left_out.values()), "every LEFT_OUT entry needs a reason"
+
+
+def test_every_field_of_an_exported_model_is_exported_or_left_out():
+    """A new field of an exported model goes in FIELDS, or in LEFT_OUT with a reason."""
+    fields, left_out, _scopes = catalog()
+    model_fields = set()
+    for label in fields:
+        meta = apps.get_model(label)._meta
+        model_fields.update(
+            f"{label}.{field.name}"
+            for field in [*meta.concrete_fields, *meta.many_to_many]
+            if not field.primary_key
+        )
+    exported = {f"{label}.{name}" for label, names in fields.items() for name in names.split()}
+    left_out_fields = {key for key in left_out if key.count(".") == 2}
+    unlisted = sorted(model_fields - exported - left_out_fields)
+    assert not unlisted, f"export these or add them to LEFT_OUT with a reason: {unlisted}"
+    assert not left_out_fields - model_fields, "LEFT_OUT names a field no exported model has"
+    assert not left_out_fields & exported, "a field is both exported and left out"
 
 
 def test_imported_abbreviation_cannot_create_a_path(host_client, tournament):
