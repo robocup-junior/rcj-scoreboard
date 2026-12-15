@@ -453,6 +453,10 @@ COMMANDS = {
         "refused: DEBUG-only command rejects archived demo tournaments before rebuilding them "
         "(core/management/commands/seed_onboarding_demo.py)"
     ),
+    "seed_volunteer_demo": (
+        "refused: lock_tournament raises TournamentArchived, reported as CommandError "
+        "(core/management/commands/seed_volunteer_demo.py)"
+    ),
     "catigoal_replay_export": "allowed: writes a JSON file, no database rows",
     "replay_catigoal": (
         "refused: only creates a new tournament; --reset of an archived replay raises "
