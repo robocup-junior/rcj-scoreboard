@@ -164,26 +164,39 @@ def test_editors_refuse_a_draft_over_a_concurrent_update(host_client, stage, vie
 
 
 def test_project_model_forms_use_the_shared_guard():
-    """Catch a new page bypassing the guard when it imports Django's bare ModelForm."""
+    """Catch a new page bypassing the guard: a bare Django ModelForm, or a guarded form that
+    turns off the check in ``clean`` without a view that checks it under its lock."""
     from pathlib import Path
 
     from django.apps import apps
     from django.conf import settings
 
+    from core.forms.stage import StageEntryBulkForm
     from core.forms.team import TeamContactForm
 
-    # Checked as a group with the team page.
-    commands = {TeamContactForm}
+    unguarded = {TeamContactForm: "checked as a group with the team page's own token"}
+    checked_by_view = {
+        StageEntryBulkForm: "StageEntryBulkUpdateView checks each edited field under the stage lock",
+    }
+
+    def descendants(cls):
+        for sub in cls.__subclasses__():
+            yield sub
+            yield from descendants(sub)
+
     unexpected = []
-    for form in forms.ModelForm.__subclasses__():
+    for form in set(descendants(forms.ModelForm)):
         app = apps.get_containing_app_config(form.__module__)
         if not app or Path(app.path).parent != settings.BASE_DIR:
             continue
         if form.__module__.endswith(".admin") or ".tests." in form.__module__:
             continue
-        if not issubclass(form, TokenFormMixin) and form not in commands:
-            unexpected.append(f"{form.__module__}.{form.__name__}")
-    assert not unexpected, f"Use core.concurrency.ModelForm for {unexpected}"
+        if not issubclass(form, TokenFormMixin):
+            if form not in unguarded:
+                unexpected.append(f"{form.__module__}.{form.__name__}: no token")
+        elif not form.check_in_clean and form not in checked_by_view:
+            unexpected.append(f"{form.__module__}.{form.__name__}: check_in_clean is off")
+    assert not unexpected, f"Use core.concurrency.ModelForm and its check: {sorted(unexpected)}"
 
 
 def test_a_browser_tab_opened_before_the_guard_cannot_overwrite_a_role(host_client, tournament):
