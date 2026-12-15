@@ -104,9 +104,37 @@ class TileLibraryView(SiteAdminRequiredMixin, TemplateView):
         action = request.POST.get("action")
         if action == "bulk_rule_sets":
             return self.bulk_rule_sets(request)
+        if action == "delete":
+            return self.delete_tiles(request)
         if action != "load":
             return HttpResponseBadRequest("Unknown action.")
         messages.success(request, library.load_bundled().message())
+        return redirect("rescue_tiles:library")
+
+    def delete_tiles(self, request):
+        """Delete the ticked tiles (the row button posts one). A tile that ships with the app is skipped
+        and named; a map that used a deleted tile keeps its own copy, so use by maps never blocks."""
+        ids = [v for v in request.POST.getlist("tiles") if v.isdigit()]
+        designs = list(RescueTileDesign.objects.filter(pk__in=ids))
+        if not designs:
+            messages.error(request, "Tick the tiles to delete first.")
+            return redirect("rescue_tiles:library")
+        kept = [d.name for d in designs if d.builtin]
+        gone = [d for d in designs if not d.builtin]
+        for d in gone:
+            d.delete()
+        if gone:
+            messages.success(
+                request,
+                f"Deleted {len(gone)} tile{'s' if len(gone) != 1 else ''}"
+                + (f" ({gone[0].name})." if len(gone) == 1 else "."),
+            )
+        if kept:
+            messages.error(
+                request,
+                f"Kept {', '.join(kept)}: shipped with the app, it cannot be deleted. "
+                "Untick its rule sets to keep it out of use.",
+            )
         return redirect("rescue_tiles:library")
 
     def bulk_rule_sets(self, request):
@@ -261,21 +289,6 @@ class DesignEditView(SiteAdminRequiredMixin, FormView):
             colours=drawing.COLOURS,
             base_template="documents/_site_frame.html",
         )
-
-    def post(self, request, *args, **kwargs):
-        if request.POST.get("action") == "delete":
-            design = self.design
-            if design.builtin:
-                messages.error(
-                    request,
-                    f"{design.name} ships with the app and cannot be deleted. "
-                    "Untick its rule sets to keep it out of use.",
-                )
-                return redirect("rescue_tiles:library_edit", pk=design.pk)
-            design.delete()
-            messages.success(request, f"Deleted {design.name}.")
-            return redirect("rescue_tiles:library")
-        return super().post(request, *args, **kwargs)
 
     def form_valid(self, form):
         try:

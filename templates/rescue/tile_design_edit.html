@@ -38,14 +38,6 @@
   </div>
 </form>
 {% endcard %}
-{% if design.pk and not design.builtin %}
-{% card title="Delete" %}
-<form method="post" data-confirm="Delete {{ design.name }}?" data-confirm-label="Delete the tile" data-confirm-danger>{% csrf_token %}
-  <input type="hidden" name="action" value="delete">
-  <button type="submit" class="btn btn-outline-danger btn-field">Delete this tile</button>
-</form>
-{% endcard %}
-{% endif %}
 <script src="{% static 'js/rescue_tile_links.js' %}"></script>
 {% if design.kind == "drawing" %}<script src="{% static 'js/rescue_tile_geom.js' %}"></script><script src="{% static 'js/rescue_tile_editor.js' %}"></script>{% endif %}
 {% endblock %}

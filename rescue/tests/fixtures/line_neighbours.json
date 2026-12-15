@@ -13643,14 +13643,14 @@
     ],
     "elements": [
      {
-      "id": "zone_entrance@2,0,0#west",
+      "id": "zone_entrance@1,0,0#east",
       "type": "zone_entrance",
       "tile": [
-       2,
+       1,
        0,
        0
       ],
-      "wall": "west",
+      "wall": "east",
       "attrs": {}
      }
     ],

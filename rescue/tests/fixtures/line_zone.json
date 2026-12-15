@@ -1098,14 +1098,14 @@
     ],
     "elements": [
      {
-      "id": "zone_entrance@1,1,0#north",
+      "id": "zone_entrance@1,0,0#south",
       "type": "zone_entrance",
       "tile": [
        1,
-       1,
+       0,
        0
       ],
-      "wall": "north",
+      "wall": "south",
       "attrs": {}
      }
     ],
@@ -1546,14 +1546,14 @@
     ],
     "elements": [
      {
-      "id": "zone_entrance@1,1,0#north",
+      "id": "zone_entrance@1,0,0#south",
       "type": "zone_entrance",
       "tile": [
        1,
-       1,
+       0,
        0
       ],
-      "wall": "north",
+      "wall": "south",
       "attrs": {}
      },
      {
@@ -1954,14 +1954,14 @@
     "walls": [],
     "elements": [
      {
-      "id": "zone_entrance@1,1,0#north",
+      "id": "zone_entrance@1,0,0#south",
       "type": "zone_entrance",
       "tile": [
        1,
-       1,
+       0,
        0
       ],
-      "wall": "north",
+      "wall": "south",
       "attrs": {}
      }
     ],
@@ -2342,14 +2342,14 @@
     ],
     "elements": [
      {
-      "id": "zone_entrance@1,1,0#north",
+      "id": "zone_entrance@1,0,0#south",
       "type": "zone_entrance",
       "tile": [
        1,
-       1,
+       0,
        0
       ],
-      "wall": "north",
+      "wall": "south",
       "attrs": {}
      }
     ],
@@ -2720,14 +2720,14 @@
     ],
     "elements": [
      {
-      "id": "zone_entrance@1,1,1#north",
+      "id": "zone_entrance@1,0,1#south",
       "type": "zone_entrance",
       "tile": [
        1,
-       1,
+       0,
        1
       ],
-      "wall": "north",
+      "wall": "south",
       "attrs": {}
      }
     ],

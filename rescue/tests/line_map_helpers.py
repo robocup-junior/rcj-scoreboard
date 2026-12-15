@@ -3,7 +3,7 @@
 ``line_doc(["h* h dead_w"])``: one row of three tiles, ``*`` marks the start tile, ``.`` is no tile
 (a cell of the evacuation zone has none). ``elements`` puts things on tiles: ``{(x, y): {"obstacle":
 1, "checkpoint": True}}``; a type placed on a tile edge takes the side: ``{"zone_entrance": "north"}``
-(the evacuation zone's entrance and exit, D101; they need no placed tile).
+(the evacuation zone's entrance and exit, D101: each on the tile before the zone, its edge facing it).
 ``walls``: ``[(x, y, "north" | "west")]``. The designs (rotation 0 everywhere) name the sides the
 line joins. The map embeds the library's seed types of the Line league (and ``extra_types``).
 """
@@ -33,11 +33,11 @@ DESIGNS = {
 }
 
 
-# A zone of cells (1, 1) to (3, 1), no tiles on them: the entrance on the north edge of (1, 1), where
-# the line comes in, the exit on the west edge of the tile (4, 1) beside the zone, and walls round
-# the rest of its border. Row 0 runs to the entrance, the line begins again on (4, 1).
+# A zone of cells (1, 1) to (3, 1), no tiles on them: the entrance on the south edge of the tile (1, 0)
+# above it, where the line comes in, the exit on the west edge of the tile (4, 1) beside the zone, and
+# walls round the rest of its border. Row 0 runs to the entrance, the line begins again on (4, 1).
 ZONE_ROWS = ["h* ws . . . .", ". . . . h goal", ". . . . . ."]
-ZONE_MARKS = {(1, 1): {"zone_entrance": "north"}, (4, 1): {"zone_exit": "west"}}
+ZONE_MARKS = {(1, 0): {"zone_entrance": "south"}, (4, 1): {"zone_exit": "west"}}
 ZONE_WALLS = [(1, 1, "west"), (2, 1, "north"), (3, 1, "north")] + [
     (x, 2, "north") for x in (1, 2, 3)
 ]

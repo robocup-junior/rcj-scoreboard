@@ -129,7 +129,7 @@ def test_judge_line_tile_crossed_in_two_directions_scores_per_direction(client):
 
 def test_judge_line_same_direction_repeat_lists_the_hazard_once():
     # start and exit are one tile: out east, into the zone (the row below), back the same way
-    marks = {(2, 1): {"zone_entrance": "north"}, (0, 0): {"zone_exit": "south"}}
+    marks = {(2, 0): {"zone_entrance": "south"}, (0, 0): {"zone_exit": "south"}}
     doc = line_doc(
         ["ws_e* h ws", ". . ."], {(1, 0): {"obstacle": 1}, **marks}, walls=[(1, 1, "north")]
     )

@@ -19,7 +19,9 @@ SIDE_OF_DEGREES = {deg: SIDE[cms] for cms, deg in DEGREES.items()}
 #: Maze league types: Entry has no elevated terrain and no victims.
 ENTRY_REFUSED = ("steps", "ramp", "blue")  # the old editor's flag names
 #: The old editor's evacuation flags of a Line tile become the zone's entrance and exit (D80): the
-#: entrance's cell is closed by walls on its other three edges (the door is its north one).
+#: entrance's cell is closed by walls on its other three edges (the door is its north one); the entrance
+#: marker sits on the tile before that door, its edge facing the cell. A tile flagged as the entrance
+#: holds the marker itself, its edge facing south.
 LINE_EXIT = ("zone_exit", "south")
 _RING_COLOURS = COGNITIVE_RINGS["colours"]
 #: What a ring the editor left empty or wrong becomes: the colour worth nothing.
@@ -238,7 +240,7 @@ def _line_document(doc: dict, payload: dict, size, base: dict | None) -> None:
                 attrs = {"count": min(count, 99)} if path in LINE_COUNTS else {}
                 elements.append(_element(type_id, spot, 0, **attrs))
         if raw.get("evacEntrance"):
-            zone_cells.append(spot)
+            elements.append({**_element("zone_entrance", spot, "south"), "wall": "south"})
         if raw.get("evacExit"):
             elements.append({**_element(LINE_EXIT[0], spot, LINE_EXIT[1]), "wall": LINE_EXIT[1]})
         tiles.append(
@@ -298,7 +300,8 @@ def _coords_of(raw) -> tuple[int, int, int] | None:
 
 
 def _zone_entrance(spot) -> dict:
-    return {**_element("zone_entrance", spot, "north"), "wall": "north"}
+    x, y, z = spot
+    return {**_element("zone_entrance", (x, y - 1, z), "south"), "wall": "south"}
 
 
 def _zone_walls(cells, size) -> list[dict]:

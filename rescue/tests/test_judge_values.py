@@ -356,13 +356,12 @@ def line_definition(rng, entry):
         elements[x, 0] = {t: n for t, n in things.items() if n}
         row.append(name + ("*" if x == 0 else ""))
     row.append(rng.choice(["dead_w", "goal"]))
-    # an evacuation zone below the course: the row under it, walled off, its door the first cell's
-    zone = {(0, 1): {"zone_entrance": "north"}}
+    # an evacuation zone below the course: the row under it, walled off, the entrance on the
+    # start tile above its first cell
+    elements[0, 0] = {**elements.get((0, 0), {}), "zone_entrance": "south"}
     below = ["."] * len(row)
     walls = [(x, 1, "north") for x in range(1, len(row))]
-    doc = line_doc(
-        [" ".join(row), " ".join(below)], {**elements, **zone}, walls=walls, extra_designs=designs
-    )
+    doc = line_doc([" ".join(row), " ".join(below)], elements, walls=walls, extra_designs=designs)
     doc["victims"] = {"live": rng.randint(0, 3), "dead": rng.randint(0, 2)}
     return doc
 

@@ -541,15 +541,37 @@ def test_only_the_links_a_tile_has_show_a_count_box(admin_client):
     assert 'data-count-for="in_intersection" hidden' in body
 
 
-def test_a_shipped_tile_cannot_be_deleted_but_a_drawing_can(admin_client):
+def test_row_delete_removes_a_drawing_and_keeps_a_shipped_tile(admin_client):
     library.load_bundled()
     shipped = RescueTileDesign.objects.get(name="tile-11")
     drawn = library.copy_in_library(shipped)
-    url = lambda d: reverse("rescue_tiles:library_edit", kwargs={"pk": d.pk})  # noqa: E731
-    admin_client.post(url(shipped), {"action": "delete"})
+    url = reverse("rescue_tiles:library")
+    admin_client.post(url, {"action": "delete", "tiles": [shipped.pk]})
     assert RescueTileDesign.objects.filter(pk=shipped.pk).exists()
-    admin_client.post(url(drawn), {"action": "delete"})
+    admin_client.post(url, {"action": "delete", "tiles": [drawn.pk]})
     assert not RescueTileDesign.objects.filter(pk=drawn.pk).exists()
+
+
+def test_bulk_delete_removes_the_ticked_drawings_and_names_the_shipped_tiles_it_kept(admin_client):
+    library.load_bundled()
+    shipped = RescueTileDesign.objects.get(name="tile-11")
+    one, two = library.copy_in_library(shipped), library.copy_in_library(shipped)
+    other = library.copy_in_library(shipped)
+    response = admin_client.post(
+        reverse("rescue_tiles:library"),
+        {"action": "delete", "tiles": [shipped.pk, one.pk, two.pk]},
+        follow=True,
+    )
+    assert not RescueTileDesign.objects.filter(pk__in=[one.pk, two.pk]).exists()
+    assert RescueTileDesign.objects.filter(pk__in=[shipped.pk, other.pk]).count() == 2
+    text = " ".join(str(m) for m in response.context["messages"])
+    assert "Deleted 2 tiles" in text and "Kept tile-11" in text
+
+
+def test_bulk_delete_without_a_tick_changes_nothing(admin_client):
+    drawn = RescueTileDesign.objects.create(name="mine")
+    admin_client.post(reverse("rescue_tiles:library"), {"action": "delete"})
+    assert RescueTileDesign.objects.filter(pk=drawn.pk).exists()
 
 
 def test_a_shipped_drawing_can_have_its_name_and_shapes_changed_and_is_then_kept(admin_client):

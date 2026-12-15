@@ -91,9 +91,9 @@ def test_the_walk_stops_when_it_would_repeat_a_passage():
 
 
 # The zone is walls plus doors (D80). A small one: cells (1, 1), (2, 1), (1, 2), (2, 2) of a 3 x 3 map,
-# the entrance on the north edge of (1, 1), where the line from (1, 0) comes in. They hold no tile.
+# the entrance on the south edge of the tile (1, 0), where the line comes in. The cells hold no tile.
 SMALL_WALLS = [(1, 1, "west"), (1, 2, "west"), (2, 1, "north")]
-ENTRANCE = {(1, 1): {"zone_entrance": "north"}}
+ENTRANCE = {(1, 0): {"zone_entrance": "south"}}
 
 
 def test_a_map_with_walls_but_no_entrance_has_no_zone():
@@ -192,7 +192,7 @@ def test_a_repeat_in_the_same_direction_scores_once():
     rows = ["ws_e* h ws", ". . ."]
     # start and exit are one tile: out east, over the obstacle, into the zone (the whole row below, its
     # exit door the south edge of the start tile), back the same way
-    zoned = {**OBSTACLE, (2, 1): {"zone_entrance": "north"}, (0, 0): {"zone_exit": "south"}}
+    zoned = {**OBSTACLE, (2, 0): {"zone_entrance": "south"}, (0, 0): {"zone_exit": "south"}}
     doc = line_doc(rows, zoned, walls=[(1, 1, "north")])
     assert doc["route"]["end"] == "zone"
     passes = [p for p in doc["route"]["passages"] if p["tile"] == [1, 0, 0]]

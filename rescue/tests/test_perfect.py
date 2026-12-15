@@ -46,8 +46,8 @@ LINE_ITEMS = {(1, 0): {"obstacle": 1, "checkpoint": True}, (2, 0): {"ramp": True
 
 def line_map(*, zone=True):
     """The course with an evacuation zone (an entrance) or, ``zone=False``, without one."""
-    # the zone is the corner cell (3, 1): walled on its west edge, its door on the north
-    marks = {(3, 1): {"zone_entrance": "north"}} if zone else {}
+    # the zone is the corner cell (3, 1): walled on its west edge, the entrance on the tile above it
+    marks = {(3, 0): {"zone_entrance": "south"}} if zone else {}
     return line_doc(LINE_ROWS, {**LINE_ITEMS, **marks}, walls=[(3, 1, "west")])
 
 
@@ -223,7 +223,7 @@ def test_a_rule_set_with_an_extra_ticks_input_adds_its_points():
     with_cone, plain = rule_set("Rescue Line 2026", graph), rule_set("Rescue Line 2026")
     cone = {"id": "cone", "name": "Cone", "placement": "icon", "link": {"input": "in_cone"}}
     # a zone (the walled corner cell (2, 1)) is what makes the rescued live victim count
-    zone = {(2, 1): {"zone_entrance": "north"}}
+    zone = {(2, 0): {"zone_entrance": "south"}}
     doc = line_doc(
         ["h* h goal", ". . ."],
         {(1, 0): {"cone": 1}, **zone},

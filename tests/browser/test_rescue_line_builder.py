@@ -107,7 +107,7 @@ def test_walls_go_on_any_edge_and_close_the_zone_the_entrance_opens(host_page, s
     stage = _run_stage(smoke.tournament)
     rows = [". . . .", ". . . .", ". . . ."]
     start = line_doc(
-        rows, {(3, 2): {"zone_entrance": "west"}}
+        rows, {(2, 2): {"zone_entrance": "east"}}
     )  # no walls yet: the zone leaks everywhere
     map_ = RescueMapFactory(stage=stage, definition=start, width=4, length=3)
     page = host_page

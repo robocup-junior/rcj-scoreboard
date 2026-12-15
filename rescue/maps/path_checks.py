@@ -111,7 +111,7 @@ def _zone_route(doc: dict, passages: list[dict], end: str, last: list) -> list:
     D104: the line ends at the zone); at the exit and then the end tile when it has one; at the end
     tile when the map has no zone."""
     entrances = line_zone.marks(doc, line_zone.ENTRANCE)
-    exits = [] if doc.get("league_type") == "entry" else line_zone.marks(doc, line_zone.EXIT)
+    exits = line_zone.marks(doc, line_zone.EXIT) if line_zone.expects_exit(doc) else []
     found = []
     reached = any(p["zone"] for p in passages)
     if entrances and not reached:
@@ -163,6 +163,24 @@ def _zone_problems(doc: dict, passages: list[dict]) -> list:
             "zone-two-exits", "The map has two evacuation zone exits: keep one.", exits
         )
     zone = line_zone.tiles(doc)
+    if entrances and not exits and line_zone.expects_exit(doc):
+        found.append(
+            _problem(
+                MUST,
+                "zone-no-exit",
+                "The evacuation zone has no exit: place the exit marker on the tile before its "
+                "exit gap.",
+                [tuple(entrances[0]["tile"])],
+            )
+        )
+    if zone and exits and line_zone.beyond(exits[0]) not in zone:
+        found.append(
+            _marked(
+                "zone-exit-away",
+                "The exit is not next to the evacuation zone: its edge must face the zone's exit gap.",
+                exits[:1],
+            )[0]
+        )
     if entrances and not doc["walls"]:
         found.append(_problem(NOTE, "zone-no-walls", "The evacuation zone has no walls yet.", []))
     elif entrances:

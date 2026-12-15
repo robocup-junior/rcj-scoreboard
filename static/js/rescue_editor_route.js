@@ -43,8 +43,14 @@
     return D.effect(type, ENTRANCE) || D.effect(type, EXIT);
   }
 
-  // The tiles ("x,y,z") of the zone: the flood from the first entrance over the grid, stopped by the
-  // drawn walls, the holes and the doors (the edges the entrance and the exit sit on).
+  // Whether the zone has an exit gap: the map's types hold a zone exit and it is not an Entry map (D104).
+  function expectsExit(doc) {
+    return doc.league_type !== "entry" && doc.types.some((t) => D.effect(t, EXIT));
+  }
+
+  // The tiles ("x,y,z") of the zone: the flood from the tile across the first entrance's edge over the
+  // grid (both markers sit on the tile before the zone), stopped by the drawn walls, the holes and the
+  // gaps (the edges the entrance and the exit sit on).
   function zoneTiles(doc) {
     const entrances = marks(doc, ENTRANCE);
     if (!entrances.length) return new Set();
@@ -53,7 +59,10 @@
     const shut = new Set([edge(entrances[0])].concat(exits.length ? [edge(exits[0])] : []));
     const walls = new Set(doc.walls.map((w) => [w.x, w.y, w.z, w.side].join(",")));
     const holes = D.holeSet(doc);
-    const first = entrances[0].tile;
+    const [ex, ey, ez] = entrances[0].tile;
+    const [fx, fy] = D.DELTA[entrances[0].wall];
+    const first = [ex + fx, ey + fy, ez];
+    if (first[0] < 0 || first[0] >= doc.size.width || first[1] < 0 || first[1] >= doc.size.length || holes.has(first[0] + "," + first[1])) return new Set();
     const seen = new Set([D.key(first[0], first[1], first[2])]);
     const stack = [first.slice()];
     while (stack.length) {
@@ -290,7 +299,7 @@
     let tile = start ? course.tiles.get(D.key(start.x, start.y, start.z)) || null : null;
     let enter = tile ? course.startEntry(tile) : null;
     // Entry (D104): the run ends in the zone, the line never begins again.
-    const exits = course.zoneTiles.size && doc.league_type !== "entry" ? marks(doc, EXIT) : [];
+    const exits = course.zoneTiles.size && expectsExit(doc) ? marks(doc, EXIT) : [];
     const restart = exits.length ? course.tiles.get(D.key(...exits[0].tile)) || null : null;
     const reached = new Set();
     const seen = new Set();

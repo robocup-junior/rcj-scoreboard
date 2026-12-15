@@ -316,27 +316,27 @@ def test_the_page_posts_back_the_document_it_was_given_and_it_is_what_is_saved(
 
 def test_the_png_draws_a_drawn_design_the_tinted_zone_and_its_walls():
     doc = line_doc(
-        ["drawn* ."],
-        {(1, 0): {"zone_entrance": "west"}},
+        ["drawn* . ."],
+        {(0, 0): {"zone_entrance": "east"}},
         extra_designs={
             "drawn": {"paths": {"west": "east", "east": "west"}, "shapes": DRAWN["strokes"]},
         },
     )
-    doc = map_format.read({**doc, "walls": [{"x": 1, "y": 0, "z": 0, "side": "west"}]})
+    doc = map_format.read({**doc, "walls": [{"x": 2, "y": 0, "z": 0, "side": "west"}]})
     assert doc["route"]["end"] == "zone"
     stage = _run_stage()
-    map_ = RescueMapFactory(stage=stage, definition=doc, width=2, length=1)
+    map_ = RescueMapFactory(stage=stage, definition=doc, width=3, length=1)
     image = map_render.render_line_map_png(map_model.load(map_))
-    assert image.size == (128, 64)
+    assert image.size == (192, 64)
     assert image.getpixel((32, 32)) == (0, 0, 0)  # the black line through the middle of the tile
     assert image.getpixel((32, 8)) == (255, 255, 255)  # white either side of it
     marker = image.getpixel((11, 26))  # the green marker, a little blurred by the scaling
     assert all(abs(got - want) <= 12 for got, want in zip(marker, (0, 165, 81), strict=True))
-    assert image.getpixel((64, 40)) == map_render._LINE_WALL_COLOR  # the wall between the tiles
-    assert image.getpixel((110, 55)) == map_render._LINE_ZONE_FILL  # the zone cell has no tile
+    assert image.getpixel((128, 40)) == map_render._LINE_WALL_COLOR  # the wall behind the zone cell
+    assert image.getpixel((100, 55)) == map_render._LINE_ZONE_FILL  # the zone cell has no tile
     buffer = io.BytesIO()
     image.save(buffer, format="PNG")
-    assert Image.open(buffer).size == (128, 64)
+    assert Image.open(buffer).size == (192, 64)
 
 
 def test_the_png_draws_the_colours_and_areas_of_a_drawn_design():

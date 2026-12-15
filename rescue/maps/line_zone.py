@@ -2,13 +2,15 @@
 
 The entrance and the exit are placements of element types with the ``zone_entrance`` and
 ``zone_exit`` effects (:mod:`rescue.elements.schema`; read by effect, never by name), both placed on a
-tile **edge**: the edge is the door.
+tile **edge**: the edge is the gap in the zone's walls, as on the field.
 
-* The **entrance** sits on the first tile inside the zone; its edge is the door the line comes in by.
-  The zone is the **flood** from that tile over the map's grid (a zone tile needs no placed tile),
-  stopped by the drawn walls, the holes and the doors; it never crosses the entrance's door edge.
-* The **exit** sits on the tile where the line begins again, just outside the zone; its edge faces
-  the zone and the flood does not cross it either, so a closed zone has exactly its two doors.
+* Both markers sit on the tile just **before** the zone, outside it, and their edge faces the gap. The
+  **entrance** is where the line ends (the zone is entered across its edge); the **exit** is where the
+  line begins again (the zone is left across its edge).
+* The zone is the **flood** from the tile across the entrance's edge over the map's grid (a zone tile
+  needs no placed tile), stopped by the drawn walls, the holes and the two gaps. A closed zone has
+  exactly those two gaps (one, with no exit); any other way out lets the flood reach the marker tiles
+  (:func:`leaks`).
 
 A map with no entrance has no zone (an exit alone is a problem the path checks name). With two
 entrances (or two exits) the first one, in tile order, is the zone's; the checks name the rest.
@@ -59,6 +61,19 @@ def door(element: dict) -> tuple:
     return canonical_edge(*element["tile"], element["wall"])
 
 
+def beyond(element: dict) -> tuple[int, int, int]:
+    """The tile across the edge a marker sits on: the first tile of the zone for the entrance."""
+    dx, dy = _STEP[element["wall"]]
+    x, y, z = element["tile"]
+    return x + dx, y + dy, z
+
+
+def expects_exit(doc: dict) -> bool:
+    """Whether the zone has an exit gap: the map's types hold a zone exit and it is not an Entry map
+    (D104: the Entry run ends at the zone, there is no exit)."""
+    return doc.get("league_type") != "entry" and any(effect(t, EXIT) for t in doc["types"])
+
+
 def tiles(doc: dict) -> frozenset:
     """The tiles of the zone, ``(x, y, z)``: the flood from the entrance (empty: no zone)."""
     entrances = marks(doc, ENTRANCE)
@@ -66,10 +81,12 @@ def tiles(doc: dict) -> frozenset:
         return frozenset()
     exits = marks(doc, EXIT)
     shut = {door(e) for e in (entrances[0], *exits[:1])}
+    first = beyond(entrances[0])
     walls = {(w["x"], w["y"], w["z"], w["side"]) for w in doc["walls"]}
     width, length = doc["size"]["width"], doc["size"]["length"]
     holes = {tuple(h) for h in doc["holes"]}
-    first = tuple(entrances[0]["tile"])
+    if not (0 <= first[0] < width and 0 <= first[1] < length) or first[:2] in holes:
+        return frozenset()
     seen, stack = {first}, [first]
     while stack:
         x, y, z = stack.pop()
@@ -86,8 +103,8 @@ def tiles(doc: dict) -> frozenset:
 
 def leaks(doc: dict, zone: frozenset, route_tiles=()) -> list[tuple]:
     """The tiles that must stay outside the zone but are inside it, so the zone is not closed: the
-    start tile, a tile of the route, the tile where the line begins again and the tile of the
-    entrance's door on the outside (where the line comes from)."""
+    start tile, a tile of the route, and the tiles the entrance and the exit sit on: the zone reaches
+    one of them only through a gap besides its two."""
     exits = marks(doc, EXIT)
     outside = set(map(tuple, route_tiles))
     if doc.get("start"):
@@ -95,9 +112,7 @@ def leaks(doc: dict, zone: frozenset, route_tiles=()) -> list[tuple]:
     if exits:
         outside.add(tuple(exits[0]["tile"]))
     entrance = marks(doc, ENTRANCE)[0]
-    dx, dy = _STEP[entrance["wall"]]
-    x, y, z = entrance["tile"]
-    outside.add((x + dx, y + dy, z))
+    outside.add(tuple(entrance["tile"]))
     return sorted(zone & outside, key=lambda s: s[::-1])
 
 

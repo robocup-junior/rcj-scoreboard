@@ -234,8 +234,11 @@ def route(doc: dict, designs: dict | None = None) -> dict:
     start = doc.get("start")
     tile = course.tiles.get((start["x"], start["y"], start["z"])) if start else None
     enter = course.start_entry(tile) if tile else None
-    entry = doc.get("league_type") == "entry"
-    exits = line_zone.marks(doc, line_zone.EXIT) if course.zone_tiles and not entry else []
+    exits = (
+        line_zone.marks(doc, line_zone.EXIT)
+        if course.zone_tiles and line_zone.expects_exit(doc)
+        else []
+    )
     restart = course.tiles.get(tuple(exits[0]["tile"])) if exits else None
     reached, seen, restarted, end = set(), set(), False, "none"
     while tile is not None and enter is not None:
