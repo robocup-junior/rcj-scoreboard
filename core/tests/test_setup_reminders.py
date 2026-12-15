@@ -122,6 +122,31 @@ def test_saving_a_league_writes_one_league_rule_and_says_what_it_did(host_client
     ] == [15, 10, 5]
 
 
+def test_a_level_saved_by_someone_else_meanwhile_refuses_the_older_rows(host_client, started):
+    level = {"category": "match", "level": "everyone"}
+    mine = _get(host_client, started, **level)["token"]
+    theirs = _post(host_client, started, **level, verb="replace", rows=[{"before": 30}])
+    assert theirs.json()["ok"]
+
+    response = _post(
+        host_client, started, **level, verb="replace", rows=[{"before": 7}], token=mine
+    )
+
+    assert response.status_code == 409
+    assert response.json()["stale"] is True
+    rule = _rule(started, category="match", league=None, team=None, discipline="")
+    assert [e["before"] for e in rule.reminders] == [30]
+    again = _post(
+        host_client,
+        started,
+        **level,
+        verb="replace",
+        rows=[{"before": 7}],
+        token=theirs.json()["token"],
+    )
+    assert again.json()["ok"]
+
+
 def test_a_discipline_and_the_tournament_save_on_their_own(host_client, started):
     LeagueFactory(tournament=started, league_type="soccer")
     _post(
