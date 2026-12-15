@@ -34,5 +34,6 @@
   </div>
   <p class="form-text">More steps appear here when the organizers need more from you. A question goes to the people who manage volunteers at {{ tournament.name }}.</p>
   <p><a href="{% url 'tournament:volunteer_ask' slug=tournament.slug %}">Ask a question about something else</a></p>
+  <p class="small">Writing for someone else? Use the <a href="{% url 'tournament:contact' slug=tournament.slug %}">contact form</a>.</p>
 </div>
 {% endblock %}

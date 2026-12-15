@@ -175,7 +175,7 @@ class VolunteerRoleForm(_AcceptanceTextMixin, _TournamentPinnedForm):
         league_field = self.fields["league"]
         league_field.widget = PickList(single=True, label="League")
         league_field.queryset = tournament.leagues.all()
-        league_field.empty_label = "— Event Volunteers (no league) —"
+        league_field.empty_label = "— General Volunteers (no league) —"
         league_field.label_from_instance = league_label
 
     def clean(self):

@@ -97,7 +97,7 @@ def tree_choices(directory: Directory, *, mode: str = "full") -> list:
             choices.append((PickGroup(title, f"d:{discipline}"), sections))
     if not where:
         general = sum(1 for leagues in directory.volunteer_leagues.values() if None in leagues)
-        choices.append(("g:volunteers", f"Event Volunteers · {general}"))
+        choices.append(("g:volunteers", f"General Volunteers · {general}"))
     return choices
 
 
