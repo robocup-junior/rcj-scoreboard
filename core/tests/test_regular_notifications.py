@@ -5,16 +5,19 @@ import datetime
 
 import pytest
 from django.core.management import call_command
+from django.urls import reverse
 from django.utils import timezone
 
 from core.mail.models import OutboundEmail
 from core.mail.volunteer_texts import Purpose
+from core.management.commands import generate_regular_notifications as command
 from core.models import RoleAssignment, Tournament
 from core.models.hours import tournament_tz
 from core.people.approval import plan, record
 from core.people.approval_models import ApplicationDecision, ApprovalMode, Side
+from core.people.approvers import waiting_summary
 from core.people.models import Person
-from core.tests.factories import make_applicant
+from core.tests.factories import TournamentFactory, make_applicant
 from core.tests.test_approval_rules import group_member
 from tests.audit_guard import unlogged_writes
 from tests.helpers import make_caller
@@ -78,6 +81,31 @@ class TestHoldExpiry:
         assert expired.status == S.HELD
         assert not OutboundEmail.objects.filter(tournament=international).exists()
 
+    def test_a_tournament_that_fails_is_logged_and_the_next_one_still_runs(
+        self, international, monkeypatch, caplog
+    ):
+        broken = _held(international, hours_left=-1)
+        other = TournamentFactory(approval_mode=ApprovalMode.INTERNATIONAL)
+        expired = _held(other, hours_left=-1)
+        real = command.expire_holds
+
+        def expire(tournament, now):
+            if tournament.pk == international.pk:
+                raise RuntimeError("broken data")
+            return real(tournament, now)
+
+        monkeypatch.setattr(command, "expire_holds", expire)
+        _run()  # ends normally: no CommandError
+        broken.refresh_from_db()
+        expired.refresh_from_db()
+        assert (broken.status, expired.status) == (S.HELD, S.APPROVED)
+        assert [mail.to_email for mail in _mails(other, Purpose.ACCEPTED)] == [expired.email]
+        [record] = [r for r in caplog.records if r.name == command.__name__]
+        assert (
+            record.getMessage() == f"Timed volunteer work failed for tournament {international.pk}"
+        )
+        assert record.exc_info
+
 
 @pytest.mark.django_db
 class TestPendingDigest:
@@ -119,6 +147,44 @@ class TestPendingDigest:
         _run()
         digests = _mails(international, Purpose.PENDING_APPROVALS)
         assert [mail.to_email for mail in digests] == [soccer.email]
+
+    def test_the_digest_counts_what_waits_and_names_nobody(self, international, host, settings):
+        settings.PUBLIC_BASE_URL = "https://scores.example.test"
+        now = timezone.now()
+        names = [("Ottilie", "Brandauer"), ("Kasimir", "Wendeborn"), ("Ludmila", "Ravensbrook")]
+        for (first, last), days in zip(names, (4, 1, 0), strict=True):
+            make_applicant(
+                tournament=international,
+                first_name=first,
+                last_name=last,
+                applied_at=now - datetime.timedelta(days=days, hours=2),
+            )
+        _run()
+        [mail] = _mails(international, Purpose.PENDING_APPROVALS)
+        assert mail.to_email == host.email
+        assert (
+            "3 applications are waiting for your approval. The oldest has waited 4 days."
+            in mail.html_body
+        )
+        dashboard = reverse("tournament:dashboard", kwargs={"slug": international.slug})
+        assert f'href="https://scores.example.test{dashboard}"' in mail.html_body
+        text = mail.subject + mail.html_body
+        assert [name for pair in names for name in pair if name in text] == []
+
+    @pytest.mark.parametrize(
+        ("count", "waited", "said"),
+        [
+            (1, {"hours": 5}, "1 application is waiting for your approval. It has waited 5 hours."),
+            (
+                2,
+                {"minutes": 20},
+                "2 applications are waiting for your approval. "
+                "The oldest has waited less than an hour.",
+            ),
+        ],
+    )
+    def test_the_count_and_the_wait_read_as_sentences(self, count, waited, said):
+        assert waiting_summary(count, datetime.timedelta(**waited)) == said
 
     def test_nobody_is_written_to_when_nothing_waits(self, international, host):
         make_applicant(tournament=international, status=S.APPROVED)

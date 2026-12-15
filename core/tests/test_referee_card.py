@@ -519,7 +519,7 @@ def test_a_referee_only_update_is_cleared_by_the_save_of_the_persons_page(
     [row] = page.context["people"]
     html = page.content.decode()
     assert row.updated and not row.awaits_decision and not row.wishes_changed
-    assert "(1 updated)" in html and "Updated</span>" in html and ">Save</button>" not in html
+    assert "1 updated)" in html and "Updated</span>" in html and ">Save</button>" not in html
 
     response = post_person_page(client_for("soccer.committee"), public_tournament, person)
 
@@ -529,7 +529,7 @@ def test_a_referee_only_update_is_cleared_by_the_save_of_the_persons_page(
     assert _rows(referee) == {}
     page = client_for("soccer.committee").get(approved)
     assert not page.context["people"][0].updated
-    assert "(1 updated)" not in page.content.decode()
+    assert "1 updated)" not in page.content.decode()
 
 
 def test_a_rescue_committee_takes_its_own_wishes_and_leaves_the_referee_side_for_soccer(

@@ -58,5 +58,5 @@
 {% else %}
   <p class="text-muted">Nobody has an unsent draft.</p>
 {% endif %}
-<p class="small mt-3"><a href="{% url 'tournament:applications_mail' slug=tournament.slug %}">E-mails to applicants</a></p>
+<p class="small mt-3"><a href="{% url 'tournament:applications_mail' slug=tournament.slug %}">Mail sent to volunteers</a></p>
 {% endblock %}
