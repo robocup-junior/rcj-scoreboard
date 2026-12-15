@@ -32,9 +32,10 @@ class ConsentFieldsMixin:
 
     ``notice`` is the text the tournament shows now (None: it has none, and nothing is
     confirmed). The tick is left out once the person confirmed that text
-    (``notice_confirmed_at`` says when). It is required of someone who has no application here
-    yet; someone who has one is never held up by it, and is told when the text changed since
-    they confirmed it (``notice_earlier_at``).
+    (``notice_confirmed_at`` says when). Otherwise it is shown, and sending an application
+    (``tick_required``) needs it from everyone, whether they are new here or already have a
+    record (by account, by e-mail, or added by an organizer). The person is told when the text
+    changed since they confirmed it (``notice_earlier_at``).
     """
 
     notice = None
@@ -42,7 +43,7 @@ class ConsentFieldsMixin:
     notice_earlier_at = None
     boxes_help = BOXES_HELP
 
-    def add_consent_fields(self, tournament, person=None) -> None:
+    def add_consent_fields(self, tournament, person=None, *, tick_required: bool = True) -> None:
         self.notice = current_notice(tournament)
         if person is not None and confirmed_current(person, self.notice):
             self.notice_confirmed_at = person.privacy_notice_at
@@ -50,7 +51,7 @@ class ConsentFieldsMixin:
             if person is not None:
                 self.notice_earlier_at = person.privacy_notice_at
             self.fields[NOTICE_FIELD] = forms.BooleanField(
-                required=person is None,
+                required=tick_required,
                 label="I have read this privacy notice",
                 widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
                 error_messages={"required": "Confirm that you have read the privacy notice."},
@@ -94,7 +95,8 @@ class ConsentForm(ConsentFieldsMixin, forms.Form):
 
     def __init__(self, *args, tournament, person, **kwargs):
         super().__init__(*args, **kwargs)
-        self.add_consent_fields(tournament, person)
+        # Only sending an application needs the tick; here ticking it is how they confirm.
+        self.add_consent_fields(tournament, person, tick_required=False)
 
     def withdraw_only(self) -> bool:
         """Make the form one that can only withdraw (an archived tournament is read-only): the

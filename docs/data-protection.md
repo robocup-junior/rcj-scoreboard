@@ -195,13 +195,16 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     database, the audit log or any page.
 
 - **Volunteer privacy notice and the two opt-in boxes** (#692, proposed 2026-12-14; archive
-  blanking, the start from earlier answers and the notice draft decided by the owner
-  2026-12-15):
+  blanking, the start from earlier answers, the notice draft and who must tick it decided by
+  the owner 2026-12-15):
   - *What is asked:* the volunteer form and the join-link form show a privacy notice and two
     boxes, both unticked: "Retain my data and my volunteering record for easier sign up in the
     future" and "Notify me of other RoboCup and related events that are looking for
-    volunteers". Someone with no application at the tournament yet must confirm the notice to
-    send the form. Someone who already has one is shown the tick and is never held up by it.
+    volunteers". To send either form, a volunteer must tick that they have read the notice,
+    unless they already confirmed the text the tournament shows now. This applies to someone
+    who already has a record at the tournament too, whether they applied themselves or the
+    organizers entered them with their e-mail address. The page "Your data" offers the same
+    tick without requiring it.
   - *What is kept:* on the volunteer's record of that tournament: which text of the notice they
     confirmed and when, and since when each box is ticked. Every saved text of a notice is kept
     and never changed, so the record names the words that were read. A tick sent from a page

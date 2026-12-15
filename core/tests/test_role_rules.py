@@ -631,7 +631,8 @@ def test_an_approved_persons_yes_no_value_is_shown_ticked_and_kept(client, page,
     assert shown.context["form"].initial[name] is True
     assert re.search(rf'<input[^>]*name="{name}"[^>]*checked'.encode(), shown.content)
 
-    sent = client.post(url, {"first_name": "Ava", "last_name": "Helper", name: "on", **extra})
+    data = {"first_name": "Ava", "last_name": "Helper", name: "on", "privacy_notice": "on"}
+    sent = client.post(url, {**data, **extra})
     assert sent.status_code == 302
     person.refresh_from_db()
     assert person.status == Person.Status.APPROVED
