@@ -23,6 +23,11 @@
       gender, age, country, languages, application answers, availability and qualifications.
       Names, roles and match records stay. Unarchiving does not bring them back.</strong>
     {% endif %}
+    {% if draft_count %}
+      <strong id="archive-draft-count">Archiving deletes {{ draft_count }} unsent volunteer
+      application draft{{ draft_count|pluralize }}, also one with "Retain my data" ticked: a
+      draft was never sent. Unarchiving does not bring them back.</strong>
+    {% endif %}
   {% endif %}
 {% endblock %}
 

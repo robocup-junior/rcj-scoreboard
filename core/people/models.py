@@ -12,8 +12,6 @@ Lives beside ``core.models`` (which imports it, so Django registers these under 
 this module never imports ``core.models`` back at import time.
 """
 
-import zoneinfo
-
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import (
@@ -715,11 +713,9 @@ class PersonAvailability(models.Model):
         ]
 
     def __str__(self):
-        from core.people.availability import format_window
-
-        # Rows read from the database carry UTC; show the tournament's wall clock.
-        tz = zoneinfo.ZoneInfo(self.person.tournament.timezone)
-        return f"{self.person} {format_window(self.starts_at, self.ends_at, tz)}"
+        # The person alone: the activity log names a row by this, and when someone can help
+        # is masked there (#692).
+        return str(self.person)
 
     def clean(self):
         super().clean()

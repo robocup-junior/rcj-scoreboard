@@ -294,7 +294,14 @@ audit_register(
 )
 audit_register(VolunteerEvent, tournament="tournament")
 audit_register(RoleAssignment, tournament="person__tournament", m2m_fields={"leagues"})
-audit_register(PersonAvailability, tournament="person__tournament")
+# When a volunteer can help is masked like the rest of their details (#692); its row reads as
+# the person's name alone (``PersonAvailability.__str__``).
+audit_register(
+    PersonAvailability,
+    tournament="person__tournament",
+    mask_fields=["starts_at", "ends_at"],
+    mask_callable="core.activity.audit.redact_for_audit",
+)
 audit_register(ApplicationDecision, tournament="person__tournament")
 audit_register(PersonComment, tournament="person__tournament", exclude_fields=["body"])
 audit_register(ApprovalGroup, tournament="tournament")
@@ -303,23 +310,29 @@ audit_register(ApplicationDraft, tournament="tournament", exclude_fields=["data"
 # A privacy notice text: each saved text is one row. The site's rows (no tournament) write no
 # tournament entry, like the built-in message templates.
 audit_register(PrivacyNotice, tournament="tournament", unscoped_rows=True)
-# The marker of a deleted application: its reason is masked like a person's notes.
+# The marker of a deleted application: its contact address and reason are masked like a
+# person's.
 audit_register(
     ApplicationMarker,
     tournament="tournament",
-    mask_fields=["reason"],
+    mask_fields=["email", "reason"],
     mask_callable="core.activity.audit.redact_for_audit",
 )
-# A person's personal data (gender, age, country, English level, languages, the ID in the source
-# system) and free text (notes, preferences, application note, the referee card's answers and the
-# copies the deciders last decided on) is masked like a referee's notes: the trail says it was
-# set, changed or cleared, never what it says, so the log holds no more of it than the name and
-# contact a host already sees.
+# A person's personal data (contact address, gender, age, country, English level, languages,
+# T-shirt size, the ID in the source system, the past tournaments they worked at) and what they
+# wrote (notes, preferences, wishes, application note, the referee card's answers and the copies
+# the deciders last decided on) is masked like a referee's notes: the trail says it was set,
+# changed or cleared, never what it says (#692). So the log keeps none of what archiving blanks
+# (``core.people.retention``); the name stays readable.
 audit_register(
     Person,
     tournament="tournament",
     m2m_fields={"experience"},
     mask_fields=[
+        "email",
+        "tshirt_size",
+        "preferred_roles",
+        "experience",
         "gender",
         "age",
         "country",

@@ -317,7 +317,11 @@ def _log_exact_links(model: type[Model]) -> None:
 def _link_receiver(field):
     """``m2m_changed`` receiver for ``field``: before a remove or clear, read which of the
     rows are members; after it, log those (and an add's new rows, which Django already
-    narrows to the missing ones). Nothing is logged when nothing changed."""
+    narrows to the missing ones). Nothing is logged when nothing changed.
+
+    A masked field (``mask_fields``) logs one ``REDACTED`` in place of the rows: the entry says
+    the membership changed, never to what. auditlog only iterates and stringifies the rows."""
+    masked = field.name in auditlog.get_model_fields(field.model)["mask_fields"]
 
     def members(instance, reverse: bool) -> set:
         through = field.remote_field.through
@@ -348,7 +352,7 @@ def _link_receiver(field):
         if "involves" in data:  # a removed member is involved too, though no longer linked
             data["involves"] = link_involves(instance, field.name, pks, data["involves"])
         LogEntry.objects.log_m2m_changes(
-            _get_manager_from_settings(model).filter(pk__in=pks),
+            [REDACTED] if masked else _get_manager_from_settings(model).filter(pk__in=pks),
             instance,
             operation,
             field.name,

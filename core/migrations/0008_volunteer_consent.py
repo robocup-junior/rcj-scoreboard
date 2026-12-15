@@ -33,6 +33,7 @@ class Migration(migrations.Migration):
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
                 ('body', models.TextField(blank=True, help_text="Plain text. A tournament's blank text means it shows the site's notice.", max_length=10000)),
+                ('built_in', models.BooleanField(default=False, editable=False, help_text="The built-in text, kept when a volunteer confirmed it; any text an admin saved is the site's notice before it.")),
                 ('created_at', models.DateTimeField(auto_now_add=True)),
                 ('created_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to=settings.AUTH_USER_MODEL)),
                 ('tournament', models.ForeignKey(blank=True, help_text="Empty: the site's notice, shown by every tournament without its own text.", null=True, on_delete=django.db.models.deletion.CASCADE, related_name='privacy_notices', to='core.tournament')),

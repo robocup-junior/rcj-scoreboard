@@ -42,7 +42,7 @@ from core.people.applications import (
 )
 from core.people.join_links import shown_join_links
 from core.people.peers import may_manage_peers, peer_rows, viewer_columns
-from core.people.retention import people_to_blank
+from core.people.retention import drafts_to_delete, people_to_blank
 from core.referees.schedule import (
     partition_assignments,
     published_assignments,
@@ -602,6 +602,7 @@ class TournamentArchiveView(CapabilityRequiredMixin, TemplateView):
         ctx = super().get_context_data(**kwargs)
         ctx["purge_count"] = contacts_to_purge(self.tournament).count()
         ctx["blank_count"] = people_to_blank(self.tournament).count()
+        ctx["draft_count"] = drafts_to_delete(self.tournament).count()
         return ctx
 
     def post(self, request, *args, **kwargs):
@@ -616,13 +617,15 @@ class TournamentArchiveView(CapabilityRequiredMixin, TemplateView):
                 purge_notifications_for_archive(tournament)
         if target:
             message = "Tournament archived; it is now read-only."
-            if purged:
-                message += f" Deleted the Discord handles and phone numbers of {purged} contacts."
-            if blanked := tournament.people_blanked:
+            if contacts := purged.contacts:
+                message += f" Deleted the Discord handles and phone numbers of {contacts} contacts."
+            if people := purged.people:
                 message += (
-                    f" Blanked the personal details of {blanked} volunteer{pluralize(blanked)}"
+                    f" Blanked the personal details of {people} volunteer{pluralize(people)}"
                     ' who did not tick "Retain my data".'
                 )
+            if drafts := purged.drafts:
+                message += f" Deleted {drafts} unsent application draft{pluralize(drafts)}."
         else:
             message = "Tournament unarchived; editing is enabled again."
         messages.success(request, message)

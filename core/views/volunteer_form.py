@@ -96,6 +96,14 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         return self.tournament.people.filter(user=self.request.user).first()
 
     @cached_property
+    def applicant(self) -> Person | None:
+        """The person this application updates: the caller's own, else one an organizer added
+        by hand with their e-mail (``applicant_person``)."""
+        if not self.request.user.is_authenticated:
+            return None
+        return self.person or applicant_person(self.tournament, self.request.user)
+
+    @cached_property
     def referee(self):
         """The caller's referee add-on here (of their approved person), or None."""
         if not self.request.user.is_authenticated:
@@ -193,13 +201,15 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         draft = draft_for(self.tournament, user)
         if draft is not None:
             return {**initial, **draft.data}
+        if self.applicant is not None:
+            return initial
         return {**earlier_answers(user, self.tournament), **initial}
 
     def _sent_initial(self, user, person):
         if person is None or person.status in WAITING:
             # The custom qualification values of the person this application updates (one an
             # organizer added by hand, found by e-mail), so an untouched yes/no box keeps them.
-            found = person or applicant_person(self.tournament, user)
+            found = self.applicant
             return {
                 "first_name": user.first_name,
                 "last_name": user.last_name,
@@ -217,7 +227,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
 
     def get_form_kwargs(self):
         kwargs = {**super().get_form_kwargs(), "tournament": self.tournament}
-        return {**kwargs, "person": self.person}
+        return {**kwargs, "person": self.applicant}
 
     def get_context_data(self, **kwargs):
         person = self.person

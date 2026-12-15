@@ -2,6 +2,7 @@
 page, the staff's page of the person, and the privacy step of the checklist."""
 
 import datetime
+import re
 
 import pytest
 from django.urls import reverse
@@ -81,6 +82,28 @@ class TestYourData:
         page = _data(client, public_tournament)
         assert not page.context["consent"]["newer"]
         assert "data-notice-changed" not in page.content.decode()
+
+    def test_a_notice_changed_while_the_page_was_open_comes_back_with_nothing_saved(
+        self, client, volunteer, public_tournament
+    ):
+        since = timezone.now() - datetime.timedelta(days=3)
+        person = make_applicant(tournament=public_tournament, user=volunteer, retain_data_at=since)
+        shown = re.compile(r'name="shown_notice" value="(\w+)"')
+        old = shown.search(_data(client, public_tournament).content.decode()).group(1)
+        save_notice(public_tournament, NEW_WORDS, by=None)
+
+        page = _save(client, public_tournament, privacy_notice="on", shown_notice=old)
+        html = page.content.decode()
+        assert "The privacy notice changed while you had this page open" in html
+        assert NEW_WORDS in html
+        assert not page.context["form"]["retain_data"].value()  # withdrawn, as posted
+        assert "Nothing changed." not in html
+        person.refresh_from_db()
+        assert (person.privacy_notice_id, person.retain_data_at) == (None, since)
+
+        _save(client, public_tournament, privacy_notice="on", shown_notice=shown.search(html)[1])
+        person.refresh_from_db()
+        assert (person.privacy_notice.body, person.retain_data_at) == (NEW_WORDS, None)
 
     def test_withdrawing_a_box_empties_it_and_leaves_the_other(
         self, client, volunteer, public_tournament

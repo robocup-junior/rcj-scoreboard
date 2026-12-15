@@ -217,7 +217,7 @@ def test_archive_purge_runs_under_the_tournament_lock(tournament, team, monkeypa
     )
     with transaction.atomic():
         _, purged = contact_retention.archive_tournament(tournament.pk, actor=host)
-    assert purged == 1
+    assert purged.contacts == 1
     assert [name for name, _ in calls] == ["lock", "purge"]
     assert calls[0][1] == {"refuse_archived": False}
 
@@ -228,7 +228,7 @@ def test_unarchive_does_not_purge(tournament, team, host):
     _contact(team, discord_handle="plainname")
     with transaction.atomic():
         _, purged = contact_retention.archive_tournament(tournament.pk, actor=host, archived=False)
-    assert purged == 0
+    assert purged == contact_retention.Purged()
     assert team.contacts.get().discord_handle == "plainname"
 
 

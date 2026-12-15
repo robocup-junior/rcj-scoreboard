@@ -29,16 +29,17 @@ class VolunteerDataView(LoginRequiredVisibleMixin, TemplateView):
         self.ensure_visible(request)  # first: a missing slug must answer like a private one
         return super().dispatch(request, *args, **kwargs)
 
-    def get_context_data(self, **kwargs):
+    def get_context_data(self, form=None, **kwargs):
         ctx = super().get_context_data(**kwargs)
         tournament = self.tournament
         person = tournament.people.filter(user=self.request.user).first()
         ctx["person"] = person
         if person is None:
             return ctx
-        form = ConsentForm(tournament=tournament, person=person)
-        if tournament.is_archived:
-            form.withdraw_only()
+        if form is None:
+            form = ConsentForm(tournament=tournament, person=person)
+            if tournament.is_archived:
+                form.withdraw_only()
         ctx.update(
             form=form,
             consent=consent_record(person),
@@ -53,12 +54,17 @@ class VolunteerDataView(LoginRequiredVisibleMixin, TemplateView):
             # The lock without its refusal: what an archived tournament takes is decided here.
             tournament = lock_tournament(self.tournament.pk, refuse_archived=False)
             person = tournament.people.filter(user=request.user).first()
+            form = None
             refused = changed = False
             if person is not None:  # without an application there is nothing to answer for
                 form = ConsentForm(request.POST, tournament=tournament, person=person)
                 refused = tournament.is_archived and form.withdraw_only()
-                # Three ticks nobody with an application has to make: always valid.
-                changed = form.is_valid() and record_answers(person, **form.consent_answers())
+                if form.is_valid():
+                    changed = record_answers(person, **form.consent_answers())
+        if form is not None and form.errors:
+            # Its one error: the notice changed while the page was open. The page comes back
+            # with the new text and the choices as posted, and nothing is saved.
+            return self.render_to_response(self.get_context_data(form=form))
         if refused:
             messages.error(
                 request,
