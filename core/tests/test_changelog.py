@@ -5,6 +5,7 @@ import datetime
 import pytest
 from django.urls import reverse
 
+from core.changelog import loader
 from core.changelog.loader import get_releases, parse_changelog
 from core.tests.factories import UserFactory
 from core.tests.sidebar_helpers import sidebar_html
@@ -107,6 +108,23 @@ def test_home_shows_the_latest_release_to_signed_in_users(client, releases):
 def test_home_hides_the_release_card_from_visitors(client, releases):
     html = client.get(reverse("core:home")).content.decode()
     assert 'class="changelog-card"' not in html
+
+
+@pytest.mark.parametrize("content", ["", "## not-a-date\n", None])
+def test_unavailable_changelog_hides_notes_without_error(client, tmp_path, monkeypatch, content):
+    path = tmp_path / "CHANGELOG.md"
+    if content is not None:
+        path.write_text(content)
+    monkeypatch.setattr(loader, "CHANGELOG_PATH", path)
+    client.force_login(UserFactory())
+
+    home = client.get(reverse("core:home"))
+    assert home.status_code == 200
+    assert 'class="changelog-card"' not in home.content.decode()
+
+    whats_new = client.get(reverse("core:whats_new"))
+    assert whats_new.status_code == 200
+    assert "changelog-release" not in whats_new.content.decode()
 
 
 def test_sidebar_links_to_whats_new(client, releases):

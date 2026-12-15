@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass
 from datetime import date
@@ -10,6 +11,8 @@ from pathlib import Path
 
 from django.conf import settings
 from markdown_it import MarkdownIt
+
+logger = logging.getLogger(__name__)
 
 CHANGELOG_PATH = Path(settings.BASE_DIR) / "CHANGELOG.md"
 
@@ -127,8 +130,16 @@ def parse_changelog(text: str) -> tuple[Release, ...]:
 
 
 @cache
+def _load_releases(path: Path) -> tuple[Release, ...]:
+    return parse_changelog(path.read_text(encoding="utf-8"))
+
+
 def get_releases() -> tuple[Release, ...]:
-    return parse_changelog(CHANGELOG_PATH.read_text(encoding="utf-8"))
+    try:
+        return _load_releases(CHANGELOG_PATH)
+    except OSError, ValueError:
+        logger.exception("Could not load CHANGELOG.md; hiding release notes")
+        return ()
 
 
 def latest_release() -> Release | None:
