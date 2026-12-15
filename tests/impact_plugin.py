@@ -16,9 +16,9 @@ from pathlib import Path
 
 import pytest
 
-try:
+if __package__:  # tests.impact_plugin, as conftest.py registers it
     from tests import impact
-except ImportError:  # loaded with -p impact_plugin from outside the checkout (impact-run.sh)
+else:  # the copy scripts/impact-run.sh loads with -p impact_plugin: the impact.py beside it
     import impact
 
 
@@ -74,7 +74,7 @@ def pytest_configure(config):
     if config.getoption("impact_record"):
         config.pluginmanager.register(Recorder(config), "impact-recorder")
     elif worker_input is not None and "impact_selection" in worker_input:
-        config.pluginmanager.register(Selector(config, worker_input["impact_selection"]))
+        config.pluginmanager.register(Selector(worker_input["impact_selection"]))
     elif selecting and worker_input is None:
         if config.getoption("impact_selection"):
             data = json.loads(Path(config.getoption("impact_selection")).read_text("utf-8"))
@@ -88,11 +88,11 @@ def pytest_configure(config):
                 also=config.getoption("impact_also"),
                 also_k=config.getoption("impact_also_k"),
             ).to_json()
-        config.pluginmanager.register(Selector(config, data), "impact-selector")
+        config.pluginmanager.register(Selector(data), "impact-selector")
 
 
 class Selector:
-    def __init__(self, config, data):
+    def __init__(self, data):
         self.data = data
         self.known = set(data["known"])
         self.ids = set(data["ids"])
@@ -248,10 +248,11 @@ class Recorder:
         for test, fixtures in self.uses.items():
             for fixture in fixtures:
                 used[test] |= used.get(fixture, set())
+        tests = {t: sorted(used.get(t, ())) for t in self.ran if t not in self.skipped}
         return {
             "keys": keys,
-            "tests": {t: sorted(used.get(t, ())) for t in self.ran if t not in self.skipped},
-            "templates": {t: sorted(names) for t, names in self.templates.items()},
+            "tests": tests,
+            "templates": {t: sorted(names) for t, names in self.templates.items() if t in tests},
             "failed": sorted(self.failed),
             "outside": sorted(outside),
         }

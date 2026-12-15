@@ -7,7 +7,8 @@
 #   run = "none"      the change cannot affect a test
 #   tests = [...]     run these test files, folders or node ids
 #   code = [...]      run every test that executed code in these Python files
-#   mentions = true   run every test file (test_*.py, *.cjs) whose text names the changed file
+#   mentions = true   run every test file (test_*.py, *.cjs) whose text names the changed file;
+#                     for a node script (*.cjs), also the test files that import a module naming it
 #
 # A file no rule matches is judged by the map: Python by the functions that changed, templates by
 # the tests that rendered them. Any other file no rule matches runs everything (`unmatched`).
@@ -33,6 +34,11 @@ paths = [
 ]
 
 [[rule]]
+why = "the selector itself"
+tests = ["tests/test_impact.py"]
+paths = ["tests/impact_plugin.py", "tests/impact_rules.toml", "scripts/impact-run.sh"]
+
+[[rule]]
 why = "documentation and deployment files"
 run = "none"
 paths = [
@@ -55,18 +61,13 @@ run = "none"
 paths = ["tests/browser/**"]
 
 [[rule]]
-why = "the selector itself"
-tests = ["tests/test_impact.py"]
-paths = ["tests/impact_plugin.py", "tests/impact_rules.toml"]
-
-[[rule]]
 why = "JavaScript, CSS and images: the node tests plus tests that name the file"
 tests = ["core/tests/test_rcj_js.py"]
 mentions = true
 paths = ["static/**"]
 
 [[rule]]
-why = "node test scripts are run by the Python test that names them"
+why = "node test scripts are run by the Python tests that name them or import a helper that does"
 mentions = true
 paths = ["**/tests/js/**", "**/tests/*.cjs"]
 

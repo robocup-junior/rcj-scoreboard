@@ -56,7 +56,6 @@ class ModuleIndex:
     def __init__(self, source):
         tree = ast.parse(source)
         lines = source.splitlines()
-        self.size = len(lines)
         self.blank = {n for n, text in enumerate(lines, 1) if text.strip()[:1] in ("", "#")}
         self.blank.update(_docstring_lines(tree))  # no code here reads __doc__
         self._func = {}
@@ -371,7 +370,6 @@ def write_map(path, *, commit, tests, code, templates, failed, outside, dirty):
     with gzip.open(tmp, "wt", encoding="utf-8", compresslevel=9) as f:
         json.dump(data, f, separators=(",", ":"))
     os.replace(tmp, path)
-    return data
 
 
 # -- rules --------------------------------------------------------------------------------------
@@ -427,6 +425,7 @@ class Selection:
     known: set = field(default_factory=set)  # every test id in the map
     also_k: list = field(default_factory=list)
     summary: list = field(default_factory=list)
+    no_map: bool = False  # no map, or one this version cannot use: `select` exits 3
 
     def run_all(self, path, why):
         if not self.full:
@@ -465,25 +464,50 @@ def decide(changes, impact_map, rules, *, test_files=(), sources=None):
     function returning that dict, so the files are only read when a change needs them.
     """
     sel = Selection(known=set(impact_map.tests))
-    importers = None
-    setup_names = None
     if not callable(test_files):
         test_files = (lambda files: lambda: files)(test_files)
+    if not callable(sources):
+        sources = (lambda files: lambda: files)(sources or {})
+
+    @functools.cache
+    def importers():
+        return _importer_index(sources())
+
+    @functools.cache
+    def setup_names():
+        return _setup_called_names(sources())
 
     def add(path, tests, what):
         sel.ids |= tests
         sel.reasons.append((path, what, len(tests)))
 
     def mentions(path):
-        """Test files that name ``path``. A node script among them runs only through the
-        Python test that names it, so that test comes too."""
+        """Test files that name ``path``. A node script (``path`` itself, or one that names it)
+        runs only through Python: the test files that name the script come too, and so do those
+        that import, directly or through other modules, a helper module that names it."""
         texts = test_files()
         name = PurePosixPath(path).name
         found = {f for f, text in texts.items() if name in text}
-        scripts = {PurePosixPath(f).name for f in found if f.endswith(".cjs")}
-        return found | {
+        scripts = {PurePosixPath(f).name for f in found | {path} if f.endswith(".cjs")}
+        if not scripts:
+            return found
+        found |= {
             f for f, text in texts.items() if f.endswith(".py") and any(s in text for s in scripts)
         }
+        helpers = [
+            module_name(f)
+            for f, text in sources().items()
+            if not is_test_file(f) and any(s in text for s in scripts)
+        ]
+        seen = set(helpers)
+        while helpers:
+            for user in importers().get(helpers.pop(), ()):
+                if is_test_file(user):
+                    found.add(user)
+                elif module_name(user) not in seen:
+                    seen.add(module_name(user))
+                    helpers.append(module_name(user))
+        return found
 
     for change in changes:
         path = change.path
@@ -520,11 +544,7 @@ def decide(changes, impact_map, rules, *, test_files=(), sources=None):
             for qual in sorted(pc.functions):
                 key = f"{path}::{qual}"
                 found = impact_map.tests_for_key(key)
-                if setup_names is None:
-                    setup_names = _setup_called_names(
-                        sources() if callable(sources) else sources or {}
-                    )
-                if key in impact_map.outside or qual.rsplit(".", 1)[-1] in setup_names:
+                if key in impact_map.outside or qual.rsplit(".", 1)[-1] in setup_names():
                     # Runs at import or start-up time (the recording cannot see start-up, which
                     # Django does before the plugin loads): its effect reaches importers.
                     pc.widen("module")
@@ -542,9 +562,7 @@ def decide(changes, impact_map, rules, *, test_files=(), sources=None):
             if pc.level:
                 tests |= impact_map.tests_for_file(path)
             if pc.level == "module":
-                if importers is None:
-                    importers = _importer_index(sources() if callable(sources) else sources or {})
-                users = importers.get(module_name(path), set()) - {path}
+                users = importers().get(module_name(path), set()) - {path}
                 for user in users:
                     tests |= impact_map.tests_for_file(user)
                 what += f", module-level code: whole file and {len(users)} importing files"
@@ -706,8 +724,8 @@ def select(root, map_path=None, *, base=None, also=(), also_k=()):
     extra_ids, extra_k = read_extra(root / EXTRA_FILE)  # the worktree's, also under the script
     also, also_k = [*also, *extra_ids], [*also_k, *extra_k]
 
-    def everything(why):
-        sel = Selection(full=True, also_k=also_k)
+    def everything(why, no_map=True):
+        sel = Selection(full=True, also_k=also_k, no_map=no_map)
         sel.summary = [f"impact: running everything: {why}", f"impact: {GATE_NOTE}"]
         return sel
 
@@ -727,7 +745,9 @@ def select(root, map_path=None, *, base=None, also=(), also_k=()):
         )
     base = base or impact_map.commit
     if not has_commit(root, base):
-        return everything(f"commit {base[:12]} is not in this clone (git fetch, then retry)")
+        return everything(
+            f"commit {base[:12]} is not in this clone (git fetch, then retry)", no_map=False
+        )
 
     changes = collect_changes(root, base)
 
@@ -836,7 +856,10 @@ def main(argv=None):
         prog="python -m tests.impact", description=__doc__.split("\n\n")[0]
     )
     sub = parser.add_subparsers(dest="command", required=True)
-    s = sub.add_parser("select", help="print what `pytest --impact` would run")
+    s = sub.add_parser(
+        "select",
+        help="print what `pytest --impact` would run; exit 3 if there is no map this can use",
+    )
     s.add_argument("--map", help=f"map file (default {DEFAULT_MAP} or $IMPACT_MAP)")
     s.add_argument("--base", help="compare with this commit instead of the map's")
     s.add_argument("--also", action="append", default=[], help="also run this test file/id")
@@ -851,6 +874,8 @@ def main(argv=None):
     print("\n".join(sel.summary), file=sys.stderr)
     if args.out:
         Path(args.out).write_text(json.dumps(sel.to_json()), encoding="utf-8")
+    if sel.no_map:
+        sys.exit(3)  # scripts/impact-run.sh then records one
 
 
 if __name__ == "__main__":

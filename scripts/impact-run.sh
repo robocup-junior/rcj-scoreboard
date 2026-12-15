@@ -13,12 +13,12 @@
 #
 # The first run for a base records a coverage map at that commit: one full run with per-test
 # coverage (about twice the normal time) in a temporary detached worktree, stored as
-# ~/.cache/rcj-impact/maps/<sha>.json.gz. Later runs for the same base reuse it.
+# ~/.cache/rcj-impact/maps/<sha>.json.gz. Later runs for the same base reuse it; a map this
+# version of the tool cannot use is recorded again.
 #
-# It runs everything when the change touches models, migrations, settings, urls.py, apps.py,
-# signals.py, conftest.py, pyproject.toml or uv.lock, or a non-Python file that no rule in
-# tests/impact_rules.toml covers. The map holds no sweep tests: they are deselected as in a plain
-# run, and `-m ""` runs all of them.
+# It runs everything when the change touches a file that the `run = "all"` rule in
+# tests/impact_rules.toml lists, or a non-Python file that no rule there covers. The map holds no
+# sweep tests: they are deselected as in a plain run, and `-m ""` runs all of them.
 # Browser tests (tests/browser) never run here. A selected run is a progress signal; the full
 # suite in CI is the gate.
 #
@@ -44,12 +44,10 @@ state=$cache/state/$(printf %s "$root" | md5sum | cut -c1-12)
 tool=$cache/tool
 mkdir -p "$cache/maps" "$state" "$tool"
 
-# A checkout that already has the plugin registers it through conftest.py; load it only into a
-# tree without it. Ask for each tree: the base being recorded may predate the plugin.
-plugin_for() {
-  plugin=(-p impact_plugin)
-  if [ -f "$1/tests/impact_plugin.py" ]; then plugin=(); fi
-}
+# The recording, the selection and the selected run all use this script's copy of the tool (in
+# $tool), so they agree on the map format. `-p no:` keeps a tree's own copy, which conftest.py
+# registers, from loading too: the base being recorded may have an older one, or none.
+plugin=(-p no:tests.impact_plugin -p impact_plugin)
 common=(--dist loadgroup -q -p no:cacheprovider --create-db)
 # Path options below use "=": pytest finds its rootdir (and so the Django settings) before it
 # knows plugin options, and would take a separate path value for a test path.
@@ -74,20 +72,28 @@ while [ "${IMPACT_WAIT:-1}" != 0 ] && pytest_running; do
 done
 # Under the lock: a run from another checkout must not swap the files a running run imports.
 cp "$own"/tests/impact.py "$own"/tests/impact_plugin.py "$own"/tests/impact_rules.toml "$tool"/
+export PYTHONPATH=$tool IMPACT_DIR=$state
+sel=$state/selection.json
 
-if [ ! -f "$map" ]; then
-  echo "impact-run: no map for ${base:0:12}; recording one (a full run with coverage)" >&2
+# Exits 3 when there is no map for the base yet, or one this version cannot use.
+select_tests() {
+  uv run -q python "$tool/impact.py" select --map "$map" --out "$sel" 2>"$state/summary.txt"
+}
+rc=0
+select_tests || rc=$?
+if [ "$rc" = 3 ]; then
+  [ ! -f "$map" ] || sed -n 1p "$state/summary.txt" >&2 # why the cached map cannot be used
+  echo "impact-run: recording a map at ${base:0:12} (a full run with coverage)" >&2
   rec=$(mktemp -d "${TMPDIR:-/tmp}/impact-record.XXXXXX")
   # An interrupted recording must not leave the worktree registered.
   trap 'git worktree remove --force "$rec/tree" 2>/dev/null; rm -rf "$rec"' EXIT
   git worktree add -q --detach "$rec/tree" "$base"
   rc=0
-  plugin_for "$rec/tree"
   start=$SECONDS
   # pytest runs last in the subshell, so rc is its exit status.
   (
     cd "$rec/tree"
-    PYTHONPATH=$tool uv run -q python -m pytest "${plugin[@]}" --impact-record \
+    uv run -q python -m pytest "${plugin[@]}" --impact-record \
       --impact-commit="$base" --impact-map="$map.tmp" -n auto "${common[@]}" >"$rec/log" 2>&1
   ) || rc=$?
   echo "impact-run: recorded in $((SECONDS - start)) s; log $cache/maps/$base.log" >&2
@@ -101,13 +107,10 @@ if [ ! -f "$map" ]; then
     exit 2
   fi
   mv "$map.tmp" "$map"
+  rc=0
+  select_tests || rc=$?
 fi
-
-plugin_for "$root"
-export PYTHONPATH=$tool IMPACT_DIR=$state
-sel=$state/selection.json
-uv run -q python "$tool/impact.py" select --map "$map" --out "$sel" 2>"$state/summary.txt" \
-  || { cat "$state/summary.txt" >&2; exit 2; }
+[ "$rc" = 0 ] || { cat "$state/summary.txt" >&2; exit 2; }
 
 # Each xdist worker builds its own test database, so a small selection gets fewer workers.
 workers=${IMPACT_WORKERS:-}

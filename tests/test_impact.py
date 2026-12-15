@@ -1,5 +1,7 @@
 """The test selector (tests/impact.py, tests/impact_plugin.py): pure rules, no database."""
 
+import gzip
+import json
 import os
 import shutil
 import signal
@@ -342,6 +344,40 @@ def test_static_change_reaches_the_python_test_that_runs_its_node_script(tmp_pat
     assert "core/tests/test_other.py" not in sel.files
 
 
+def test_node_script_named_by_a_helper_module_reaches_the_tests_that_import_the_helper(tmp_path):
+    # wizard_navigation.cjs is named only by a helper, which the wizard tests import (one of
+    # them through another module).
+    direct = "core/tests/test_wizard_api_save.py"
+    indirect = "core/tests/test_wizard_confirmation_save.py"
+    test_files = {
+        "core/tests/js/wizard_navigation.cjs": "require('static/js/wizard.js')",
+        direct: "from core.tests.wizard_navigation_save_helpers import run_wizard\n",
+        indirect: "from core.tests import wizard_flow\n",
+        "core/tests/test_other.py": "",
+    }
+    sources = {
+        "core/tests/wizard_navigation_save_helpers.py": 'SCRIPT = "js/wizard_navigation.cjs"\n',
+        "core/tests/wizard_flow.py": "from core.tests import wizard_navigation_save_helpers\n",
+        **{f: text for f, text in test_files.items() if f.endswith(".py")},
+    }
+    sel, _ = decide(
+        tmp_path,
+        impact.FileChange("static/js/wizard.js", new_source=""),
+        test_files=test_files,
+        sources=sources,
+    )
+    assert {direct, indirect} <= sel.files
+    assert "core/tests/test_other.py" not in sel.files
+    sel, _ = decide(
+        tmp_path,
+        impact.FileChange("core/tests/js/wizard_navigation.cjs", new_source=""),
+        rules=impact.Rules([impact.Rule(paths=["**/tests/js/**"], mentions=True)]),
+        test_files=test_files,
+        sources=sources,
+    )
+    assert sel.files == {direct, indirect}
+
+
 def test_rule_naming_code_that_no_mapped_test_ran_runs_everything(tmp_path):
     data = impact.FileChange("a/data/x.json", new_source="{}")
     rules = impact.Rules([impact.Rule(paths=["a/data/**"], code=["a/logic.py"])])
@@ -379,6 +415,8 @@ def test_shipped_rules_parse_and_cover_the_safety_files():
     catigoal = rules.first("soccer/tests/fixtures/catigoal/RCJI25.json")
     assert catigoal.code == ["soccer/tests/catigoal_fixtures.py"]
     assert rules.first("docs/deploy.md").run == "none"
+    assert rules.first("scripts/browser-tests.sh").run == "none"
+    assert rules.first("scripts/impact-run.sh").tests == ["tests/test_impact.py"]
     assert rules.first("core/views/team.py") is None
     assert rules.unmatched == "all"
 
@@ -453,10 +491,10 @@ def test_selector_keeps_unknown_selected_and_listed_tests():
         "also_k": [],
         "summary": [],
     }
-    selector = Selector(None, data)
+    selector = Selector(data)
     kept = [n for n in ["a.py::t1", "a.py::t2", "b.py::t3", "c.py::new"] if selector.keep(item(n))]
     assert kept == ["a.py::t1", "b.py::t3", "c.py::new"]
-    selector = Selector(None, data | {"full": True})
+    selector = Selector(data | {"full": True})
     assert selector.keep(item("a.py::t2"))
 
 
@@ -501,10 +539,11 @@ def test_select_compares_the_working_tree_with_the_map_commit(repo):
 
 def test_select_runs_everything_without_a_usable_map(repo):
     sel = impact.select(repo, repo / "missing.json.gz")
-    assert sel.full and "no map" in sel.summary[0]
+    assert sel.full and sel.no_map and "no map" in sel.summary[0]
     make_map(repo / ".impact", commit="0" * 40)
     sel = impact.select(repo, repo / ".impact" / "map.json.gz")
     assert sel.full and "not in this clone" in sel.summary[0]
+    assert not sel.no_map  # a fetch fixes this one, not a new recording
 
 
 def test_select_reads_the_worktree_extra_file_when_state_lives_elsewhere(repo, monkeypatch):
@@ -578,15 +617,26 @@ def test_test_skipped_while_recording_stays_unknown_and_runs(tmp_path):
     loaded = record(
         tmp_path,
         """\
+        from types import SimpleNamespace
+
         import pytest
+        from django.test.signals import template_rendered
         import helper
 
+        def render(name):  # what Django's test instrumentation sends for each template
+            template_rendered.send(sender=None, template=SimpleNamespace(name=name), context={})
+
         def test_runs():
+            render("page.html")
             assert helper.load() == 1
 
         @pytest.mark.skip(reason="PostgreSQL only")
         def test_skipped():
             assert helper.load() == 1
+
+        def test_renders_then_skips():  # as the node tests do without node
+            render("page.html")
+            pytest.skip("no node")
 
         @pytest.mark.xfail(reason="known")
         def test_xfail():
@@ -594,9 +644,11 @@ def test_test_skipped_while_recording_stays_unknown_and_runs(tmp_path):
         """,
     )
     assert "test_m.py::test_skipped" not in loaded.tests
+    assert "test_m.py::test_renders_then_skips" not in loaded.tests
+    assert loaded.tests_for_template("page.html") == {"test_m.py::test_runs"}
     assert "test_m.py::test_xfail" in loaded.tests
     data = {"full": False, "known": loaded.tests, "ids": [], "files": [], "also_k": []}
-    selector = Selector(None, data | {"summary": []})  # nothing selected: only unknown tests run
+    selector = Selector(data | {"summary": []})  # nothing selected: only unknown tests run
     assert selector.keep(item("test_m.py::test_skipped"))
     assert not selector.keep(item("test_m.py::test_runs"))
 
@@ -623,9 +675,10 @@ TOOL_FILES = ("impact.py", "impact_plugin.py", "impact_rules.toml")
 
 
 def script_repo(tmp_path, base_files, uv=None):
-    """A repo whose base commit has `base_files` and no plugin; the commit on top adds the
-    plugin through conftest.py. `uv` is the fake uv's body (default: run the python command).
-    Returns the repo, the base commit and the environment for impact-run.sh."""
+    """A repo whose base commit has `base_files` (paths may name folders), so no plugin unless
+    they bring one; the commit on top adds this plugin through conftest.py. `uv` is the fake
+    uv's body (default: run the python command). Returns the repo, the base commit and the
+    environment for impact-run.sh."""
     repo, bin_dir = tmp_path / "repo", tmp_path / "bin"
     repo.mkdir()
     bin_dir.mkdir()
@@ -634,13 +687,14 @@ def script_repo(tmp_path, base_files, uv=None):
     (bin_dir / "uv").chmod(0o755)
     git(repo, "init", "-q")
     for name, text in base_files.items():
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
         (repo / name).write_text(text)
     git(repo, "add", ".")
     git(repo, "commit", "-qm", "base")
     base = subprocess.run(
         ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
     ).stdout.strip()
-    (repo / "tests").mkdir()
+    (repo / "tests").mkdir(exist_ok=True)
     for name in TOOL_FILES:
         (repo / "tests" / name).write_text((REAL / "tests" / name).read_text())
     (repo / "conftest.py").write_text('pytest_plugins = ["tests.impact_plugin"]\n')
@@ -711,14 +765,49 @@ def test_script_rejects_a_recording_that_pytest_failed(tmp_path):
     assert not (tmp_path / "cache" / "maps" / f"{base}.json.gz").exists()
 
 
-HELD_UV = (  # a recording that runs until the test releases it
-    'touch "$IMPACT_TEST/started"\nwhile [ ! -e "$IMPACT_TEST/release" ]; do sleep 0.1; done\n'
+def test_script_records_with_its_own_tool_when_the_base_has_an_older_one(tmp_path):
+    # The base registers its own plugin, which writes an older map version: recorded with that
+    # copy, the map would be one the selection cannot read.
+    source = (REAL / "tests" / "impact.py").read_text()
+    older = source.replace(
+        f"MAP_VERSION = {impact.MAP_VERSION}\n", f"MAP_VERSION = {impact.MAP_VERSION - 1}\n"
+    )
+    assert older != source
+    base_files = {f"tests/{name}": (REAL / "tests" / name).read_text() for name in TOOL_FILES}
+    base_files |= TEST_X | {
+        "tests/__init__.py": "",
+        "tests/impact.py": older,
+        # Not quite the checkout's: a conftest.py change runs everything, so test_x runs.
+        "conftest.py": 'pytest_plugins = ("tests.impact_plugin",)\n',
+    }
+    done, base = run_script(tmp_path, base_files)
+    assert done.returncode == 0, done.stdout[-800:] + done.stderr[-800:]
+    recorded = impact.ImpactMap.load(tmp_path / "cache" / "maps" / f"{base}.json.gz")
+    assert recorded.tests == ["test_x.py::test_x"]
+
+
+def test_script_records_again_over_a_cached_map_it_cannot_use(tmp_path):
+    repo, base, env = script_repo(tmp_path, TEST_X)
+    cached = tmp_path / "cache" / "maps" / f"{base}.json.gz"
+    cached.parent.mkdir(parents=True)
+    cached.write_bytes(gzip.compress(json.dumps({"version": impact.MAP_VERSION - 1}).encode()))
+    done = subprocess.run(
+        ["bash", str(SCRIPT), base], cwd=repo, capture_output=True, text=True, env=env
+    )
+    assert done.returncode == 0, done.stdout[-800:] + done.stderr[-800:]
+    assert impact.ImpactMap.load(cached).tests == ["test_x.py::test_x"]
+
+
+HELD_UV = (  # a recording runs until the test releases it; other uv calls run python
+    'case "$*" in *--impact-record*)\n  touch "$IMPACT_TEST/started"\n'
+    '  while [ ! -e "$IMPACT_TEST/release" ]; do sleep 0.1; done\n  exit 1 ;;\nesac\n'
+    f'shift 3\nexec {sys.executable} "$@"\n'
 )
 
 
 def test_script_waiting_for_the_lock_leaves_the_running_tool_files_alone(tmp_path):
     # Two checkouts share the cache: the second run must not swap the files the first imports.
-    repo, base, env = script_repo(tmp_path, TEST_X, uv=HELD_UV + "exit 1\n")
+    repo, base, env = script_repo(tmp_path, TEST_X, uv=HELD_UV)
     other = tmp_path / "other"
     (other / "scripts").mkdir(parents=True)
     (other / "tests").mkdir()

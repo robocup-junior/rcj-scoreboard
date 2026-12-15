@@ -164,16 +164,17 @@ bash scripts/impact-run.sh origin/main -x  # further arguments go to pytest
 It needs a map of which code and templates each test uses. The first run for a merge-base
 records one: a full run with per-test coverage (about twice the normal time) in a temporary
 worktree at that commit, kept in `~/.cache/rcj-impact/maps/`. Later runs for the same base reuse
-it, from any worktree. The script waits while another pytest runs on the machine.
+it, from any worktree; a map this version of the tool cannot use is recorded again. The script
+waits while another pytest runs on the machine.
 
 The selected run compares your working tree (commits, edits and new files) with the base. It
 keeps the tests that ran a changed function or rendered a changed template, every test the map
 does not know (tests skipped while recording count as unknown), and changed test files in full.
 A changed decorator also selects, in full, the test files of the tests that ran its function: a
-test the decorator turned away never reached the function body. A change to settings, models,
-migrations, `urls.py`, `conftest.py` or the lockfile runs everything, and so does a selection of
-more than 60% of the tests. Other non-Python files follow `tests/impact_rules.toml`; a file no
-rule covers runs everything. A change in a file with a `functools.cache` function, or to a
+test the decorator turned away never reached the function body. A change to a file that the
+`run = "all"` rule in `tests/impact_rules.toml` lists runs everything, and so does a selection of
+more than 60% of the tests. Other non-Python files follow the other rules there; a file no rule
+covers runs everything. A change in a file with a `functools.cache` function, or to a
 function called from module-level code or `AppConfig.ready`, selects more tests, and code run by
 a module- or session-scoped fixture counts for every test that requests it. The map is recorded
 under the `-m 'not sweep'` from `addopts`, so it holds no `sweep` test: they stay deselected as
