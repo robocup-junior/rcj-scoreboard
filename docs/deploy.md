@@ -3,7 +3,7 @@
 The production stack (issue #37, design spec §15) is
 `docker-compose.portainer.yml`: a `web` container (gunicorn, non-root,
 WhiteNoise-compressed static files) and a `db` container (Postgres 16),
-with named volumes for the database and for uploaded files (robot photos,
+with named volumes for database backups, the database and uploaded files (robot photos,
 Cabinet and document uploads).
 House style matches `rcj-slot-manager`.
 
@@ -147,6 +147,14 @@ House style matches `rcj-slot-manager`.
 - Health: Docker probes `/healthz/` (200 = DB reachable, 503
   otherwise); `db` has a `pg_isready` healthcheck and `web` waits for
   it to be healthy.
+
+## Notes for the backups release (#644)
+
+A tournament can set the date its five-minute backups start (`Tournament.goes_live_on`). Until the
+first production deploy the change lives in core `0001_initial`, not in a new migration, so
+`migrate` does nothing on a database that already has core `0001` applied, and the app then fails
+on the missing `core_tournament.goes_live_on` column. Wipe it (`down -v`) and migrate fresh, or run
+`ALTER TABLE core_tournament ADD COLUMN goes_live_on date NULL;` once. Nothing is deployed yet.
 
 ## Notes for the standings template release (#639)
 
@@ -523,9 +531,11 @@ In addition to Django request counts and latencies, use these PromQL queries.
   omitted. Delivery is at-least-once: a crash between the SMTP send and the status update
   can resend one message. Notification mail is tracked (sent, opened, link clicked) like
   composed mail, and the mail says so; see `docs/data-protection.md`.
-- **Database** lives in the `postgres_data` volume. Backups (nightly
-  `pg_dump` + tournament-window hourly) are tracked separately in
-  issue #39 and are not part of this stack yet.
+- **Database** lives in the `postgres_data` volume. Install the [backup cron
+  schedule](runbook-restore.md) on the Docker host for nightly dumps and optional
+  five-minute copies during tournaments. The stack mounts `backup_data` at `/backups`.
+  The encrypted rclone job copies dumps and uploads together to Google Drive or Nextcloud.
+  Direct S3 uploads cover only dumps. Test a restore every quarter.
 - **Scaling**: `GUNICORN_WORKERS` (default 2) is plenty for a
   single-tournament host; raise it on bigger machines.
 - **Deviation from issue #37**: the web service runs plain gunicorn

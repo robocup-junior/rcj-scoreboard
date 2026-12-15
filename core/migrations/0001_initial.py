@@ -590,6 +590,7 @@ class Migration(migrations.Migration):
                 ('end_date', models.DateField()),
                 ('timezone', models.CharField(help_text='IANA timezone name, e.g. Europe/London', max_length=63, validators=[core.models.hours.validate_timezone])),
                 ('is_public', models.BooleanField(default=False)),
+                ('goes_live_on', models.DateField(blank=True, null=True)),
                 ('description', models.TextField(blank=True, default='')),
                 ('points_win', models.PositiveSmallIntegerField(default=3)),
                 ('points_draw', models.PositiveSmallIntegerField(default=1)),
