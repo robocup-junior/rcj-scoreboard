@@ -185,7 +185,8 @@ def _limit_to_another_league(assignment):
     from core.tests.factories import LeagueFactory
 
     tournament = assignment.person.tournament
-    set_league_limit(assignment, [LeagueFactory(tournament=tournament, league_type="soccer")])
+    league = LeagueFactory(tournament=tournament, league_type="soccer")
+    set_league_limit(assignment, [league], limited=True)
 
 
 def _link_referee(user, tournament, match):

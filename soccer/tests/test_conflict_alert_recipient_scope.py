@@ -73,7 +73,8 @@ def test_conflict_toast_reaches_league_organizers_of_the_matchs_league_only(stag
     other = LeagueFactory(tournament=tournament, league_type="soccer")
     here, elsewhere = UserFactory(), UserFactory()
     for user, league in ((here, stage.league), (elsewhere, other)):
-        set_league_limit(give_permission(user, tournament, "soccer.committee"), [league])
+        assignment = give_permission(user, tournament, "soccer.committee")
+        set_league_limit(assignment, [league], limited=True)
     match = scheduled_match(stage)
     referee = eligible_referee(stage.league)
     assignments.assign_referee(match, referee)
