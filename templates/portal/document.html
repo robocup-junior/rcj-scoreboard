@@ -119,7 +119,7 @@
 
                 {% elif question.type == "url" %}
                   <div class="portal-url">
-                    <input type="url" name="{{ question.question_id }}" id="q-{{ question.question_id }}" class="form-control" placeholder="{{ question.hint|default:'https://' }}" value="{{ question.answer }}" data-widget="url">
+                    <input type="url" name="{{ question.question_id }}" id="q-{{ question.question_id }}" class="form-control" placeholder="{{ question.hint.split|join:' '|default:'https://' }}" value="{{ question.answer }}" data-widget="url">
                     <a class="btn btn-outline-secondary" data-open-link href="{{ question.answer|default:'#' }}" target="_blank" rel="noopener noreferrer nofollow"{% if not question.answer %} hidden{% endif %}>Open &#8599;</a>
                   </div>
 
