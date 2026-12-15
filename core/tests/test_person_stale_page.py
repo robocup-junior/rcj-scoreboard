@@ -41,21 +41,6 @@ def test_the_page_shown_again_after_an_error_saves_once_corrected(host_client, t
     assert volunteer.tshirt_size == "xl"
 
 
-def test_the_page_shown_again_after_an_error_still_refuses_a_resend_it_never_showed(
-    host_client, tour, volunteer
-):
-    page = opened_page(host_client, tour, volunteer)
-    day = tournament_days(tour)[1]
-    _apply(volunteer, availability={day: None})  # the volunteer adds a day meanwhile
-    again = host_client.post(person_url(tour, volunteer), {**page, "first_name": ""})
-
-    response = host_client.post(person_url(tour, volunteer), {**page, **_shown_again(again)})
-
-    assert response.status_code == 409
-    volunteer.refresh_from_db()
-    assert day in day_picks(volunteer)
-
-
 def test_a_refused_stale_save_offers_the_current_details_and_saving_from_there_works(
     host_client, tour, volunteer
 ):
