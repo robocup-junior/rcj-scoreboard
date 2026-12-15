@@ -76,11 +76,6 @@ def check_tokens(items):
         raise Stale(*changed)
 
 
-def update_if_current(rows, posted, changes):
-    """Check a version in the UPDATE itself for commands without a row lock."""
-    return rows.filter(version=posted).update(**changes) == 1
-
-
 def field_tokens(obj, values):
     """Key each digest to a field on this row. Never expose private values."""
     return {

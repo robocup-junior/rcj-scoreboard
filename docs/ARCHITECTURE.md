@@ -30,10 +30,13 @@ Keep the bound form on errors so the draft and first token stay together.
 The default snapshot covers model fields present on the form. Include
 renamed fields in `token_extra_fields` and extend `token_values` for
 related data saved by the same action. Validate and write under the same
-transaction, normally with `TournamentLockedPostMixin`. Versioned commands
-use `check_token` under their lock or `update_if_current` for a conditional
-update. A custom editor can compare a `snapshot_token` on its own payload
-with `posted_token_matches`. The match game-event feed has its own rules.
+transaction, normally with `TournamentLockedPostMixin`. A form over a
+versioned row uses `TokenFormMixin` with `token_field = "version"`.
+Versioned commands use `check_token` (`check_tokens` for a list) under
+their lock; a match result, written without a row lock, also repeats the
+version in its UPDATE (`commit_match_result_cas`). A custom editor can
+compare a `snapshot_token` on its own payload with `posted_token_matches`.
+The match game-event feed has its own rules.
 
 ## Inside `core`
 

@@ -17,7 +17,6 @@ from prometheus_client import Counter
 
 from core.activity.audit import log_change
 from core.archive import TournamentArchived, lock_tournament
-from core.concurrency import update_if_current
 from core.models import Stage
 from soccer.fixtures import resolve_downstream_placeholders
 from soccer.models import Match
@@ -155,13 +154,13 @@ def commit_match_result_cas(
     Markers for the log entry come from the caller's ``core.activity.audit.audit_context``.
     """
     before = snapshot(match)
-    filters = {"pk": match.pk, **(extra_filters or {})}
+    filters = {"pk": match.pk, "version": submitted_version, **(extra_filters or {})}
     with transaction.atomic():
         lock_tournament(match.stage.league.tournament_id)
         # Same lock as stage-level destructive operations (unfreeze, fixture generation),
         # so they cannot wipe the row between the CAS and the "Saved" response.
         Stage.objects.select_for_update().filter(pk=match.stage_id).get()
-        if not update_if_current(Match.objects.filter(**filters), submitted_version, payload):
+        if Match.objects.filter(**filters).update(**payload) != 1:
             return False
         match.refresh_from_db()
         log_result_change(match, before, actor, additional_data=audit_extra)

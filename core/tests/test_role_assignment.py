@@ -34,7 +34,7 @@ from core.tests.factories import (
 )
 from documents.models import Reviewer, sync_reviewer_rows
 from soccer.models import Referee
-from tests.helpers import give_permission
+from tests.helpers import give_permission, unchanged_post
 
 pytestmark = pytest.mark.django_db
 
@@ -364,10 +364,16 @@ def test_the_referee_role_is_renamed_but_never_moved_or_deleted(client, tourname
     kwargs = {"slug": tournament.slug, "pk": referee.pk}
 
     form = client.get(reverse("tournament:role_edit", kwargs=kwargs)).context["form"]
-    assert set(form.fields) == {"name", "position"}
+    assert {field.name for field in form.visible_fields()} == {"name", "position"}
     response = client.post(
         reverse("tournament:role_edit", kwargs=kwargs),
-        {"name": "Soccer referee", "position": 3, "league": "", "sport": "rescue"},
+        {
+            **unchanged_post(form),
+            "name": "Soccer referee",
+            "position": 3,
+            "league": "",
+            "sport": "rescue",
+        },
     )
     assert response.status_code == 302
     referee.refresh_from_db()
@@ -406,7 +412,7 @@ def test_permission_roles_are_renamed_but_never_deleted_on_the_role_pages(client
 
     edit = client.get(reverse("tournament:role_edit", kwargs=kwargs))
     assert edit.status_code == 200
-    assert set(edit.context["form"].fields) == {"name", "position"}
+    assert {field.name for field in edit.context["form"].visible_fields()} == {"name", "position"}
     assert client.post(reverse("tournament:role_delete", kwargs=kwargs)).status_code == 404
 
 

@@ -359,6 +359,15 @@ def race(tournament, write, *, archive=True, while_blocked=None):
     return race_writes(lock_tournament, write, while_blocked=while_blocked)
 
 
+def unchanged_post(form):
+    """What the page posts when Save is pressed without edits, its hidden edit token included."""
+    data = {}
+    for field in form:
+        value = field.value()
+        data[field.html_name] = "" if value is None else value
+    return data
+
+
 def team_edit_token(team):
     """The snapshot an editor opening this team now would post."""
     from core.forms.team import TeamEditForm

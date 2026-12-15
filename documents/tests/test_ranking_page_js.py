@@ -13,7 +13,9 @@ def saved_pill_text(mode: str):
     const handlers = {{}};
     const pill = {{ textContent: "before", classList: {{ toggle() {{}} }} }};
     const radio = {{ value: {json.dumps(mode)} }};
+    // The page renders the settings snapshot; the server answers with the new one.
     const form = {{
+      elements: {{ token: {{ value: "opened" }} }},
       matches: () => true,
       getAttribute: () => "/save",
       querySelector: (s) => s === "input[name=mode]:checked" ? radio
@@ -33,7 +35,7 @@ def saved_pill_text(mode: str):
     }};
     global.fetch = async () => ({{
       ok: true,
-      json: async () => ({{ text: "Weights: 100% \\u2713", message: "Saved" }}),
+      json: async () => ({{ text: "Weights: 100% \\u2713", message: "Saved", token: "saved" }}),
     }});
     require({json.dumps(str(settings.BASE_DIR / "static/js/ranking_page.js"))});
     form.matches = () => true;
