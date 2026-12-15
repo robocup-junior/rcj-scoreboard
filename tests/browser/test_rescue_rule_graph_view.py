@@ -872,6 +872,7 @@ def test_a_palette_button_adds_a_node_by_keyboard_and_tidy_up_lays_a_reversed_ch
         final,
     )
     page.locator("[data-rg-palette] .rg-chip").first.focus()
+    page.keyboard.press("Tab")  # its info button
     page.keyboard.press("Tab")
     wanted = page.evaluate("document.activeElement.dataset.type")
     page.keyboard.press("Enter")
