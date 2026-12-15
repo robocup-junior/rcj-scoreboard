@@ -99,7 +99,7 @@ class Command(BaseCommand):
         kind = "daily"
         if options["hourly"] or options["live"]:
             if not tournament_requested(now):
-                return "Outside tournament backup windows."
+                return
             kind = "hourly" if options["hourly"] else "live"
         directory = Path(options["directory"])
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -108,9 +108,13 @@ class Command(BaseCommand):
             dump(path)
         except (OSError, subprocess.CalledProcessError) as exc:
             raise CommandError(f"Could not create {path}: {exc}") from exc
-        self.stdout.write(f"Saved {path}")
+        # Cron mails any output, so stay silent on success unless asked.
+        verbose = options["verbosity"] >= 2
+        if verbose:
+            self.stdout.write(f"Saved {path}")
         for old in expired(directory.glob("rcj-*.dump"), now):
             old.unlink()
         if bucket := os.getenv("BACKUP_S3_BUCKET"):
             upload(path, bucket)
-            self.stdout.write(f"Uploaded {path.name} to {bucket}")
+            if verbose:
+                self.stdout.write(f"Uploaded {path.name} to {bucket}")

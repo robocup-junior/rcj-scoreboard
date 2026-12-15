@@ -5,6 +5,7 @@ import re
 import subprocess
 import sys
 from datetime import UTC, date, datetime, timedelta
+from io import StringIO
 from unittest.mock import Mock
 
 import pytest
@@ -87,8 +88,14 @@ def test_between_hour_dumps_follow_the_tournament_window(
 ):
     monkeypatch.setattr(backup_nightly, "tournament_requested", lambda now: requested)
     monkeypatch.setattr(backup_nightly, "dump", lambda path: path.write_bytes(b"dump"))
-    call_command("backup_nightly", "--live", directory=tmp_path)
+    out = StringIO()
+    call_command("backup_nightly", "--live", directory=tmp_path, stdout=out)
     assert len(list(tmp_path.glob("rcj-live-*.dump"))) == int(requested)
+    # Cron mails any output: skipped and successful runs print nothing by default.
+    assert out.getvalue() == ""
+    if requested:
+        call_command("backup_nightly", "--live", directory=tmp_path, stdout=out, verbosity=2)
+        assert out.getvalue().startswith("Saved ")
 
 
 def test_failed_dump_leaves_previous_files_intact(tmp_path, postgres_dump, monkeypatch):
