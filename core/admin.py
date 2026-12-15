@@ -440,9 +440,10 @@ class PrivacyNoticeModelAdmin(admin.ModelAdmin):
         return {"body": site_notice().body}
 
     def save_model(self, request, obj, form, change):
-        # Saved as the Settings page saves a tournament's text. The form refused the current
-        # text, so there is a new row; ``obj`` becomes it for the admin's log and message.
-        obj.pk = save_notice(None, obj.body, by=request.user).pk
+        # Saved as the Settings page saves a tournament's text; ``obj`` becomes the row for the
+        # admin's log and message. The form refused the current text, but another admin can
+        # save the same words after that check: then their row is the site's notice already.
+        obj.pk = (save_notice(None, obj.body, by=request.user) or site_notice()).pk
         obj.refresh_from_db()
 
 

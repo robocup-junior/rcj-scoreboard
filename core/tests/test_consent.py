@@ -283,6 +283,23 @@ class TestNoticeText:
         assert "This is the site&#x27;s notice already." in again.content.decode()
         assert PrivacyNotice.objects.filter(tournament=None).count() == 1
 
+    def test_two_admins_saving_the_same_text_at_once_keep_one_row(self, admin_client, monkeypatch):
+        from core.admin import _PrivacyNoticeAdminForm
+
+        checked = _PrivacyNoticeAdminForm.clean_body
+
+        def other_admin_saves_after_the_check(form):
+            body = checked(form)
+            save_notice(None, body, by=None)
+            return body
+
+        monkeypatch.setattr(
+            _PrivacyNoticeAdminForm, "clean_body", other_admin_saves_after_the_check
+        )
+        url = reverse("admin:core_privacynotice_add")
+        assert admin_client.post(url, {"body": "Both wrote this."}).status_code == 302
+        assert PrivacyNotice.objects.get(tournament=None).body == "Both wrote this."
+
     def test_without_any_notice_text_nothing_is_confirmed(
         self, client, volunteer, public_tournament, runner
     ):
