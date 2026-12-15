@@ -291,8 +291,8 @@ def describe(rule, tournament) -> str:
                 else f"{', '.join(named)} referees"
             )
         elif kind == "volunteers":
-            # The volunteers of no league are the "Event Volunteers".
-            whole = f"{label} volunteers" if discipline else "Event Volunteers"
+            # The volunteers of no league are the "General Volunteers".
+            whole = f"{label} volunteers" if discipline else "General Volunteers"
             other_parts.append(
                 whole if section.get("all") or not named else f"{', '.join(named)} volunteers"
             )

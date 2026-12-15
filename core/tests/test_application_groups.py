@@ -48,7 +48,7 @@ def test_applications_are_grouped_by_the_league_of_the_first_wish(applicants, ho
     assert _groups(host_client, applicants) == [
         ("Rescue", ["Bell"], False),
         ("Soccer", ["Ada"], False),
-        ("Event Volunteers", ["Curie", "Dirac"], False),
+        ("General Volunteers", ["Curie", "Dirac"], False),
     ]
 
 

@@ -20,6 +20,7 @@
       <a class="btn btn-outline-secondary" href="{% url 'tournament:volunteer_checklist' slug=tournament.slug %}">Cancel</a>
     </div>
   </form>
+  <p class="small mt-2">Writing for someone else? Use the <a href="{% url 'tournament:contact' slug=tournament.slug %}">contact form</a>.</p>
   {% endif %}
 
   <h3 class="h5 mt-4 mb-2">Your earlier questions</h3>
