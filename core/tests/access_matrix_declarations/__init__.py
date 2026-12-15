@@ -3,7 +3,8 @@
 Every module of this package except ``vocabulary`` is a part: it declares the routes of one
 area in any of the tables below, under the same name (``CAPABILITIES``, ``EXCEPTIONS``,
 ``PUBLIC``, ...). This package joins each table across the parts, so a new area adds its own
-module and edits no shared list. A route a table names in two parts fails the import.
+module and edits no shared list. A route a table names in two parts fails the import, and so
+does a route in two of the tables that decide who passes (``_decided_once``).
 """
 
 from __future__ import annotations
@@ -80,6 +81,28 @@ PORTAL: frozenset[str] = _joined("PORTAL", frozenset())
 PORTAL_RESCUE_ONLY: frozenset[str] = _joined("PORTAL_RESCUE_ONLY", frozenset())
 EXCEPTIONS: dict[str, Rule] = _joined("EXCEPTIONS", {})
 GLOBAL: dict[str, str] = _joined("GLOBAL", {})
+
+
+def _decided_once(**tables) -> None:
+    """Each tournament route sits in one table that decides who passes (``route_class`` reads
+    them in this order); a route in two would follow the first and leave the other unchecked.
+    The other tables only adjust an outcome and may combine with any of these."""
+    decider: dict[str, str] = {}
+    for table, names in tables.items():
+        for name in names:
+            if name in decider:
+                raise ValueError(f"{name} is in both {decider[name]} and {table}: keep one")
+            decider[name] = table
+
+
+_decided_once(
+    TOKEN=TOKEN,
+    PORTAL=PORTAL,
+    EXCEPTIONS=EXCEPTIONS,
+    PUBLIC=PUBLIC,
+    MEMBERS=MEMBERS,
+    CAPABILITIES=CAPABILITIES,
+)
 
 
 def _global_kind(route: Route) -> str | None:
