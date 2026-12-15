@@ -135,6 +135,7 @@ class RunsView(_RescueRanking):
                     self.stale_form = form
                 return "; ".join(msg for errors in form.errors.values() for msg in errors), ""
             form.save()
+            self.saved_tokens = {form.add_prefix("token"): form.initial_token()}
             return None, "Saved"
         if action != "save_runs" or league is None:
             raise Http404
@@ -160,6 +161,7 @@ class RunsView(_RescueRanking):
             return "; ".join(msg for errors in form.errors.values() for msg in errors), ""
         form.save()
         save_published_rounds(stage, request.POST.getlist("published_rounds"))
+        self.saved_tokens = {form.add_prefix("token"): form.initial_token()}
         return None, "Saved"
 
 

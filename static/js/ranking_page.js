@@ -86,8 +86,9 @@
         return;
       }
     }
-    // A second save needs the token returned by the first one.
-    var token = form.elements.token;
+    // A second save needs the token returned by the first one. A Django form with a prefix
+    // names its token "<prefix>-token".
+    var token = !!form.querySelector('input[name="token"], input[name$="-token"]');
     if (token && latest.has(form)) { return; }
     var body = new FormData(form);
     var key = serialize(form);
@@ -113,9 +114,12 @@
         if (latest.get(form) !== seq) { return; }
         if (token) { latest.delete(form); }
         if (result.ok) {
-          if (result.data.token) {
+          var tokens = result.data.tokens;
+          if (tokens) {
             var edited = serialize(form) !== key;
-            token.value = result.data.token;
+            Object.keys(tokens).forEach(function (name) {
+              if (form.elements[name]) { form.elements[name].value = tokens[name]; }
+            });
             // Keep the newer input in place until its own save succeeds.
             if (edited) {
               if (!timers.has(form)) { save(form); }

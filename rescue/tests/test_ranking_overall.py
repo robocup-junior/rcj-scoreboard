@@ -1,6 +1,7 @@
 """The Rescue Ranking page: the Overall weights (run stages, Technical Challenge, documents), the
 run counting, who may open it, and the archive lock."""
 
+import re
 from decimal import Decimal
 
 import pytest
@@ -218,6 +219,33 @@ def test_the_runs_tab_sets_how_runs_count(client, world):
     assert response.status_code == 302
     config = RescueRankingConfig.objects.get(stage=main)
     assert (config.count_mode, config.best_n) == ("mean", 3)
+
+
+@pytest.mark.parametrize("saved_before", [False, True])
+def test_two_autosaves_of_a_runs_card_in_one_visit_both_save(client, world, saved_before):
+    """The card's token is prefixed; the first answer hands back the one the second save needs."""
+    tournament, league, main, _challenge, _a, _b = world
+    client.force_login(_staff(tournament, "rescue.committee"))
+    if saved_before:
+        RescueRankingConfig.objects.create(stage=main, count_mode="sum", best_n=2)
+    url = _url(tournament, "rescue:ranking_runs")
+    name = f"stage-{main.pk}-token"
+    [token] = re.findall(rf'name="{name}" value="([^"]*)"', client.get(url).content.decode())
+    post = {"action": "save_runs", "league": league.pk, "stage": main.pk}
+    for best_n in ("3", "4"):
+        response = client.post(
+            url,
+            {
+                **post,
+                f"stage-{main.pk}-count_mode": "sum",
+                f"stage-{main.pk}-best_n": best_n,
+                name: token,
+            },
+            HTTP_ACCEPT="application/json",
+        )
+        assert response.status_code == 200, response.content
+        token = response.json()["tokens"][name]
+    assert RescueRankingConfig.objects.get(stage=main).best_n == 4
 
 
 @pytest.mark.parametrize("name", ["rescue:ranking_runs", "rescue:ranking_documents"])

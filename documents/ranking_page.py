@@ -152,8 +152,12 @@ class RankingPageMixin(CapabilityRequiredMixin):
             if error:
                 return JsonResponse({"error": error}, status=400)
             reply = {"message": text or "Saved", "text": text}
+            # The next autosave of the same form needs what this one saved, by input name.
+            tokens = dict(getattr(self, "saved_tokens", {}))
             if token:
-                reply["token"] = self.ranking_token(action, league)
+                tokens["token"] = self.ranking_token(action, league)
+            if tokens:
+                reply["tokens"] = tokens
             return JsonResponse(reply)
         if error:
             messages.error(request, f"{error} Nothing was saved.")
