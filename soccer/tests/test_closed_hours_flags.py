@@ -18,6 +18,7 @@ from soccer.schedule.changes import ScheduleChangeError, change_schedule
 from soccer.schedule.warnings import OUTSIDE_WINDOW
 from soccer.tests.schedule_changes_helpers import change
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, scheduled_match
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -78,6 +79,19 @@ def test_a_match_in_closed_hours_is_a_to_do_until_it_is_moved(cut):
     assert REASON in item.hint and "Move it into the field's hours." in item.hint
     change_schedule([change(match, table, at(tournament, 11))])
     assert _todo(match) == []
+
+
+def test_a_match_after_the_last_day_is_one_outside_dates_to_do_not_also_closed_hours(cut):
+    tournament, _table, match = cut
+    after = at(tournament, 9) + datetime.timedelta(
+        days=(tournament.end_date - tournament.start_date).days + 1
+    )
+    with unlogged_writes("test data: a match placed after the last day"):
+        type(match).objects.filter(pk=match.pk).update(scheduled_start=after)
+    league = match.stage.league
+    ctx = TodoContext.load(tournament, staff=StaffSnapshot(everything=True), leagues=[league])
+    steps = [i.step for i in league_todo(league, ctx=ctx)]
+    assert "outside_dates" in steps and "outside_hours" not in steps
 
 
 def test_a_manual_move_into_closed_hours_warns_names_the_ceremony_and_needs_acceptance(cut):

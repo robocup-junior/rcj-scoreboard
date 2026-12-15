@@ -202,9 +202,7 @@ def snapshot(inspection):
             for c in inspection.conditions.order_by("position")
         ],
         "saved_at": inspection.updated_at,
-        "version_items": inspection.checklist_version.items
-        if inspection.checklist_version
-        else None,
+        "version_items": inspection.checklist_version.items,
     }
 
 

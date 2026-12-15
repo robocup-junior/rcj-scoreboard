@@ -6,11 +6,14 @@ from core.ical import views as ical_views
 from core.mail import compose_views as mail_compose_views
 from core.mail import template_views as mail_template_views
 from core.notifications import views as notification_views
+from core.standings_pdf import views as standings_pdf
 from core.views import (
     activity,
     application_retract,
     applications,
     audience,
+    badge_pdfs,
+    badge_setup,
     calendar,
     calendar_api,
     catigoal_import,
@@ -72,9 +75,11 @@ entry_patterns = [
 ]
 
 stage_patterns = [
+    path(
+        "standings/pdf/", standings_pdf.StageStandingsPDFView.as_view(), name="stage_standings_pdf"
+    ),
     path("edit/", stage.StageUpdateView.as_view(), name="stage_edit"),
     path("delete/", stage.StageDeleteView.as_view(), name="stage_delete"),
-    path("next/new/", stage.StageCreateNextView.as_view(), name="stage_create_next"),
     path("entries/", include(entry_patterns)),
     path("unfreeze/", stage_entry.StageUnfreezeView.as_view(), name="stage_unfreeze"),
     path(
@@ -119,6 +124,7 @@ field_patterns = [
 
 tournament_field_patterns = [
     path("", locations.LocationsView.as_view(), name="locations"),
+    path("signs/", standings_pdf.VenueSignsView.as_view(), name="venue_signs"),
     path("add/", locations.FieldsAddView.as_view(), name="locations_add"),
     path("new/", _old_fields, name="locations_old"),
     path("names/", _old_fields, name="locations_old"),
@@ -129,10 +135,15 @@ tournament_field_patterns = [
 ]
 
 league_patterns = [
+    path("standings/pdf/", standings_pdf.StandingsPDFView.as_view(), name="league_standings_pdf"),
+    path(
+        "overall/pdf/",
+        standings_pdf.StandingsPDFView.as_view(overall=True),
+        name="overall_standings_pdf",
+    ),
     path("", league.LeagueDetailView.as_view(), name="league_detail"),
     path("edit/", league.LeagueUpdateView.as_view(), name="league_edit"),
     path("delete/", league.LeagueDeleteView.as_view(), name="league_delete"),
-    path("stages/new/", stage.StageCreateView.as_view(), name="stage_create"),
     path("stages/reorder/", stage.StageReorderView.as_view(), name="stage_reorder"),
     path(
         "stages/suggested/apply/",
@@ -150,6 +161,7 @@ league_patterns = [
     path("teams/new/", team.TeamCreateView.as_view(), name="team_create"),
     path("teams/<int:pk>/edit/", team.TeamUpdateView.as_view(), name="team_edit"),
     path("teams/<int:pk>/delete/", team.TeamDeleteView.as_view(), name="team_delete"),
+    path("teams/<int:pk>/withdraw/", team.TeamWithdrawView.as_view(), name="team_withdraw"),
     path("teams/<int:pk>/reminders/", team.TeamRemindersView.as_view(), name="team_reminders"),
     path("teams/import/", team_import.TeamImportUploadView.as_view(), name="team_import"),
     path(
@@ -209,6 +221,7 @@ referee_patterns = [
 # (``applications*``).
 people_patterns = [
     path("", people.PeopleListView.as_view(), name="people"),
+    path("badges.pdf", badge_pdfs.PeopleBadgesPdfView.as_view(), name="people_badges_pdf"),
     path("new/", people.PersonCreateView.as_view(), name="person_create"),
     path("<int:pk>/edit/", person_page.PersonUpdateView.as_view(), name="person_edit"),
     path(
@@ -393,6 +406,16 @@ urlpatterns = [
         calendar_api.CalendarUnplaceView.as_view(),
         name="calendar_unplace",
     ),
+    path(
+        "calendar/importance/",
+        calendar_api.CalendarImportanceView.as_view(),
+        name="calendar_importance",
+    ),
+    path(
+        "calendar/schedule-automatically/",
+        calendar_api.CalendarResolveView.as_view(),
+        name="calendar_resolve",
+    ),
     path("calendar/publish/", calendar_api.CalendarPublishView.as_view(), name="calendar_publish"),
     path(
         "calendar/publish/preview/",
@@ -443,6 +466,32 @@ urlpatterns = [
         "event-categories/<int:pk>/delete/",
         event_categories.EventCategoryDeleteView.as_view(),
         name="event_category_delete",
+    ),
+    path("badges/", badge_setup.BadgeSetupView.as_view(), name="badge_setup"),
+    path("badges/sample.pdf", badge_setup.BadgeSampleView.as_view(), name="badge_sample"),
+    path("badges/kinds/new/", badge_setup.BadgeKindCreateView.as_view(), name="badge_kind_create"),
+    path(
+        "badges/kinds/<int:pk>/edit/",
+        badge_setup.BadgeKindUpdateView.as_view(),
+        name="badge_kind_edit",
+    ),
+    path(
+        "badges/kinds/<int:pk>/delete/",
+        badge_setup.BadgeKindDeleteView.as_view(),
+        name="badge_kind_delete",
+    ),
+    path(
+        "badges/other/new/", badge_setup.CustomBadgeCreateView.as_view(), name="custom_badge_create"
+    ),
+    path(
+        "badges/other/<int:pk>/edit/",
+        badge_setup.CustomBadgeUpdateView.as_view(),
+        name="custom_badge_edit",
+    ),
+    path(
+        "badges/other/<int:pk>/delete/",
+        badge_setup.CustomBadgeDeleteView.as_view(),
+        name="custom_badge_delete",
     ),
     path(
         "contact-kinds/",
@@ -497,14 +546,21 @@ urlpatterns = [
         name="team_event_people",
     ),
     path("teams/", team.TournamentTeamListView.as_view(), name="team_list_all"),
+    path("teams/badges.pdf", badge_pdfs.TeamBadgesPdfView.as_view(), name="team_badges_pdf"),
     path("fields/", include(tournament_field_patterns)),
     path("referees/", include(referee_patterns)),
     path("people/", include(people_patterns)),
-    path("my-matches/", referee.MyMatchesView.as_view(), name="my_matches"),
+    path("my-schedule/", referee.MyMatchesView.as_view(), name="my_matches"),
     path(
-        "my-matches/calendar/",
+        "my-schedule/calendar/",
         ical_views.MyMatchesCalendarView.as_view(),
         name="my_matches_calendar",
+    ),
+    # The page used to be called "My matches"; old links and bookmarks keep working.
+    path(
+        "my-matches/",
+        referee.MyMatchesOldRedirect.as_view(),
+        name="my_matches_old",
     ),
     path("activity/", activity.ActivityListView.as_view(), name="activity"),
     path("activity.csv", activity.ActivityCsvView.as_view(), name="activity_csv"),

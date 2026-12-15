@@ -103,21 +103,50 @@ def test_a_team_of_the_league_that_is_not_in_the_stage_is_listed_unticked(host_c
     assert 'data-state="outside"' in row and "checked" not in row and "not in this stage" in row
 
 
-def test_withdrawal_is_a_link_to_the_team_page_never_a_checkbox_or_form(host_client, rr):
+def _withdraw_url(stage, team):
+    entry = stage.entries.get(team=team)
+    return reverse("tournament:entry_withdraw", kwargs={**_kw(stage), "eid": entry.pk})
+
+
+def test_withdraw_opens_the_stage_withdrawal_pop_up_not_the_team_page(host_client, rr):
     _r, body = get(host_client, rr)
     team = rr.teams[0]
+    withdraw = _withdraw_url(rr, team)
+    # The Teams box and the Groups and seeds table both open the stage's confirmation pop-up.
+    assert f'<a class="fx2-link" href="{withdraw}" data-withdraw-popup>Withdraw&hellip;</a>' in body
+    groups = body.split('id="fx-groups"')[1]
+    assert f'href="{withdraw}" data-withdraw-popup>Withdraw&hellip;</a>' in groups
     team_page = reverse(
         "tournament:team_edit",
         kwargs={"slug": rr.league.tournament.slug, "abbrev": rr.league.abbrev, "pk": team.pk},
     )
-    assert (
-        f'<a class="fx2-link" href="{team_page}" title="Opens the team page">Withdraw&hellip;</a>'
-        in body
-    )
-    entry = rr.entries.get(team=team)
-    withdraw = reverse("tournament:entry_withdraw", kwargs={**_kw(rr), "eid": entry.pk})
-    assert withdraw not in body
+    assert not re.search(rf'href="{re.escape(team_page)}"[^>]*>Withdraw', body)
+    assert "Opens the team page" not in body
     assert "Withdraw</button>" not in body
+
+
+def test_the_withdraw_pop_up_asks_first_and_its_withdraw_button_withdraws(host_client, rr):
+    _r, body = get(host_client, rr)
+    generate(host_client, body)
+    _r, body = get(host_client, rr)
+    team = rr.teams[0]
+    withdraw = _withdraw_url(rr, team)
+    assert f'href="{withdraw}" data-withdraw-popup' in body
+    # The pop-up's question: the confirmation page's, with the team's three open matches.
+    question = host_client.get(withdraw, headers={"X-Requested-With": "fetch"}).json()
+    assert question["title"] == f"Withdraw {team.name} from {rr.name}?"
+    assert question["action"] == f"Yes, withdraw {team.name}"
+    assert f"{team.name} has 3 open matches:" in question["body"]
+    assert len(question["lines"]) == 3 and all(team.name in line for line in question["lines"])
+    entry = rr.entries.get(team=team)
+    assert entry.status == "active"  # asking changes nothing
+    # Its Withdraw posts to the same URL, which withdraws and comes back to the Fixtures page.
+    resp = host_client.post(withdraw)
+    assert resp.status_code == 302 and resp.url == page_url(rr)
+    entry.refresh_from_db()
+    assert entry.status == "withdrawn"
+    _r, after = get(host_client, rr)
+    assert withdraw not in after
 
 
 def test_leaving_a_team_out_shows_it_unticked_and_carries_the_edit_to_generate(host_client, rr):

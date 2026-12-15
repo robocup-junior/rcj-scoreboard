@@ -478,6 +478,30 @@ def remove_referee(match, mr_pk, *, confirm_played=False) -> bool:
         return bool(deleted)
 
 
+def unassign_from(referee, match_ids) -> list[Match]:
+    """Take ``referee`` off the ``match_ids`` still to play (hours closed under them, after
+    the host's confirmation), one row at a time so auditlog logs each; the matches it left."""
+    with transaction.atomic():
+        lock_tournament(referee.tournament_id)
+        rows = list(
+            MatchReferee.objects.select_for_update(of=("self",))
+            .filter(
+                referee=referee,
+                match_id__in=list(match_ids),
+                match__status=Match.Status.SCHEDULED,
+            )
+            .select_related("match")
+            .order_by("match__scheduled_start", "match__code", "pk")
+        )
+        for row in rows:
+            row.delete()
+        if rows:
+            Match.objects.filter(pk__in={row.match_id for row in rows}).update(
+                version=F("version") + 1
+            )
+    return [row.match for row in rows]
+
+
 def set_pinned(match, mr_pk, pinned: bool, *, actor=None) -> bool:
     """Pin or unpin one assignment of ``match``; True when the flag changed.
 

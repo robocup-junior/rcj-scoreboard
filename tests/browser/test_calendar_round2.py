@@ -148,3 +148,14 @@ def test_a_shift_previews_in_the_team_view_too(host_page, smoke):
     expect(page.locator(".cal2-shiftghost")).to_have_count(cards.count())
     assert cards.count() >= 2
     expect(page.locator(".cal2-shiftghost").first).to_contain_text("10:30")
+
+
+def test_the_match_panel_names_the_field_in_the_team_view(host_page, smoke):
+    """By Team the columns are teams; the panel still names the match's field."""
+    page = host_page
+    page.set_viewport_size({"width": 1600, "height": 1000})
+    t = smoke.tournament
+    a = place(smoke, "Table A", 10)
+    page.goto(f"/t/{t.slug}/calendar/?day={t.start_date.isoformat()}&by=team")
+    page.locator(f'.cal2-m[data-key="match:{a.pk}"]').first.click()
+    expect(page.locator("[data-match-panel] [data-mp-where]")).to_contain_text("Table A")

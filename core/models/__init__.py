@@ -58,8 +58,11 @@ __all__ = [
     "TIEBREAK_CRITERIA",
     "TIEBREAK_ORDER_DEFAULT",
     "ApplicationMarker",
+    "BadgeKind",
+    "BadgeLayout",
     "CalendarExportLink",
     "ContactKind",
+    "CustomBadge",
     "EventCategory",
     "Field",
     "FieldType",
@@ -91,6 +94,7 @@ __all__ = [
     "Stage",
     "StageEntry",
     "StageRound",
+    "StandingsTemplate",
     "Team",
     "TeamContact",
     "TeamEvent",
@@ -154,6 +158,7 @@ audit_register_site(RegionAdmin)
 audit_register_site(OrganizerRequest)
 
 # Bare imports so migration autodetection sees models living in feature modules.
+from core.badges.models import BadgeKind, BadgeLayout, CustomBadge  # noqa: E402
 from core.ical.models import (  # noqa: E402
     CalendarExportLink,
 )
@@ -176,6 +181,7 @@ from core.people.models import (  # noqa: E402
     VolunteerEvent,
 )
 from core.shorturl import ShortLink  # noqa: E402
+from core.standings_pdf.models import StandingsTemplate  # noqa: E402
 from core.team_events.models import (  # noqa: E402
     EventCategory,
     TeamEvent,
@@ -183,6 +189,7 @@ from core.team_events.models import (  # noqa: E402
     TeamEventUser,
 )
 
+audit_register(StandingsTemplate, tournament="tournament", exclude_fields=["background"])
 audit_register(NotificationSettings, tournament="tournament")
 # A short link sits above any tournament, so its entries are site-scoped (user OK 2026-11-07,
 # ML-09 b). The click counter changes on every visit and is not a change by a person.
@@ -218,6 +225,10 @@ audit_register(
     CalendarExportLink, tournament="tournament", exclude_fields=["token", "last_used_at"]
 )
 audit_register(EventCategory, tournament="tournament")
+# A kind's artwork is a picture: the log says the name of the file, not its bytes.
+audit_register(BadgeKind, tournament="tournament", exclude_fields=["artwork"])
+audit_register(CustomBadge, tournament="tournament")
+audit_register(BadgeLayout, tournament="tournament")
 # The people of a calendar item: each seat row is the record (created, role changed, removed),
 # as ``soccer.MatchReferee`` is a match's referee; the links are not logged on the item.
 audit_register(TeamEventReferee, tournament="teamevent__tournament")

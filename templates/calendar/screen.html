@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="{% static 'css/rcj-theme.css' %}">
   <link rel="stylesheet" href="{% static 'css/rcj-elements.css' %}">
   <link rel="stylesheet" href="{% static 'css/venue_screen.css' %}">
+  <script src="{% static 'js/venue_marquee.js' %}" defer></script>
 </head>
 <body>
 <main class="venue{% if door %} door{% endif %}{% if shape %} screen--{{ shape.size }} screen--{{ shape.orientation }}{% endif %}"{% if shape %} style="--columns: {{ shape.columns }}; --rows: {{ shape.rows }}"{% endif %}>

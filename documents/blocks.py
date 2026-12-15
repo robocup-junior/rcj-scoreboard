@@ -108,11 +108,10 @@ def render_blocks(config, submission, version=None):
     the live draft (the team's own page); with one it is that kept ``SubmissionVersion``, what
     reviewers see. A draft question also carries its ``revision``, the token a save sends back
     as ``base_revision``."""
-    live = (
-        {f.question_id: f for f in submission.files.all()}
-        if version is None and submission.pk
-        else {}
-    )
+    live = {}
+    if version is None and submission.pk:
+        for stored in submission.files.all():
+            live.setdefault(stored.question_id, []).append(stored)
     answers = version.answers if version is not None else submission.answers
     blocks = []
     for block in config.blocks or []:
@@ -120,14 +119,16 @@ def render_blocks(config, submission, version=None):
         for question in block.get("questions", []):
             qid = question["question_id"]
             if version is None:
-                file = live.get(qid)
+                files = live.get(qid, [])
             else:
-                kept = version.file_for(qid)
-                file = {"original_name": kept["original_name"]} if kept else None
+                files = [
+                    {"original_name": kept["original_name"], "index": index}
+                    for index, kept in enumerate(version.files_for(qid))
+                ]
             entry = {
                 **question,
                 "answer": shown_answer(question, answers.get(qid, "")),
-                "file": file,
+                "files": files,
                 "revision": submission.answer_revisions.get(qid, ""),
             }
             if question.get("type") == "choice":

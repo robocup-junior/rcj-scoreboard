@@ -221,8 +221,9 @@ def people_links(snapshot, slug, view_name, application_count, *, slot_manager=F
 
 
 def has_application_page(user, slug, is_referee) -> bool:
-    """Whether ``/volunteer/`` shows ``user`` more than a closed notice: a referee, an applied or
-    approved person always, a declined one only while requests are open."""
+    """Whether ``/volunteer/`` shows ``user`` more than a closed notice: a referee, an applied
+    person always, an approved one while the tournament is public and not archived, a declined
+    one only while requests are open."""
     if is_referee:
         return True
     person = (
@@ -230,7 +231,10 @@ def has_application_page(user, slug, is_referee) -> bool:
     )
     if person is None:
         return False
-    return person.status != Person.Status.DECLINED or person.tournament.accepts_volunteer_requests
+    tournament = person.tournament
+    if person.status == Person.Status.APPROVED:
+        return tournament.is_public and not tournament.is_archived
+    return person.status == Person.Status.APPLIED or tournament.accepts_volunteer_requests
 
 
 def _tournament_context(user, slug, is_region_admin, request, match):

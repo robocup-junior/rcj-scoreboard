@@ -109,9 +109,7 @@ class ScreenVisibleMixin(PublicOrMemberMixin):
     def previewing(self) -> bool:
         """``preview=1`` from someone who may manage screens: shown while the tournament is
         private too. Still public data only."""
-        return (
-            self.request.GET.get("preview") == "1" and Cap.TOURNAMENT_SETTINGS in self.staff.caps()
-        )
+        return self.request.GET.get("preview") == "1" and Cap.SCREENS_MANAGE in self.staff.caps()
 
     def ensure_visible(self, request):
         super().ensure_visible(request)

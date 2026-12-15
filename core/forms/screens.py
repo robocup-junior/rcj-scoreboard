@@ -3,7 +3,7 @@
 from django import forms
 
 from core.calendar.screen_setting import DEFAULT_PANELS, PANELS
-from core.models import League, Screen, ScreenConfig, ScreenGroup
+from core.models import Screen, ScreenConfig, ScreenGroup
 from core.web.widgets import PickGroup, PickList
 
 
@@ -22,11 +22,14 @@ def _sport_group(league) -> PickGroup:
 
 
 class _TournamentForm(forms.ModelForm):
-    """Pins the row to ``tournament`` and refuses a name another row of it already has."""
+    """Pins the row to ``tournament`` and refuses a name another row of it already has. Its
+    choices are the leagues, configurations and groups of ``scope``
+    (``core.views.screens.ScreenScope``): those the caller may manage."""
 
-    def __init__(self, *args, tournament, **kwargs):
+    def __init__(self, *args, tournament, scope, **kwargs):
         super().__init__(*args, **kwargs)
         self.tournament = tournament
+        self.scope = scope
         self.instance.tournament = tournament
 
     def clean_name(self):
@@ -37,7 +40,7 @@ class _TournamentForm(forms.ModelForm):
         return name
 
     def config_field(self, name):
-        self.fields[name].queryset = self.tournament.screen_configs.all()
+        self.fields[name].queryset = self.scope.configs
 
 
 def _config_picker():
@@ -83,9 +86,7 @@ class ScreenConfigForm(_TournamentForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         leagues = self.fields["leagues"]
-        leagues.queryset = League.objects.filter(tournament=self.tournament).order_by(
-            "order", "name"
-        )
+        leagues.queryset = self.scope.leagues.order_by("order", "name")
         leagues.error_messages["required"] = "Tick at least one league."
 
     def clean_panels(self):
@@ -125,6 +126,6 @@ class ScreenForm(_TournamentForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         group = self.fields["group"]
-        group.queryset = self.tournament.screen_groups.all()
+        group.queryset = self.scope.groups
         group.empty_label = "No group"
         self.config_field("configs")

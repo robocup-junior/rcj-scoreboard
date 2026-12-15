@@ -73,7 +73,7 @@ def test_apply_with_ranked_roles_and_languages_then_the_approved_role_shows_in_t
 
     _sign_in(context, live_server, applicant)
     page.goto(home)
-    expect(_sidebar(page).get_by_role("link", name="My matches")).to_have_count(0)
+    expect(_sidebar(page).get_by_role("link", name="My schedule")).to_have_count(0)
     page.goto(_url("volunteer_form", tournament))
     page.get_by_label("First name", exact=True).fill("Vera")
     page.get_by_label("Last name", exact=True).fill("Newcomer")
@@ -122,7 +122,7 @@ def test_apply_with_ranked_roles_and_languages_then_the_approved_role_shows_in_t
 
     _sign_in(context, live_server, applicant)
     page.goto(home)
-    expect(_sidebar(page).get_by_role("link", name="My matches").first).to_be_visible()
+    expect(_sidebar(page).get_by_role("link", name="My schedule").first).to_be_visible()
 
 
 def test_decline_moves_the_application_to_declined_and_tells_the_applicant(
