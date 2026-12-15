@@ -724,7 +724,7 @@ def route_class(route: Route) -> str:
     raise AssertionError(
         f"{route.label} ({view.__module__}.{view.__name__}) is not classified: give the view "
         "`required_caps` and pin it in CAPABILITIES, or list it in PUBLIC, EXCEPTIONS or TOKEN "
-        "in core/tests/access_matrix_declarations.py"
+        "in a part of core/tests/access_matrix_declarations/"
     )
 
 

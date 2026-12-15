@@ -11,8 +11,8 @@ The URL resolver is walked, so a new route cannot ship without a decision:
   own rule, team-link and key views in ``TOKEN``, root-mounted routes in ``GLOBAL``;
 * any other route fails ``test_every_route_is_classified``, naming the route.
 
-The lists live in ``access_matrix_declarations.py``; the route walk, the callers and the
-expected outcomes in ``access_matrix_helpers.py``.
+The lists live in the parts of the ``access_matrix_declarations`` package, one module per area;
+the route walk, the callers and the expected outcomes in ``access_matrix_helpers.py``.
 
 POSTs send an empty body, and every request runs in a rolled-back savepoint, so a permitted delete
 leaves the world intact for the next request. Only allow-vs-deny is checked: allowed means "not a
