@@ -27,7 +27,7 @@ from documents.graphs.parts import (
     parts_of,
     question_rows,
 )
-from documents.graphs.templates import uid_of
+from documents.graphs.templates import made_from
 
 PLACEHOLDER_IN = re.compile(r"^(Document|Interview)( \d+)? in %$")
 
@@ -90,18 +90,16 @@ def _roles(graph) -> set[str]:
     }
 
 
-def _bindings(roles, parts) -> dict:
-    """``{role: Part | None}``: a template role is the one part made from that template; the n-th
-    ``kind#n`` role is the league's n-th part of that kind that no template role took."""
-    made_from: dict = {}
-    for part in parts:
-        if part.judged and (uid := uid_of(part.item)):
-            made_from.setdefault((part.kind, uid), []).append(part)
+def _bindings(roles, parts, made) -> dict:
+    """``{role: Part | None}``: a template role is the part of the one document or interview made
+    from that template (``made``: ``templates.made_from``), none when there are none or several;
+    the n-th ``kind#n`` role is the league's n-th part of that kind that no template role took."""
+    part_of = {(p.kind, p.item.pk): p for p in parts if p.judged}
     out = {}
     for role in roles:
         if match := TEMPLATE_ROLE.match(role):
-            found = made_from.get((match[1], match[2]), [])
-            out[role] = found[0] if len(found) == 1 else None
+            items = made.get((match[1], match[2]), [])
+            out[role] = part_of.get((match[1], items[0].pk)) if len(items) == 1 else None
     taken = {p.key for p in out.values() if p is not None}
     by_kind = {
         kind: [p for p in parts if p.kind == kind and p.key not in taken]
@@ -309,7 +307,7 @@ def adopt(definition, league, parts=None) -> dict:
     """A copy of the library graph ``definition`` for ``league``'s parts (``parts_of(league)``)."""
     graph = copy.deepcopy(definition)
     parts = parts_of(league) if parts is None else parts
-    bindings = _bindings(_roles(graph), parts)
+    bindings = _bindings(_roles(graph), parts, made_from(league))
     doomed = set()
     for role, part in bindings.items():
         if part is None:

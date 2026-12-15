@@ -22,7 +22,7 @@ from documents.graphs.parts import DOCUMENT, INTERVIEW, parts_of
 from documents.models import Document, DocumentType
 from interviews.models import Interview, InterviewTemplate
 
-NOT_IN_LIBRARY = " (not in the site library)"
+NOT_IN_LIST = " (not in the pick list)"
 IN_GRAPH = " (in the graph)"
 #: The positions a site graph can name besides templates: the league's n-th document or interview.
 POSITIONS = ("document#1", "document#2", "document#3", "interview#1")
@@ -30,10 +30,19 @@ PLACEHOLDER = re.compile(r"^(Document|Interview)( \d+)?$")
 KIND_NAMES = {DOCUMENT: "document", INTERVIEW: "interview"}
 
 
-def uid_of(item) -> str | None:
-    """The uid of the template a league's Document or Interview was made from, or ``None``."""
-    template = item.template if isinstance(item, Interview) else item.type
-    return str(template.uid) if template is not None else None
+def made_from(league) -> dict[tuple[str, str], list]:
+    """``{(kind, template uid): [the league's documents or interviews made from it]}``, every one
+    of them, counting or not."""
+    out: dict = {}
+    for document in Document.objects.filter(league=league, type__isnull=False).select_related(
+        "type"
+    ):
+        out.setdefault((DOCUMENT, str(document.type.uid)), []).append(document)
+    for interview in Interview.objects.filter(league=league, template__isnull=False).select_related(
+        "template"
+    ):
+        out.setdefault((INTERVIEW, str(interview.template.uid)), []).append(interview)
+    return out
 
 
 def _site_templates(kind):
@@ -78,7 +87,7 @@ def library_choices(item, node, graph) -> list:
     )
     known = set(flat_choices(groups))
     return [
-        *([] if not stored or stored in known else [(stored, stored + NOT_IN_LIBRARY)]),
+        *([] if not stored or stored in known else [(stored, stored + NOT_IN_LIST)]),
         *groups,
     ]
 
@@ -116,12 +125,14 @@ def library_problems(graph) -> list[Problem]:
         for model in (DocumentType, InterviewTemplate)
         for uid in model.objects.filter(tournament__isnull=True).values_list("uid", flat=True)
     }
+    named: dict = {}
     for node in graph["nodes"]:
         part = _part(node)
         if node["type"] != "assessed" or not part or ROLE.match(part):
             continue
         match = TEMPLATE_ROLE.match(part)
         if match and match[2] in known:
+            named.setdefault(part, []).append(node["id"])
             continue
         what = "a template that is no longer in the site library" if match else f"“{part}”"
         problems.append(
@@ -133,14 +144,18 @@ def library_problems(graph) -> list[Problem]:
                 nodes=[node["id"]],
             )
         )
+    problems += [
+        Problem(
+            "note",
+            "template-twice",
+            "Several nodes name the same template: a league cannot tell them apart, so give "
+            "each its own template.",
+            nodes=ids,
+        )
+        for ids in named.values()
+        if len(ids) > 1
+    ]
     return problems
-
-
-def _items(league, kind, uid):
-    """The league's documents (or interviews) made from the template ``uid``."""
-    if kind == DOCUMENT:
-        return list(Document.objects.filter(league=league, type__uid=uid).order_by("order", "pk"))
-    return list(Interview.objects.filter(league=league, template__uid=uid).order_by("pk"))
 
 
 def template_problems(definition, league) -> list[Problem]:
@@ -148,6 +163,7 @@ def template_problems(definition, league) -> list[Problem]:
     take: no document made from the template, several (none is taken: no silent wrong match), or
     one that does not count toward the ranking."""
     counting = {(p.kind, p.item.pk) for p in parts_of(league) if p.judged}
+    made = made_from(league)
     problems = []
     seen = set()
     for node in definition["nodes"]:
@@ -157,7 +173,7 @@ def template_problems(definition, league) -> list[Problem]:
         seen.add(match[0])
         kind, uid = match[1], match[2]
         name = _template_name(kind, uid, node.get("label") or "a template")
-        items = _items(league, kind, uid)
+        items = made.get((kind, uid), [])
         label = KIND_NAMES[kind]
         if not items:
             code, message = (

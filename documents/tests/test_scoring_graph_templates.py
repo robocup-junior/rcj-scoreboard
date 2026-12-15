@@ -91,6 +91,10 @@ def test_a_template_with_no_single_counting_document_is_left_out_and_said_so(
     made = []
     if arrangement == "several":
         made = [add_document(league, copy, "One"), add_document(league, copy, "Two")]
+    elif arrangement == "several_one_counting":
+        made = [add_document(league, copy, "One"), add_document(league, copy, "Two")]
+        made[1].counts_toward_ranking = False
+        made[1].save()
     elif arrangement == "not_counting":
         made = [add_document(league, copy)]
         made[0].counts_toward_ranking = False
@@ -100,11 +104,13 @@ def test_a_template_with_no_single_counting_document_is_left_out_and_said_so(
     adopted = adopt.adopt(graph, league)
 
     # Never a guess: no node holds a document of the template; the ones that count join unwired.
-    taken = {f"document:{d.pk}" for d in made} if arrangement == "several" else set()
+    taken = (
+        {f"document:{d.pk}" for d in made if d.counts_toward_ranking} if len(made) > 1 else set()
+    )
     assert set(picks(adopted)) == {f"document:{other.pk}"} | taken
     [problem] = templates.template_problems(graph, league)
     assert problem.code == code
-    if arrangement == "several":
+    if len(made) > 1:
         assert "One" in problem.message and "Two" in problem.message
 
 
@@ -157,8 +163,11 @@ def test_a_node_with_hand_filled_text_or_a_deleted_template_is_flagged_and_a_pos
     gone = DocumentTypeFactory()
     kept = DocumentTypeFactory()
     gone.delete()
-    graph = site_graph("document#2", role(gone), role(kept), "Poster of the year", prefix="n")
+    graph = site_graph(
+        "document#2", role(gone), role(kept), "Poster of the year", role(kept), prefix="n"
+    )
 
     problems = templates.library_problems(graph)
 
-    assert [p.nodes for p in problems] == [["n1_item"], ["n3_item"]]
+    # The text and the deleted template; the two nodes on one template; a position is fine.
+    assert sorted(p.nodes for p in problems) == [["n1_item"], ["n2_item", "n4_item"], ["n3_item"]]

@@ -155,6 +155,19 @@ def test_import_finds_a_template_by_uid_before_name_and_keeps_the_uid_it_has():
     assert DocumentType.objects.get(name=other["name"]).late_penalty_percent == 3
 
 
+def test_one_site_template_takes_one_file_row_even_when_a_second_matches_its_old_name():
+    ensure_site_library()
+    data = _bundled()
+    first = data["templates"][0]
+    old_name = first["name"]
+    second = {**first, "uid": str(uuid.uuid4())}  # a new template that has the old name
+    first["name"] = "Renamed"
+    data["templates"] = [second, first]  # the name match comes first in the file
+    assert import_library(json.dumps(data)) == (1, 1)
+    assert DocumentType.objects.filter(tournament__isnull=True, name=old_name).count() == 1
+    assert DocumentType.objects.get(uid=first["uid"]).name == "Renamed"
+
+
 def test_a_file_with_a_bad_or_repeated_uid_is_refused_whole():
     data = _bundled()
     entries = data["templates"]

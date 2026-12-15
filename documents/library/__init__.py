@@ -166,11 +166,20 @@ def import_library(raw: bytes | str) -> tuple[int, int]:
     """Add or update the site templates of a file; ``(added, updated)``."""
     added = updated = 0
     site = DocumentType.objects.filter(tournament__isnull=True).order_by("id")
-    for row in parse(raw):
-        existing = (
-            site.filter(uid=row.uid).first()
-            or site.filter(name=row.name, year=row.year, audience=row.audience).first()
-        )
+    rows = parse(raw)
+    # Every uid match first, so a row that matches by name never takes a template a later row
+    # matches by uid (a site template takes exactly one file row).
+    by_uid = {t.uid: t for t in site.filter(uid__in=[r.uid for r in rows])}
+    taken = {t.pk for t in by_uid.values()}
+    for row in rows:
+        existing = by_uid.get(row.uid)
+        if existing is None:
+            existing = (
+                site.exclude(pk__in=taken)
+                .filter(name=row.name, year=row.year, audience=row.audience)
+                .first()
+            )
+            taken |= {existing.pk} if existing else set()
         if existing is None:
             row.save()
             added += 1
