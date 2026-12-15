@@ -236,38 +236,37 @@ class MatchEditView(MatchEditAccessMixin, View):
 
     def post(self, request, *args, **kwargs):
         match = self.get_match()
-        submitted = parse_version(request.POST)
-        stale = submitted is not None and submitted != match.version
+        resolution = request.POST.get("resolution", "manual")
+        if resolution not in RESOLUTIONS:
+            logger.warning("Unknown resolution %r on MatchEditView POST; using manual.", resolution)
+            resolution = "manual"
+        # On "Keep mine" the re-posted status may be illegal now; shadow validation decides.
+        form = MatchResultForm(
+            request.POST, instance=match, strict_choices=resolution != "keep_mine"
+        )
 
         # Checked before the resolution flag: a forged keep_mine must not bump the
         # version of a terminal row via cancelled->cancelled.
         if match.status in TERMINAL_STATUSES:
-            if stale:
+            if form.stale:
                 return self._render_conflict(request, match, _raw_user_submission(request.POST))
             return self.dashboard(
                 f"{match.code} is {match.get_status_display()!s}. A committee member or host "
                 f"must reopen it before a new result can be entered."
             )
 
-        resolution = request.POST.get("resolution", "manual")
-        if resolution not in RESOLUTIONS:
-            logger.warning("Unknown resolution %r on MatchEditView POST; using manual.", resolution)
-            resolution = "manual"
         if resolution == "use_theirs":
             messages.success(request, f"Kept the existing result for {match.code}.")
             return self.dashboard()
         if resolution == "keep_mine":
-            # The re-posted status may be illegal now; shadow validation decides instead.
-            form = MatchResultForm(request.POST, instance=match, strict_choices=False)
             if not form.is_valid():
                 return self._render_conflict(request, match, _raw_user_submission(request.POST))
             # "Keep mine" keeps my submission's clock (the lost press), not this click's.
             return self._commit(
                 request, match, form, request.POST.get("my_device_submitted_at", "")
             )
-        if stale:
+        if form.stale:
             return self._render_conflict(request, match, _raw_user_submission(request.POST))
-        form = MatchResultForm(request.POST, instance=match)
         if not form.is_valid():
             return self._render_form(request, match, form)
         return self._commit(request, match, form)
@@ -284,8 +283,8 @@ class MatchEditView(MatchEditAccessMixin, View):
     def _render_conflict(self, request, match, user_submission):
         """409 page: current row vs the user's entry, with the form pre-filled from the latter."""
         current = Match.objects.select_related("reported_by").get(pk=match.pk)
-        form = MatchResultForm(instance=current)
-        form.initial.update({**user_submission, "version": current.version})
+        form = MatchResultForm(instance=current)  # its token is the current version
+        form.initial.update(user_submission)
         other_editor, other_timestamp = self._last_editor_info(current, request.user)
         # The clock of the press that lost the race goes along with "Keep mine" only.
         device_time = parse_device_time(request.POST.get("device_submitted_at"))

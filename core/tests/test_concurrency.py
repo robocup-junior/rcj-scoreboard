@@ -172,10 +172,9 @@ def test_project_model_forms_use_the_shared_guard():
 
     from core.forms.stage import StageEntryBulkForm
     from core.forms.team import TeamContactForm
-    from soccer.forms import MatchResultForm
 
-    # These are checked as a group, or in the conditional UPDATE itself.
-    commands = {StageEntryBulkForm, TeamContactForm, MatchResultForm}
+    # These are checked as a group with their page.
+    commands = {StageEntryBulkForm, TeamContactForm}
     unexpected = []
     for form in forms.ModelForm.__subclasses__():
         app = apps.get_containing_app_config(form.__module__)
