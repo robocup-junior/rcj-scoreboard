@@ -252,6 +252,19 @@ The PDF is drawn on the server with ReportLab, in Source Sans Pro (from the
 `font-source-sans-pro` package) and the built-in CJK fonts; the image has no extra system
 packages to install.
 
+## Notes for the Documents deadline bar (#650)
+
+The optional deadline for new documents lives on each league. Before the first production
+deploy we keep these columns in core `0001_initial`. On databases that already applied it,
+run this once before starting the new code. Existing documents keep their deadlines.
+Keep the blank zone default so the previous version can still create leagues after a rollback.
+
+```sql
+ALTER TABLE core_league
+    ADD COLUMN document_deadline timestamp with time zone,
+    ADD COLUMN document_deadline_zone varchar(64) NOT NULL DEFAULT '';
+```
+
 ## Notes for the round-robin legs release
 
 A round robin can have 1 to 10 legs (a triple round robin is 3). Until the first production deploy
