@@ -37,6 +37,7 @@ from soccer.models import (
 from soccer.publish.todo import publish_changes_item
 from soccer.referees.conflict_alerts import open_conflicts
 from soccer.results.team_notes import pending_reviews
+from soccer.results.todo import note_review_items
 from soccer.schedule import warnings as registry
 from soccer.schedule.clash_notices import clash_notices
 from soccer.schedule.problems import outside_hours
@@ -380,33 +381,7 @@ def _with_stages(out, league, ctx, data, stages) -> list[TodoItem]:
     out.extend(_rest_prediction_items(league, stages, ctx, data))
     out.extend(_publish_next_round_items(league, stages, ctx, data))
     out.extend(_overall_results_items(league, stages, ctx, data))
-    for match in data.note_reviews:
-        if match.stage.league_id != league.pk:
-            continue
-        out.append(
-            ctx.item(
-                key=f"league:{league.pk}:match_note:{match.pk}",
-                league=league,
-                stage=match.stage,
-                phase=PHASE_STAGES,
-                step="match_note",
-                title=f"Review the note on match {match.code}",
-                hint=(
-                    f"{match.home_label} vs {match.away_label}. "
-                    "Decide what the next referees should see."
-                ),
-                url=reverse(
-                    "soccer:match_note_review",
-                    kwargs={"slug": ctx.tournament.slug, "number": match.number},
-                ),
-                cap=Cap.RESULTS_CORRECT,
-                required=True,
-                requires_confirmation=True,
-                during_event=True,
-                due=match.next_kickoff,
-                done=False,
-            )
-        )
+    out.extend(note_review_items(league, ctx, data.note_reviews))
     out.extend(_referee_conflict_items(league, stages, ctx, data))
     out.extend(_withdrawn_items(league, stages, ctx, data))
     out.extend(_played_untimed_items(league, stages, ctx, data))
