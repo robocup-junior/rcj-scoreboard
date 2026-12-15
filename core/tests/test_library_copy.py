@@ -42,7 +42,7 @@ class Library:
 
 def _documents_make():
     ensure_site_library()
-    return DocumentType.objects.get(tournament__isnull=True, name="Poster")
+    return DocumentType.objects.get(tournament__isnull=True, name="Poster (PDF upload)")
 
 
 def _documents_snapshot(row):

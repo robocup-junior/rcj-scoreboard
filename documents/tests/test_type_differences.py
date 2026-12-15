@@ -17,17 +17,46 @@ from documents.models import (
     ReviewQuestion,
     Submission,
 )
-from documents.tests.factories import SubmissionFactory, add_document, seed_item
+from documents.tests.factories import (
+    SubmissionFactory,
+    add_document,
+    seed_item,
+    tournament_type,
+)
 from documents.types import _fields_of, type_differences, update_from_template
 
 pytestmark = pytest.mark.django_db
 
 
-def test_a_changed_hand_in_is_named(league):
+@pytest.mark.parametrize("setting", [("formats", ["png"]), ("max_file_mb", 1), ("max_files", 3)])
+def test_a_changed_upload_setting_is_a_difference_in_blocks(league, setting):
     config, _ = seed_item(league, "poster")
-    config.hand_in = "link"
+    key, value = setting
+    config.blocks[0]["questions"][0][key] = value
     config.save()
-    assert "hand_in" in type_differences(config)
+    assert type_differences(config) == ["blocks"]
+
+
+def test_a_block_without_a_weight_has_the_default_weight_of_one(league):
+    config, _ = seed_item(league, "poster")
+    config.blocks[0]["weight"] = 1
+    config.save()
+    assert type_differences(config) == []
+    config.blocks[0]["weight"] = 2
+    config.save()
+    assert type_differences(config) == ["blocks"]
+
+
+def test_the_teams_of_a_teams_as_options_question_are_no_difference(league):
+    TeamFactory(league=league)
+    template = tournament_type(league.tournament, "community_award")
+    template.blocks[0]["questions"][0]["teams_as_options"] = True
+    template.save()
+    config = add_document(league, template)
+    assert config.blocks[0]["questions"][0]["options"] and type_differences(config) == []
+    config.blocks[0]["questions"][0]["options"] = []
+    config.save()
+    assert type_differences(config) == []
 
 
 def test_a_type_made_unscored_differs_in_scoring(league):
@@ -41,7 +70,7 @@ def test_saving_a_document_without_changes_keeps_it_matching_its_template(client
     user = UserFactory()
     TournamentMembership.objects.create(user=user, tournament=league.tournament, role="host")
     client.force_login(user)
-    for key in ("tdp", "video"):  # a form and a link hand-in: the page fills in default formats
+    for key in ("tdp", "video"):
         config, _ = seed_item(league, key)
         form = DocumentForm(instance=config, tournament=league.tournament)
         # What the browser posts: every field as the page shows it (an unticked box sends nothing).
@@ -94,8 +123,6 @@ def _edit_general_blocks_and_rubric(config):
     config.late_penalty_percent = 10
     config.description = "<p>Our own text</p>"
     config.scoring = {"unscored": True}
-    config.hand_in = "link"
-    config.max_file_mb = 1
     config.blocks = [{"block_id": "x", "title": "Ours", "questions": []}]
     config.save()
     question = ReviewQuestion.objects.filter(review_block__document=config).first()
@@ -260,7 +287,7 @@ def test_a_document_already_named_like_its_template_keeps_the_name(league):
 
 def test_the_update_page_confirms_then_updates(client, league, host):
     config, _ = seed_item(league, "poster")
-    config.hand_in = "link"
+    config.late_penalty_percent = 10
     config.save()
     url = reverse(
         "documents:reset",
@@ -269,4 +296,4 @@ def test_the_update_page_confirms_then_updates(client, league, host):
     assert "Replaced:" in client.get(url).content.decode()
     client.post(url)
     config.refresh_from_db()
-    assert config.hand_in == "file"
+    assert config.late_penalty_percent == 0
