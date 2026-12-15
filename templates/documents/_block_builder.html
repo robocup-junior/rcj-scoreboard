@@ -23,23 +23,22 @@
 
 <template data-question-template>
   <div class="document-question-card border rounded p-3 mb-2">
-    <div class="row g-2 align-items-end">
-      <div class="col-12 col-md-4 col-lg-3">
+    {# One wrapping row: nothing is a fixed-width column, so at any card width the items stack instead of covering each other. #}
+    <div class="d-flex flex-wrap gap-2 align-items-end builder-question-row">
+      <div class="builder-question-type">
         <div class="form-label">Type</div>
         {# A single pick list rendered as a block form field (no popover= : that makes the inline filter-bar button, which grows past its column and covers the title). document_builder.js gives each card's radios their own name and ids (QCARD). #}
         <div data-question-type>{% question_type_choices as question_types %}{% picklist "qtype-QCARD" question_types selected="input" single=True submit=False label="Question type" id="qtype-QCARD" %}</div>
       </div>
-      <div class="col-12 col-md-8 col-lg-5">
+      <div class="builder-question-title">
         <label class="form-label">Question title / text</label>
         <input type="text" class="form-control form-control-sm" data-question-title>
       </div>
-      <div class="col-6 col-md-3 col-lg-2 d-flex align-items-end" data-question-required-wrap>
-        <div class="form-check">
-          <input class="form-check-input" type="checkbox" data-question-required>
-          <label class="form-check-label">Required</label>
-        </div>
+      <div class="form-check mb-1 text-nowrap" data-question-required-wrap>
+        <input class="form-check-input" type="checkbox" data-question-required>
+        <label class="form-check-label">Required</label>
       </div>
-      <div class="col-6 col-md-9 col-lg-2 d-flex flex-nowrap gap-1 justify-content-end align-items-end ms-auto">
+      <div class="d-flex flex-nowrap gap-1 ms-auto">
         <button type="button" class="btn btn-sm btn-outline-secondary" data-move-question="-1" title="Move up">&uarr;</button>
         <button type="button" class="btn btn-sm btn-outline-secondary" data-move-question="1" title="Move down">&darr;</button>
         <button type="button" class="btn btn-sm btn-outline-danger" data-remove-question title="Remove">&times;</button>

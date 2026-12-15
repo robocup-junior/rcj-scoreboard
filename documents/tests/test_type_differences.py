@@ -37,6 +37,16 @@ def test_a_changed_upload_setting_is_a_difference_in_blocks(league, setting):
     assert type_differences(config) == ["blocks"]
 
 
+def test_a_block_without_a_weight_has_the_default_weight_of_one(league):
+    config, _ = seed_item(league, "poster")
+    config.blocks[0]["weight"] = 1
+    config.save()
+    assert type_differences(config) == []
+    config.blocks[0]["weight"] = 2
+    config.save()
+    assert type_differences(config) == ["blocks"]
+
+
 def test_the_teams_of_a_teams_as_options_question_are_no_difference(league):
     TeamFactory(league=league)
     template = tournament_type(league.tournament, "community_award")

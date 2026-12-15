@@ -246,6 +246,8 @@ main .table:has(.pl-pop-panel:not([hidden]):not([popover])) { overflow: visible;
 .builder-weight-text { font-size: .8rem; }
 .builder-max-length { max-width: 10rem; }
 .builder-choice-max { width: 5rem; }
+.builder-question-type { flex: 0 0 13rem; max-width: 100%; }
+.builder-question-title { flex: 1 1 16rem; min-width: 0; }
 
 /* ═══ Components (docs/DESIGN.md "Page layout components"):
    page header -> {% page_tabs %} -> filter bar -> {% card %}s ═══ */

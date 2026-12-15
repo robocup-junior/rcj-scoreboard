@@ -202,11 +202,13 @@ def rubric_signature(payload) -> list:
     ]
 
 
-def _blocks_without_teams(blocks):
-    """``blocks`` with the options of the choice questions that take teams as options left out:
-    a document has its league's teams there, a template none."""
+def _comparable_blocks(blocks):
+    """``blocks`` as the template comparison reads them: the options of the choice questions that
+    take teams as options left out (a document has its league's teams there, a template none),
+    and a block without a ``weight`` has the default 1."""
     return [
         {
+            "weight": 1,
             **block,
             "questions": [
                 {k: v for k, v in q.items() if k not in ("options", "import")}
@@ -225,7 +227,7 @@ def _type_values(type: DocumentType) -> dict:
     fields = _fields_of(type)
     return {
         **{key: fields[key] for key in TYPE_FIELDS if key in fields},
-        "blocks": _blocks_without_teams(fields["blocks"]),
+        "blocks": _comparable_blocks(fields["blocks"]),
         "scoring": _scoring_of(fields["scoring"]),
         "rubric": rubric_signature(type.rubric),
     }
@@ -256,7 +258,7 @@ def _document_values(document: Document) -> dict:
     ]
     return {
         **{key: getattr(document, key) for key in TYPE_FIELDS if key != "rubric"},
-        "blocks": _blocks_without_teams(document.blocks),
+        "blocks": _comparable_blocks(document.blocks),
         "scoring": _scoring_of(document.scoring),
         "rubric": rubric_signature(rubric),
         "description": document.description or "",

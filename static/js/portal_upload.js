@@ -91,6 +91,7 @@
         a.href = data.view_url;
         a.target = "_blank";
         a.rel = "noopener";
+        a.setAttribute("aria-label", "Open " + data.name);
         var img = el("img");
         img.src = data.view_url;
         img.alt = "";

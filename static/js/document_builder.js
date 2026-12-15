@@ -59,7 +59,7 @@
       scale: q.scale && typeof q.scale === "object" ? { ...q.scale } : undefined,
       options: Array.isArray(q.options) ? q.options.map((o) => ({ ...o })) : undefined,
       max_choices: q.type !== "select" && Number.isInteger(q.max_choices) && q.max_choices >= 1 ? q.max_choices : 1,
-      exclude_own_team: q.exclude_own_team === undefined ? true : !!q.exclude_own_team,
+      exclude_own_team: !!q.exclude_own_team, // a missing key is false, as the server reads it
       import: q.import && typeof q.import === "object" ? { ...q.import } : null,
     };
   }
@@ -586,18 +586,19 @@
             return out;
           });
           qOut.max_choices = q.max_choices >= 1 ? q.max_choices : 1;
-          qOut.exclude_own_team = !!q.exclude_own_team;
+          if (q.exclude_own_team) qOut.exclude_own_team = true;
           if (q.teams_as_options) qOut.teams_as_options = true;
           if (q.import) qOut.import = q.import;
         }
         return qOut;
       });
-    return blocks.map((block) => ({
-      block_id: block.block_id,
-      title: block.title,
-      weight: block.weight,
-      questions: questionsOut(block),
-    }));
+    return blocks.map((block) => {
+      const out = { block_id: block.block_id, title: block.title };
+      // Written only when it is not the default of 1, so a plain save adds no key a template lacks.
+      if (block.weight !== 1) out.weight = block.weight;
+      out.questions = questionsOut(block);
+      return out;
+    });
   }
 
   const json = window.BuilderCommon.mountJsonToggle({
