@@ -259,7 +259,9 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
             "stage": stage,
             "map": map_,
             "form": form,
-            "map_definition": normalizer(map_.definition or {}, instance=map_),
+            # A refused save (a newer save meanwhile, or an error) shows the draft's tiles.
+            "map_definition": (form.is_bound and form.cleaned_data.get("definition_json"))
+            or normalizer(map_.definition or {}, instance=map_),
             "import_form": import_form_class(instance=map_),
             "caps": caps,
             "save_as_stages": save_as,

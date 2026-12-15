@@ -150,6 +150,41 @@ def test_map_editor_post_persists_cms_definition_columns_and_tiles(client):
     assert "cells" not in map_.definition
 
 
+def test_a_stale_map_save_keeps_the_drafted_tiles_on_the_page(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    map_ = RescueMapFactory(stage=stage, width=4, length=4)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    url = _map_editor_url(tournament, stage.league, stage, map_)
+    token = client.get(url).context["form"]["token"].value()
+    map_.name = "Saved elsewhere"
+    map_.save()
+
+    definition = _cms_map_definition()
+    resp = client.post(
+        url,
+        {
+            "token": token,
+            "name": "My draft",
+            "width": definition["width"],
+            "length": definition["length"],
+            "height": definition["height"],
+            "duration_seconds": definition["duration"],
+            "live_victims": 0,
+            "dead_victims": 0,
+            "definition_json": json.dumps(definition),
+        },
+    )
+
+    assert resp.status_code == 409
+    assert b"data-stale-reload" in resp.content
+    assert resp.context["map_definition"]["tiles"]["1,0,1"]["items"]["speedbumps"] == 1
+    map_.refresh_from_db()
+    assert map_.name == "Saved elsewhere" and "1,0,1" not in (map_.definition or {}).get(
+        "tiles", {}
+    )
+
+
 @pytest.mark.parametrize(
     "locked_status",
     [
