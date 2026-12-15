@@ -505,7 +505,7 @@ In addition to Django request counts and latencies, use these PromQL queries.
   in to each mailbox a live tournament reads, stores the unread e-mails as enquiries and
   marks them read. It sends nothing. Run it every few minutes on a cron line of its own, for
   example `*/5 * * * * docker exec <web> python manage.py fetch_enquiry_mail`, not chained to
-  the two commands above: a mail server that hangs (each call gives up after 20 s)
+  either command above: a mail server that hangs (each call gives up after 20 s)
   must not delay the notifications. A mailbox that cannot be read is noted on the
   tournament's "Enquiry mailbox" page and tried again on the next run; the next mailbox is
   still read. An e-mail that cannot be processed (it names no sender address, or storing it

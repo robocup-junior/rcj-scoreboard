@@ -2,8 +2,8 @@
 volunteers may approve and close on, the draft reminder and whether volunteers get a T-shirt.
 Choosing the international mode turns peer approval (``volunteers_may_decide_requests``) off:
 there the two sides decide. An organizer may turn it on again afterwards. The hold and the
-reminder take at least one hour or day: a zero hold would accept at once, and a zero-day
-reminder would go out on every run."""
+reminder take at least one hour or day: a zero hold would accept at once, and a zero-day reminder
+would go out on every run."""
 
 from django import forms
 
