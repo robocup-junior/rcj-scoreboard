@@ -171,9 +171,11 @@ keeps the tests that ran a changed function or rendered a changed template, ever
 does not know, and changed test files in full. A change to settings, models, migrations,
 `urls.py`, `conftest.py` or the lockfile runs everything, and so does a selection of more than
 60% of the tests. Other non-Python files follow `tests/impact_rules.toml`; a file no rule covers
-runs everything. The `sweep` tests are skipped unless you add `--with-sweeps -m ""`, and browser
-tests never run. The selection and what each changed file selected are written to
-`~/.cache/rcj-impact/state/`.
+runs everything. A change in a file with a `functools.cache` function, or to a function called
+from module-level code or `AppConfig.ready`, selects more tests, and code run by a module- or
+session-scoped fixture counts for every test that requests it. The `sweep` tests are skipped
+unless you add `--with-sweeps -m ""`, and browser tests never run. The selection and what each
+changed file selected are written to `~/.cache/rcj-impact/state/`.
 
 The plugin also works without the script: `uv run pytest --impact-record -n auto` records
 `.impact/map.json.gz` on a clean checkout, `uv run pytest --impact -n auto` runs the tests
@@ -184,18 +186,9 @@ there too).
 
 **A selected run is a progress signal, not a gate.** It can miss failures that coverage
 cannot see: code that runs at import time, behaviour reached through a name in a string, a
-template no test renders, PostgreSQL-only behaviour (the map is recorded on SQLite), or a data
-file without a rule. CI still runs the full suite on every push and PR. When a selected run
-misses a failure, add a rule to `tests/impact_rules.toml`.
-
-How well it finds older tests was checked with planted faults, one at a time, over 455 tests of
-two apps. Eleven faults in Python code, a test helper, templates and JavaScript found no miss.
-Seven more, aimed at what coverage sees badly, found three kinds of miss: a function memoised
-with `functools.cache`, a function called while the app starts up, and code run once by a
-module-scoped fixture. Each is now handled (a change in a file with a memoised function, or of a
-function called from module-level code or `AppConfig.ready`, selects wider; code run by a
-module- or session-scoped fixture counts for every test that requests it) and re-measured
-with no miss. That is a small sample, not a guarantee.
+template that no test in the suite renders, PostgreSQL-only behaviour (the map is recorded on
+SQLite), or a data file without a rule. CI still runs the full suite on every push and PR. When
+a selected run misses a failure, add a rule to `tests/impact_rules.toml`.
 
 Test settings notes: `[tool.pytest_env]` in `pyproject.toml` pins a
 test secret key, `testserver` host, and the plain static-files backend
