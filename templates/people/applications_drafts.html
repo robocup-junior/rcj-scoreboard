@@ -1,6 +1,6 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load ui %}
-{# The Drafts tab of Volunteer applications: who started and did not send, and who reminded them when. Needs tabs, drafts, last_reminder. #}
+{# The Drafts tab of Volunteer applications: who started and did not send, and who reminded them when. Needs tabs, drafts, last_reminder and closed (core.people.applications.applications_closed: no reminders then). #}
 
 {% block tournament_content %}
 {% include "_back_link.html" %}
@@ -9,6 +9,9 @@
 <p class="small mb-2">These people started an application and did not send it. You cannot read a draft.</p>
 {% url 'tournament:applications_remind_drafts' slug=tournament.slug as remind_action %}
 {% if drafts %}
+{% if closed %}
+<p class="small mb-2" data-drafts-closed>Applications closed on {{ tournament.volunteer_applications_close_on|date:"j M Y" }}, so drafts get no more reminders.</p>
+{% else %}
 {% card title="Remind drafts" %}
   <p class="card-intro">Sends the text Draft reminder to {% if drafts|length == 1 %}the person{% else %}all {{ drafts|length }} people{% endif %} below.{% if last_reminder %} Last sent {% if last_reminder.last_reminded_by %}by {{ last_reminder.last_reminded_by.email }}{% else %}by the timer{% endif %} on {{ last_reminder.last_reminded_at|date:"j M, H:i" }}.{% endif %} Nobody gets two reminders on one day.</p>
   {% card_actions %}
@@ -19,6 +22,7 @@
     </form>
   {% endcard_actions %}
 {% endcard %}
+{% endif %}
 <div class="table-wrap">
   <table class="table table-sm align-middle stack">
     <thead>
@@ -38,11 +42,13 @@
           <td data-label="Last saved">{{ draft.updated_at|date:"j M, H:i" }}</td>
           <td data-label="Reminded">{% if draft.last_reminded_at %}{{ draft.last_reminded_at|date:"j M, H:i" }}<div><small class="text-muted">{% if draft.last_reminded_by %}by {{ draft.last_reminded_by.email }}{% else %}by the timer{% endif %}</small></div>{% else %}<span class="text-muted">—</span>{% endif %}</td>
           <td class="text-end stack-actions" data-label="">
+            {% if not closed %}
             <form method="post" action="{{ remind_action }}" class="d-inline">
               {% csrf_token %}
               <input type="hidden" name="next" value="{{ request.get_full_path }}">
               <button class="btn btn-sm btn-outline-secondary" type="submit" name="draft" value="{{ draft.pk }}">Remind</button>
             </form>
+            {% endif %}
           </td>
         </tr>
       {% endfor %}

@@ -6,8 +6,9 @@ An application is a ``Person`` who applied (``applied_at``): waiting with status
 own sport (``Person.wished_sports``: the wished leagues' and roles' sports and the join link's
 disciplines), and any with no wishes and no link discipline; one wishing only for roles of no
 sport is the organizers' alone (Ruling AM). If the tournament allows it
-(``volunteers_may_decide_requests``, on by default), an approved volunteer of the tournament
-decides the applications of their own sport too: those whose wished sports include a sport of a
+(``volunteers_may_decide_requests``, on by default and turned off when the organizers choose the
+international mode), an approved volunteer of the tournament decides the applications of their
+own sport too: those whose wished sports include a sport of a
 role they hold (a referee holds the Referee role, so soccer), and gives only roles of that sport
 they hold themselves (Ruling AW). Nobody decides their own application.
 
@@ -27,8 +28,8 @@ from core.calendar.hours import day_label
 from core.models import Tournament
 from core.models.hours import tournament_tz
 from core.people.approval import Rejected
-from core.people.approval_models import ApprovalMode
-from core.people.approvers import committee_decides, group_sides
+from core.people.approval_models import ApplicationDecision, ApprovalMode
+from core.people.approvers import committee_decides, group_sides, may_move
 from core.people.availability import (
     availability_blocks,
     availability_problems,
@@ -246,6 +247,30 @@ def decidable_requests(user, tournament, staff) -> list[Person]:
     )
 
 
+def liftable_vetoes(user, tournament, staff) -> list[Person]:
+    """The rejected applications whose veto ``user`` may lift as a member of an approval group,
+    oldest first: in the international mode those their group's side vetoed, in the regular mode
+    every one. The dashboard lists them; a group member opens no applications list."""
+    groups = group_sides(user, tournament)
+    if not groups:
+        return []
+    now = timezone.now()
+    rejected = tournament.people.filter(status=Person.Status.DECLINED, applied_at__isnull=False)
+    return [
+        person
+        for person in rejected.order_by("applied_at", "id")
+        if may_move(
+            user,
+            tournament,
+            staff,
+            person,
+            ApplicationDecision.Action.LIFT_VETO,
+            now=now,
+            groups=lambda: groups,
+        )
+    ]
+
+
 def offered_roles(user, tournament, kind, applicant=None) -> list[Role]:
     """The roles ``user`` may give with a decision of ``kind``: what they may assign on the
     People pages (organizers every role, a committee its sports' roles), and the permission
@@ -393,8 +418,8 @@ def add_role_picks(user, tournament, people, kinds) -> list[Person]:
     """Give each of ``people`` ``role_picks`` (``RoleTick`` rows keyed by role id, for the Accept
     dialog's pick list): the roles ``user`` may give (:func:`offered_roles`), pre-ticked by
     :func:`prefilled_roles`; ``role_warnings``, what the pre-ticked roles ask that the person
-    falls short of (only for a host or committee member: a fellow volunteer or group member sees
-    no age, English level or qualification value); ``role_idp``, the ids' prefix; and ``accepts``
+    falls short of (for the approvers: a fellow volunteer sees no age, English level or
+    qualification value); ``role_idp``, the ids' prefix; and ``accepts``
     (:func:`approval_accepts`: the picker is shown only on a step that accepts). ``kinds`` maps
     each person's pk to how ``user`` decides it; a peer's offer also depends on the person's
     wished sports."""
@@ -420,7 +445,7 @@ def add_role_picks(user, tournament, people, kinds) -> list[Person]:
             )
             for role in roles
         ]
-        shown = [] if kind != HOST_OR_COMMITTEE else [role for role in roles if role.pk in ticked]
+        shown = [] if kind == PEER else [role for role in roles if role.pk in ticked]
         person.role_warnings = role_warnings(person, shown)
         person.role_idp = f"application-{person.pk}-role"
         person.accepts = approval_accepts(person, tournament, kind)
@@ -429,6 +454,14 @@ def add_role_picks(user, tournament, people, kinds) -> list[Person]:
 
 #: The application fields a volunteer fills in besides names and wishes, stored as sent.
 DETAILS = ("gender", "age", "english_proficiency", "tshirt_size", "languages", "application_note")
+
+
+def applications_closed(tournament, now=None) -> bool:
+    """Whether the tournament's closing date (``volunteer_applications_close_on``) has passed on
+    the tournament's own calendar. The form still takes applications then, marked late
+    (``applied_late``); drafts get no more reminders (``core.people.drafts``)."""
+    close_on = tournament.volunteer_applications_close_on
+    return bool(close_on) and timezone.localdate(now, timezone=tournament_tz(tournament)) > close_on
 
 
 def record_application(
@@ -522,9 +555,7 @@ def record_application(
             person.status = Person.Status.APPLIED
             person.decided_by = person.decided_at = person.wishes_changed_at = None
             person.applied_at = timezone.now()
-            close_on = tournament.volunteer_applications_close_on
-            today = timezone.localdate(timezone=tournament_tz(tournament))
-            person.applied_late = bool(close_on and today > close_on)
+            person.applied_late = applications_closed(tournament)
         person.preferred_roles = [{**pick, "rank": n} for n, pick in enumerate(picks, start=1)]
         if leagues or referee:
             # ``offer``, not ``referee``: a Soccer referee wish ticked on a link that enlists no
