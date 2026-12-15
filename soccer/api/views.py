@@ -214,11 +214,10 @@ def _team_module_macs(team):
 
 
 def _checklist_payload(inspection):
-    """The checklist version an inspection was recorded against, or ``None`` (recorded before
-    checklists were pinned, or no inspection)."""
-    version = inspection.checklist_version if inspection is not None else None
-    if version is None:
+    """The checklist version an inspection was recorded against, or ``None`` for no inspection."""
+    if inspection is None:
         return None
+    version = inspection.checklist_version
     return {"name": version.checklist.name, "version": version.number}
 
 

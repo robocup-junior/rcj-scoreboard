@@ -11,7 +11,6 @@ from core.models import Field, Tournament
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory
 from soccer.models import Match
 from soccer.schedule import autoplace as scheduling
-from soccer.schedule.forms import MatchScheduleForm
 from soccer.tests.factories import FieldAvailabilityFactory
 from soccer.tests.scheduling_helpers import at, eligible_referee, pending_match, scheduled_match
 from tests.audit_guard import unlogged_writes
@@ -83,8 +82,6 @@ def test_a_field_shared_from_the_panel_serves_both_leagues(host_client, tourname
     for match in matches:
         match.refresh_from_db()
         assert match.field == table
-        # Manual scheduling offers it too.
-        assert table in MatchScheduleForm(match=match).fields["field"].queryset
     assert matches[0].scheduled_start != matches[1].scheduled_start
 
 

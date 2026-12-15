@@ -60,7 +60,7 @@
         <table class="table">
           <thead><tr>
             <th scope="col">{% if not tournament.is_archived %}<input type="checkbox" data-select-rows="items" aria-label="Tick every document of {{ row.league.abbrev }}">{% endif %}</th>
-            <th scope="col">Document</th><th scope="col">Requirement</th><th scope="col">Hand-in</th><th scope="col">Deadline</th><th scope="col">Points</th><th scope="col">Template</th><th scope="col">Handed in</th><th scope="col"></th></tr></thead>
+            <th scope="col">Document</th><th scope="col">Requirement</th><th scope="col">Deadline</th><th scope="col">Points</th><th scope="col">Template</th><th scope="col">Handed in</th><th scope="col"></th></tr></thead>
           <tbody>
           {% for cell in row.cells %}
             <tr>
@@ -77,7 +77,6 @@
                 </form>
                 {% endif %}
               </td>
-              <td data-label="Hand-in">{{ cell.hand_in_text }}</td>
               <td data-label="Deadline">
                 {% if tournament.is_archived %}
                   {% if cell.config.default_deadline %}{% deadline_label cell.config.default_deadline cell.config tournament %}{% else %}No deadline{% endif %}

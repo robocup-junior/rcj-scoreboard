@@ -25,6 +25,7 @@ from core.mixins import (
     archived_response,
 )
 from core.models import (
+    League,
     NotificationSettings,
     Team,
     Tournament,
@@ -39,7 +40,6 @@ from core.people.peers import may_manage_peers, peer_rows, viewer_columns
 from core.referees.schedule import (
     partition_assignments,
     published_assignments,
-    referee_assignments_qs,
 )
 from core.roles import Cap
 from core.scopes import (
@@ -57,6 +57,7 @@ from core.teams.contact_retention import archive_tournament, contacts_to_purge
 from core.teams.contacts import linked_teams
 from core.views.join import join_link_context
 from core.views.league import dashboard_leagues
+from core.views.venue_screen import share_links
 from core.views.volunteer_form import volunteer_link
 from core.web.crud import (
     ConfirmDeleteView,
@@ -121,7 +122,7 @@ class HomeView(TemplateView):
         )
         if referee_ids:
             upcoming, _unscheduled, _past = partition_assignments(
-                published_assignments(list(referee_assignments_qs(referee_ids)))
+                published_assignments(referee_ids)
             )
             ctx["next_match"] = upcoming[0] if upcoming else None
             ctx["upcoming_count"] = len(upcoming)
@@ -204,6 +205,8 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         if catigoal_slug and Cap.TOURNAMENT_CATIGOAL_REFRESH in self.staff.caps():
             ctx["catigoal_refresh_note"] = catigoal_refresh_note_for(self.tournament, catigoal_slug)
         if Cap.TOURNAMENT_SETTINGS in self.staff.caps():
+            if self.tournament.is_public:
+                ctx["share_links"] = share_links(self.request, self.tournament)
             # The wizard's banner; its open steps are also items of the to-do list, the one
             # list of what is left (SETUP-6: the old getting-started checklist is gone).
             ctx["wizard_enabled"] = wizard.enabled(self.tournament)
@@ -270,6 +273,8 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
                 (SPORTS_BY_KEY[key], count) for key, count in chips.items() if key in SPORTS_BY_KEY
             ],
             "league_cards": leagues,
+            # The Displays card's Next matches menu (Soccer only), as in the sidebar.
+            "next_matches_leagues": [lg for lg in leagues if lg.league_type == League.Type.SOCCER],
             "team_total": sum(league.team_count for league in leagues),
             # "Help at this tournament" is for people who hold no role or link here yet.
             "show_help": self.public_caller,
@@ -286,7 +291,7 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         )
         if referee_ids:
             upcoming, _unscheduled, _past = partition_assignments(
-                published_assignments(list(referee_assignments_qs(referee_ids)))
+                published_assignments(referee_ids)
             )
             tasks["next_match"] = upcoming[0] if upcoming else None
             tasks["upcoming_count"] = len(upcoming)

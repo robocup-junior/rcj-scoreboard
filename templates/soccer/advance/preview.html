@@ -102,7 +102,7 @@
           </label>
         {% endif %}
 
-        {% include "soccer/advance/_picks.html" with plan=state.plan source=state.source %}
+        {% include "soccer/advance/_picks.html" with plan=state.plan source=state.source show_no_group=True %}
 
         <div class="inline-actions" style="padding:0 18px 14px">
           <button type="submit" class="btn btn-outline-secondary" id="advance-one-step" data-submit-once

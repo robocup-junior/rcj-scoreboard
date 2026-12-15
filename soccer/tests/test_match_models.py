@@ -117,8 +117,9 @@ def test_db_constraints_backstop_bulk_create(fields):
     stage = StageFactory()
     MatchFactory(stage=stage, sequence=1)
     teams = {side: TeamFactory(league=stage.league) for side in ("home_team", "away_team")}
+    row = Match(stage=stage, tournament=stage.league.tournament, code="X#1:02", **teams, **fields)
     with pytest.raises(IntegrityError):
-        Match.objects.bulk_create([Match(stage=stage, code="X#1:02", **teams, **fields)])
+        Match.objects.bulk_create([row])
 
 
 @pytest.mark.django_db

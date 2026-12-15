@@ -3,6 +3,7 @@
 import datetime
 import json
 import re
+from contextlib import nullcontext
 
 from django import forms
 from django.db import transaction
@@ -24,6 +25,7 @@ from core.models import (
 )
 from core.web.widgets import PickList
 from rescue.models import RescueLeagueConfig
+from soccer.match_codes import rename_preview, renaming_matches
 from soccer.models import LeagueScheduleOverrides, ScheduleTemplate
 
 _SOCCER_SCORING_DEFAULTS = {
@@ -295,6 +297,14 @@ class LeagueForm(forms.ModelForm):
             "Blank uses the tournament's grid start."
         ),
     )
+    apply_grid_anchor_to_leagues = forms.BooleanField(
+        required=False,
+        label="Set this start on every soccer league now",
+        help_text=(
+            "Makes it the tournament's grid start and removes any league-specific start, so "
+            "all soccer leagues share one grid."
+        ),
+    )
 
     class Meta:
         model = League
@@ -315,14 +325,23 @@ class LeagueForm(forms.ModelForm):
         labels = _DAY_WINDOW_LABELS
         widgets = _DAY_WINDOW_WIDGETS
 
-    def __init__(self, *args, tournament=None, sport=None, in_use="", **kwargs):
+    def __init__(
+        self, *args, tournament=None, sport=None, in_use="", may_set_tournament_grid=True, **kwargs
+    ):
         """``sport``: a new league opened from that sport's overview plays it, no other.
 
         ``in_use``: why the league counts as in use (the views' ``_in_use``), blank when nothing
-        hangs off it. A league in use keeps its code.
+        hangs off it. A league in use keeps its code; one that is not renames its matches with
+        it (E-03), and ``renamed_matches`` / ``rename_example`` feed the warning about that.
+
+        ``may_set_tournament_grid``: whether the user may change the tournament's grid start
+        (``Cap.TOURNAMENT_SETTINGS``, as on Schedule settings); without it the "every soccer
+        league" option is gone.
         """
         answered = "league_type" in (kwargs.get("initial") or {})
         super().__init__(*args, **kwargs)
+        if not may_set_tournament_grid:
+            del self.fields["apply_grid_anchor_to_leagues"]
         if sport and not self.instance.pk:
             field = self.fields["league_type"]
             field.choices = [(key, label) for key, label in field.choices if key == sport]
@@ -340,6 +359,9 @@ class LeagueForm(forms.ModelForm):
                 f"{in_use} The code is part of this league's URLs, match codes and QR codes, "
                 "so it stays as it is."
             )
+        self.renamed_matches, self.rename_example = 0, None
+        if self.instance.pk and not in_use:
+            self.renamed_matches, self.rename_example = rename_preview(self.instance)
         value = getattr(getattr(self.instance, "schedule_overrides", None), "match_duration", None)
         self.initial.setdefault("match_duration_minutes", self._override_minutes(value))
         self.initial.setdefault(
@@ -414,11 +436,13 @@ class LeagueForm(forms.ModelForm):
         # Tables are a soccer notion.
         if cleaned.get("league_type") != League.Type.SOCCER:
             cleaned["table_type"] = ""
-        # Hours equal to the tournament's are the same as none: store none, so the league keeps
-        # following the tournament.
+        # An inherited window shown unchanged keeps following the tournament. Hours the league
+        # already stores stay stored, even when they match the tournament's current hours.
         window = self.tournament_window
         if (
             window is not None
+            and self.instance.day_starts_at is None
+            and self.instance.day_ends_at is None
             and cleaned.get("day_starts_at") == window.starts_at
             and cleaned.get("day_ends_at") == window.ends_at
         ):
@@ -426,7 +450,7 @@ class LeagueForm(forms.ModelForm):
         return cleaned
 
     def save(self, commit=True):
-        with transaction.atomic():
+        with transaction.atomic(), renaming_matches(self.instance) if commit else nullcontext():
             league = super().save(commit=commit)
             if commit:
                 self.save_schedule_overrides(league)
@@ -450,9 +474,25 @@ class LeagueForm(forms.ModelForm):
         else:
             duration = None if minutes is None else datetime.timedelta(minutes=minutes)
         anchor = self.cleaned_data.get("grid_anchor")
-        stored_anchor = getattr(getattr(league, "schedule_overrides", None), "grid_anchor", None)
-        if anchor == self.inherited_anchor and anchor != stored_anchor:
+        if self.cleaned_data.get("apply_grid_anchor_to_leagues"):
+            # The tournament's start, which every soccer league then follows (the wizard's
+            # "for all leagues at once", #388).
+            template = league.tournament.schedule_template
+            if template.grid_anchor != anchor:
+                template.grid_anchor = anchor
+                template.save(update_fields=["grid_anchor"])
+            others = League.objects.filter(
+                tournament=league.tournament_id, league_type=League.Type.SOCCER
+            ).exclude(pk=league.pk)
+            for other in others:
+                set_league_overrides(other, grid_anchor=None)
             anchor = None
+        else:
+            stored_anchor = getattr(
+                getattr(league, "schedule_overrides", None), "grid_anchor", None
+            )
+            if anchor == self.inherited_anchor and anchor != stored_anchor:
+                anchor = None
         set_league_overrides(league, match_duration=duration, grid_anchor=anchor)
 
     def clean_abbrev(self):

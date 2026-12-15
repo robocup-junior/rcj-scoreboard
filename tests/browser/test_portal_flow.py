@@ -24,7 +24,8 @@ BLOCKS = [
         "questions": [
             {
                 "question_id": "q_kind",
-                "type": "select",
+                "type": "choice",
+                "max_choices": 1,
                 "title": "Team category",
                 "required": True,
                 "options": [
@@ -34,7 +35,8 @@ BLOCKS = [
             },
             {
                 "question_id": "q_pdf",
-                "type": "pdf",
+                "type": "file",
+                "formats": ["pdf"],
                 "title": "Team description PDF",
                 "required": True,
             },
@@ -130,7 +132,7 @@ def test_contact_fills_uploads_submits_and_shares(browser, live_server, portal, 
 
     # Both contexts' answers are in the draft; nothing was dropped by the other save.
     submission = Submission.objects.get(document=document, team=team)
-    assert submission.answers["q_kind"] == "senior"
+    assert submission.answers["q_kind"] == ["senior"]
     assert submission.answers["q_extra"] == "https://example.org/extra"
     assert submission.answers["q_video"] == "https://youtu.be/abc"
     assert submission.submitted_at is None
@@ -164,6 +166,50 @@ def test_contact_fills_uploads_submits_and_shares(browser, live_server, portal, 
     assert errors == [], f"browser console errors: {errors}"
     first.close()
     second.close()
+
+
+def test_two_files_are_uploaded_and_one_removed_and_a_written_answer_has_an_image_button(
+    browser, live_server, portal, tmp_path
+):
+    tournament, team, document, contact = portal
+    document.blocks = [
+        {
+            "block_id": "b_files",
+            "title": "Files",
+            "questions": [
+                {"question_id": "q_text", "type": "input", "title": "Story"},
+                {
+                    "question_id": "q_files",
+                    "type": "file",
+                    "formats": ["pdf"],
+                    "max_files": 2,
+                    "title": "Papers",
+                },
+            ],
+        }
+    ]
+    document.save()
+    context = sign_in(browser, live_server, contact)
+    page = context.new_page()
+    page.goto(document_url(tournament, team, document))
+    expect(page.get_by_role("button", name="Insert image")).to_be_visible()
+
+    for name in ("one.pdf", "two.pdf"):
+        path = tmp_path / name
+        path.write_bytes(PDF)
+        page.locator("#q-q_files").set_input_files(str(path))
+        page.locator('[data-act="upload"]').click()
+        expect(page.get_by_role("link", name=name)).to_be_visible()
+    # The question is full: no picker; one file removed brings it back, the other stays.
+    expect(page.locator("[data-file-picker]")).to_be_hidden()
+    outline = page.locator('[data-outline-item="b_files"]')
+    expect(outline).to_have_class(re.compile("is-complete"))
+    page.get_by_role("button", name="Remove one.pdf").click()
+    expect(page.get_by_role("link", name="one.pdf")).to_have_count(0)
+    expect(page.get_by_role("link", name="two.pdf")).to_be_visible()
+    expect(page.locator("[data-file-picker]")).to_be_visible()
+    assert [f.original_name for f in Submission.objects.get(team=team).files.all()] == ["two.pdf"]
+    context.close()
 
 
 def test_staff_view_as_team_sees_the_team_layout(browser, live_server, portal):

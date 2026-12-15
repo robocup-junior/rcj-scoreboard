@@ -9,6 +9,7 @@ from django.db import DatabaseError, connection, transaction
 from django.urls import reverse
 
 from core.activity.audit import REDACTED
+from core.forms.referee import conflict_team_choices
 from core.models import Tournament
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
 from core.tests.person_page_helpers import person_page_data, person_url, post_person_page
@@ -423,3 +424,32 @@ def test_referee_form_filters_teams_by_name_league_or_school(host_client, tour, 
     assert 'data-search-label="Find a team or school"' in html
     assert "data-conflict-list" in html
     assert "Gamma (Lindenschule)" in html
+
+
+def test_conflict_list_shows_school_and_region_in_brackets_when_set(
+    host_client, tour, referee, league
+):
+    TeamFactory(league=league, name="Delta", organizations=["Lindenschule"], regions=["germany"])
+    TeamFactory(league=league, name="Eta", regions=["austria"])
+    TeamFactory(
+        league=league,
+        name="Theta",
+        organizations=["Nordschule", "Robo Club"],
+        regions=["germany", "austria"],
+    )
+    TeamFactory(league=league, name="Iota")
+    labels = dict(option for _group, options in conflict_team_choices(tour) for option in options)
+    assert sorted(labels.values()) == [
+        "Delta (Lindenschule, Germany)",
+        "Eta (Austria)",
+        "Iota",
+        "Theta (Nordschule; Robo Club, Germany, Austria)",
+    ]
+    html = host_client.get(_page_url(tour, referee)).content.decode()
+    assert "Delta (Lindenschule, Germany)" in html
+
+
+def test_volunteer_conflict_list_shows_neither_school_nor_region(tour, league):
+    TeamFactory(league=league, name="Delta", organizations=["Lindenschule"], regions=["germany"])
+    choices = conflict_team_choices(tour, schools=False)
+    assert [label for _group, options in choices for _pk, label in options] == ["Delta"]

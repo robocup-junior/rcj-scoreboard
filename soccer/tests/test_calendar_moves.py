@@ -116,15 +116,16 @@ def test_an_amber_slot_asks_then_saves_and_logs_the_confirmation(host_client, w,
 
 def test_v3_17_the_red_confirmation_covers_only_the_clashes_that_were_shown(host_client, w):
     url = api("calendar_move", w.t)
-    payload = move_payload(w, w.m, "09:50", w.f2)
+    f3 = open_field(w.t, name="Table 3")
+    payload = move_payload(w, w.m, "09:50", f3)
     first = post(host_client, url, payload).json()
     assert first["strong"] and first["accepted"]
     # A bare "strong" flag no longer passes.
     payload["confirm"] = {"kinds": first["kinds"], "strong": True}
     assert post(host_client, url, payload).status_code == 409
-    # Another red clash appears after the question: table 2 stops serving the league.
-    w.f2.leagues.set([LeagueFactory(tournament=w.t, abbrev="OTH", league_type="soccer")])
-    payload = move_payload(w, w.m, "09:50", w.f2)
+    # Another red clash appears after the question: table 3 stops serving the league.
+    f3.leagues.set([LeagueFactory(tournament=w.t, abbrev="OTH", league_type="soccer")])
+    payload = move_payload(w, w.m, "09:50", f3)
     payload["confirm"] = {"kinds": first["kinds"], "accepted": first["accepted"]}
     again = post(host_client, url, payload)
     assert again.status_code == 409 and again.json()["strong"]

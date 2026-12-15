@@ -4,11 +4,14 @@ View as team, then see it on the status page and the Open view."""
 import json
 import re
 
+import pytest
 from playwright.sync_api import expect
 
 from core.tests.factories import TeamFactory
-from documents.models import Document, Submission
-from documents.tests.factories import SITE_TYPE_NAMES, seed_standard, tournament_type
+from documents.library import import_bundled
+from documents.models import Document, DocumentType, Submission
+from documents.tests.factories import add_document, document_of, seed_standard, tournament_type
+from documents.types import copy_to_tournament, type_differences
 from tests.browser.conftest import assert_no_console_errors
 from tests.browser.picklist import pick
 
@@ -27,7 +30,7 @@ def test_add_from_template_hand_in_as_team_and_review_page(host_page, smoke):
     assert not Document.objects.filter(league=smoke.league).exists()  # unsaved until Save
     page.get_by_role("button", name="Save", exact=True).click()
     page.wait_for_url(re.compile(r"/documents/(\?.*)?#league-"))
-    document = Document.objects.get(league=smoke.league, type__name=SITE_TYPE_NAMES["video"])
+    document = document_of(smoke.league, "video")
 
     # 2. The host opens the team's portal through View as team and hands the document in.
     page.goto(f"/t/{slug}/teams/")
@@ -54,6 +57,74 @@ def test_add_from_template_hand_in_as_team_and_review_page(host_page, smoke):
     expect(page.get_by_text("Wolves").first).to_be_visible()
     page.goto(f"/t/{slug}/leagues/SMK/documents/{document.pk}/team/{team.pk}/")
     expect(page.get_by_text("Wolves").first).to_be_visible()
+    assert_no_console_errors(page)
+
+
+def _no_two_overlap(boxes):
+    for i, (name_a, a) in enumerate(boxes):
+        for name_b, b in boxes[i + 1 :]:
+            apart = (
+                a["x"] + a["width"] <= b["x"] + 0.5
+                or b["x"] + b["width"] <= a["x"] + 0.5
+                or a["y"] + a["height"] <= b["y"] + 0.5
+                or b["y"] + b["height"] <= a["y"] + 0.5
+            )
+            assert apart, (name_a, a, name_b, b)
+
+
+@pytest.mark.parametrize("width", [1024, 768, 375])
+def test_the_question_row_of_the_block_builder_never_overlaps(host_page, smoke, width):
+    """Type button, title field, Required checkbox and label, and the move and remove buttons are
+    pairwise apart at every width (a view test cannot see layout)."""
+    import_bundled()
+    site = DocumentType.objects.get(tournament__isnull=True, name="Bill of materials (PDF upload)")
+    document = add_document(smoke.league, copy_to_tournament([site], smoke.tournament)[0])
+    page = host_page
+    page.set_viewport_size({"width": width, "height": 800})
+    page.goto(f"/t/{smoke.tournament.slug}/leagues/SMK/documents/{document.pk}/?tab=blocks")
+    card = page.locator(".document-question-card").first
+    parts = {
+        "type": card.locator("[data-question-type] button").first,
+        "title": card.locator("[data-question-title]"),
+        "required box": card.locator("[data-question-required]"),
+        "required label": card.locator("[data-question-required-wrap] label"),
+        "up": card.locator("[data-move-question='-1']"),
+        "down": card.locator("[data-move-question='1']"),
+        "remove": card.locator("[data-remove-question]"),
+    }
+    _no_two_overlap([(name, part.bounding_box()) for name, part in parts.items()])
+
+
+@pytest.mark.parametrize(
+    ("name", "explicit_weight"),
+    [
+        ("Bill of materials (PDF upload)", False),
+        ("Team description paper", False),
+        ("Bill of materials (PDF upload)", True),
+    ],
+)
+def test_a_plain_save_leaves_a_document_equal_to_its_shipped_template(
+    host_page, smoke, name, explicit_weight
+):
+    """Saving the editor without touching a block must not turn the document into a changed one:
+    the builder adds no key the template lacks (a saved ``max_files`` of 1 and a default block
+    ``weight`` once did), and a template that states the default weight still matches."""
+    import_bundled()
+    site = DocumentType.objects.get(tournament__isnull=True, name=name)
+    copy = copy_to_tournament([site], smoke.tournament)[0]
+    if explicit_weight:
+        for block in copy.blocks:
+            block["weight"] = 1
+        copy.save()
+    document = add_document(smoke.league, copy)
+    assert type_differences(document) == []
+
+    page = host_page
+    page.goto(f"/t/{smoke.tournament.slug}/leagues/SMK/documents/{document.pk}/?tab=blocks")
+    page.get_by_role("button", name="Save", exact=True).click()
+    page.wait_for_url(re.compile(rf"/t/{smoke.tournament.slug}/documents/(\?.*)?(#.*)?$"))
+    document.refresh_from_db()
+    assert type_differences(document) == []
     assert_no_console_errors(page)
 
 

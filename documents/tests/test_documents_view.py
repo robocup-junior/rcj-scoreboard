@@ -10,8 +10,8 @@ from django.urls import reverse
 from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
 from documents.models import Document
 from documents.tests.factories import (
-    SITE_TYPE_NAMES,
     add_url,
+    document_of,
     editor_data,
     seed_standard,
     tournament_type,
@@ -91,7 +91,7 @@ def test_a_row_has_an_edit_button_to_the_existing_item_page_and_a_date_field(
 ):
     seed_standard(league)
     html = client.get(hub_url).content.decode()
-    poster = Document.objects.get(league=league, type__name=SITE_TYPE_NAMES["poster"])
+    poster = document_of(league, "poster")
     edit = reverse(
         "documents:settings", kwargs={"slug": tournament.slug, "abbrev": "SE", "pk": poster.pk}
     )
@@ -108,7 +108,7 @@ def test_the_requirement_is_set_inline_and_off_keeps_the_row(
     client, tournament, league, host, hub_url
 ):
     seed_standard(league)
-    video = Document.objects.get(league=league, type__name=SITE_TYPE_NAMES["video"])
+    video = document_of(league, "video")
     client.post(hub_url, {"action": "set_requirement", "item": video.pk, "requirement": "off"})
     video.refresh_from_db()
     assert video.requirement == "off"
@@ -236,7 +236,7 @@ def test_the_inline_date_keeps_the_time_and_zone_and_blank_clears_it(
     client, tournament, league, host, hub_url
 ):
     seed_standard(league)
-    poster = Document.objects.get(league=league, type__name=SITE_TYPE_NAMES["poster"])
+    poster = document_of(league, "poster")
     client.post(hub_url, {"action": "set_deadline", "item": poster.pk, "date": "2026-11-06"})
     poster.refresh_from_db()
     assert poster.deadline_zone == "aoe" and poster.default_deadline == datetime.datetime(
