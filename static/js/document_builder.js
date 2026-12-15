@@ -575,7 +575,8 @@
         if (q.type === "file") {
           qOut.formats = q.formats;
           if (q.max_file_mb) qOut.max_file_mb = q.max_file_mb;
-          qOut.max_files = q.max_files;
+          // One file is the default the server reads from a missing key; a saved 1 would differ from a template without it.
+          if (q.max_files > 1) qOut.max_files = q.max_files;
         }
         if (q.type === "choice") {
           qOut.options = (q.options || []).map((o) => {

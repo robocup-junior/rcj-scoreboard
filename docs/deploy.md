@@ -70,7 +70,7 @@ House style matches `rcj-slot-manager`.
      | `inspection/teams/<pk>/photos/` (robot and team photos, kept as originals) | 20 MB | `25m` |
      | `cabinet/everyone/`, `cabinet/sport/<sport>/`, `cabinet/league/<abbrev>/`, `cabinet/team/<pk>/` (host Cabinet uploads) | 100 MB | `105m` |
      | `leagues/<abbrev>/documents/<pk>/files/` (Cabinet picker upload in the description editor) | 100 MB | `105m` |
-     | `team/<pk>/documents/<pk>/answer-file/` (portal file answer, one file per request: picture 5, pdf 20, zip 50, movie 500 MB) | 500 MB | `520m` |
+     | `team/<pk>/documents/<pk>/answer-file/` (portal file answer, one file per request: the largest `max_file_mb` an organizer sets on a question; the shipped templates go up to 500 MB, the default is 20 MB) | 500 MB | `520m` |
      | `team/<pk>/documents/<pk>/upload-image/` (answer images) | 5 MB | default |
 
      Each cap is the largest file on that route plus headroom for the

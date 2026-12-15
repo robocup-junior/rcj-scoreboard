@@ -7,8 +7,10 @@ import re
 from playwright.sync_api import expect
 
 from core.tests.factories import TeamFactory
-from documents.models import Document, Submission
-from documents.tests.factories import document_of, seed_standard, tournament_type
+from documents.library import import_bundled
+from documents.models import Document, DocumentType, Submission
+from documents.tests.factories import add_document, document_of, seed_standard, tournament_type
+from documents.types import copy_to_tournament, type_differences
 from tests.browser.conftest import assert_no_console_errors
 from tests.browser.picklist import pick
 
@@ -54,6 +56,39 @@ def test_add_from_template_hand_in_as_team_and_review_page(host_page, smoke):
     expect(page.get_by_text("Wolves").first).to_be_visible()
     page.goto(f"/t/{slug}/leagues/SMK/documents/{document.pk}/team/{team.pk}/")
     expect(page.get_by_text("Wolves").first).to_be_visible()
+    assert_no_console_errors(page)
+
+
+def test_the_block_builder_keeps_its_layout_and_a_plain_save_leaves_the_document_equal_to_its_template(
+    host_page, smoke
+):
+    """The type button never covers the title field at a narrow width (a view test cannot see
+    layout), and saving the editor without touching a block writes the blocks the shipped file
+    upload template has, so the document does not turn into a changed one (the builder adds keys
+    of its own, and a saved ``max_files`` of 1 once did)."""
+    import_bundled()
+    site = DocumentType.objects.get(tournament__isnull=True, name="Bill of materials (PDF upload)")
+    copy = copy_to_tournament([site], smoke.tournament)[0]
+    document = add_document(smoke.league, copy)
+    assert type_differences(document) == []
+
+    page = host_page
+    page.set_viewport_size({"width": 1024, "height": 800})
+    page.goto(f"/t/{smoke.tournament.slug}/leagues/SMK/documents/{document.pk}/?tab=blocks")
+    type_button = page.locator("[data-question-type] button").first.bounding_box()
+    title = page.locator("[data-question-title]").first.bounding_box()
+    apart = (
+        type_button["x"] + type_button["width"] <= title["x"]
+        or title["x"] + title["width"] <= type_button["x"]
+        or type_button["y"] + type_button["height"] <= title["y"]
+        or title["y"] + title["height"] <= type_button["y"]
+    )
+    assert apart, (type_button, title)
+
+    page.get_by_role("button", name="Save", exact=True).click()
+    page.wait_for_url(re.compile(rf"/t/{smoke.tournament.slug}/documents/(\?.*)?(#.*)?$"))
+    document.refresh_from_db()
+    assert type_differences(document) == []
     assert_no_console_errors(page)
 
 

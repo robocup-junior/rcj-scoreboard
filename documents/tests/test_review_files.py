@@ -8,7 +8,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.tests.factories import TeamFactory, make_rescue_league
-from documents.file_serving import file_kind
+from documents.file_serving import _parse_range, file_kind
 from documents.tests.factories import (
     DocumentFactory,
     ReviewAssignmentFactory,
@@ -131,6 +131,21 @@ def test_movie_inline_supports_range(client, world):
     assert head.status_code == 206 and head["Content-Length"] == "4"
     head.close()
     assert beyond.status_code == 416 and beyond["Content-Range"] == f"bytes */{len(VIDEO)}"
+
+
+@pytest.mark.parametrize(
+    ("header", "span"),
+    [
+        ("bytes=2-5", (2, 5)),
+        ("bytes=-4", (12, 15)),
+        ("bytes=99-", False),
+        # A number too long to be a size is a malformed header: the whole file is sent, no 500.
+        ("bytes=" + "9" * 400 + "-", None),
+        ("bytes=0-" + "9" * 400, None),
+    ],
+)
+def test_a_range_header_never_raises(header, span):
+    assert _parse_range(header, len(VIDEO)) == span
 
 
 @pytest.mark.parametrize(

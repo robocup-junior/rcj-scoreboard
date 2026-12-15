@@ -1,9 +1,9 @@
 <li class="portal-file" data-file data-file-id="{{ file.id }}">
-  {% if file.kind == "image" %}<a class="portal-file-preview" href="{{ file.view_url }}" target="_blank" rel="noopener"><img src="{{ file.view_url }}" alt="" loading="lazy"></a>
+  {% if file.kind == "image" %}<a class="portal-file-preview" href="{{ file.view_url }}" target="_blank" rel="noopener" aria-label="Open {{ file.name }}"><img src="{{ file.view_url }}" alt="" loading="lazy"></a>
   {% elif file.kind == "video" %}<video class="portal-file-preview" controls preload="metadata" src="{{ file.view_url }}"></video>{% endif %}
   <div class="portal-file-meta">
-    <a href="{{ file.url }}" data-file-link>{{ file.name }}</a>
-    {% if file.size %}<span class="muted" data-file-size>{{ file.size|filesizeformat }}</span>{% endif %}
+    <a href="{{ file.url }}">{{ file.name }}</a>
+    {% if file.size %}<span class="muted">{{ file.size|filesizeformat }}</span>{% endif %}
     {% if editable %}
       {% if max_files == 1 %}<button type="button" class="btn btn-outline-secondary btn-sm" data-act="replace">Replace</button>{% endif %}
       <button type="button" class="btn btn-outline-danger btn-sm" data-act="remove" aria-label="Remove {{ file.name }}">Remove</button>

@@ -56,7 +56,7 @@ def _parse_range(header, size):
     """``(first, last)`` of a single ``bytes=`` range inside ``size``; ``None`` when the header is
     absent, malformed, multi-range or inverted (the whole file is sent, RFC 9110); ``False``
     when unsatisfiable."""
-    match = re.fullmatch(r"bytes=(\d*)-(\d*)", header or "")
+    match = re.fullmatch(r"bytes=(\d{0,15})-(\d{0,15})", header or "")
     if not match or match.groups() == ("", ""):
         return None
     start, end = match.groups()
