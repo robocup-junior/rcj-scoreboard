@@ -66,30 +66,13 @@ class RefereePaintView(CapabilityRequiredMixin, View):
             return JsonResponse({"ok": False, "errors": errors}, status=400)
         data = form.cleaned_data
         tz = zoneinfo.ZoneInfo(self.tournament.timezone)
-        referees = list(
-            Referee.objects.filter(tournament=self.tournament, pk__in=data["fields"])
-            .select_related("person")
-            .prefetch_related("person__availability")
-            .order_by("person__last_name", "person__first_name")
-        )
+        referees = self._referees(data["fields"])
         if len(referees) != len(set(data["fields"])):
             raise Http404
-        stale = [
-            rc.rname(r)
-            for r in referees
-            if not token_matches(rc.digest(r), data["digests"].get(str(r.pk)))
-        ]
-        if stale:
-            return JsonResponse(
-                {
-                    "ok": False,
-                    "stale": True,
-                    "errors": [
-                        f"The hours of {', '.join(stale)} changed since you loaded the page. Nothing was saved."
-                    ],
-                },
-                status=409,
-            )
+        # Checked here so a stale page is not asked about shifts, and again under the lock.
+        refused = self._refuse_stale(referees, data["digests"])
+        if refused:
+            return refused
         mode = data["mode"]
         start = end = None
         if mode != RESTORE:
@@ -121,6 +104,11 @@ class RefereePaintView(CapabilityRequiredMixin, View):
 
         with transaction.atomic():
             lock_tournament(self.tournament.pk)
+            # Another paint from this page may have committed while this one waited.
+            referees = self._referees(data["fields"])
+            refused = self._refuse_stale(referees, data["digests"])
+            if refused:
+                return refused
             before = {r.pk: self._by_day(r, tz) for r in referees}
             if mode == RESTORE:
                 for r in referees:
@@ -162,6 +150,34 @@ class RefereePaintView(CapabilityRequiredMixin, View):
         kept = len(clashes) if request.POST.get("keep") else 0
         return JsonResponse(
             {"ok": True, "message": message, "stranded": kept, "undo": undo, "digests": digests}
+        )
+
+    def _referees(self, pks):
+        from soccer.models import Referee
+
+        return list(
+            Referee.objects.filter(tournament=self.tournament, pk__in=pks)
+            .select_related("person")
+            .prefetch_related("person__availability")
+            .order_by("person__last_name", "person__first_name")
+        )
+
+    @staticmethod
+    def _refuse_stale(referees, digests):
+        """409 when a referee's hours are not the ones the page showed; None when they are."""
+        stale = [r for r in referees if not token_matches(rc.digest(r), digests.get(str(r.pk)))]
+        if not stale:
+            return None
+        names = ", ".join(rc.rname(r) for r in stale)
+        return JsonResponse(
+            {
+                "ok": False,
+                "stale": True,
+                "errors": [
+                    f"The hours of {names} changed since you loaded the page. Nothing was saved."
+                ],
+            },
+            status=409,
         )
 
     @staticmethod

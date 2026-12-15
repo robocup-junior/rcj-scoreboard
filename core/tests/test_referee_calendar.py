@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
+from django.db import connection
 from django.urls import reverse
 
 from core.models import PersonAvailability
@@ -22,7 +23,7 @@ from core.tests.factories import (
 )
 from soccer.models import MatchReferee, Referee, RefereeLeagueEligibility
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
-from tests.helpers import make_caller
+from tests.helpers import make_caller, race_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -232,6 +233,19 @@ def test_painting_over_a_shift_asks_then_unassigns_or_keeps(host_client, tournam
     assert (
         gone.status_code == 200 and not MatchReferee.objects.filter(referee=refs["anna"]).exists()
     )
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
+def test_a_second_paint_from_the_same_page_waits_and_is_refused(host_client, tournament, refs):
+    """The second paint reads the hours only once the first one has committed."""
+    anna = refs["anna"]
+    opened = json.dumps({str(anna.pk): rc.digest(Referee.objects.get(pk=anna.pk))})
+    second = race_writes(
+        lambda: paint(host_client, tournament, [anna], digests=opened),
+        lambda: paint(host_client, tournament, [anna], digests=opened, start="12:00", end="13:00"),
+    )
+    assert second.status_code == 409 and second.json()["stale"] is True
 
 
 def test_a_stale_page_and_a_foreign_referee_are_refused(host_client, tournament, refs):
