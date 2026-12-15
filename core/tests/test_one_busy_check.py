@@ -6,6 +6,7 @@ import json
 
 import pytest
 
+from core.calendar.busy import holds
 from core.models import TeamEvent
 from core.team_events.models import TeamEventUser
 from core.tests.factories import TeamFactory, UserFactory
@@ -13,7 +14,7 @@ from rescue.models import RunPerson
 from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
 from rescue.tests.views_helpers import _run_stage
 from soccer.models import Match
-from soccer.tests.calendar_moves_helpers import api, marks, minutes, move_payload, post
+from soccer.tests.calendar_moves_helpers import api, move_payload, post
 from soccer.tests.factories import MatchRefereeFactory
 from soccer.tests.scheduling_helpers import (
     at,
@@ -114,50 +115,19 @@ def test_a_calendar_item_sees_a_team_match_longer_than_three_hours(host_client, 
     assert_warns(move_item(host_client, w, w.item, "12:30"), f"plays {long.code} at 09:00-13:00")
 
 
-STATUSES = [Match.Status.SCHEDULED, Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT]
-
-
-def blocker(w, stage, field, status):
-    """A match at 10:15 on ``field`` that Jo referees, then given ``status`` (as a result entry
-    or a withdrawal leaves it)."""
-    match = scheduled_match(stage, start=at(w.t, 10, 15), field=field)
-    MatchRefereeFactory(match=match, referee=w.ref)
+@pytest.mark.parametrize(
+    "status, busy",
+    [
+        (Match.Status.SCHEDULED, True),
+        (Match.Status.CANCELLED, False),
+        (Match.Status.WITHDRAWN_FORFEIT, False),
+    ],
+)
+def test_a_cancelled_or_withdrawn_match_holds_nothing(w, stage, status, busy):
+    """All three drag paths ask ``holds`` (the referee test above), so the rule is checked once
+    here."""
+    match = scheduled_match(stage, start=at(w.t, 10, 15), field=w.table)
     with unlogged_writes("test setup: the state a result entry or a withdrawal leaves"):
         Match.objects.filter(pk=match.pk).update(status=status)
-    return match
-
-
-@pytest.mark.parametrize("status", STATUSES)
-def test_a_cancelled_or_withdrawn_match_frees_its_table_for_a_match(host_client, w, stage, status):
-    blocker(w, stage, w.table, status)
-    busy = status == Match.Status.SCHEDULED
-    _data, painted = marks(host_client, w, w.match)
-    assert ((w.table.pk, minutes(10, 15)) in painted) is busy
-    moved = move_match(host_client, w, w.match, "10:15", w.table)
-    assert (moved.status_code == 200) is not busy, moved.content
-
-
-@pytest.mark.parametrize("status", STATUSES)
-def test_a_cancelled_or_withdrawn_match_frees_its_table_for_a_run(host_client, w, stage, status):
-    """A match on a rescue field (one whose group changed after it was placed) holds it."""
-    held = blocker(w, stage, w.line, status)
-    moved = move_run(host_client, w, "10:15", w.line)
-    if status == Match.Status.SCHEDULED:
-        assert_warns(moved, f"Line 1 already has {held.code} at")
-        assert_warns(moved, f"Jo Judge referees {held.code} then")
-    else:
-        assert moved.status_code == 200, moved.content
-
-
-@pytest.mark.parametrize("status", STATUSES)
-def test_a_cancelled_or_withdrawn_match_frees_its_table_for_a_calendar_item(
-    host_client, w, stage, status
-):
-    held = blocker(w, stage, w.table, status)
-    w.item.fields.set([w.table])
-    moved = move_item(host_client, w, w.item, "10:15")
-    if status == Match.Status.SCHEDULED:
-        assert_warns(moved, f"Table 1 is used by {held.code} at")
-        assert_warns(moved, f"referees {held.code} at")
-    else:
-        assert moved.status_code == 200, moved.content
+    held = holds(w.t, at(w.t, 10, 15), at(w.t, 10, 40), location_ids=[w.table.pk])
+    assert [hold.pk for hold in held] == ([match.pk] if busy else [])
