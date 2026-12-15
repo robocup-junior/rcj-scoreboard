@@ -26,7 +26,9 @@ DEFAULTS = {
 #: name the applicant (``first_name``, ``last_name``); ``league_name`` is the league of the role
 #: they were given, empty when none; ``role_names`` lists the roles the mail is about;
 #: ``my_page_url`` is the address of the reader's own page in the tournament (the volunteer page,
-#: or the tournament overview in a mail about a role). Mail to approvers greets nobody by name.
+#: or the tournament dashboard in a mail about a role and in the approval digest); ``waiting``
+#: (the approval digest) says how many applications wait for the reader and how long the oldest
+#: has. Mail to approvers greets nobody by name, and the digest names no applicant.
 VOLUNTEER_DEFAULTS = {
     MailTemplate.Purpose.APPLICATION_RECEIVED: (
         "Application received",
@@ -68,8 +70,9 @@ VOLUNTEER_DEFAULTS = {
         "Pending approvals",
         "Applications waiting for your decision - ${tournament_name}",
         "<p>Hi,</p>"
-        "<p>Volunteer applications wait for your decision in <strong>${tournament_name}</strong>."
-        "</p>",
+        "<p>${waiting}</p>"
+        "<p>You decide on the dashboard of <strong>${tournament_name}</strong>: "
+        '<a href="${my_page_url}">${my_page_url}</a></p>',
     ),
     MailTemplate.Purpose.NEW_COMMENT: (
         "New comment",
