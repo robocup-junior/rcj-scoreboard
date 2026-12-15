@@ -4,8 +4,10 @@ The notice is text the staff write: the site has one, and a tournament may repla
 own. Every saved text is a new row and is never changed afterwards, so the row a volunteer
 confirmed is the wording they read. A tournament whose own text is blank shows the site's.
 Until a site admin saves a text, the site's notice is the built-in one below; it becomes a row
-the first time someone confirms it. It is in the code and not seeded by a migration, because
-every volunteer form depends on it and seeded rows do not survive a database flush.
+the first time someone confirms it. That row is marked ``built_in`` and never outranks a text an
+admin saved, even one saved while a volunteer was confirming the built-in text. It is in the code
+and not seeded by a migration, because every volunteer form depends on it and seeded rows do not
+survive a database flush.
 
 The answers live on the volunteer's ``Person`` of one tournament: the notice they confirmed and
 when, and since when each of the two boxes is ticked (empty: not ticked). Archiving the
@@ -69,6 +71,12 @@ class PrivacyNotice(models.Model):
         max_length=NOTICE_MAX,
         help_text="Plain text. A tournament's blank text means it shows the site's notice.",
     )
+    built_in = models.BooleanField(
+        default=False,
+        editable=False,
+        help_text="The built-in text, kept when a volunteer confirmed it; any text an admin saved "
+        "is the site's notice before it.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -83,12 +91,16 @@ class PrivacyNotice(models.Model):
 
     def __str__(self) -> str:
         whose = self.tournament.name if self.tournament_id else "Site"
-        saved = f"of {self.created_at:%Y-%m-%d %H:%M}" if self.created_at else "(built in)"
-        return f"{whose}: privacy notice {saved}"
+        kind = "built-in privacy notice" if self.built_in else "privacy notice"
+        saved = f" of {self.created_at:%Y-%m-%d %H:%M}" if self.created_at else ""
+        return f"{whose}: {kind}{saved}"
 
 
 def _latest(tournament) -> PrivacyNotice | None:
-    return PrivacyNotice.objects.filter(tournament=tournament).order_by("-pk").first()
+    # A saved text comes before the kept built-in one, which may have the higher id when a
+    # volunteer confirmed it while an admin was saving a text (see the module docstring).
+    rows = PrivacyNotice.objects.filter(tournament=tournament)
+    return rows.order_by("built_in", "-pk").first()
 
 
 def own_text(tournament) -> str:
@@ -98,8 +110,9 @@ def own_text(tournament) -> str:
 
 
 def site_notice() -> PrivacyNotice:
-    """The site's notice: the text saved last, or the built-in one (no row yet) before any."""
-    return _latest(None) or PrivacyNotice(body=BUILT_IN_NOTICE)
+    """The site's notice: the text an admin saved last, or else the built-in one (a row once
+    someone confirmed it)."""
+    return _latest(None) or PrivacyNotice(body=BUILT_IN_NOTICE, built_in=True)
 
 
 def current_notice(tournament) -> PrivacyNotice | None:

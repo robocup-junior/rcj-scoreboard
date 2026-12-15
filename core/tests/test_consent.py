@@ -201,6 +201,16 @@ class TestNoticeText:
         save_notice(None, "The site's own words.", by=None)
         assert _form(client, public_tournament).notice.body == "The site's own words."
 
+    def test_the_built_in_text_kept_after_an_admins_text_does_not_replace_it(self, tournament):
+        # A volunteer's form shows the built-in text; an admin saves the site's text before
+        # their confirmation is stored, so the kept built-in row gets the higher id.
+        shown = current_notice(tournament)
+        save_notice(None, "The site's own words.", by=None)
+        person = make_applicant(tournament=tournament)
+        record_answers(person, notice=shown)
+        assert person.privacy_notice.body == BUILT_IN_NOTICE
+        assert current_notice(tournament).body == "The site's own words."
+
     def test_saving_the_same_text_again_adds_no_version(self, host_client, public_tournament):
         for _ in range(2):
             host_client.post(_notice_url(public_tournament), {"body": "Our words."})

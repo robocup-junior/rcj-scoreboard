@@ -241,6 +241,8 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   - *Who writes the notice:* a site admin sets the site's text in the Django admin; until then
     a built-in draft is shown. The first confirmation keeps that draft as the site's text, so a
     later change of the draft in the code reaches the site only when an admin saves it there.
+    A text an admin saves always replaces the kept draft, even when a volunteer confirms the
+    draft at the same moment.
     A tournament's organizers may replace it with their own text
     (Volunteer applications, Settings). A blank site text with no tournament text means no
     notice is shown and none is confirmed.
