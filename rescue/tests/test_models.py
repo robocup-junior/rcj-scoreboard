@@ -101,6 +101,14 @@ class TestRescueRun:
             MatchFactory(stage=stage, number=run.number)
         assert "number" in caught.value.message_dict
 
+    def test_the_database_refuses_a_duplicate_code_in_one_stage(self):
+        taken = RescueRunFactory(stage=_run_stage())
+        row = RescueRunFactory.build(stage=taken.stage, field=taken.field, number=999)
+        row.code = taken.code
+        # bulk_create skips save() and its code assignment: only the database stands in the way.
+        with pytest.raises(IntegrityError):
+            RescueRun.objects.bulk_create([row])
+
     def test_round_must_belong_to_the_runs_stage(self):
         stage = _run_stage()
         other_round = RescueRoundFactory(stage=_run_stage(stage.league.tournament))

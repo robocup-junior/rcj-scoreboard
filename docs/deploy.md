@@ -255,10 +255,12 @@ packages to install.
 ## Notes for the run numbers release (#651)
 
 Rescue runs take numbers from the same sequence as soccer matches (`RescueRun.number`). Each
-stage also has a `RescueRunCounter` for codes like `RL#1:05` (`RescueRun.code`). Both identifiers
-work in Jump to. Until the first production deploy these changes live in rescue `0001_initial`.
-On databases that already applied it, `migrate` skips the new columns and counter table. Recreate
-disposable databases (the Portainer test stack, local demos) with `down -v` and migrate fresh.
+stage also has a `RescueRunCounter` for codes like `RL#1:05` (`RescueRun.code`), and a unique
+constraint (`rescue_run_stage_code_uniq`) keeps two runs of one stage from sharing a code. Both
+identifiers work in Jump to. Until the first production deploy these changes live in rescue
+`0001_initial`. On databases that already applied it, `migrate` skips the new columns, the
+constraint and the counter table. Recreate disposable databases (the Portainer test stack, local
+demos) with `down -v` and migrate fresh.
 
 ## Notes for the round-robin legs release
 

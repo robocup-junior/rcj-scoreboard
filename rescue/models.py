@@ -254,6 +254,9 @@ class RescueRun(models.Model):
             models.Index(fields=["stage", "status"], name="rescue_run_stage_status_idx"),
             models.Index(fields=["stage", "start_time"], name="rescue_run_stage_start_idx"),
         ]
+        constraints = [
+            models.UniqueConstraint(fields=["stage", "code"], name="rescue_run_stage_code_uniq"),
+        ]
 
     def __str__(self):
         team = self.team.name if self.team_id else "Unassigned"

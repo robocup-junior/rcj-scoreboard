@@ -169,6 +169,10 @@ class Migration(migrations.Migration):
             index=models.Index(fields=['stage', 'start_time'], name='rescue_run_stage_start_idx'),
         ),
         migrations.AddConstraint(
+            model_name='rescuerun',
+            constraint=models.UniqueConstraint(fields=('stage', 'code'), name='rescue_run_stage_code_uniq'),
+        ),
+        migrations.AddConstraint(
             model_name='rescuetechnicalchallengescore',
             constraint=models.UniqueConstraint(fields=('stage', 'team'), name='rescue_tc_score_stage_team_uniq'),
         ),
