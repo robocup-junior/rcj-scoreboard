@@ -5,7 +5,7 @@ import json
 from django import template
 
 from documents.deadlines import deadline_html, deadline_shortcuts
-from documents.review import inline_type
+from documents.file_serving import file_kind as _file_kind
 from documents.review_todo import review_path
 from documents.scoring import allowed_scores, level_ranges
 
@@ -21,27 +21,18 @@ def deadline_label_tag(deadline, config, tournament):
 
 _QUESTION_TYPES = [
     ("input", "Written answer"),
-    ("select", "Multiple choice"),
+    ("choice", "Choice (pick one or several)"),
     ("scale", "Scale (numeric rating)"),
-    ("picture", "Picture upload"),
-    ("movie", "Video upload"),
-    ("pdf", "PDF upload"),
-    ("zip", "Archive (zip) upload"),
-    ("file", "File upload (formats and size from the settings)"),
+    ("file", "File upload"),
     ("url", "Link (http or https)"),
+    ("explanationOnly", "Instructional text only (no answer)"),
 ]
 
 
 @register.simple_tag
-def question_type_choices(can_import_teams):
-    """The Type pick list of a question in the block builder; "choice" only where teams can be
-    imported."""
-    choice = [("choice", "Choice: pick one or several (can import teams)")]
-    return [
-        *_QUESTION_TYPES,
-        *(choice if can_import_teams else []),
-        ("explanationOnly", "Instructional text only (no answer)"),
-    ]
+def question_type_choices():
+    """The Type pick list of a question in the block builder: every question type."""
+    return _QUESTION_TYPES
 
 
 @register.simple_tag(name="deadline_shortcuts")
@@ -106,8 +97,4 @@ def comment_of(comments, key):
     return (comments or {}).get(str(key), "")
 
 
-@register.filter(name="inline_kind")
-def inline_kind(file_name):
-    """How the review page shows a file: ``"pdf"``, ``"video"`` or ``""`` (download only)."""
-    content_type = inline_type(file_name) or ""
-    return "video" if content_type.startswith("video/") else "pdf" if content_type else ""
+register.filter("file_kind", _file_kind)

@@ -16,7 +16,7 @@ from core.web.saved_filters import (
 )
 from documents.blocks import choice_keys, choice_labels, is_empty_answer, shown_answer
 from documents.hub import DocumentsTabMixin
-from documents.models import DOCUMENT_FILE_QUESTION_TYPES, Document, Submission, SubmissionVersion
+from documents.models import Document, Submission, SubmissionVersion
 from documents.nav import ANSWERS_LIST
 
 
@@ -90,7 +90,7 @@ def _other_answers(config, answers) -> list[dict]:
             if not isinstance(question, dict) or question.get("type") in (
                 "choice",
                 "explanationOnly",
-                *DOCUMENT_FILE_QUESTION_TYPES,
+                "file",
             ):
                 continue
             value = answers.get(question.get("question_id"))

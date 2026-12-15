@@ -13,6 +13,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 
 from core.richtext import sanitize_host_html
+from documents.library.legacy import SETTING_FIELDS, upgrade_blocks
 from documents.models import DocumentType
 from documents.rubric import validate_review_blocks_payload
 
@@ -25,9 +26,6 @@ FIELDS = {
     "year": int,
     "audience": str,
     "description": str,
-    "hand_in": str,
-    "formats": list,
-    "max_file_mb": int,
     "max_length": int,
     "requirement": str,
     "counts_toward_ranking": bool,
@@ -39,7 +37,7 @@ FIELDS = {
     "rubric": list,
     "scoring": dict,
 }
-NULLABLE = {"year", "max_file_mb", "max_length"}
+NULLABLE = {"year", "max_length"}
 MAX_BYTES = 2 * 1024 * 1024
 
 
@@ -81,6 +79,16 @@ def _check(index, entry) -> tuple[DocumentType | None, list[str]]:
     name = entry.get("name")
     if isinstance(name, str) and name.strip():
         label = f"Template {index} ({name.strip()})"
+    if any(field in entry for field in SETTING_FIELDS):
+        # A file from before upload settings moved into the question.
+        formats, size = entry.get("formats"), entry.get("max_file_mb")
+        entry = {key: value for key, value in entry.items() if key not in SETTING_FIELDS}
+        if "blocks" in entry:
+            entry["blocks"] = upgrade_blocks(
+                entry["blocks"],
+                formats if isinstance(formats, list) else None,
+                size if isinstance(size, int) else None,
+            )
     errors = [f"{label}: unknown field {key!r}." for key in entry if key not in FIELDS]
     errors += [
         f"{label}: {field!r} has the wrong type."

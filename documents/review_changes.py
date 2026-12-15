@@ -13,9 +13,8 @@ from documents.blocks import is_empty_answer
 from documents.models import Review, Reviewer
 
 
-def _file_name(version, question_id):
-    kept = version.file_for(question_id)
-    return kept["name"] if kept else None
+def _file_names(version, question_id):
+    return [kept["name"] for kept in version.files_for(question_id)]
 
 
 def _answer(version, question_id):
@@ -41,9 +40,9 @@ def changed_block_ids(config, old_version, new_version) -> set[str]:
             if question["type"] == "explanationOnly":
                 continue
             qid = question["question_id"]
-            if _answer(old_version, qid) != _answer(new_version, qid) or _file_name(
+            if _answer(old_version, qid) != _answer(new_version, qid) or _file_names(
                 old_version, qid
-            ) != _file_name(new_version, qid):
+            ) != _file_names(new_version, qid):
                 changed.add(block["block_id"])
                 break
     return changed

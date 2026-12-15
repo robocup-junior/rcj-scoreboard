@@ -153,8 +153,8 @@ def _rubric(title, key, questions, levels, binary=()):
 
 
 class DocumentTypeFactory(factory.django.DjangoModelFactory):
-    """A site template (no tournament) of one kind: a form (the default), ``hand_in="file"`` or
-    ``"link"``. The kinds below are the ones the feature tests need."""
+    """A site template (no tournament): a one-question form by default. The kinds below are the
+    ones the feature tests need."""
 
     class Meta:
         model = "documents.DocumentType"
@@ -162,7 +162,6 @@ class DocumentTypeFactory(factory.django.DjangoModelFactory):
     name = factory.Sequence(lambda n: f"Template {n}")
     year = 2026
     audience = "soccer"
-    hand_in = "form"
     requirement = "optional"
     blocks = factory.LazyAttribute(
         lambda t: [
@@ -199,9 +198,6 @@ class PosterTypeFactory(DocumentTypeFactory):
     """Optional PDF upload (20 MB), ranked."""
 
     name = "Poster (PDF upload)"
-    hand_in = "file"
-    formats = ["pdf"]
-    max_file_mb = 20
     counts_toward_ranking = True
     blocks = [
         {
@@ -210,6 +206,8 @@ class PosterTypeFactory(DocumentTypeFactory):
             "questions": [
                 {
                     "type": "file",
+                    "formats": ["pdf"],
+                    "max_file_mb": 20,
                     "title": "Poster as a PDF",
                     "required": True,
                     "question_id": "file",
@@ -232,7 +230,6 @@ class VideoTypeFactory(DocumentTypeFactory):
     """Optional link, ranked, graded 0 or 1."""
 
     name = "Short-form video"
-    hand_in = "link"
     counts_toward_ranking = True
     blocks = [
         {
@@ -416,14 +413,15 @@ SCALE_QUESTION = {
 }
 SELECT_QUESTION = {
     "question_id": "q_select",
-    "type": "select",
+    "type": "choice",
     "title": "Team category",
     "required": True,
     "options": [{"key": "junior", "label": "Junior"}, {"key": "senior", "label": "Senior"}],
 }
 PDF_QUESTION = {
     "question_id": "q_pdf",
-    "type": "pdf",
+    "type": "file",
+    "formats": ["pdf"],
     "title": "Team description PDF",
     "required": True,
 }
