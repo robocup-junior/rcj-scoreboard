@@ -27,7 +27,8 @@ class MatchTiming:
 
 
 def effective_match_duration(match: Match) -> datetime.timedelta:
-    """Resolve the match override, league override, then tournament default."""
+    """Resolve the match override, league override, then tournament default.
+    ``match_finish_expression`` is its SQL copy for queries; change both together."""
     if match.duration is not None:
         return match.duration
     league = match.stage.league

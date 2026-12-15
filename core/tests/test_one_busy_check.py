@@ -10,10 +10,15 @@ from core.calendar.busy import holds
 from core.models import TeamEvent
 from core.team_events.models import TeamEventUser
 from core.tests.factories import TeamFactory, UserFactory
-from rescue.models import RunPerson
-from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
+from rescue.models import RescueRun, RunPerson
+from rescue.tests.factories import (
+    RescueFieldFactory,
+    RescueMapFactory,
+    RescueRoundFactory,
+    RescueRunFactory,
+)
 from rescue.tests.views_helpers import _run_stage
-from soccer.models import Match
+from soccer.models import LeagueScheduleOverrides, Match
 from soccer.schedule.timing import effective_match_duration
 from soccer.tests.calendar_moves_helpers import api, move_payload, post
 from soccer.tests.factories import MatchRefereeFactory
@@ -106,16 +111,6 @@ def test_a_referee_who_judges_and_staffs_is_busy_in_every_drag_path(host_client,
     assert_warns(move_item(host_client, w, w.item, "11:05"), f"is on {run} at")
 
 
-def test_a_calendar_item_sees_a_team_match_longer_than_three_hours(host_client, w, stage):
-    """Calendar items looked only 3 hours back for a team's matches; the match and run checks
-    use the exact length, and so do calendar items now."""
-    table = open_field(w.t, name="Table 2", end=datetime.time(18))
-    long = scheduled_match(
-        stage, start=at(w.t, 9), field=table, duration=datetime.timedelta(hours=4)
-    )
-    assert_warns(move_item(host_client, w, w.item, "12:30"), f"plays {long.code} at 09:00-13:00")
-
-
 def test_a_calendar_item_sees_a_team_match_of_any_length(host_client, w, stage):
     """``holds`` looked back only a day for a match's start; it now finds a match by its end,
     so one that began two days earlier and still runs is in the way."""
@@ -129,12 +124,41 @@ def test_a_calendar_item_sees_a_team_match_of_any_length(host_client, w, stage):
     assert_warns(move_item(host_client, w, w.item, "12:30"), f"plays {long.code} at")
 
 
-def test_holds_ends_agree_with_the_python_lengths(w):
-    """The query finds a hold by its end, so it must compute the same end as the models."""
-    w.run.refresh_from_db()
-    held = {hold.kind: hold for hold in holds(w.t, location_ids=[w.table.pk, w.line.pk])}
-    assert held["match"].end == w.match.scheduled_start + effective_match_duration(w.match)
-    assert held["run"].end == w.run.start_time + w.run.length
+@pytest.mark.parametrize(
+    "own, override",
+    [(40, 35), (None, 35), (None, None)],
+    ids=["match duration", "league override", "tournament default"],
+)
+def test_holds_end_a_match_where_effective_match_duration_does(w, own, override):
+    """The query finds a hold by its end, so it must compute the same end as the model. The
+    tournament default is 30 minutes here, so each case gets a different length."""
+    template = w.t.schedule_template
+    template.default_match_duration = datetime.timedelta(minutes=30)
+    template.save()
+    LeagueScheduleOverrides.objects.create(
+        league=w.match.stage.league,
+        match_duration=override and datetime.timedelta(minutes=override),
+    )
+    w.match.duration = own and datetime.timedelta(minutes=own)
+    w.match.save()
+    match = Match.objects.select_related("stage__league").get(pk=w.match.pk)
+    held = {hold.kind: hold for hold in holds(w.t, location_ids=[w.table.pk])}
+    assert held["match"].end == match.scheduled_start + effective_match_duration(match)
+
+
+@pytest.mark.parametrize(
+    "slot, seconds",
+    [(12, 480), (None, 900), (None, 480), (None, 0)],
+    ids=["round slot", "map above MIN_LENGTH", "map below MIN_LENGTH", "map duration 0"],
+)
+def test_holds_end_a_run_where_its_length_does(w, slot, seconds):
+    """The query finds a hold by its end, so it must compute the same end as ``length``."""
+    w.run.map = RescueMapFactory(stage=w.run.stage, duration_seconds=seconds)
+    w.run.round = slot and RescueRoundFactory(stage=w.run.stage, slot_minutes=slot)
+    w.run.save()
+    run = RescueRun.objects.select_related("round", "map").get(pk=w.run.pk)
+    held = {hold.kind: hold for hold in holds(w.t, location_ids=[w.line.pk])}
+    assert held["run"].end == run.start_time + run.length
 
 
 @pytest.mark.parametrize(

@@ -281,7 +281,8 @@ class RescueRun(models.Model):
         """How long the run holds its field, team and judge: its round's slot ("Run length" on
         the round form); with no round, its map's duration (at least ``MIN_LENGTH``). The one
         rule for the calendar card, the move checks, clashes with calendar items and the team
-        schedule. Select ``round`` and ``map`` with the run."""
+        schedule. Select ``round`` and ``map`` with the run. ``finish_expression`` is its SQL
+        copy for queries; change both together."""
         if self.round_id is not None:
             return datetime.timedelta(minutes=self.round.slot_minutes)
         seconds = self.map.duration_seconds if self.map_id else None
