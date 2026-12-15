@@ -65,9 +65,9 @@
                 </td>
                 <td data-label="Status / result">
                   <span class="progress-status-result">
-                    <span class="status-pill status-{{ m.status }}">{{ m.get_status_display }}</span>
+                    <span class="status-pill status-{{ m.status }}">{{ m.status_label }}</span>
                     {% if m.is_internal %}{% publish_pill "internal" %}{% endif %}
-                    {% if m.home_goals is not None and m.away_goals is not None %}<span class="progress-result mono">{{ m.home_goals }}–{{ m.away_goals }}</span>{% endif %}
+                    {% if m.result_label %}{% include "soccer/_score.html" with label=m.result_label rule=m.result_rule css="progress-result mono" %}{% endif %}
                   </span>
                 </td>
               </tr>

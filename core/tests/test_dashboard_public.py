@@ -43,7 +43,7 @@ def _entries(html):
         name: f"<span>{label}</span>" in html
         for name, label in (
             ("Dashboard", "Dashboard"),
-            ("My matches", "My matches"),
+            ("My schedule", "My schedule"),
             ("Teams", "Teams"),
             ("Fields", "Fields &amp; rooms"),
         )
@@ -54,7 +54,7 @@ def test_referee_sidebar_has_only_their_entries(client_for, public_tournament):
     side = sidebar_html(client_for("referee"), _url(public_tournament))
     assert _entries(side) == {
         "Dashboard": True,
-        "My matches": True,
+        "My schedule": True,
         "Teams": False,
         "Fields": False,
     }
@@ -62,9 +62,9 @@ def test_referee_sidebar_has_only_their_entries(client_for, public_tournament):
 
 def test_committee_sidebar_keeps_the_tournament_pages(client_for, public_tournament):
     side = sidebar_html(client_for("soccer.committee"), _url(public_tournament))
-    assert _entries(side) | {"My matches": False} == {
+    assert _entries(side) | {"My schedule": False} == {
         "Dashboard": True,
-        "My matches": False,
+        "My schedule": False,
         "Teams": True,
         "Fields": True,
     }
@@ -73,3 +73,37 @@ def test_committee_sidebar_keeps_the_tournament_pages(client_for, public_tournam
 def test_home_has_no_sidebar_below_the_committee(client_for):
     assert '<aside class="sidebar"' not in get_home(client_for("referee")).content.decode()
     assert '<aside class="sidebar"' in get_home(client_for("host")).content.decode()
+
+
+def test_a_public_tournament_page_has_a_displays_chooser(client, public_tournament):
+    LeagueFactory(tournament=public_tournament, abbrev="SV", name="Soccer Vision")
+    html = client.get(_url(public_tournament)).content.decode()
+    start = html.index('id="displays-title"')
+    card = html[start : html.index("</form>", start)]
+    screen = reverse("tournament:venue_screen", kwargs={"slug": public_tournament.slug})
+    assert f'action="{screen}" method="get" target="_blank"' in card
+    assert "Soccer Vision (SV)" in card
+
+
+def test_the_public_displays_card_lists_the_next_matches_screens(client, public_tournament):
+    t = public_tournament
+    soccer = LeagueFactory(tournament=t, abbrev="SV", name="Soccer Vision", league_type="soccer")
+    rescue = LeagueFactory(tournament=t, abbrev="RL", name="Rescue Line", league_type="rescue")
+    html = client.get(_url(t)).content.decode()
+    start = html.index('id="displays-title"')
+    card = html[start : html.index("</details>", html.index("Next matches", start))]
+    assert reverse("soccer:next_matches", args=[t.slug]) in card
+    assert reverse("soccer:league_next_matches", args=[t.slug, soccer.abbrev]) in card
+    assert reverse("soccer:league_next_matches", args=[t.slug, rescue.abbrev]) not in card
+
+
+def test_a_public_tournament_without_soccer_has_no_next_matches(client, public_tournament):
+    LeagueFactory(tournament=public_tournament, abbrev="RL", league_type="rescue")
+    html = client.get(_url(public_tournament)).content.decode()
+    assert reverse("soccer:next_matches", args=[public_tournament.slug]) not in html
+
+
+def test_a_private_tournament_page_has_no_displays(client_for, tournament):
+    LeagueFactory(tournament=tournament, abbrev="SV")
+    html = client_for("referee").get(_url(tournament)).content.decode()
+    assert 'id="displays-title"' not in html

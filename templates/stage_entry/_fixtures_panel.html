@@ -43,7 +43,7 @@
                 <td>{{ r.home_label|default:"—" }} <span class="muted">vs</span> {{ r.away_label|default:"—" }}</td>
                 <td>
                   <span class="status-pill status-{{ r.status }}">{{ r.status_display }}</span>
-                  {% if r.result_label %}<span class="mono">{{ r.result_label }}</span>{% endif %}
+                  {% if r.result_label %}{% include "soccer/_score.html" with label=r.result_label rule=r.result_rule css="mono" %}{% endif %}
                 </td>
                 {% if r.is_unplaced %}
                   <td colspan="2" class="muted">

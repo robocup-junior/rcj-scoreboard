@@ -60,7 +60,11 @@
 .cal2-seg button[aria-pressed="true"] { background: var(--emphasis); color: #fff; font-weight: 600; }
 .cal2-count, .cal2-muted { color: var(--ink-2); font-size: .85rem; }
 .cal2-small { font-size: .85rem; }
-.cal2 button:focus-visible, .cal2 [role="button"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cal2-chips { display: flex; gap: .3rem; align-items: center; flex-wrap: wrap; }
+.cal2-chip { border: 1px solid var(--line-2); border-radius: 99px; padding: .1rem .7rem; font-size: .85rem; background: var(--emphasis); color: #fff; border-color: var(--emphasis); }
+/* The published chips (on / off): off is dashed. */
+.cal2-chip[aria-pressed="false"] { background: var(--surface); color: var(--ink); border-color: var(--line-2); border-style: dashed; }
+.cal2-chip:focus-visible, .cal2 button:focus-visible, .cal2 [role="button"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .cal2-teambox { width: 20rem; display: block; }
 .cal2-teambox input[type="search"] { width: 100%; margin-bottom: .3rem; }
 .cal2-legend, .cal2-key { font-size: .8rem; color: var(--ink-2); }
@@ -139,20 +143,23 @@
 .cal2-lh.narrow > span { overflow-wrap: anywhere; }
 .cal2 .cal2-card .cal2-q { display: inline; }
 /* The selection bar: every button the same size, one badge style for every count. */
-.cal2-selbar > .btn, .cal2-bulk > .btn, .cal2-pub > .btn { white-space: nowrap; height: 2rem; width: 7.5rem; display: inline-flex; align-items: center; justify-content: center; gap: .35rem; padding: 0 .5rem; font-size: .85rem; line-height: 1; }
+.cal2-selbar > .btn, .cal2-bulk > .btn { white-space: nowrap; height: 2rem; width: 7.5rem; display: inline-flex; align-items: center; justify-content: center; gap: .35rem; padding: 0 .5rem; font-size: .85rem; line-height: 1; }
+/* Publish sits in the tools beside Select all, always there; its count says how many are selected. */
 .cal2-pub { position: relative; display: inline-flex; }
+.cal2-pub > .btn { white-space: nowrap; display: inline-flex; align-items: center; gap: .35rem; }
 .cal2-pubmenu { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; display: grid; min-width: 16rem; background: var(--surface); border: 1px solid var(--line-2); border-radius: 8px; padding: .3rem; box-shadow: 0 6px 20px rgba(0,0,0,.15); }
 .cal2-pubmenu[hidden] { display: none; }
 .cal2-pubmenu > button, .cal2-pubmenu > a { text-align: left; background: none; border: 0; border-radius: 5px; padding: .35rem .6rem; font-size: .88rem; color: var(--ink); text-decoration: none; }
 .cal2-pubmenu > button:hover, .cal2-pubmenu > a:hover, .cal2-pubmenu > :focus-visible { background: var(--surface-2); }
 .cal2-pubmenu > button:disabled { color: var(--ink-2); opacity: .6; }
-.cal2-shiftwarn { flex-basis: 100%; margin: 0; padding-left: 1.1rem; max-height: 6.5rem; overflow: auto; }
+.cal2-shiftwarn { flex-basis: 100%; margin: 0; max-height: 14rem; overflow: auto; }
+.cal2-shiftwarn ul { margin: .1rem 0 .35rem; padding-left: 1.1rem; }
+.cal2-shiftwarn li .btn { margin-left: .25rem; }
 /* The selection bar comes after the grid and the list, so appearing moves nothing the user is
    clicking (a double click on an item stays on it); it sticks to the bottom of the window while
    the page runs on below. Nothing selected: no band at all. */
 .cal2-selbar { position: sticky; bottom: 0; z-index: 20; margin-top: .5rem; padding: .4rem .6rem; background: var(--surface); border: 1px solid var(--line-2); border-radius: 8px; box-shadow: 0 -4px 14px rgba(0,0,0,.08); }
 .cal2-selbar.cal2-idle { display: none; }
-.cal2-selbar .cal2-pubmenu { top: auto; bottom: calc(100% + 4px); } /* the bar sits low: its menu opens upwards */
 .cal2-badge { display: inline-block; min-width: 1.4em; padding: .1em .45em; border-radius: 99px; background: var(--ink); color: var(--surface); font-size: .78em; font-weight: 700; line-height: 1.3; text-align: center; }
 .btn-primary .cal2-badge { background: #fff; color: var(--bs-primary, #6b0f1a); }
 .cal2-band.draft { border-style: dashed; }
@@ -188,6 +195,9 @@
 .cal2-m.k-item { background: hsl(var(--eh) var(--es) 90%); border-color: hsl(var(--eh) var(--es) 60%); border-left-color: hsl(var(--eh) var(--es) 40%); cursor: pointer; }
 .cal2-m.done { filter: saturate(.5); }
 .cal2-m.sel, .cal2-ev.sel, .cal2-gb.sel { outline: 3px solid var(--accent); outline-offset: 1px; }
+/* "Review on the calendar": the items waiting for Publish blink a few times as the page opens. */
+.cal2-m.flash, .cal2-ev.flash, .cal2-band.flash, .cal2-row.flash { animation: cal2-flash .7s ease-in-out 4; }
+@keyframes cal2-flash { 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 55%, transparent); } }
 .cal2-m.src, .cal2-ev.src, .cal2-gb.src { opacity: .35; }
 .cal2-gb { position: absolute; z-index: 3; border-radius: 6px; padding: 3px 6px; cursor: zoom-in; font-size: .66rem; line-height: 1.25; overflow: hidden;
   background: hsl(var(--lh) 70% 90% / .85); border: 2px solid hsl(var(--lh) 55% 45%); }
@@ -217,7 +227,21 @@
 .cal2-ev .pill, .cal2-m .pill { padding: 0 6px; }
 @media (max-width: 800px) { .cal2-row { grid-template-columns: 1.4rem 1fr; } .cal2-row > :nth-child(n+3) { grid-column: 2; } }
 .cal2-tray ul { list-style: none; margin: 0; padding: 0 .8rem .6rem; display: flex; flex-wrap: wrap; gap: .4rem; }
+/* The tray's Rounds drop-down hangs left from its button; the panel must not clip it. */
+.cal2-tray { overflow: visible; position: relative; }
+@media (min-width: 601px) { .cal2-tray .cal2-dropbox { left: auto; right: 0; } }
 .cal2-tm { cursor: grab; border-left: 4px solid hsl(var(--lh) 55% 45%); background: hsl(var(--lh) 70% 92%); padding: .1rem .5rem; border-radius: 4px; font-size: .8rem; }
+.cal2-tm.sel { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cal2-tray-played > summary { cursor: pointer; padding: 0 .8rem .4rem; font-size: .85rem; font-weight: 600; }
+/* Under the played section, the matches still to schedule get their own heading. */
+.cal2-tray-rest-head { margin: .2rem 0 .4rem; padding: 0 .8rem; font-size: .85rem; font-weight: 600; }
+/* the match panel (calendar/_match_panel.html) */
+.cal2-mpanel { margin-top: .5rem; }
+.cal2-mp-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.cal2-mp-len { display: inline-flex; align-items: center; gap: .4rem; font-size: .85rem; }
+.cal2-mp-len input { width: 5.5rem; }
+.cal2-mp-notice { margin: .6rem 0 0; }
+.cal2-mp-notice ul { padding-left: 1.1rem; }
 
 /* dialogs and messages */
 .cal2 dialog { border: 1px solid var(--line-2); border-radius: 10px; padding: 1rem 1.2rem; width: min(34rem, 94vw); background: var(--surface); color: var(--ink); }
@@ -287,6 +311,9 @@
 .cal2-ev.cancelled b, .cal2-m.cancelled b { text-decoration: line-through; }
 .cal2-row.is-cancelled { opacity: .55; }
 .cal2-row.is-cancelled .cal2-title a { text-decoration: line-through; }
+/* A day outside the tournament dates, and a match on it: shown so it can be moved back in. */
+.cal2-dtitle.outside { background: var(--danger-soft, #fbe9ec); color: var(--danger, #b00020); }
+.cal2-m.outside { outline: 2px dashed var(--danger, #b00020); outline-offset: -2px; background-image: repeating-linear-gradient(45deg, rgba(176,0,32,.12) 0 6px, transparent 6px 12px); }
 [data-item-box] [hidden] { display: none !important; }
 
 /* The Fields & rooms page (templates/locations/page.html, VENUE in calendar_app.js): the calendar
@@ -350,9 +377,6 @@
 .item-card .panel-title { text-transform: uppercase; letter-spacing: .05em; font-size: 12px; margin: 0; }
 .item-more > summary .text-muted { margin-right: auto; }
 .item-more:not([open]) > summary { border-bottom: 0; }
-.item-card .soccer-auto-place { padding: 14px 16px; border-top: 0; }
-.item-card .soccer-current { padding: 0 2px; }
-.item-card .soccer-current dl > div:first-child { border-top: 0; padding-top: 0; }
 .item-checks .alert, .item-checks .soccer-error-summary, .item-checks .cal2-banner { margin: 0 0 .5rem; }
 .item-state { vertical-align: middle; font-size: .8rem; }
 .item-when { display: grid; grid-template-columns: minmax(9rem, 1.4fr) minmax(6rem, 1fr) minmax(6rem, 1fr); gap: .5rem; }

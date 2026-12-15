@@ -848,7 +848,7 @@ def test_compose_blank_plain_body_sends_text_part_with_link_url(host_client, tou
         },
     )
     row = OutboundEmail.objects.get(tournament=tournament)
-    assert row.plain_body == "Hi Team One\n\nOpen portal (https://portal.test/x)"
+    assert row.plain_body == "Hi Team One\n\nOpen portal [1]\n\n[1] https://portal.test/x"
     sent = mail.outbox[-1]
     assert sent.body == row.plain_body
     assert sent.alternatives[0][1] == "text/html"

@@ -6,20 +6,17 @@ gives a reviewer rubric sections, for all teams or some. A reviewer is never sho
 have a conflict of interest with (``documents.conflicts``), unless a host confirmed them for it."""
 
 import json
-import mimetypes
-import re
 from decimal import Decimal
 
 from django.contrib import messages
 from django.contrib.auth.views import redirect_to_login
 from django.core.exceptions import PermissionDenied
 from django.db import models, transaction
-from django.http import FileResponse, Http404, HttpResponse, JsonResponse, StreamingHttpResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.functional import cached_property
-from django.utils.http import content_disposition_header
 from django.views.generic import TemplateView, View
 
 from core.archive import locks_tournament
@@ -34,6 +31,7 @@ from core.roles import Cap
 from core.web.nav import safe_next_url
 from documents.blocks import render_blocks
 from documents.conflicts import is_conflicted
+from documents.file_serving import serve_file
 from documents.models import (
     Document,
     Review,
@@ -150,7 +148,7 @@ class MyReviewsView(TournamentScopedMixin, TemplateView):
     a ``Reviewer`` row for, one row per team to review with their own progress
     (``documents.review_todo``).
 
-    Like "My matches", a user with nothing to list gets a 404, hosts included: theirs is the
+    Like "My schedule", a user with nothing to list gets a 404, hosts included: theirs is the
     Documents hub. A reviewer row counts as visibility on a private tournament."""
 
     template_name = "documents/my_reviews.html"
@@ -825,89 +823,14 @@ class ReviewFileServeView(_ReviewerOrHostRequiredMixin, View):
             # Organizers are not bound by the reviewer conflict rule (as on the Open view).
             _refuse_if_conflicted(request.user, self.config, team)
         version = submission.submitted_version()
-        kept = version.file_for(kwargs["question_id"]) if version else None
-        if kept is None:
+        kept_files = version.files_for(kwargs["question_id"]) if version else []
+        index = request.GET.get("i", "0")
+        if not index.isdecimal() or int(index) >= len(kept_files):
             raise Http404
+        kept = kept_files[int(index)]
         # Kept in storage while a version has it, whatever the team's draft does.
         try:
             file = SubmissionFile(file=kept["name"]).file.open("rb")
         except FileNotFoundError as exc:
             raise Http404("Document file is missing from storage.") from exc
-        content_type = inline_type(kept["name"])
-        if request.GET.get("inline") != "1" or content_type is None:
-            response = FileResponse(file, filename=kept["original_name"], as_attachment=True)
-        else:
-            response = _ranged_inline(request, file, content_type, kept["original_name"])
-            response["X-Frame-Options"] = "SAMEORIGIN"  # the review page embeds it
-        response["X-Content-Type-Options"] = "nosniff"
-        return response
-
-
-#: The only Content-Types shown in the browser. Whatever a question's type, anything else
-#: (pictures, zips, HTML, SVG, ...) is only ever a download.
-_INLINE_TYPES = frozenset({"application/pdf", "video/mp4", "video/webm", "video/quicktime"})
-
-
-def inline_type(stored_name):
-    """The Content-Type to show the file ``stored_name`` with, guessed from its name; ``None``
-    when it is not on the inline allowlist."""
-    guessed, encoding = mimetypes.guess_type(stored_name)
-    return guessed if guessed in _INLINE_TYPES and encoding is None else None
-
-
-def _parse_range(header, size):
-    """``(first, last)`` of a single ``bytes=`` range inside ``size``; ``None`` when the header is
-    absent, malformed, multi-range or inverted (the whole file is sent, RFC 9110); ``False``
-    when unsatisfiable."""
-    match = re.fullmatch(r"bytes=(\d*)-(\d*)", header or "")
-    if not match or match.groups() == ("", ""):
-        return None
-    start, end = match.groups()
-    if not start:  # the last N bytes
-        length = int(end)
-        return (max(size - length, 0), size - 1) if length and size else False
-    first = int(start)
-    if end and int(end) < first:
-        return None
-    last = min(int(end), size - 1) if end else size - 1
-    return (first, last) if first < size else False
-
-
-def _ranged_inline(request, file, content_type, filename):
-    """``file`` shown inline, honouring one HTTP Range (video players seek with it)."""
-    size = file.size
-    span = _parse_range(request.headers.get("Range"), size)
-    if span is False:
-        file.close()
-        response = HttpResponse(status=416)
-        response["Content-Range"] = f"bytes */{size}"
-        return response
-    if span is None:
-        response = FileResponse(file, content_type=content_type)
-    else:
-        first, last = span
-        file.seek(first)
-        response = StreamingHttpResponse(
-            _Slice(file, last - first + 1), status=206, content_type=content_type
-        )
-        response["Content-Length"] = last - first + 1
-        response["Content-Range"] = f"bytes {first}-{last}/{size}"
-    response["Content-Disposition"] = content_disposition_header(False, filename)
-    response["Accept-Ranges"] = "bytes"
-    return response
-
-
-class _Slice:
-    """``remaining`` bytes of ``file`` from its position, in chunks; ``close`` (called by the
-    response, also for HEAD where nothing is iterated) closes the file."""
-
-    def __init__(self, file, remaining, chunk=64 * 1024):
-        self.file, self.remaining, self.chunk = file, remaining, chunk
-
-    def __iter__(self):
-        while self.remaining > 0 and (data := self.file.read(min(self.chunk, self.remaining))):
-            self.remaining -= len(data)
-            yield data
-
-    def close(self):
-        self.file.close()
+        return serve_file(request, file, kept["name"], kept["original_name"])

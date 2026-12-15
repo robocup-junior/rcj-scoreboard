@@ -110,7 +110,7 @@
 
   {% card title="Days they can help" id="availability" %}
     {% include "people/_availability_times.html" %}
-    {% if form.confirm_availability.errors or form.confirm_availability.value %}{% include "tournament/_form_field.html" with field=form.confirm_availability %}{% endif %}
+    {% if form.confirm_availability.errors or form.confirm_availability.value %}{% include "tournament/_form_field.html" with field=form.confirm_availability %}<input type="hidden" name="unassign_shown" value="{{ form.unassign_shown }}">{% endif %}
   {% endcard %}
 
   {% if referee_form %}

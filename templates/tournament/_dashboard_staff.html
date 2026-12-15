@@ -37,14 +37,33 @@
         <dd class="desc">{{ tournament.description|linebreaksbr }}</dd>
       {% endif %}
     </dl>
-    {% if "tournament.settings" in caps %}
+    {% if share_links %}
+      <div class="dash-share">
+        {% for link in share_links %}
+          <div class="dash-share-link">
+            <a href="{{ link.path }}">{{ link.qr }}</a>
+            <div>
+              <a href="{{ link.path }}" class="fw-semibold">{{ link.title }} →</a>
+              <div class="join-url-row">
+                <input id="share-{{ forloop.counter }}" class="form-control form-control-sm mono" type="text" readonly {% if forloop.first %}data-public-link {% endif %}aria-label="{{ link.title }}" value="{{ link.url }}" onfocus="this.select()">
+                <button type="button" class="btn btn-sm" data-copy-target="share-{{ forloop.counter }}" hidden>Copy</button>
+              </div>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    {% elif tournament.is_public %}
+      <div class="dash-card-foot">
+        <a class="btn btn-sm" href="{% url 'tournament:venue_screen' slug=tournament.slug %}">Venue screen</a>
+      </div>
+    {% elif "tournament.settings" in caps %}
       <div class="dash-public-link">
         <label class="form-label" for="public-link">Public link</label>
         <div class="join-url-row">
           <input id="public-link" class="form-control form-control-sm mono" type="text" readonly data-public-link value="{{ request.scheme }}://{{ request.get_host }}{% url 'tournament:dashboard' slug=tournament.slug %}" onfocus="this.select()">
           <button type="button" class="btn btn-sm" data-copy-target="public-link" hidden>Copy</button>
         </div>
-        {% if not tournament.is_public %}<div class="form-text">Works for visitors once the tournament is public.</div>{% endif %}
+        <div class="form-text">Works for visitors once the tournament is public.</div>
       </div>
     {% endif %}
     {% if "tournament.settings" in caps and not wizard_open or is_catigoal_import and "tournament.catigoal.refresh" in caps %}

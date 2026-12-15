@@ -73,8 +73,6 @@ def _deadline_post(config, zone, local="2027-03-29T23:59"):
         "deadline_zone": zone,
         "default_deadline": local,
         "requirement": "required",
-        "hand_in": "form",
-        "formats": "",
         "late_policy": "accept_late",
         "late_penalty_percent": "0",
         "blocks_json": json.dumps(config.blocks),

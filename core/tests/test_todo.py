@@ -99,8 +99,13 @@ def _swiss(league, rounds=3, teams=4):
 
 
 def _schedule(stage):
+    """Every match gets a time on the tournament's last day (a day outside its dates is a to-do)."""
+    tournament = stage.league.tournament
+    start = datetime.datetime.combine(
+        tournament.end_date, datetime.time(12), tzinfo=ZoneInfo(tournament.timezone)
+    )
     with unlogged_writes("test data: match times"):
-        stage.matches.update(scheduled_start=datetime.datetime(2099, 1, 1, tzinfo=UTC))
+        stage.matches.update(scheduled_start=start)
 
 
 def _report_all(stage):
@@ -497,6 +502,49 @@ def test_the_list_is_all_done_only_when_every_item_is_done(soccer):
     done = [i for i in items if i.done]
     assert not all_done(done + [i for i in items if not i.done][:1])
     assert not all_done([])
+
+
+def test_a_played_match_without_a_time_is_an_optional_to_do_a_host_can_dismiss(soccer, host_client):
+    stage = _swiss(soccer, rounds=1)
+    match = report_match(stage.matches.filter(is_bye=False).first(), 1, 0)  # never given a time
+    items = _items(soccer)
+    item = _by_step(items, "played_untimed")
+    assert match.code in item.title and item.state == State.OPEN
+    # Low priority: optional, no date (the last bucket), never the next step.
+    assert not item.required and item.urgency(datetime.datetime.now(UTC)) == Urgency.NO_DATE
+    assert next_step([item], HOST) is None
+
+    response = host_client.post(
+        reverse("tournament:todo_dismiss", kwargs={"slug": soccer.tournament.slug}),
+        {"key": item.key},
+    )
+    assert response.status_code == 302
+    assert _by_step(_items(soccer), "played_untimed").state == State.DISMISSED
+
+
+def test_the_played_match_to_do_goes_away_once_the_match_has_a_time(soccer):
+    stage = _swiss(soccer, rounds=1)
+    report_match(stage.matches.filter(is_bye=False).first(), 1, 0)
+    assert _by_step(_items(soccer), "played_untimed")
+    _schedule(stage)
+    assert not [i for i in _items(soccer) if i.step == "played_untimed"]
+
+
+def test_a_match_outside_the_tournament_dates_is_a_to_do_until_it_is_moved_in(soccer):
+    stage = _swiss(soccer, rounds=1)
+    _schedule(stage)
+    assert not [i for i in _items(soccer) if i.step == "outside_dates"]
+    match = stage.matches.filter(is_bye=False).first()
+    after = soccer.tournament.end_date + datetime.timedelta(days=1)
+    tz = ZoneInfo(soccer.tournament.timezone)
+    with unlogged_writes("test data: a match placed after the last day"):
+        Match.objects.filter(pk=match.pk).update(
+            scheduled_start=datetime.datetime.combine(after, datetime.time(10), tzinfo=tz)
+        )
+    item = _by_step(_items(soccer), "outside_dates")
+    assert match.code in item.title and item.required and item.state == State.OPEN
+    _schedule(stage)
+    assert not [i for i in _items(soccer) if i.step == "outside_dates"]
 
 
 # --- tournament ---------------------------------------------------------------------------

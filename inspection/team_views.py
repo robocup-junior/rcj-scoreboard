@@ -33,7 +33,6 @@ from inspection.models import (
     Inspection,
     InspectionPoint,
     InspectionResult,
-    LeagueInspection,
     Photo,
     Robot,
 )
@@ -145,10 +144,15 @@ class _TeamMixin(CapabilityRequiredMixin):
 
     @cached_property
     def profile(self):
-        profile = getattr(self.league, "inspection_setup", None)
-        if profile is None:
+        self.require_inspection()
+        return self.league.inspection_setup
+
+    def require_inspection(self) -> None:
+        """An inspection is recorded, and a photo written, only while the league has an
+        inspection setup: with none left the team page and its photos stay viewable,
+        read-only (``records_only``), and a write 404s."""
+        if getattr(self.league, "inspection_setup", None) is None:
             raise Http404("League is not inspectable.")
-        return profile
 
     @cached_property
     def records_only(self) -> bool:
@@ -390,22 +394,6 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
             **kwargs,
         )
 
-    @cached_property
-    def category(self) -> str:
-        """The rulebook category a record without a pinned checklist version is shown against;
-        with no inspection left the league catalog's (``LeagueInspection.category``)."""
-        if self.records_only:
-            return LeagueInspection(league=self.league).category
-        return self.profile.category
-
-    def record_category(self, inspection) -> str:
-        """``category`` for ``inspection``; with no inspection left, its switched-off point's
-        checklist kind comes first, since the league has no active point to name one."""
-        checklist = inspection.point.checklist if inspection.point is not None else None
-        if self.records_only and checklist is not None and checklist.template_key:
-            return checklist.template_key
-        return self.category
-
     def overview(self):
         today = tournament_today(self.tournament)
         if self.records_only:  # the robots with records; none is minted
@@ -433,13 +421,11 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
         """A recorded inspection, read-only, with Compare (also for ``records_only``)."""
         inspection = get_object_or_404(
             robot.inspections.select_related(
-                "point__checklist", "inspected_by", "cleared_by", "checklist_version__checklist"
+                "point", "inspected_by", "cleared_by", "checklist_version__checklist"
             ),
             pk=pk or 0,
         )
-        entry, choices = record_entry(
-            inspection, self.tournament, self.record_category(inspection), self.request.GET
-        )
+        entry, choices = record_entry(inspection, self.tournament, self.request.GET)
         entry["label"] = self.entry_label(inspection)
         entry["title"] = f"{entry['label']} · {date_format(inspection.inspection_date, 'j M Y')}"
         context = self.common_context(
@@ -493,13 +479,13 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
         if not key and point is None:
             return self.point_missing(robot)
         error = occasion_error(robot, self.profile, key) if key else None
-        checklist = point.checklist if point is not None else None
         form = self.form_class(point)(request.POST)
         day = self.posted_day(tournament_today(self.tournament))
         valid = form.is_valid()
         if error:
             form.add_error(None, error)
-        missing = missing_required(robot, checklist, day) if valid and not error else []
+        # No error means a point: an occasion needs a "before each" point (occasion_error).
+        missing = missing_required(robot, point.checklist, day) if valid and not error else []
         if missing:
             form.add_error(None, f"Add the required photos first: {', '.join(missing)}.")
         if error or form.errors:
@@ -520,8 +506,8 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
                 "notes": form.cleaned_data.get("notes", ""),
                 "inspected_by": request.user,
             }
-            if checklist is not None:  # what was asked stays as it was, whatever is edited later
-                defaults["checklist_version"] = checklist.current_version()
+            # What was asked stays as it was, whatever is edited later.
+            defaults["checklist_version"] = point.checklist.current_version()
             defaults["point"] = point
             defaults.update(cleared_at=None, cleared_by=None, cleared_how="", clear_note="")
             # Set here, not left to auto_now: auditlog compares before auto_now applies, so a
@@ -631,6 +617,7 @@ class PhotoUploadView(_TeamMixin, View):
         return self.redirect_to_team(robot)
 
     def post(self, request, *args, **kwargs):
+        self.require_inspection()
         has_robot = request.POST.get("robot") or request.GET.get("robot")
         robot = self.posted_robot() if has_robot else None
         form = PhotoForm(request.POST, request.FILES)
@@ -720,6 +707,7 @@ class PhotoServeView(_PhotoMixin, View):
 
 class PhotoDeleteView(_PhotoMixin, View):
     def post(self, request, *args, **kwargs):
+        self.require_inspection()
         photo = self.photo()
         robot = photo.robot
         photo.delete()

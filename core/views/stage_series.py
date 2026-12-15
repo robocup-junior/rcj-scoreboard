@@ -1,9 +1,11 @@
 """``stage-series/``: the stages of every soccer league as a series (setup wizard step "Stages").
 
-The page is the wizard's Stages step and also an ordinary page any host can open. It makes no
-stage of its own kind: ``soccer.stages.series`` calls the stage, intake and fixture services the
-stage pages use. Saving creates the new stages and edits the existing ones; it never makes a
-second copy of a stage that is already there.
+The page is the wizard's Stages step and also the one place soccer stages are made: a league's
+page links here. Anyone who configures a soccer league opens it (a host, the soccer committee)
+and sees only the leagues they configure. It makes no stage of its own kind:
+``soccer.stages.series`` calls the stage, intake and fixture services the stage pages use.
+Saving creates the new stages and edits the existing ones; it never makes a second copy of a
+stage that is already there.
 """
 
 import json
@@ -19,7 +21,7 @@ from core.archive import TournamentArchived, lock_tournament
 from core.forms.stage import STAGE_NAME_HELP
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import League
-from core.roles import Cap
+from core.roles import Cap, Sport
 from core.web.widgets import league_label
 from soccer.models import MAX_RR_LEGS, Match
 from soccer.stages import series
@@ -27,7 +29,8 @@ from soccer.stages import series
 
 class StageSeriesView(CapabilityRequiredMixin, TemplateView):
     template_name = "setup/stage_series.html"
-    required_caps = Cap.TOURNAMENT_SETTINGS
+    required_caps = Cap.LEAGUE_CONFIGURE
+    capability_sport = Sport.SOCCER
 
     #: Set by ``post`` when it shows the page again: ``{abbrev: rows}`` and ``{abbrev: error}``.
     posted: dict | None = None
@@ -41,9 +44,14 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
     copy_source: str = ""
 
     def soccer_leagues(self):
-        return list(
-            self.tournament.leagues.filter(league_type=League.Type.SOCCER).order_by("order", "name")
-        )
+        """The soccer leagues the caller configures; the page shows and saves no other."""
+        return [
+            league
+            for league in self.tournament.leagues.filter(league_type=League.Type.SOCCER).order_by(
+                "order", "name"
+            )
+            if Cap.LEAGUE_CONFIGURE in self.staff.caps(league)
+        ]
 
     def placement(self) -> list[dict]:
         """Per league, each saved stage with its fixtures and how many are not on the calendar
@@ -76,13 +84,15 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         sections = []
-        for league in self.soccer_leagues():
+        leagues = self.soccer_leagues()
+        for league in leagues:
             rows = (self.posted or {}).get(league.abbrev)
             if rows is None:
                 rows = series.rows_for(league)
             if not rows:
                 rows = [series.next_row([])]
-            sources = series.copy_sources(league)
+            # Only a league the caller configures can be copied from (``_copy`` checks the same).
+            sources = [lg for lg in series.copy_sources(league) if lg in leagues]
             teams = league.teams.count()
             sections.append(
                 {

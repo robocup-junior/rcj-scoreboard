@@ -11,7 +11,7 @@ from django.db.models import Count, F, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.views import View
-from django.views.generic import ListView, TemplateView
+from django.views.generic import ListView, RedirectView, TemplateView
 from django.views.generic.edit import UpdateView
 
 from core.archive_views import TournamentLockedPostMixin
@@ -218,9 +218,10 @@ class _ScheduleMixin:
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         referee = self.get_referee()
-        assignments = list(referee_assignments_qs([referee.pk]))
-        if not self.sees_working_values():
-            assignments = published_assignments(assignments)
+        if self.sees_working_values():
+            assignments = list(referee_assignments_qs([referee.pk]))
+        else:
+            assignments = published_assignments([referee.pk])
         upcoming, unscheduled, past = partition_assignments(assignments)
         ctx.update(
             referee=referee,
@@ -272,7 +273,7 @@ class RefereeMatchesView(_ScheduleMixin, PublicOrMemberMixin, _RefereeScopedMixi
 class MyMatchesView(_ScheduleMixin, LoginRequiredVisibleMixin, TemplateView):
     """The logged-in user's own schedule in this tournament."""
 
-    title_prefix = "My matches — "
+    title_prefix = "My schedule — "
 
     def get_referee(self):
         referee = self.tournament.referees.filter(
@@ -284,11 +285,27 @@ class MyMatchesView(_ScheduleMixin, LoginRequiredVisibleMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["conflict_notices"] = referee_notices(ctx["referee"])
+        # Only for the matches the list shows: an assignment not published yet has no notice.
+        shown = {a.match_id for key in ("upcoming", "unscheduled", "past") for a in ctx[key]}
+        ctx["conflict_notices"] = referee_notices(ctx["referee"], shown)
         ctx["notify"] = own_toggle(self.request.user, self.tournament)
         ctx["calendar"] = referee_calendar(self.request, ctx["referee"])
         ctx["calendar_action_url"] = self.url("tournament:my_matches_calendar")
         return ctx
+
+
+class MyMatchesOldRedirect(LoginRequiredVisibleMixin, RedirectView):
+    """The old "My matches" address: on to My schedule for whoever can see the tournament, so a
+    private tournament answers it like any of its pages."""
+
+    permanent = True
+    http_method_names = ["get", "head"]  # an old link or bookmark; nothing posts here
+
+    def get_redirect_url(self, *args, **kwargs):
+        # The tournament mixin's url() shadows RedirectView.url, so build the address here.
+        query = self.request.META.get("QUERY_STRING", "")
+        target = self.url("tournament:my_matches")
+        return f"{target}?{query}" if query else target
 
 
 # Referee and conflict writes re-check the archive on the locked tournament row (#213).

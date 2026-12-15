@@ -3,7 +3,7 @@
  *
  * Every question saves on its own: `Autosave.createAutosave` (static/js/autosave.js) keeps one record per question (value,
  * revision, timer), sends only the questions that changed (`POST portal:answer`), and tells the
- * page how it went. Text waits for the person's autosave delay; buttons, dropdowns and pickers
+ * page how it went. Text waits for the person's autosave delay; buttons and pickers
  * save at once; any question also saves when it loses focus, and everything is flushed when the
  * page is hidden or left. A refused save (409: the deadline passed) stops autosave and makes the
  * page read-only; a save that replaced someone else's answer shows a note on that question.
@@ -142,16 +142,14 @@
     const type = card.dataset.type;
     if (type === "input") return card.querySelector("textarea").value;
     if (type === "url") return card.querySelector("input[type=url]").value.trim();
-    if (type === "choice") {
+    if (type === "choice" && card.querySelector("[data-widget=picker]")) {
       return Array.prototype.map.call(
         card.querySelectorAll("[data-widget=picker] input[name]:checked"), function (i) { return i.value; }
       );
     }
+    // A scale, or a pick-one choice of few options: chips (the key, "" when none is on).
     const on = card.querySelector(".portal-chip.is-on");
-    if (on) return on.dataset.value;
-    // A longer choice is a single pick list ("—" is its blank row).
-    const picked = card.querySelector("[data-widget=dropdown] input[type=radio]:checked");
-    return picked ? picked.value : "";
+    return on ? on.dataset.value : "";
   }
 
   function setWidgetValue(card, value) {
@@ -170,7 +168,7 @@
       input.dispatchEvent(new Event("input", { bubbles: true }));
       return;
     }
-    if (type === "choice") {
+    if (type === "choice" && card.querySelector("[data-widget=picker]")) {
       const keys = Array.isArray(value) ? value : (text ? [text] : []);
       card.querySelector("[data-picklist]").picklist.set(keys);
       return;
@@ -180,12 +178,7 @@
       chip.classList.toggle("is-on", on);
       chip.setAttribute("aria-pressed", on ? "true" : "false");
     });
-    const dropdown = card.querySelector("[data-widget=dropdown] [data-picklist]");
-    if (dropdown) {
-      if (dropdown.picklist) dropdown.picklist.set([String(text)]);
-      else dropdown.querySelectorAll("input[type=radio]").forEach(function (b) { b.checked = b.value === String(text); });
-    }
-    (card.querySelector(".portal-chip") || dropdown).dispatchEvent(new Event("change", { bubbles: true }));
+    card.querySelector(".portal-chip").dispatchEvent(new Event("change", { bubbles: true }));
   }
 
   function init(form) {
@@ -248,8 +241,6 @@
       const labelOf = function (key) {
         const chip = card.querySelector('.portal-chip[data-value="' + key + '"]');
         if (chip) return chip.textContent.trim();
-        const opt = card.querySelector('[data-widget=dropdown] input[value="' + key + '"]');
-        if (opt) return opt.closest("[data-pl-row]").textContent.trim();
         const pick = card.querySelector('[data-widget=picker] input[name][value="' + key + '"]');
         const row = pick && pick.closest("[data-pl-row]");
         return row ? row.textContent.trim() : String(key);
@@ -391,8 +382,6 @@
         }
         updateTotal();
         change(card, false);
-      } else if (e.target.closest("[data-widget=dropdown]") && e.target.type !== "search") {
-        change(card, true);
       } else if (e.target.classList && e.target.classList.contains("portal-chip")) {
         change(card, true);
       }

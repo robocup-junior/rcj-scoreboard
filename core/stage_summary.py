@@ -69,11 +69,6 @@ class FixtureSummary:
         return self.round_reported and not self.rounds_left and not self.round_plan_unknown
 
     @property
-    def can_end_early(self) -> bool:
-        """Swiss rounds remain, but nothing is scheduled and something was reported."""
-        return bool(self.rounds_left) and self.round_reported
-
-    @property
     def progress_total(self) -> int:
         """Denominator for "N/M done": the planned matches where known."""
         return self.planned_match_count or self.match_count
@@ -247,8 +242,3 @@ def fixture_summaries(stages, *, with_changes: bool = True) -> dict[int, Fixture
         for stage in stages
         if rows_by_stage.get(stage.id)
     }
-
-
-def next_stage_ready(summary) -> bool:
-    """A source stage can seed a next stage once every planned round has results."""
-    return summary is not None and summary.is_complete

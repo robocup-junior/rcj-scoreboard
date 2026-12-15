@@ -84,6 +84,16 @@ def test_referee_matches_page_visibility(client):
         assert client.get(url).status_code == 404
 
 
+def test_old_my_matches_url_still_works(client, public_tournament):
+    user = UserFactory()
+    RefereeFactory(tournament=public_tournament, person__user=user)
+    client.force_login(user)
+    response = client.get(f"/t/{public_tournament.slug}/my-matches/")
+    assert response.status_code == 301
+    assert response["Location"] == my_matches_url(public_tournament)
+    assert my_matches_url(public_tournament).endswith("/my-schedule/")
+
+
 def test_my_matches_resolves_logged_in_referee(client, public_tournament):
     user = UserFactory()
     ref = RefereeFactory(tournament=public_tournament, person__user=user)
@@ -91,7 +101,7 @@ def test_my_matches_resolves_logged_in_referee(client, public_tournament):
     client.force_login(user)
     response = client.get(my_matches_url(public_tournament))
     assert response.status_code == 200
-    assert b"My matches" in response.content
+    assert b"My schedule" in response.content
     assert ref.person.last_name.encode() in response.content
 
 
@@ -130,13 +140,13 @@ def test_my_matches_access(client_for, client, tournament):
 
 def test_my_matches_sidebar_link_only_for_referees(client, public_tournament):
     dashboard = reverse("tournament:dashboard", kwargs={"slug": public_tournament.slug})
-    assert b"My matches" not in client.get(dashboard).content
+    assert b"My schedule" not in client.get(dashboard).content
     client.force_login(UserFactory())
-    assert b"My matches" not in client.get(dashboard).content
+    assert b"My schedule" not in client.get(dashboard).content
     referee_user = UserFactory()
     RefereeFactory(tournament=public_tournament, person__user=referee_user)
     client.force_login(referee_user)
-    assert b"My matches" in client.get(dashboard).content
+    assert b"My schedule" in client.get(dashboard).content
 
 
 def test_home_next_match_hidden_without_assignments(client):

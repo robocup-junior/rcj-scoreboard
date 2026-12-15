@@ -95,7 +95,7 @@ class SaveAsTemplateView(_MailTemplatesMixin, View):
 
 class SaveAsSavedTextView(_MailTemplatesMixin, View):
     """POST subject + body for one purpose: writes the tournament's saved text back
-    ("Save as the saved text" on the compose screen). Answers JSON."""
+    (the "Save to" button on the compose screen). Answers JSON."""
 
     http_method_names = ["post", "options"]
 
@@ -103,7 +103,9 @@ class SaveAsSavedTextView(_MailTemplatesMixin, View):
         text = ensure_mail_texts(self.tournament).get(request.POST.get("purpose"))
         subject = (request.POST.get("subject") or "").strip()
         if text is None or not subject:
-            return JsonResponse({"error": "Pick a saved text and give it a subject."}, status=400)
+            return JsonResponse(
+                {"error": "Pick a message template and give it a subject."}, status=400
+            )
         text.subject = subject[:255]
         text.html_body = sanitize_host_html(request.POST.get("html_body") or "")
         text.save(update_fields=["subject", "html_body"])

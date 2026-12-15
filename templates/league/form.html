@@ -11,29 +11,45 @@
 {% block back_link %}{% endblock %}
 
 {% block form_before %}
-{% if template_choices %}
+{% if template_panels %}
   {# Add league: a standard league fills the form in (a GET; the POST carries ?template= on). #}
-  {# data-pl-no-submit: the script below submits on a pick, the pick list must not as well. #}
-  <form method="get" class="setup-section league-template" data-template-pick data-pl-no-submit>
+  {# Its pick lists sit in the league form below, after "What does this league play?", and #}
+  {# belong to this form through their form= attribute. #}
+  <form method="get" id="league-template" data-template-pick hidden>
     {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
     {% if request.GET.sport %}<input type="hidden" name="sport" value="{{ request.GET.sport }}">{% endif %}
-    <div class="form-label" id="id_template_label">Start from</div>
-    {% picklist "template" template_choices selected=template_key single=True label="Start from" id="id_template" %}
-    <div class="form-text" id="id_template_help">A standard RoboCupJunior league fills in the form below; change anything before you save. Leagues already in this tournament, or not ready yet, are not listed.</div>
-    <noscript><button type="submit" class="btn btn-sm btn-outline-secondary mt-2">Fill in</button></noscript>
   </form>
 {% endif %}
 {% endblock %}
 
 {% block form_fields %}
   {% if template_entry %}<input type="hidden" name="template" value="{{ template_entry.key }}">{% endif %}
+  <div class="setup-section">
+    {% include "soccer/_setup_field.html" with field=form.league_type %}
+  </div>
+  {# One "Start from" list per answer, shown with it (league_type_toggle.js). #}
+  {# data-pl-no-submit: the script below submits on a pick, the pick list must not as well. #}
+  {% for plays, choices in template_panels %}{% with pick_id="id_template_"|add:plays %}
+  <div class="setup-section league-template" data-league-type-{{ plays }}-config data-pl-no-submit>
+    <input type="hidden" name="league_type" value="{{ plays }}" form="league-template">
+    <div class="form-label" id="{{ pick_id }}_label">Start from</div>
+    {% picklist "template" choices selected=template_key single=True label="Start from" id=pick_id option_attrs=template_option_attrs %}
+    <div class="form-text" id="{{ pick_id }}_help">A standard RoboCupJunior league fills in its name, its code and the settings below; change anything before you save. Leagues already in this tournament, or not ready yet, are not listed.</div>
+  </div>
+  {% endwith %}{% endfor %}
+  {% if template_panels %}<noscript><button type="submit" form="league-template" class="btn btn-sm btn-outline-secondary mb-3">Fill in</button></noscript>{% endif %}
   <fieldset class="setup-section">
     <legend>League details</legend>
     <div class="setup-grid">
       {% include "soccer/_setup_field.html" with field=form.name %}
       {% include "soccer/_setup_field.html" with field=form.abbrev %}
     </div>
-    {% include "soccer/_setup_field.html" with field=form.league_type %}
+    {% if form.renamed_matches %}
+    <div class="alert alert-danger mb-0" role="alert" data-rename-warning>
+      <strong>Changing the short code renames this league's {{ form.renamed_matches }} match{{ form.renamed_matches|pluralize:"es" }}.</strong>
+      Match codes start with the league's code: with the code NEW, {{ form.rename_example.0 }} becomes {{ form.rename_example.1 }}.
+    </div>
+    {% endif %}
   </fieldset>
   <fieldset class="setup-section">
     <legend>Hours</legend>
@@ -50,6 +66,7 @@
       <div class="setup-grid">
         {% include "soccer/_setup_field.html" with field=form.grid_anchor hide_help=True %}
       </div>
+      {% if form.apply_grid_anchor_to_leagues %}{% include "soccer/_setup_field.html" with field=form.apply_grid_anchor_to_leagues %}{% endif %}
     </div>
   </fieldset>
   <div data-league-type-soccer-config>
@@ -97,9 +114,12 @@
 <script src="{% static 'js/league_type_toggle.js' %}" defer></script>
 <script src="{% static 'js/tiebreak_order_editor.js' %}" defer></script>
 <script>
-  // Add league: picking a template reloads the form filled in from it.
+  // Add league: picking a template reloads the form filled in from it. The pick lists sit in the
+  // league form, so the change bubbles there; their rows belong to the template form (form=).
   document.querySelectorAll("form[data-template-pick]").forEach(function (form) {
-    form.addEventListener("change", function (e) { if (e.target.name === "template") form.requestSubmit(); });
+    document.addEventListener("change", function (e) {
+      if (e.target.name === "template" && e.target.form === form) form.requestSubmit();
+    });
   });
   (function () {
     // The line under the scoring boxes spells out what a bye is worth, from the boxes above it.
