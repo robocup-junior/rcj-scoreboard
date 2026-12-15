@@ -37,7 +37,7 @@ _FIELDS = {
 }
 
 # What tournament.json leaves out on purpose, and why: a model label leaves out the whole model,
-# "label.field" one field of a model in _FIELDS. A new scoped model, or a new field of an exported
+# "label.field" one field of a model in _FIELDS. A new tournament model, or a new field of an exported
 # one, fails the coverage tests in core/tests/test_tournament_export.py until it is exported or
 # listed here. Each sport lists its own models next to its FIELDS.
 BOOKKEEPING = "bookkeeping time or edit counter; audit.csv records when a record changed"
@@ -120,6 +120,13 @@ _LEFT_OUT = {
     "core.TeamEvent.created_at": BOOKKEEPING,
     "core.TeamEvent.updated_at": BOOKKEEPING,
     "core.ApplicationMarker": PERSONAL,
+    "core.NotificationRecipientState": MAIL,
+    "core.NotifiedItemState": MAIL,
+    "core.OrganizerRequest": "a user's request to create the tournament, with their message",
+    "core.UserPreference": UI_STATE,
+    "documents.DocumentType": JUDGING,
+    "documents.SubmissionImage": UPLOAD,
+    "documents.SubmissionVersion": "earlier versions of team answers: free text by team members",
     "core.BadgeKind": SETUP,
     "core.BadgeLayout": SETUP,
     "core.CustomBadge": "names printed on badges for people without a role: personal data",
@@ -211,7 +218,24 @@ def _records(tournament):
         filters = {"pk": tournament.pk} if path == "self" else {path: tournament}
         rows = model.objects.filter(**filters).order_by("pk").values("id", *fields.split())
         for row in rows.iterator():
+            if label == "core.Tournament":
+                row["award_scoring"] = _without_reasons(row["award_scoring"])
             yield {"model": label, "pk": row.pop("id"), "fields": row}
+
+
+def _without_reasons(award_scoring):
+    # Hand overrides keep their numbers; the typed reason is a private note, like
+    # PlaceOverride.reason and QualifyOverride.reason.
+    scoring = dict(award_scoring or {})
+    for key in ("overrides", "gameplay_overrides"):
+        if isinstance(scoring.get(key), dict):
+            scoring[key] = {
+                team: {k: v for k, v in value.items() if k != "reason"}
+                if isinstance(value, dict)
+                else value
+                for team, value in scoring[key].items()
+            }
+    return scoring
 
 
 def _audit_rows(tournament, tz):

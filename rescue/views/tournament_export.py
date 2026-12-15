@@ -3,6 +3,7 @@
 from core.setup.tournament_export import ACCOUNT, BOOKKEEPING, PRIVATE_NOTE
 from rescue.models import (
     RUN_STAGE_TYPES,
+    RescueLeagueConfig,
     RescueRankingConfig,
     RescueRun,
     RescueTechnicalChallengeScore,
@@ -12,6 +13,7 @@ from rescue.ranking_overall import compute_overall, stages_of
 from rescue.technical_challenge import compute_technical_challenge_scores
 
 FIELDS = {
+    "rescue.RescueLeagueConfig": "league subleague",
     "rescue.RescueRound": "stage name slot_minutes",
     "rescue.RescueMap": "stage name width length height duration_seconds",
     "rescue.RescueRun": "stage round team field map start_time normalization_group score raw_score time_seconds status adjustment",
@@ -48,6 +50,7 @@ LEFT_OUT = {
 EXTRA_SCOPES = {
     RescueTechnicalChallengeScore: "stage__league__tournament",
     RescueRankingConfig: "stage__league__tournament",
+    RescueLeagueConfig: "league__tournament",
 }
 
 

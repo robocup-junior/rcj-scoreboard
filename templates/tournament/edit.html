@@ -16,6 +16,7 @@
   {% include "tournament/_settings_fields.html" %}
 </form>
 
+<div class="settings-danger">
 {% card title="Tournament export" id="settings-export" heading=2 %}
   <div class="settings-danger-row">
     <div class="settings-danger-text">
@@ -25,6 +26,7 @@
     <a class="btn" href="{% url 'tournament:export' slug=tournament.slug %}" download>Download ZIP</a>
   </div>
 {% endcard %}
+</div>
 
 <div class="settings-danger">
 {% card title="Archive or delete" id="settings-danger" heading=2 %}

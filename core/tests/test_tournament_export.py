@@ -9,7 +9,7 @@ from zipfile import ZipFile
 from django.apps import apps
 from django.urls import reverse
 
-from core.models import TeamFollow, tournament_tz
+from core.models import TeamFollow, Tournament, tournament_tz
 from core.setup.tournament_export import catalog
 from core.teams.contact_retention import archive_tournament
 from core.tests.factories import (
@@ -114,10 +114,46 @@ def test_rescue_run_is_in_the_model_dump_and_internal_ranking(host_client, tourn
     assert team.name in files["standings/RL-overall.html"]
 
 
-def test_every_scoped_model_is_exported_or_left_out():
+def tournament_models():
+    """Every model with a foreign key path to a tournament, directly or through other models."""
+    found, grew = {Tournament}, True
+    while grew:
+        grew = False
+        for model in apps.get_models():
+            if model not in found and any(
+                (field.many_to_one or field.one_to_one) and field.related_model in found
+                for field in model._meta.concrete_fields
+            ):
+                found.add(model)
+                grew = True
+    return {model._meta.label for model in found}
+
+
+def test_award_override_reasons_stay_out(host_client, tournament, league):
+    team = TeamFactory(league=league)
+    tournament.award_scoring = {
+        "base": 28,
+        "overrides": {str(team.pk): {"total": 50, "reason": "Private total note"}},
+        "gameplay_overrides": {str(team.pk): {"points": 9, "reason": "Private gameplay note"}},
+    }
+    tournament.save()
+    files = download(host_client, tournament)
+    assert "Private" not in "".join(files.values())
+    (record,) = [r for r in json.loads(files["tournament.json"]) if r["model"] == "core.Tournament"]
+    assert record["fields"]["award_scoring"] == {
+        "base": 28,
+        "overrides": {str(team.pk): {"total": 50}},
+        "gameplay_overrides": {str(team.pk): {"points": 9}},
+    }
+
+
+def test_every_tournament_model_is_exported_or_left_out():
     """A new tournament model goes in the export's FIELDS, or in LEFT_OUT with a reason."""
     fields, left_out, scopes = catalog()
-    labels = {model._meta.label for model in scopes}
+    labels = tournament_models()
+    assert all(apps.get_model(label) in scopes for label in fields), (
+        "an exported model needs a scope path"
+    )
     unlisted = sorted(labels - fields.keys() - left_out.keys())
     assert not unlisted, f"export these or add them to LEFT_OUT with a reason: {unlisted}"
     left_out_models = {key for key in left_out if key.count(".") == 1}

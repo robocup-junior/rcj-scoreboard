@@ -46,7 +46,7 @@ LEFT_OUT = {
     "soccer.Match.updated_at": BOOKKEEPING,
     "soccer.Match.referees": "the exported MatchReferee records hold these assignments",
     "soccer.MatchReferee.pinned": PLANNING,
-    "soccer.Referee.person": "the referee's person record: personal data",
+    "soccer.Referee.person": "link to the person record; referee-assignments.csv has the name, contact details stay out",
     "soccer.Referee.experience_level": "personal data the referee planner uses",
     "soccer.Referee.past_events": "personal data the referee planner uses",
     "soccer.Referee.organizations": "staff-only school or club of the referee: personal data",
@@ -59,6 +59,8 @@ LEFT_OUT = {
     "soccer.RefereePlanSettings": PLANNING,
     "soccer.ScheduleTemplate": PLANNING,
     "soccer.MatchCapabilityToken": TOKEN,
+    "soccer.ResultSubmission": "referee app request log behind a secret match link",
+    "soccer.RefereePlanDraft": PLANNING,
     "soccer.Module": "MAC address of a robot's hardware module (device identifier)",
     "soccer.RefereeTeamConflict": "a referee's conflict of interest and its reason: personal data",
 }

@@ -18,8 +18,8 @@
 
 ## Data model changes
 
-- A data model change (a new tournament model, a new, renamed or removed field) updates the tournament export in the same change: export the model or field in `_FIELDS` in `core/setup/tournament_export.py`, or list it in `_LEFT_OUT` next to it with a reason. Soccer and Rescue models use `FIELDS` and `LEFT_OUT` in their own `tournament_export.py`.
-- `test_every_scoped_model_is_exported_or_left_out` and `test_every_field_of_an_exported_model_is_exported_or_left_out` (`core/tests/test_tournament_export.py`) fail until you do.
+- A data model change (a new model with a foreign key path to a tournament, or a new, renamed or removed field of an exported model) updates the tournament export in the same change: export the model or field in `_FIELDS` in `core/setup/tournament_export.py`, or list it in `_LEFT_OUT` next to it with a reason. Soccer and Rescue models use `FIELDS` and `LEFT_OUT` in their own `tournament_export.py`.
+- `test_every_tournament_model_is_exported_or_left_out` and `test_every_field_of_an_exported_model_is_exported_or_left_out` (`core/tests/test_tournament_export.py`) fail until you do.
 
 ## Tests in a feature PR
 
