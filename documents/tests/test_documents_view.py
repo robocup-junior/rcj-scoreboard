@@ -195,27 +195,34 @@ def test_replacing_then_clearing_a_default_leaves_documents_alone(
     assert document.default_deadline == datetime.datetime(2026, 10, 25, 11, 59, tzinfo=datetime.UTC)
 
 
+# The same moment in another zone still asks: the zone changes the time teams see.
+@pytest.mark.parametrize(
+    ("change", "day", "zone"),
+    [
+        ({"date": "2026-11-07"}, 8, "aoe"),  # 23:59 AoE is the 8th in UTC
+        ({"date": "2026-10-25", "time": "11:59", "zone": "UTC"}, 25, "UTC"),
+    ],
+)
 def test_replacing_a_deadline_asks_first_and_keep_leaves_those_rows(
-    client, tournament, league, host, hub_url
+    client, tournament, league, host, hub_url, change, day, zone
 ):
     seed_standard(league)
     rows = list(Document.objects.filter(league=league))
     ids = [str(c.pk) for c in rows]
     client.post(hub_url, _bar(tournament, ids[:2]))
-    page = client.post(hub_url, _bar(tournament, ids, date="2026-11-07"))
+    page = client.post(hub_url, _bar(tournament, ids, **change))
     html = page.content.decode()
     assert page.status_code == 200 and "Replaces 2 deadlines" in html
     assert "Keep existing deadlines (2)" in html
     assert Document.objects.get(pk=ids[0]).default_deadline.day == 25  # nothing changed yet
-    client.post(hub_url, _bar(tournament, ids, date="2026-11-07", confirmed="1", keep_existing="1"))
-    assert Document.objects.get(pk=ids[0]).default_deadline.day == 25
+    client.post(hub_url, _bar(tournament, ids, **change, confirmed="1", keep_existing="1"))
+    assert Document.objects.get(pk=ids[0]).deadline_zone == "aoe"
     assert (
         Document.objects.get(pk=ids[2]).default_deadline is not None
     )  # the row without one got it
-    client.post(hub_url, _bar(tournament, ids, date="2026-11-07", confirmed="1"))
-    assert {c.default_deadline.day for c in Document.objects.filter(league=league)} == {
-        8
-    }  # 23:59 AoE is the 8th in UTC
+    client.post(hub_url, _bar(tournament, ids, **change, confirmed="1"))
+    rows = Document.objects.filter(league=league)
+    assert {(c.default_deadline.day, c.deadline_zone) for c in rows} == {(day, zone)}
 
 
 def test_the_bar_refuses_nothing_ticked_a_bad_date_and_an_unknown_zone(

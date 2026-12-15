@@ -329,12 +329,12 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
             (f"New documents ({lg.abbrev})", lg.document_deadline, lg.document_deadline_zone)
             for lg in defaults
         ]
+        saved_zone = stored_zone(zone, self.tournament)
         replaced = [
             (name, deadline_text(old, old_zone, self.tournament))
             for name, old, old_zone in targets
-            if old and old != deadline
+            if old and (old, old_zone) != (deadline, saved_zone)
         ]
-        saved_zone = stored_zone(zone, self.tournament)
         if replaced and not post.get("confirmed"):
             return render(
                 request,
