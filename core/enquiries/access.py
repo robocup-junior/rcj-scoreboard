@@ -73,14 +73,18 @@ def visible(tournament, staff):
     return _seen(Enquiry.objects.filter(tournament=tournament), staff)
 
 
+def awaiting_reply(enquiries):
+    """Those of ``enquiries`` that wait for an answer: the asker wrote last, and they are not
+    resolved or closed."""
+    return enquiries.filter(
+        awaits_staff=True, status__in=(Enquiry.Status.OPEN, Enquiry.Status.IN_PROGRESS)
+    )
+
+
 def waiting_count(slug: str, staff) -> int:
     """How many enquiries of the tournament ``slug`` that ``staff`` sees wait for an answer
     (the sidebar's number)."""
-    return (
-        _seen(Enquiry.objects.filter(tournament__slug=slug), staff)
-        .filter(awaits_staff=True, status__in=(Enquiry.Status.OPEN, Enquiry.Status.IN_PROGRESS))
-        .count()
-    )
+    return awaiting_reply(_seen(Enquiry.objects.filter(tournament__slug=slug), staff)).count()
 
 
 def may_be_assigned(user, enquiry) -> bool:

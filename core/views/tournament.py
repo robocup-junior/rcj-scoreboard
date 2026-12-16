@@ -33,6 +33,7 @@ from core.models import (
     tournament_tz,
 )
 from core.notifications.archive import purge_for_archive as purge_notifications_for_archive
+from core.people import todo as volunteer_todo
 from core.people.applications import (
     WAITING,
     decidable_count,
@@ -192,7 +193,9 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             )
             if user.is_authenticated:
                 ctx["my_tasks"] = self._my_tasks()
-        ctx["todo_groups"] = self._todo_groups() if self.has_staff_role else []
+        ctx["todo_groups"], ctx["todo_filter"] = (
+            self._todo_groups() if self.has_staff_role else ([], None)
+        )
         if not public_view:
             manage = (
                 not self.tournament.is_archived
@@ -314,16 +317,33 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         return tasks
 
     def _todo_groups(self):
-        """Per league: what is left, what is done and what was dismissed (#386).
+        """Per league: what is left, what is done and what was dismissed (#386), and the
+        Volunteers filter (``?todo=volunteers``: only ``core.people.todo``'s items), which shows
+        while the viewer has such an item or it is on.
 
         Leaves the dashboard only when every item of every league is done.
         """
-        todo_ctx = TodoContext.load(self.tournament, staff=self.staff)
+        todo_ctx = TodoContext.load(self.tournament, staff=self.staff, user=self.request.user)
         started = todo_ctx.now >= todo_ctx.event_start
+        grouped = tournament_todo(self.tournament, staff=self.staff, ctx=todo_ctx)
+        only = self.request.GET.get("todo") == volunteer_todo.FILTER
+        todo_filter = {
+            "value": volunteer_todo.FILTER if only else "",
+            "choices": [("", "All to-dos"), (volunteer_todo.FILTER, "Volunteers")],
+            "show": only
+            or any(
+                volunteer_todo.is_volunteer_item(item)
+                for items in grouped.values()
+                for item in items
+            ),
+        }
+        if only:
+            grouped = {
+                league: [item for item in items if volunteer_todo.is_volunteer_item(item)]
+                for league, items in grouped.items()
+            }
         groups = []
-        for league, items in tournament_todo(
-            self.tournament, staff=self.staff, ctx=todo_ctx
-        ).items():
+        for league, items in grouped.items():
             panel = build_panel(
                 items,
                 staff=self.staff,
@@ -346,12 +366,12 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
                     }
                 )
         if all(group["panel"].all_done for group in groups):
-            return []
+            return [], todo_filter
         # A group with nothing open must not claim "Everything is done" while another has tasks.
         total_open = sum(group["panel"].open_count for group in groups)
         for group in groups:
             group["others_open"] = total_open - group["panel"].open_count
-        return groups
+        return groups, todo_filter
 
     def staff_notify_toggle(self):
         """The own schedule-email switch for a staff or volunteer account that can run team

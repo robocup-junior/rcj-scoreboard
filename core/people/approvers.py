@@ -192,27 +192,14 @@ def queue_pending_digest(tournament, now) -> int:
     The mail names no applicant: it says how many wait for that approver and how long the
     oldest has (:func:`waiting_summary`), and links to the dashboard, where they decide.
     Returns how many were queued."""
-    waiting = share_leagues(
-        tournament.people.filter(status__in=(Person.Status.APPLIED, Person.Status.HELD))
-        .select_related("join_link")
-        .prefetch_related("join_link__roles"),
-        tournament,
-    )
+    waiting, holders = waiting_applications(tournament)
     if not waiting:
         return 0
-    holders = {pk: step.actor_id for pk, step in hold_steps(waiting).items()}
     day = timezone.localdate(now, timezone=tournament_tz(tournament)).isoformat()
     queued = 0
     for user in candidate_users(tournament):
         staff = staff_snapshot(user, tournament)
-        given = {"now": now, "groups": cache(partial(group_sides, user, tournament))}
-        theirs = [
-            person
-            for person in waiting
-            if may_move(
-                user, tournament, staff, person, A.APPROVE, holder=holders.get(person.pk), **given
-            )
-        ]
+        theirs = awaiting_approval(user, tournament, staff, waiting, holders, now)
         if theirs:
             oldest = min(person.applied_at or person.created_at for person in theirs)
             queued += queue(
@@ -226,6 +213,33 @@ def queue_pending_digest(tournament, now) -> int:
                 )
             )
     return queued
+
+
+def waiting_applications(tournament) -> tuple[list[Person], dict[int, int]]:
+    """``tournament``'s Waiting and Held applications (``share_leagues``), and the account that
+    holds each Held one, by person: what :func:`awaiting_approval` reads."""
+    waiting = share_leagues(
+        tournament.people.filter(status__in=(Person.Status.APPLIED, Person.Status.HELD))
+        .select_related("join_link")
+        .prefetch_related("join_link__roles"),
+        tournament,
+    )
+    holders = {pk: step.actor_id for pk, step in hold_steps(waiting).items()} if waiting else {}
+    return waiting, holders
+
+
+def awaiting_approval(user, tournament, staff, waiting, holders, now) -> list[Person]:
+    """The applications among ``waiting`` (:func:`waiting_applications`) that wait for
+    ``user``'s decision: a Waiting one they may approve, a Held one they may confirm. A peer and
+    the approver whose approval holds an application get none of them."""
+    given = {"now": now, "groups": cache(partial(group_sides, user, tournament))}
+    return [
+        person
+        for person in waiting
+        if may_move(
+            user, tournament, staff, person, A.APPROVE, holder=holders.get(person.pk), **given
+        )
+    ]
 
 
 def may_move(user, tournament, staff, person, action, **given) -> bool:
