@@ -23,6 +23,7 @@ from rescue.rules import library
 from rescue.rules.adapters import maze
 from rescue.rules.adapters.binds import inputs_by_binds
 from rescue.rules.graph.evaluate import evaluate
+from rescue.run_writes import InvalidJudgeLog
 from rescue.tests import cms_maps
 from rescue.tests.maze_map_editor_helpers import maze_document
 
@@ -294,16 +295,22 @@ def test_the_maze_adapter_reads_a_victims_tile_type_from_the_walls_not_from_the_
     definition["leagueType"] = "standard"
     for key in ("1,5,0", "5,5,0"):  # next to the outer wall, and in the middle
         definition["cells"][key]["tile"]["victims"] = {"top": "phi"}
-    # The judge's old per-tile tick says the opposite of the walls on both tiles; it is not read.
     payload = {
         "tiles": {
-            "1,5,0": {"is_linear": False, "scored_victims": {"top": True}},
-            "5,5,0": {"is_linear": True, "scored_victims": {"top": True}},
+            "1,5,0": {"scored_victims": {"top": True}},
+            "5,5,0": {"scored_victims": {"top": True}},
         }
     }
     values, log = maze.observe(SimpleNamespace(definition=doc_of(definition)), payload)
     assert [row["tile"] for row in values["maze.victims"]] == ["linear", "floating"]
-    assert "is_linear" in log["tiles"]["1,5,0"]  # kept as sent, only never read
+    assert log["tiles"]["1,5,0"] == {"scored_victims": {"top": True}}
+    with pytest.raises(
+        InvalidJudgeLog
+    ):  # the judge's old per-tile tick is no longer a thing to send
+        maze.observe(
+            SimpleNamespace(definition=doc_of(definition)),
+            {"tiles": {"1,5,0": {"is_linear": True}}},
+        )
 
 
 MAZE_2026 = next(
