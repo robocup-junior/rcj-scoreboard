@@ -92,10 +92,12 @@ def _computed_interview(graph: dict) -> tuple[str, str] | None:
 class AwardRow:
     team: Team
     place: int | None
-    #: The Places node's points (Table 1), or the organizer's hand-set value.
-    gameplay: Decimal
-    #: What the graph's documents part adds to the total, in points.
-    document_points: Decimal = Decimal(0)
+    #: The Places node's points (Table 1), or the organizer's hand-set value; ``None`` when the
+    #: graph has no Places node.
+    gameplay: Decimal | None
+    #: What the graph's documents part adds to the total, in points; ``None`` when the graph
+    #: feeds no documents into its weights.
+    document_points: Decimal | None = None
     hand_saved: dict = field(default_factory=dict)  # criterion -> Decimal, None when not entered
     #: ``None`` while the league's score is undefined (``AwardRanking.defined``) and no total was
     #: set by hand for the team.
@@ -165,7 +167,9 @@ def award_ranking(league: League) -> AwardRanking:
         row = AwardRow(
             team=team,
             place=None if place is None else int(place),
-            gameplay=overall.decimal_of(out.get(places_node, {}).get("points")),
+            gameplay=(
+                overall.decimal_of(out[places_node]["points"]) if places_node in out else None
+            ),
             hand_saved={
                 c: overall.decimal_of(pv.hand[team.pk][c]) if c in pv.hand[team.pk] else None
                 for c in maxima

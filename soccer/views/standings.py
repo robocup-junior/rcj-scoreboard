@@ -192,8 +192,8 @@ def _award_table(league):
             [
                 str(row.rank or "—"),
                 row.team.name,
-                floatformat(row.gameplay, -2),
-                floatformat(row.document_points, -2),
+                "—" if row.gameplay is None else floatformat(row.gameplay, -2),
+                "—" if row.document_points is None else floatformat(row.document_points, -2),
                 *(floatformat(_award_value(row, key), -2) for key in ranking.criteria),
                 ("—" if row.total is None else floatformat(row.total, -2))
                 + (" (incomplete)" if row.incomplete else ""),

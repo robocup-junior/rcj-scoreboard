@@ -33,8 +33,8 @@
         <tr>
           <td class="text-end" data-label="Rank">{{ row.rank|default_if_none:"&mdash;" }}</td>
           <th scope="row" data-label="Team">{{ row.team.name }}</th>
-          <td class="text-end" data-label="Gameplay">{{ row.gameplay|floatformat:"-2" }}{% if row.place %} <span class="muted">(place {{ row.place }})</span>{% endif %}{% if row.gameplay_reason %} <span class="pill warn" data-gameplay-overridden>overridden</span>{% endif %}</td>
-          <td class="text-end" data-label="Documents">{{ row.document_points|floatformat:"-2" }}</td>
+          <td class="text-end" data-label="Gameplay">{% if row.gameplay is None %}&mdash;{% else %}{{ row.gameplay|floatformat:"-2" }}{% endif %}{% if row.place %} <span class="muted">(place {{ row.place }})</span>{% endif %}{% if row.gameplay_reason %} <span class="pill warn" data-gameplay-overridden>overridden</span>{% endif %}</td>
+          <td class="text-end" data-label="Documents">{% if row.document_points is None %}&mdash;{% else %}{{ row.document_points|floatformat:"-2" }}{% endif %}</td>
           {% for cell in item.cells %}
           <td class="text-end" data-label="{{ cell.key|capfirst }}">
             {% if item.blocked %}<span class="muted" title="Conflict of interest: {{ item.conflict|join:'; ' }}">{{ cell.saved|default:"&mdash;" }}</span>

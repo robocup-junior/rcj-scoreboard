@@ -196,6 +196,8 @@ def test_an_undefined_score_gives_no_total_and_no_rank_but_a_hand_set_total_stil
         ("First", None, None),
         ("Second", None, None),
     ]
+    # The parts the graph does not have are dashes too, not 0.
+    assert [(r.gameplay, r.document_points) for r in ranking.rows] == [(None, None)] * 2
     html = host_client.get(
         reverse("soccer:ranking_overall", kwargs={"slug": league.tournament.slug})
     ).content.decode()

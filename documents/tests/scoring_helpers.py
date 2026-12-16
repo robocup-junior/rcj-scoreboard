@@ -45,15 +45,21 @@ def give_empty_graph(league):
 
 
 def fit_graph(league):
-    """Store the league's graph without its unlinked nodes and what only they feed: the library
-    graph cut to the parts the league has (what a host does by deleting the nodes), so a Mean has
-    only the league's own documents."""
+    """Store the league's graph without its unlinked document nodes and what only they feed (what a
+    host does by deleting the nodes), so the documents' Mean has only the league's own documents."""
     from core.rule_graph import check
     from documents.graphs import overall, templates
     from documents.models import RankingSettings
 
     graph = overall.graph_of(league)
-    gone = {n for p in templates.unlinked_problems(graph, league) for n in p.nodes}
+    documents = {
+        n["id"]
+        for n in graph["nodes"]
+        if n["type"] == "assessed" and str(n["settings"].get("part", "")).startswith("document")
+    }
+    gone = {
+        n for p in templates.unlinked_problems(graph, league) for n in p.nodes if n in documents
+    }
     while True:
         more = {
             n["id"]

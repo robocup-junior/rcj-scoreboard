@@ -59,6 +59,9 @@ def test_the_picked_document_shows_its_name_on_the_node_and_is_saved(host_page, 
     )
 
     dialog = rg.open_pop_up(page, node["id"])
+    # The library graph's own name ("Document 1") is a name the host chose: it stays with a pick.
+    # A node named for its document follows the pick, so name it for Poster first.
+    dialog.get_by_label("Name", exact=True).fill("Poster")
     choice = f'input[type=radio][value="document:{report.pk}"]'
     block = dialog.locator("[data-pl-popover]").filter(has=page.locator(choice))
     block.locator("[data-pl-pop-btn]").click()
