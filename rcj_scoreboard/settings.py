@@ -299,6 +299,22 @@ if not DEBUG:
             f"DJANGO_SECRET_KEY is unset or still the dev default ({_DEV_SECRET_KEY!r}). "
             "Set a real secret for DEBUG=False."
         )
+    # .env.portainer.example ships "change-me" for every secret; a deployment that kept one would
+    # run with a password anyone can read in this public repository.
+    _placeholder_secrets = [
+        name
+        for name, value in (
+            ("DJANGO_SECRET_KEY", SECRET_KEY),
+            ("the DATABASE_URL password", DATABASES["default"].get("PASSWORD") or ""),
+            ("EMAIL_HOST_PASSWORD", EMAIL_HOST_PASSWORD),
+        )
+        if "change-me" in value.lower()
+    ]
+    if _placeholder_secrets:
+        raise ImproperlyConfigured(
+            f"{', '.join(_placeholder_secrets)} still holds the 'change-me' placeholder from "
+            "the example env file. Set a real secret for DEBUG=False."
+        )
     if "*" in ALLOWED_HOSTS:
         raise ImproperlyConfigured(
             "ALLOWED_HOSTS=['*'] is not acceptable for DEBUG=False. "

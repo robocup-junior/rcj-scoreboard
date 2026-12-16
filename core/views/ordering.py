@@ -38,29 +38,43 @@ class AppendOrderMixin:
             return super().form_valid(form)
 
 
-def _reindex(queryset, ordered_ids, actor) -> None:
-    rows = list(queryset)
-    # Park every row above the current max first so the per-parent unique
-    # (order) constraint never fires mid-update, then assign 1..N.
-    temp_base = _max_order(queryset) + len(ordered_ids) + 1
-    for rank, pk in enumerate(ordered_ids, start=1):
-        queryset.filter(pk=pk).update(order=temp_base + rank)
-    for rank, pk in enumerate(ordered_ids, start=1):
-        queryset.filter(pk=pk).update(order=rank)
+def _new_orders(rows, ordered_ids) -> dict:
+    """The posted order takes over the rows' current ``order`` values, smallest first.
+
+    A gap left by a deleted row stays, so a row the drop did not move keeps its value
+    (a stage's value is in its match codes).
+    """
+    return dict(zip(ordered_ids, sorted(row.order for row in rows), strict=True))
+
+
+def _reindex(queryset, moved, orders, actor) -> None:
+    # Park the moved rows above the current max first so the per-parent unique
+    # (order) constraint never fires mid-update, then give each its new value.
+    temp_base = _max_order(queryset) + 1
+    for offset, row in enumerate(moved):
+        queryset.filter(pk=row.pk).update(order=temp_base + offset)
+    for row in moved:
+        queryset.filter(pk=row.pk).update(order=orders[row.pk])
     # update() skips auditlog's signals, so record the rows whose position changed.
-    ranks = {pk: rank for rank, pk in enumerate(ordered_ids, start=1)}
     log_bulk(
-        [row for row in rows if row.order != ranks[row.pk]],
+        moved,
         action=LogEntry.Action.UPDATE,
         actor=actor,
-        changes_for=lambda row: updated_changes(row, order=ranks[row.pk]),
+        changes_for=lambda row: updated_changes(row, order=orders[row.pk]),
     )
 
 
 class ReorderMixin:
-    """POST ``{"ordered_ids": [pk, ...]}`` -> 204, or 400 with an ``error`` code."""
+    """POST ``{"ordered_ids": [pk, ...]}`` -> 204, or 400 with an ``error`` code.
+
+    ``reorder_refusal(moved)`` may refuse a valid order: it gets the siblings whose
+    position would change and returns a 400 response, or ``None`` to go ahead.
+    """
 
     http_method_names = ["post", "options"]
+
+    def reorder_refusal(self, moved):
+        return None
 
     def post(self, request, *args, **kwargs):
         try:
@@ -78,11 +92,17 @@ class ReorderMixin:
         with transaction.atomic():
             _lock_parent(self)
             queryset = self.order_siblings()
-            current_ids = set(queryset.values_list("pk", flat=True))
+            rows = list(queryset)
+            current_ids = {row.pk for row in rows}
             missing = sorted(current_ids - set(ordered_ids))
             extra = sorted(set(ordered_ids) - current_ids)
             if missing or extra:
                 detail = {"missing": missing, "extra": extra}
                 return JsonResponse({"error": "id_set_mismatch", "detail": detail}, status=400)
-            _reindex(queryset, ordered_ids, request.user)
+            orders = _new_orders(rows, ordered_ids)
+            moved = [row for row in rows if row.order != orders[row.pk]]
+            refusal = self.reorder_refusal(moved)
+            if refusal is not None:
+                return refusal
+            _reindex(queryset, moved, orders, request.user)
         return HttpResponse(status=204)

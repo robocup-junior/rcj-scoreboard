@@ -6,7 +6,7 @@ Submodules group the tables by concern; import from here."""
 
 from core.activity.audit import audit_register
 from documents.models.blocks import (
-    DOCUMENT_FILE_QUESTION_TYPES,
+    DEFAULT_MAX_FILE_MB,
     DOCUMENT_QUESTION_TYPES,
     MINIMUM_REVIEWER,
     QUESTION_ID_MAX_LENGTH,
@@ -46,7 +46,7 @@ from documents.models.submission import (
 )
 
 __all__ = [
-    "DOCUMENT_FILE_QUESTION_TYPES",
+    "DEFAULT_MAX_FILE_MB",
     "DOCUMENT_QUESTION_TYPES",
     "MAX_REVIEW_COUNT",
     "MINIMUM_REVIEWER",

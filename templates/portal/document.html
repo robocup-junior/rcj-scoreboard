@@ -87,20 +87,15 @@
                 data-required="{% if question.required %}1{% else %}0{% endif %}"
                 data-answered="{% if question.answered %}1{% else %}0{% endif %}"
                 data-revision="{{ question.revision }}">
-                <label class="form-label"{% if editable and question.type == "input" or editable and question.type == "url" or editable and question.type == "select" and question.options|length > 5 or editable and question.upload %} for="q-{{ question.question_id }}"{% endif %}>
+                <label class="form-label"{% if editable and question.type == "input" or editable and question.type == "url" or editable and question.type == "file" %} for="q-{{ question.question_id }}"{% endif %}>
                   {{ question.title }}{% if question.required %} <span class="text-danger" title="Required">*</span>{% endif %}
                 </label>
 
                 {% if not editable %}
-                  {% if question.upload %}
-                    <div>
-                      {% if question.upload.info %}<a href="{{ question.upload.info.url }}">{{ question.upload.info.name }}</a>{% if question.upload.info.size %} <span class="muted">{{ question.upload.info.size|filesizeformat }}</span>{% endif %}{% else %}<span class="muted">No file uploaded.</span>{% endif %}
-                    </div>
-                  {% elif question.type == "select" %}
-                    <div>
-                      {% for opt in question.options %}{% if opt.key == question.answer %}{{ opt.label }}{% endif %}{% endfor %}
-                      {% if not question.answer %}<span class="muted">No answer.</span>{% endif %}
-                    </div>
+                  {% if question.type == "file" %}
+                    <ul class="portal-files">
+                      {% for file in question.upload.files %}{% include "portal/_upload_file.html" %}{% empty %}<li class="muted">No file uploaded.</li>{% endfor %}
+                    </ul>
                   {% elif question.type == "choice" %}
                     <div>{% for label in question.picked_labels %}{{ label }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">No answer.</span>{% endfor %}</div>
                   {% elif question.type == "url" %}
@@ -118,26 +113,15 @@
                     data-toolbar="light"
                     data-question-id="{{ question.question_id }}"
                     data-image-upload-url="{{ upload_image_url }}"
-                    {% if question.max_length %}data-placeholder="Max {{ question.max_length }} characters"{% endif %}
+                    {% if question.hint %}data-placeholder="{{ question.hint }}"{% elif question.max_length %}data-placeholder="Max {{ question.max_length }} characters"{% endif %}
                   >{{ question.answer }}</textarea>
                   {% if question.word_range %}<p class="form-text portal-words" data-word-count data-min="{{ question.word_range.0 }}" data-max="{{ question.word_range.1 }}"><span data-words>0</span> words &middot; aim for {{ question.word_range.0 }}&ndash;{{ question.word_range.1 }}</p>{% endif %}
 
                 {% elif question.type == "url" %}
                   <div class="portal-url">
-                    <input type="url" name="{{ question.question_id }}" id="q-{{ question.question_id }}" class="form-control" placeholder="https://" value="{{ question.answer }}" data-widget="url">
+                    <input type="url" name="{{ question.question_id }}" id="q-{{ question.question_id }}" class="form-control" placeholder="{{ question.hint.split|join:' '|default:'https://' }}" value="{{ question.answer }}" data-widget="url">
                     <a class="btn btn-outline-secondary" data-open-link href="{{ question.answer|default:'#' }}" target="_blank" rel="noopener noreferrer nofollow"{% if not question.answer %} hidden{% endif %}>Open &#8599;</a>
                   </div>
-
-                {% elif question.type == "select" %}
-                  {% if question.options|length <= 5 %}
-                    <div class="portal-chips" role="group" aria-label="{{ question.title }}" data-widget="buttons">
-                      {% for opt in question.options %}
-                        <button type="button" class="portal-chip{% if opt.key == question.answer %} is-on{% endif %}" data-value="{{ opt.key }}" aria-pressed="{% if opt.key == question.answer %}true{% else %}false{% endif %}">{{ opt.label }}</button>
-                      {% endfor %}
-                    </div>
-                  {% else %}
-                    <div data-widget="dropdown">{% picklist question.question_id question.options|pairs:"key,label"|with_none:"—" selected=question.answer single=True label=question.title id="q-"|add:question.question_id %}</div>
-                  {% endif %}
 
                 {% elif question.type == "scale" %}
                   <div class="portal-chips portal-scale" role="group" aria-label="{{ question.title }}" data-widget="buttons">
@@ -150,6 +134,12 @@
                 {% elif question.type == "choice" %}
                   {% if not question.options %}
                     <div class="muted">No options to choose from.</div>
+                  {% elif question.pick_single and question.options|length <= 5 %}
+                    <div class="portal-chips" role="group" aria-label="{{ question.title }}" data-widget="buttons">
+                      {% for opt in question.options %}
+                        <button type="button" class="portal-chip{% if opt.key in question.picked %} is-on{% endif %}" data-value="{{ opt.key }}" aria-pressed="{% if opt.key in question.picked %}true{% else %}false{% endif %}">{{ opt.label }}</button>
+                      {% endfor %}
+                    </div>
                   {% else %}
                     <div class="portal-picker" data-widget="picker" data-max="{{ question.max_choices|default:1 }}">
                       {% picklist question.question_id question.pick_choices selected=question.picked single=question.pick_single label=question.title id="q-"|add:question.question_id %}
@@ -157,26 +147,26 @@
                     </div>
                   {% endif %}
 
-                {% elif question.upload %}
+                {% elif question.type == "file" %}
+                  {% with up=question.upload %}
                   <div class="portal-upload" data-widget="upload"
                     data-upload-url="{% url 'portal:answer_file' slug=tournament.slug team_pk=team.pk pk=config.pk %}"
                     data-remove-url="{% url 'portal:answer_file_remove' slug=tournament.slug team_pk=team.pk pk=config.pk %}"
-                    data-accept="{{ question.upload.extensions|join:',' }}"
-                    data-max-bytes="{{ question.upload.max_bytes }}">
-                    <div class="portal-upload-current" data-file-current{% if not question.upload.info %} hidden{% endif %}>
-                      <a data-file-link href="{{ question.upload.info.url }}">{{ question.upload.info.name }}</a>
-                      <span class="muted" data-file-size>{% if question.upload.info.size %}{{ question.upload.info.size|filesizeformat }}{% endif %}</span>
-                      <button type="button" class="btn btn-outline-secondary btn-sm" data-act="replace">Replace</button>
-                      <button type="button" class="btn btn-outline-danger btn-sm" data-act="remove">Remove</button>
-                    </div>
-                    <div class="portal-upload-picker" data-file-picker{% if question.upload.info %} hidden{% endif %}>
-                      <input type="file" class="form-control" id="q-{{ question.question_id }}" accept="{{ question.upload.extensions|join:',' }}" data-file-input>
+                    data-accept="{{ up.extensions|join:',' }}"
+                    data-max-bytes="{{ up.max_bytes }}"
+                    data-max-files="{{ up.max_files }}">
+                    <ul class="portal-files" data-file-list>
+                      {% for file in up.files %}{% include "portal/_upload_file.html" with max_files=up.max_files %}{% endfor %}
+                    </ul>
+                    <div class="portal-upload-picker" data-file-picker{% if up.files|length >= up.max_files %} hidden{% endif %}>
+                      <input type="file" class="form-control" id="q-{{ question.question_id }}" accept="{{ up.extensions|join:',' }}" data-file-input>
                       <button type="button" class="btn btn-primary" data-act="upload" disabled>Upload</button>
                       <button type="button" class="btn btn-outline-secondary" data-act="cancel" hidden>Cancel</button>
                     </div>
                     <div class="progress portal-upload-progress" data-file-progress hidden><div class="progress-bar" role="progressbar" style="width:0%" aria-valuemin="0" aria-valuemax="100"></div></div>
-                    <p class="form-text">{% for ext in question.upload.extensions %}{{ ext|cut:"."|upper }}{% if not forloop.last %}, {% endif %}{% endfor %}, up to {{ question.upload.max_bytes|filesizeformat }}.</p>
+                    <p class="form-text">{% for ext in up.extensions %}{{ ext|cut:"."|upper }}{% if not forloop.last %}, {% endif %}{% endfor %}, up to {{ up.max_bytes|filesizeformat }}{% if up.max_files > 1 %} each, at most {{ up.max_files }} files{% endif %}.</p>
                   </div>
+                  {% endwith %}
                 {% endif %}
 
                 <div class="portal-note alert alert-warning" data-note role="alert" hidden></div>

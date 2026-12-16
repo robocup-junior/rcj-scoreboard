@@ -44,8 +44,8 @@ def test_both_shortcuts_give_2359_anywhere_on_earth(tournament):
     shortcuts = {s["key"]: s for s in deadline_shortcuts(tournament)}
     assert shortcuts["first_day"]["label"] == "First day of the tournament"
     assert shortcuts["first_day"]["value"] == "2027-03-29T23:59"
-    assert shortcuts["two_weeks_before"]["label"] == "Two weeks before"
-    assert shortcuts["two_weeks_before"]["value"] == "2027-03-15T23:59"
+    assert shortcuts["three_weeks_before"]["label"] == "Three weeks before"
+    assert shortcuts["three_weeks_before"]["value"] == "2027-03-08T23:59"
     assert {s["zone"] for s in shortcuts.values()} == {"aoe"}
     raw = datetime.datetime.strptime(shortcuts["first_day"]["value"], "%Y-%m-%dT%H:%M")
     deadline = raw.replace(tzinfo=AOE)
@@ -71,8 +71,6 @@ def _deadline_post(config, zone, local="2027-03-29T23:59"):
         "deadline_zone": zone,
         "default_deadline": local,
         "requirement": "required",
-        "hand_in": "form",
-        "formats": "",
         "late_policy": "accept_late",
         "late_penalty_percent": "0",
         "blocks_json": json.dumps(config.blocks),
