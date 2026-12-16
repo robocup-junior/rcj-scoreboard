@@ -346,6 +346,8 @@ EXPECTED_GATES = {
         "tournament:onsite",
         "tournament:onsite_catering",
         "tournament:onsite_points",
+        "tournament:registration",
+        "tournament:registration_export",
         "tournament:person_edit",
         "tournament:past_event_create",
         "tournament:past_event_delete",
