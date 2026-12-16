@@ -360,14 +360,16 @@ entered in it before are not carried over.
 
 ## Notes for the map builder release (#666)
 
-Rescue `0002_map_builder_tiles_element_types_layouts` adds `RescueRuleSet.layout` and
-`RescueRuleSetVersion.layout` (JSON, default empty: the judge-screen layout is generated from the
-rules until somebody stores one), `RescueMap.course_check` (JSON, default empty), the tile library
-(`RescueTileDesign`) and the element library (`RescueElementType`). `migrate` does all of it; there
-is no data step, and nothing is dropped: `RescueMap.duration_seconds` stays as an unused column (a
-run's length comes from its round or its stage's rule set now), to be dropped by a follow-up PR once
-no release reads it. The libraries start empty: the site admin presses "Load the bundled tiles" and
-"Load the bundled types". Reversing the migration removes the two tables and the three columns.
+Rescue `0002_map_builder_tiles_element_types_layouts` drops `RescueMap.duration_seconds` (unused: a
+run's length comes from its round or its stage's rule set now) and adds `RescueMap.course_check`,
+`RescueRuleSet.layout` and `RescueRuleSetVersion.layout` (JSON, default empty: the judge-screen layout
+is generated from the rules until somebody stores one), the tile library (`RescueTileDesign`) and the
+element library (`RescueElementType`). The two layout columns have a database default (`{}`), so the
+release before this one, which knows no `layout`, can still create rule sets. `migrate` does all of it;
+there is no data step. The libraries start empty: the site admin presses "Load the bundled tiles" and
+"Load the bundled types". Reversing the migration removes the two tables and the three columns and
+re-adds `duration_seconds` at its default (480); the durations it held are not restored. Maps saved in
+map format v2 by this release look empty to the code before it: after a revert they are redrawn.
 
 ## Notes for the rounds-per-stage release (#582)
 
