@@ -206,10 +206,10 @@ def result_is_wired(graph) -> bool:
 def graph_and_problem(league, parts=None) -> tuple[dict, str]:
     """``(graph, problem)``: the league's own graph bound to its parts, and a sentence when it
     cannot be read at all. A league with no graph yet (made before graphs came with the league)
-    gets one now (``library.ensure_graph``)."""
+    gets one now when the library has a graph for its kind (``library.read_graph``)."""
     from documents.graphs import library
 
-    definition = library.ensure_graph(league).definition
+    definition = library.read_graph(league).definition
     try:
         return adopting.bind(model.read(definition), league, parts), ""
     except model.GraphFormatError as error:

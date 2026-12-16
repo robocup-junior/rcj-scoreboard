@@ -133,30 +133,44 @@ def copy_to_league(row: ScoringGraph, league) -> ScoringGraph:
     return store_graph(league, adopt.bind(row.definition, league), source=row)
 
 
+def _own(league) -> ScoringGraph | None:
+    settings = RankingSettings.objects.filter(league=league).select_related("scoring_graph").first()
+    return settings.scoring_graph if settings is not None else None
+
+
 def ensure_graph(league) -> ScoringGraph:
     """The league's own graph; else it is made now: a copy of the first library graph of the
     league's kind (``copy_to_league``: only its roles and templates bound to the league's parts),
     or, when the library has none for that kind, the empty graph (only the Score node, nothing
-    wired). A new league gets it when it is added (``documents.apps``); a league from before that
-    gets it the first time its graph is read, except in an archived tournament, which a read never
-    writes to: that league gets the same graph unsaved. Nothing is loaded into an empty library."""
-    settings = RankingSettings.objects.filter(league=league).select_related("scoring_graph").first()
-    if settings is not None and settings.scoring_graph_id:
-        return settings.scoring_graph
-    row = start_row(league)
-    if league.tournament.is_archived:
-        return ScoringGraph(
-            tournament=league.tournament,
-            source=row,
-            league_kind=kind_of(league),
-            name=_own_name(league),
-            definition=adopt.bind(row.definition, league)
-            if row
-            else bundled.empty_graph(_own_name(league)),
-        )
-    if row is not None:
+    wired). A new league gets it when it is added (``documents.apps``) and a league's editor makes
+    it before a Save. Nothing is loaded into an empty library."""
+    if (own := _own(league)) is not None:
+        return own
+    if (row := start_row(league)) is not None:
         return copy_to_league(row, league)
     return store_graph(league, bundled.empty_graph(_own_name(league)))
+
+
+def read_graph(league) -> ScoringGraph:
+    """The graph a page reads for ``league``. A league from before graphs came with the league gets
+    its graph now when the library has one for its kind, so it keeps that graph. It gets none
+    stored when the library has none (the library may simply not be loaded yet: a stored empty graph
+    would outlive the loading) and none in an archived tournament, which a read never writes to:
+    the page then reads the same graph unsaved."""
+    if (own := _own(league)) is not None:
+        return own
+    row = start_row(league)
+    if row is not None and not league.tournament.is_archived:
+        return copy_to_league(row, league)
+    return ScoringGraph(
+        tournament=league.tournament,
+        source=row,
+        league_kind=kind_of(league),
+        name=_own_name(league),
+        definition=adopt.bind(row.definition, league)
+        if row
+        else bundled.empty_graph(_own_name(league)),
+    )
 
 
 def update_from_library(league) -> ScoringGraph:

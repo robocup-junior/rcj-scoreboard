@@ -230,6 +230,22 @@ def test_an_archived_tournament_shows_a_league_without_a_graph_row_and_writes_no
     assert not ScoringGraph.objects.filter(tournament=tournament).exists()
 
 
+def test_a_league_from_before_read_while_the_library_is_empty_keeps_no_graph_and_is_scored_once_it_loads(
+    host_client, tournament, ir_league
+):
+    RankingSettings.objects.filter(league=ir_league).delete()
+    ScoringGraph.objects.all().delete()
+    team = TeamFactory(league=ir_league)
+
+    assert overall.evaluate(ir_league).totals == {team.pk: None}  # nothing to score with yet
+    assert host_client.get(tab_url(tournament, ir_league)).status_code == 200
+    assert not RankingSettings.objects.filter(league=ir_league).exists()  # a read stored nothing
+
+    library.load_bundled()  # the site admin loads the library
+    assert overall.evaluate(ir_league).defined
+    assert own_graph(ir_league).source.league_kind == KIND  # and now the league keeps that graph
+
+
 def test_a_league_of_a_kind_the_library_lacks_gets_the_empty_graph(tournament):
     ScoringGraph.objects.filter(tournament__isnull=True).delete()
 

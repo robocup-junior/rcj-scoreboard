@@ -139,8 +139,11 @@ class ScoringGraphEditMixin(RankingPageMixin, ScoringEditorMixin):
 
     @cached_property
     def item(self) -> ScoringGraph:
-        """The league's own graph (a league from before graphs came with the league gets one now)."""
-        return library.ensure_graph(self.graph_league)
+        """The league's own graph. A league from before graphs came with the league that has none
+        yet: a Save makes it (``ensure_graph``); a read only looks (``read_graph``)."""
+        if self.request.method == "POST":
+            return library.ensure_graph(self.graph_league)
+        return library.read_graph(self.graph_league)
 
     def rule_set(self):
         return self.item
@@ -259,7 +262,7 @@ class ScoringGraphListMixin(RankingPageMixin):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         shown = self.filtered(ctx)
-        own = {league.pk: library.ensure_graph(league) for league in shown}
+        own = {league.pk: library.read_graph(league) for league in shown}
         ctx["cards"] = rows = [
             {
                 "league": league,

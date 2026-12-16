@@ -3,7 +3,8 @@
 """One scoring graph per league (Shape 12), and the template ids its site graphs name documents by.
 
 - ``ScoringGraph`` and ``RankingSettings.scoring_graph``. A league gets its graph when it is added,
-  or the first time it is read (``documents.graphs.library.ensure_graph``): nothing is stored here.
+  or the first time it is read while the library has a graph for its kind
+  (``documents.graphs.library.read_graph``): nothing is stored here.
 - The old fixed ranking settings are dropped: ``Document.ranking_weight`` and
   ``RankingSettings.documents_mode / normalize_to_best / overall``. Their values are not converted
   into a graph. Reverse: the columns come back empty (their defaults).
