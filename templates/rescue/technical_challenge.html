@@ -8,6 +8,10 @@
 
 {% block tournament_heading %}{{ stage.name }} &middot; Technical Challenge scores{% endblock %}
 
+{% block tournament_actions %}
+  {% include "standings_pdf/_stage_link.html" %}
+{% endblock %}
+
 {% block tournament_content %}
 {% include "_error_summary.html" %}
 <div class="panel">

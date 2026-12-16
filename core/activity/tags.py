@@ -162,6 +162,7 @@ _MATCH = {
 TAGS: dict[str, Tags] = {
     # Tournament setup; its archive and unarchive entries are access (``classify``).
     "core.Tournament": _none(SETUP, "the tournament itself, not one league of it"),
+    "core.StandingsTemplate": _none(SETUP, "one standings sheet serves the whole tournament"),
     "core.FieldType": _none(SETUP, "field type definitions apply tournament-wide"),
     "core.League": Tags(SETUP, leagues=("pk",)),
     "core.Stage": Tags(SETUP, leagues=("league_id",)),
@@ -224,6 +225,9 @@ TAGS: dict[str, Tags] = {
     "core.PersonAvailability": Tags(SETUP, referees=("person__referee__pk",)),
     "core.RoleAssignment": _none(ACCESS, "a role a person holds; its role may carry permissions"),
     "core.TodoDismissal": _none(SETUP, "the to-do list is shared by the whole tournament"),
+    "core.Screen": _none(SETUP, "a TV at the venue; its configurations may show any league"),
+    "core.ScreenGroup": _none(SETUP, "TVs that show the same pages, tournament-wide"),
+    "core.ScreenConfig": _none(SETUP, "a saved display choice, usually across several leagues"),
     "soccer.Match": Tags(
         GAMEPLAY,
         leagues=("stage__league_id",),
