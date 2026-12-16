@@ -107,8 +107,8 @@ These hold for new code. Some older code does not follow them yet.
   `inspection/library`, `soccer/fixtures`, `soccer/models`,
   `soccer/refplan` and `soccer/services`.
 - Imports are absolute.
-- A source file is at most 1,000 lines; run `scripts/check_file_size.py` to check
-  it (CI runs it only at night). The one exception, `static/js/calendar_app.js`, is listed there with
+- A source file is at most 1,000 lines; `scripts/check_file_size.py` checks it
+  (nightly CI only). The one exception, `static/js/calendar_app.js`, is listed there with
   its reason, and so are the files still waiting to be split.
 - Templates are in `templates/<area>/`, static files in `static/`.
 - Tests are in `<app>/tests/`; browser tests are in `tests/browser/`.
