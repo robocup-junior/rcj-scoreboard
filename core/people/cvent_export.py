@@ -111,15 +111,17 @@ def file_name(now) -> str:
     return f"{now:%Y%m%d_%H%M%S}_{now:%Y}_volunteer_registration.csv"
 
 
-def cvent_file(tournament) -> tuple[str, bytes]:
-    """The file name and the bytes of ``tournament``'s Cvent file, dated in its time zone."""
+def cvent_file(tournament) -> tuple[str, bytes, list[int]]:
+    """The file name, the bytes of ``tournament``'s Cvent file, dated in its time zone, and the
+    ids of the people it lists."""
     zone = ZoneInfo(tournament.timezone)
     now = timezone.localtime(timezone=zone)
     name = file_name(now)
     out = io.StringIO()
     writer = csv.writer(out, quoting=csv.QUOTE_ALL, lineterminator="\r\n")
     writer.writerow(HEADERS)
-    for row in case_rows(tournament, open_only=True):
+    rows = case_rows(tournament, open_only=True)
+    for row in rows:
         person, case = row.person, row.case
         applied = timezone.localtime(person.applied_at, zone) if person.applied_at else now
         modified = timezone.localtime(case.updated_at, zone) if case else now
@@ -143,4 +145,5 @@ def cvent_file(tournament) -> tuple[str, bytes]:
                 CVENT_STATUS[row.state],
             ]
         )
-    return name, ("\ufeff" + out.getvalue()).encode("utf-8")
+    content = ("\ufeff" + out.getvalue()).encode("utf-8")
+    return name, content, [row.person.pk for row in rows]

@@ -5,6 +5,8 @@ a case along. The rules are in ``core.people.registration``."""
 from django.contrib import messages
 from django.http import HttpResponse
 from django.shortcuts import redirect
+from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from django.views import View
 from django.views.generic import TemplateView
 
@@ -22,9 +24,12 @@ from core.people.registration import (
     not_asking,
     offered,
     remove,
+    symposium_people,
 )
 from core.people.registration_models import RegistrationCase
 from core.web.nav import safe_next_url
+
+State = RegistrationCase.State
 
 
 def _int(value) -> int | None:
@@ -36,6 +41,12 @@ def _int(value) -> int | None:
 
 class _RegistrationMixin(CapabilityRequiredMixin):
     required_caps = WORKS_CASES
+
+    @property
+    def file_key(self) -> str:
+        """Where the session keeps the last Cvent file downloaded: ``{"ids", "at"}``. Recording
+        "sent" sends exactly those people, never someone who joined the list after it."""
+        return f"cvent_file:{self.tournament.pk}"
 
 
 class RegistrationView(TournamentLockedPostMixin, _RegistrationMixin, TemplateView):
@@ -49,12 +60,21 @@ class RegistrationView(TournamentLockedPostMixin, _RegistrationMixin, TemplateVi
         context = {"offered": offered(tournament)}
         if context["offered"]:
             rows = case_rows(tournament)
-            requested = [row for row in rows if row.state == RegistrationCase.State.REQUESTED]
+            open_ids = {row.person.pk for row in rows if row.state != State.REGISTERED}
+            requested = {row.person.pk for row in rows if row.state == State.REQUESTED}
+            downloaded = self.request.session.get(self.file_key)
+            if downloaded:
+                in_file = set(downloaded["ids"])
+                context.update(
+                    file_at=parse_datetime(downloaded["at"]),
+                    file_count=len(in_file),
+                    file_requested=len(in_file & requested),
+                    file_changed=bool(open_ids - in_file),
+                )
             context.update(
                 rows=[(row, person_league(row.person)) for row in rows],
-                open_count=sum(1 for row in rows if row.state != RegistrationCase.State.REGISTERED),
-                requested_ids=[row.person.pk for row in requested],
-                symposium=sum(1 for row in rows if row.person.symposium_attending),
+                open_count=len(open_ids),
+                symposium=list(symposium_people(tournament)),
                 addable=[(p.pk, p.full_name) for p in not_asking(tournament)],
             )
         return super().get_context_data(**context, **kwargs)
@@ -68,8 +88,11 @@ class RegistrationView(TournamentLockedPostMixin, _RegistrationMixin, TemplateVi
             messages.error(request, "Only an international tournament registers volunteers.")
             return back
         if action == "sent":
-            ids = [pk for pk in map(_int, post.getlist("person")) if pk is not None]
-            changed = confirm_sent(tournament, ids, request.user)
+            downloaded = request.session.pop(self.file_key, None)
+            if not downloaded:
+                messages.error(request, "Download the Cvent file first.")
+                return back
+            changed = confirm_sent(tournament, downloaded["ids"], request.user)
             noun = "volunteer" if changed == 1 else "volunteers"
             messages.success(request, f"Recorded {changed} {noun} as sent to the slot manager.")
             return back
@@ -101,19 +124,23 @@ class RegistrationView(TournamentLockedPostMixin, _RegistrationMixin, TemplateVi
                 messages.warning(
                     request, f"{name} is registered, but the e-mail could not be sent."
                 )
+            else:
+                messages.info(request, f"{name} is registered already.")
         else:
             messages.error(request, "Nothing to record.")
         return back
 
 
 class RegistrationExportView(_RegistrationMixin, View):
-    """``people/registration/export/``: the Cvent file. Downloading it records nothing."""
+    """``people/registration/export/``: the Cvent file. Downloading it changes no case; the
+    session keeps who it lists, for the button that records it was sent."""
 
     def get(self, request, *args, **kwargs):
         if not offered(self.tournament):
             messages.error(request, "Only an international tournament registers volunteers.")
             return redirect(self.url("tournament:registration"))
-        name, content = cvent_file(self.tournament)
+        name, content, ids = cvent_file(self.tournament)
+        request.session[self.file_key] = {"ids": ids, "at": timezone.now().isoformat()}
         response = HttpResponse(content, content_type="text/csv; charset=utf-8")
         response["Content-Disposition"] = f'attachment; filename="{name}"'
         return response

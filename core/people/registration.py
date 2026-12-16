@@ -63,6 +63,16 @@ def needing(tournament):
     )
 
 
+def symposium_people(tournament):
+    """Everyone of ``tournament`` who said they will attend the RoboCup Symposium, by name,
+    whether or not they asked for registration help."""
+    return (
+        tournament.people.filter(symposium_attending=True)
+        .order_by("last_name", "first_name", "pk")
+        .only("pk", "first_name", "last_name", "status")
+    )
+
+
 def not_asking(tournament):
     """The accepted volunteers who neither asked nor were added: those :func:`add` can add."""
     return (
@@ -158,8 +168,8 @@ def remove(person) -> bool:
 
 
 def confirm_sent(tournament, person_ids, by) -> int:
-    """The Cvent file with ``person_ids`` (the people the page listed) went to the slot manager:
-    those still requested are sent now. Returns how many changed."""
+    """The Cvent file with ``person_ids`` (the people the downloaded file listed) went to the
+    slot manager: those still requested are sent now. Returns how many changed."""
     now = timezone.now()
     changed = 0
     for person in needing(tournament).filter(pk__in=person_ids).select_related("registration"):

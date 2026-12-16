@@ -6,6 +6,7 @@ import csv
 import io
 
 import pytest
+from django.contrib.messages import get_messages
 from django.core import mail
 from django.urls import reverse
 
@@ -133,20 +134,45 @@ def test_league_names_take_cvents_form(name, expected):
     assert cvent_league(name) == expected
 
 
-def test_confirming_sends_only_the_listed_requested_volunteers(host, host_user, tour):
+def test_confirming_sends_only_the_people_in_the_downloaded_file(host, host_user, tour):
     listed = _accepted(tour, registration_support=True)
-    later = _accepted(tour, registration_support=True)
     done = _accepted(tour, registration_support=True)
     RegistrationCase.objects.create(person=done, state=State.REGISTERED)
     waiting = PersonFactory(tournament=tour, status="applied", registration_support=True)
+    silent = _accepted(tour)
 
-    host.post(_url(tour), {"action": "sent", "person": [listed.pk, done.pk, waiting.pk, "x"]})
+    _file(host, tour)
+    # Accepted and added after the download, then the page is loaded again.
+    waiting.status = Person.Status.APPROVED
+    waiting.save(update_fields=["status"])
+    host.post(_url(tour), {"action": "add", "person": silent.pk})
+    assert host.get(_url(tour)).context["file_changed"] is True
+    host.post(_url(tour), {"action": "sent"})
 
     listed.refresh_from_db()
     assert (listed.registration.state, listed.registration.sent_by) == (State.SENT, host_user)
     assert RegistrationCase.objects.get(person=done).state == State.REGISTERED
-    # Who joined the list after the page was loaded and who is not accepted stay as they were.
-    assert not RegistrationCase.objects.filter(person__in=[later, waiting]).exists()
+    assert not RegistrationCase.objects.filter(person=waiting).exists()
+    assert RegistrationCase.objects.get(person=silent).state == State.REQUESTED
+    # The record used up the download: a second click records nothing.
+    host.post(_url(tour), {"action": "sent"})
+    assert RegistrationCase.objects.filter(state=State.SENT).count() == 1
+
+
+def test_confirming_without_a_download_records_nothing(host, tour):
+    _accepted(tour, registration_support=True)
+
+    host.post(_url(tour), {"action": "sent"})
+
+    assert not RegistrationCase.objects.exists()
+
+
+def test_every_symposium_answer_is_counted(host, tour):
+    only = _accepted(tour, last_name="Only", symposium_attending=True)
+    both = _accepted(tour, last_name="Both", symposium_attending=True, registration_support=True)
+    _accepted(tour, registration_support=True)
+
+    assert host.get(_url(tour)).context["symposium"] == [both, only]
 
 
 def test_marking_registered_sends_the_saved_text_once(host, host_user, tour):
@@ -155,9 +181,12 @@ def test_marking_registered_sends_the_saved_text_once(host, host_user, tour):
     text.save()
     person = _accepted(tour, email="reg@example.test", registration_support=True)
 
-    for _ in range(2):
-        host.post(_url(tour), {"action": "registered", "person": person.pk})
+    host.post(_url(tour), {"action": "registered", "person": person.pk})
+    again = host.post(_url(tour), {"action": "registered", "person": person.pk})
 
+    assert [str(m) for m in get_messages(again.wsgi_request)][-1] == (
+        f"{person.full_name} is registered already."
+    )
     case = RegistrationCase.objects.get(person=person)
     assert (case.state, case.registered_by) == (State.REGISTERED, host_user)
     assert [(m.to, m.subject) for m in mail.outbox] == [(["reg@example.test"], "In Cvent now")]
@@ -184,7 +213,8 @@ def test_an_added_volunteer_comes_off_again_until_the_file_was_sent(host, host_u
     assert not RegistrationCase.objects.filter(person=added).exists()
 
     host.post(_url(tour), {"action": "add", "person": added.pk})
-    host.post(_url(tour), {"action": "sent", "person": [added.pk]})
+    _file(host, tour)
+    host.post(_url(tour), {"action": "sent"})
     host.post(_url(tour), {"action": "remove", "person": added.pk})
     assert RegistrationCase.objects.get(person=added).state == State.SENT
 

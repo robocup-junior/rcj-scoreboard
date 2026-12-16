@@ -1,23 +1,28 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load ui picklist_tags tz %}
-{# Cvent system registration (core.views.registration.RegistrationView): the accepted volunteers who need a RoboCup registration, the Cvent file and the buttons that move a case along. Needs offered, rows ((core.people.registration.CaseRow, league) pairs), open_count, requested_ids, symposium and addable. #}
+{# Cvent system registration (core.views.registration.RegistrationView): the accepted volunteers who need a RoboCup registration, the Cvent file and the buttons that move a case along. Needs offered, rows ((core.people.registration.CaseRow, league) pairs), open_count, symposium (the people attending), addable and, after a download in this session, file_at, file_count, file_requested and file_changed. #}
 
 {% block tournament_content %}
 <h2 class="h4 mb-3">Cvent registration</h2>
 {% if not offered %}
 <p class="small">Only an international tournament registers its volunteers in Cvent, the RoboCup registration system. This tournament's approvals are regular.</p>
 {% else %}
-<p class="small mb-2">Accepted volunteers who asked for help with their RoboCup registration, and those added here. {{ open_count }} not registered yet, {{ symposium }} said they will attend the RoboCup Symposium.</p>
+<p class="small mb-2">Accepted volunteers who asked for help with their RoboCup registration, and those added here. {{ open_count }} not registered yet, {{ symposium|length }} said they will attend the RoboCup Symposium.</p>
 
 {% card title="Cvent file" id="registration-file" %}
-  <p class="card-intro">The volunteers not registered yet, in the columns the slot manager takes. Downloading changes nothing. Once you uploaded the file or sent it to the slot manager, record it: those still requested are then sent.</p>
+  <p class="card-intro">The volunteers not registered yet, in the columns the slot manager takes. Downloading changes nothing. Once you uploaded the file or sent it to the slot manager, record it: the people in the file you downloaded who are still requested are then sent.</p>
+  {% if file_at %}
+  {% timezone tournament.timezone %}
+  <p class="small mb-2">You downloaded the file at {{ file_at|date:"j M H:i" }}: {{ file_count }} volunteer{{ file_count|pluralize }}, {{ file_requested }} still requested.</p>
+  {% endtimezone %}
+  {% if file_changed %}<p class="small text-warning-emphasis mb-2">Someone joined the list since then. Download the file again to send the people it does not have; recording now sends only the people in your file.</p>{% endif %}
+  {% endif %}
   <div class="d-flex flex-wrap gap-2">
     <a class="btn btn-sm btn-outline-primary" href="{% url 'tournament:registration_export' slug=tournament.slug %}" download>Download CSV</a>
     <form method="post" class="d-inline">
       {% csrf_token %}
-      {% for pk in requested_ids %}<input type="hidden" name="person" value="{{ pk }}">{% endfor %}
       <input type="hidden" name="next" value="{{ request.get_full_path }}">
-      <button class="btn btn-sm btn-primary" type="submit" name="action" value="sent"{% if not requested_ids %} disabled{% endif %}>Uploaded to Cvent / sent to the slot manager</button>
+      <button class="btn btn-sm btn-primary" type="submit" name="action" value="sent"{% if not file_requested %} disabled{% endif %}>Uploaded to Cvent / sent to the slot manager</button>
     </form>
   </div>
 {% endcard %}
@@ -71,6 +76,17 @@
 {% else %}
 <p class="small text-muted">Nobody asked for help with their registration yet.</p>
 {% endif %}
+
+{% card title="RoboCup Symposium" id="registration-symposium" %}
+  {% if symposium %}
+  <p class="card-intro">Everyone who said on the form they will attend the RoboCup Symposium, whether or not they asked for registration help.</p>
+  <ul class="small mb-0">
+    {% for person in symposium %}<li>{{ person.full_name }}{% if person.status != "approved" %} <span class="text-muted">({{ person.get_status_display|lower }})</span>{% endif %}</li>{% endfor %}
+  </ul>
+  {% else %}
+  <p class="small text-muted mb-0">Nobody said they will attend yet.</p>
+  {% endif %}
+{% endcard %}
 
 {% card title="Add a volunteer" id="registration-add" %}
   {% if addable %}
