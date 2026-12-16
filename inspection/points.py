@@ -18,6 +18,7 @@ from django.db.models import Max
 from core.league_catalog import catalog_entry_for
 from core.models import League
 from inspection.models import (
+    ChecklistItem,
     ChecklistTemplate,
     Inspection,
     InspectionPoint,
@@ -227,6 +228,50 @@ def set_checklist(point: InspectionPoint, checklist_id) -> InspectionPoint:
     point.full_clean(exclude=["order"])
     point.save(update_fields=["checklist"])
     return point
+
+
+def checklist_items(checklist_ids) -> dict[int, list[ChecklistItem]]:
+    """The active items of each checklist in ``checklist_ids``, in checklist order."""
+    items_of: dict[int, list[ChecklistItem]] = {}
+    for item in ChecklistItem.objects.filter(checklist_id__in=checklist_ids, active=True).order_by(
+        "position", "pk"
+    ):
+        items_of.setdefault(item.checklist_id, []).append(item)
+    return items_of
+
+
+def league_items(league_points, items_of, switched_off) -> list[dict]:
+    """The rows of a league's "Checklist items" list (IN-034): each active item of its points'
+    checklists once by key, in point then checklist order, ``off`` when the league switched it
+    off. A switched-off key no checklist has any more stays listed, so it can be switched on."""
+    rows, seen = [], set()
+    for point in league_points:
+        for item in items_of.get(point.checklist_id, ()):
+            if item.key not in seen:
+                seen.add(item.key)
+                rows.append(
+                    {
+                        "key": item.key,
+                        "label": item.label,
+                        "rule": item.rule,
+                        "off": item.key in switched_off,
+                    }
+                )
+    rows += [
+        {"key": key, "label": key, "rule": "", "off": True}
+        for key in switched_off
+        if key not in seen
+    ]
+    return rows
+
+
+def switch_item(profile: LeagueInspection, key: str, *, off: bool) -> None:
+    """Switch the item ``key`` off, or on again, for the profile's league: one save of the
+    league's list, so the change reaches the audit log."""
+    keys = [k for k in profile.switched_off if k != key] + ([key] if off else [])
+    if keys != profile.switched_off:
+        profile.switched_off = keys
+        profile.save(update_fields=["switched_off"])
 
 
 @transaction.atomic

@@ -75,6 +75,11 @@ class LeagueInspection(models.Model):
         help_text="Robots auto-created per team. Lowering never deletes.",
     )
     on_missing = models.CharField(max_length=8, choices=OnMissing.choices, default=OnMissing.BLOCK)
+    switched_off = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Keys of the checklist items not checked in this league (IN-034).",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -281,6 +286,9 @@ class ChecklistItem(models.Model):
     measured_allowance = models.CharField(max_length=16, default="full_charge")
     position = models.PositiveSmallIntegerField(default=0)
     active = models.BooleanField(default=True)
+    # A shipped default nobody has reviewed yet (IN-024). It marks the library's value, so it is
+    # not part of the checklist's content: not in ITEM_FIELDS, never versioned or hashed.
+    pending_review = models.BooleanField(default=False)
 
     class Meta:
         ordering = ["position", "pk"]

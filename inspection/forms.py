@@ -137,22 +137,28 @@ def _tri_state(raw):
     return None
 
 
-def build_inspection_form_class(category: str, checklist=None):
+def build_inspection_form_class(category: str, checklist=None, league_off=()):
     """A Form with one optional ``crit_<key>`` field per criterion plus ``result``/``notes``.
 
     With ``checklist`` (the ``ChecklistTemplate`` the league's point uses), its active items
     are the criteria, its notices are kept on ``form.notices`` (shown to the inspector, never
     recorded) and its switched-off items on ``form.switched_off``. Without one (an occasion of
     a league with no "before each" point has no point to read it from) the rulebook template
-    of ``category`` is read.
+    of ``category`` is read. Items whose key is in ``league_off`` (switched off for the league,
+    ``LeagueInspection.switched_off``) are left out; their labels are on ``form.league_off``.
     """
     if checklist is not None:
-        items = list(checklist.items.all())
-        criteria = [c for c in (item.criterion() for item in items if item.active) if c]
-        notices = [_Notice(item.label) for item in items if item.active and item.kind == "notice"]
-        switched_off = [c for c in (item.criterion() for item in items if not item.active) if c]
+        every = list(checklist.items.all())
+        items = [item for item in every if item.active and item.key not in league_off]
+        off_labels = [item.label for item in every if item.active and item.key in league_off]
+        criteria = [c for c in (item.criterion() for item in items) if c]
+        notices = [_Notice(item.label) for item in items if item.kind == "notice"]
+        switched_off = [c for c in (item.criterion() for item in every if not item.active) if c]
     else:
-        criteria, notices, switched_off = rulebook_criteria(category), [], []
+        rulebook = rulebook_criteria(category)
+        criteria = [c for c in rulebook if c.key not in league_off]
+        off_labels = [c.label for c in rulebook if c.key in league_off]
+        notices, switched_off = [], []
     fields = {}
     for crit in criteria:
         key = f"crit_{crit.key}"
@@ -296,6 +302,7 @@ def build_inspection_form_class(category: str, checklist=None):
 
     fields["notices"] = notices
     fields["switched_off"] = switched_off
+    fields["league_off"] = off_labels
 
     def condition_lines(self):
         """The ``conditions`` text as a list of lines: trimmed, no blanks, no repeats."""

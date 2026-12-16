@@ -46,6 +46,9 @@
     {% if form.switched_off %}
       <p class="muted">Switched off (not checked): {% for crit in form.switched_off %}{{ crit.label }}{% if not forloop.last %}; {% endif %}{% endfor %}</p>
     {% endif %}
+    {% if form.league_off %}
+      <p class="muted" data-league-off>Switched off for this league (not checked): {{ form.league_off|join:"; " }}</p>
+    {% endif %}
 
     {% for row in form.rows %}
       {% with crit=row.crit %}

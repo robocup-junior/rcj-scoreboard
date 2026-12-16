@@ -70,8 +70,8 @@ def test_the_error_names_the_first_five_unanswered_items_then_how_many_more(
     resp = inspector_client.post(robot_url(team), {"result": "pass"})
     assert resp.status_code == 400
     labels = [c.label for c in filter(None, criteria_for("infrared"))]
-    assert len(labels) == 9
-    assert form_errors(resp) == [needs_answers(*labels[:5], more=4)]
+    assert len(labels) == 10
+    assert form_errors(resp) == [needs_answers(*labels[:5], more=5)]
     assert not Inspection.objects.exists()
 
     two = without(FULL_PASS, "crit_handle", "crit_colors_ok")
@@ -124,6 +124,20 @@ def test_notices_and_switched_off_items_need_no_answer(inspector_client, league)
     )
     team = TeamFactory(league=league)
     body = {"crit_handle": "true", "result": "pass"}
+    assert inspector_client.post(robot_url(team), body).status_code == 302
+    assert Inspection.objects.get().result == "pass"
+
+
+# IN-034: the league's inspection setup lists the items switched off for that league only.
+def test_an_item_switched_off_for_the_league_is_not_asked(inspector_client, profile, team):
+    profile.switched_off = ["handle"]
+    profile.save()
+    resp = inspector_client.post(robot_url(team), {"result": "pass"})
+    labels = [c.label for c in filter(None, criteria_for("infrared")) if c.key != "handle"]
+    assert form_errors(resp) == [needs_answers(*labels[:5], more=len(labels) - 5)]
+    page = resp.content.decode()
+    assert 'data-key="handle"' not in page and "data-league-off" in page
+    body = without(FULL_PASS, "crit_handle")
     assert inspector_client.post(robot_url(team), body).status_code == 302
     assert Inspection.objects.get().result == "pass"
 
