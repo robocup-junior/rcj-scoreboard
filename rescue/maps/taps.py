@@ -9,11 +9,11 @@ from __future__ import annotations
 
 from contextlib import suppress
 
+from core.rule_graph import model as graph_model
+from core.rule_graph.evaluate import NodeError, evaluate
 from rescue.judge.rows import line_stretches, maze_victims
 from rescue.maps import elements
 from rescue.maps import model as map_model
-from rescue.rules.graph import model as graph_model
-from rescue.rules.graph.evaluate import NodeError, evaluate
 
 TAPPED_COLOUR = "#6b7280"
 

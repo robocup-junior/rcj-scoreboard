@@ -8,11 +8,11 @@ from pathlib import Path
 
 import pytest
 
+from core.rule_graph.evaluate import evaluate
 from rescue.judge.rows import Placed, line_stretches
 from rescue.judge.values import build_values
 from rescue.maps import line_route, line_zone, model
 from rescue.rules import library
-from rescue.rules.graph.evaluate import evaluate
 from rescue.rules.models import RescueRuleSet
 from rescue.tests.line_map_helpers import ZONE_MARKS, ZONE_ROWS, ZONE_WALLS, line_doc, route_of
 

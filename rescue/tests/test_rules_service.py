@@ -7,12 +7,12 @@ from django.db import connection
 from django.db.models import RestrictedError
 
 from core.models import Tournament
+from core.rule_graph.nodes import NODE_FUNCS, RuleError
 from core.setup.copy_tournament import copy_setup
 from core.tests.factories import TournamentFactory, UserFactory
 from rescue.league_provisioning import provision_rescue_league
 from rescue.models import RescueRun
 from rescue.rules import rescore, service
-from rescue.rules.graph.nodes import NODE_FUNCS, RuleError
 from rescue.rules.models import RescueRuleSet, RescueRuleSetVersion, RescueStageRules
 from rescue.rules.service import (
     NoRuleSet,

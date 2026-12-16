@@ -10,7 +10,7 @@ the score are derived, so a re-score gets the same number from the same log; ``b
 
 from __future__ import annotations
 
-from rescue.rules.graph.units import whole
+from core.rule_graph.units import whole
 from rescue.run_writes import InvalidJudgeLog
 
 __all__ = ["VERSION", "InvalidJudgeLog", "bounds", "clean", "field_bounds", "is_v2", "number"]

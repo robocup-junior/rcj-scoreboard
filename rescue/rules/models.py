@@ -10,16 +10,8 @@ import json
 from django.db import IntegrityError, models, transaction
 from django.db.models import Max, Q
 
-from rescue.rules.graph import model as graph_model
+from core.rule_graph.model import content_hash
 from rescue.rules.layout import model as layout_model
-
-
-def content_hash(definition) -> str:
-    """Hash of the rules; a graph's node positions do not count, so moving a node is no change."""
-    if graph_model.is_graph(definition):
-        definition = graph_model.canonical(definition)
-    canonical = json.dumps(definition, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return hashlib.sha256(canonical.encode()).hexdigest()
 
 
 def version_hash(definition, layout) -> str:

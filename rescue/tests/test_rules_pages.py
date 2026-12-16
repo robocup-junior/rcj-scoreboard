@@ -6,12 +6,13 @@ from django.contrib.messages import get_messages
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
+from core.rule_graph import model
+from core.rule_graph.model import content_hash
 from core.tests.factories import TournamentFactory
 from rescue.league_provisioning import provision_rescue_league
 from rescue.rules import library, rescore
 from rescue.rules import views as rule_views
-from rescue.rules.graph import model
-from rescue.rules.models import RescueRuleSet, RescueStageRules, content_hash
+from rescue.rules.models import RescueRuleSet, RescueStageRules
 from rescue.rules.service import rule_set_for, unusable_reason
 from rescue.tests.graph_builder import set_node
 from rescue.tests.rules_helpers import (

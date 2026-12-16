@@ -7,11 +7,11 @@ import json
 import pytest
 from django.urls import reverse
 
+from core.rule_graph import model
+from core.rule_graph.catalogue import NODE_TYPES
+from core.rule_graph.dryrun import graph_problems
 from core.tests.factories import UserFactory
 from rescue.rules import library
-from rescue.rules.graph import model
-from rescue.rules.graph.catalogue import NODE_TYPES
-from rescue.rules.graph.dryrun import graph_problems
 from rescue.rules.models import RescueRuleSet
 from rescue.rules.service import rule_set_for, unusable_reason
 from rescue.tests.graph_builder import set_node
@@ -177,3 +177,74 @@ def test_the_one_bundled_maze_set_serves_both_years_and_a_new_maze_stage_starts_
     mazes = [e["name"] for e in ENTRIES if (e["league_type"], e["kind"]) == ("maze", "standard")]
     assert mazes == ["Rescue Maze 2026/2027"]
     assert library.default_for("maze").name == "Rescue Maze 2026/2027"
+
+
+def test_the_site_rule_set_editor_has_no_problems_card_and_a_blocking_problem_still_refuses_the_save(
+    client, admin_user
+):
+    import copy
+
+    from core.rule_graph.model import content_hash
+
+    library.load_bundled()
+    row = RescueRuleSet.objects.filter(tournament__isnull=True).first()
+    client.force_login(admin_user)
+    url = reverse("rescue_rules:library_edit", kwargs={"pk": row.pk})
+    page = client.get(url).content.decode()
+    assert "rg-problems-card" not in page and "data-rg-problems-template" not in page
+
+    broken = copy.deepcopy(row.definition)
+    broken["links"] = [k for k in broken["links"] if k["to"] != {"node": "final", "port": "score"}]
+    refused = client.post(
+        url,
+        {"action": "save", "graph": json.dumps(broken), "base_hash": content_hash(row.definition)},
+    )
+
+    assert refused.status_code == 400
+    html = refused.content.decode()
+    assert "Not saved" in html and "rg-problems-card" not in html
+    assert 'data-rg-node="final"' in html
+    row.refresh_from_db()
+    assert any(k["to"] == {"node": "final", "port": "score"} for k in row.definition["links"])
+
+
+def test_deleting_a_library_rule_set_keeps_the_tournament_copies_and_they_lose_only_the_link(
+    client, admin_user
+):
+    from core.tests.factories import StageFactory, TournamentFactory
+    from rescue.rules.models import RescueStageRules
+
+    library.load_bundled()
+    site = RescueRuleSet.objects.get(tournament__isnull=True, name=LINE)
+    tournament = TournamentFactory()
+    copy = library.copy_to_tournament([site], tournament)[0]
+    stage = StageFactory(league__tournament=tournament, league_app="rescue", stage_type="line")
+    RescueStageRules.objects.update_or_create(stage=stage, defaults={"rule_set": copy})
+    client.force_login(admin_user)
+
+    # A stage scores with the copy, never the library row: the delete always works.
+    client.post(reverse("rescue_rules:library"), {"action": "delete", "rule_set": site.pk})
+
+    assert not RescueRuleSet.objects.filter(pk=site.pk).exists()
+    kept = RescueRuleSet.objects.get(pk=copy.pk)
+    assert (kept.source, kept.definition) == (None, copy.definition)
+    assert RescueStageRules.objects.get(stage=stage).rule_set == kept
+
+
+def test_loading_the_bundle_updates_a_changed_rule_set_in_place_and_leaves_the_others():
+    library.load_bundled()
+    site = RescueRuleSet.objects.get(tournament__isnull=True, name=LINE)
+    other = RescueRuleSet.objects.get(tournament__isnull=True, name="Rescue Maze 2026")
+    stamp, pk = other.updated_at, site.pk
+    site.definition = {**site.definition, "name": "Edited by a site admin"}
+    site.save()
+
+    written = library.load_bundled()
+
+    assert written == 1  # the edited one; the unchanged ones are not written
+    site.refresh_from_db()
+    assert site.pk == pk
+    assert site.definition == next(e for e in ENTRIES if e["name"] == LINE)["definition"]
+    assert RescueRuleSet.objects.filter(name=LINE, tournament__isnull=True).count() == 1
+    other.refresh_from_db()
+    assert other.updated_at == stamp

@@ -8,13 +8,14 @@ from unittest import mock
 import pytest
 from django.urls import reverse
 
-from rescue.rules import editor_forms, library, preview
-from rescue.rules.editor_forms import _targets
-from rescue.rules.graph import model
-from rescue.rules.graph.catalogue import NODE_TYPES, can_connect, ports_of
-from rescue.rules.graph.check import check
-from rescue.rules.graph.units import INT_MAX
-from rescue.rules.models import RescueRuleSet, content_hash
+from core.rule_graph import editor_forms, model
+from core.rule_graph.catalogue import NODE_TYPES, can_connect, ports_of
+from core.rule_graph.check import check
+from core.rule_graph.editor_forms import _targets
+from core.rule_graph.model import content_hash
+from core.rule_graph.units import INT_MAX
+from rescue.rules import library, preview
+from rescue.rules.models import RescueRuleSet
 from rescue.rules.views import LibraryEditView
 from rescue.tests.graph_builder import GraphBuilder, new_node, set_node
 from rescue.tests.rules_helpers import (
@@ -334,7 +335,7 @@ def test_an_oversized_post_is_refused_before_any_parse_work(client, which):
 
     with (
         mock.patch.object(model, "read", side_effect=guarded),
-        mock.patch("rescue.rules.graph.dryrun.check", side_effect=lambda g: guarded(g) and []),
+        mock.patch("core.rule_graph.dryrun.check", side_effect=lambda g: guarded(g) and []),
     ):
         for action in ("check", "save"):
             resp = post(client, url, graph, action)
@@ -446,8 +447,8 @@ def test_the_node_popup_builds_each_nodes_ports_once_and_lists_a_bounded_number_
     for node_id in ("l", "and1"):
         with (
             mock.patch.object(editor_forms, "ports_of", wraps=editor_forms.ports_of) as forms_ports,
-            mock.patch("rescue.rules.graph.catalogue.ports_of") as other_ports,
-            mock.patch("rescue.rules.graph.catalogue.can_connect") as connect,
+            mock.patch("core.rule_graph.catalogue.ports_of") as other_ports,
+            mock.patch("core.rule_graph.catalogue.can_connect") as connect,
         ):
             other_ports.side_effect = AssertionError("rebuilt a node's ports")
             popup = editor_forms.node_popup(model.node(graph, node_id), graph, found)

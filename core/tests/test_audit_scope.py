@@ -228,8 +228,8 @@ def test_cascade_delete_entries_are_scoped():
     league.delete()
 
     deletes = LogEntry.objects.filter(pk__gt=last_pk, action=LogEntry.Action.DELETE)
-    # The league, its stage, the match and the team.
-    assert deletes.count() == 4
+    # The league, its stage, the match, the team and the league's ranking settings (its graph).
+    assert deletes.count() == 5
     assert {e.additional_data["tournament_id"] for e in deletes} == {league.tournament_id}
 
 

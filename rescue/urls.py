@@ -32,6 +32,12 @@ app_name = "rescue"
 urlpatterns = [
     path("rescue/", SportOverviewView.as_view(sport=League.Type.RESCUE), name="landing"),
     path("rescue/ranking/", ranking_page.OverallView.as_view(), name="ranking_overall"),
+    path("rescue/ranking/graph/", ranking_page.GraphView.as_view(), name="ranking_graph"),
+    path(
+        "rescue/ranking/graph/<int:league>/",
+        ranking_page.GraphEditView.as_view(),
+        name="ranking_graph_edit",
+    ),
     path("rescue/ranking/runs/", ranking_page.RunsView.as_view(), name="ranking_runs"),
     path(
         "rescue/ranking/documents/", ranking_page.DocumentsView.as_view(), name="ranking_documents"

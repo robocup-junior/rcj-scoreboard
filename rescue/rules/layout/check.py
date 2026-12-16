@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from rescue.rules.graph.units import whole
+from core.rule_graph.units import whole
 from rescue.rules.layout.starter import INPUT_TYPES
 
 MUST, TODO, NOTE = "must", "todo", "note"

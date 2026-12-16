@@ -21,7 +21,7 @@ class LayoutFormatError(ValueError):
 
 
 def graph_hash(graph) -> str:
-    from rescue.rules.graph import model as graph_model
+    from core.rule_graph import model as graph_model
 
     text = json.dumps(graph_model.canonical(graph), sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(text.encode()).hexdigest()[:16]

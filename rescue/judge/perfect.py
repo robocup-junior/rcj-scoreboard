@@ -24,13 +24,13 @@ Calls the number rests on:
 
 from __future__ import annotations
 
+from core.rule_graph.catalogue import list_fields
+from core.rule_graph.evaluate import NodeError, evaluate
+from core.rule_graph.model import GraphFormatError
 from rescue.judge.log import VERSION, InvalidJudgeLog, field_bounds
 from rescue.judge.rows import Placed
 from rescue.judge.values import build_values, map_count, row_ids
 from rescue.maps.model import has_zone
-from rescue.rules.graph.catalogue import list_fields
-from rescue.rules.graph.evaluate import NodeError, evaluate
-from rescue.rules.graph.model import GraphFormatError
 from rescue.rules.layout.starter import INPUT_TYPES
 
 #: The most a judge-entered count is tried up to (the rules cap far below it: 2 rescue kits, 4 tries).

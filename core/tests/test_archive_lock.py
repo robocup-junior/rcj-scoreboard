@@ -348,6 +348,10 @@ LOCKED = frozenset(
         "rescue:ranking_documents",
         "soccer:ranking_interviews",
         "rescue:ranking_interviews",
+        "rescue:ranking_graph",
+        "soccer:ranking_graph",
+        "rescue:ranking_graph_edit",
+        "soccer:ranking_graph_edit",
         "interviews:assignments",
         "interviews:schedule",
         "interviews:templates",
@@ -497,6 +501,9 @@ ROOT = {
     "rescue_public:check": R_NONE,
     "rescue_public:png": R_NONE,
     "rescue_public:targets_pdf": R_NONE,
+    "documents:scoring_library": R_NONE,  # the site scoring graph library, not tournament rows
+    "documents:scoring_library_edit": R_NONE,
+    "documents:scoring_library_copy": R_NONE,
     "interviews:library": R_NONE,  # the site interview template library, not tournament rows
     "interviews:library_new": R_NONE,
     "interviews:library_edit": R_NONE,

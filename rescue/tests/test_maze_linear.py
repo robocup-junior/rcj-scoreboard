@@ -16,13 +16,13 @@ from types import SimpleNamespace
 
 import pytest
 
+from core.rule_graph.evaluate import evaluate
 from rescue.elements.seeds import seed_types
 from rescue.maps import legacy_editor
 from rescue.maps.maze_linear import analyse, recalculate
 from rescue.rules import library
 from rescue.rules.adapters import maze
 from rescue.rules.adapters.binds import inputs_by_binds
-from rescue.rules.graph.evaluate import evaluate
 from rescue.run_writes import InvalidJudgeLog
 from rescue.tests import cms_maps
 from rescue.tests.maze_map_editor_helpers import maze_document

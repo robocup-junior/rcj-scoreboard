@@ -1,6 +1,7 @@
 """The template library as a file, the Library table and the two "update" actions."""
 
 import json
+import uuid
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -69,7 +70,7 @@ def test_import_updates_a_template_by_name_year_and_sport_and_adds_the_rest():
     data = _bundled()
     poster = next(t for t in data["templates"] if t["name"] == "Poster (PDF upload)")
     poster["late_penalty_percent"] = 3
-    data["templates"].append({**poster, "name": "A brand new one"})
+    data["templates"].append({**poster, "uid": str(uuid.uuid4()), "name": "A brand new one"})
     added, updated = import_library(json.dumps(data))
     assert (added, updated) == (1, len(data["templates"]) - 1)
     assert (
@@ -130,6 +131,61 @@ def test_an_import_accepts_an_old_template_file_and_stores_upgraded_blocks(clien
     assert (first["type"], first["formats"], first["max_file_mb"]) == ("file", ["pdf", "png"], 7)
     assert (second["type"], second["max_file_mb"]) == ("file", 5)
     assert not {"hand_in", "formats", "max_file_mb"} & set(export_library()["templates"][0])
+
+
+def test_every_shipped_template_has_its_own_fixed_uid():
+    entries = json.loads(BUNDLED.read_text(encoding="utf-8"))["templates"]
+    assert len({e["uid"] for e in entries}) == len(entries)
+    import_bundled()
+    assert {str(u) for u in DocumentType.objects.values_list("uid", flat=True)} == {
+        e["uid"] for e in entries
+    }
+
+
+def test_import_finds_a_template_by_uid_before_name_and_keeps_the_uid_it_has():
+    ensure_site_library()
+    data = _bundled()
+    poster, other = data["templates"][:2]
+    uid = poster["uid"]
+    poster["name"] = "Poster, renamed in the file"  # same uid: the same template
+    other.pop("uid")  # an older file: matched by name, keeps its own uid
+    other["late_penalty_percent"] = 3
+    added, updated = import_library(json.dumps(data))
+    assert (added, updated) == (0, len(data["templates"]))
+    assert DocumentType.objects.get(uid=uid).name == "Poster, renamed in the file"
+    assert DocumentType.objects.get(name=other["name"]).late_penalty_percent == 3
+
+
+def test_one_site_template_takes_one_file_row_even_when_a_second_matches_its_old_name():
+    ensure_site_library()
+    data = _bundled()
+    first = data["templates"][0]
+    old_name = first["name"]
+    second = {**first, "uid": str(uuid.uuid4())}  # a new template that has the old name
+    first["name"] = "Renamed"
+    data["templates"] = [second, first]  # the name match comes first in the file
+    assert import_library(json.dumps(data)) == (1, 1)
+    assert DocumentType.objects.filter(tournament__isnull=True, name=old_name).count() == 1
+    assert DocumentType.objects.get(uid=first["uid"]).name == "Renamed"
+
+
+def test_a_file_with_a_bad_or_repeated_uid_is_refused_whole():
+    data = _bundled()
+    entries = data["templates"]
+    for bad in ("not-a-uuid", 5, entries[0]["uid"]):
+        entries[1]["uid"] = bad
+        with pytest.raises(LibraryFileError):
+            import_library(json.dumps(data))
+
+
+def test_a_tournament_copy_keeps_the_uid_and_a_library_copy_gets_its_own(tournament, league):
+    from documents.types import copy_in_library
+
+    site = DocumentType.objects.get(pk=tournament_type(tournament, "poster").source_id)
+    copy = DocumentType.objects.get(tournament=tournament, source=site)
+    document = add_document(league, copy)
+    assert copy.uid == site.uid == document.type.uid
+    assert copy_in_library(site).uid != site.uid
 
 
 def test_an_import_never_touches_tournament_copies_or_documents(tournament, league):

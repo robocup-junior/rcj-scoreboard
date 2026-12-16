@@ -19,6 +19,9 @@ from django.views.generic import TemplateView
 from core.archive_views import TournamentLockedPostMixin
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
 from core.roles import Cap
+from core.rule_graph import model as graph_model
+from core.rule_graph.catalogue import NODE_TYPES
+from core.rule_graph.editor_views import EditorMixin
 from core.shorturl import SiteAdminRequiredMixin
 from core.web.library_copy import LibraryCopyView
 from core.web.nav import append_next
@@ -32,9 +35,6 @@ from core.web.saved_filters import (
 from rescue.elements import embed
 from rescue.models import RescueRun
 from rescue.rules import library, preview, rescore
-from rescue.rules.editor_views import EditorMixin
-from rescue.rules.graph import model as graph_model
-from rescue.rules.graph.catalogue import NODE_TYPES
 from rescue.rules.library import library_rows
 from rescue.rules.models import RescueRuleSet, RescueStageRules, version_hash
 from rescue.rules.service import NoRuleSet, rule_set_for, unusable_reason, wanted_variant
@@ -267,14 +267,44 @@ class LibraryView(SiteAdminRequiredMixin, RuleSetListMixin, TemplateView):
         elif action == "load":
             written = library.load_bundled()
             messages.success(request, f"Loaded the bundled rule sets ({written} added or updated).")
+        elif action == "delete":
+            row = get_object_or_404(library_rows(), pk=posted_pk(request))
+            copies = library.delete_row(row)
+            messages.success(
+                request,
+                f"Deleted {row.name}."
+                + (
+                    f" {copies} tournament cop{'y keeps its' if copies == 1 else 'ies keep their'} rules."
+                    if copies
+                    else ""
+                ),
+            )
         else:
             return HttpResponseBadRequest("Unknown action.")
         return redirect("rescue_rules:library")
 
 
+class RescueEditorMixin(EditorMixin):
+    """The rule graph editor for Rescue rule sets: the stages that use it, and "Try these changes"."""
+
+    template_name = "rescue/rule_set_editor.html"
+
+    def used_by_names(self, item):
+        return library.used_by(item)
+
+    def try_choices(self, item):
+        return preview.run_choices(item)
+
+    def try_it(self, item, graph, run):
+        return preview.try_it(item, graph, run)
+
+    def saved_message(self):
+        return "Saved. Runs already scored keep the rules they were scored with."
+
+
 class RuleSetEditView(
     TournamentLockedPostMixin,
-    EditorMixin,
+    RescueEditorMixin,
     CapabilityRequiredMixin,
     StageScopedMixin,
     TemplateView,
@@ -287,7 +317,7 @@ class RuleSetEditView(
         """Only save and try take the tournament lock; the pop-ups and the check read only."""
         if request.POST.get("action") in ("save", "try"):
             return super().post(request, *args, **kwargs)
-        return EditorMixin.post(self, request, *args, **kwargs)
+        return RescueEditorMixin.post(self, request, *args, **kwargs)
 
     def _stage(self):
         return _require_run_stage(_require_rescue_stage(self.stage))
@@ -336,7 +366,9 @@ class LibraryCopyRuleSetView(LibraryCopyView):
         return library.copy_in_library(row)
 
 
-class LibraryEditView(SiteAdminRequiredMixin, EditorMixin, TemplateView):
+class LibraryEditView(SiteAdminRequiredMixin, RescueEditorMixin, TemplateView):
+    problem_card = False
+
     def get_context_data(self, **kwargs):
         return super().get_context_data(base_template="documents/_site_frame.html", **kwargs)
 

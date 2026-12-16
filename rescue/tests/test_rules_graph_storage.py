@@ -123,6 +123,23 @@ def test_a_rule_set_row_inserted_without_a_layout_gets_an_empty_one():
     assert RescueRuleSetVersion._meta.get_field("layout").db_default == {}
 
 
+def test_a_map_row_inserted_without_a_course_check_gets_an_empty_one():
+    """Likewise the release before this one: it knows no ``course_check`` on a map."""
+    from django.db import connection
+
+    from rescue.models import RescueMap
+
+    stage = _run_stage()
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"INSERT INTO {RescueMap._meta.db_table} (stage_id, name, width, length, height, "
+            "is_finished, live_victims, dead_victims, definition, created_at, updated_at) "
+            "VALUES (%s, 'Old release', 4, 4, 1, false, 2, 1, '{}', now(), now())",
+            [stage.pk],
+        )
+    assert RescueMap.objects.get(name="Old release").course_check == {}
+
+
 def test_try_it_scores_a_draft_and_stores_nothing():
     stage = rules_stage()
     run = scored_run(stage)

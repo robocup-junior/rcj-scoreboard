@@ -24,11 +24,11 @@ numbers on the way (:mod:`rescue.judge.controls`).
 
 from __future__ import annotations
 
+from core.rule_graph.catalogue import list_fields
 from rescue.judge import controls as controls_module
 from rescue.judge.log import InvalidJudgeLog, bounds, field_bounds, number
 from rescue.judge.rows import Placed, line_stretches
 from rescue.maps import model as map_model
-from rescue.rules.graph.catalogue import list_fields
 from rescue.rules.layout.starter import INPUT_TYPES
 
 #: What a layout's ``limit`` names (``map.<count>``) in the map's ``victims``.

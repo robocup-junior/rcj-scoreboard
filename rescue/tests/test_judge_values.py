@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from core.rule_graph.evaluate import evaluate
 from rescue.judge.values import build_values
 from rescue.maps import format as map_format
 from rescue.maps import legacy_editor, line_route
@@ -16,7 +17,6 @@ from rescue.models import RescueRun
 from rescue.rules import library, service
 from rescue.rules.adapters import line, maze, simulation
 from rescue.rules.adapters.binds import inputs_by_binds
-from rescue.rules.graph.evaluate import evaluate
 from rescue.rules.models import RescueRuleSet
 from rescue.run_writes import InvalidJudgeLog
 from rescue.tests import cms_maps
