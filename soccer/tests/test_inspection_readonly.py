@@ -106,7 +106,7 @@ def test_a_new_inspection_opens_empty_and_replaces_the_record(inspector, team, p
     record.refresh_from_db()
     assert Inspection.objects.count() == 1
     assert (record.result, record.notes) == ("fail", "bent handle")
-    assert record.conditions.count() == 0  # nothing carried over
+    assert not record.current_conditions().exists()  # nothing carried over
     # The previous state is in the audit log.
     assert LogEntry.objects.filter(object_pk=str(record.pk), changes__has_key="notes").count() >= 1
 

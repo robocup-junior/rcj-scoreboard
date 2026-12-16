@@ -16,6 +16,7 @@ from inspection.models import (
     InspectionResult,
 )
 from inspection.nav import team_url
+from inspection.rules import day_clearances
 from inspection.service import tournament_today
 from inspection.tests.factories import (
     FULL_PASS,
@@ -318,6 +319,7 @@ class TestConditionsAndKicker:
         assert "Checklist saved for the robot (Conditional, 2 conditions open)." in page
 
     # clause: IN-04.ro-4
+    # clause: IN-092
     def test_a_new_inspection_carries_no_condition_over(self, inspector_client, profile, team):
         self.post(inspector_client, team, conditions="Tape the handle\nCover the gears")
         inspection = Inspection.objects.get()
@@ -325,12 +327,21 @@ class TestConditionsAndKicker:
         tape.met_at = timezone.now()
         tape.save()
         self.post(inspector_client, team, conditions="tape the handle\nNew one")
-        assert [(c.text, c.is_met) for c in inspection.conditions.all()] == [
+        assert [(c.text, c.is_met) for c in inspection.current_conditions()] == [
             ("tape the handle", False),
             ("New one", False),
         ]
         inspection.refresh_from_db()
         assert inspection.is_open_conditional
+        # The replaced ones stay, met or not, and no longer count for the robot.
+        replaced = inspection.conditions.exclude(replaced_at=None)
+        assert [(c.text, c.is_met) for c in replaced] == [
+            ("Tape the handle", True),
+            ("Cover the gears", False),
+        ]
+        today = tournament_today(team.league.tournament)
+        (robot,) = day_clearances([team], profile, today)[team.pk].robots
+        assert [c.text for c in robot.open_conditions] == ["tape the handle", "New one"]
 
     def test_recording_pass_afterwards_no_longer_counts_the_conditions(
         self, inspector_client, profile, team
@@ -339,7 +350,7 @@ class TestConditionsAndKicker:
         inspector_client.post(robot_url(team), FULL_PASS)
         inspection = Inspection.objects.get()
         assert inspection.result == PASS and not inspection.is_open_conditional
-        assert inspection.conditions.count() == 0  # a new inspection starts empty
+        assert not inspection.current_conditions().exists()  # a new inspection starts empty
 
     def test_edit_page_shows_the_saved_conditions(self, inspector_client, profile, team):
         self.post(inspector_client, team, conditions="Tape the handle")

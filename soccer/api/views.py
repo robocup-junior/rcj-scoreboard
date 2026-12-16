@@ -262,7 +262,9 @@ def _match_payload(match):
             [
                 {
                     "robot": r.number,
-                    "status": r.status,
+                    # "cleared": an ok robot whose Conditional was cleared; the team's status
+                    # above still counts it as ok.
+                    "status": "cleared" if r.cleared else r.status,
                     "note": r.note,
                     # Follows the league's missing-inspection setting like ``{side}_can_play``;
                     # ``status`` still says whether the robot is cleared.
