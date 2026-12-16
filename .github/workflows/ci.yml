@@ -23,9 +23,9 @@ jobs:
   lint:
     runs-on: [self-hosted, linux, x64, portainer, docker]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
         with:
           python-version: "3.14"
           enable-cache: true
@@ -56,7 +56,7 @@ jobs:
     # A hung job would otherwise hold the runner for 6 h; the suite takes ~12 min alone.
     timeout-minutes: 50
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       # Run the suite against Postgres (matching production, see
       # docker-compose.portainer.yml) instead of the SQLite fallback:
@@ -104,7 +104,7 @@ jobs:
             --format "{{(index .NetworkSettings.Networks \"$NET\").IPAddress}}")
           echo "DATABASE_URL=postgres://postgres:postgres@$PG_IP:5432/rcj_scoreboard_ci" >> "$GITHUB_ENV"
 
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
         with:
           python-version: "3.14"
           enable-cache: true
@@ -161,7 +161,7 @@ jobs:
     timeout-minutes: 30
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       # Same Postgres setup as the tests job (see the comment there for why `services:` and
       # `container:` are out). Additionally exports the network name: scripts/browser-tests.sh
@@ -199,7 +199,7 @@ jobs:
 
       - name: Upload screenshots and traces
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: browser-test-failures
           path: test-results/browser/
