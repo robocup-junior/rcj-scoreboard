@@ -11,6 +11,7 @@ from core.forms.qualification_fields import QualificationFieldsMixin
 from core.forms.referee_card import CARD_FIELDS, RefereeCardMixin
 from core.people.applications import DETAILS
 from core.people.models import Person, Role
+from core.people.registration import offered as registration_offered
 from core.roles import ROLES, SPORTS_ORDERED, Sport
 from core.web.widgets import PickList, RankedChoiceField, RankedPicker
 from documents.review_offers import (
@@ -51,6 +52,25 @@ def wish_label(role) -> str:
     if name.casefold().startswith(sport.casefold()):
         name = name[len(sport) :].lstrip(": ").strip() or name
     return f"{sport}: {name[:1].upper()}{name[1:]}"
+
+
+#: The two questions of an international tournament (Shape 7), in the card "RoboCup registration".
+REGISTRATION_FIELDS = ("registration_support", "symposium_attending")
+
+
+def registration_fields() -> dict:
+    """The volunteer's questions about their RoboCup registration in Cvent and the symposium."""
+    box = {"widget": forms.CheckboxInput(attrs={"class": "form-check-input"})}
+    return {
+        "registration_support": Person._meta.get_field("registration_support").formfield(
+            label="Do you need help with your RoboCup registration?",
+            help_text="Free registration may be available for accepted volunteers.",
+            **box,
+        ),
+        "symposium_attending": Person._meta.get_field("symposium_attending").formfield(
+            label="Will you attend the RoboCup Symposium?", help_text="", **box
+        ),
+    }
 
 
 def _sport_rank():
@@ -135,6 +155,8 @@ class VolunteerForm(
             del self.fields["tshirt_size"]  # the tournament gives no T-shirt: nothing to ask
         if tournament.asks_dietary:
             self.fields.update(dietary_fields(own=True))
+        if registration_offered(tournament):
+            self.fields.update(registration_fields())
         roles = wish_choices(tournament)
         # By sport, then league and name, so each sport's roles sit together. A link that already
         # signs referees up has no use for the referee wish.
@@ -178,6 +200,7 @@ class VolunteerForm(
                 *(name for name in self.fields if name in self.review_names),
                 DAYS_FIELD,
                 *(name for name in self.fields if name in self.availability_names),
+                *REGISTRATION_FIELDS,
                 "application_note",
                 NOTICE_FIELD,
                 *BOX_FIELDS,

@@ -46,6 +46,7 @@ VOLUNTEER_PURPOSES = {
     Purpose.DRAFT_REMINDER,
     Purpose.NEW_COMMENT,
     Purpose.NOTICE_CHANGED,
+    Purpose.CVENT_REGISTERED,
 }
 
 

@@ -26,6 +26,7 @@ from core.models import (
 from core.people.applications import decidable_count
 from core.people.approval_models import ApprovalMode
 from core.people.models import Person
+from core.people.registration import WORKS_CASES
 from core.people.role_edit import is_junior_exec, opens_roles_page
 from core.people.service import role_names
 from core.roles import Cap
@@ -198,6 +199,7 @@ def people_links(
     slot_manager=False,
     junior_exec=False,
     on_site=False,
+    registration=False,
 ) -> list[dict]:
     """The sidebar's People group: label, url, active flag and badge of each nested page the
     caller may open, in order; the group links to the first. Everyone is a sport committee's too
@@ -209,7 +211,9 @@ def people_links(
     organizers to its Settings tab (past tournaments) and is gone for the rest. Such a
     tournament serves no join links (Ruling BA): there is no Join links item, and its page is
     only a notice. On site is for those who manage all volunteers, ``on_site``: while the
-    tournament checks volunteers in, hands out food vouchers or asks for dietary requirements."""
+    tournament checks volunteers in, hands out food vouchers or asks for dietary requirements.
+    Cvent registration is theirs too, in an international tournament (``registration``,
+    ``core.people.registration``)."""
     caps = snapshot.caps()
     if not caps & _PEOPLE_CAPS and not junior_exec:
         return []
@@ -227,6 +231,8 @@ def people_links(
         items.append(("Roles", "roles", ("role",)))
     if on_site and Cap.TOURNAMENT_VOLUNTEERS_MANAGE in caps:
         items.append(("On site", "onsite", ("onsite_",)))
+    if registration and WORKS_CASES in caps:
+        items.append(("Cvent registration", "registration", ("registration_",)))
     namespace, _, page = (view_name or "").rpartition(":")
     return [
         {
@@ -370,6 +376,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
             and not opens_roles_page(snapshot)
             and is_junior_exec(user, tournament_id),
             on_site=any(on_site),
+            registration=approval_mode == ApprovalMode.INTERNATIONAL,
         ),
         "nav_application_count": application_count,
         # Sport-wide: a committee member has the results desk before the first soccer league

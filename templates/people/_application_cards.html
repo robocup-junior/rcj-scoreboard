@@ -40,6 +40,14 @@
   {% include "people/_availability_times.html" %}
 {% endcard %}
 
+{% if "registration_support" in form.fields %}
+{% card title="RoboCup registration" id="registration" %}
+  {% include "people/_check.html" with field=form.registration_support %}
+  <p class="form-text mt-0 mb-2">{{ form.registration_support.help_text }}</p>
+  {% include "people/_check.html" with field=form.symposium_attending %}
+{% endcard %}
+{% endif %}
+
 {% card title="Anything else" id="anything-else" %}
   {% include "tournament/_form_field.html" with field=form.application_note %}
 {% endcard %}

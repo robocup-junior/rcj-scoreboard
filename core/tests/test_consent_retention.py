@@ -49,6 +49,7 @@ DETAILS = {
     "application_decided": {"note": "I judged in 2023"},
     "dietary": ["vegan"],
     "dietary_note": "No nuts",
+    "symposium_attending": True,
 }
 
 
@@ -92,6 +93,7 @@ def _assert_blanked(person):
         "referee_answers_decided": {},
         "application_decided": {},
         "dietary": [],
+        "symposium_attending": False,
     }
     assert not person.experience.exists()
     assert not person.availability.exists()

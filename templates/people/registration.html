@@ -1,0 +1,92 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load ui picklist_tags tz %}
+{# Cvent system registration (core.views.registration.RegistrationView): the accepted volunteers who need a RoboCup registration, the Cvent file and the buttons that move a case along. Needs offered, rows ((core.people.registration.CaseRow, league) pairs), open_count, requested_ids, symposium and addable. #}
+
+{% block tournament_content %}
+<h2 class="h4 mb-3">Cvent registration</h2>
+{% if not offered %}
+<p class="small">Only an international tournament registers its volunteers in Cvent, the RoboCup registration system. This tournament's approvals are regular.</p>
+{% else %}
+<p class="small mb-2">Accepted volunteers who asked for help with their RoboCup registration, and those added here. {{ open_count }} not registered yet, {{ symposium }} said they will attend the RoboCup Symposium.</p>
+
+{% card title="Cvent file" id="registration-file" %}
+  <p class="card-intro">The volunteers not registered yet, in the columns the slot manager takes. Downloading changes nothing. Once you uploaded the file or sent it to the slot manager, record it: those still requested are then sent.</p>
+  <div class="d-flex flex-wrap gap-2">
+    <a class="btn btn-sm btn-outline-primary" href="{% url 'tournament:registration_export' slug=tournament.slug %}" download>Download CSV</a>
+    <form method="post" class="d-inline">
+      {% csrf_token %}
+      {% for pk in requested_ids %}<input type="hidden" name="person" value="{{ pk }}">{% endfor %}
+      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+      <button class="btn btn-sm btn-primary" type="submit" name="action" value="sent"{% if not requested_ids %} disabled{% endif %}>Uploaded to Cvent / sent to the slot manager</button>
+    </form>
+  </div>
+{% endcard %}
+
+{% if rows %}
+{% timezone tournament.timezone %}
+<div class="table-wrap">
+  <table class="table table-sm align-middle stack">
+    <thead>
+      <tr>
+        <th scope="col">Name</th>
+        <th scope="col">League</th>
+        <th scope="col">Country</th>
+        <th scope="col">Asked</th>
+        <th scope="col">Symposium</th>
+        <th scope="col">State</th>
+        <th scope="col" class="text-end">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row, league in rows %}
+      <tr id="registration-{{ row.person.pk }}">
+        <td class="stack-title">{{ row.person.full_name }}<div><small class="text-muted">{{ row.person.email }}</small></div></td>
+        <td data-label="League">{{ league }}</td>
+        <td data-label="Country">{{ row.person.country.name|default:"—" }}</td>
+        <td data-label="Asked">{% if row.person.registration_support %}Yes{% else %}Added{% if row.added_by %} by {{ row.added_by.email }}{% endif %}{% endif %}</td>
+        <td data-label="Symposium">{% if row.person.symposium_attending %}Yes{% else %}No{% endif %}</td>
+        <td data-label="State">
+          {% if row.state == "registered" %}<span class="pill ok">Registered {{ row.case.registered_at|date:"j M" }}</span>
+          {% elif row.state == "sent" %}<span class="pill accent">Sent {{ row.case.sent_at|date:"j M" }}</span>
+          {% else %}<span class="pill warn">Requested</span>{% endif %}
+        </td>
+        <td class="text-end stack-actions" data-label="">
+          {% if row.state != "registered" or row.removable %}
+          <form method="post" class="d-inline">
+            {% csrf_token %}
+            <input type="hidden" name="person" value="{{ row.person.pk }}">
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            {% if row.state != "registered" %}<button class="btn btn-sm btn-primary" type="submit" name="action" value="registered">Mark registered</button>{% endif %}
+            {% if row.removable %}<button class="btn btn-sm btn-outline-secondary" type="submit" name="action" value="remove">Take off</button>{% endif %}
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endtimezone %}
+<p class="small text-muted">Mark registered sends the text Registered in Cvent at once. Edit it under Messages, Templates.</p>
+{% else %}
+<p class="small text-muted">Nobody asked for help with their registration yet.</p>
+{% endif %}
+
+{% card title="Add a volunteer" id="registration-add" %}
+  {% if addable %}
+  <p class="card-intro">An accepted volunteer who did not ask, but needs a registration.</p>
+  <form method="post" class="d-flex flex-wrap gap-2 align-items-end">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <div>
+      <label>Volunteer</label>
+      {% picklist "person" addable single=True popover="Volunteer" label="Volunteer" id="registration-person" %}
+    </div>
+    <button class="btn btn-sm btn-outline-primary" type="submit" name="action" value="add">Add</button>
+  </form>
+  {% else %}
+  <p class="small text-muted mb-0">No accepted volunteer left to add.</p>
+  {% endif %}
+{% endcard %}
+{% endif %}
+{% endblock %}

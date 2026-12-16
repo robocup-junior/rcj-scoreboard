@@ -45,6 +45,7 @@ VOLUNTEER_LOG_PURPOSES = (
     Purpose.REJECTED,
     Purpose.DRAFT_REMINDER,
     Purpose.NOTICE_CHANGED,
+    Purpose.CVENT_REGISTERED,
 )
 #: A rejection notice nobody has sent yet.
 OPEN_NOTICES = (NoticeState.PENDING, NoticeState.SKIPPED)
