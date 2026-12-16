@@ -170,7 +170,7 @@ House style matches `rcj-slot-manager`.
   it to be healthy.
 
 Some of the release notes below say a change lives in core `0001_initial` until the first production deploy.
-That was the old practice. Now every model change gets a new migration, and migrations on `main`
+That was the old practice. Now a PR with model changes adds one new migration per app, and migrations on `main`
 stay as they are (AGENTS.md § Migrations).
 
 ## Notes for the backups release (#644)
