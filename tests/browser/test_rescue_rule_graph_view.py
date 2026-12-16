@@ -3,6 +3,7 @@
 import json
 import math
 import time
+from urllib.parse import urlparse
 
 import pytest
 from playwright.sync_api import expect
@@ -227,12 +228,13 @@ def _assert_inside(rects, box):
 
 
 def test_a_big_graph_opens_fitted_and_the_view_is_kept_per_rule_set(editor):
-    page, rule_set = editor
+    page, _rule_set = editor
     page.evaluate("document.getElementById('rg-canvas').style.height = '520px'")
     page.wait_for_function("localStorage.getItem('rcj:rule-graph:size:2') !== null")
     page.reload()
     page.wait_for_function("window.RuleGraph")
-    assert page.evaluate(f"sessionStorage.getItem('rcj:rule-graph:view:{rule_set.pk}')") is None
+    key = f"rcj:rule-graph:view:{urlparse(page.url).path}"  # the editor's own address
+    assert page.evaluate("(k) => sessionStorage.getItem(k)", key) is None
     first = rg.view(page)
     assert first["k"] < 1  # the starting graph is wider than the canvas
     box = _box(page)
@@ -250,10 +252,8 @@ def test_a_big_graph_opens_fitted_and_the_view_is_kept_per_rule_set(editor):
     keys = page.evaluate(
         "Object.keys(sessionStorage).filter((k) => k.startsWith('rcj:rule-graph:view:'))"
     )
-    assert keys == [f"rcj:rule-graph:view:{rule_set.pk}"]
-    stored = json.loads(
-        page.evaluate(f"sessionStorage.getItem('rcj:rule-graph:view:{rule_set.pk}')")
-    )
+    assert keys == [key]
+    stored = json.loads(page.evaluate("(k) => sessionStorage.getItem(k)", key))
     for name in ("x", "y", "k"):
         _near(stored[name], mine[name], 0.2)  # stored rounded to 0.1 px and 0.001
     _slow_scripts(page)
