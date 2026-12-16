@@ -97,28 +97,37 @@ def _post_maze(client, payload):
 
 
 @pytest.mark.parametrize(
-    "noise",
+    "events",
     [
-        {"rescue_kits": {"top": "x"}, "blue_visits": "abc"},
-        {"rescue_kits": [1], "blue_visits": [1]},
-        {"rescue_kits": {"top": None}, "blue_visits": None},
+        {"blue_visits": "<img src=x onerror=alert(1)>"},
+        {"blue_visits": "abc"},
+        {"blue_visits": 1.5},
+        {"blue_visits": -1},
+        {"blue_visits": 10**9},
+        {"blue_visits": True},
+        {"rescue_kits": {"top": '"><script>x()</script>'}},
+        {"rescue_kits": {"top": None}},
+        {"rescue_kits": [1]},
+        {"rescue_kits": {"up": 1}},
+        {"scored_victims": ["top"]},
+        {"scored_victims": {"top": "yes"}},
+        {"scored_checkpoint": "<b>"},
+        {"something_else": 1},
     ],
 )
-def test_judge_maze_non_numeric_counts_score_as_zero(client, noise):
-    _resp, baseline = _post_maze(client, {"tiles": {"3,1,0": {"scored_victims": {"top": True}}}})
-
-    resp, run = _post_maze(
-        client, {"tiles": {"3,1,0": {"scored_victims": {"top": True}, **noise}}, "LoPs": "x"}
-    )
+def test_judge_maze_refuses_a_tile_value_that_is_no_whole_number_or_flag(client, events):
+    """What is posted is stored as the log and drawn again for the next judge: only numbers and flags
+    get in. The log is refused (back to the judge page, nothing scored), as a non-object tile is."""
+    resp, run = _post_maze(client, {"tiles": {"3,1,0": events}})
     assert resp.status_code in (302, 303)
-    assert run.status == RescueRun.Status.SCORED
-    assert run.score == baseline.score
+    assert "judge" in resp.url
+    assert run.status == RescueRun.Status.PENDING
+    assert not run.judge_log
 
 
-def test_judge_maze_non_object_scored_victims_count_nothing(client):
-    resp, run = _post_maze(client, {"tiles": {"3,1,0": {"scored_victims": ["top"]}}})
-    assert resp.status_code in (302, 303)
-    assert run.score == 0
+def test_judge_maze_refuses_a_tile_the_map_does_not_have(client):
+    resp, run = _post_maze(client, {"tiles": {"<img>": {"scored_checkpoint": True}}})
+    assert "judge" in resp.url and run.status == RescueRun.Status.PENDING
 
 
 @pytest.mark.parametrize("tile_events", [["scored_checkpoint"], "x", 1])

@@ -32,39 +32,48 @@
     .filter(([, cell]) => cell.isTile && cell.tile)
     .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
 
-  // Cell keys, type names and states are free text from the map definition: never markup.
-  const esc = (text) => String(text).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  // Every row is built from DOM nodes: text goes in with textContent and values with .value or
+  // setAttribute, never through innerHTML, so a cell key, a type name or a number saved in the log
+  // is never read as markup. el(tag, attrs, ...children): a child is a node or text.
+  function el(tag, attrs, ...children) {
+    const node = document.createElement(tag);
+    for (const [name, value] of Object.entries(attrs || {})) {
+      if (value === false || value === null || value === undefined) continue;
+      node.setAttribute(name, value === true ? "" : String(value));
+    }
+    node.append(...children);
+    return node;
+  }
+  // A saved count as a whole number of at least 0 (the log is judge input).
+  const count = (value) => Math.max(0, parseInt(value, 10) || 0);
 
-  const savedTiles = savedLog.tiles || {};
+  const savedTiles = savedLog.tiles && typeof savedLog.tiles === "object" ? savedLog.tiles : {};
+  const none = () => el("span", { class: "muted" }, "\u2014");
 
   function terrainToggles(key, tile) {
     const events = savedTiles[key] || {};
     const parts = [];
     const toggle = (label, eventKey) => {
-      const checked = events[eventKey] ? "checked" : "";
-      parts.push(`<label class="form-check form-check-inline">
-        <input type="checkbox" class="form-check-input" data-terrain data-tile-key="${esc(key)}" data-event="${eventKey}" ${checked}>
-        <span class="form-check-label">${label}</span>
-      </label>`);
+      const box = el("input", { type: "checkbox", class: "form-check-input", "data-terrain": true, "data-tile-key": key, "data-event": eventKey });
+      box.checked = !!events[eventKey];
+      parts.push(el("label", { class: "form-check form-check-inline" }, box, el("span", { class: "form-check-label" }, label)));
     };
     if (tile.checkpoint) toggle("Checkpoint", "scored_checkpoint");
     if (tile.speedbump) toggle("Speed bump", "scored_speedbump");
     if (tile.ramp) toggle("Ramp", "scored_ramp");
     if (tile.steps) toggle("Steps", "scored_steps");
     if (tile.blue) {
-      const visits = events.blue_visits || 0;
-      parts.push(`<label class="d-inline-flex align-items-center gap-1">
-        Blue visits
-        <input type="number" min="0" class="form-control form-control-sm" style="width:4rem" data-blue-visits data-tile-key="${esc(key)}" value="${visits}">
-      </label>`);
+      const input = el("input", { type: "number", min: 0, class: "form-control form-control-sm", style: "width:4rem", "data-blue-visits": true, "data-tile-key": key });
+      input.value = count(events.blue_visits);
+      parts.push(el("label", { class: "d-inline-flex align-items-center gap-1" }, "Blue visits", input));
     }
-    return parts.join(" ") || '<span class="muted">&mdash;</span>';
+    return parts.length ? parts : [none()];
   }
 
   function victimControls(key, tile, linear) {
     const events = savedTiles[key] || {};
-    const scoredVictims = events.scored_victims || {};
-    const rescueKits = events.rescue_kits || {};
+    const scoredVictims = events.scored_victims && typeof events.scored_victims === "object" ? events.scored_victims : {};
+    const rescueKits = events.rescue_kits && typeof events.rescue_kits === "object" ? events.rescue_kits : {};
     const parts = [];
     for (const edge of VICTIM_EDGES) {
       const victimType = (tile.victims || {})[edge] || "None";
@@ -73,33 +82,33 @@
       const info = (tile.victimInfo || {})[edge] || {};
       const label = (info.name || victimType) + (info.state ? ` (${info.state})` : "");
       const maxKits = MAX_KITS_BY_STATE[info.state] ?? 0;
-      const checked = scoredVictims[edge] ? "checked" : "";
-      const kits = rescueKits[edge] || 0;
-      parts.push(`<div class="mb-1">
-        <label class="form-check form-check-inline">
-          <input type="checkbox" class="form-check-input" data-victim-rescued data-tile-key="${esc(key)}" data-edge="${esc(edge)}" ${checked}>
-          <span class="form-check-label">${esc(edge)}: ${esc(label)} rescued</span>
-        </label>
-        <label class="d-inline-flex align-items-center gap-1">
-          Kits
-          <input type="number" min="0" max="${maxKits}" class="form-control form-control-sm" style="width:3.5rem" data-victim-kits data-tile-key="${esc(key)}" data-edge="${esc(edge)}" value="${kits}">
-        </label>
-        <span class="pill mute" data-tile-type>${linear ? "Linear tile" : "Floating tile"}</span>
-      </div>`);
+      const rescued = el("input", { type: "checkbox", class: "form-check-input", "data-victim-rescued": true, "data-tile-key": key, "data-edge": edge });
+      rescued.checked = !!scoredVictims[edge];
+      const kits = el("input", { type: "number", min: 0, max: maxKits, class: "form-control form-control-sm", style: "width:3.5rem", "data-victim-kits": true, "data-tile-key": key, "data-edge": edge });
+      kits.value = count(rescueKits[edge]);
+      parts.push(
+        el(
+          "div",
+          { class: "mb-1" },
+          el("label", { class: "form-check form-check-inline" }, rescued, el("span", { class: "form-check-label" }, `${edge}: ${label} rescued`)),
+          el("label", { class: "d-inline-flex align-items-center gap-1" }, "Kits", kits),
+          el("span", { class: "pill mute", "data-tile-type": true }, linear ? "Linear tile" : "Floating tile"),
+        ),
+      );
     }
-    return parts.join("") || '<span class="muted">&mdash;</span>';
+    return parts.length ? parts : [none()];
   }
 
   const tbody = root.querySelector("[data-tiles-body]");
   cells.forEach(([key, cell]) => {
     const tile = cell.tile;
-    const row = document.createElement("tr");
-    row.innerHTML = `<td>${esc(key)}</td><td>${terrainToggles(key, tile)}</td><td>${victimControls(key, tile, cell.isLinear)}</td>`;
-    tbody.appendChild(row);
+    tbody.appendChild(
+      el("tr", {}, el("td", {}, key), el("td", {}, ...terrainToggles(key, tile)), el("td", {}, ...victimControls(key, tile, cell.isLinear))),
+    );
   });
 
-  root.querySelector("[data-lops-input]").value = savedLog.LoPs || 0;
-  root.querySelector("[data-misidentification-input]").value = savedLog.misidentification || 0;
+  root.querySelector("[data-lops-input]").value = count(savedLog.LoPs);
+  root.querySelector("[data-misidentification-input]").value = count(savedLog.misidentification);
   root.querySelector("[data-exit-bonus]").checked = !!savedLog.exitBonus;
 
   root.querySelector("[data-maze-judge-form]").addEventListener("submit", () => {
