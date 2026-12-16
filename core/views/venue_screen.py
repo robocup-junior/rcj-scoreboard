@@ -56,7 +56,11 @@ def share_links(request, tournament):
 
 def screen_context(request, tournament, shape, page_list, index, *, refresh_seconds, next_url):
     """What ``calendar/screen.html`` needs to show page ``index`` of ``page_list`` in ``shape``.
-    ``next_url`` None: no refresh (a still preview). The panel links keep ``preview=1``."""
+    ``next_url`` None: no refresh (a still preview). The panel links keep ``preview=1``.
+
+    ``page_bar`` fills along the bottom edge until the next page: over the page's seconds, from
+    the seconds already gone (``refresh_seconds`` is what is left of it). None when no other
+    page follows."""
     page = page_list[index]
     setting = page.setting
     single = setting.leagues[0] if len(setting.leagues) == 1 else None
@@ -96,6 +100,11 @@ def screen_context(request, tournament, shape, page_list, index, *, refresh_seco
         "now": timezone.localtime(timezone.now(), tournament_tz(tournament)),
         "refresh_seconds": refresh_seconds,
         "next_url": next_url,
+        "page_bar": (
+            {"seconds": setting.seconds, "elapsed": setting.seconds - refresh_seconds}
+            if next_url and len(page_list) > 1
+            else None
+        ),
         "landing": landing,
         "panel_links": panel_links,
     }

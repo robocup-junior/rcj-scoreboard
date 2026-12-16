@@ -97,6 +97,10 @@
       </a>
     </div>
   </footer>
+  {% if page_bar %}
+    {# Fills until the next page; starts part-filled when the TV loads mid-page. #}
+    <div class="venue-bar" aria-hidden="true" style="animation-duration: {{ page_bar.seconds }}s; animation-delay: -{{ page_bar.elapsed }}s"></div>
+  {% endif %}
   {% endif %}
 </main>
 </body>

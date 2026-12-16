@@ -266,6 +266,35 @@ def test_a_screen_with_two_configurations_cycles_through_both(
     assert seen == [(1, 10, 5), (2, 20, 15), (1, 10, 9)]
 
 
+def test_the_page_bar_starts_where_the_clock_is_on_the_page(
+    monkeypatch, client, public_tournament, league
+):
+    t = public_tournament
+    screen = Screen.objects.create(tournament=t, name="Hall")
+    screen.configs.set([_config(t, "First", league, 10), _config(t, "Second", league, 20)])
+    bars = []
+    # The cycle is 30 s from midnight: 0-9 the first configuration, 10-29 the second.
+    for second in (0, 5, 15):
+        _at(monkeypatch, t, 0, 0, second)
+        bars.append(_show(client, screen).context["page_bar"])
+    assert bars == [
+        {"seconds": 10, "elapsed": 0},
+        {"seconds": 10, "elapsed": 5},
+        {"seconds": 20, "elapsed": 5},
+    ]
+
+
+def test_a_screen_with_one_page_or_nothing_to_show_has_no_page_bar(
+    client, public_tournament, league
+):
+    t = public_tournament
+    one = Screen.objects.create(tournament=t, name="Hall")
+    one.configs.add(_config(t, "Only", league))
+    spare = Screen.objects.create(tournament=t, name="Spare")
+    for screen in (one, spare):
+        assert _show(client, screen).context.get("page_bar") is None, screen.name
+
+
 def test_a_screen_with_nothing_to_show_says_so(client, public_tournament):
     screen = Screen.objects.create(tournament=public_tournament, name="Spare")
     response = _show(client, screen)
