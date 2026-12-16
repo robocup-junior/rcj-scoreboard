@@ -58,6 +58,8 @@ logs/
 .claude/
 .superpowers/
 .review-anvil/
+.p9q/
+.show-me-pr/
 
 # User-uploaded media (robot photos)
 /media/

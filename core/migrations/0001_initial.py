@@ -267,7 +267,7 @@ class Migration(migrations.Migration):
             name='OutboundEmail',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('kind', models.CharField(choices=[('compose', 'Composed by an organizer'), ('welcome', 'Welcome'), ('reminder', 'Reminder'), ('change', 'Change notice'), ('follow_confirm', 'Follow confirmation'), ('handin_reminder', 'Document reminder'), ('review_digest', 'Review digest'), ('archive_prompt', 'Archive reminder')], default='compose', max_length=20)),
+                ('kind', models.CharField(choices=[('compose', 'Composed by an organizer'), ('welcome', 'Welcome'), ('reminder', 'Reminder'), ('change', 'Change notice'), ('follow_confirm', 'Follow confirmation'), ('handin_reminder', 'Document reminder'), ('review_digest', 'Review digest')], default='compose', max_length=20)),
                 ('types', core.mail.models.TagListField(blank=True)),
                 ('sport', models.CharField(blank=True, db_index=True, max_length=16)),
                 ('team_name', models.CharField(blank=True, max_length=200)),
