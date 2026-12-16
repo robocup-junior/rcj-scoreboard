@@ -378,8 +378,8 @@ class RunPerson(models.Model):
 class RescueRankingConfig(models.Model):
     """Per-stage run counting, set on the Ranking page's Runs tab: how many of a team's best
     runs count (``best_n``) and whether they are added up or averaged after normalizing per
-    normalization group (``count_mode``). The stage's weight in the league's Overall ranking is
-    in ``documents.RankingSettings``.
+    normalization group (``count_mode``). How the stage counts in the league's Overall ranking is
+    in the league's Overall graph (``documents.graphs.overall``).
     """
 
     class Counting(models.TextChoices):

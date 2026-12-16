@@ -271,6 +271,9 @@
   <a class="side-item{% if view_name == 'interviews:library' or view_name == 'interviews:library_edit' %} active{% endif %}" href="{% url 'interviews:library' %}">
     <span class="icon">🎤</span><span>Interview templates</span>
   </a>
+  <a class="side-item{% if view_name == 'documents:scoring_library' or view_name == 'documents:scoring_library_edit' %} active{% endif %}" href="{% url 'documents:scoring_library' %}">
+    <span class="icon">∑</span><span>Scoring graphs</span>
+  </a>
   <a class="side-item{% if view_name == 'rescue_rules:library' or view_name == 'rescue_rules:library_edit' %} active{% endif %}" href="{% url 'rescue_rules:library' %}">
     <span class="icon">△</span><span>Rescue rule sets</span>
   </a>

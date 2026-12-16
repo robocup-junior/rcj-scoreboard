@@ -10,8 +10,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from core.rule_graph.model import content_hash
 from rescue.models import RescueRun
-from rescue.rules.models import content_hash
 from rescue.rules.service import (
     NoRuleSet,
     RulesCannotScore,

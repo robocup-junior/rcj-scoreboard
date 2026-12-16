@@ -1,10 +1,10 @@
 import pytest
 
-from rescue.rules.graph import fields as graph_fields
-from rescue.rules.graph import model
-from rescue.rules.graph.catalogue import NODE_TYPES
-from rescue.rules.graph.fields import current_values, fields_for, link_fields, read_settings
-from rescue.rules.graph.units import INT_MAX
+from core.rule_graph import fields as graph_fields
+from core.rule_graph import model
+from core.rule_graph.catalogue import NODE_TYPES
+from core.rule_graph.fields import current_values, fields_for, link_fields, read_settings
+from core.rule_graph.units import INT_MAX
 from rescue.tests.graph_builder import new_node, one_list
 
 
@@ -144,10 +144,11 @@ def test_a_capped_count_needs_a_highest_of_at_least_one_and_a_count_may_leave_bo
 
 
 def test_the_rest_have_only_a_name_and_no_field_edits_binds():
-    named_only = set(NODE_TYPES) - {
-        "count", "capped", "time", "list", "number", "compare", "lookup",
+    judging = {t for t, spec in NODE_TYPES.items() if "line" in spec.scopes}
+    named_only = judging - {
+        "count", "capped", "time", "list", "number", "compare", "lookup", "round",
     }  # fmt: skip
-    for type_ in NODE_TYPES:
+    for type_ in judging:
         node = new_node(type_, "n")
         keys = [f.key for f in fields_for(node)]
         assert keys[0] == "label" and "binds" not in keys
