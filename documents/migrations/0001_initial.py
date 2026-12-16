@@ -2,7 +2,6 @@
 
 import django.core.validators
 import django.db.models.deletion
-import uuid
 import documents.models.cabinet
 import documents.models.submission
 from django.conf import settings
@@ -64,19 +63,18 @@ class Migration(migrations.Migration):
                 ('late_penalty_percent', models.PositiveSmallIntegerField(default=0, validators=[django.core.validators.MaxValueValidator(100)])),
                 ('deadline_zone', models.CharField(blank=True, default='', max_length=64)),
                 ('year', models.PositiveSmallIntegerField(blank=True, null=True)),
-                ('uid', models.UUIDField(default=uuid.uuid4, editable=False)),
                 ('source', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='copies', to='documents.documenttype')),
                 ('tournament', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.CASCADE, related_name='document_types', to='core.tournament')),
             ],
             options={
                 'ordering': ['tournament_id', 'name', 'id'],
-                'constraints': [models.UniqueConstraint(condition=models.Q(('tournament__isnull', True)), fields=('uid',), name='documents_documenttype_site_uid_uniq')],
             },
         ),
         migrations.CreateModel(
             name='Document',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('ranking_weight', models.DecimalField(blank=True, decimal_places=2, max_digits=5, null=True)),
                 ('name', models.CharField(blank=True, default='', max_length=120)),
                 ('description', models.TextField(blank=True, default='')),
                 ('requirement', models.CharField(choices=[('required', 'Required'), ('optional', 'Optional'), ('off', 'Off')], default='optional', max_length=10)),
@@ -102,6 +100,9 @@ class Migration(migrations.Migration):
             name='RankingSettings',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('documents_mode', models.CharField(choices=[('weighted', 'Weighted'), ('sum', 'Sum of points')], default='weighted', max_length=10)),
+                ('normalize_to_best', models.BooleanField(default=False)),
+                ('overall', models.JSONField(blank=True, default=dict)),
                 ('league', models.OneToOneField(on_delete=django.db.models.deletion.CASCADE, related_name='ranking_settings', to='core.league')),
             ],
         ),
@@ -279,37 +280,5 @@ class Migration(migrations.Migration):
         migrations.AddConstraint(
             model_name='review',
             constraint=models.UniqueConstraint(fields=('submission', 'reviewer'), name='documents_review_one_per_reviewer'),
-        ),
-        migrations.CreateModel(
-            name='ScoringGraph',
-            fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('league_kind', models.CharField(max_length=40)),
-                ('year', models.PositiveSmallIntegerField()),
-                ('name', models.CharField(max_length=120)),
-                ('notes', models.TextField(blank=True)),
-                ('definition', models.JSONField(default=dict)),
-                ('archived', models.BooleanField(default=False)),
-                ('created_at', models.DateTimeField(auto_now_add=True)),
-                ('updated_at', models.DateTimeField(auto_now=True)),
-                ('source', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='copies', to='documents.scoringgraph')),
-                ('tournament', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.CASCADE, related_name='scoring_graphs', to='core.tournament')),
-            ],
-            options={
-                'ordering': ['league_kind', '-year', 'name'],
-            },
-        ),
-        migrations.AddField(
-            model_name='rankingsettings',
-            name='scoring_graph',
-            field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.RESTRICT, related_name='ranking_settings', to='documents.scoringgraph'),
-        ),
-        migrations.AddConstraint(
-            model_name='scoringgraph',
-            constraint=models.UniqueConstraint(condition=models.Q(('archived', False), ('tournament__isnull', False)), fields=('tournament', 'name'), name='documents_scoringgraph_tournament_name_uniq'),
-        ),
-        migrations.AddConstraint(
-            model_name='scoringgraph',
-            constraint=models.UniqueConstraint(condition=models.Q(('archived', False), ('tournament__isnull', True)), fields=('name',), name='documents_scoringgraph_library_name_uniq'),
         ),
     ]

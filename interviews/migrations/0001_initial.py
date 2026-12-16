@@ -2,7 +2,6 @@
 
 import django.core.validators
 import django.db.models.deletion
-import uuid
 from django.conf import settings
 from django.db import migrations, models
 
@@ -101,13 +100,11 @@ class Migration(migrations.Migration):
                 ('name', models.CharField(max_length=120)),
                 ('description', models.TextField(blank=True, default='')),
                 ('rubric', models.JSONField(blank=True, default=list)),
-                ('uid', models.UUIDField(default=uuid.uuid4, editable=False)),
                 ('source', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='copies', to='interviews.interviewtemplate')),
                 ('tournament', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.CASCADE, related_name='interview_templates', to='core.tournament')),
             ],
             options={
                 'ordering': ['tournament_id', 'name', 'id'],
-                'constraints': [models.UniqueConstraint(condition=models.Q(('tournament__isnull', True)), fields=('uid',), name='interviews_interviewtemplate_site_uid_uniq')],
             },
         ),
         migrations.AddField(
