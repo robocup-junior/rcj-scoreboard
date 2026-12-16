@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Production image; compose.yml overrides `command:` with runserver for dev.
 
-FROM python:3.14-slim AS builder
+FROM python:3.14-slim-trixie AS builder
 
 # Exact uv pin so rebuilds resolve the same binary.
 COPY --from=ghcr.io/astral-sh/uv:0.11.6 /uv /uvx /bin/
@@ -14,16 +14,23 @@ WORKDIR /app
 
 # --locked: a stale uv.lock aborts the build instead of installing an old set.
 COPY pyproject.toml uv.lock ./
-RUN uv sync --locked --no-dev
+RUN uv sync --locked --no-dev --extra backups
 
-FROM python:3.14-slim
+FROM python:3.14-slim-trixie
 
 ENV PYTHONUNBUFFERED=1 \
     PATH="/opt/venv/bin:$PATH"
 
 # /data/media is the MEDIA_ROOT volume mount; owned here so a fresh volume is writable.
-RUN groupadd --system app && useradd --system --gid app --home-dir /app app \
-    && mkdir -p /data/media && chown -R app:app /data/media
+RUN apt-get update && apt-get install -y --no-install-recommends libpq5 liblz4-1 libzstd1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system app && useradd --system --gid app --home-dir /app app \
+    && mkdir -p /data/media /backups && chown -R app:app /data/media /backups
+
+# Match the stack's PostgreSQL major. Trixie's default pg_restore 17 sets
+# transaction_timeout, which PostgreSQL 16 refuses.
+COPY --from=postgres:16-trixie /usr/lib/postgresql/16/bin/pg_dump \
+    /usr/lib/postgresql/16/bin/createdb /usr/lib/postgresql/16/bin/pg_restore /usr/local/bin/
 
 WORKDIR /app
 COPY --from=builder /opt/venv /opt/venv

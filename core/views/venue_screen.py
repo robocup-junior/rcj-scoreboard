@@ -3,7 +3,8 @@
 The address holds everything a TV needs, so it reopens with no clicks: what it shows
 (``Setting.from_query``: ``?leagues=SIR,SV&mode=combined&show=next,results…``) and its shape
 (``?size=27&orient=portrait``). A link with ``mode`` or ``leagues`` but no league is refused,
-never widened to all; a link with none of them shows every league.
+never widened to all; a link with none of them shows every league. A room link (``?room=…``)
+stays on the interviews in that room across all leagues.
 """
 
 from dataclasses import replace
@@ -16,10 +17,10 @@ from django.utils.functional import cached_property
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.generic import TemplateView
 
-from core.calendar.screen import pages
+from core.calendar.screen import interview_door, pages
 from core.calendar.screen_setting import PANELS, Setting, Shape
 from core.mixins import PublicOrMemberMixin
-from core.models import ShortLink, tournament_tz
+from core.models import Field, ShortLink, tournament_tz
 from core.roles import Cap
 from core.views.join import qr_svg
 
@@ -130,6 +131,19 @@ class VenueScreenView(ScreenVisibleMixin, TemplateView):
     def get_context_data(self, **kwargs):
         tournament = self.tournament
         params = self.request.GET
+        if "room" in params:
+            rooms = tournament.fields.filter(group=Field.Group.ROOM)
+            room = next((r for r in rooms if str(r.pk) == params["room"]), None)
+            if room is None:
+                raise Http404
+            now = timezone.localtime(timezone.now(), tournament_tz(tournament))
+            return super().get_context_data(
+                door=interview_door(tournament, room, now),
+                now=now,
+                refresh_seconds=Setting.seconds,
+                next_url=self.request.get_full_path(),
+                **kwargs,
+            )
         setting = Setting.from_query(params, list(tournament.leagues.order_by("order", "name")))
         if setting.unknown:
             raise Http404

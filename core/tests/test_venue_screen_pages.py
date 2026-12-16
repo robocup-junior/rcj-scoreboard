@@ -6,7 +6,7 @@ from itertools import cycle
 import pytest
 from django.utils import timezone
 
-from core.calendar.screen import pages
+from core.calendar.screen import interview_door, pages
 from core.calendar.screen_setting import (
     COMBINED,
     INTERVIEWS,
@@ -215,6 +215,33 @@ def test_an_interview_in_two_rooms_counts_in_each_room(public_tournament, league
     ]
     (page,) = pages(t, setting, Shape(), now=_at(t, 10, 55))
     assert [row["title"] for row in _lines([page], "Interviews")] == [f"Both · {team.name}"]
+
+
+def test_interview_door_follows_published_slots_across_a_gap(public_tournament, league):
+    t = public_tournament
+    room = FieldFactory(tournament=t, group="room")
+    other = FieldFactory(tournament=t, group="room")
+    first = TeamFactory(league=league)
+    second = TeamFactory(league=LeagueFactory(tournament=t))
+    a = _event(t, "interview", "First", _at(t, 10), 20, first, room)
+    b = _event(t, "interview", "Second", _at(t, 10, 30), 20, second, room)
+    elsewhere = _event(t, "interview", "Other", _at(t, 10, 21), 5, first, other)
+    set_published([a, b, elsewhere], "publish")
+    # Moving the first interview and swapping its team are still draft edits.
+    a.fields.set([other])
+    a.teams.set([second])
+    a.starts_at, a.ends_at = _at(t, 11), _at(t, 11, 20)
+    a.save()
+
+    def names(clock):
+        door = interview_door(t, room, clock)
+        return [[item["teams"] for item in door[key]] for key in ("current", "upcoming")]
+
+    assert names(_at(t, 9)) == [[], [first.name]]
+    assert names(_at(t, 10)) == [[first.name], [second.name]]
+    assert names(_at(t, 10, 20)) == [[], [second.name]]
+    assert names(_at(t, 10, 30)) == [[second.name], []]
+    assert names(_at(t, 10, 50)) == [[], []]
 
 
 def test_results_show_a_rescue_score_only_of_a_published_round(public_tournament):
