@@ -7,6 +7,7 @@
 - When you open a PR (draft or not), link every issue it covers with `Closes #N` (fully done) or `Refs #N` (partly done), one keyword per issue: `Refs #1` and `Refs #2`, not `Refs #1, #2`. Mention issues you are not working on without a keyword (`see #N`), or they get assigned to you too.
 - As a safety net, `.github/workflows/assign-linked-issues.yml` assigns a PR's linked issues to its author (see the file for when it runs). It never unassigns anyone.
 - CI does not run on pull requests. Before asking for a review, run the checks in CONTRIBUTING.md § Run the checks yourself, and save the run on the pull request's Proof stone on Prehistoriq (CONTRIBUTING.md § Record your check run on Prehistoriq).
+- Effects that cannot be taken back by nature (emails sent, files downloaded) are always marked as accepted on the Undo stone. They do not block a PR from going ahead.
 
 ## Filters and tables
 
