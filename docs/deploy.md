@@ -3,7 +3,7 @@
 The production stack (issue #37, design spec §15) is
 `docker-compose.portainer.yml`: a `web` container (gunicorn, non-root,
 WhiteNoise-compressed static files) and a `db` container (Postgres 16),
-with named volumes for the database and for uploaded files (robot photos,
+with named volumes for database backups, the database and uploaded files (robot photos,
 Cabinet and document uploads).
 House style matches `rcj-slot-manager`.
 
@@ -23,7 +23,9 @@ House style matches `rcj-slot-manager`.
    of the gunicorn worker (120 s timeout) being killed mid-batch. Keep
    `MAIL_BATCH_SECONDS + EMAIL_TIMEOUT` below 120.
    The settings module refuses to boot with `DEBUG=False` and dev-ish
-   values (dev SECRET_KEY, loopback/`*` ALLOWED_HOSTS) — see the
+   values (dev SECRET_KEY, a `change-me` placeholder left in
+   `DJANGO_SECRET_KEY`, the `DATABASE_URL` password or
+   `EMAIL_HOST_PASSWORD`, loopback/`*` ALLOWED_HOSTS) — see the
    production-safety tripwires at the bottom of
    `rcj_scoreboard/settings.py`. Rate-limit counters (sign-in, referee API)
    live in the stack's Postgres via `CACHE_URL` (default
@@ -37,9 +39,27 @@ House style matches `rcj-slot-manager`.
    burst of clients; a `?timeout=` or `?max_entries=` in `CACHE_URL`
    overrides them.
 3. **Enable the stack webhook.** Stack → *Webhooks* → enable, copy the
-   URL into this repo's GitHub Actions secret `PORTAINER_WEBHOOK_URL`.
-   The `deploy` job in `.github/workflows/ci.yml` POSTs to it after
-   every green build of `main`; Portainer then pulls and redeploys.
+   URL into the secret `PORTAINER_WEBHOOK_URL` of this repo's `production`
+   environment (*Settings → Environments*), which only `main` may deploy to.
+   `.github/workflows/deploy.yml` POSTs to it on every push to `main`;
+   Portainer then pulls and redeploys.
+   The repository is public, and the self-hosted runner only runs code on
+   `main`: the deploy on each push, and the nightly `ci.yml` and `sweeps.yml`
+   runs. No workflow has a "Run workflow" button, and none runs on that
+   runner for a pull request; the only pull request workflow,
+   `assign-linked-issues.yml`, runs on a GitHub-hosted runner and never
+   checks out PR code.
+   - Only the `rcj-scoreboard-maintainers` team can update `main`, through a
+     pull request with one approving review (the repository's rulesets).
+   - The self-hosted jobs run in the organization's `rcj-scoreboard-runners`
+     runner group (`runner-5` and `runner-6` of the
+     robocup-junior/portainer-github-runner stack). Only this repository can
+     use it, and under *Workflow access* only its `ci.yml`, `sweeps.yml` and
+     `deploy.yml` on `refs/heads/main`, so a workflow file pushed on another
+     branch never gets a runner. A new workflow that needs the runner has to
+     be added there after it reaches `main`.
+   - `PORTAINER_WEBHOOK_URL` is a secret of the `production` environment,
+     which only `main` may deploy to.
 4. **Front with a TLS-terminating reverse proxy** (nginx/traefik/Caddy):
    - Forward to the stack's `APP_PORT` (default 8000).
    - Set `X-Forwarded-Proto` (and strip it from inbound requests). The
@@ -136,8 +156,9 @@ House style matches `rcj-slot-manager`.
 
 ## What happens on each deploy
 
-- CI (`lint-and-test`) must pass first; the `deploy` job only runs on
-  `push` to `main`.
+- Every push to `main` deploys; the tests do not run first. They run
+  nightly on `main` (`ci.yml`), so check the next morning's run after a
+  merge.
 - Portainer pulls the repo, rebuilds the image (dependency install and
   `collectstatic` happen at build time, off the startup critical path)
   and recreates the containers.
@@ -147,6 +168,14 @@ House style matches `rcj-slot-manager`.
 - Health: Docker probes `/healthz/` (200 = DB reachable, 503
   otherwise); `db` has a `pg_isready` healthcheck and `web` waits for
   it to be healthy.
+
+## Notes for the backups release (#644)
+
+A tournament can set the date its five-minute backups start (`Tournament.goes_live_on`). Until the
+first production deploy the change lives in core `0001_initial`, not in a new migration, so
+`migrate` does nothing on a database that already has core `0001` applied, and the app then fails
+on the missing `core_tournament.goes_live_on` column. Wipe it (`down -v`) and migrate fresh, or run
+`ALTER TABLE core_tournament ADD COLUMN goes_live_on date NULL;` once. Nothing is deployed yet.
 
 ## Notes for the standings template release (#639)
 
@@ -261,168 +290,21 @@ its stage), and two unique constraints keep numbers and codes unique per tournam
 soccer matches. A new code skips one that another run or match of the tournament already holds.
 Both identifiers work in Jump to.
 
-Until the first production deploy these changes live in rescue `0001_initial`, so `migrate`
-does nothing on a database that already has rescue `0001` applied. Recreate disposable databases
-(the Portainer test stack, local demos) with `down -v` and migrate fresh. To keep a database's
-results instead, stop the app, take a snapshot, and run this once on PostgreSQL. It numbers the
-existing runs after the highest number their tournament has handed out and codes them per stage,
-both in creation order:
+Migration rescue `0002_run_numbers` adds the columns, numbers the existing runs after the highest
+number their tournament has handed out, codes them per stage (both in creation order), and then
+makes the columns required. `migrate` at container start runs it; nothing to do by hand.
+
+## Notes for the Documents deadline bar (#650)
+
+The optional deadline for new documents lives on each league. Before the first production
+deploy we keep these columns in core `0001_initial`. On databases that already applied it,
+run this once before starting the new code. Existing documents keep their deadlines.
+Keep the blank zone default so the previous version can still create leagues after a rollback.
 
 ```sql
-BEGIN;
-SET CONSTRAINTS ALL IMMEDIATE;
-LOCK TABLE soccer_scheduletemplate, soccer_match, rescue_rescuerun IN SHARE ROW EXCLUSIVE MODE;
-ALTER TABLE rescue_rescuerun
-    ADD COLUMN "number" integer NULL CHECK ("number" >= 0),
-    ADD COLUMN "code" varchar(40) NULL,
-    ADD COLUMN "tournament_id" bigint NULL;
-CREATE TABLE "rescue_rescueruncounter" ("stage_id" bigint NOT NULL PRIMARY KEY, "last_sequence" integer NOT NULL CHECK ("last_sequence" >= 0));
-UPDATE rescue_rescuerun AS run SET tournament_id = league.tournament_id
-FROM core_stage AS stage JOIN core_league AS league ON league.id = stage.league_id
-WHERE stage.id = run.stage_id AND run.tournament_id IS NULL;
--- Numbers: after the highest the tournament has handed out, in creation order.
-WITH top AS (
-    SELECT t.id AS tournament_id, GREATEST(
-        (SELECT max(last_match_number) FROM soccer_scheduletemplate WHERE tournament_id = t.id),
-        (SELECT max("number") FROM soccer_match WHERE tournament_id = t.id),
-        (SELECT max("number") FROM rescue_rescuerun WHERE tournament_id = t.id), 0) AS top
-    FROM core_tournament AS t
-)
-UPDATE rescue_rescuerun AS run SET "number" = numbered.n
-FROM (
-    SELECT run.id, top.top + row_number() OVER (PARTITION BY run.tournament_id ORDER BY run.id) AS n
-    FROM rescue_rescuerun AS run JOIN top USING (tournament_id) WHERE run."number" IS NULL
-) AS numbered
-WHERE numbered.id = run.id;
-UPDATE soccer_scheduletemplate AS template SET last_match_number = runs.top
-FROM (SELECT tournament_id, max("number") AS top FROM rescue_rescuerun GROUP BY tournament_id) AS runs
-WHERE runs.tournament_id = template.tournament_id AND runs.top > template.last_match_number;
--- Codes: league code, stage order, then the stage's next sequence (01, 02, ...), skipping a
--- code another run or match of the tournament holds, as the app does.
-DO $$
-DECLARE
-    run record;
-    seq integer;
-    new_code text;
-BEGIN
-    FOR run IN
-        SELECT r.id, r.stage_id, r.tournament_id, league.abbrev, stage."order"
-        FROM rescue_rescuerun AS r
-        JOIN core_stage AS stage ON stage.id = r.stage_id
-        JOIN core_league AS league ON league.id = stage.league_id
-        WHERE r.code IS NULL ORDER BY r.id
-    LOOP
-        INSERT INTO rescue_rescueruncounter (stage_id, last_sequence) VALUES (run.stage_id, 0)
-        ON CONFLICT (stage_id) DO NOTHING;
-        SELECT last_sequence INTO seq FROM rescue_rescueruncounter WHERE stage_id = run.stage_id;
-        LOOP
-            seq := seq + 1;
-            new_code := run.abbrev || '#' || run."order" || ':'
-                || lpad(seq::text, GREATEST(2, length(seq::text)), '0');
-            EXIT WHEN NOT EXISTS (SELECT FROM rescue_rescuerun
-                                  WHERE tournament_id = run.tournament_id AND code = new_code)
-                  AND NOT EXISTS (SELECT FROM soccer_match
-                                  WHERE tournament_id = run.tournament_id AND code = new_code);
-        END LOOP;
-        UPDATE rescue_rescuerun SET code = new_code WHERE id = run.id;
-        UPDATE rescue_rescueruncounter SET last_sequence = seq WHERE stage_id = run.stage_id;
-    END LOOP;
-END $$;
-ALTER TABLE "rescue_rescueruncounter" ADD CONSTRAINT "rescue_rescueruncounter_stage_id_b7e9428c_fk_core_stage_id" FOREIGN KEY ("stage_id") REFERENCES "core_stage" ("id") DEFERRABLE INITIALLY DEFERRED;
-ALTER TABLE rescue_rescuerun
-    ALTER COLUMN "number" SET NOT NULL,
-    ALTER COLUMN "code" SET NOT NULL,
-    ALTER COLUMN "tournament_id" SET NOT NULL;
-ALTER TABLE "rescue_rescuerun" ADD CONSTRAINT "rescue_rescuerun_tournament_id_7c51b868_fk_core_tournament_id" FOREIGN KEY ("tournament_id") REFERENCES "core_tournament" ("id") DEFERRABLE INITIALLY DEFERRED;
-ALTER TABLE "rescue_rescuerun" ADD CONSTRAINT "rescue_run_tournament_code_uniq" UNIQUE ("tournament_id", "code");
-ALTER TABLE "rescue_rescuerun" ADD CONSTRAINT "rescue_run_tournament_number_uniq" UNIQUE ("tournament_id", "number");
-CREATE INDEX "rescue_rescuerun_number_bbf684a9" ON "rescue_rescuerun" ("number");
-CREATE INDEX "rescue_rescuerun_code_d0a8ec44" ON "rescue_rescuerun" ("code");
-CREATE INDEX "rescue_rescuerun_code_d0a8ec44_like" ON "rescue_rescuerun" ("code" varchar_pattern_ops);
-COMMIT;
-```
-
-To roll back to the previous version, stop the app and run this. It keeps the numbers and codes
-but lets the previous version create runs without them and delete stages:
-
-```sql
-BEGIN;
-ALTER TABLE rescue_rescuerun
-    ALTER COLUMN "number" DROP NOT NULL,
-    ALTER COLUMN "code" DROP NOT NULL,
-    ALTER COLUMN "tournament_id" DROP NOT NULL;
-ALTER TABLE rescue_rescueruncounter
-    DROP CONSTRAINT "rescue_rescueruncounter_stage_id_b7e9428c_fk_core_stage_id";
-COMMIT;
-```
-
-To return to this version after a rollback, stop the app and run this. It removes the counters
-of stages deleted meanwhile and numbers and codes the runs created meanwhile:
-
-```sql
-BEGIN;
-SET CONSTRAINTS ALL IMMEDIATE;
-LOCK TABLE soccer_scheduletemplate, soccer_match, rescue_rescuerun, rescue_rescueruncounter IN SHARE ROW EXCLUSIVE MODE;
--- Counters of stages deleted meanwhile.
-DELETE FROM rescue_rescueruncounter AS counter
-WHERE NOT EXISTS (SELECT FROM core_stage WHERE id = counter.stage_id);
-UPDATE rescue_rescuerun AS run SET tournament_id = league.tournament_id
-FROM core_stage AS stage JOIN core_league AS league ON league.id = stage.league_id
-WHERE stage.id = run.stage_id AND run.tournament_id IS NULL;
--- Numbers: after the highest the tournament has handed out, in creation order.
-WITH top AS (
-    SELECT t.id AS tournament_id, GREATEST(
-        (SELECT max(last_match_number) FROM soccer_scheduletemplate WHERE tournament_id = t.id),
-        (SELECT max("number") FROM soccer_match WHERE tournament_id = t.id),
-        (SELECT max("number") FROM rescue_rescuerun WHERE tournament_id = t.id), 0) AS top
-    FROM core_tournament AS t
-)
-UPDATE rescue_rescuerun AS run SET "number" = numbered.n
-FROM (
-    SELECT run.id, top.top + row_number() OVER (PARTITION BY run.tournament_id ORDER BY run.id) AS n
-    FROM rescue_rescuerun AS run JOIN top USING (tournament_id) WHERE run."number" IS NULL
-) AS numbered
-WHERE numbered.id = run.id;
-UPDATE soccer_scheduletemplate AS template SET last_match_number = runs.top
-FROM (SELECT tournament_id, max("number") AS top FROM rescue_rescuerun GROUP BY tournament_id) AS runs
-WHERE runs.tournament_id = template.tournament_id AND runs.top > template.last_match_number;
--- Codes: league code, stage order, then the stage's next sequence (01, 02, ...), skipping a
--- code another run or match of the tournament holds, as the app does.
-DO $$
-DECLARE
-    run record;
-    seq integer;
-    new_code text;
-BEGIN
-    FOR run IN
-        SELECT r.id, r.stage_id, r.tournament_id, league.abbrev, stage."order"
-        FROM rescue_rescuerun AS r
-        JOIN core_stage AS stage ON stage.id = r.stage_id
-        JOIN core_league AS league ON league.id = stage.league_id
-        WHERE r.code IS NULL ORDER BY r.id
-    LOOP
-        INSERT INTO rescue_rescueruncounter (stage_id, last_sequence) VALUES (run.stage_id, 0)
-        ON CONFLICT (stage_id) DO NOTHING;
-        SELECT last_sequence INTO seq FROM rescue_rescueruncounter WHERE stage_id = run.stage_id;
-        LOOP
-            seq := seq + 1;
-            new_code := run.abbrev || '#' || run."order" || ':'
-                || lpad(seq::text, GREATEST(2, length(seq::text)), '0');
-            EXIT WHEN NOT EXISTS (SELECT FROM rescue_rescuerun
-                                  WHERE tournament_id = run.tournament_id AND code = new_code)
-                  AND NOT EXISTS (SELECT FROM soccer_match
-                                  WHERE tournament_id = run.tournament_id AND code = new_code);
-        END LOOP;
-        UPDATE rescue_rescuerun SET code = new_code WHERE id = run.id;
-        UPDATE rescue_rescueruncounter SET last_sequence = seq WHERE stage_id = run.stage_id;
-    END LOOP;
-END $$;
-ALTER TABLE "rescue_rescueruncounter" ADD CONSTRAINT "rescue_rescueruncounter_stage_id_b7e9428c_fk_core_stage_id" FOREIGN KEY ("stage_id") REFERENCES "core_stage" ("id") DEFERRABLE INITIALLY DEFERRED;
-ALTER TABLE rescue_rescuerun
-    ALTER COLUMN "number" SET NOT NULL,
-    ALTER COLUMN "code" SET NOT NULL,
-    ALTER COLUMN "tournament_id" SET NOT NULL;
-COMMIT;
+ALTER TABLE core_league
+    ADD COLUMN document_deadline timestamp with time zone,
+    ADD COLUMN document_deadline_zone varchar(64) NOT NULL DEFAULT '';
 ```
 
 ## Notes for the round-robin legs release
@@ -683,9 +565,11 @@ In addition to Django request counts and latencies, use these PromQL queries.
   omitted. Delivery is at-least-once: a crash between the SMTP send and the status update
   can resend one message. Notification mail is tracked (sent, opened, link clicked) like
   composed mail, and the mail says so; see `docs/data-protection.md`.
-- **Database** lives in the `postgres_data` volume. Backups (nightly
-  `pg_dump` + tournament-window hourly) are tracked separately in
-  issue #39 and are not part of this stack yet.
+- **Database** lives in the `postgres_data` volume. Install the [backup cron
+  schedule](runbook-restore.md) on the Docker host for nightly dumps and optional
+  five-minute copies during tournaments. The stack mounts `backup_data` at `/backups`.
+  The encrypted rclone job copies dumps and uploads together to Google Drive or Nextcloud.
+  Direct S3 uploads cover only dumps. Test a restore every quarter.
 - **Scaling**: `GUNICORN_WORKERS` (default 2) is plenty for a
   single-tournament host; raise it on bigger machines.
 - **Deviation from issue #37**: the web service runs plain gunicorn

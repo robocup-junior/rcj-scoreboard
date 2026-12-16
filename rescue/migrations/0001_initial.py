@@ -78,13 +78,6 @@ class Migration(migrations.Migration):
             ],
         ),
         migrations.CreateModel(
-            name='RescueRunCounter',
-            fields=[
-                ('stage', models.OneToOneField(on_delete=django.db.models.deletion.CASCADE, primary_key=True, serialize=False, to='core.stage')),
-                ('last_sequence', models.PositiveIntegerField(default=0)),
-            ],
-        ),
-        migrations.CreateModel(
             name='RescueRun',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -98,8 +91,6 @@ class Migration(migrations.Migration):
                 ('comment', models.TextField(blank=True)),
                 ('judge_log', models.JSONField(blank=True, default=dict, help_text="Raw judge-recorded scoring events (tiles/LoPs/rescueOrder/exitBonus/showedUp/misidentification) driving score/raw_score via the stage's rule set (rescue.rules). Empty when scored the plain manual way instead. Source: rcj-rescue-cms-1's persistent per-run tiles/LoPs/rescueOrder fields, consumed by helper/scoreCalculatorRules/2026.js.")),
                 ('version', models.PositiveIntegerField(default=0)),
-                ('number', models.PositiveIntegerField(blank=True, db_index=True, editable=False)),
-                ('code', models.CharField(blank=True, db_index=True, editable=False, max_length=40)),
                 ('created_at', models.DateTimeField(auto_now_add=True)),
                 ('updated_at', models.DateTimeField(auto_now=True)),
                 ('field', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='rescue_runs', to='core.field')),
@@ -107,7 +98,6 @@ class Migration(migrations.Migration):
                 ('round', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name='runs', to='rescue.rescueround')),
                 ('stage', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='rescue_runs', to='core.stage')),
                 ('team', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name='rescue_runs', to='core.team')),
-                ('tournament', models.ForeignKey(db_index=False, editable=False, on_delete=django.db.models.deletion.CASCADE, related_name='+', to='core.tournament')),
             ],
             options={
                 'ordering': ['stage', 'start_time', 'id'],
@@ -168,14 +158,6 @@ class Migration(migrations.Migration):
         migrations.AddIndex(
             model_name='rescuerun',
             index=models.Index(fields=['stage', 'start_time'], name='rescue_run_stage_start_idx'),
-        ),
-        migrations.AddConstraint(
-            model_name='rescuerun',
-            constraint=models.UniqueConstraint(fields=('tournament', 'code'), name='rescue_run_tournament_code_uniq'),
-        ),
-        migrations.AddConstraint(
-            model_name='rescuerun',
-            constraint=models.UniqueConstraint(fields=('tournament', 'number'), name='rescue_run_tournament_number_uniq'),
         ),
         migrations.AddConstraint(
             model_name='rescuetechnicalchallengescore',

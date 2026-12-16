@@ -2,10 +2,11 @@
 
 ## Issues and PRs
 
-- Claim an issue before writing any code for it: assign it to the logged-in GitHub user (`gh issue edit N --add-assignee @me`), so it's obvious who took what.
+- Claim an issue before writing any code for it, so it's obvious who took what: with write access, assign it to the logged-in GitHub user (`gh issue edit N --add-assignee @me`); without it, comment on the issue that you are taking it.
 - When picking what to work on, look at unassigned issues first (`gh issue list --search "no:assignee"`). Leave issues assigned to someone else alone, unless you were told to take that issue; then add yourself as well.
 - When you open a PR (draft or not), link every issue it covers with `Closes #N` (fully done) or `Refs #N` (partly done), one keyword per issue: `Refs #1` and `Refs #2`, not `Refs #1, #2`. Mention issues you are not working on without a keyword (`see #N`), or they get assigned to you too.
 - As a safety net, `.github/workflows/assign-linked-issues.yml` assigns a PR's linked issues to its author (see the file for when it runs). It never unassigns anyone.
+- CI does not run on pull requests. Before asking for a review, run the checks in CONTRIBUTING.md § Run the checks yourself, and save the run on the pull request's Proof stone on Prehistoriq (CONTRIBUTING.md § Record your check run on Prehistoriq).
 
 ## Filters and tables
 
@@ -15,6 +16,10 @@
 
 - docs/ARCHITECTURE.md says where code lives. Put a new module in its domain's package, not at the top level of an app.
 - A source file is at most 1,000 lines (`scripts/check_file_size.py`, run in CI).
+
+## Migrations
+
+- Production runs every migration, so a model change gets a new migration (`uv run python manage.py makemigrations`). Never edit, fold or delete a migration that is on `main`.
 
 ## Tests in a feature PR
 

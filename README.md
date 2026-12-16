@@ -143,13 +143,14 @@ uv run python manage.py makemigrations --check --dry-run
 ```
 
 Pre-commit hooks (`.pre-commit-config.yaml`) run ruff and hygiene
-checks on every commit; CI (`.github/workflows/ci.yml`) runs the same
-gate on every push and PR. The exhaustive route sweeps, link crawls,
+checks on every commit. CI does not run on pushes or pull requests: it runs
+once a night on `main` (`.github/workflows/ci.yml`), so run the gate above and
+`uv run pytest` before asking for a review, and record the run on Prehistoriq
+(see [CONTRIBUTING.md](CONTRIBUTING.md)). The exhaustive route sweeps, link crawls,
 the glossary scan and migration tests (marker `sweep`, set in `conftest.py`) are
 deselected by default and run nightly in
-`.github/workflows/sweeps.yml`; start that workflow by hand ("Run
-workflow", any branch) after changing routes, permissions, navigation,
-user-facing wording or migrations. Running a sweep file directly needs `-m sweep`.
+`.github/workflows/sweeps.yml`; run them yourself with `-m sweep` after changing routes,
+permissions, navigation, user-facing wording or migrations.
 
 Test settings notes: `[tool.pytest_env]` in `pyproject.toml` pins a
 test secret key, `testserver` host, and the plain static-files backend
@@ -188,12 +189,9 @@ bind-mounted because the CI runner is itself a container, so a bind-mount path w
 resolved on the Portainer host. To bump Playwright, change `PLAYWRIGHT_VERSION` in the script
 and `playwright==` in the `browser` group of `pyproject.toml` together, then `uv lock`.
 
-CI runs this as the `browser-smoke` job in `.github/workflows/ci.yml`, with
-`continue-on-error: true` for now. To make it required, remove that line and add
-`browser-smoke` to the required status checks in the branch protection rules.
-A branch push whose changed files are all Markdown, `docs/`, unit-test modules
-(`<app>/tests/test_*.py`) or the other workflows skips it (the `browser-paths` job); `main` runs it
-when it runs the suite (not when `tested-tree` finds the tree already tested).
+The nightly CI run on `main` runs this as the `browser-smoke` job in
+`.github/workflows/ci.yml`, with `continue-on-error: true` for now: a failure shows in the
+run but does not turn it red.
 
 ## Production deployment
 
@@ -213,7 +211,7 @@ moving parts:
 | `docker-compose.portainer.yml` | The stack: `web` + `db` + volumes + healthchecks |
 | `.env.portainer.example` | Every environment variable the stack needs |
 | `scripts/start-web.sh` | Container entrypoint: wait for DB → migrate → gunicorn |
-| `.github/workflows/ci.yml` | `deploy` job POSTs to the Portainer webhook on green `main` |
+| `.github/workflows/deploy.yml` | POSTs to the Portainer webhook on every push to `main` |
 
 The settings module carries production-safety tripwires: with
 `DEBUG=False` it refuses to boot on the dev secret key, `*`/loopback
@@ -231,3 +229,9 @@ The settings module carries production-safety tripwires: with
 - **Model-level invariants**: anything that must hold gets a DB
   constraint and/or a `clean()` enforced from `save()`, not just form
   validation.
+
+## License
+
+Apache License 2.0; see [LICENSE](LICENSE). Third-party code and assets
+bundled in this repository keep their own licenses, listed in
+[NOTICE](NOTICE).

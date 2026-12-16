@@ -78,6 +78,30 @@ def test_screen_shows_the_published_schedule_and_interview_room_on_one_page(
     assert {link["label"] for link in pinned["panel_links"] if link["current"]} == {"Interviews"}
 
 
+def test_room_link_refreshes_without_exposing_private_interviews(host_client, public_tournament):
+    t = public_tournament
+    room = FieldFactory(tournament=t, group="room", name="Private studio")
+    start = datetime.datetime.combine(t.start_date, datetime.time(10), tzinfo=tournament_tz(t))
+    event = TeamEvent.objects.create(
+        tournament=t,
+        name="Committee only",
+        kind="interview",
+        public=False,
+        starts_at=start,
+        ends_at=start + datetime.timedelta(minutes=15),
+    )
+    event.fields.add(room)
+    set_published([event], "publish")
+
+    (listed,) = host_client.get(reverse("tournament:screens", args=[t.slug])).context["rooms"]
+    response = host_client.get(listed.link)
+    assert response.context["door"] == {"room": "", "current": [], "upcoming": []}
+    assert response.context["next_url"] == reverse(
+        "tournament:venue_screen", args=[t.slug], query={"room": room.pk}
+    )
+    assert room.name not in response.content.decode()
+
+
 def test_short_link_qr_if_configured_and_direct_link_otherwise(host_client, public_tournament):
     t = public_tournament
     path = reverse("tournament:dashboard", args=[t.slug])
