@@ -40,9 +40,6 @@ class Document(models.Model):
     )
     #: The league whose teams hand the document in: a document has exactly one.
     league = models.ForeignKey("core.League", on_delete=models.CASCADE, related_name="documents")
-    ranking_weight = models.DecimalField(  # unused since #665; drop in the follow-up PR
-        max_digits=5, decimal_places=2, null=True, blank=True
-    )
     #: What the host calls the item ("Poster", "Safety form"). Unique within a league.
     name = models.CharField(max_length=120, blank=True, default="")
     #: What the team reads on its form (sanitized rich text, ``core.richtext``).
@@ -228,22 +225,9 @@ class RankingSettings(models.Model):
     """One league's ranking settings: its scoring graph (``documents.graphs``), a copy of a library
     graph; a league has one from the moment it is added (``documents.graphs.library.ensure_graph``)."""
 
-    class DocumentsMode(models.TextChoices):  # unused since #665; drop in the follow-up PR
-        WEIGHTED = "weighted", "Weighted"
-        SUM = "sum", "Sum of points"
-
     league = models.OneToOneField(
         "core.League", on_delete=models.CASCADE, related_name="ranking_settings"
     )
-    documents_mode = models.CharField(  # unused since #665; drop in the follow-up PR
-        max_length=10, choices=DocumentsMode.choices, default=DocumentsMode.WEIGHTED
-    )
-    normalize_to_best = models.BooleanField(
-        default=False
-    )  # unused since #665; drop in the follow-up PR
-    overall = models.JSONField(
-        default=dict, blank=True
-    )  # unused since #665; drop in the follow-up PR
     scoring_graph = models.ForeignKey(
         "documents.ScoringGraph",
         null=True,

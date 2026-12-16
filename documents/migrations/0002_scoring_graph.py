@@ -7,10 +7,12 @@
   exists gets a copy of the library graph of its kind the first time it is read
   (``documents.graphs.library.read_graph``), a new league when it is added. No league graph is
   stored here. Reverse of the load: nothing (the table goes with the migration).
-- The old fixed ranking settings (``Document.ranking_weight`` and ``RankingSettings.documents_mode /
-  normalize_to_best / overall``) stay as columns: nothing reads or writes them any more, and a
-  follow-up PR drops them, so the release before this one still runs on this schema. ``uid`` has a database default (``gen_random_uuid()``) for the same reason: the release before this one inserts templates without it. Their values
-  are not converted into a graph.
+- The old fixed ranking settings are dropped: ``Document.ranking_weight`` and
+  ``RankingSettings.documents_mode / normalize_to_best / overall``. Their values are not converted
+  into a graph. Reverse: the columns come back empty (their defaults), the old values are not
+  restored.
+- ``uid`` has a database default (``gen_random_uuid()``) so the release before this one can still
+  insert templates.
 - ``DocumentType.uid``: added empty, filled, then made unique on site rows. A shipped template gets
   the uid of ``SHIPPED`` (``library/rcj-templates.json`` as of writing), a tournament copy its source's, any other a new one.
   Reverse: the column is dropped; nothing else has to be undone.
@@ -105,6 +107,22 @@ class Migration(migrations.Migration):
             options={
                 'ordering': ['league_kind', '-year', 'name'],
             },
+        ),
+        migrations.RemoveField(
+            model_name='document',
+            name='ranking_weight',
+        ),
+        migrations.RemoveField(
+            model_name='rankingsettings',
+            name='documents_mode',
+        ),
+        migrations.RemoveField(
+            model_name='rankingsettings',
+            name='normalize_to_best',
+        ),
+        migrations.RemoveField(
+            model_name='rankingsettings',
+            name='overall',
         ),
         migrations.AddField(
             model_name='documenttype',
