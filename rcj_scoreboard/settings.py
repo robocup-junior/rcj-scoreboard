@@ -292,7 +292,7 @@ if not DEBUG:
             f"DJANGO_SECRET_KEY is unset or still the dev default ({_DEV_SECRET_KEY!r}). "
             "Set a real secret for DEBUG=False."
         )
-    # The example env files ship "change-me" for every secret; a deployment that kept one would
+    # .env.portainer.example ships "change-me" for every secret; a deployment that kept one would
     # run with a password anyone can read in this public repository.
     _placeholder_secrets = [
         name
