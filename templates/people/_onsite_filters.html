@@ -1,0 +1,11 @@
+{# The On site desk filters, inside templates/_saved_filter_bar.html. Needs state, show and show_choices ((value, label) pairs). #}
+{% load picklist_tags %}
+<div>
+  <label for="fbar-q">Name or e-mail</label>
+  <input id="fbar-q" name="q" type="search" class="form-control form-control-sm{% if 'q' in state.values %} set{% endif %}"
+         placeholder="Search name or e-mail" value="{{ state.values.q|default:'' }}" autocomplete="off">
+</div>
+<div>
+  <label>Show</label>
+  {% picklist "show" show_choices selected=show single=True popover="Show" label="Show" id="fbar-show" %}
+</div>
