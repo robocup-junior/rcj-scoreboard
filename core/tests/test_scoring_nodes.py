@@ -7,7 +7,7 @@ from fractions import Fraction as F
 
 import pytest
 
-from core.rule_graph import catalogue, changes, dryrun, fields, model, summary
+from core.rule_graph import catalogue, changes, dryrun, fields, model, summary, upgrade
 from core.rule_graph.check import check, errors
 from core.rule_graph.evaluate import evaluate_scores
 from core.rule_graph.model import FORMAT, VERSION
@@ -153,16 +153,53 @@ def test_round_decimals_and_mode(settings, expected):
 
 
 @pytest.mark.parametrize(("typed", "expected"), [(F(4), 4), (None, 7), (F(0), 0)])
-def test_hand_falls_back_to_else_only_when_nothing_is_typed(typed, expected):
+def test_a_typed_in_score_says_whether_it_was_typed_and_an_if_picks_the_computed_number_otherwise(
+    typed, expected
+):
+    g = make(
+        "ranking",
+        [("n", "number", {"value": "7"}), ("h", "hand", {"key": "k", "max": "10"}),
+         ("i", "if", None), ("r", "result", None)],
+        "h.typed > i.condition", "h.value > i.then", "n.value > i.else", "i.out > r.score",
+    )  # fmt: skip
+    assert check(g) == []
+    assert evaluate_scores(g, {"t": {"h": typed}}) == {"t": expected}  # a typed 0 counts as typed
+    g["links"] = [g["links"][1], g["links"][3]]
+    g["links"][0]["to"] = {"node": "r", "port": "score"}
+    assert evaluate_scores(g, {"t": {"h": None}}) == {"t": 0}  # nothing typed: 0
+
+
+def test_nothing_can_be_wired_into_a_typed_in_score():
+    assert [p.dir for p in catalogue.ports_of({"type": "hand", "settings": {}})] == ["out", "out"]
     g = make(
         "ranking",
         [("n", "number", {"value": "7"}), ("h", "hand", {"key": "k", "max": "10"}),
          ("r", "result", None)],
         "n.value > h.else", "h.value > r.score",
     )  # fmt: skip
-    assert evaluate_scores(g, {"t": {"h": typed}}) == {"t": expected}
-    g["links"].pop(0)
-    assert evaluate_scores(g, {"t": {"h": None}}) == {"t": 0}  # no else wired: 0
+    refused = [p for p in check(g) if p.code == "typed-in-input"]
+    assert [p.level for p in refused] == ["error"] and refused[0].nodes == ["n", "h"]
+    assert catalogue.can_connect(g, "n", "value", "h", "else") == (
+        False,
+        "That port does not exist.",
+    )
+
+
+def test_an_older_graph_with_a_link_into_a_typed_in_score_gets_an_if_and_scores_the_same():
+    old = make(
+        "ranking",
+        [("n", "number", {"value": "7"}), ("h", "hand", {"key": "k", "max": "10"}),
+         ("r", "result", None)],
+        "n.value > h.else", "h.value > r.score",
+    )  # fmt: skip
+    new, notes = upgrade.typed_in_links(old)
+
+    assert len(notes) == 1 and "typed-in score" in notes[0]
+    assert check(new) == []
+    assert [n["type"] for n in new["nodes"]] == ["number", "hand", "result", "if"]
+    for typed, expected in ((F(4), 4), (None, 7)):  # what the old input did
+        assert evaluate_scores(new, {"t": {"h": typed}}) == {"t": expected}
+    assert upgrade.typed_in_links(new) == (new, [])
 
 
 def test_part_score_passes_the_value_on_and_can_be_read_back():

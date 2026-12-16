@@ -26,7 +26,7 @@ from documents.graphs.adopt import (
     merge_questions,
     stage_carriers_of,
 )
-from documents.graphs.bundled import TEMPLATE_ROLE
+from documents.graphs.bundled import ROLE, TEMPLATE_ROLE
 from documents.graphs.parts import (
     CHALLENGE,
     DOCUMENT,
@@ -207,7 +207,7 @@ def _stored(league, parts=None) -> dict | None:
         definition = row.scoring_graph.definition
         if errors(check(model.read(definition))):
             return None
-        return adopting.link_templates(definition, league, parts)
+        return adopting.bind(definition, league, parts)
     except model.GraphFormatError:
         return None
 
@@ -345,14 +345,18 @@ def sync_parts(graph, parts) -> dict:
     return graph
 
 
+def _is_role(key) -> bool:
+    return bool(ROLE.match(key) or TEMPLATE_ROLE.match(key))
+
+
 def _removed(graph, parts) -> dict[str, list[dict]]:
     """``{part key: nodes}`` of the parts the graph has nodes for and the league no longer has."""
     keys = {p.key for p in parts}
     out: dict = {}
     for node in graph["nodes"]:
         key = node["settings"].get("part") if node["type"] in ITEMS else None
-        # A node that names a template is unlinked, not removed: ``templates.template_problems``.
-        if isinstance(key, str) and key and key not in keys and not TEMPLATE_ROLE.match(key):
+        # A node that names a role or template is unlinked, not removed: ``templates.unlinked_problems``.
+        if isinstance(key, str) and key and key not in keys and not _is_role(key):
             out.setdefault(key, []).append(node)
     return out
 

@@ -7,7 +7,7 @@ import pytest
 from django.urls import reverse
 
 from core.rule_graph.model import content_hash
-from core.tests.factories import LeagueFactory
+from core.tests.factories import LeagueFactory, TeamFactory
 from documents.graphs import adopt, bundled, choices, library, overall
 from documents.models import RankingSettings, ScoringGraph
 from documents.tests.factories import (
@@ -193,22 +193,6 @@ def test_an_archived_tournament_shows_the_graph_without_writing_one(
     )
 
 
-def test_a_library_graph_the_league_cannot_use_is_refused(tournament, ir_league, row):
-    """The result hangs on the first run stage, which a Soccer league has not."""
-    broken = copy.deepcopy(row.definition)
-    result = next(n for n in broken["nodes"] if n["type"] == "result")
-    broken["links"] = [x for x in broken["links"] if x["to"]["node"] != result["id"]]
-    broken["nodes"].append(bundled.node_of("lone", "competition", 0, 0, "Run", part="run#1"))
-    bundled.connect(broken, "lone.score", f"{result['id']}.score")
-    row.definition = broken
-    row.save()
-
-    with pytest.raises(library.UnusableGraph):
-        library.copy_to_league(row, ir_league)
-
-    assert not ScoringGraph.objects.filter(tournament=tournament).exists()
-
-
 def judged_document(league, name, *titles, counts=True):
     """A document whose rubric has one question per title."""
     document = DocumentFactory(league=league, name=name, counts_toward_ranking=counts)
@@ -228,8 +212,9 @@ def test_the_pick_list_groups_names_and_flags_what_does_not_count_or_is_taken(ir
     InterviewFactory(league=ir_league, name="Talk")
     graph = {"nodes": [assessed_node("a", ""), assessed_node("b", f"document:{poster.pk}")]}
 
-    groups = choices.assessed_choices(ir_league, graph["nodes"][0], graph)
+    none, *groups = choices.assessed_choices(ir_league, graph["nodes"][0], graph)
 
+    assert none == ("", "None")
     assert [(str(title), [label for _, label in options]) for title, options in groups] == [
         ("Documents", ["Essay (not counting)", "Poster (in the graph)"]),
         ("Interviews", ["Talk"]),
@@ -242,7 +227,15 @@ def test_a_forged_pick_on_another_node_is_no_pick(ir_league):
 
     groups = choices.assessed_choices(ir_league, node, {"nodes": [node, forged]})
 
-    assert groups == []
+    assert groups == [("", "None")]
+
+
+def test_a_node_still_naming_a_role_shows_none_and_keeps_waiting_for_its_document(ir_league):
+    node = assessed_node("a", "document#2", "Document 2")
+
+    options = choices.assessed_choices(ir_league, node, {"nodes": [node]})
+
+    assert options == [("document#2", "None")]  # selected; not a "removed" pick
 
 
 def test_a_stored_pick_the_league_lost_still_shows(ir_league):
@@ -250,16 +243,20 @@ def test_a_stored_pick_the_league_lost_still_shows(ir_league):
 
     options = choices.assessed_choices(ir_league, node, {"nodes": [node]})
 
-    assert options[0] == ("document:999999", "Old poster (removed from the league)")
+    assert options[:2] == [
+        ("", "None"),
+        ("document:999999", "Old poster (removed from the league)"),
+    ]
 
 
 def test_add_the_missing_parts_lists_what_the_graph_lacks(host_client, tournament, ir_league):
     library.ensure_graph(ir_league)
-    judged_document(ir_league, "Poster", "Look")
+    for name in ("One", "Two", "Three", "Four"):  # the library graph has three document nodes
+        judged_document(ir_league, name, "Look")
 
     page = host_client.get(tab_url(tournament, ir_league))
 
-    assert page.context["missing_parts"] == ["Poster"]
+    assert page.context["missing_parts"] == ["Four"]
 
 
 @pytest.mark.parametrize(
@@ -333,12 +330,13 @@ def test_the_graph_column_says_whether_the_league_changed_its_graph(
 
 def test_the_check_column_counts_the_problems_of_the_graph(host_client, tournament, ir_league):
     library.ensure_graph(ir_league)
-    ok = host_client.get(tab_url(tournament)).context["rows"][0]["problems"]
-    judged_document(ir_league, "Poster", "Look")  # no node in the graph for it yet
+    # No documents yet: the three document nodes and the interview node are unlinked, an error each.
+    before = host_client.get(tab_url(tournament)).context["rows"][0]["problems"]
+    judged_document(ir_league, "Poster", "Look")  # the first document node links to it
 
-    broken = host_client.get(tab_url(tournament)).context["rows"][0]["problems"]
+    after = host_client.get(tab_url(tournament)).context["rows"][0]["problems"]
 
-    assert (ok, broken) == (0, 1)
+    assert (before, after) == (4, 3)
 
 
 def test_the_editor_names_the_league_and_links_back_to_the_list(host_client, tournament, ir_league):
@@ -382,7 +380,7 @@ def test_an_unlinked_template_node_is_kept_with_an_error_and_never_blocks_scorin
     assert error["nodes"] == ["document_1_item"]
     node = next(n for n in own_graph(ir_league).definition["nodes"] if n["id"] == "document_1_item")
     [first, *_] = choices.assessed_choices(ir_league, node, own_graph(ir_league).definition)
-    assert first == (node["settings"]["part"], "Poster (no document of this league yet)")
+    assert first == (node["settings"]["part"], "None")  # selected: it links by itself later
     assert f"document#{template_graph.uid}" in page.context["graph_text"]
     assert overall.evaluate(ir_league).error == ""  # scored; the node adds nothing
     url = tab_url(tournament, ir_league)
@@ -425,3 +423,98 @@ def test_deleting_the_unlinked_node_removes_its_error_and_update_from_library_br
 
     page = host_client.get(url)
     assert [e["code"] for e in template_errors(page)] == ["template-none"]
+
+
+def test_update_from_library_gives_the_library_graph_apart_from_the_binding(
+    host_client, tournament, ir_league, row
+):
+    poster = judged_document(ir_league, "Poster", "Look")
+    talk = InterviewFactory(league=ir_league, name="Talk")
+    url = tab_url(tournament, ir_league)
+    host_client.post(url, {"action": "start_from", "graph": str(row.pk)})
+    own = own_graph(ir_league).definition
+    graph = copy.deepcopy(own)
+    adopt._remove(graph, adopt._cascade(graph, {"document_2_item"}))  # the league edits its graph
+    assert save(host_client, url, graph, own).status_code == 302
+
+    host_client.post(url, {"action": "update_library"})
+
+    stored, library_graph = own_graph(ir_league).definition, row.definition
+    assert {k: v for k, v in stored.items() if k != "nodes"} == {
+        k: v for k, v in library_graph.items() if k != "nodes"
+    }  # the links, the name, the format: everything but the nodes, equal
+    assert len(stored["nodes"]) == len(library_graph["nodes"])
+    bound = {}
+    for mine, theirs in zip(stored["nodes"], library_graph["nodes"], strict=True):
+        assert {k: v for k, v in mine.items() if k != "settings"} == {
+            k: v for k, v in theirs.items() if k != "settings"
+        }  # id, type, label, position
+        if mine["settings"] != theirs["settings"]:
+            assert mine["type"] in ("assessed", "competition")
+            bound[theirs["settings"]["part"]] = mine["settings"]["part"]
+            assert {
+                k: v for k, v in mine["settings"].items() if k not in ("part", "questions")
+            } == {k: v for k, v in theirs["settings"].items() if k not in ("part", "questions")}
+    # The binding is all that differs: the league's one document and its interview; the other
+    # roles stay as they are, unlinked.
+    assert bound == {"document#1": f"document:{poster.pk}", "interview#1": f"interview:{talk.pk}"}
+
+
+def test_none_is_offered_saves_and_scores_zero_with_the_error(host_client, tournament, ir_league):
+    from documents.tests.scoring_helpers import _scored_document
+
+    team = TeamFactory(league=ir_league)
+    poster = _scored_document(ir_league, "Poster", {team: 8})
+    library.ensure_graph(ir_league)
+    url = tab_url(tournament, ir_league)
+    own = own_graph(ir_league).definition
+    node = next(n for n in own["nodes"] if n["settings"].get("part") == f"document:{poster.pk}")
+    chain = f"{node['id'].removesuffix('_item')}_score"
+    assert overall.evaluate(ir_league).outputs[team.pk][chain]["score"] == 8
+    assert choices.assessed_choices(ir_league, node, own)[0] == ("", "None")
+
+    graph = copy.deepcopy(own)
+    next(n for n in graph["nodes"] if n["id"] == node["id"])["settings"]["part"] = ""
+    assert save(host_client, url, graph, own).status_code == 302
+
+    assert (
+        next(n for n in own_graph(ir_league).definition["nodes"] if n["id"] == node["id"])[
+            "settings"
+        ]["part"]
+        == ""
+    )
+    page = host_client.get(url)
+    [error] = [p for p in page.context["problems"] if p["code"] == "unlinked-none"]
+    assert error["level"] == "error" and error["nodes"] == [node["id"]]
+    evaluated = overall.evaluate(ir_league)
+    assert evaluated.error == "" and evaluated.outputs[team.pk][chain]["score"] == 0
+    # Picking the document again links it.
+    again = copy.deepcopy(graph)
+    next(n for n in again["nodes"] if n["id"] == node["id"])["settings"]["part"] = (
+        f"document:{poster.pk}"
+    )
+    assert save(host_client, url, again, own_graph(ir_league).definition).status_code == 302
+    assert overall.evaluate(ir_league).outputs[team.pk][chain]["score"] == 8
+
+
+def test_a_link_into_a_typed_in_score_is_refused_on_save(host_client, tournament, ir_league):
+    library.ensure_graph(ir_league)
+    url = tab_url(tournament, ir_league)
+    own = own_graph(ir_league).definition
+    graph = copy.deepcopy(own)
+    hand = next(n for n in graph["nodes"] if n["type"] == "hand")
+    graph["nodes"].append(bundled.node_of("n7", "number", 0, 9))
+    graph["links"].append(
+        {
+            "id": "bad",
+            "type": "number",
+            "from": {"node": "n7", "port": "value"},
+            "to": {"node": hand["id"], "port": "else"},
+        }
+    )
+
+    response = save(host_client, url, graph, own)
+
+    assert response.status_code == 400
+    assert own_graph(ir_league).definition == own
+    assert "typed-in-input" in [p["code"] for p in response.context["problems"]]

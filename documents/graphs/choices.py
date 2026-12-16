@@ -8,21 +8,20 @@ part keys (``document:<pk>``, ``interview:<pk>``, ``stage:<pk>``, ``gameplay``).
 from __future__ import annotations
 
 from core.web.widgets import PickGroup
-from documents.graphs.bundled import TEMPLATE_ROLE
+from documents.graphs.bundled import ROLE, TEMPLATE_ROLE
 from documents.graphs.parts import (
     DOCUMENT,
     INTERVIEW,
     parts_of,
     question_rows,
 )
-from documents.graphs.templates import template_name
 from documents.models import Document
 from interviews.models import Interview
 
 REMOVED = " (removed from the league)"
 NOT_COUNTING = " (not counting)"
 IN_GRAPH = " (in the graph)"
-UNLINKED = " (no document of this league yet)"
+NONE = "None"
 
 
 def _pick(node) -> str:
@@ -40,15 +39,20 @@ def _label(name, key, counting, used) -> str:
     return name + ("" if counting else NOT_COUNTING) + (IN_GRAPH if key in used else "")
 
 
+def none_option(node) -> tuple[str, str]:
+    """The "None" option: a node set to nothing, or still naming a role or a template the league
+    has no part for (it links by itself once the league has one). Its value is what the node
+    stores, so Apply on an unlinked node keeps it waiting for its document."""
+    stored = _pick(node)
+    return (stored if ROLE.match(stored) or TEMPLATE_ROLE.match(stored) else "", NONE)
+
+
 def _removed(node, known) -> list[tuple[str, str]]:
     """The stored pick as an option when the league no longer has it, so the pop-up still shows
     it and nothing is cleared silently."""
     stored = _pick(node)
-    if not stored or stored in known:
+    if not stored or stored in known or ROLE.match(stored) or TEMPLATE_ROLE.match(stored):
         return []
-    if match := TEMPLATE_ROLE.match(stored):  # a site graph's template, no document of it yet
-        name = template_name(match[1], match[2], node.get("label") or stored)
-        return [(stored, f"{name}{UNLINKED}")]
     return [(stored, f"{node.get('label') or stored}{REMOVED}")]
 
 
@@ -80,7 +84,7 @@ def assessed_choices(league, node, graph) -> list:
         ]
         if options:
             groups.append((PickGroup(title), options))
-    return [*_removed(node, items), *groups]
+    return [none_option(node), *_removed(node, items), *groups]
 
 
 def competition_choices(league, node, graph) -> list:
@@ -88,7 +92,7 @@ def competition_choices(league, node, graph) -> list:
     parts = [p for p in parts_of(league) if p.kind not in (DOCUMENT, INTERVIEW)]
     used = _used(graph, node)
     options = [(p.key, _label(p.label, p.key, True, used)) for p in parts]
-    return [*_removed(node, {p.key for p in parts}), *options]
+    return [none_option(node), *_removed(node, {p.key for p in parts}), *options]
 
 
 def apply_pick(league, node, graph, before) -> list[str]:

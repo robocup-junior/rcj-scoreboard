@@ -1,19 +1,22 @@
-"""Starting a league from a library graph: bind the graph's role keys to the league's real parts.
+"""Starting a league from a library graph, and fitting the bundled graph to a league.
 
 A library graph is written for a typical league (``run#1``, ``document#1``..``#3``, ``interview#1``,
-``gameplay``); a document or interview may instead be named by its template (``document#<uid>``).
-``adopt`` gives each role the league's part of that kind in order (a template role: the one part
-made from that template, none when there are none or several), renames the nodes
-to the part names, takes out the chains of roles the league has no part for (and what only they
-fed), adds unwired chains for league parts the graph lacks and reads the rubric questions into the
-assessed nodes.
+``gameplay``) or names a document by its template (``document#<uid>``, ``templates.py``).
+
+* ``bind`` (a library graph to a league: copy, Start from, Update from library, and every read of a
+  league's stored graph): the graph stays exactly as written. Only the *binding* of a node that
+  names a role or a template changes: its ``part`` becomes the league's document, interview or stage
+  (and its question list is read from that rubric). A role the league has no part for stays: the node
+  is unlinked, shown with "None" and an error (``templates.unlinked_problems``), and scores 0.
+* ``adopt`` (the bundled graph of a league that has none of its own): the graph is fitted to the
+  league's parts: roles with no part go with their chains, parts the graph lacks get an unwired
+  chain, nodes are renamed to the part names.
 """
 
 import copy
-import re
 from collections import Counter
 
-from core.rule_graph import model
+from core.rule_graph import model, upgrade
 from core.rule_graph.catalogue import form_questions, ports_of, weighted_entries
 from documents.graphs import bundled
 from documents.graphs.bundled import ROLE, ROW, TEMPLATE_ROLE, slug
@@ -29,8 +32,6 @@ from documents.graphs.parts import (
     question_rows,
 )
 from documents.graphs.templates import made_from
-
-PLACEHOLDER_IN = re.compile(r"^(Document|Interview)( \d+)? in %$")
 
 
 class Index:
@@ -111,6 +112,8 @@ def _bindings(graph, parts, made) -> dict:
         for kind in (RUN, CHALLENGE, DOCUMENT, INTERVIEW)
     }
     gameplay = next((p for p in parts if p.kind == GAMEPLAY), None)
+    #: A part a node already names is not given to a role as well.
+    named_now = {k for k in named if k not in roles}
     for role in roles:
         if role in out:
             continue
@@ -118,18 +121,11 @@ def _bindings(graph, parts, made) -> dict:
         if match:
             ofkind = by_kind[match[1]]
             number = int(match[2])
-            out[role] = ofkind[number - 1] if number <= len(ofkind) else None
+            found = ofkind[number - 1] if number <= len(ofkind) else None
+            out[role] = None if found is not None and found.key in named_now else found
         else:
             out[role] = gameplay
     return out
-
-
-def _prefix(graph, role) -> str:
-    """The id prefix of a role's chain: its slug, or for a template role (the editor picks the
-    template on a node of any id) the id of its ``assessed`` node without ``_item``."""
-    if TEMPLATE_ROLE.match(role):
-        return item_nodes(graph, role)[0]["id"].removesuffix("_item")
-    return slug(role)
 
 
 def _ids_of(graph, prefix) -> list[str]:
@@ -144,7 +140,7 @@ def _rebind(graph, bindings) -> None:
     moves = {role: part for role, part in bindings.items() if part is not None and part.key != role}
     ids, entries = {}, {}
     for role, part in moves.items():
-        old, new = _prefix(graph, role), slug(part.key)
+        old, new = slug(role), slug(part.key)
         entries[old] = (new, part.label)
         role_label = next((n["label"] for n in item_nodes(graph, role)), "")
         for node in graph["nodes"]:
@@ -154,8 +150,6 @@ def _rebind(graph, bindings) -> None:
                 ids[node["id"]] = new + node["id"][len(old) :]
             if (carrier or owned) and role_label:
                 node["label"] = node["label"].replace(role_label, part.label)
-            if owned and TEMPLATE_ROLE.match(role) and PLACEHOLDER_IN.match(node["label"]):
-                node["label"] = f"{part.label} in %"  # the chain's "Document 1 in %" placeholder
     for node in graph["nodes"]:
         for role, part in moves.items():
             if node["type"] in ITEMS and node["settings"].get("part") == role:
@@ -192,6 +186,27 @@ def _cascade(graph, doomed: set[str]) -> set[str]:
         if not more:
             return doomed
         doomed |= more
+
+
+def _bypass_picks(graph, doomed: set[str]) -> None:
+    """An If that was to pick between a typed-in score and a computed number (the typed-in
+    interview score) and lost the computed one: what it fed is fed by the typed-in score alone."""
+    for node in graph["nodes"]:
+        if node["type"] != "if" or node["id"] not in doomed:
+            continue
+        then = next(
+            (
+                link["from"]
+                for link in graph["links"]
+                if link["to"] == {"node": node["id"], "port": "then"}
+            ),
+            None,
+        )
+        if then is None or then["node"] in doomed:
+            continue
+        for link in graph["links"]:
+            if link["from"]["node"] == node["id"]:
+                link["from"] = dict(then)
 
 
 def _remove(graph, doomed: set[str]) -> None:
@@ -308,44 +323,51 @@ def merge_questions(graph, parts) -> None:
         node["settings"]["questions"] = kept + [r for k, r in rows.items() if k not in known]
 
 
-def has_template_nodes(graph) -> bool:
-    return any(TEMPLATE_ROLE.match(role) for role in _roles(graph))
+def unbound_roles(graph) -> set[str]:
+    """The roles (``document#1``, ``interview#<uid>``...) some node still names."""
+    return {r for r in _roles(graph) if r != GAMEPLAY_KEY}
 
 
-def link_templates(definition, league, parts=None) -> dict:
-    """``definition`` with each node that names a template (``document#<uid>``) bound to the
-    league's document made from it, when there now is exactly one that counts. Nodes the league
-    has no such document for stay as they are (``templates.template_problems`` says why). The
-    league's graph goes through this whenever it is read, so a document made later is found
-    without any step."""
-    if not has_template_nodes(definition):
+def bind(definition, league, parts=None) -> dict:
+    """``definition`` (a library graph, or a league's stored graph) with each node that names a role
+    or a template bound to the league's part: a template to the one document or interview made from
+    it that counts, ``kind#n`` to the n-th part of that kind no template took. Nothing else changes:
+    no node is added, removed or renamed, no link or layout touched. A role with no part stays as
+    it is. Typed-in score links of an older graph are upgraded (``core.rule_graph.upgrade``).
+    The same call runs when a league copies a library graph and whenever its graph is read, so a
+    document made later is found with no step."""
+    definition, _notes = upgrade.typed_in_links(definition)
+    if not unbound_roles(definition):
         return definition
     graph = copy.deepcopy(definition)
     parts = parts_of(league) if parts is None else parts
-    bindings = {
-        role: part
+    moves = {
+        role: part.key
         for role, part in _bindings(graph, parts, made_from(league)).items()
-        if part is not None and TEMPLATE_ROLE.match(role)
+        if part is not None and part.key != role
     }
-    if not bindings:
+    if not moves:
         return definition
-    _rebind(graph, bindings)
+    for node in graph["nodes"]:
+        if node["type"] in ITEMS and node["settings"].get("part") in moves:
+            node["settings"]["part"] = moves[node["settings"]["part"]]
     merge_questions(graph, parts)
     return model.read(graph)
 
 
 def adopt(definition, league, parts=None) -> dict:
     """A copy of the library graph ``definition`` for ``league``'s parts (``parts_of(league)``).
-    A node that names a template stays when the league has no single counting document made from
-    it: unlinked, it scores 0 (its inputs are empty) until a document is made or it is deleted."""
+    The graph is the bundled one, never a library row (``bind`` does those)."""
     graph = copy.deepcopy(definition)
     parts = parts_of(league) if parts is None else parts
     bindings = _bindings(graph, parts, made_from(league))
     doomed = set()
     for role, part in bindings.items():
-        if part is None and not TEMPLATE_ROLE.match(role):
+        if part is None:
             doomed |= {n["id"] for n in carriers_of(graph, role)}
-    _remove(graph, _cascade(graph, doomed))
+    doomed = _cascade(graph, doomed)
+    _bypass_picks(graph, doomed)
+    _remove(graph, doomed)
     _rebind(graph, bindings)
     add_missing(graph, parts)
     merge_questions(graph, parts)

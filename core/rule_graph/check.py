@@ -158,6 +158,16 @@ def check(graph: object) -> list[Problem]:
             port_map[a["id"]].get(ends[0]["port"]),
             port_map[b["id"]].get(ends[1]["port"]),
         )
+        if b["type"] == "hand" and ends[1]["port"] == "else":
+            problem(
+                "error",
+                "typed-in-input",
+                f"{_name(b)} takes no link: a typed-in score is an input, nothing is wired into it."
+                " Wire its score into an If to use another number when none is typed.",
+                [a["id"], b["id"]],
+                [link_id],
+            )
+            continue
         if not all(ports):
             problem(
                 "error",

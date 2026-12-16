@@ -46,7 +46,7 @@ def labels(choices):
     return out
 
 
-def test_a_template_node_takes_the_leagues_document_made_from_it_and_a_position_the_rest(
+def test_a_template_node_binds_to_the_leagues_document_made_from_it_and_a_position_to_the_rest(
     tournament, league
 ):
     poster_copy, tdp_copy = (tournament_type(tournament, k) for k in ("poster", "tdp"))
@@ -54,13 +54,16 @@ def test_a_template_node_takes_the_leagues_document_made_from_it_and_a_position_
     graph = site_graph(role(site_type("tdp")), "document#1", prefix="x")
     graph["nodes"][0]["label"] = "Renamed by the editor's pick"  # the chain keeps "Document 1 in %"
 
-    adopted = adopt.adopt(graph, league)
+    bound = adopt.bind(graph, league)
 
     # The template node follows the copy's uid to the TDP; "document#1" is the first document
-    # that no template node took, not the first document.
-    assert picks(adopted) == [f"document:{tdp.pk}", f"document:{poster.pk}"]
-    assert "Team description paper in %" in [n["label"] for n in adopted["nodes"]]
-    assert f"document_{tdp.pk}_trim" in [n["id"] for n in adopted["nodes"]]
+    # that no template node took, not the first document. Only the binding changes: node ids,
+    # names and links stay as the site graph has them.
+    assert picks(bound) == [f"document:{tdp.pk}", f"document:{poster.pk}"]
+    assert [(n["id"], n["label"]) for n in bound["nodes"]] == [
+        (n["id"], n["label"]) for n in graph["nodes"]
+    ]
+    assert bound["links"] == graph["links"]
 
 
 def test_a_document_still_traces_to_its_template_when_the_library_template_is_gone(
@@ -70,9 +73,9 @@ def test_a_document_still_traces_to_its_template_when_the_library_template_is_go
     document = add_document(league, tournament_type(tournament, "poster"))
     site.delete()
 
-    adopted = adopt.adopt(site_graph(role(site)), league)
+    bound = adopt.bind(site_graph(role(site)), league)
 
-    assert picks(adopted) == [f"document:{document.pk}"]
+    assert picks(bound) == [f"document:{document.pk}"]
 
 
 @pytest.mark.parametrize(
@@ -84,11 +87,10 @@ def test_a_document_still_traces_to_its_template_when_the_library_template_is_go
         ("not_counting", "template-not-counting", "does not count"),
     ],
 )
-def test_a_template_node_with_no_single_counting_document_stays_unlinked_with_an_error(
+def test_a_template_node_without_a_single_counting_document_stays_as_written_with_an_error(
     tournament, league, arrangement, code, words
 ):
     copy = tournament_type(tournament, "poster")
-    other = add_document(league, tournament_type(tournament, "tdp"))
     made = []
     if arrangement.startswith("several"):
         made = [add_document(league, copy, "One"), add_document(league, copy, "Two")]
@@ -101,37 +103,47 @@ def test_a_template_node_with_no_single_counting_document_stays_unlinked_with_an
         made[0].save()
     graph = site_graph(role(site_type("poster")), prefix="x")
 
-    adopted = adopt.adopt(graph, league)
+    bound = adopt.bind(graph, league)
 
-    # The node and its chain stay as written; the league's counting documents join unwired.
-    counting = {f"document:{d.pk}" for d in [other, *made] if d.counts_toward_ranking}
-    assert set(picks(adopted)) == {role(site_type("poster")), *counting}
-    assert "x0_item" in [n["id"] for n in adopted["nodes"]]
-    [problem] = templates.template_problems(adopted, league)
+    # The graph stays exactly as written, whatever the league has: no chain is added for the
+    # documents no node names.
+    assert bound == graph
+    [problem] = templates.unlinked_problems(bound, league)
     assert (problem.code, problem.nodes, problem.level) == (code, ["x0_item"], "error")
     assert words in problem.message and "0 points" in problem.message
     assert problem.blocking is False
 
 
 def test_an_unlinked_node_links_when_the_document_is_made_and_not_before(tournament, league):
-    graph = adopt.adopt(site_graph(role(site_type("poster")), prefix="x"), league)
-    assert adopt.link_templates(graph, league) == graph
+    graph = adopt.bind(site_graph(role(site_type("poster")), prefix="x"), league)
+    assert adopt.bind(graph, league) == graph
 
     document = add_document(league, tournament_type(tournament, "poster"))
-    linked = adopt.link_templates(graph, league)
+    linked = adopt.bind(graph, league)
 
     assert picks(linked) == [f"document:{document.pk}"]
-    assert f"document_{document.pk}_trim" in [n["id"] for n in linked["nodes"]]
-    assert templates.template_problems(linked, league) == []
+    assert [n["id"] for n in linked["nodes"]] == [n["id"] for n in graph["nodes"]]
+    assert templates.unlinked_problems(linked, league) == []
 
 
 def test_two_nodes_naming_one_template_are_both_unlinked_even_with_its_document(tournament, league):
     add_document(league, tournament_type(tournament, "poster"))
     graph = site_graph(role(site_type("poster")), role(site_type("poster")), prefix="x")
 
-    adopted = adopt.adopt(graph, league)
+    bound = adopt.bind(graph, league)
 
-    assert [p.code for p in templates.template_problems(adopted, league)] == ["template-twice"] * 2
+    assert bound == graph
+    assert [p.code for p in templates.unlinked_problems(bound, league)] == ["template-twice"] * 2
+
+
+def test_a_position_with_no_part_stays_and_says_so_and_a_node_set_to_none_says_so_too(league):
+    graph = site_graph("document#1", "", prefix="x")
+
+    bound = adopt.bind(graph, league)
+
+    assert bound == graph
+    found = {p.code: p.nodes for p in templates.unlinked_problems(bound, league)}
+    assert found == {"unlinked-position": ["x0_item"], "unlinked-none": ["x1_item"]}
 
 
 def test_an_interview_node_takes_the_interview_made_from_its_template(tournament, league):
@@ -140,9 +152,9 @@ def test_an_interview_node_takes_the_interview_made_from_its_template(tournament
     interview = InterviewFactory(league=league, template=copy)
     InterviewFactory(league=league, name="Other")
 
-    adopted = adopt.adopt(site_graph(role(site, INTERVIEW)), league)
+    bound = adopt.bind(site_graph(role(site, INTERVIEW)), league)
 
-    assert f"interview:{interview.pk}" in picks(adopted)
+    assert picks(bound) == [f"interview:{interview.pk}"]
 
 
 def test_the_picker_lists_the_site_templates_for_the_graphs_sport(tournament):
@@ -158,6 +170,7 @@ def test_the_picker_lists_the_site_templates_for_the_graphs_sport(tournament):
     node = graph["nodes"][0]
 
     options = labels(templates.library_choices(row, node, graph))
+    assert templates.library_choices(row, node, graph)[0] == ("", "None")
 
     assert {k: v for k, v in options.items() if TEMPLATE_ROLE.match(k)} == {
         role(shared): "Shared form",

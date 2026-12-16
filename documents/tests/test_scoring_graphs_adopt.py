@@ -145,8 +145,12 @@ def test_a_soccer_league_without_an_interview_keeps_the_typed_in_interview_score
     documents(league, "Poster")
     graph = adopted(league)
     hand = next(n for n in graph["nodes"] if n["id"] == "hand_interview")
-    assert not [
-        link for link in graph["links"] if link["to"] == {"node": hand["id"], "port": "else"}
+    # The If that chose between the typed-in and the computed interview score goes with the
+    # interview chain; the typed-in score then feeds its weights entry itself.
+    assert "hand_interview_pick" not in ids(graph)
+    assert not [link for link in graph["links"] if link["to"]["node"] == hand["id"]]
+    assert {"node": "hand_interview", "port": "value"} in [
+        link["from"] for link in graph["links"] if link["to"]["port"] == "in.interview"
     ]
     assert "interview" in entry_keys(graph)
     assert "gameplay" in ids(graph, "competition")

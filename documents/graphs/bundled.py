@@ -306,9 +306,17 @@ def build(sport: str, parts, *, name=None, questions=None) -> dict:
                     max=SOCCER_MAXIMA[key],
                 )
             )
-            entries.append((key, key.capitalize(), "1", f"hand_{key}.value"))
-        if interview_source:
-            connect(graph, interview_source, "hand_interview.else")
+            source = f"hand_{key}.value"
+            if key == "interview" and interview_source:
+                # A typed-in interview score wins; for a team with none, the computed points count.
+                graph["nodes"].append(
+                    node_of("hand_interview_pick", "if", 13, start, "Typed-in score, else computed")
+                )
+                connect(graph, "hand_interview.typed", "hand_interview_pick.condition")
+                connect(graph, "hand_interview.value", "hand_interview_pick.then")
+                connect(graph, interview_source, "hand_interview_pick.else")
+                source = "hand_interview_pick.out"
+            entries.append((key, key.capitalize(), "1", source))
         mode, x = "points", 14
     _weighted(graph, "weighted", "Weights", mode, entries, x, 0)
     graph["nodes"].append(node_of("result", "result", x + 1, 0))

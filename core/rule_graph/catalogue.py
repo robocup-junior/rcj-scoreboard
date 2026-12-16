@@ -252,7 +252,7 @@ RANKING = "ranking"
 SCORING = (RANKING,)
 ROW_PER_QUESTION = Port("value", "out", "number", "per question", 0, None, "row")
 
-for _t in ("number", "add", "subtract", "multiply", "divide", "min", "max", "round", "sum"):
+for _t in ("number", "add", "subtract", "multiply", "divide", "min", "max", "round", "sum", "if"):
     NODE_TYPES[_t] = replace(NODE_TYPES[_t], scopes=(*JUDGING_SCOPES, *SCORING))
 NODE_TYPES["round"] = replace(NODE_TYPES["round"], defaults={"decimals": 0, "mode": "up"})
 
@@ -308,8 +308,8 @@ _scoring_input("competition", "Competition",
                lambda n: [_out("score", "number", "score"), _out("max", "number", "maximum")],
                {"part": ""})  # fmt: skip
 _scoring_input("hand", "Typed-in score",
-               "A score the organizer types in per team; the wired value when none is typed.",
-               lambda n: [_in("else", "number", "when none typed", 0, 1), _out("value", "number", "score")],
+               "A score the organizer types in per team (0 when none is typed).",
+               lambda n: [_out("value", "number", "score"), _out("typed", "yesno", "typed in")],
                {"key": "", "max": "5"})  # fmt: skip
 _scoring_input("allstages", "All run stages", "The average or sum of the score of every run stage.",
                lambda n: [_out("score", "number", "score")], {"combine": "average"})  # fmt: skip

@@ -213,7 +213,8 @@ def test_a_library_row_scores_a_league_only_once_it_is_copied_into_it(rescue):
     from documents.models import ScoringGraph
 
     team = TeamFactory(league=rescue)
-    _scored_document(rescue, "Poster", {team: 8})
+    for name in ("Poster", "Paper", "Video"):  # the library graph has three document chains
+        _scored_document(rescue, name, {team: 8})
     row = bundled.default_definition("rescue")
     for node in row["nodes"]:
         if node["type"] == "weighted":

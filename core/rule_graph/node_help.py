@@ -297,12 +297,15 @@ _h("assessed", "A document or an interview and what its judges scored for it. It
 _h("competition", "A run stage, the Technical Challenge or the gameplay place of the league.",
    "Nothing is wired in: the stage's result is the input.",
    "The team's score in it and the maximum.")  # fmt: skip
-_h("hand", "A score an organizer types in for each team, such as sportsmanship.",
-   "Optional: a number used for a team nothing was typed for.",
-   "The number typed in, else the wired number, else 0.",
-   Example("Team A got a typed-in score; for Team B nothing was typed, so the wired number (2) is used.",
-           (Row("Team A", {"else": 2}, run=4, out=4), Row("Team B", {"else": 2}, run=None, out=2)),
-           "value", (("run", "Typed in"), ("else", "When none typed")), "Score"))  # fmt: skip
+_h("hand", "A score an organizer types in for each team, such as sportsmanship. Nothing can be wired into it. To use another number for a team with none typed, wire its two outputs into an If.",
+   "Nothing: it is an input.",
+   "The score typed in (0 when none), and yes / no whether one was typed in.",
+   Example("Team A got a score typed in; for Team B nothing was typed, so its score is 0.",
+           (Row("Team A", run=4, out=4), Row("Team B", run=None, out=0)),
+           "value", (("run", "Typed in"),), "Score"),
+   Example("The second output says whether a score was typed in: it can pick between the typed-in score and a computed one in an If.",
+           (Row("Team A", run=4, out=True), Row("Team B", run=None, out=False)),
+           "typed", (("run", "Typed in"),), "Typed in"))  # fmt: skip
 _h("allstages", "The average or the sum of the scores of all run stages of the league (not the Technical Challenge).",
    "Nothing is wired in.", "The average (or sum) of the stages.")  # fmt: skip
 

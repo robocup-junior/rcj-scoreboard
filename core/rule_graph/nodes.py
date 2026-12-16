@@ -442,8 +442,11 @@ def _competition(settings, ins, run_value):
 
 @register("hand")
 def _hand(settings, ins, run_value):
-    """What was typed; when nothing was, the wired ``else`` value (else 0)."""
-    return {"value": _scalar_in(ins, "else") if run_value is None else _frac(run_value)}
+    """What was typed (0 when nothing was) and whether anything was."""
+    return {
+        "value": _ZERO if run_value is None else _frac(run_value),
+        "typed": run_value is not None,
+    }
 
 
 @register("part_score")
