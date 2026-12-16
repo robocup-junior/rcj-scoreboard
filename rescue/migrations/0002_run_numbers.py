@@ -1,6 +1,8 @@
 import django.db.models.deletion
 from django.db import migrations, models
 
+from core.activity.migration_audit import summary
+
 
 def number_existing_runs(apps, schema_editor):
     """Number and code the runs that exist already, as ``RescueRun.assign_references`` would:
@@ -17,6 +19,7 @@ def number_existing_runs(apps, schema_editor):
         .order_by("id")
     )
     tops = {}
+    firsts = {}
     taken = {}
     counters = {}
     for run in runs:
@@ -31,6 +34,7 @@ def number_existing_runs(apps, schema_editor):
             ):
                 top = max(top, value or 0)
             tops[tournament_id] = top
+            firsts[tournament_id] = top + 1
             taken[tournament_id] = set(
                 Match.objects.filter(stage__league__tournament_id=tournament_id)
                 .exclude(code="")
@@ -57,6 +61,13 @@ def number_existing_runs(apps, schema_editor):
         if template.last_match_number < top:
             template.last_match_number = top
             template.save(update_fields=["last_match_number"])
+        summary(
+            apps,
+            tournament_id=tournament_id,
+            changes={"rescue run numbers": [None, f"{firsts[tournament_id]}-{top}"]},
+            note="Numbered and coded the existing rescue runs, in creation order.",
+            migration="rescue.0002_run_numbers",
+        )
 
 
 class Migration(migrations.Migration):
