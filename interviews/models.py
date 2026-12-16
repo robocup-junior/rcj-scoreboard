@@ -78,7 +78,12 @@ class InterviewTemplate(InterviewSettings):
     )
     #: The template's stable identity: a copy keeps its source's, a copy in the library gets its
     #: own. Scoring graphs name an interview by it (``documents.graphs.templates``). Never shown.
-    uid = models.UUIDField(default=uuid.uuid4, editable=False)
+    uid = models.UUIDField(
+        default=uuid.uuid4,
+        #: A row inserted without one (the release before this one) still gets a uid.
+        db_default=models.Func(function="gen_random_uuid", output_field=models.UUIDField()),
+        editable=False,
+    )
     #: Blank for everyone, else a league type: offered only in that sport's leagues.
     audience = models.CharField(
         max_length=16,

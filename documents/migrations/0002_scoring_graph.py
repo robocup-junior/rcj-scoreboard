@@ -9,7 +9,7 @@
   stored here. Reverse of the load: nothing (the table goes with the migration).
 - The old fixed ranking settings (``Document.ranking_weight`` and ``RankingSettings.documents_mode /
   normalize_to_best / overall``) stay as columns: nothing reads or writes them any more, and a
-  follow-up PR drops them, so the release before this one still runs on this schema. Their values
+  follow-up PR drops them, so the release before this one still runs on this schema. ``uid`` has a database default (``gen_random_uuid()``) for the same reason: the release before this one inserts templates without it. Their values
   are not converted into a graph.
 - ``DocumentType.uid``: added empty, filled, then made unique on site rows. A shipped template gets
   the uid of ``SHIPPED`` (``library/rcj-templates.json`` as of writing), a tournament copy its source's, any other a new one.
@@ -115,7 +115,7 @@ class Migration(migrations.Migration):
         migrations.AlterField(
             model_name='documenttype',
             name='uid',
-            field=models.UUIDField(default=uuid.uuid4, editable=False),
+            field=models.UUIDField(db_default=models.Func(function='gen_random_uuid', output_field=models.UUIDField()), default=uuid.uuid4, editable=False),
         ),
         migrations.AddConstraint(
             model_name='documenttype',

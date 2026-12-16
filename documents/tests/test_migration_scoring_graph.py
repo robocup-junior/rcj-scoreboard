@@ -61,6 +61,18 @@ def test_existing_templates_get_their_uids_the_library_is_loaded_and_the_migrati
             e["name"] for e in bundled.LIBRARY
         )
 
+        # The release before this one inserts templates without a uid: the database fills it.
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT table_name, column_default FROM information_schema.columns "
+                "WHERE column_name = 'uid' AND table_name IN "
+                "('documents_documenttype', 'interviews_interviewtemplate')"
+            )
+            assert {t: d for t, d in cursor.fetchall()} == {
+                "documents_documenttype": "gen_random_uuid()",
+                "interviews_interviewtemplate": "gen_random_uuid()",
+            }
+
         back = migrate(BEFORE)  # the columns go, the rows stay
         assert back.get_model("documents", "DocumentType").objects.count() == 4
         assert back.get_model("interviews", "InterviewTemplate").objects.count() == 2

@@ -147,7 +147,12 @@ class DocumentType(models.Model):
     )
     #: The template's stable identity: a copy keeps its source's, a copy in the library gets its
     #: own. Scoring graphs name a document by it (``documents.graphs.templates``). Never shown.
-    uid = models.UUIDField(default=uuid.uuid4, editable=False)
+    uid = models.UUIDField(
+        default=uuid.uuid4,
+        #: A row inserted without one (the release before this one) still gets a uid.
+        db_default=models.Func(function="gen_random_uuid", output_field=models.UUIDField()),
+        editable=False,
+    )
     name = models.CharField(max_length=120)
     description = models.TextField(blank=True, default="")
     #: The longest text answer a team may give, in characters; blank for no limit.

@@ -45,7 +45,7 @@ class Migration(migrations.Migration):
         migrations.AlterField(
             model_name='interviewtemplate',
             name='uid',
-            field=models.UUIDField(default=uuid.uuid4, editable=False),
+            field=models.UUIDField(db_default=models.Func(function='gen_random_uuid', output_field=models.UUIDField()), default=uuid.uuid4, editable=False),
         ),
         migrations.AddConstraint(
             model_name='interviewtemplate',
