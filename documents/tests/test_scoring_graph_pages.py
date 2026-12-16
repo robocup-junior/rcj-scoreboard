@@ -234,6 +234,7 @@ def test_a_league_from_before_read_while_the_library_is_empty_keeps_no_graph_and
     host_client, tournament, ir_league
 ):
     RankingSettings.objects.filter(league=ir_league).delete()
+    ScoringGraph.objects.filter(tournament__isnull=False).delete()  # the copies first
     ScoringGraph.objects.all().delete()
     team = TeamFactory(league=ir_league)
 
