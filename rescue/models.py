@@ -285,12 +285,18 @@ class RescueRun(models.Model):
         calendar card, the move checks, clashes with calendar items and the team schedule. Select
         ``round`` with the run; a run with no round asks for its stage's rule set (one query)."""
         if self.round_id is not None:
-            return datetime.timedelta(minutes=self.round.slot_minutes)
+            return self.length_with(None)
         from rescue.rules.service import time_limit
 
-        seconds = time_limit(self.stage_id) if self.stage_id else None
+        return self.length_with(time_limit(self.stage_id) if self.stage_id else None)
+
+    def length_with(self, limit: int | None) -> datetime.timedelta:
+        """``length`` given the stage's time limit in seconds (``None``: it sets none), so a caller
+        with many runs of a stage reads the rule set once."""
+        if self.round_id is not None:
+            return datetime.timedelta(minutes=self.round.slot_minutes)
         return max(
-            self.MIN_LENGTH, datetime.timedelta(seconds=seconds) if seconds else self.DEFAULT_LENGTH
+            self.MIN_LENGTH, datetime.timedelta(seconds=limit) if limit else self.DEFAULT_LENGTH
         )
 
     #: Statuses of a run that has not been played; such runs are not ranked.

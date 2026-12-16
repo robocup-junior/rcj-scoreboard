@@ -62,3 +62,6 @@ logs/
 # User-uploaded media (robot photos)
 /media/
 test-results/
+
+# Database backups
+*.dump
