@@ -69,7 +69,6 @@
     shapes.filter((s) => s.kind === "marker").forEach((s) => {
       const m = svg("g", { transform: "translate(" + s.points[0][0] + " " + s.points[0][1] + ") rotate(" + s.angle + ")" }, g);
       svg("rect", { x: -MARKER_MM / 2, y: -MARKER_MM / 2, width: MARKER_MM, height: MARKER_MM, fill: s.colour }, m);
-      svg("path", { d: "M-6 0H6M2 -4L6 0L2 4", fill: "none", stroke: "#fff", "stroke-width": 1.5 }, m);
     });
     return g;
   }

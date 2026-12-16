@@ -5,9 +5,10 @@ A design's ``shapes`` is a list of
 
 ``{"kind": "pen" | "polyline" | "line" | "arc" | "area", "colour": "#hex", "width": mm, "points": [[x, y], ...]}``
 
-and the green marker ``{"kind": "marker", "colour": "#00a551", "points": [[x, y]], "angle": 0 | 90 | 180 | 270}``
-(a 25 mm square centred on the point, rules 3.6; its ``angle`` is the way the robot heads when it passes
-it: 0 right, 90 down, 180 left, 270 up, y grows downwards). Points are millimetres from the top left
+and the green marker ``{"kind": "marker", "colour": "#00a551", "points": [[x, y]], "angle": 0 <= degrees < 360}``
+(a 25 mm square centred on the point, rules 3.6, turned by ``angle`` so its sides lie along the line it sits
+beside; ``angle`` is also the way the robot heads when it passes it: 0 right, 90 down, 180 left, 270 up, y
+grows downwards). Points are millimetres from the top left
 corner. A ``line`` has two points, an ``arc`` three (its start, a point on it, its end: a circle arc
 through them), a ``polyline`` or ``pen`` two or more (a pen is a freehand polyline), an ``area`` three
 or more (a filled polygon; ``width`` is its outline, 0 for none). ``colour`` is any ``#rrggbb`` (the
@@ -28,7 +29,6 @@ LINE_KINDS = ("pen", "polyline", "line", "arc")
 KINDS = (*LINE_KINDS, "area")
 MARKER = "marker"
 MARKER_MM = 25
-MARKER_ANGLES = (0, 90, 180, 270)
 MARKER_GREEN = "#00a551"
 BLACK, WHITE = "#000000", "#ffffff"
 #: The named colours the editor offers as swatches; a custom colour is any other ``#rrggbb``.
@@ -87,20 +87,31 @@ def _colour(raw, default: str, where: str) -> str:
     return colour.lower()
 
 
+def marker_corners(shape: dict) -> list[tuple[float, float]]:
+    """The four corners of a marker, the square turned by its ``angle`` about its centre."""
+    half = MARKER_MM / 2
+    x, y = shape["points"][0]
+    cos, sin = (math.cos(math.radians(shape["angle"])), math.sin(math.radians(shape["angle"])))
+    return [
+        (x + u * cos - v * sin, y + u * sin + v * cos)
+        for u, v in ((-half, -half), (half, -half), (half, half), (-half, half))
+    ]
+
+
 def _marker(raw, where: str) -> dict:
     points = raw.get("points")
     if not isinstance(points, (list, tuple)) or len(points) != 1:
         raise DrawingError(f"{where}: a marker has one point.")
     angle = _number(raw.get("angle"), f"{where}: the angle")
-    if angle not in MARKER_ANGLES:
-        raise DrawingError(f"{where}: the angle of a marker is 0, 90, 180 or 270.")
+    if not 0 <= angle < 360:
+        raise DrawingError(f"{where}: the angle of a marker is from 0 up to 360 degrees.")
     if _colour(raw.get("colour"), MARKER_GREEN, where) != MARKER_GREEN:
         raise DrawingError(f"{where}: a marker is green.")
     return {
         "kind": MARKER,
         "colour": MARKER_GREEN,
         "points": [_point(points[0], where)],
-        "angle": int(angle),
+        "angle": angle,
     }
 
 
@@ -214,9 +225,14 @@ def _svg_shape(shape: dict) -> str:
     if shape["kind"] == MARKER:
         half = MARKER_MM / 2
         x, y = shape["points"][0]
+        turned = (
+            f' transform="rotate({_g(shape["angle"])} {_g(x)} {_g(y)})"'
+            if shape["angle"] % 90
+            else ""
+        )
         return (
             f'<rect x="{_g(x - half)}" y="{_g(y - half)}" width="{MARKER_MM}" '
-            f'height="{MARKER_MM}" fill="{colour}"/>'
+            f'height="{MARKER_MM}" fill="{colour}"{turned}/>'
         )
     if shape["kind"] == "area":
         outline = (

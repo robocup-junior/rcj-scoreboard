@@ -493,7 +493,7 @@
    }
   },
   {
-   "name": "along an arc",
+   "name": "along an arc: the marker turns with the tangent",
    "shapes": [
     {
      "kind": "arc",
@@ -521,15 +521,15 @@
    ],
    "expect": {
     "point": [
-     172.18,
-     30.01
+     171.89,
+     32.02
     ],
-    "angle": 180,
-    "side": "right"
+    "angle": 10.5,
+    "side": "left"
    }
   },
   {
-   "name": "a slanting line takes the nearer axis",
+   "name": "a slanting line: the marker lies along it",
    "shapes": [
     {
      "kind": "line",
@@ -553,10 +553,10 @@
    ],
    "expect": {
     "point": [
-     87.76,
-     211.64
+     90.44,
+     215.67
     ],
-    "angle": 0,
+    "angle": 326.3,
     "side": "left"
    }
   },
@@ -673,6 +673,125 @@
     ],
     "angle": 0,
     "side": "left"
+   }
+  },
+  {
+   "name": "a 45 degree line: the marker lies along it, touching its edge",
+   "shapes": [
+    {
+     "kind": "line",
+     "colour": "#000000",
+     "width": 15,
+     "points": [
+      [
+       0,
+       300
+      ],
+      [
+       300,
+       0
+      ]
+     ]
+    }
+   ],
+   "pointer": [
+    100,
+    170
+   ],
+   "expect": {
+    "point": [
+     100.86,
+     170.86
+    ],
+    "angle": 315,
+    "side": "left"
+   }
+  },
+  {
+   "name": "an arc further round: the marker follows the tangent there",
+   "shapes": [
+    {
+     "kind": "arc",
+     "colour": "#000000",
+     "width": 15,
+     "points": [
+      [
+       50,
+       150
+      ],
+      [
+       150,
+       50
+      ],
+      [
+       250,
+       150
+      ]
+     ]
+    }
+   ],
+   "pointer": [
+    80,
+    70
+   ],
+   "expect": {
+    "point": [
+     70.98,
+     59.7
+    ],
+    "angle": 318.8,
+    "side": "left"
+   }
+  },
+  {
+   "name": "a curve and a straight line: the junction decides which way it faces",
+   "shapes": [
+    {
+     "kind": "arc",
+     "colour": "#000000",
+     "width": 15,
+     "points": [
+      [
+       0,
+       150
+      ],
+      [
+       150,
+       50
+      ],
+      [
+       300,
+       150
+      ]
+     ]
+    },
+    {
+     "kind": "line",
+     "colour": "#000000",
+     "width": 15,
+     "points": [
+      [
+       150,
+       50
+      ],
+      [
+       150,
+       300
+      ]
+     ]
+    }
+   ],
+   "pointer": [
+    60,
+    90
+   ],
+   "expect": {
+    "point": [
+     65.63,
+     97.67
+    ],
+    "angle": 323.7,
+    "side": "right"
    }
   }
  ]

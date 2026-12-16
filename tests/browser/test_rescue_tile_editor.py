@@ -49,6 +49,7 @@ def _editor(page, context, live_server):
         page.mouse.click(*at(x_mm, y_mm))
 
     click.move = lambda x_mm, y_mm: page.mouse.move(*at(x_mm, y_mm))
+    click.at = at
     return click
 
 
@@ -94,18 +95,33 @@ def test_points_snap_to_the_10_mm_grid_until_snap_is_switched_off(page, context,
     click(33, 152)
     click(97, 148)
     assert _shapes(page)[0]["points"] == [[30, 150], [100, 150]]
-    page.get_by_label("Snap to 10 mm").uncheck()
+    page.get_by_role("checkbox", name="Snap to").uncheck()
     click(33, 40)
     click(97, 40)
     points = _shapes(page)[1]["points"]
     assert points[0][0] % 10 != 0 or points[1][0] % 10 != 0
 
 
+def test_the_snap_size_is_a_field_that_the_next_points_follow_and_the_browser_keeps(
+    page, context, live_server
+):
+    click = _editor(page, context, live_server)
+    size = page.get_by_label("Snap size in mm")
+    expect(size).to_have_value("10")
+    size.fill("25")
+    page.keyboard.press("l")
+    click(33, 152)
+    click(97, 148)
+    assert _shapes(page)[0]["points"] == [[25, 150], [100, 150]]
+    page.reload()
+    expect(page.get_by_label("Snap size in mm")).to_have_value("25")
+
+
 def test_a_point_near_the_border_snaps_onto_it_so_the_line_reaches_the_edge(
     page, context, live_server
 ):
     click = _editor(page, context, live_server)
-    page.get_by_label("Snap to 10 mm").uncheck()
+    page.get_by_role("checkbox", name="Snap to").uncheck()
     page.keyboard.press("l")
     click(2, 120)
     click(298, 120)
@@ -216,6 +232,73 @@ def test_the_marker_preview_snaps_beside_the_line_and_a_click_places_it_oriented
     expect(page.locator("[data-status]")).to_contain_text("Move next to a line")
     click(60, 60)
     assert len([s for s in _shapes(page) if s["kind"] == "marker"]) == 1
+
+
+def test_a_marker_beside_a_slanting_line_is_turned_with_it_and_has_no_arrow(
+    page, context, live_server
+):
+    click = _editor(page, context, live_server)
+    page.keyboard.press("l")
+    click(0, 300)
+    click(300, 0)
+    page.keyboard.press("m")
+    click.move(100, 170)
+    expect(page.locator("[data-ghost=snapped]")).to_have_count(1)
+    expect(page.locator("[data-ghost=snapped] path")).to_have_count(0)  # no arrow in the ghost
+    click(100, 170)
+    (marker,) = [s for s in _shapes(page) if s["kind"] == "marker"]
+    assert marker["angle"] % 90 == 45
+    expect(page.locator("[data-shape=marker] rect")).to_have_count(1)
+    expect(page.locator("[data-shape=marker] path")).to_have_count(0)  # nor in the drawn marker
+
+
+def test_the_next_part_of_a_polyline_and_an_arc_follows_the_pointer_before_the_click(
+    page, context, live_server
+):
+    click = _editor(page, context, live_server)
+    page.get_by_role("button", name="Polyline", exact=True).click()
+    click(50, 50)
+    click.move(150, 80)
+    path = page.locator("[data-preview-shape=polyline]")
+    expect(path).to_have_count(1)
+    first = path.get_attribute("d")
+    click.move(200, 120)
+    assert path.get_attribute("d") != first  # it moved with the pointer, nothing was clicked
+    assert len(_shapes(page)) == 0
+    page.keyboard.press("Escape")
+    page.keyboard.press("a")
+    click(50, 200)
+    click(100, 150)
+    click.move(150, 200)
+    expect(page.locator("[data-preview-shape=arc]")).to_have_count(1)
+    assert "A" in page.locator("[data-preview-shape=arc]").get_attribute(
+        "d"
+    )  # a curve, not a chord
+
+
+def test_right_click_and_backspace_take_the_last_point_back_and_a_bare_right_click_is_left_alone(
+    page, context, live_server
+):
+    click = _editor(page, context, live_server)
+    page.get_by_role("button", name="Polyline", exact=True).click()
+    for point in ((50, 50), (100, 50), (100, 100)):
+        click(*point)
+    click.move(150, 150)
+    path = page.locator("[data-preview-shape=polyline]")
+    assert path.get_attribute("d").count("L") == 3  # two points, three with the pointer
+    page.mouse.click(*click.at(150, 150), button="right")
+    assert path.get_attribute("d").count("L") == 2
+    page.keyboard.press("Backspace")
+    assert path.get_attribute("d").count("L") == 1
+    page.keyboard.press("Backspace")
+    expect(page.locator("[data-preview-shape]")).to_have_count(0)
+    assert len(_shapes(page)) == 0
+    # with nothing being drawn the page leaves the right click to the browser
+    prevented = page.evaluate(
+        """() => !document.querySelector('[data-canvas]').dispatchEvent(
+          new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))"""
+    )
+    assert prevented is False
 
 
 def test_the_editors_marker_snap_is_the_pythons_on_every_case(host_page, live_server):

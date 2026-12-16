@@ -9,7 +9,7 @@ from django.urls import reverse
 
 from rescue.elements import embed
 from rescue.elements.library import site_rows, types_for_stage
-from rescue.elements.schema import BUILTIN_TYPES
+from rescue.elements.schema import BUILTIN_TYPES, FLOOR_CHANGE
 from rescue.elements.seeds import seed_types
 from rescue.judge.perfect import MaximumScoreError, maximum_score
 from rescue.maps import format as map_format
@@ -134,6 +134,27 @@ def _grouped(groups: list[dict], league: str) -> dict:
     return {"defaults": [t for g in groups for t in g["types"]], "library": groups}
 
 
+def palette_groups(document: dict, library: dict) -> list[str]:
+    """The group names the palette lists, in the order it lists them: the map's own types first, then
+    the library's that the map does not hold, each under its group or ``Built in`` (the floor change)
+    or ``Other``. Mirrors ``groups()`` in ``static/js/rescue_editor_palette.js``. ``library`` is
+    filtered by the map's league (Entry maps use their league's types), so a Maze map never offers a
+    Line group."""
+    have = {t["id"] for t in document["types"]}
+    library_types = (t for g in library["library"] for t in g["types"] if t["id"] not in have)
+    names = (
+        t.get("group") or ("Built in" if t["id"] == FLOOR_CHANGE else "Other")
+        for t in (*document["types"], *library_types)
+    )
+    return list(dict.fromkeys(names))
+
+
+def _group_picker(document: dict, library: dict) -> dict:
+    """The context of the palette's group pick list: its choices and, ticked by default, all of them."""
+    names = palette_groups(document, library)
+    return {"palette_group_choices": [(g, g) for g in names], "palette_groups": names}
+
+
 def _fresh(doc: dict) -> bool:
     """Whether the map holds nothing but the built-in types and no element: a new map."""
     return not doc["elements"] and all(t["id"] in BUILTIN_TYPES for t in doc["types"])
@@ -221,6 +242,7 @@ def maze_builder_context(stage, document, *, map_row, locked) -> dict:
             stage, document, rule_set, layout, graph, cards, locked, library, map_row
         ),
         "cards": cards,
+        **_group_picker(page, library),
     }
 
 
@@ -264,6 +286,7 @@ def line_builder_context(stage, document, *, map_row, locked, user) -> dict:
         "map_document": page,
         "builder_environment": environment,
         "cards": cards,
+        **_group_picker(page, library),
         "tile_set_choices": choices,
         "tile_set": chosen,
         "tiles_url": reverse("rescue_tiles:library") if user.is_superuser else "",
@@ -313,6 +336,7 @@ def public_builder_context(kind: str) -> dict:
         "map_document": page,
         "builder_environment": environment,
         "cards": public_cards(document),
+        **_group_picker(page, library),
     }
     if kind == LINE:
         designs = palette.designs_for(document, None)

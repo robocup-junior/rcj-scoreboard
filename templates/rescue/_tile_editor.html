@@ -5,9 +5,9 @@
     <div class="btn-group" role="group" aria-label="Draw">
       <button type="button" class="btn btn-sm btn-outline-secondary" data-tool="select" aria-pressed="false" title="Select lines: click one or drag a box round several, then change their colour and width (C)">Select</button>
       <button type="button" class="btn btn-sm btn-outline-secondary" data-tool="pen" aria-pressed="false" title="Pen: drag to draw freehand (P)">Pen</button>
-      <button type="button" class="btn btn-sm btn-outline-secondary" data-tool="polyline" aria-pressed="false" title="Polyline: click each corner, Enter or double click to finish (B)">Polyline</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-tool="polyline" aria-pressed="false" title="Polyline: click each corner, Enter or double click to finish; right click or Backspace takes the last point back (B)">Polyline</button>
       <button type="button" class="btn btn-sm btn-outline-secondary" data-tool="line" aria-pressed="false" title="Straight line: click its two ends (L)">Line</button>
-      <button type="button" class="btn btn-sm btn-outline-secondary" data-tool="arc" aria-pressed="false" title="Arc: click its start, a point on it and its end (A)">Arc</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-tool="arc" aria-pressed="false" title="Arc: click its start, a point on it and its end; right click or Backspace takes the last point back (A)">Arc</button>
       <button type="button" class="btn btn-sm btn-outline-secondary" data-tool="area" aria-pressed="false" title="Filled area: click each corner, Enter or double click to fill (F)">Filled area</button>
       <button type="button" class="btn btn-sm btn-outline-secondary" data-tool="marker" aria-pressed="false" title="Green marker before an intersection: click beside the line (M)">Marker</button>
       <button type="button" class="btn btn-sm btn-outline-secondary" data-tool="eraser" aria-pressed="false" title="Eraser: click or drag over a shape to remove it (E)">Eraser</button>
@@ -18,7 +18,7 @@
     </div>
     <span class="tile-editor-field" data-applies role="status" aria-live="polite" title="What the colour and width below change">New lines</span>
     <label class="tile-editor-field">Width <input type="number" class="form-control form-control-sm" data-width value="15" min="1" max="60" step="1" aria-label="Width in mm"> mm</label>
-    <label class="tile-editor-field"><input type="checkbox" data-snap checked> Snap to 10 mm</label>
+    <span class="tile-editor-field" role="group" aria-label="Snap"><label><input type="checkbox" data-snap checked> Snap to</label> <input type="number" class="form-control form-control-sm" data-snap-size value="10" min="1" max="50" step="1" aria-label="Snap size in mm" title="The snap grid in mm; kept in this browser"> mm</span>
     <div class="btn-group" role="group" aria-label="Change the whole drawing">
       <button type="button" class="btn btn-sm btn-outline-secondary" data-action="mirror-x" title="Mirror left to right (H)">Mirror ↔</button>
       <button type="button" class="btn btn-sm btn-outline-secondary" data-action="mirror-y" title="Mirror top to bottom (V)">Mirror ↕</button>
@@ -54,7 +54,8 @@
       <li>The dots on the border are the edge points: where a line meets the tile's edge. A line near the edge snaps onto it. Neighbouring tiles must meet at the same point.</li>
       <li>Lines that touch are one track; its edge points are joined. Three or four of them make an intersection. A gap is two lines that each stop inside the tile, facing each other.</li>
       <li>A line may not end inside the tile unless it is a gap, or the tile is a start or end tile. A white line is only paint: it is not a line to follow; a line of any other colour is.</li>
-      <li>The marker tool shows where the marker will go: it snaps to the nearest line, on the side of the line the pointer is on, facing the way the robot travels (towards the nearest intersection). Away from every line it is grey and a click places nothing.</li>
+      <li>The marker tool shows where the marker will go: it snaps to the nearest line, on the side of the line the pointer is on, with its sides along the line (on a slanting line or a curve it is turned with the line's direction at that point). It faces the way the robot travels (towards the nearest intersection); that is stored with the marker and read by the route, so the marker needs no arrow. Away from every line it is grey and a click places nothing.</li>
+      <li>While you draw a polyline, arc or area, the next part follows the pointer in the colour and width you chose. Right click, or Backspace, takes the last point back (with nothing being drawn the right click is the browser's own menu). The Snap field sets the grid in mm for points and for the arrow keys (it is kept in this browser).</li>
       <li>An intersection goes straight ahead unless a green marker lies beside the line just before it: on the robot's left it turns left, on its right it turns right, one on each side is a dead end (the robot turns round).</li>
     </ul>
   </details>

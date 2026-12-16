@@ -2,6 +2,7 @@
 design's links become under it, and the site admin page's actions."""
 
 import json
+import math
 import re
 from pathlib import Path
 from types import SimpleNamespace
@@ -69,7 +70,8 @@ def test_shapes_are_canonicalized_to_hundredths_and_whole_numbers_and_a_missing_
         ([shape(width="15")], "must be a number"),
         ([{"kind": "line", "width": 15, "points": [[1, 2, 3], [4, 5]]}], "pair of numbers"),
         ([{"kind": "marker", "points": [[1, 1], [2, 2]], "angle": 0}], "a marker has one point"),
-        ([{"kind": "marker", "points": [[1, 1]], "angle": 45}], "0, 90, 180 or 270"),
+        ([{"kind": "marker", "points": [[1, 1]], "angle": 360}], "from 0 up to 360 degrees"),
+        ([{"kind": "marker", "points": [[1, 1]], "angle": -1}], "from 0 up to 360 degrees"),
         ([{"kind": "marker", "points": [[1, 1]], "angle": 0, "colour": "#000000"}], "is green"),
         ([{"kind": "marker", "points": [[1, 1]]}], "must be a number"),
         ("line", "list of at most"),
@@ -112,6 +114,21 @@ def test_an_area_may_have_no_outline_and_a_marker_is_green():
         "points": [[10.12, 20]],
         "angle": 90,
     }
+
+
+def test_a_marker_keeps_any_angle_and_is_drawn_turned_by_it():
+    (turned, upright) = drawing.canonical_shapes(
+        [
+            {"kind": "marker", "points": [[100, 100]], "angle": 33.456},
+            {"kind": "marker", "points": [[100, 100]], "angle": 180},
+        ]
+    )
+    assert turned["angle"] == 33.46 and upright["angle"] == 180
+    assert 'transform="rotate(33.46 100 100)"' in drawing.to_svg([turned])
+    assert "transform" not in drawing.to_svg([upright])  # a square turned by a half turn is the same
+    # a marker turned 45 degrees has a corner straight above its centre
+    corners = drawing.marker_corners({"points": [[100, 100]], "angle": 45})
+    assert min(y for _, y in corners) == pytest.approx(100 - 25 / 2 * 2**0.5)
 
 
 @pytest.mark.parametrize(
@@ -728,6 +745,45 @@ def test_a_marker_snaps_beside_the_nearest_line_facing_along_it(case):
         return
     assert (got["angle"], got["side"]) == (want["angle"], want["side"])
     assert got["point"] == pytest.approx(want["point"], abs=0.01)
+
+
+def test_a_marker_beside_a_slanting_line_lies_parallel_to_it_and_touches_its_edge():
+    line = shape(points=((0, 300), (300, 0)))  # 45 degrees, rising to the right
+    spot = markers.snap_marker(drawing.canonical_shapes([line]), (100, 170))
+    assert spot["angle"] % 90 == 45
+    # the marker's side runs along the line, so its distance to the line's axis is half the line's
+    # width plus half the marker's, measured across the line
+    mx, my = spot["point"]
+    across = abs((mx + my) - 300) / 2**0.5
+    assert across == pytest.approx(15 / 2 + drawing.MARKER_MM / 2, abs=0.05)
+
+
+def test_a_marker_on_an_arc_faces_along_the_circle_s_tangent_at_that_point():
+    arc = shape("arc", [(50, 150), (150, 50), (250, 150)])  # a circle of radius 100 about (150, 150)
+    for pointer in ((80, 70), (150, 30), (230, 80)):
+        spot = markers.snap_marker(drawing.canonical_shapes([arc]), pointer)
+        mx, my = spot["point"]
+        radial = math.degrees(math.atan2(my - 150, mx - 150))
+        # the heading is at a right angle to the radius through the marker
+        assert abs((spot["angle"] - radial) % 180 - 90) < 2.0
+
+
+def test_the_route_reads_the_hand_of_a_marker_turned_off_the_axes():
+    """A T whose bar slopes: the hand of a snapped marker on the stem is told from the exact heading."""
+    bar = shape(points=((0, 150), (300, 150)))
+    stem = shape(points=((150, 0), (150, 150)))
+    spot = markers.snap_marker(drawing.canonical_shapes([bar, stem]), (140, 60))
+    slanted = {
+        "kind": "marker",
+        "colour": drawing.MARKER_GREEN,
+        "points": [spot["point"]],
+        "angle": spot["angle"] + 10,  # still heading down, a little turned
+    }
+    routes = connections.design_routes({"kind": "drawing", "shapes": [bar, stem, slanted]})
+    assert {
+        "enter": connections.point("north", 150),
+        "exit": connections.point("west", 150),
+    } in routes
 
 
 def test_a_snapped_marker_is_read_by_the_route_as_the_hand_it_names():

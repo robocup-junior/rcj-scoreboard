@@ -9,18 +9,18 @@
   'use strict';
 
   var NS = 'http://www.w3.org/2000/svg';
-  var SIZE = 300, PAD = 12, GRID = 10, MARKER = 25, MIN_STEP = 2.5, EDGE_MAGNET = 4;
+  var SIZE = 300, PAD = 12, GRID = 10, MAX_GRID = 50, MARKER = 25, MIN_STEP = 2.5, EDGE_MAGNET = 4;
   var MAX_POINTS = 500, MAX_SHAPES = 500, MAX_MARKERS = 16, MAX_HISTORY = 200;
   var GREEN = '#00a551', BLACK = '#000000';
   var TOOLS = { c: 'select', p: 'pen', b: 'polyline', l: 'line', a: 'arc', f: 'area', m: 'marker', e: 'eraser' };
   var HINTS = {
     select: 'Select: click a line, or drag a box round several (Shift or Ctrl adds); then pick a colour or a width. Delete removes them, Escape lets go.',
     pen: 'Pen: drag over the tile.',
-    polyline: 'Polyline: click each corner; Enter or a double click finishes.',
+    polyline: 'Polyline: click each corner, the next segment follows the pointer; Enter or a double click finishes; right click or Backspace takes the last point back.',
     line: 'Line: click the two ends.',
-    arc: 'Arc: click its start, a point on it, then its end.',
-    area: 'Filled area: click each corner; Enter or a double click fills it.',
-    marker: 'Marker: move next to a line and click: it snaps beside the line, facing the way the robot travels.',
+    arc: 'Arc: click its start, a point on it, then its end; right click or Backspace takes the last point back.',
+    area: 'Filled area: click each corner; Enter or a double click fills it; right click or Backspace takes the last point back.',
+    marker: 'Marker: move next to a line and click: it snaps beside the line and lies along it, turned with the line.',
     eraser: 'Eraser: click or drag over a shape to remove it.'
   };
   var WORD = { north: 'top', east: 'right', south: 'bottom', west: 'left' };
@@ -32,6 +32,7 @@
     return node;
   }
   function round2(v) { return Math.round(v * 100) / 100; }
+  function round1(v) { return Math.round(v * 10) / 10; }
   function clamp(v) { return Math.max(0, Math.min(SIZE, v)); }
   function same(a, b) { return a[0] === b[0] && a[1] === b[1]; }
 
@@ -63,7 +64,10 @@
   }
   function hit(s, p, slack) {
     if (s.kind === 'marker') {
-      return Math.abs(p[0] - s.points[0][0]) <= MARKER / 2 + 2 && Math.abs(p[1] - s.points[0][1]) <= MARKER / 2 + 2;
+      // The pointer in the marker's own frame (the square turned by its angle).
+      var turn = -s.angle * Math.PI / 180, dx = p[0] - s.points[0][0], dy = p[1] - s.points[0][1];
+      var u = dx * Math.cos(turn) - dy * Math.sin(turn), v = dx * Math.sin(turn) + dy * Math.cos(turn);
+      return Math.abs(u) <= MARKER / 2 + 2 && Math.abs(v) <= MARKER / 2 + 2;
     }
     if (s.kind === 'area' && inside(p, s.points)) { return true; }
     var line = polyline(s);
@@ -81,6 +85,7 @@
     var roleField = form.querySelector('[name=role]');
     var widthInput = root.querySelector('[data-width]');
     var snapBox = root.querySelector('[data-snap]');
+    var snapSizeInput = root.querySelector('[data-snap-size]');
     var statusEl = root.querySelector('[data-status]');
     var joinsEl = root.querySelector('[data-joins]');
     var edgesEl = root.querySelector('[data-edges]');
@@ -97,7 +102,7 @@
 
     var defs = svgEl('defs', {}, svg);
     var pattern = svgEl('pattern', { id: 'tile-editor-grid', width: GRID, height: GRID, patternUnits: 'userSpaceOnUse' }, defs);
-    svgEl('path', { d: 'M' + GRID + ' 0V' + GRID + 'H0', fill: 'none', stroke: '#e8e2dc', 'stroke-width': 0.5 }, pattern);
+    var gridLines = svgEl('path', { d: 'M' + GRID + ' 0V' + GRID + 'H0', fill: 'none', stroke: '#e8e2dc', 'stroke-width': 0.5 }, pattern);
     svgEl('rect', { x: -PAD, y: -PAD, width: SIZE + 2 * PAD, height: SIZE + 2 * PAD, fill: '#f6f3ef', 'pointer-events': 'none' }, svg);
     svgEl('rect', { width: SIZE, height: SIZE, fill: '#fff', 'pointer-events': 'none' }, svg);
     var grid = svgEl('rect', { width: SIZE, height: SIZE, fill: 'url(#tile-editor-grid)', 'pointer-events': 'none' }, svg);
@@ -111,9 +116,23 @@
       statusEl.textContent = text;
       statusEl.classList.toggle('is-error', !!isError);
     }
+    // The snap size in mm (a whole number, 1 to MAX_GRID; 10 until the user sets another). It is kept in
+    // this browser, not in the design: it is how this person likes to draw.
+    var SNAP_KEY = 'rcj-tile-editor-snap-size';
+    function gridSize() {
+      var n = parseFloat(snapSizeInput.value);
+      return isNaN(n) ? GRID : Math.max(1, Math.min(MAX_GRID, Math.round(n)));
+    }
+    function drawGrid() {
+      var n = gridSize();
+      pattern.setAttribute('width', n);
+      pattern.setAttribute('height', n);
+      gridLines.setAttribute('d', 'M' + n + ' 0V' + n + 'H0');
+    }
+    try { var kept = window.localStorage.getItem(SNAP_KEY); if (kept) { snapSizeInput.value = kept; } } catch (e) { /* storage blocked: the default stays */ }
     function snap(p) {
       var q = [clamp(p[0]), clamp(p[1])];
-      if (snapBox.checked) { q = q.map(function (v) { return Math.round(v / GRID) * GRID; }); }
+      if (snapBox.checked) { q = window.RCJTileGeom.snapToGrid(q, gridSize()); }
       return q.map(function (v) {
         return v < EDGE_MAGNET ? 0 : v > SIZE - EDGE_MAGNET ? SIZE : round2(v);
       });
@@ -130,7 +149,6 @@
           var p = s.points[0];
           var g = svgEl('g', { transform: 'translate(' + p[0] + ' ' + p[1] + ') rotate(' + s.angle + ')', 'data-shape': 'marker' }, drawn);
           svgEl('rect', { x: -MARKER / 2, y: -MARKER / 2, width: MARKER, height: MARKER, fill: GREEN }, g);
-          svgEl('path', { d: 'M-6 0H6M2 -4L6 0L2 4', fill: 'none', stroke: '#fff', 'stroke-width': 1.5 }, g);
         } else if (s.kind === 'area') {
           svgEl('path', { d: shapeD(s), fill: s.colour, stroke: s.width ? s.colour : 'none', 'stroke-width': s.width, 'data-shape': 'area' }, drawn);
         } else {
@@ -156,11 +174,28 @@
       var g = svgEl('g', { transform: 'translate(' + at[0] + ' ' + at[1] + ') rotate(' + (spot ? spot.angle : 0) + ')',
         'data-ghost': state, opacity: spot ? 0.6 : 0.5 }, overlay);
       svgEl('rect', { x: -MARKER / 2, y: -MARKER / 2, width: MARKER, height: MARKER, fill: spot ? GREEN : '#9ca3af' }, g);
-      if (spot) { svgEl('path', { d: 'M-6 0H6M2 -4L6 0L2 4', fill: 'none', stroke: '#fff', 'stroke-width': 1.5 }, g); }
       if (state !== ghostState) {
         ghostState = state;
         say(spot ? HINTS.marker : 'Move next to a line.');
       }
+    }
+    // The shape being drawn as it will look: the points so far plus the pointer, in the chosen colour and
+    // width (half see-through). An arc with two points placed already curves through the pointer.
+    function renderPending() {
+      var pts = pending.concat([cursor]);
+      var look = { fill: 'none', stroke: colour, 'stroke-width': width(), 'stroke-opacity': 0.55, 'data-preview-shape': tool };
+      if (tool === 'area') {
+        if (pts.length >= 3) {
+          svgEl('path', { d: shapeD({ kind: 'area', points: pts }), fill: colour, 'fill-opacity': 0.4, stroke: 'none', 'data-preview-shape': 'area' }, overlay);
+        } else {
+          svgEl('path', { d: shapeD({ kind: 'polyline', points: pts }), fill: 'none', stroke: colour, 'stroke-width': 2, 'stroke-opacity': 0.55, 'data-preview-shape': 'area' }, overlay);
+        }
+      } else if (tool === 'arc' && pts.length === 3 && arcGeom(pts[0], pts[1], pts[2])) {
+        svgEl('path', Object.assign({ d: shapeD({ kind: 'arc', points: pts }) }, look), overlay);
+      } else {
+        svgEl('path', Object.assign({ d: shapeD({ kind: 'polyline', points: pts }) }, look), overlay);
+      }
+      pending.forEach(function (p) { svgEl('circle', { cx: p[0], cy: p[1], r: 3, fill: '#b54213' }, overlay); });
     }
     function renderOverlay() {
       overlay.textContent = '';
@@ -179,12 +214,7 @@
         }
         return;
       }
-      var pts = pending.concat(tool === 'eraser' || tool === 'marker' ? [] : [cursor]);
-      if (pending.length) {
-        svgEl('polyline', { points: pts.map(function (p) { return p.join(','); }).join(' '), fill: 'none',
-          stroke: '#b54213', 'stroke-width': 2, 'stroke-dasharray': '4 3' }, overlay);
-        pending.forEach(function (p) { svgEl('circle', { cx: p[0], cy: p[1], r: 3, fill: '#b54213' }, overlay); });
-      }
+      if (pending.length) { renderPending(); }
       svgEl('path', { d: 'M' + (cursor[0] - 6) + ' ' + cursor[1] + 'H' + (cursor[0] + 6) + 'M' + cursor[0] + ' ' +
         (cursor[1] - 6) + 'V' + (cursor[1] + 6), stroke: '#b54213', 'stroke-width': 1 }, overlay);
     }
@@ -348,6 +378,15 @@
       preview();
     }
 
+    // The point placed last of the line, arc or area being drawn (right click, Backspace). False when
+    // nothing is being drawn, so the key or the click keeps its usual meaning.
+    function takeBack() {
+      if (!pending.length || dragging || tool === 'pen' || tool === 'select' || tool === 'eraser' || tool === 'marker') { return false; }
+      pending.pop();
+      say(HINTS[tool]);
+      renderOverlay();
+      return true;
+    }
     function finish() {
       var area = tool === 'area';
       if (tool !== 'pen' && tool !== 'polyline' && !area) { return; }
@@ -439,18 +478,23 @@
       if (band) { endSelect(); }
       if (dragging) { dragging = false; finish(); }
     });
+    svg.addEventListener('contextmenu', function (e) { if (takeBack()) { e.preventDefault(); } });
     svg.addEventListener('dblclick', function () { if (tool === 'polyline' || tool === 'area') { finish(); } });
 
-    snapBox.addEventListener('change', function () {
-      grid.setAttribute('visibility', snapBox.checked ? 'visible' : 'hidden');
+    function showGrid() { grid.setAttribute('visibility', snapBox.checked ? 'visible' : 'hidden'); }
+    snapBox.addEventListener('change', showGrid);
+    snapSizeInput.addEventListener('input', function () {
+      drawGrid();
+      try { window.localStorage.setItem(SNAP_KEY, String(gridSize())); } catch (e) { /* storage blocked */ }
     });
+    snapSizeInput.addEventListener('change', function () { snapSizeInput.value = gridSize(); });
 
     function transform(move, turn) {
       if (!shapes.length) { return; }
       record();
       shapes = shapes.map(function (s) {
         var out = { kind: s.kind, colour: s.colour, points: s.points.map(move).map(function (q) { return q.map(round2); }) };
-        if (s.kind === 'marker') { out.angle = turn(s.angle); } else { out.width = s.width; }
+        if (s.kind === 'marker') { out.angle = round1(turn(s.angle)); } else { out.width = s.width; }
         return out;
       });
       changed();
@@ -509,7 +553,7 @@
         return;
       }
       if (e.target === svg && ARROWS[e.key]) {
-        var step = (e.shiftKey ? 5 : 1) * GRID;
+        var step = (e.shiftKey ? 5 : 1) * gridSize();
         cursor = [clamp(cursor[0] + ARROWS[e.key][0] * step), clamp(cursor[1] + ARROWS[e.key][1] * step)];
         raw = cursor;
         renderOverlay();
@@ -517,6 +561,8 @@
         place(snap(cursor));
       } else if (e.target === svg && e.key === 'Enter') {
         finish();
+      } else if (e.key === 'Backspace' && takeBack()) {
+        // one point back, like a right click
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && selected.length) {
         removeSelected();
       } else if (e.key === 'Escape') {
@@ -537,6 +583,8 @@
       e.preventDefault();
     });
 
+    drawGrid();
+    showGrid();
     setColour(BLACK);
     setRole(roleField.value || 'normal');
     setTool('line');

@@ -2,7 +2,8 @@
  * The palette: every element type available to the map (its own and the rest of `environment.library`),
  * grouped, as chips to arm (the number keys pick the n-th chip); arming one the map does not hold yet
  * embeds a copy of it (with its source and hash) first. For a Line map also the tile designs of the
- * chosen tile set.
+ * chosen tile set. The "Element groups" pick list hides the groups that are not ticked; the hidden
+ * names are kept in this browser per map kind (localStorage), so a new group shows up by default.
  *
  * Browser: window.RCJEditor.palette.
  */
@@ -19,6 +20,14 @@
     Object.keys(attrs || {}).forEach((k) => { if (attrs[k] !== false && attrs[k] !== undefined) node.setAttribute(k, attrs[k] === true ? "" : attrs[k]); });
     if (text !== undefined) node.textContent = text;
     return node;
+  }
+
+  function store() {
+    try {
+      return root.localStorage;
+    } catch (e) {
+      return null;
+    }
   }
 
   function swatch(type) {
@@ -73,11 +82,38 @@
       return Array.from(out.entries());
     }
 
+    // The groups the pick list hides, remembered per map kind in this browser (not in the map).
+    const hiddenKey = `rcj-palette-hidden-groups-${ed.doc.league}`;
+    const groupList = host.querySelector("[data-palette-groups] [data-picklist]");
+    const known = groupList ? Array.from(groupList.querySelectorAll('input[name="palette_groups"]'), (b) => b.value) : [];
+    let hidden = new Set();
+    try {
+      const kept = store();
+      const saved = kept && JSON.parse(kept.getItem(hiddenKey));
+      if (Array.isArray(saved)) hidden = new Set(saved.filter((g) => typeof g === "string"));
+    } catch (e) { /* unreadable: show every group */ }
+    if (groupList && groupList.picklist && hidden.size) groupList.picklist.set(known.filter((g) => !hidden.has(g)));
+    if (groupList) {
+      groupList.addEventListener("picklist:change", (ev) => {
+        const ticked = new Set(ev.detail.values);
+        // Names this map has no group for keep their stored choice.
+        hidden = new Set([...hidden].filter((g) => !known.includes(g)).concat(known.filter((g) => !ticked.has(g))));
+        try {
+          const s = store();
+          if (s) s.setItem(hiddenKey, JSON.stringify([...hidden]));
+        } catch (e) { /* storage full or blocked: the choice lasts until the page closes */ }
+        render();
+        sync();
+      });
+    }
+
     function render() {
       const holder = host.querySelector("[data-palette-types]");
       holder.replaceChildren();
       let n = 0;
-      groups().forEach(([name, list]) => {
+      const shown = groups().filter(([name]) => !hidden.has(name));
+      if (!shown.length) holder.appendChild(el("p", { class: "muted" }, "No group picked."));
+      shown.forEach(([name, list]) => {
         const box = el("div", { class: "med-group", "data-group": name });
         box.appendChild(el("p", { class: "med-group-name" }, name));
         list.forEach((t) => box.appendChild(chip(t, n++)));

@@ -40,15 +40,7 @@ def _path(points, x0: float, y0: float) -> str:
 def _shape(shape: dict, x0: float, y0: float) -> str:
     colour = shape["colour"]
     if shape["kind"] == drawing.MARKER:
-        half = drawing.MARKER_MM / 2
-        x, y = shape["points"][0]
-        corners = [
-            (x - half, y - half),
-            (x + half, y - half),
-            (x + half, y + half),
-            (x - half, y + half),
-        ]
-        return f"{_rgb(colour, 'rg')} {_path(corners, x0, y0)} h f"
+        return f"{_rgb(colour, 'rg')} {_path(drawing.marker_corners(shape), x0, y0)} h f"
     points = drawing.flatten(shape)
     if shape["kind"] == "area":
         outline = shape["width"]

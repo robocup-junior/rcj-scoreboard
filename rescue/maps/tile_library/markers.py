@@ -6,9 +6,10 @@
 A marker sits beside the line just before an intersection (rules 3.6), so the snapped marker
 
 * lies on the side of the line the pointer is on, touching the line's edge;
-* has the ``angle`` of the way the robot travels along that line, the nearest of the four ways a marker
-  can face (a diagonal line gives the nearer axis): towards the nearest junction of the drawing (a line
-  that ends on the side of another, or crosses it), or towards the tile's middle when there is none;
+* lies **along the line**: its sides are parallel to the line's tangent at that point (the circle's tangent
+  for an arc), and its ``angle`` is that direction, the way the robot travels: towards the nearest junction
+  of the drawing (a line that ends on the side of another, or crosses it), or towards the tile's middle
+  when there is none (an axis line gives 0, 90, 180 or 270, a diagonal or curved one any angle);
 * belongs to the line the pointer is nearest to, within :data:`SNAP_MM` of its edge, else there is no marker.
 
 ``side`` is the marker's hand as :func:`connections._marker_turn` reads it: the robot faces the
@@ -25,7 +26,6 @@ from rescue.maps.tile_library import connections, drawing
 #: A pointer this near the edge of a line (not its middle) snaps to it: a marker's middle ends up 12.5 mm out.
 SNAP_MM = 15
 CENTRE = (drawing.SIZE_MM / 2, drawing.SIZE_MM / 2)
-ANGLE_OF = {(1, 0): 0, (0, 1): 90, (-1, 0): 180, (0, -1): 270}
 
 
 def _clamp(value: float) -> float:
@@ -64,9 +64,23 @@ def _junctions(lines) -> list[tuple]:
     return out
 
 
+def _tangent(shape: dict, near, a, b) -> tuple[float, float]:
+    """The unit direction of ``shape``'s line at ``near`` (on the chord a-b of its polyline): the exact
+    tangent of the circle for an arc, else the direction of the segment."""
+    if shape["kind"] == "arc":
+        cx, cy, _ = drawing._circle(*shape["points"])
+        theta = math.atan2(near[1] - cy, near[0] - cx)
+        sign = 1 if drawing._turn(*shape["points"]) else -1
+        return -math.sin(theta) * sign, math.cos(theta) * sign
+    length = math.dist(a, b)
+    return (b[0] - a[0]) / length, (b[1] - a[1]) / length
+
+
 def snap_marker(shapes: list[dict], point) -> dict | None:
-    """``{"point": [x, y], "angle": 0 | 90 | 180 | 270, "side": "left" | "right"}`` for a marker
-    placed with the pointer at ``point`` on canonical ``shapes``, or None when no line is near."""
+    """``{"point": [x, y], "angle": degrees, "side": "left" | "right"}`` for a marker placed with the
+    pointer at ``point`` on canonical ``shapes``, or None when no line is near. The marker's sides lie
+    along the line (the tangent at the nearest point), and ``angle`` is that direction turned to
+    face the nearest junction."""
     lines = [(s, drawing.flatten(s)) for s in shapes if drawing.is_track(s)]
     best = None
     for shape, geom in lines:
@@ -74,33 +88,24 @@ def snap_marker(shapes: list[dict], point) -> dict | None:
             near = connections._near(point, a, b)
             gap = math.dist(point, near) - shape["width"] / 2
             if best is None or gap < best[0]:
-                best = (gap, near, a, b, shape["width"])
+                best = (gap, near, a, b, shape)
     if best is None or best[0] > SNAP_MM:
         return None
-    _, near, a, b, width = best
-    length = math.dist(a, b)
-    tangent = ((b[0] - a[0]) / length, (b[1] - a[1]) / length)
-    along = (
-        (1 if tangent[0] >= 0 else -1, 0)
-        if abs(tangent[0]) >= abs(tangent[1])
-        else (
-            0,
-            1 if tangent[1] >= 0 else -1,
-        )
-    )
+    _, near, a, b, shape = best
+    tangent = _tangent(shape, near, a, b)
     junctions = _junctions(lines)
     target = min(junctions, key=lambda j: math.dist(j, near)) if junctions else CENTRE
-    heading = max(
-        (along, (-along[0], -along[1])),
-        key=lambda h: h[0] * (target[0] - near[0]) + h[1] * (target[1] - near[1]),
-    )
+    toward = lambda h: h[0] * (target[0] - near[0]) + h[1] * (target[1] - near[1])  # noqa: E731
+    back = (-tangent[0], -tangent[1])
+    heading = back if toward(back) > toward(tangent) else tangent
     normal = (-tangent[1], tangent[0])
     if (point[0] - near[0]) * normal[0] + (point[1] - near[1]) * normal[1] < 0:
         normal = (-normal[0], -normal[1])
     hand = heading[0] * normal[1] - heading[1] * normal[0]
-    out = width / 2 + drawing.MARKER_MM / 2 * (abs(normal[0]) + abs(normal[1]))
+    out = shape["width"] / 2 + drawing.MARKER_MM / 2
+    angle = round(math.degrees(math.atan2(heading[1], heading[0])) % 360, 1)
     return {
         "point": [_clamp(near[0] + normal[0] * out), _clamp(near[1] + normal[1] * out)],
-        "angle": ANGLE_OF[heading],
+        "angle": int(angle) if angle.is_integer() else angle,
         "side": "left" if hand < 0 else "right",
     }

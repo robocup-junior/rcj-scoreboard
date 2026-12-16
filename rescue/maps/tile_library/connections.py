@@ -258,8 +258,12 @@ def _marker_turn(marker, track):
     """``(entry side, "left" | "right")`` of a ``marker`` shape on ``track``, or None when it does
     not sit beside the track's line."""
     p = marker["points"][0]
-    heading = HEADING[marker["angle"]]
-    entry = SIDE_OF_OUT[(-heading[0], -heading[1])]
+    angle = marker["angle"]
+    # The marker lies along its line, at any angle: the entry side is the nearest axis behind it,
+    # the hand is told from the exact heading.
+    axis = HEADING[round(angle / 90) % 4 * 90]
+    heading = HEADING.get(angle) or (math.cos(math.radians(angle)), math.sin(math.radians(angle)))
+    entry = SIDE_OF_OUT[(-axis[0], -axis[1])]
     reach, near = min((_nearest(p, g) for g in track.geoms), key=lambda r: r[0])
     if entry not in track.sides or reach > MARKER_REACH_MM:
         return None

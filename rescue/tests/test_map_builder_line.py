@@ -130,6 +130,7 @@ def test_the_palette_marks_the_designs_tagged_for_the_stages_rule_set(host_clien
     assert all(tagged[d.name] for d in mine.values())
     assert [value for value, _label in resp.context["tile_set_choices"]] == ["all", "tagged"]
     assert env["tileSet"] == "tagged"
+    assert ("Line common", "Line common") in resp.context["palette_group_choices"]
 
 
 def test_a_design_the_map_carries_that_the_library_lacks_is_still_offered(host_client, tournament):

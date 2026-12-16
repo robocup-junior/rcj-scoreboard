@@ -78,12 +78,10 @@ def _drawn_tile(shapes, size):
     scale = big / drawing.SIZE_MM
     img = Image.new("RGBA", (big, big), (255, 255, 255, 255))
     draw = ImageDraw.Draw(img)
-    half = drawing.MARKER_MM / 2
     for s in sorted(shapes, key=lambda s: s["kind"] != "area"):  # a fill never hides a line
         if s["kind"] == drawing.MARKER:
-            (x, y), *_ = s["points"]
-            box = [(x - half) * scale, (y - half) * scale, (x + half) * scale, (y + half) * scale]
-            draw.rectangle(box, fill=_rgba(s["colour"]))
+            corners = [(x * scale, y * scale) for x, y in drawing.marker_corners(s)]
+            draw.polygon(corners, fill=_rgba(s["colour"]))
             continue
         colour = _rgba(s["colour"])
         points = [(x * scale, y * scale) for x, y in drawing.flatten(s)]
