@@ -79,6 +79,23 @@ def test_upload_a_photo_through_the_capture_input_desktop(host_page, context, ro
     _upload_photo(host_page, tmp_path)
 
 
+# clause: IN-102, IN-103, IN-109
+def test_take_photo_opens_the_camera_and_highlights_the_saved_photo(host_page, context, robot_url):
+    _open(host_page, context, robot_url)
+    block = host_page.locator("[data-photo-block]").first
+    block.locator(".insp-camera").click()
+    overlay = host_page.locator(".camera-overlay")
+    expect(overlay.locator("video")).not_to_have_js_property("videoWidth", 0)
+    overlay.get_by_role("button", name="Take photo").click()
+    expect(block.locator("[data-photo-status]")).to_have_text("Photo 1 saved.")
+    link = block.locator("[data-photo-newest] a.just-saved")
+    expect(link.locator("[data-photo-number]")).to_have_text("1")
+    thumb = link.locator("img")
+    expect(thumb).to_have_js_property("complete", True)
+    expect(thumb).not_to_have_js_property("naturalWidth", 0)
+    assert Photo.objects.count() == 1
+
+
 def test_upload_a_photo_through_the_capture_input_on_a_phone(
     browser, live_server, smoke, robot_url, tmp_path
 ):

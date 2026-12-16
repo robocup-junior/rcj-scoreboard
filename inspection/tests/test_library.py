@@ -206,7 +206,12 @@ SOCCER_SLOTS = [
     {"key": "front", "label": "Front", "required": True},
     {"key": "bottom", "label": "Bottom", "required": True},
 ]
-ROBOT_SLOT = [{"key": "robot", "label": "Robot", "required": True}]
+
+
+# clause: IN-108
+def test_every_bundled_checklist_asks_for_top_front_and_bottom():
+    for entry in bundled():
+        assert [s["label"] for s in entry["photo_slots"]] == ["Top", "Front", "Bottom"], entry
 
 
 def test_reloading_restores_edited_slots_and_leaves_copies_alone(tournament):
@@ -228,13 +233,14 @@ def test_a_copy_and_an_update_carry_the_slots(tournament):
     import_bundled()
     row = site_rows().get(name="Rescue Line")
     [copy] = copy_to_tournament([row], tournament)
-    assert copy.photo_slots == ROBOT_SLOT and copy.team_photo is True
-    row.photo_slots = [*ROBOT_SLOT, {"key": "side", "label": "Side", "required": False}]
+    assert copy.photo_slots == SOCCER_SLOTS and copy.team_photo is True
+    row.photo_slots = [*SOCCER_SLOTS, {"key": "side", "label": "Side", "required": False}]
     row.team_photo = False
     row.save()
     update_from_library(copy)
     copy.refresh_from_db()
-    assert [s["key"] for s in copy.photo_slots] == ["robot", "side"] and copy.team_photo is False
+    assert [s["key"] for s in copy.photo_slots] == ["top", "front", "bottom", "side"]
+    assert copy.team_photo is False
 
 
 def _delete_url(row):

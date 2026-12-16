@@ -99,8 +99,11 @@ def photo_context(photos, day=None) -> dict:
 def slot_blocks(robot, slots, day=None):
     """The robot's photos by slot: one block per slot of ``slots`` (with ``missing`` set for a
     required slot that has no photo of ``day``) and the rest (the "Other photos", also the
-    photos of a slot the checklist no longer has)."""
+    photos of a slot the checklist no longer has). Every photo carries its ``number``: its place
+    among the robot's photos in upload order, the first one 1 (``photo_number``)."""
     photos = list(robot.photos.order_by("-created_at", "-pk"))
+    for index, photo in enumerate(photos):
+        photo.number = len(photos) - index
     keys = {slot["key"] for slot in slots}
     blocks = []
     for slot in slots:
@@ -113,6 +116,14 @@ def slot_blocks(robot, slots, day=None):
             }
         )
     return blocks, photo_context([p for p in photos if p.slot not in keys])
+
+
+def photo_number(photo) -> int:
+    """The robot photo's place among its robot's photos in upload order, as ``slot_blocks``
+    numbers them."""
+    return photo.robot.photos.filter(
+        Q(created_at__lt=photo.created_at) | Q(created_at=photo.created_at, pk__lte=photo.pk)
+    ).count()
 
 
 class _TeamMixin(CapabilityRequiredMixin):
@@ -644,10 +655,19 @@ class PhotoUploadView(_TeamMixin, View):
                 ).first()
             else:
                 recorded = inspections.filter(inspection_date=today).order_by("-pk").first()
-            asked = plan_of(recorded, self.plan).keys
+            asked_plan = plan_of(recorded, self.plan)
+            asked = asked_plan.keys
             is_other = photo.slot == Photo.SLOT_OTHER
             if not is_other and photo.slot not in asked and photo.slot not in self.plan.keys:
                 return self.fail("that photo is not asked for on this team's checklists.", robot)
+            slot_label = next(
+                (
+                    s["label"]
+                    for s in (*asked_plan.slots, *self.plan.slots)
+                    if s["key"] == photo.slot
+                ),
+                "",
+            )
             photo.robot = robot
             photo.inspection = recorded if is_other or photo.slot in asked else None
         else:
@@ -655,11 +675,19 @@ class PhotoUploadView(_TeamMixin, View):
             photo.team = self.team
         photo.thumbnail.save(form.thumbnail.name, form.thumbnail, save=False)
         photo.save()
+        number = photo_number(photo) if robot is not None else None
+        if robot is None:
+            saved = "Team photo saved"
+        elif is_other:
+            saved = f"Photo {number} saved"
+        else:
+            saved = f"{slot_label} photo saved"
         reduced = (
             f" (a reduced copy: the original was over {ROBOT_PHOTO_MAX_BYTES // (1024 * 1024)} MB)"
             if request.POST.get("reduced")
             else ""
         )
+        message = f"{saved}{reduced}."
         if _wants_json(request):
             return JsonResponse(
                 {
@@ -673,9 +701,11 @@ class PhotoUploadView(_TeamMixin, View):
                     )
                     + "?variant=thumb",
                     "reduced": bool(reduced),
+                    "number": number,
+                    "message": message,
                 }
             )
-        messages.success(request, f"{'Robot' if robot else 'Team'} photo saved{reduced}.")
+        messages.success(request, message)
         return self.redirect_to_team(robot)
 
 

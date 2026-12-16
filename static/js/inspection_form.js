@@ -1,9 +1,11 @@
 /* The inspection form and the photo uploads of the team page (templates/inspection/team_form.html,
    team.html). On the form: a number shows its limit ("≤ 1100 g") and turns red when it is
    exceeded, the result is prefilled from the items (all pass: Pass; any fail: Fail; else left as
-   it is) and the conditions box shows for Conditional. A photo uploads in place; Save waits until
-   every upload has ended, and an added photo alone counts as a change (leaving asks). The
-   functions above `init` have no DOM: inspection/tests/inspection_form.cjs runs them. */
+   it is) and the conditions box shows for Conditional. "Take photo" opens the live camera view of
+   camera.js where the browser has one. A photo uploads in place, numbered and briefly
+   highlighted; Save waits until every upload has ended, and an added photo alone counts as a
+   change (leaving asks). The functions above `init` have no DOM:
+   inspection/tests/inspection_form.cjs runs them. */
 (function (root) {
   "use strict";
 
@@ -178,16 +180,25 @@
       older.insertBefore(item, older.firstChild);
       box.hidden = false;
     }
+    if (previous) previous.classList.remove("just-saved");
     newest.textContent = "";
     var link = doc.createElement("a");
     link.href = data.url;
     link.target = "_blank";
     link.rel = "noopener";
+    link.className = "photo-link just-saved"; // a short highlight of the photo just saved
     var img = doc.createElement("img");
     img.src = data.thumb;
     img.alt = label;
     img.className = "photo-thumb";
     link.appendChild(img);
+    if (data.number) {
+      var badge = doc.createElement("span");
+      badge.className = "photo-num";
+      badge.setAttribute("data-photo-number", "");
+      badge.textContent = String(data.number);
+      link.appendChild(badge);
+    }
     newest.appendChild(link);
   }
 
@@ -224,7 +235,7 @@
       }
       addPhoto(block, data, block.getAttribute("data-label") || "");
       changes.photoAdded();
-      status.textContent = data.reduced ? "Photo added (a reduced copy)." : "Photo added.";
+      status.textContent = data.message;
       var missing = block.querySelector("[data-slot-missing]");
       if (missing) { // a required slot now has its photo of today
         missing.removeAttribute("data-slot-missing");
@@ -246,6 +257,18 @@
     photoForm.querySelectorAll("[data-photo-input]").forEach(function (input) {
       input.addEventListener("change", function () {
         if (input.files && input.files[0]) upload(photoForm, input.files[0], input);
+      });
+    });
+    // "Take photo" opens the page's camera view where the browser offers camera access (desktop
+    // included); elsewhere the capture input asks the device for a photo.
+    var camera = photoForm.querySelector(".insp-camera");
+    var capture = camera && camera.querySelector("[data-photo-input]");
+    if (!capture || !root.RCJCamera || !root.RCJCamera.supported()) return;
+    camera.addEventListener("click", function (event) {
+      event.preventDefault();
+      root.RCJCamera.photo({
+        onPhoto: function (file) { upload(photoForm, file, capture); },
+        fallback: "use Choose a file",
       });
     });
   });

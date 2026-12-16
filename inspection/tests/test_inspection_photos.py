@@ -4,6 +4,7 @@ import hashlib
 import io
 import os
 import pathlib
+import re
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -39,6 +40,15 @@ def team(league, profile):
     checklist.team_photo = True
     checklist.save()
     return TeamFactory(league=league)
+
+
+def _ask_slots(team):
+    checklist = ChecklistTemplate.objects.get(tournament=team.league.tournament)
+    checklist.photo_slots = [
+        {"key": key, "label": key.capitalize(), "required": False}
+        for key in ("top", "front", "bottom")
+    ]
+    checklist.save()
 
 
 def _url(team, name, **extra):
@@ -108,6 +118,39 @@ class TestUploadAndServe:
         )
         assert bad.status_code == 400 and bad.json()["ok"] is False
         assert Photo.objects.count() == 1
+
+    # clause: IN-109
+    @pytest.mark.parametrize(
+        ("robot", "slot", "message", "number"),
+        [
+            (1, "front", "Front photo saved.", 2),
+            (1, "", "Photo 2 saved.", 2),
+            (None, "", "Team photo saved.", None),
+        ],
+    )
+    def test_the_saved_message_names_the_photo(
+        self, inspector_client, team, robot, slot, message, number
+    ):
+        _ask_slots(team)
+        _post(inspector_client, team, slot="top")
+        extra = {"slot": slot} if slot else {}
+        body = inspector_client.post(
+            _url(team, "photo_upload"),
+            {"image": png(), **({"robot": robot} if robot else {}), **extra},
+            headers={"X-Requested-With": "fetch"},
+        ).json()
+        assert (body["message"], body["number"]) == (message, number)
+        page = _post(inspector_client, team, robot=robot, follow=True, **extra)
+        assert message.replace(" 2 ", " 3 ") in page.content.decode()
+
+    # clause: IN-108
+    def test_every_robot_photo_shows_its_number(self, inspector_client, team):
+        _ask_slots(team)
+        _post(inspector_client, team, slot="top")
+        _post(inspector_client, team)
+        _post(inspector_client, team)
+        page = inspector_client.get(robot_url(team)).content.decode()
+        assert sorted(re.findall(r"data-photo-number>(\d+)<", page)) == ["1", "2", "3"]
 
     def test_uploads_add_and_never_replace(
         self, inspector_client, team, django_capture_on_commit_callbacks

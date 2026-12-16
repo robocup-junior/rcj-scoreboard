@@ -5,7 +5,7 @@ import pytest
 from django.db import IntegrityError, transaction
 
 from core.tests.factories import TournamentFactory
-from inspection.checklists import seed_checklist
+from inspection.checklists import create_checklist, seed_checklist
 from inspection.models import ChecklistTemplate, ChecklistVersion
 from inspection.tests.factories import criteria_for
 
@@ -22,6 +22,16 @@ def test_seeding_a_template_keeps_the_library_criterion_keys(tournament, templat
     # Every seeded check comes back as exactly the library's Criterion.
     assert [item.criterion() for item in items] == list(expected)
     assert [item.position for item in items] == list(range(len(items)))
+
+
+# clause: IN-108
+def test_a_blank_checklist_offers_top_front_and_bottom(tournament):
+    checklist = create_checklist(tournament, name="Our own", sport="rescue")
+    assert [(s["label"], s["required"]) for s in checklist.photo_slots] == [
+        ("Top", False),
+        ("Front", False),
+        ("Bottom", False),
+    ]
 
 
 def test_a_name_is_used_once_per_tournament(tournament):
