@@ -2,7 +2,9 @@ name: ci
 
 # The full gate runs once a night on main, on the self-hosted runner, and never on a push or a
 # pull request: the repository is public, and only code merged to main (by the
-# rcj-scoreboard-maintainers team, after an approving review) runs on the runner. Deploys do not
+# rcj-scoreboard-maintainers team, after an approving review) runs on the runner. The
+# rcj-scoreboard-runners group enforces that: it serves only this workflow, sweeps.yml and
+# deploy.yml from refs/heads/main (see docs/deploy.md). Deploys do not
 # wait for it (deploy.yml); a red night means the last day's merges need a look.
 on:
   schedule:

@@ -51,9 +51,15 @@ House style matches `rcj-slot-manager`.
    checks out PR code.
    - Only the `rcj-scoreboard-maintainers` team can update `main`, through a
      pull request with one approving review (the repository's rulesets).
-   - The organization's `portainer-runners` runner group must allow public
-     repositories (*Organization settings → Actions → Runner groups*), or
-     every self-hosted job waits in the queue forever.
+   - The self-hosted jobs run in the organization's `rcj-scoreboard-runners`
+     runner group (`runner-5` and `runner-6` of the
+     robocup-junior/portainer-github-runner stack). Only this repository can
+     use it, and under *Workflow access* only its `ci.yml`, `sweeps.yml` and
+     `deploy.yml` on `refs/heads/main`, so a workflow file pushed on another
+     branch never gets a runner. A new workflow that needs the runner has to
+     be added there after it reaches `main`.
+   - `PORTAINER_WEBHOOK_URL` is a secret of the `production` environment,
+     which only `main` may deploy to.
 4. **Front with a TLS-terminating reverse proxy** (nginx/traefik/Caddy):
    - Forward to the stack's `APP_PORT` (default 8000).
    - Set `X-Forwarded-Proto` (and strip it from inbound requests). The
