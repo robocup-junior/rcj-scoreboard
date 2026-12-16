@@ -39,7 +39,8 @@ House style matches `rcj-slot-manager`.
    burst of clients; a `?timeout=` or `?max_entries=` in `CACHE_URL`
    overrides them.
 3. **Enable the stack webhook.** Stack → *Webhooks* → enable, copy the
-   URL into this repo's GitHub Actions secret `PORTAINER_WEBHOOK_URL`.
+   URL into the secret `PORTAINER_WEBHOOK_URL` of this repo's `production`
+   environment (*Settings → Environments*), which only `main` may deploy to.
    `.github/workflows/deploy.yml` POSTs to it on every push to `main`;
    Portainer then pulls and redeploys.
    The repository is public, and the self-hosted runner only runs code on
