@@ -143,7 +143,9 @@ uv run python scripts/check_file_size.py
 uv run python manage.py makemigrations --check --dry-run
 ```
 
-Pre-commit hooks (`.pre-commit-config.yaml`) run ruff and hygiene
+Pre-commit hooks (`.pre-commit-config.yaml`, run by
+[prek](https://github.com/j178/prek); enable them once with
+`uv run prek install`) run ruff and hygiene
 checks on every commit. CI does not run on pushes or pull requests: it runs
 once a night on `main` (`.github/workflows/ci.yml`), so run the gate above and
 `uv run pytest` before asking for a review, and record the run on Prehistoriq
