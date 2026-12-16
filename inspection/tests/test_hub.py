@@ -176,6 +176,42 @@ def test_host_default_shows_every_team_of_the_leagues_with_points(
     assert not any("Soccer Vision" in str(label) for label in labels)
 
 
+# clause: IN-101
+def test_the_match_filter_keeps_the_two_teams_of_a_match_of_the_day(
+    host_client, tournament, soccer
+):
+    import datetime
+
+    from core.models import tournament_tz
+    from core.tests.factories import StageFactory
+    from inspection.service import tournament_today
+    from soccer.tests.factories import MatchFactory
+
+    LeagueInspectionFactory(league=soccer, robots_per_team=1, mode="every_game")
+    stage = StageFactory(league=soccer, name="Round 1", stage_type="round_robin")
+    noon = datetime.datetime.combine(
+        tournament_today(tournament), datetime.time(12), tzinfo=tournament_tz(tournament)
+    )
+    first, second = (
+        MatchFactory(
+            stage=stage,
+            home_team=_team_in(soccer, home),
+            away_team=_team_in(soccer, away),
+            scheduled_start=noon + datetime.timedelta(hours=hours),
+        )
+        for home, away, hours in (("Alpha", "Bravo", 0), ("Charlie", "Delta", 1))
+    )
+    hub = url("inspection:hub", tournament, "soccer")
+    response = host_client.get(hub)
+    assert response.context["occasion_label"] == "Match"
+    assert [key for key, _ in response.context["occasion_choices"]] == [
+        f"match:{first.pk}",
+        f"match:{second.pk}",
+    ]
+    chosen = host_client.get(f"{hub}&occasion=match:{second.pk}")
+    assert sorted(row.team.name for row in chosen.context["rows"]) == ["Charlie", "Delta"]
+
+
 def test_an_inspector_sees_only_their_sport(client_for, tournament, soccer, rescue):
     for league in (soccer, rescue):
         LeagueInspectionFactory(league=league, robots_per_team=1, mode="once")

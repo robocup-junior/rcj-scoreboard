@@ -5,6 +5,7 @@ from urllib.parse import quote
 
 import pytest
 from django.urls import reverse
+from django.utils.html import escape
 
 from core.models import tournament_tz
 from core.tests.factories import TeamFactory
@@ -104,16 +105,35 @@ class TestPregame:
         assert Inspection.objects.get().occasion == KIND.key(first)
         assert match_needs(first) == []
 
+    # clause: IN-071
     def test_a_full_inspection_for_the_next_match(self, inspector_client, stage, team):
         first, second = two_matches(stage, team)
         page = inspector_client.get(form_url(team, first)).content.decode()
         assert f'name="occasion" value="{KIND.key(first)}"' in page
+        heading = f"Before match {first.label} ({first.home_label} vs {first.away_label})"
+        assert escape(heading) in page
         resp = inspector_client.post(robot_url(team), {**FULL_PASS, "occasion": KIND.key(first)})
-        assert resp.status_code == 302 and resp["Location"] == robot_url(team, saved=1)
         inspection = Inspection.objects.get()
+        assert resp.status_code == 302
+        assert resp["Location"] == robot_url(team, inspection=inspection.pk)
+        assert escape(heading) in inspector_client.get(resp["Location"]).content.decode()
         assert inspection.occasion == KIND.key(first) and inspection.inspected_by is not None
         assert inspection.results.count() > 5  # the normal full checklist
         assert match_needs(first) == [] and match_needs(second) == ["pregame_inspection"]
+
+    # clause: IN-071
+    def test_an_extra_inspection_counts_for_no_match(self, inspector_client, stage, team):
+        first, _ = two_matches(stage, team)
+        before_each = InspectionPoint.objects.get(league=stage.league, moment="before_each")
+        page = inspector_client.get(robot_url(team, new=1, point=before_each.pk)).content.decode()
+        assert "Extra inspection: it does not count for a match." in page
+        inspector_client.post(robot_url(team), {**FULL_PASS, "point": before_each.pk})
+        inspection = Inspection.objects.get()
+        assert (inspection.occasion, inspection.point) == ("", before_each)
+        assert match_needs(first) == ["pregame_inspection"]
+        assert KIND.block(first)  # the match still waits for its own inspection
+        page = inspector_client.get(robot_url(team)).content.decode()
+        assert "<td>Extra inspection</td>" in page
 
     def test_registering_ahead_for_a_later_match_is_a_deliberate_choice(
         self, inspector_client, stage, team
@@ -219,17 +239,14 @@ class TestHistoryAndCorrections:
         with unlogged_writes("test data: a played match"):
             Match.objects.filter(pk=match.pk).update(status=Match.Status.COMPLETED)
 
-    def test_a_plain_save_is_just_saved_and_listed_in_the_history(
-        self, inspector_client, stage, team
-    ):
+    def test_a_plain_save_is_the_daily_points_record(self, inspector_client, stage, team):
         first, _ = two_matches(stage, team)
         add_daily_point(stage.league)
         resp = inspector_client.post(robot_url(team), FULL_PASS, follow=True)
         page = resp.content.decode()
-        assert "Inspection saved for the robot (Pass)." in page
-        assert "does not count" not in page
-        inspection = Inspection.objects.get()
-        assert f"?robot=1&amp;inspection={inspection.pk}" in page  # listed in the history
+        assert "Checklist saved for the robot (Pass)." in page
+        assert "does not count" not in page and "Extra inspection" not in page
+        assert resp.context["entry"]["inspection"] == Inspection.objects.get()
         assert "pregame_inspection" in match_needs(first)  # the plain record is the daily point's
 
     def test_the_history_lists_pregame_inspections_with_their_match(
@@ -348,13 +365,14 @@ def test_the_pregame_count_needs_every_fielded_robot_inspected(profile, league, 
 
 class TestPlainRobotLink:
     """Q37: the robot's page in a "before each match" league lists its records; a form opens
-    only through "New inspection"."""
+    only through "Inspect for this match" or "Extra inspection"."""
 
     # clause: IN-04.q37-1
-    def test_a_record_today_shows_the_list_and_new_inspection_not_a_form(
+    # clause: IN-071
+    def test_a_record_today_shows_the_list_and_the_matches_still_to_inspect_not_a_form(
         self, inspector_client, stage, team
     ):
-        first, _ = two_matches(stage, team)
+        first, second = today_matches(stage, team)
         record = InspectionFactory(
             robot=team.robots.get(),
             occasion=KIND.key(first),
@@ -368,8 +386,9 @@ class TestPlainRobotLink:
         assert [h["inspection"] for h in resp.context["sections"][0]["history"]] == [record]
         assert f"?robot=1&amp;inspection={record.pk}" in page
         assert f"Before match {first.label}" in page
-        new_url = robot_url(team, new=1, occasion=KIND.key(first))
-        assert f'href="{new_url}">New inspection</a>' in page.replace("&amp;", "&")
+        new_url = robot_url(team, new=1, occasion=KIND.key(second))
+        assert f'href="{new_url}">Inspect for this match</a>' in page.replace("&amp;", "&")
+        assert f'occasion={quote(KIND.key(first))}"' not in page  # passed: nothing more to do
 
     # clause: IN-04.q37-2
     def test_new_inspection_opens_the_form_for_the_next_match(self, inspector_client, stage, team):

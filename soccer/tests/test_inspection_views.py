@@ -280,17 +280,15 @@ class TestRecording:
             page = html(inspector_client.get(url))
             assert "Robot 1" in page and "Robot 2" in page and "All robots" not in page
 
-    def test_save_lands_on_the_robot_overview_with_its_history(
-        self, inspector_client, profile, team
-    ):
+    # clause: IN-064
+    def test_save_lands_on_the_saved_record_read_only(self, inspector_client, profile, team):
         profile.robots_per_team = 2
         profile.save()
         resp = inspector_client.post(robot_url(team), FULL_PASS, follow=True)
-        assert resp.redirect_chain == [(robot_url(team, saved=1), 302)]
-        page = html(resp)
-        assert "Inspection saved for robot 1" in page
         inspection = Inspection.objects.get(robot__team=team)
-        assert f"?robot=1&amp;inspection={inspection.pk}" in page
+        assert resp.redirect_chain == [(robot_url(team, inspection=inspection.pk), 302)]
+        assert resp.templates[0].name == "inspection/team_record.html"
+        assert "Checklist saved for robot 1 (Pass)." in html(resp)
 
 
 class TestConditionsAndKicker:
@@ -317,7 +315,7 @@ class TestConditionsAndKicker:
             "Cover the gears",
         ]
         page = html(inspector_client.get(robot_url(team), follow=True))
-        assert "Inspection saved for the robot (Conditional, 2 conditions open)" in page
+        assert "Checklist saved for the robot (Conditional, 2 conditions open)." in page
 
     # clause: IN-04.ro-4
     def test_a_new_inspection_carries_no_condition_over(self, inspector_client, profile, team):

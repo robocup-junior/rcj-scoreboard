@@ -119,6 +119,9 @@ class SoccerOccasions(OccasionKind):
     def label(self, match) -> str:
         return f"match {match.label}"
 
+    def heading(self, match) -> str:
+        return f"match {match.label} ({match.home_label} vs {match.away_label})"
+
     def code(self, match) -> str:
         return match.code
 

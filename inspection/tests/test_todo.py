@@ -1,0 +1,47 @@
+"""The dashboard to-do counts the robots still to inspect before their next match or run."""
+
+import datetime
+
+import pytest
+
+from core.scopes import StaffSnapshot
+from core.setup.todo import TodoContext, league_todo
+from inspection.models import InspectionPoint
+from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
+from soccer.tests.factories import MatchFactory
+
+pytestmark = pytest.mark.django_db
+
+NOW = datetime.datetime(2026, 6, 10, 8, 0, tzinfo=datetime.UTC)
+
+
+def inspection_items(league):
+    ctx = TodoContext.load(
+        league.tournament, staff=StaffSnapshot(everything=True), now=NOW, leagues=[league]
+    )
+    return [item for item in league_todo(league, ctx=ctx) if item.step == "inspection_due"]
+
+
+# clause: IN-100
+def test_the_todo_counts_the_robots_not_inspected_for_their_next_match(stage):
+    league = stage.league
+    LeagueInspectionFactory(league=league, mode="every_game", robots_per_team=1)
+    pre = InspectionPoint.objects.get(league=league, moment="before_each")
+    start = NOW + datetime.timedelta(hours=2)
+    match = MatchFactory(stage=stage, scheduled_start=start)
+    robots = [RobotFactory(team=team, number=1) for team in (match.home_team, match.away_team)]
+
+    (item,) = inspection_items(league)
+    assert item.title == "2 robots need an inspection before their next match"
+    assert item.due == start
+
+    InspectionFactory(
+        robot=robots[0], point=pre, inspection_date=NOW.date(), occasion=f"match:{match.pk}"
+    )
+    (item,) = inspection_items(league)
+    assert item.title == "1 robot needs an inspection before their next match"
+
+    InspectionFactory(
+        robot=robots[1], point=pre, inspection_date=NOW.date(), occasion=f"match:{match.pk}"
+    )
+    assert inspection_items(league) == []
