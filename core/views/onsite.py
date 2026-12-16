@@ -30,7 +30,11 @@ from core.people.onsite_models import CheckinPoint
 from core.roles import Cap
 from core.shorturl import SiteAdminRequiredMixin
 from core.web.nav import safe_next_url
+from core.web.saved_filters import FilterSpec, clean_text, filter_bar_context, resolve_filters
 from core.web.ui import tab_items
+
+#: core.web.saved_filters list key of the desk.
+ONSITE_LIST = "onsite"
 
 #: The desk's "Show" filter: ``{key: (label, whether a row is shown)}``.
 SHOW = {
@@ -68,10 +72,17 @@ class _OnsiteMixin(CapabilityRequiredMixin):
 
 class OnsiteDeskView(TournamentLockedPostMixin, _OnsiteMixin, TemplateView):
     """``on-site/``: the accepted volunteers for one check-in point and day, each with a check-in
-    and a voucher button. ``point``, ``day``, ``show`` (:data:`SHOW`) and ``q`` (name or e-mail)
-    pick the rows."""
+    and a voucher button. ``point`` and ``day`` pick the desk; ``show`` (:data:`SHOW`) and ``q``
+    (name or e-mail) are the saved filter. The voucher is always of the picked day; a point with
+    a day of its own checks in on that day."""
 
     template_name = "people/onsite.html"
+
+    filter_spec = FilterSpec(
+        key=ONSITE_LIST,
+        fields={"q": clean_text, "show": lambda raw: raw if raw in SHOW and raw != "all" else None},
+        carry=("point", "day"),
+    )
 
     def get_context_data(self, **kwargs):
         tournament = self.tournament
@@ -79,18 +90,20 @@ class OnsiteDeskView(TournamentLockedPostMixin, _OnsiteMixin, TemplateView):
         points = list(tournament.checkin_points.all()) if tournament.checkin_enabled else []
         point = next((p for p in points if p.pk == _int(get.get("point"))), None)
         point = point or (points[0] if points else None)
-        day = point.day if point and point.day else pick_day(tournament, get.get("day"))
+        day = pick_day(tournament, get.get("day"))
         rows = []
         if point or tournament.vouchers_enabled:
             rows = desk_rows(tournament, point, day)
-        show = get.get("show") if get.get("show") in SHOW else "all"
-        query = get.get("q", "").strip().casefold()
+        state = resolve_filters(self.request, tournament, self.filter_spec)
+        show = state.values.get("show", "all")
+        query = state.values.get("q", "").casefold()
         shown = [
             row
             for row in rows
             if SHOW[show][1](row)
             and (query in row.person.full_name.casefold() or query in row.person.email.casefold())
         ]
+        show_texts = {key: label for key, (label, _) in SHOW.items()}
         return super().get_context_data(
             tabs=self.onsite_tabs("desk"),
             point=point,
@@ -102,8 +115,16 @@ class OnsiteDeskView(TournamentLockedPostMixin, _OnsiteMixin, TemplateView):
             day=day,
             day_choices=[(d.isoformat(), day_label(d)) for d in tournament_days(tournament)],
             show=show,
-            show_choices=[(key, label) for key, (label, _) in SHOW.items()],
-            query=get.get("q", "").strip(),
+            show_choices=list(show_texts.items()),
+            **filter_bar_context(
+                self.filter_spec,
+                state,
+                shown=len(shown),
+                total=len(rows),
+                noun="volunteer",
+                q_label="Name or e-mail",
+                choices=(("show", "Show", show_texts),),
+            ),
             rows=shown,
             total=len(rows),
             here=sum(row.checkin is not None for row in rows),

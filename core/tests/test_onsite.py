@@ -11,14 +11,16 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import PrivacyNotice
+from core.people import onsite
 from core.people.consent import BUILT_IN_NOTICE, consent_record, site_notice
 from core.people.models import Person
 from core.people.onsite import (
-    NOT_STATED,
+    DAY_NOT_STATED,
     OnsiteRefused,
     check_in,
     copy_site_points,
     desk_rows,
+    load_bundled,
     site_points,
 )
 from core.people.onsite_models import Checkin, CheckinPoint, VoucherIssue
@@ -78,8 +80,8 @@ def test_a_check_in_outside_the_stated_days_is_kept_with_a_warning(tour, volunte
     point = CheckinPoint.objects.create(tournament=tour, name="Each day", daily=True)
     posted = {"action": "checkin", "person": volunteer.pk, "point": point.pk}
 
-    assert NOT_STATED not in _desk(host, tour, **posted, day=_day(tour, 0).isoformat())
-    assert NOT_STATED in _desk(host, tour, **posted, day=_day(tour, 1).isoformat())
+    assert DAY_NOT_STATED not in _desk(host, tour, **posted, day=_day(tour, 0).isoformat())
+    assert DAY_NOT_STATED in _desk(host, tour, **posted, day=_day(tour, 1).isoformat())
     assert {c.day for c in Checkin.objects.filter(person=volunteer)} == {
         _day(tour, 0),
         _day(tour, 1),
@@ -94,10 +96,26 @@ def test_a_voucher_is_given_once_a_day(tour, volunteer, host):
     assert VoucherIssue.objects.filter(person=volunteer).count() == 2
 
 
+def test_at_a_point_with_its_own_day_the_voucher_is_of_the_picked_day(tour, volunteer, host):
+    training = CheckinPoint.objects.create(tournament=tour, name="Training", day=_day(tour, 0))
+    picked = _day(tour, 1).isoformat()
+    url = reverse("tournament:onsite", kwargs={"slug": tour.slug})
+
+    shown = host.get(url, {"point": training.pk, "day": picked})
+    assert shown.context["day_value"] == picked  # the voucher buttons post the picked day
+    _desk(host, tour, action="voucher", person=volunteer.pk, day=picked)
+    _desk(host, tour, action="checkin", person=volunteer.pk, point=training.pk, day=picked)
+
+    assert VoucherIssue.objects.get(person=volunteer).day == _day(tour, 1)
+    assert Checkin.objects.get(person=volunteer).day == _day(tour, 0)  # the point's own day
+
+
 def test_who_never_arrived_is_offered_as_no_show_from_the_second_day(tour, volunteer):
     point = CheckinPoint.objects.create(tournament=tour, name="Arrival")
     here = make_volunteer(tour)
     Checkin.objects.create(point=point, person=here, day=tour.start_date)
+    fed = make_volunteer(tour)  # never checked in, but collected a voucher: they helped
+    VoucherIssue.objects.create(person=fed, day=tour.start_date)
     tz = zoneinfo.ZoneInfo(tour.timezone)
 
     def offered(day):
@@ -107,6 +125,30 @@ def test_who_never_arrived_is_offered_as_no_show_from_the_second_day(tour, volun
     assert offered(_day(tour, 0)) == set()
     assert offered(_day(tour, 1)) == {volunteer.pk}
     assert Person.objects.filter(pk=volunteer.pk).exists()  # offered, never marked by itself
+
+
+def test_people_delete_refuses_someone_checked_in(tour, host):
+    added = PersonFactory(tournament=tour, status=Person.Status.APPROVED, applied_at=None)
+    point = CheckinPoint.objects.create(tournament=tour, name="Arrival")
+    Checkin.objects.create(point=point, person=added, day=tour.start_date)
+    url = reverse("tournament:person_delete", kwargs={"slug": tour.slug, "pk": added.pk})
+
+    response = host.post(url, follow=True)
+
+    assert "was checked in on site, so they cannot be deleted" in response.content.decode()
+    assert Checkin.objects.filter(person=added).exists()
+
+
+def test_a_default_another_request_added_meanwhile_is_skipped(monkeypatch):
+    CheckinPoint.objects.create(name="Arrival")  # added after this request read the list
+    monkeypatch.setattr(onsite, "site_points", CheckinPoint.objects.none)
+
+    assert load_bundled() == 2
+    assert sorted(CheckinPoint.objects.values_list("name", flat=True)) == [
+        "Arrival",
+        "Each day",
+        "Referee training",
+    ]
 
 
 def test_the_caterer_gets_counts_and_notes_without_names(tour, host):

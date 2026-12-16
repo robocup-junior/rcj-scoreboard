@@ -61,6 +61,7 @@ from core.people.csv_import import (
 from core.people.default_roles import default_keys_given_by, may_move_account
 from core.people.grid import attach_role_summaries, grid_groups
 from core.people.models import in_discipline
+from core.people.onsite import onsite_delete_refusal
 from core.people.referee_loss import (
     referee_delete_loss,
     referee_delete_refusal,
@@ -838,9 +839,9 @@ class PersonDeleteView(_PersonScopedMixin, ConfirmDeleteView):
 
     @cached_property
     def _refusal(self) -> str | None:  # once per request: the refusal page asks again
-        return referee_delete_refusal(self.object)
+        return referee_delete_refusal(self.object) or onsite_delete_refusal(self.object)
 
-    def check_deletable(self) -> str | None:  # a referee's match or seat keeps the person
+    def check_deletable(self) -> str | None:  # a referee's seat or an on-site record keeps them
         return self._refusal
 
     def form_valid(self, form):

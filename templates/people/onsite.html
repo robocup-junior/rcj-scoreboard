@@ -1,6 +1,6 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load ui picklist_tags tz %}
-{# The On site desk (core.views.onsite.OnsiteDeskView): the accepted volunteers for one check-in point and day, with check-in and voucher buttons. Needs tabs, point, point_choices, point_value, day, day_choices, day_value, show, show_choices, query, rows (core.people.onsite.DeskRow), total, here, expected, arrived, vouchers and no_show_offered. #}
+{# The On site desk (core.views.onsite.OnsiteDeskView): the accepted volunteers for one check-in point and day, with check-in and voucher buttons. Needs tabs, point, point_choices, point_value, day, day_choices, day_value, show, show_choices, the saved filter bar's state, chips and count_label, rows (core.people.onsite.DeskRow), total, here, expected, arrived, vouchers and no_show_offered. #}
 
 {% block tournament_content %}
 <h2 class="h4 mb-3">On site</h2>
@@ -15,25 +15,17 @@
     {% picklist "point" point_choices selected=point_value single=True popover="Point" label="Check-in point" id="onsite-point" %}
   </div>
   {% endif %}
-  {% if point.day %}
-  <input type="hidden" name="day" value="{{ day_value }}">
-  <div class="small text-muted">On {{ day|date:"D j M" }}</div>
-  {% else %}
   <div>
     <label>Day</label>
     {% picklist "day" day_choices selected=day_value single=True popover="Day" label="Day" id="onsite-day" %}
   </div>
+  {% if point.day %}
+  <div class="small text-muted">{{ point.name }} checks in on {{ point.day|date:"D j M" }}.{% if tournament.vouchers_enabled %} Vouchers are of the day picked.{% endif %}</div>
   {% endif %}
-  <div>
-    <label>Show</label>
-    {% picklist "show" show_choices selected=show single=True popover="Show" label="Show" id="onsite-show" %}
-  </div>
-  <div>
-    <label for="onsite-q">Name or e-mail</label>
-    <input id="onsite-q" name="q" type="search" class="form-control form-control-sm" placeholder="Search name or e-mail" value="{{ query }}" autocomplete="off">
-  </div>
-  <button type="submit" class="btn btn-sm btn-outline-secondary" data-auto-submit-fallback>Show</button>
+  <noscript><button type="submit" class="btn btn-sm btn-outline-secondary">Show</button></noscript>
 </form>
+{# The filter bar stays visible on an empty result, or a bad filter cannot be cleared. #}
+{% include "_saved_filter_bar.html" with controls="people/_onsite_filters.html" live=1 %}
 <p class="small mb-2" data-onsite-summary>
   {% if point %}{{ here }} of {{ total }} checked in at {{ point.name }}{% if point.daily %} on {{ day|date:"D j M" }}{% endif %}. {% endif %}{{ expected }} said they help on {{ day|date:"D j M" }}. {% if tournament.checkin_enabled %}{{ arrived }} arrived. {% endif %}{% if tournament.vouchers_enabled %}{{ vouchers }} got the voucher of the day.{% endif %}
 </p>

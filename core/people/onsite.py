@@ -21,6 +21,7 @@ import datetime
 from collections import Counter
 from dataclasses import dataclass
 
+from django.db import IntegrityError, transaction
 from django.db.models import Max
 from django.utils import timezone
 
@@ -29,12 +30,14 @@ from core.models.hours import tournament_tz
 from core.people.availability import day_picks, whole_day_hours
 from core.people.models import Person
 from core.people.onsite_models import Checkin, CheckinPoint, VoucherIssue
-from core.people.retract import retractable
+from core.people.retract import deletion_refusal
 
 #: The site's default points while its list is empty: (name, checked in each day).
 BUNDLED = (("Arrival", False), ("Each day", True), ("Referee training", False))
 
-NOT_STATED = "not in their stated times"
+#: Why a check-in is outside the volunteer's stated times (:func:`outside_stated`).
+DAY_NOT_STATED = "is not one of their stated days"
+HOURS_OUTSIDE = "is outside the hours they stated"
 
 
 class OnsiteRefused(Exception):
@@ -51,14 +54,20 @@ def next_position(points) -> int:
 
 
 def load_bundled() -> int:
-    """Add each bundled point the site's list lacks (by name); returns how many were added."""
+    """Add each bundled point the site's list lacks (by name); returns how many were added. A
+    default another request added meanwhile is skipped (the site's names are unique)."""
     have = set(site_points().values_list("name", flat=True))
     position = next_position(site_points())
     added = 0
     for name, daily in BUNDLED:
-        if name not in have:
-            CheckinPoint.objects.create(name=name, daily=daily, position=position + added)
-            added += 1
+        if name in have:
+            continue
+        try:
+            with transaction.atomic():
+                CheckinPoint.objects.create(name=name, daily=daily, position=position + added)
+        except IntegrityError:
+            continue
+        added += 1
     return added
 
 
@@ -116,21 +125,22 @@ def stated_hours(picks, day) -> tuple[bool | None, str]:
     return True, "" if times is None else f"{times[0]:%H:%M}-{times[1]:%H:%M}"
 
 
-def outside_stated(person, day, now=None, whole=False) -> bool:
-    """Whether checking ``person`` in on ``day`` (at ``now``, for today) falls outside the days
-    and hours they stated. Someone who stated no days is never outside."""
+def outside_stated(person, day, now=None, whole=False) -> str:
+    """Why checking ``person`` in on ``day`` (at ``now``, for today) falls outside the days and
+    hours they stated: :data:`DAY_NOT_STATED` or :data:`HOURS_OUTSIDE`; ``""`` when it does not.
+    Someone who stated no days is never outside."""
     picks = day_picks(person, whole=whole)
     expected, _ = stated_hours(picks, day)
     if expected is None:
-        return False
+        return ""
     if not expected:
-        return True
+        return DAY_NOT_STATED
     times = picks[day]
     tournament = person.tournament
     if times is None or day != local_today(tournament, now):
-        return False
+        return ""
     clock = timezone.localtime(now, tournament_tz(tournament)).time()
-    return not times[0] <= clock <= times[1]
+    return "" if times[0] <= clock <= times[1] else HOURS_OUTSIDE
 
 
 @dataclass
@@ -180,7 +190,7 @@ def desk_rows(tournament, point, day, *, now=None) -> list[DeskRow]:
                 voucher=vouchers.get(person.pk),
                 expected=expected,
                 hours=hours,
-                no_show=offer and person.pk not in arrived and retractable(person),
+                no_show=offer and person.pk not in arrived and deletion_refusal(person) is None,
             )
         )
     return rows
@@ -198,8 +208,9 @@ def check_in(point, person, day, by, now=None) -> str:
             f"{person.full_name} was checked in at {point.name} on {day_label(found.day)} already."
         )
     Checkin.objects.create(point=point, person=person, day=day, by=by)
-    if outside_stated(person, day, now):
-        return f"{person.full_name} is checked in, but {day_label(day)} is {NOT_STATED}."
+    if reason := outside_stated(person, day, now):
+        when = "now" if reason == HOURS_OUTSIDE else day_label(day)
+        return f"{person.full_name} is checked in, but {when} {reason}."
     return ""
 
 
@@ -218,6 +229,22 @@ def give_voucher(person, day, by) -> None:
 
 def take_voucher_back(person, day) -> bool:
     return VoucherIssue.objects.filter(person=person, day=day).delete()[0] > 0
+
+
+def onsite_delete_refusal(person) -> str | None:
+    """Why deleting ``person`` from People is refused: a check-in or a food voucher recorded
+    under their name (a record of the tournament); None when there is none."""
+    work = []
+    if person.checkins.exists():
+        work.append("was checked in on site")
+    if person.vouchers.exists():
+        work.append("collected a food voucher")
+    if not work:
+        return None
+    return (
+        f"{person.full_name} {' and '.join(work)}, so they cannot be deleted. Take those back "
+        "on the On site desk first."
+    )
 
 
 def catering_counts(tournament) -> tuple[list[tuple[str, int]], list[str], int, int]:
