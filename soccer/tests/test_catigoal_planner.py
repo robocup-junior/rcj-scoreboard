@@ -77,7 +77,7 @@ class TestMatches:
         assert (first.home_goals, first.away_goals) == (None, None)
         assert first.home_team_cid and first.away_team_cid
         assert first.stage_round_index == 1
-        assert first.referees == (("Fabian", "Weller"), ("Paulo", "Torda"), ("Daniel", "Vellone"))
+        assert first.referees == (("Referee", "062"), ("Referee", "057"), ("Referee", "059"))
 
     def test_bye_is_a_canonical_win_and_placeholders_are_dropped(self):
         matches, warnings = _matches("RCJI25", points_win=3)

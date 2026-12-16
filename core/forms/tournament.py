@@ -36,7 +36,10 @@ _DATE_RANGE_END = forms.DateInput(attrs={"type": "date", "data-date-range": "end
 # the same ones: edit leaves out "Start from" and the region, which only make sense at creation.
 _SETTINGS_SECTIONS = (
     ("Basics", ("name", "slug", "region", "description")),
-    ("Dates and hours", ("start_date", "end_date", "day_starts_at", "day_ends_at", "timezone")),
+    (
+        "Dates and hours",
+        ("start_date", "end_date", "day_starts_at", "day_ends_at", "timezone", "goes_live_on"),
+    ),
     ("Start from", ("start_from", "copy_from")),
     ("Setup options", ("is_public", "default_roles", "default_roles_for_self_added")),
     ("People", ("people_source", "slot_manager_season")),
@@ -46,6 +49,7 @@ _SETTINGS_FIELDS = [
     "slug",
     "start_date",
     "end_date",
+    "goes_live_on",
     "day_starts_at",
     "day_ends_at",
     "timezone",
@@ -89,12 +93,14 @@ class TournamentSettingsForm(forms.ModelForm):
         widgets = {
             "start_date": _DATE_RANGE_START,
             "end_date": _DATE_RANGE_END,
+            "goes_live_on": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
             **_DAY_WINDOW_WIDGETS,
             "description": forms.Textarea(attrs={"rows": 3}),
             "people_source": PickList(single=True, label="People come from"),
         }
         labels = {
             **_DAY_WINDOW_LABELS,
+            "goes_live_on": "Go-live date for five-minute backups",
             "is_public": "Public tournament",
             "default_roles_for_self_added": (
                 "Also for people who signed up or were invited by a volunteer"
@@ -102,6 +108,11 @@ class TournamentSettingsForm(forms.ModelForm):
         }
         help_texts = {
             **_DAY_WINDOW_HELP,
+            "goes_live_on": (
+                "Optional. Choose a tournament day to request database backups every five minutes "
+                "from the day before it through the day after the tournament. "
+                "The server operator must enable the backup schedule."
+            ),
             "slug": (
                 "Part of the tournament's web address. Changing it breaks links you already shared."
             ),
@@ -168,6 +179,10 @@ class TournamentSettingsForm(forms.ModelForm):
 
     def clean(self):
         cleaned = super().clean()
+        live = cleaned.get("goes_live_on")
+        start, end = cleaned.get("start_date"), cleaned.get("end_date")
+        if live and start and end and not start <= live <= end:
+            self.add_error("goes_live_on", "Choose a date during the tournament.")
         if "slot_manager_season" in self.fields and (
             cleaned.get("people_source") != Tournament.PeopleSource.SLOT_MANAGER
         ):

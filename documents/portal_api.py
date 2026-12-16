@@ -6,15 +6,16 @@ View as team); every write runs under the tournament lock and is audited by the 
 
 import json
 
-from django.http import FileResponse, Http404, JsonResponse
+from django.http import Http404, JsonResponse
 from django.urls import reverse
 from django.views.generic import View
 
 from core.archive import locks_tournament
 from core.roles import Cap
+from documents.file_serving import serve_file
 from documents.forms import AnswerImageUploadForm
 from documents.models import Submission, SubmissionFile, SubmissionImage, items_for_team
-from documents.portal import TeamPortalMixin, answer_file_url
+from documents.portal import TeamPortalMixin, answer_file_info
 from documents.submit import (
     AnswerRejected,
     remove_answer_file,
@@ -107,16 +108,18 @@ class AnswerView(_DraftEndpoint):
 
 
 class AnswerFileView(_DraftEndpoint):
-    """POST multipart ``question_id`` and ``file``: keep the file as the draft answer (format and
-    size checked first). 200 ``{"name", "size", "url", "revision"}``. GET ``?question_id=``
-    downloads the draft file."""
+    """POST multipart ``question_id`` and ``file``: keep the file as a draft answer (format, size
+    and the question's number of files checked first). 200 ``{"id", "name", "size", "url",
+    "view_url", "kind", "revision"}``. GET ``?question_id=&file=`` downloads that draft file,
+    or with ``&inline=1`` shows it when the browser can."""
 
     http_method_names = ["get", "post"]
 
     def get(self, request, *args, **kwargs):
         question_id = request.GET.get("question_id")
-        if not question_id:
-            return _error("Name the question_id.")
+        file_id = request.GET.get("file", "")
+        if not question_id or not file_id.isdecimal():
+            return _error("Name the question_id and the file.")
         if not items_for_team(self.team, on=True).filter(pk=self.kwargs["pk"]).exists():
             raise Http404
         stored = SubmissionFile.objects.filter(
@@ -124,15 +127,15 @@ class AnswerFileView(_DraftEndpoint):
             submission__document__pk=self.kwargs["pk"],
             submission__document__league=self.team.league,
             question_id=question_id,
+            pk=file_id,
         ).first()
         if stored is None:
             raise Http404
         try:
-            return FileResponse(
-                stored.file.open("rb"), filename=stored.original_name, as_attachment=True
-            )
+            file = stored.file.open("rb")
         except FileNotFoundError as exc:
             raise Http404("The file is missing from storage.") from exc
+        return serve_file(request, file, stored.file.name, stored.original_name)
 
     @locks_tournament
     def post(self, request, *args, **kwargs):
@@ -146,21 +149,12 @@ class AnswerFileView(_DraftEndpoint):
             stored, revision = upload_answer_file(self.submission, question_id, upload)
         except AnswerRejected as exc:
             return _error(str(exc))
-        return JsonResponse(
-            {
-                "name": stored.original_name,
-                "size": stored.file.size,
-                "url": answer_file_url(
-                    self.tournament, self.team, self.submission.document, question_id
-                ),
-                "revision": revision,
-            }
-        )
+        info = answer_file_info(self.tournament, self.team, self.submission.document, stored)
+        return JsonResponse({**info, "revision": revision})
 
 
 class AnswerFileRemoveView(_DraftEndpoint):
-    """POST ``{"question_id"}``: remove the draft file of that question. 200
-    ``{"revision"}``."""
+    """POST ``{"question_id", "file_id"}``: remove that draft file. 200 ``{"revision"}``."""
 
     @locks_tournament
     def post(self, request, *args, **kwargs):
@@ -168,10 +162,11 @@ class AnswerFileRemoveView(_DraftEndpoint):
             return refusal
         data = self.json_body(request)
         question_id = data.get("question_id") if data else None
-        if not isinstance(question_id, str):
-            return _error("Send the question_id.")
+        file_id = data.get("file_id") if data else None
+        if not isinstance(question_id, str) or not isinstance(file_id, int):
+            return _error("Send the question_id and the file_id.")
         try:
-            revision = remove_answer_file(self.submission, question_id)
+            revision = remove_answer_file(self.submission, question_id, file_id)
         except AnswerRejected as exc:
             return _error(str(exc))
         return JsonResponse({"revision": revision})
