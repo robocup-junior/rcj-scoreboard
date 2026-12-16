@@ -2,18 +2,19 @@ name: sweeps
 
 # The exhaustive archive-lock and access-matrix sweeps, the link crawls and the migration
 # tests (marked `sweep` by conftest.py) take more than twice the CPU of the whole ci.yml gate.
-# Running them after every push slowed the next push's gate on the shared runner, so they run
-# nightly on main instead, and on demand ("Run workflow", any branch) for a change that touches
-# routes, permissions, navigation or migrations.
+# They run nightly on main, after ci.yml. There is no "Run workflow" button: in a public
+# repository only code merged to main runs on the self-hosted runner.
 on:
   schedule:
     - cron: "0 2 * * *"
-  workflow_dispatch:
 
-# One sweeps run at a time across all branches: the runners share one host's CPUs, and two or
+permissions:
+  contents: read
+
+# ci and sweeps share one host's CPUs, so their nightly runs queue behind each other: two or
 # three sweeps side by side each ran past the timeout. `queue: max` keeps every waiting run.
 concurrency:
-  group: sweeps
+  group: nightly
   cancel-in-progress: false
   queue: max
 
@@ -25,7 +26,7 @@ jobs:
     # usually 1) and the run was cancelled with 314 of 891 tests done.
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       # Same Postgres setup as the ci.yml tests job (see the comment there).
       - name: Start Postgres
@@ -52,7 +53,7 @@ jobs:
             --format "{{(index .NetworkSettings.Networks \"$NET\").IPAddress}}")
           echo "DATABASE_URL=postgres://postgres:postgres@$PG_IP:5432/rcj_scoreboard_ci" >> "$GITHUB_ENV"
 
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
         with:
           python-version: "3.14"
           enable-cache: true

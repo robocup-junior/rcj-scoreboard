@@ -5,6 +5,9 @@ from __future__ import annotations
 import datetime
 from dataclasses import dataclass
 
+from django.db.models import DateTimeField, ExpressionWrapper, F
+from django.db.models.functions import Coalesce
+
 from core.models import Stage
 from soccer.models import Match, ScheduleTemplate, SoccerStageConfig
 from soccer.schedule.grid import resolve_anchor
@@ -24,7 +27,8 @@ class MatchTiming:
 
 
 def effective_match_duration(match: Match) -> datetime.timedelta:
-    """Resolve the match override, league override, then tournament default."""
+    """Resolve the match override, league override, then tournament default.
+    ``match_finish_expression`` is its SQL copy for queries; change both together."""
     if match.duration is not None:
         return match.duration
     league = match.stage.league
@@ -32,6 +36,20 @@ def effective_match_duration(match: Match) -> datetime.timedelta:
     if override is not None and override.match_duration is not None:
         return override.match_duration
     return league.tournament.schedule_template.default_match_duration
+
+
+def match_finish_expression() -> ExpressionWrapper:
+    """When a ``Match`` row finishes, as a query expression: its start plus
+    ``effective_match_duration``, so a query can find a match of any length by its end."""
+    return ExpressionWrapper(
+        F("scheduled_start")
+        + Coalesce(
+            "duration",
+            "stage__league__schedule_overrides__match_duration",
+            "stage__league__tournament__schedule_template__default_match_duration",
+        ),
+        output_field=DateTimeField(),
+    )
 
 
 def league_slot(league) -> datetime.timedelta:

@@ -30,6 +30,7 @@ from core.scopes import can
 from core.teams.contacts import linked_teams
 from core.web.nav import safe_next_url
 from core.web.ui import tab_items
+from documents.file_serving import file_kind
 from documents.models import Document, Submission, items_for_team
 from documents.submit import status_of
 
@@ -103,13 +104,27 @@ OPEN_STATUSES = ("missing", "draft", "changed")
 _HANDED_IN = ("submitted", "late", "changed")
 
 
-def answer_file_url(tournament, team, config, question_id) -> str:
-    """The download of the draft file a team gave as the answer to ``question_id``."""
+def answer_file_info(tournament, team, config, stored) -> dict:
+    """What the team page and the upload endpoint tell about the draft file ``stored``: its id,
+    name and size, the download ``url``, the ``view_url`` that shows it inline and its ``kind``
+    (``documents.file_serving.file_kind``)."""
+    try:
+        size = stored.file.size
+    except OSError:
+        size = None
     base = reverse(
         "portal:answer_file",
         kwargs={"slug": tournament.slug, "team_pk": team.pk, "pk": config.pk},
     )
-    return f"{base}?question_id={question_id}"
+    url = f"{base}?question_id={stored.question_id}&file={stored.pk}"
+    return {
+        "id": stored.pk,
+        "name": stored.original_name,
+        "size": size,
+        "url": url,
+        "view_url": f"{url}&inline=1",
+        "kind": file_kind(stored.original_name),
+    }
 
 
 def document_rows(team):
