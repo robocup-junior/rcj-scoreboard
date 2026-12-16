@@ -3,18 +3,23 @@
 import csv
 import json
 import re
+from collections import defaultdict
 from io import TextIOWrapper
+from shutil import copyfileobj
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from django.apps import apps
+from django.core.files.storage import default_storage
 from django.core.serializers.json import DjangoJSONEncoder
+from django.db.models import Q
 from django.template.loader import render_to_string
 from django.utils import timezone
 
 from core.activity.audit import scoped_models
 from core.activity.page import tournament_entries
 from core.csv_safe import csv_safe
-from core.models import Team, tournament_tz
+from core.models import Team, User, tournament_tz
+from documents.models import Review, SubmissionImage, SubmissionVersion
 
 # The same scope paths that keep a tournament's Activity page separate. A model or field
 # added later (e.g. a token, contact address or free-text note) stays out until it is listed
@@ -31,9 +36,22 @@ _FIELDS = {
     "core.PlaceOverride": "stage team place",
     "core.QualifyOverride": "stage team qualifies",
     "core.TeamEvent": "tournament name kind starts_at ends_at status public published_at",
+    "documents.Document": "tournament league name description requirement default_deadline deadline_zone late_policy late_penalty_percent counts_toward_ranking ranking_weight scoring order max_length blocks",
+    "documents.ReviewBlock": "document client_key title weight order",
+    "documents.ReviewQuestion": "review_block client_key title description scale_least scale_most required levels order",
+    "documents.Submission": "team document enabled public deadline penalty_percent submitted_at late",
+    "documents.SubmissionVersion": "submission saved_at late answers files",
+    "documents.SubmissionImage": "submission question_id file access_key",
+    "documents.Review": "submission reviewer scores comments submitted_at reviewed_version conflict_declared_at unassigned_at",
     "documents.RankingSettings": "league documents_mode normalize_to_best overall",
     "inspection.Robot": "team number name",
     "inspection.Inspection": "robot inspection_date result occasion cleared_at cleared_how",
+}
+
+# Exported models the Activity page does not scope, with their path to the tournament.
+_EXTRA_SCOPES = {
+    SubmissionVersion: "submission__team__league__tournament",
+    SubmissionImage: "submission__team__league__tournament",
 }
 
 # What tournament.json leaves out on purpose, and why: a model label leaves out the whole model,
@@ -49,9 +67,9 @@ SETUP = "venue or admin setup (screens, badges, calendar, permissions), not a co
 MAIL = "mail content, recipient addresses or delivery state"
 TOKEN = "secret link code or access token"
 PERSONAL = "personal data of a volunteer or team member; the copy leaves out contact records"
-UPLOAD = "uploaded file; the copy leaves out uploaded files"
+UPLOAD = "uploaded file; of the uploads, the copy keeps only the files teams handed in"
 UI_STATE = "editor or dashboard state"
-JUDGING = "document or interview judging: rubrics, reviewers, scores and comments about teams"
+JUDGING = "interview judging; the copy keeps document hand-ins and their reviews"
 INSPECTION_SETUP = "inspection setup; each exported inspection keeps its result"
 
 _LEFT_OUT = {
@@ -126,9 +144,9 @@ _LEFT_OUT = {
     "core.NotifiedItemState": MAIL,
     "core.OrganizerRequest": "a user's request to create the tournament, with their message",
     "core.UserPreference": UI_STATE,
-    "documents.DocumentType": JUDGING,
-    "documents.SubmissionImage": UPLOAD,
-    "documents.SubmissionVersion": "earlier versions of team answers: free text by team members",
+    "documents.DocumentType": "template a document is copied from; each document keeps its own questions and rubric",
+    "documents.SubmissionImage.uploaded_at": BOOKKEEPING,
+    "documents.SubmissionVersion.saved_by": ACCOUNT,
     "core.BadgeKind": SETUP,
     "core.BadgeLayout": SETUP,
     "core.CustomBadge": "names printed on badges for people without a role: personal data",
@@ -158,16 +176,20 @@ _LEFT_OUT = {
     "core.TournamentMembership": ACCOUNT,
     "core.VolunteerEvent": "volunteer sign-up choices, not a competition record",
     "documents.CabinetFile": UPLOAD,
-    "documents.Document": JUDGING,
-    "documents.DocumentSettings": JUDGING,
-    "documents.Review": JUDGING,
-    "documents.ReviewAssignment": JUDGING,
-    "documents.ReviewBlock": JUDGING,
-    "documents.ReviewOffer": JUDGING,
-    "documents.ReviewQuestion": JUDGING,
-    "documents.Reviewer": JUDGING,
-    "documents.Submission": "team answers: free text written by team members",
-    "documents.SubmissionFile": UPLOAD,
+    "documents.Document.linked_files": "Cabinet files the description links to; the copy leaves out the Cabinet",
+    "documents.Document.type": "template the document was copied from; only Update from template reads it",
+    "documents.DocumentSettings": "switch for reviewer conflict checks, not a competition record",
+    "documents.Review.reopened_at": BOOKKEEPING,
+    "documents.Review.changed_at": "when a resubmission touched the review; the daily digest reads it",
+    "documents.Review.conflict_reason": PRIVATE_NOTE,
+    "documents.Review.reopen_requested_at": "a pending ask to reopen the review",
+    "documents.Review.updated_at": BOOKKEEPING,
+    "documents.ReviewAssignment": "who is to review which team; each exported review names its reviewer",
+    "documents.ReviewOffer": "how many teams someone offers to review; each exported review names its reviewer",
+    "documents.Reviewer": ACCOUNT,
+    "documents.Submission.answers": "the live draft; each submitted version is exported",
+    "documents.Submission.answer_revisions": "save times of the live draft's answers",
+    "documents.SubmissionFile": "the live draft's files; each submitted version lists its files, which the ZIP holds",
     "inspection.Robot.created_at": BOOKKEEPING,
     "inspection.Inspection.inspected_by": ACCOUNT,
     "inspection.Inspection.cleared_by": ACCOUNT,
@@ -204,7 +226,8 @@ def register(sport, provider):
 def catalog():
     """Exported fields by model label, left-out entries with reasons, and each model's scope
     path, including the sports'."""
-    fields_by_model, left_out, scopes = _FIELDS.copy(), _LEFT_OUT.copy(), scoped_models()
+    fields_by_model, left_out = _FIELDS.copy(), _LEFT_OUT.copy()
+    scopes = scoped_models() | _EXTRA_SCOPES
     for provider in _providers.values():
         fields_by_model.update(provider.FIELDS)
         left_out.update(provider.LEFT_OUT)
@@ -212,13 +235,47 @@ def catalog():
     return fields_by_model, left_out, scopes
 
 
-def _records(tournament):
+def _handed_in(tournament):
+    """Filters by model label that keep only what was handed in and submitted, and the storage
+    names of the files teams handed in. A team's live draft and a review not yet submitted stay
+    out. Every version is a Submit; an inline image is in when a version's answer text shows it
+    (its key is in the image's URL)."""
+    path = "submission__team__league__tournament"
+    names, texts = set(), defaultdict(list)
+    versions = SubmissionVersion.objects.filter(**{path: tournament})
+    for submission_id, answers, files in versions.values_list(
+        "submission_id", "answers", "files"
+    ).iterator():
+        names.update(file["name"] for file in files)
+        texts[submission_id].append(json.dumps(answers))
+    images = SubmissionImage.objects.filter(**{path: tournament}).values_list(
+        "pk", "submission_id", "access_key", "file"
+    )
+    shown = {
+        pk: name
+        for pk, submission_id, key, name in images.iterator()
+        if any(key in text for text in texts.get(submission_id, ()))
+    }
+    names.update(shown.values())
+    only = {
+        "documents.Submission": Q(submitted_at__isnull=False),
+        "documents.Review": Q(submitted_at__isnull=False),
+        "documents.SubmissionImage": Q(pk__in=list(shown)),
+    }
+    return only, sorted(names)
+
+
+def _records(tournament, only):
     fields_by_model, _left_out, scopes = catalog()
     for label, fields in fields_by_model.items():
         model = apps.get_model(label)
         path = scopes[model]
         filters = {"pk": tournament.pk} if path == "self" else {path: tournament}
-        rows = model.objects.filter(**filters).order_by("pk").values("id", *fields.split())
+        rows = (
+            model.objects.filter(only.get(label, Q()), **filters)
+            .order_by("pk")
+            .values("id", *fields.split())
+        )
         for row in rows.iterator():
             if label == "core.Tournament":
                 row["award_scoring"] = _without_reasons(row["award_scoring"])
@@ -260,6 +317,21 @@ def _audit_rows(tournament, tz):
         )
 
 
+def _reviewer_rows(tournament, submitted):
+    # Named as the review screens name them for organizers: the full name, else the e-mail.
+    reviews = Review.objects.filter(submitted, submission__team__league__tournament=tournament)
+    for user in User.objects.filter(pk__in=reviews.values("reviewer")).order_by("pk").iterator():
+        yield user.pk, user.get_full_name() or user.email
+
+
+def _files(archive, names):
+    # Under their storage names, which tournament.json lists in each version's files and
+    # each inline image's file.
+    for name in names:
+        with default_storage.open(name) as source, archive.open(name, "w") as member:
+            copyfileobj(source, member)
+
+
 def _csv(archive, name, headers, rows):
     with (
         archive.open(name, "w") as member,
@@ -295,6 +367,7 @@ def write_export(file, tournament):
     generated = timezone.now().astimezone(tz).isoformat(timespec="seconds")
     archived = tournament.archived_at
     teams = Team.objects.filter(league__tournament=tournament).order_by("league__order", "name")
+    only, handed_in_files = _handed_in(tournament)
     with ZipFile(file, "w", compression=ZIP_DEFLATED) as archive:
         archive.writestr(
             "README.md",
@@ -315,6 +388,12 @@ def write_export(file, tournament):
         )
         _csv(
             archive,
+            "reviewers.csv",
+            "id name",
+            _reviewer_rows(tournament, only["documents.Review"]),
+        )
+        _csv(
+            archive,
             "audit.csv",
             "when actor_id action model object_id source operation changed_fields",
             _audit_rows(tournament, tz),
@@ -327,10 +406,11 @@ def write_export(file, tournament):
             TextIOWrapper(member, encoding="utf-8") as stream,
         ):
             stream.write("[")
-            for index, record in enumerate(_records(tournament)):
+            for index, record in enumerate(_records(tournament, only)):
                 if index:
                     stream.write(",")
                 stream.write("\n")
                 json.dump(record, stream, cls=DjangoJSONEncoder, ensure_ascii=False)
             stream.write("\n]\n")
         _standings(archive, tournament, generated)
+        _files(archive, handed_in_files)

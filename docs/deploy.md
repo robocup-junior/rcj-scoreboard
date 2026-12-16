@@ -171,9 +171,13 @@ House style matches `rcj-slot-manager`.
 
 ## Notes for the tournament export release (#646)
 
-Archive reminders are sent as a new mail kind (`OutboundEmail.kind` `archive_prompt`). Until the
-first production deploy the choice lives in core `0001_initial`, not in a new migration. Choices
-are not stored in the database, so a database that already has core `0001` applied works as it is.
+Archive reminders are sent as a new message kind (`OutboundEmail.kind` `archive_prompt`), added by
+core migration `0004_outboundemail_archive_prompt_kind`. Choices are not stored in the database,
+so `migrate` records the migration without changing a table.
+
+The tournament ZIP now holds judging: each submitted version of a team's document answers, the
+files and inline images it handed in (under `documents/`), and each submitted review with its
+reviewer's name in `reviewers.csv`. A download can be much larger than before.
 
 ## Notes for the backups release (#644)
 

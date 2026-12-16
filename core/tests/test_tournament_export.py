@@ -6,11 +6,14 @@ from datetime import datetime, time
 from io import BytesIO, StringIO
 from zipfile import ZipFile
 
+import pytest
 from django.apps import apps
+from django.core.files.base import ContentFile
 from django.urls import reverse
+from django.utils import timezone
 
 from core.models import TeamFollow, Tournament, tournament_tz
-from core.setup.tournament_export import catalog
+from core.setup.tournament_export import catalog, write_export
 from core.teams.contact_retention import archive_tournament
 from core.tests.factories import (
     FieldFactory,
@@ -18,22 +21,39 @@ from core.tests.factories import (
     StageEntryFactory,
     StageFactory,
     TeamFactory,
+    UserFactory,
 )
 from core.tests.team_contact_messaging_helpers import _contact
+from documents.models import SubmissionImage
+from documents.tests.factories import ReviewFactory, SubmissionFactory, SubmissionFileFactory
 from rescue.tests.factories import RescueRunFactory
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, report_match
+
+
+def unzip(data):
+    with ZipFile(BytesIO(data)) as archive:
+        return {name: archive.read(name).decode() for name in archive.namelist()}
 
 
 def download(client, tournament):
     response = client.get(reverse("tournament:export", args=[tournament.slug]))
     assert response.status_code == 200
     assert "no-store" in response["Cache-Control"]
-    with ZipFile(BytesIO(b"".join(response.streaming_content))) as archive:
-        return {name: archive.read(name).decode() for name in archive.namelist()}
+    return unzip(b"".join(response.streaming_content))
+
+
+def export(tournament):
+    file = BytesIO()
+    write_export(file, tournament)
+    return unzip(file.getvalue())
 
 
 def rows(files, name):
     return list(csv.DictReader(StringIO(files[name])))
+
+
+def records(files, model):
+    return [r for r in json.loads(files["tournament.json"]) if r["model"] == model]
 
 
 def test_archived_handoff_links_assignments_results_and_audit(host_client, tournament, stage):
@@ -58,6 +78,7 @@ def test_archived_handoff_links_assignments_results_and_audit(host_client, tourn
         "standings/IR-overall.html",
         "matches.csv",
         "teams.csv",
+        "reviewers.csv",
         "referee-assignments.csv",
         "audit.csv",
         "tournament.json",
@@ -112,6 +133,78 @@ def test_rescue_run_is_in_the_model_dump_and_internal_ranking(host_client, tourn
     assert rows(files, "runs.csv")[0]["score"] == "37"
     assert team.name in files[f"standings/RL-stage-{stage.pk}.html"]
     assert team.name in files["standings/RL-overall.html"]
+
+
+def test_only_what_a_team_handed_in_is_in_with_its_files(tournament, league, settings, tmp_path):
+    """Each Submit's answers, its files and the inline images its text shows are in; the live
+    draft and a hand-in never submitted are not."""
+    settings.MEDIA_ROOT = tmp_path
+    submission = SubmissionFactory(team=TeamFactory(league=league))
+    handed_in = SubmissionFileFactory(submission=submission, file__data=b"handed-in file")
+    shown = SubmissionImage.objects.create(
+        submission=submission, question_id="q1", file=ContentFile(b"shown image", name="a.png")
+    )
+    submission.answers = {"q1": f'<img src="/t/documents/images/{shown.access_key}/">'}
+    submission.submitted_at = timezone.now()
+    submission.save()
+    version = submission.record_version()
+    draft_file = SubmissionFileFactory(submission=submission, file__data=b"draft file")
+    draft_image = SubmissionImage.objects.create(
+        submission=submission, question_id="q1", file=ContentFile(b"draft image", name="b.png")
+    )
+    submission.answers = {
+        "q1": f'Draft text <img src="/t/documents/images/{draft_image.access_key}/">'
+    }
+    submission.save()
+    SubmissionFactory(
+        team=TeamFactory(league=league),
+        document=submission.document,
+        answers={"q1": "Never handed in"},
+    )
+    files = export(tournament)
+    assert [r["pk"] for r in records(files, "documents.Submission")] == [submission.pk]
+    (kept,) = records(files, "documents.SubmissionVersion")
+    assert kept["pk"] == version.pk and kept["fields"]["answers"] == version.answers
+    assert [r["pk"] for r in records(files, "documents.SubmissionImage")] == [shown.pk]
+    assert files[handed_in.file.name] == "handed-in file"
+    assert files[shown.file.name] == "shown image"
+    assert draft_file.file.name not in files and draft_image.file.name not in files
+    full = "".join(files.values())
+    assert "Draft text" not in full and "Never handed in" not in full
+
+
+def test_only_submitted_reviews_are_in(tournament, league):
+    submission = SubmissionFactory(team=TeamFactory(league=league), submitted_at=timezone.now())
+    submitted = ReviewFactory(
+        submission=submission,
+        scores={"1": 4},
+        comments={"overall": "Clear poster"},
+        submitted_at=timezone.now(),
+    )
+    ReviewFactory(submission=submission, comments={"overall": "Half-written note"})
+    files = export(tournament)
+    (review,) = records(files, "documents.Review")
+    assert review["pk"] == submitted.pk
+    assert review["fields"]["scores"] == {"1": 4}
+    assert review["fields"]["comments"] == {"overall": "Clear poster"}
+    assert [row["id"] for row in rows(files, "reviewers.csv")] == [str(submitted.reviewer.pk)]
+    assert "Half-written note" not in "".join(files.values())
+
+
+@pytest.mark.parametrize(
+    ("first_name", "last_name", "shown"),
+    [("Ada", "Lovelace", "Ada Lovelace"), ("", "", "reviewer@example.test")],
+)
+def test_reviewers_are_named_as_the_review_screens_name_them(
+    tournament, league, first_name, last_name, shown
+):
+    """Organizers see a reviewer's full name, or the e-mail address when no name is set."""
+    reviewer = UserFactory(
+        email="reviewer@example.test", first_name=first_name, last_name=last_name
+    )
+    submission = SubmissionFactory(team=TeamFactory(league=league), submitted_at=timezone.now())
+    ReviewFactory(submission=submission, reviewer=reviewer, submitted_at=timezone.now())
+    assert rows(export(tournament), "reviewers.csv") == [{"id": str(reviewer.pk), "name": shown}]
 
 
 def tournament_models():

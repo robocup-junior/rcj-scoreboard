@@ -166,12 +166,17 @@ open. Add an entry (with its date) whenever a decision is made or changed.
 ## Tournament downloads
 
 Hosts can download a private ZIP from Tournament settings before or after archiving.
-The copy includes internal results, referee names and assignments. The audit CSV
-lists actions, actor and object IDs, and changed field names. It leaves out record
-descriptions and field values, which may contain personal data even after deletion.
-The JSON snapshot includes selected competition fields and excludes login credentials,
-contact records, private notes and uploaded files. Updates and deletions on the server
-cannot change a copy a host has downloaded.
+The copy includes internal results, referee names and assignments, every submitted
+version of a team's document answers with the files and inline images it handed in,
+and every submitted review with its scores, comments and reviewer name (the full name,
+or the e-mail address when no name is set, as the review pages show organizers). The
+owner decided on 2026-12-16 that judging is part of the competition record. Drafts and
+reviews not yet submitted stay out. The audit CSV lists actions, actor and object IDs,
+and changed field names. It leaves out record descriptions and field values, which may
+contain personal data even after deletion. The JSON snapshot includes selected
+competition fields and excludes login credentials, contact records, private notes and
+other uploaded files. Updates and deletions on the server cannot change a copy a host
+has downloaded.
 
 ## Open
 
