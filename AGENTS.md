@@ -17,6 +17,10 @@
 - docs/ARCHITECTURE.md says where code lives. Put a new module in its domain's package, not at the top level of an app.
 - A source file is at most 1,000 lines (`scripts/check_file_size.py`, run in CI).
 
+## Migrations
+
+- Production runs every migration, so a model change gets a new migration (`uv run python manage.py makemigrations`). Never edit, fold or delete a migration that is on `main`.
+
 ## Tests in a feature PR
 
 - Test each rule once, at the lowest level that can see it: pure function, then view, then browser. A browser test is only for what a view test cannot see (JS, focus, layout). Never assert the same rule at two levels.
