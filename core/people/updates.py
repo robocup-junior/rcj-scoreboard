@@ -113,7 +113,15 @@ def _details(person) -> dict:
     return {
         "fields": [
             getattr(person, name)
-            for name in ("gender", "age", "english_proficiency", "tshirt_size", "languages")
+            for name in (
+                "gender",
+                "age",
+                "english_proficiency",
+                "tshirt_size",
+                "languages",
+                "dietary",
+                "dietary_note",
+            )
         ],
         "qualifications": {
             str(pk): value

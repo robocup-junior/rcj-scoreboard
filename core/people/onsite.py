@@ -1,0 +1,240 @@
+"""On site (Shape 6): the check-in points, checking volunteers in, food vouchers and the
+caterer's counts.
+
+Check-in points follow the site library pattern of the scoring graphs (#665): a point without a
+tournament is one of the site's defaults, bundled in code (:data:`BUNDLED`) and loaded into an
+empty list; a tournament gets a copy of each (``source`` names it) the first time its organizers
+turn check-in on (``core.forms.application_rules``), then renames, adds and deletes its own.
+Changing the site's list later changes no tournament's copy.
+
+The desk (:func:`desk_rows`) lists the tournament's accepted volunteers for one point and day:
+whether they were checked in there, whether they arrived at all, their voucher of the day, and
+whether they said they would help that day (a volunteer checked in outside their stated times
+is checked in all the same, with a warning). From the day after the first tournament day a
+volunteer who never arrived is offered for "Did not show up" (``core.people.retract``); nobody
+is ever marked by itself.
+
+The callers hold the tournament lock (``core.archive.lock_tournament``) for every write.
+"""
+
+import datetime
+from collections import Counter
+from dataclasses import dataclass
+
+from django.db.models import Max
+from django.utils import timezone
+
+from core.calendar.hours import day_label, tournament_days
+from core.models.hours import tournament_tz
+from core.people.availability import day_picks, whole_day_hours
+from core.people.models import Person
+from core.people.onsite_models import Checkin, CheckinPoint, VoucherIssue
+from core.people.retract import retractable
+
+#: The site's default points while its list is empty: (name, checked in each day).
+BUNDLED = (("Arrival", False), ("Each day", True), ("Referee training", False))
+
+NOT_STATED = "not in their stated times"
+
+
+class OnsiteRefused(Exception):
+    """A check-in or voucher that cannot be recorded; the message says why."""
+
+
+def site_points():
+    return CheckinPoint.objects.filter(tournament=None)
+
+
+def next_position(points) -> int:
+    top = points.aggregate(top=Max("position"))["top"]
+    return 0 if top is None else top + 1
+
+
+def load_bundled() -> int:
+    """Add each bundled point the site's list lacks (by name); returns how many were added."""
+    have = set(site_points().values_list("name", flat=True))
+    position = next_position(site_points())
+    added = 0
+    for name, daily in BUNDLED:
+        if name not in have:
+            CheckinPoint.objects.create(name=name, daily=daily, position=position + added)
+            added += 1
+    return added
+
+
+def copy_site_points(tournament) -> int:
+    """Give ``tournament`` a copy of each of the site's points (the bundled ones while the site
+    has none), unless it has points of its own already. Returns how many were copied."""
+    if tournament.checkin_points.exists():
+        return 0
+    if not site_points().exists():
+        load_bundled()
+    rows = list(site_points())
+    for row in rows:
+        CheckinPoint.objects.create(
+            tournament=tournament,
+            source=row,
+            name=row.name,
+            daily=row.daily,
+            position=row.position,
+        )
+    return len(rows)
+
+
+def local_today(tournament, now=None) -> datetime.date:
+    return timezone.localdate(now, timezone=tournament_tz(tournament))
+
+
+def pick_day(tournament, value: str | None, now=None) -> datetime.date:
+    """The tournament day ``value`` names (``YYYY-MM-DD``); else today while the tournament runs,
+    its first day before it and its last day after it."""
+    days = tournament_days(tournament)
+    try:
+        day = datetime.date.fromisoformat(value or "")
+    except ValueError:
+        day = None
+    if day in days:
+        return day
+    today = local_today(tournament, now)
+    return min(max(today, days[0]), days[-1])
+
+
+def no_show_offered(tournament, now=None) -> bool:
+    """Whether the desk offers "Did not show up" for those who never arrived: from the day after
+    the first tournament day, while check-in is on."""
+    return tournament.checkin_enabled and local_today(tournament, now) > tournament.start_date
+
+
+def stated_hours(picks, day) -> tuple[bool | None, str]:
+    """Whether the volunteer said they help on ``day`` (``None``: they stated no days) and, for
+    part of the day, the hours (``"10:00-14:00"``)."""
+    if not picks:
+        return None, ""
+    if day not in picks:
+        return False, ""
+    times = picks[day]
+    return True, "" if times is None else f"{times[0]:%H:%M}-{times[1]:%H:%M}"
+
+
+def outside_stated(person, day, now=None, whole=False) -> bool:
+    """Whether checking ``person`` in on ``day`` (at ``now``, for today) falls outside the days
+    and hours they stated. Someone who stated no days is never outside."""
+    picks = day_picks(person, whole=whole)
+    expected, _ = stated_hours(picks, day)
+    if expected is None:
+        return False
+    if not expected:
+        return True
+    times = picks[day]
+    tournament = person.tournament
+    if times is None or day != local_today(tournament, now):
+        return False
+    clock = timezone.localtime(now, tournament_tz(tournament)).time()
+    return not times[0] <= clock <= times[1]
+
+
+@dataclass
+class DeskRow:
+    person: Person
+    checkin: Checkin | None  # at the point (on the day, for a daily point)
+    arrived: bool  # checked in at any point
+    voucher: VoucherIssue | None  # of the day
+    expected: bool | None  # stated they help that day; None: stated no days
+    hours: str  # their hours that day when they help part of it
+    no_show: bool  # offer "Did not show up"
+
+
+def desk_rows(tournament, point, day, *, now=None) -> list[DeskRow]:
+    """Every accepted volunteer of ``tournament`` for the desk of ``point`` (``None``: vouchers
+    only) on ``day``, by last name."""
+    people = list(
+        Person.objects.filter(tournament=tournament, status=Person.Status.APPROVED)
+        .prefetch_related("availability")
+        .order_by("last_name", "first_name", "pk")
+    )
+    checkins = Checkin.objects.filter(person__tournament=tournament).select_related("by")
+    arrived = set(checkins.values_list("person_id", flat=True))
+    here = {}
+    if point is not None:
+        mine = checkins.filter(point=point)
+        if point.daily:
+            mine = mine.filter(day=day)
+        here = {c.person_id: c for c in mine}
+    vouchers = {
+        v.person_id: v
+        for v in VoucherIssue.objects.filter(person__tournament=tournament, day=day).select_related(
+            "by"
+        )
+    }
+    whole = whole_day_hours(tournament)
+    offer = no_show_offered(tournament, now)
+    rows = []
+    for person in people:
+        person.tournament = tournament
+        expected, hours = stated_hours(day_picks(person, whole=whole), day)
+        rows.append(
+            DeskRow(
+                person=person,
+                checkin=here.get(person.pk),
+                arrived=person.pk in arrived,
+                voucher=vouchers.get(person.pk),
+                expected=expected,
+                hours=hours,
+                no_show=offer and person.pk not in arrived and retractable(person),
+            )
+        )
+    return rows
+
+
+def check_in(point, person, day, by, now=None) -> str:
+    """Check ``person`` in at ``point`` (on its own day, if it has one); returns a warning when
+    that is outside their stated times, else ``""``."""
+    day = point.day or day
+    earlier = point.checkins.filter(person=person)
+    if point.daily:
+        earlier = earlier.filter(day=day)
+    if found := earlier.first():
+        raise OnsiteRefused(
+            f"{person.full_name} was checked in at {point.name} on {day_label(found.day)} already."
+        )
+    Checkin.objects.create(point=point, person=person, day=day, by=by)
+    if outside_stated(person, day, now):
+        return f"{person.full_name} is checked in, but {day_label(day)} is {NOT_STATED}."
+    return ""
+
+
+def undo_check_in(point, person, day) -> bool:
+    found = point.checkins.filter(person=person)
+    if point.daily:
+        found = found.filter(day=day)
+    return found.delete()[0] > 0
+
+
+def give_voucher(person, day, by) -> None:
+    if VoucherIssue.objects.filter(person=person, day=day).exists():
+        raise OnsiteRefused(f"{person.full_name} has the voucher of {day_label(day)} already.")
+    VoucherIssue.objects.create(person=person, day=day, by=by)
+
+
+def take_voucher_back(person, day) -> bool:
+    return VoucherIssue.objects.filter(person=person, day=day).delete()[0] > 0
+
+
+def catering_counts(tournament) -> tuple[list[tuple[str, int]], list[str], int, int]:
+    """For the caterer, without names: each dietary requirement the accepted volunteers stated
+    with its count (most first), their other notes (sorted), how many stated any and how many
+    are accepted."""
+    rows = Person.objects.filter(tournament=tournament, status=Person.Status.APPROVED).values_list(
+        "dietary", "dietary_note"
+    )
+    labels = dict(Person.Diet.choices)
+    counts, notes, stated, total = Counter(), [], 0, 0
+    for picked, note in rows:
+        total += 1
+        known = [value for value in picked or [] if value in labels]
+        counts.update(known)
+        if note.strip():
+            notes.append(note.strip())
+        stated += bool(known or note.strip())
+    ordered = sorted(counts.items(), key=lambda item: (-item[1], labels[item[0]]))
+    return [(labels[key], n) for key, n in ordered], sorted(notes, key=str.casefold), stated, total

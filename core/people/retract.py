@@ -12,8 +12,9 @@ Three rules decide whether an application may go, for the request and the deleti
 * :func:`retractable` lets only someone who applied, waiting or approved: a person the
   organizers added or declined stays.
 * :func:`helped` names the work already recorded under their name (a played match, a calendar
-  item that has started, a judged Rescue run with a result, a submitted review, an interview or
-  inspection with a result, a result entered): the page hides the button and says why.
+  item that has started, a check-in on site or a collected food voucher, a judged Rescue run
+  with a result, a submitted review, an interview or inspection with a result, a result
+  entered): the page hides the button and says why.
 * Django's deletion collector, run over the person and their referee record, must reach only the
   models of :data:`DELETED_WITH_APPLICATION` and nothing it would protect (``PROTECT`` /
   ``RESTRICT``) or null out. A model nobody classified refuses the deletion, so a new table that
@@ -56,8 +57,9 @@ DELETED_WITH_APPLICATION = frozenset(
 #: Tables that point at a person or a referee and that BLOCK the deletion: recorded work.
 #: ``soccer.MatchReferee`` is the referee's seat on a match: seats on matches not played (a
 #: cancelled one too) are released first, one on a played match stays and the collector refuses
-#: (it is ``PROTECT``).
-BLOCKS_DELETION = frozenset({"soccer.MatchReferee"})
+#: (it is ``PROTECT``). A check-in on site and a collected food voucher are records of the
+#: tournament: :func:`helped` refuses first, the collector would too.
+BLOCKS_DELETION = frozenset({"soccer.MatchReferee", "core.Checkin", "core.VoucherIssue"})
 
 LOCKED_LINE = (
     "You've already helped at this tournament, so your application can't be retracted. "
@@ -100,6 +102,10 @@ def helped(person) -> list[str]:
         ).exists()
     ):
         found.append("ran a calendar item that has started")
+    if person.checkins.exists():
+        found.append("was checked in on site")
+    if person.vouchers.exists():
+        found.append("collected a food voucher")
     user = person.user
     if user is None:
         return found

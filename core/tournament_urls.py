@@ -27,6 +27,7 @@ from core.views import (
     join,
     league,
     locations,
+    onsite,
     outgoing_mails,
     people,
     person_page,
@@ -380,6 +381,9 @@ people_patterns = [
     path("join-links/", staff.JoinLinksView.as_view(), name="join_links"),
     path("join-links/new/", staff.JoinLinkEditView.as_view(), name="join_link_new"),
     path("join-links/<int:pk>/edit/", staff.JoinLinkEditView.as_view(), name="join_link_edit"),
+    path("on-site/", onsite.OnsiteDeskView.as_view(), name="onsite"),
+    path("on-site/points/", onsite.OnsitePointsView.as_view(), name="onsite_points"),
+    path("on-site/catering/", onsite.OnsiteCateringView.as_view(), name="onsite_catering"),
     path("join-links/settings/", staff.JoinSettingsView.as_view(), name="join_link_settings"),
     path(
         "join-links/warning-done/",

@@ -83,6 +83,9 @@ How to write a Banned cell:
 | small calendar | The window on a match's, run's or calendar item's page that shows where it sits among its neighbours; dragging in it changes its time. | - | calendar round 2, 2026-11-19 |
 | Active tournament | A tournament that is happening: today, on its own time zone's calendar, lies between its first and last day, and it isn't archived. No manual flag. The other tournaments' pages say it is running, to people who can change them. | - | #220 |
 | landing tournament | Where sign-in and every visit to Home from outside the site take a user (the logo and the Home link inside the site still show Home): for a host, a tournament they host (the active one, else the nearest upcoming, else the most recent past); else the one non-archived tournament they are linked to (admin rights are no link), active or not; else the active tournament (their own one when several are active). Archived ones never count. None: Home. | - | #220 |
+| check in, check-in point | A volunteer is **checked in** at a **check-in point** (Arrival, Each day, Referee training): once, or once on each day they come. Organizers name their own points; a new tournament starts from the site's default points. A check-in counts as having helped, so an application with one cannot be deleted, as retracted or as did not show up. Not the inspection's "check-in" (see Inspection point), which is about robots. | - | Shape 6, Q-B1, Q-B3 |
+| food voucher | What a volunteer collects for their meals, at most one each day; the desk records that they did. | - | Shape 6 |
+| dietary requirements | What a volunteer states they can or cannot eat, if the tournament asks. Seen by the organizers and those who manage all volunteers; the caterer gets counts without names. | - | Shape 6, Q-B5 |
 
 ## Naming conflicts still open
 - "Cabinet" and "Shared files": the same thing has an organizer-facing and a team-facing name (MAT-6); the rename to Documents is a separate change.

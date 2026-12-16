@@ -1,0 +1,10 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load ui %}
+{# The tournament's check-in points (core.views.onsite.OnsitePointsView). Needs tabs, rows and new_form. #}
+
+{% block tournament_content %}
+<h2 class="h4 mb-3">On site</h2>
+{% page_tabs tabs label="On site" %}
+<p class="small mb-2">Where and when volunteers are checked in. A point with check-ins stays and keeps its days.</p>
+{% include "people/_checkin_points.html" %}
+{% endblock %}

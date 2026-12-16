@@ -36,8 +36,8 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   are kept at their original resolution.
 - **Masked fields in the audit log.** The log records that a value was set, changed or
   cleared, never what it was, for: referee notes, a person's personal fields (e-mail, gender,
-  age, country, English level, T-shirt size, notes, preferences, languages, the wishes, the
-  application note, the retraction reason), the past tournaments they worked at, the days and
+  age, country, English level, T-shirt size, notes, preferences, languages, dietary
+  requirements, the wishes, the application note, the retraction reason), the past tournaments they worked at, the days and
   times they can help, the person's values of the tournament's own qualifications
   (`PersonQualification.value`), `Person.external_id`, and the e-mail and reason of a deleted
   application's marker. Since 2026-12-15 (#692) that covers everything archiving blanks; a
@@ -220,8 +220,8 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     personal details of every volunteer there without "Retain my data", including people the
     organizers entered or imported, under the tournament row lock in the same transaction.
     Blanked: the contact address, the id from an imported CSV, gender, age, country, English
-    level, languages, T-shirt size, notes, preferences, the application note, the retraction
-    reason, the wishes, the referee answers (and the copies a decider last saw), the past
+    level, languages, T-shirt size, dietary requirements, notes, preferences, the application
+    note, the retraction reason, the wishes, the referee answers (and the copies a decider last saw), the past
     tournaments they worked at, their availability and their custom qualifications. Kept: the
     name, the sign-in account, the status and roles, the referee record and its matches, the
     decisions and comments on the application, and the two answers. Match records do not
@@ -246,8 +246,10 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   - *Minors:* no guardian step; the organizers review each application. The age field allows
     10 to 120, a rule from before #692.
   - *Who writes the notice:* a site admin sets the site's text in the Django admin; until then
-    a built-in draft is shown. The first confirmation keeps that draft as the site's text, so a
-    later change of the draft in the code reaches the site only when an admin saves it there.
+    a built-in draft is shown. The first confirmation keeps that draft as a row. When the
+    draft's words in the code change (Shape 6 added the dietary sentence), the kept row of the
+    old words stops being the site's text: the new words are, a newer text those who confirmed
+    the old one are offered and need not confirm (see "A changed notice").
     A text an admin saves always replaces the kept draft, even when a volunteer confirms the
     draft at the same moment. The admin counts a line break once, as the Settings page does,
     and refuses the text the site already shows, so the same words never get a second row.
@@ -277,6 +279,22 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   - *Audit log:* a changed answer is logged like any other change to the volunteer's record.
     The log never holds what archiving blanks: those fields are masked (see "Masked fields in
     the audit log").
+
+- **On site: check-ins, food vouchers and dietary requirements** (Shape 6, decided by the
+  owner). Three switches of a tournament (Volunteer applications, Rules), all off until its
+  organizers turn them on.
+  - *Check-ins and vouchers* are records of the tournament: who was checked in at which point on
+    which day, who collected a food voucher on which day, when and by whom. Organizers and those
+    who manage all volunteers (`tournament.volunteers.manage`) record and see them on the On site
+    desk. A check-in or a voucher counts as having helped: the application can no longer be
+    deleted, as retracted or as did not show up. Archiving keeps them, like the status and roles.
+  - *Dietary requirements* (`Person.dietary`, a list of fixed choices, and `dietary_note`, up to
+    200 characters) are asked on the volunteer and join-link forms only while the tournament asks
+    for them. Only organizers and those who manage all volunteers see them, on the person's
+    edit form; no other page lists them with a name. The On site catering page gives the counts
+    per choice and the free-text notes, without names, for the caterer. They are masked in the
+    audit log, blanked at the archive for those without "Retain my data", and deleted with the
+    application. The built-in privacy notice says who sees them.
 
 ## Open
 

@@ -1,0 +1,124 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load ui picklist_tags tz %}
+{# The On site desk (core.views.onsite.OnsiteDeskView): the accepted volunteers for one check-in point and day, with check-in and voucher buttons. Needs tabs, point, point_choices, point_value, day, day_choices, day_value, show, show_choices, query, rows (core.people.onsite.DeskRow), total, here, expected, arrived, vouchers and no_show_offered. #}
+
+{% block tournament_content %}
+<h2 class="h4 mb-3">On site</h2>
+{% page_tabs tabs label="On site" %}
+{% if not tournament.checkin_enabled and not tournament.vouchers_enabled %}
+<p class="small">Check-in and food vouchers are off for this tournament. An organizer turns them on under <a href="{% url 'tournament:applications_settings' slug=tournament.slug %}">Volunteer applications, Settings</a>.</p>
+{% else %}
+<form method="get" class="d-flex flex-wrap gap-3 align-items-end mb-3" data-auto-submit>
+  {% if point_choices %}
+  <div>
+    <label>Check-in point</label>
+    {% picklist "point" point_choices selected=point_value single=True popover="Point" label="Check-in point" id="onsite-point" %}
+  </div>
+  {% endif %}
+  {% if point.day %}
+  <input type="hidden" name="day" value="{{ day_value }}">
+  <div class="small text-muted">On {{ day|date:"D j M" }}</div>
+  {% else %}
+  <div>
+    <label>Day</label>
+    {% picklist "day" day_choices selected=day_value single=True popover="Day" label="Day" id="onsite-day" %}
+  </div>
+  {% endif %}
+  <div>
+    <label>Show</label>
+    {% picklist "show" show_choices selected=show single=True popover="Show" label="Show" id="onsite-show" %}
+  </div>
+  <div>
+    <label for="onsite-q">Name or e-mail</label>
+    <input id="onsite-q" name="q" type="search" class="form-control form-control-sm" placeholder="Search name or e-mail" value="{{ query }}" autocomplete="off">
+  </div>
+  <button type="submit" class="btn btn-sm btn-outline-secondary" data-auto-submit-fallback>Show</button>
+</form>
+<p class="small mb-2" data-onsite-summary>
+  {% if point %}{{ here }} of {{ total }} checked in at {{ point.name }}{% if point.daily %} on {{ day|date:"D j M" }}{% endif %}. {% endif %}{{ expected }} said they help on {{ day|date:"D j M" }}. {% if tournament.checkin_enabled %}{{ arrived }} arrived. {% endif %}{% if tournament.vouchers_enabled %}{{ vouchers }} got the voucher of the day.{% endif %}
+</p>
+{% if tournament.checkin_enabled and not point %}
+<p class="small">There are no check-in points yet. Add them under Check-in points.</p>
+{% endif %}
+{% if no_show_offered %}
+<p class="small text-muted">Who never arrived can be marked as did not show up. Nobody is marked without you.</p>
+{% endif %}
+{% if rows %}
+{% timezone tournament.timezone %}
+<div class="table-wrap">
+  <table class="table table-sm align-middle stack">
+    <thead>
+      <tr>
+        <th scope="col">Name</th>
+        <th scope="col">Stated times</th>
+        {% if point %}<th scope="col">{{ point.name }}</th>{% endif %}
+        {% if tournament.vouchers_enabled %}<th scope="col">Food voucher</th>{% endif %}
+        <th scope="col" class="text-end">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr id="onsite-{{ row.person.pk }}">
+        <td class="stack-title">{{ row.person.full_name }}<div><small class="text-muted">{{ row.person.email }}</small></div></td>
+        <td data-label="Stated times">
+          {% if row.expected is None %}<span class="text-muted">No days stated</span>
+          {% elif not row.expected %}<span class="pill warn">Not this day</span>
+          {% elif row.hours %}{{ row.hours }} only
+          {% else %}Whole day{% endif %}
+        </td>
+        {% if point %}
+        <td data-label="{{ point.name }}">
+          {% if row.checkin %}
+          <span class="pill ok">✓ {{ row.checkin.at|date:"D H:i" }}</span>{% if row.checkin.by %}<div><small class="text-muted">by {{ row.checkin.by.email }}</small></div>{% endif %}
+          {% else %}
+          <form method="post" class="d-inline">
+            {% csrf_token %}
+            <input type="hidden" name="person" value="{{ row.person.pk }}">
+            <input type="hidden" name="point" value="{{ point.pk }}">
+            <input type="hidden" name="day" value="{{ day_value }}">
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <button class="btn btn-sm btn-primary" type="submit" name="action" value="checkin">Check in</button>
+          </form>
+          {% endif %}
+        </td>
+        {% endif %}
+        {% if tournament.vouchers_enabled %}
+        <td data-label="Food voucher">
+          {% if row.voucher %}
+          <span class="pill ok">✓ {{ row.voucher.at|date:"H:i" }}</span>
+          {% else %}
+          <form method="post" class="d-inline">
+            {% csrf_token %}
+            <input type="hidden" name="person" value="{{ row.person.pk }}">
+            <input type="hidden" name="day" value="{{ day_value }}">
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <button class="btn btn-sm btn-outline-primary" type="submit" name="action" value="voucher">Give voucher</button>
+          </form>
+          {% endif %}
+        </td>
+        {% endif %}
+        <td class="text-end stack-actions" data-label="">
+          <form method="post" class="d-inline">
+            {% csrf_token %}
+            <input type="hidden" name="person" value="{{ row.person.pk }}">
+            <input type="hidden" name="point" value="{{ point.pk }}">
+            <input type="hidden" name="day" value="{{ day_value }}">
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            {% if row.checkin %}<button class="btn btn-sm btn-outline-secondary" type="submit" name="action" value="undo_checkin">Undo check-in</button>{% endif %}
+            {% if row.voucher %}<button class="btn btn-sm btn-outline-secondary" type="submit" name="action" value="undo_voucher">Take voucher back</button>{% endif %}
+          </form>
+          {% if row.no_show %}<a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:application_delete' slug=tournament.slug pk=row.person.pk %}?kind=no_show">Mark as did not show up</a>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endtimezone %}
+{% elif total %}
+<p class="small text-muted">Nobody matches.</p>
+{% else %}
+<p class="small text-muted">No accepted volunteers yet.</p>
+{% endif %}
+{% endif %}
+{% endblock %}

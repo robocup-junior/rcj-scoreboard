@@ -5,7 +5,9 @@ own. Every saved text is a new row and is never changed afterwards, so the row a
 confirmed is the wording they read. A tournament whose own text is blank shows the site's.
 Until a site admin saves a text, the site's notice is the built-in one below; it becomes a row
 the first time someone confirms it. That row is marked ``built_in`` and never outranks a text an
-admin saved, even one saved while a volunteer was confirming the built-in text. It is in the code
+admin saved, even one saved while a volunteer was confirming the built-in text. When the words in
+the code change, a kept row of the old words stops being the site's notice: whoever confirmed it
+is offered the new words, and need not confirm them. It is in the code
 and not seeded by a migration, because every volunteer form depends on it and seeded rows do not
 survive a database flush.
 
@@ -46,7 +48,9 @@ e-mail address, your answers, the roles you ask for and are given, and what is d
 your application.
 
 Who sees it: the organizers of this tournament and the people who help them decide applications \
-and plan the volunteers, such as the committee of a league you want to help in.
+and plan the volunteers, such as the committee of a league you want to help in. If the \
+tournament asks for dietary requirements, only its organizers and the people managing all its \
+volunteers see what you state; the caterer gets counts without names.
 
 How long it is kept: until an organizer deletes it, or until the tournament is archived if you \
 do not tick "Retain my data" below; then your personal details are blanked, and your name and \
@@ -100,8 +104,12 @@ class PrivacyNotice(models.Model):
 
 def _latest(tournament) -> PrivacyNotice | None:
     # A saved text comes before the kept built-in one, which may have the higher id when a
-    # volunteer confirmed it while an admin was saving a text (see the module docstring).
-    rows = PrivacyNotice.objects.filter(tournament=tournament)
+    # volunteer confirmed it while an admin was saving a text (see the module docstring). A kept
+    # built-in row of earlier words is not the built-in notice any more: the words in the code
+    # are, a new version that those who confirmed the old one are offered again.
+    rows = PrivacyNotice.objects.filter(
+        models.Q(built_in=False) | models.Q(body=BUILT_IN_NOTICE), tournament=tournament
+    )
     return rows.order_by("built_in", "-pk").first()
 
 

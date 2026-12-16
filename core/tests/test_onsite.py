@@ -1,0 +1,189 @@
+"""On site (Shape 6, ``core.people.onsite``): check-in at a point once or each day, a warning
+outside the stated times, one food voucher a day, "Did not show up" offered from the second day,
+the caterer's counts without names, dietary requirements for organizers only, and the default
+check-in points a tournament copies."""
+
+import datetime
+import zoneinfo
+
+import pytest
+from django.urls import reverse
+from django.utils import timezone
+
+from core.models import PrivacyNotice
+from core.people.consent import BUILT_IN_NOTICE, consent_record, site_notice
+from core.people.models import Person
+from core.people.onsite import (
+    NOT_STATED,
+    OnsiteRefused,
+    check_in,
+    copy_site_points,
+    desk_rows,
+    site_points,
+)
+from core.people.onsite_models import Checkin, CheckinPoint, VoucherIssue
+from core.setup.copy_tournament import copy_setup
+from core.tests.factories import PersonFactory, TournamentFactory
+from core.tests.person_page_helpers import person_url, post_person_page
+from core.tests.retract_helpers import make_volunteer, signed_in
+from tests.helpers import make_caller
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def tour(public_tournament):
+    public_tournament.checkin_enabled = public_tournament.vouchers_enabled = True
+    public_tournament.asks_dietary = True
+    public_tournament.save()
+    return public_tournament
+
+
+@pytest.fixture
+def volunteer(tour):
+    return make_volunteer(tour)  # stated 09:00-11:00 on the first day only
+
+
+@pytest.fixture
+def host(tour):
+    return signed_in(make_caller("host", tour))
+
+
+def _day(tour, index):
+    return tour.start_date + datetime.timedelta(days=index)
+
+
+def _desk(client, tour, **data):
+    url = reverse("tournament:onsite", kwargs={"slug": tour.slug})
+    response = client.post(url, data)
+    return " ".join(str(m) for m in response.wsgi_request._messages)
+
+
+def test_a_point_checks_in_once_and_a_daily_point_once_each_day(tour, volunteer):
+    arrival = CheckinPoint.objects.create(tournament=tour, name="Arrival")
+    daily = CheckinPoint.objects.create(tournament=tour, name="Each day", daily=True)
+
+    check_in(arrival, volunteer, _day(tour, 0), None)
+    with pytest.raises(OnsiteRefused, match="already"):
+        check_in(arrival, volunteer, _day(tour, 1), None)
+    for index in (0, 1):
+        check_in(daily, volunteer, _day(tour, index), None)
+    with pytest.raises(OnsiteRefused, match="already"):
+        check_in(daily, volunteer, _day(tour, 1), None)
+
+    assert arrival.checkins.count() == 1 and daily.checkins.count() == 2
+
+
+def test_a_check_in_outside_the_stated_days_is_kept_with_a_warning(tour, volunteer, host):
+    point = CheckinPoint.objects.create(tournament=tour, name="Each day", daily=True)
+    posted = {"action": "checkin", "person": volunteer.pk, "point": point.pk}
+
+    assert NOT_STATED not in _desk(host, tour, **posted, day=_day(tour, 0).isoformat())
+    assert NOT_STATED in _desk(host, tour, **posted, day=_day(tour, 1).isoformat())
+    assert {c.day for c in Checkin.objects.filter(person=volunteer)} == {
+        _day(tour, 0),
+        _day(tour, 1),
+    }
+
+
+def test_a_voucher_is_given_once_a_day(tour, volunteer, host):
+    posted = {"action": "voucher", "person": volunteer.pk, "day": _day(tour, 0).isoformat()}
+    _desk(host, tour, **posted)
+    assert "already" in _desk(host, tour, **posted)
+    _desk(host, tour, **{**posted, "day": _day(tour, 1).isoformat()})
+    assert VoucherIssue.objects.filter(person=volunteer).count() == 2
+
+
+def test_who_never_arrived_is_offered_as_no_show_from_the_second_day(tour, volunteer):
+    point = CheckinPoint.objects.create(tournament=tour, name="Arrival")
+    here = make_volunteer(tour)
+    Checkin.objects.create(point=point, person=here, day=tour.start_date)
+    tz = zoneinfo.ZoneInfo(tour.timezone)
+
+    def offered(day):
+        now = datetime.datetime.combine(day, datetime.time(12), tzinfo=tz)
+        return {row.person.pk for row in desk_rows(tour, point, day, now=now) if row.no_show}
+
+    assert offered(_day(tour, 0)) == set()
+    assert offered(_day(tour, 1)) == {volunteer.pk}
+    assert Person.objects.filter(pk=volunteer.pk).exists()  # offered, never marked by itself
+
+
+def test_the_caterer_gets_counts_and_notes_without_names(tour, host):
+    for name, diet, note in [("Ada", ["vegan"], ""), ("Bea", ["vegan", "halal"], "No nuts")]:
+        PersonFactory(
+            tournament=tour,
+            first_name=name,
+            status=Person.Status.APPROVED,
+            dietary=diet,
+            dietary_note=note,
+        )
+    PersonFactory(
+        tournament=tour, first_name="Cy", status=Person.Status.APPLIED, dietary=["kosher"]
+    )  # not accepted
+
+    url = reverse("tournament:onsite_catering", kwargs={"slug": tour.slug})
+    response = host.get(url)
+    html = response.content.decode()
+
+    assert response.context["counts"] == [("Vegan", 2), ("Halal", 1)]
+    assert response.context["notes"] == ["No nuts"]
+    assert (response.context["stated"], response.context["total"]) == (2, 2)
+    assert "Ada" not in html and "Bea" not in html and "Kosher" not in html
+
+
+def test_only_who_manages_all_volunteers_sees_and_changes_dietary_requirements(tour, volunteer):
+    volunteer.dietary = ["vegan"]
+    volunteer.save(update_fields=["dietary"])
+    committee = signed_in(make_caller("rescue.committee", tour))
+    host = signed_in(make_caller("host", tour))
+
+    assert 'name="dietary"' not in committee.get(person_url(tour, volunteer)).content.decode()
+    post_person_page(committee, tour, volunteer, dietary=["halal"])
+    volunteer.refresh_from_db()
+    assert volunteer.dietary == ["vegan"]
+
+    assert 'name="dietary"' in host.get(person_url(tour, volunteer)).content.decode()
+    post_person_page(host, tour, volunteer, dietary=["halal"])
+    volunteer.refresh_from_db()
+    assert volunteer.dietary == ["halal"]
+
+
+def test_turning_check_in_on_copies_the_sites_points_once(public_tournament):
+    host = signed_in(make_caller("host", public_tournament))
+    url = reverse("tournament:applications_rules", kwargs={"slug": public_tournament.slug})
+    posted = {
+        "approval_mode": public_tournament.approval_mode,
+        "approval_hold_hours": public_tournament.approval_hold_hours,
+        "checkin_enabled": "on",
+    }
+    host.post(url, posted)
+
+    names = list(public_tournament.checkin_points.values_list("name", flat=True))
+    assert names == list(site_points().values_list("name", flat=True)) and names
+    original = site_points().get(name=names[0])
+    original.name = "Gate"
+    original.save()  # the copy keeps its own name
+    assert copy_site_points(public_tournament) == 0
+    assert public_tournament.checkin_points.filter(name=names[0], source__name="Gate").exists()
+
+
+def test_the_copied_setup_has_the_points_but_nobody_checked_in(tour, volunteer):
+    point = CheckinPoint.objects.create(tournament=tour, name="Training", day=_day(tour, 2))
+    Checkin.objects.create(point=point, person=volunteer, day=point.day)
+    target = TournamentFactory(slug="next", start_date=tour.start_date, end_date=tour.start_date)
+
+    copy_setup(tour, target)
+
+    [copied] = target.checkin_points.all()
+    assert (copied.name, copied.day) == ("Training", None)  # its day is not in the target
+    assert not copied.checkins.exists()
+
+
+def test_a_kept_built_in_notice_of_earlier_words_is_offered_again(tour, volunteer):
+    old = PrivacyNotice.objects.create(body="Earlier built-in words.", built_in=True)
+    volunteer.privacy_notice, volunteer.privacy_notice_at = old, timezone.now()
+    volunteer.save(update_fields=["privacy_notice", "privacy_notice_at"])
+
+    assert site_notice().body == BUILT_IN_NOTICE
+    assert consent_record(volunteer)["newer"]

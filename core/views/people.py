@@ -735,6 +735,7 @@ class _PersonFormMixin(FormPageMixin, NextUrlMixin):
             "actor": self.request.user,
             "sport": self.form_sport,
             "referee_hours": Cap.REFEREES_MANAGE in self.staff.caps(None, Sport.SOCCER),
+            "dietary": Cap.TOURNAMENT_VOLUNTEERS_MANAGE in self.staff.caps(),
         }
 
     def form_valid(self, form):

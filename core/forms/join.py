@@ -6,6 +6,7 @@ from django.db.models import Case, F, IntegerField, When
 
 from core.forms.availability import DAYS_FIELD, AvailabilityFieldsMixin
 from core.forms.consent import BOX_FIELDS, NOTICE_FIELD, ConsentFieldsMixin
+from core.forms.dietary import dietary_fields
 from core.forms.qualification_fields import QualificationFieldsMixin
 from core.forms.referee_card import CARD_FIELDS, RefereeCardMixin
 from core.people.applications import DETAILS
@@ -123,6 +124,8 @@ class VolunteerForm(
         "english_proficiency",
         "tshirt_size",
         "languages",
+        "dietary",
+        "dietary_note",
         "wish_roles",
     )
 
@@ -130,6 +133,8 @@ class VolunteerForm(
         super().__init__(*args, **kwargs)
         if not tournament.tshirts_enabled:
             del self.fields["tshirt_size"]  # the tournament gives no T-shirt: nothing to ask
+        if tournament.asks_dietary:
+            self.fields.update(dietary_fields(own=True))
         roles = wish_choices(tournament)
         # By sport, then league and name, so each sport's roles sit together. A link that already
         # signs referees up has no use for the referee wish.

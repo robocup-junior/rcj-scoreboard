@@ -47,6 +47,8 @@ DETAILS = {
     "referee_answers": {"organizations": ["RCJ"]},
     "referee_answers_decided": {"organizations": ["RCJ"]},
     "application_decided": {"note": "I judged in 2023"},
+    "dietary": ["vegan"],
+    "dietary_note": "No nuts",
 }
 
 
@@ -89,6 +91,7 @@ def _assert_blanked(person):
         "referee_answers": {},
         "referee_answers_decided": {},
         "application_decided": {},
+        "dietary": [],
     }
     assert not person.experience.exists()
     assert not person.availability.exists()
