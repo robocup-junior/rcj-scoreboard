@@ -3,14 +3,16 @@ viewer's decision, questions that wait for a reply, and rejection notices nobody
 
 Each item counts only what the viewer may act on, by the rules of the page that acts on it:
 
-- applications: a Waiting one they may approve or a Held one they may confirm
-  (``core.people.approvers.awaiting_approval``, as the approvers' daily digest counts them);
+- applications: the Waiting ones they may approve, and in a second item the Held ones they may
+  confirm (``core.people.approvers.awaiting_approval``, as the approvers' daily digest counts
+  them), so each count matches the tab its item opens;
 - questions: the enquiries they see on the Enquiries page (``core.enquiries.access``) that wait
   for an answer;
 - rejection notices: those of applicants they approve for (``approver_sides``), who handle them.
 
 An item no one could act on is not made, so it never reaches the list. A dismissal is stored per
-application, question and notice (``TodoItem.covers``): a new one brings the item back.
+viewer and per application, question and notice (``TodoItem.covers``): an organizer's dismissal
+hides nothing from a committee, and a new application, message or veto brings the item back.
 ``core.setup.todo.tournament_todo`` adds them to the tournament-wide group.
 """
 
@@ -26,6 +28,7 @@ from core.enquiries.models import EnquiryMessage
 from core.mail.volunteer_texts import open_rejection_notices
 from core.people.approvers import (
     approver_sides,
+    approves_any,
     awaiting_approval,
     group_sides,
     waiting_applications,
@@ -49,10 +52,13 @@ def items(ctx: TodoContext) -> list[TodoItem]:
     if ctx.staff is None or user is None or not user.is_authenticated:
         return []
     url = _Urls(ctx)
+    groups = cache(partial(group_sides, user, ctx.tournament))
+    # Most staff (scorers, referees) approve nothing: skip loading the applications for them.
+    approver = approves_any(ctx.staff, groups)
     found = [
-        _applications(ctx, user, url),
+        *(_applications(ctx, user, url) if approver else ()),
         _questions(ctx, url),
-        _notices(ctx, user, url),
+        _notices(ctx, user, url, groups) if approver else None,
     ]
     return [item for item in found if item is not None]
 
@@ -69,6 +75,8 @@ class _Urls:
 
 
 def _item(ctx: TodoContext, what: str, *, title: str, hint: str, url: str, covers):
+    # The viewer's id in every key: each viewer counts their own share and dismisses only it.
+    mine = f"{_PREFIX}u{ctx.user.pk}:"
     return ctx.item(
         key=f"{_PREFIX}{what}",
         league=None,
@@ -82,30 +90,51 @@ def _item(ctx: TodoContext, what: str, *, title: str, hint: str, url: str, cover
         due=None,
         done=False,
         step=f"volunteer_{what}",
-        covers=tuple(covers),
+        covers=tuple(mine + cover for cover in covers),
     )
 
 
-def _applications(ctx: TodoContext, user, url: _Urls) -> TodoItem | None:
+def _applications(ctx: TodoContext, user, url: _Urls) -> list[TodoItem | None]:
     waiting, holders = waiting_applications(ctx.tournament)
     theirs = awaiting_approval(user, ctx.tournament, ctx.staff, waiting, holders, ctx.now)
-    if not theirs:
+    held = [person for person in theirs if person.status == Person.Status.HELD]
+    applied = [person for person in theirs if person.status != Person.Status.HELD]
+    return [
+        _decisions(
+            ctx,
+            url,
+            applied,
+            "applications",
+            tab="applications",
+            title="application",
+            verb="for your decision",
+            hint="Approve or veto them.",
+        ),
+        _decisions(
+            ctx,
+            url,
+            held,
+            "held",
+            tab="applications_held",
+            title="held application",
+            verb="for your confirmation",
+            hint="Confirm or veto them.",
+        ),
+    ]
+
+
+def _decisions(ctx, url: _Urls, people, what, *, tab, title, verb, hint) -> TodoItem | None:
+    """One item of :func:`_applications`, opening the tab that lists exactly ``people``."""
+    if not people:
         return None
-    n = len(theirs)
-    if not url.lists:
-        link = url("dashboard") + "#decide"
-    elif all(person.status == Person.Status.HELD for person in theirs):
-        link = url("applications_held")
-    else:
-        link = url("applications")
+    n = len(people)
     return _item(
         ctx,
-        "applications",
-        title=f"{n} application{'s wait' if n != 1 else ' waits'} for your decision",
-        hint="Approve or veto them.",
-        url=link,
-        # A Held application is new to the side that confirms it.
-        covers=(f"{_PREFIX}application:{p.pk}:{p.status}" for p in theirs),
+        what,
+        title=f"{n} {title}{'s wait' if n != 1 else ' waits'} {verb}",
+        hint=hint,
+        url=url(tab) if url.lists else url("dashboard") + "#decide",
+        covers=(f"{what}:{person.pk}" for person in people),
     )
 
 
@@ -129,18 +158,17 @@ def _questions(ctx: TodoContext, url: _Urls) -> TodoItem | None:
         title=f"{n} question{'s wait' if n != 1 else ' waits'} for a reply",
         hint="Answer them under Enquiries.",
         url=link,
-        covers=(f"{_PREFIX}question:{pk}:{last_in}" for pk, last_in in waiting),
+        covers=(f"question:{pk}:{last_in}" for pk, last_in in waiting),
     )
 
 
-def _notices(ctx: TodoContext, user, url: _Urls) -> TodoItem | None:
+def _notices(ctx: TodoContext, user, url: _Urls, groups) -> TodoItem | None:
     notices = list(
         open_rejection_notices(ctx.tournament)
         .select_related("person__join_link")
         .prefetch_related("person__join_link__roles")
     )
     share_leagues((notice.person for notice in notices), ctx.tournament)
-    groups = cache(partial(group_sides, user, ctx.tournament))
     theirs = [
         notice
         for notice in notices
@@ -157,7 +185,8 @@ def _notices(ctx: TodoContext, user, url: _Urls) -> TodoItem | None:
         ctx,
         "notices",
         title=f"{n} rejection notice{'s' if n != 1 else ''} not sent",
-        hint="Send or skip the e-mail to each vetoed applicant.",
+        # The skip view keeps a skipped notice open: it stays here until it is sent.
+        hint="Send the e-mail to each vetoed applicant. A skipped one stays here until it is sent.",
         url=link,
-        covers=(f"{_PREFIX}notice:{notice.pk}" for notice in theirs),
+        covers=(f"notice:{notice.pk}" for notice in theirs),
     )

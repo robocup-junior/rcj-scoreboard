@@ -18,8 +18,9 @@ from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
 
-APPLICATIONS, QUESTIONS, NOTICES = (
+APPLICATIONS, HELD, QUESTIONS, NOTICES = (
     "volunteers:applications",
+    "volunteers:held",
     "volunteers:questions",
     "volunteers:notices",
 )
@@ -89,21 +90,26 @@ def test_applications_count_only_those_the_viewer_decides(tournament, host):
     )
 
 
-def test_a_held_application_waits_only_for_the_side_that_confirms_it(tournament, host, host_client):
+def test_waiting_and_held_applications_are_counted_apart_each_with_its_tab(
+    tournament, host, host_client
+):
     tournament.approval_mode = ApprovalMode.INTERNATIONAL
     tournament.save(update_fields=["approval_mode"])
     committee = make_caller("soccer.committee", tournament)
     person = make_applicant(tournament=tournament)
+    make_applicant(tournament=tournament)
 
     _decide(host_client, tournament, person, "approve")
 
     person.refresh_from_db()
     assert person.status == Person.Status.HELD
-    assert APPLICATIONS not in _titles(tournament, host)
-    assert _titles(tournament, committee)[APPLICATIONS] == "1 application waits for your decision"
-    assert _volunteer_items(tournament, committee)[APPLICATIONS].url == _url(
-        "applications_held", tournament
-    )
+    # The held one waits only for the side that confirms it, not for the side that held it.
+    assert _titles(tournament, host) == {APPLICATIONS: "1 application waits for your decision"}
+    items = _volunteer_items(tournament, committee)
+    assert items[APPLICATIONS].title == "1 application waits for your decision"
+    assert items[APPLICATIONS].url == _url("applications", tournament)
+    assert items[HELD].title == "1 held application waits for your confirmation"
+    assert items[HELD].url == _url("applications_held", tournament)
 
 
 def test_a_dismissed_applications_item_comes_back_with_a_new_application(
@@ -119,6 +125,18 @@ def test_a_dismissed_applications_item_comes_back_with_a_new_application(
     item = _volunteer_items(tournament, host)[APPLICATIONS]
     assert not item.dismissed
     assert item.title == "2 applications wait for your decision"
+
+
+def test_an_organizers_dismissal_hides_nothing_from_other_approvers(tournament, host, host_client):
+    soccer = make_caller("soccer.committee", tournament)
+    member = group_member(tournament, Side.LOCAL.value)
+    make_applicant(tournament=tournament)
+
+    host_client.post(_url("todo_dismiss", tournament), {"key": APPLICATIONS})
+
+    assert _volunteer_items(tournament, host)[APPLICATIONS].dismissed
+    assert not _volunteer_items(tournament, soccer)[APPLICATIONS].dismissed
+    assert not _volunteer_items(tournament, member)[APPLICATIONS].dismissed
 
 
 def test_questions_count_those_the_viewer_answers_that_wait_for_a_reply(tournament, host):

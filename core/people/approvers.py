@@ -52,6 +52,17 @@ def committee_decides(staff, applicant) -> bool:
     return any(Cap.VOLUNTEERS_MANAGE in staff.caps(None, sport) for sport in sports)
 
 
+def approves_any(staff, groups) -> bool:
+    """Whether someone approves any application at all (by ``staff`` and ``groups``, a callable
+    answering :func:`group_sides`): an organizer, a committee of a sport, a group member. It
+    reads no applications, so a caller checks it before loading them."""
+    return (
+        Cap.TOURNAMENT_SETTINGS in staff.caps()
+        or any(Cap.VOLUNTEERS_MANAGE in staff.caps(None, sport) for sport in Sport)
+        or bool(groups())
+    )
+
+
 def group_sides(user, tournament) -> frozenset[str]:
     """The sides of the approver groups ``user`` belongs to in ``tournament``."""
     if not user.is_authenticated:
