@@ -163,6 +163,17 @@ def test_holds_end_a_run_where_its_length_does(w, slot, limit):
     assert held["run"].end == run.start_time + run.length
 
 
+@pytest.mark.parametrize("slot", [12, None], ids=["round slot", "no round"])
+def test_a_run_that_ended_before_the_window_holds_nothing_in_it(w, slot):
+    w.run.round = slot and RescueRoundFactory(stage=w.run.stage, slot_minutes=slot)
+    w.run.save()
+    run = RescueRun.objects.select_related("round").get(pk=w.run.pk)
+    end = run.start_time + run.length
+    kinds = lambda start: {h.kind for h in holds(w.t, start, location_ids=[w.line.pk])}  # noqa: E731
+    assert "run" in kinds(end - datetime.timedelta(minutes=1))
+    assert "run" not in kinds(end)
+
+
 @pytest.mark.parametrize(
     "status, busy",
     [

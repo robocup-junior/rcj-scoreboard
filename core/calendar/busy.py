@@ -14,7 +14,7 @@ import datetime
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from django.db.models import Prefetch, Q
+from django.db.models import DateTimeField, DurationField, ExpressionWrapper, F, Prefetch, Q, Value
 
 
 @dataclass(frozen=True)
@@ -127,6 +127,17 @@ def holds(
     ).exclude(pk__in=list(exclude_runs))
     if end is not None:
         runs = runs.filter(start_time__lt=end)
+    if start is not None:
+        # A run with a round ends at its slot's end, which SQL knows; a run with none ends by its
+        # stage's rules (a JSON graph), so those are kept and checked below.
+        slot = ExpressionWrapper(
+            F("round__slot_minutes") * Value(datetime.timedelta(minutes=1)),
+            output_field=DurationField(),
+        )
+        runs = runs.annotate(
+            slot_end=ExpressionWrapper(F("start_time") + slot, output_field=DateTimeField())
+        )
+        runs = runs.filter(Q(round__isnull=True) | Q(slot_end__gt=start))
     if not everything:
         runs = runs.filter(
             Q(field_id__in=locations) | Q(team_id__in=teams) | Q(people__user_id__in=users)
