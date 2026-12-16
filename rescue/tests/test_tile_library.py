@@ -292,10 +292,22 @@ def test_the_shipped_tiles_have_stable_unique_ids_and_versions():
     assert data["next_id"] > max(int(i.removeprefix("rcj-line-")) for i in ids)  # never reused
 
 
+def test_the_bundle_gives_a_fresh_install_the_demo_tile_set():
+    """The set on the 8003 demo when it was bundled: 83 tiles (one picture, one start, one end),
+    each tagged with both Line rule sets, tile-11 a version-2 gap tile counting one gap."""
+    result = library.load_bundled()
+    rows = RescueTileDesign.objects.all()
+    assert (result.added, rows.count()) == (83, 83)
+    assert rows.filter(kind="picture").count() == 1
+    assert (rows.filter(role="start").count(), rows.filter(role="end").count()) == (1, 1)
+    assert all(r.rule_sets.count() == 2 for r in rows)
+    assert rows.get(name="tile-11").bundled_version == 2
+
+
 @pytest.mark.parametrize(
     "name, links",
     [
-        ("tile-11", [("in_gap", 2)]),
+        ("tile-11", [("in_gap", 1)]),
         ("tile-15", [("in_intersection", 1)]),
         ("tile-28", [("in_gap", 1), ("in_intersection", 2)]),
         ("tile-0", []),

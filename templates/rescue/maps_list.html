@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load form_extras %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -13,12 +14,11 @@
   <div class="panel-head">
     <div class="panel-title">Create a new map</div>
   </div>
-  <form method="post" class="panel-body d-flex gap-2 align-items-end" novalidate>
+  <form method="post" class="panel-body d-flex flex-wrap gap-2 align-items-end" aria-label="Create a new map" novalidate>
     {% csrf_token %}
-    <div class="flex-grow-1">
-      {% include "tournament/_form_field.html" with field=create_form.name %}
-    </div>
-    <button type="submit" class="btn btn-primary">Create &amp; open editor</button>
+    <div class="flex-grow-1"><label class="form-label" for="{{ create_form.name.id_for_label }}">{{ create_form.name.label }}</label>
+      {% if create_form.name.errors %}{{ create_form.name|render_with_error_aria }}{% else %}{{ create_form.name }}{% endif %}</div>
+    <button type="submit" class="btn btn-primary btn-field">Create &amp; open editor</button>
   </form>
 </div>
 
