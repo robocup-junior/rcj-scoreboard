@@ -145,6 +145,18 @@ def test_a_stored_log_with_old_noise_in_it_is_still_scored_again_and_comes_out_c
     assert row.new["judge_log"]["tiles"] == {"1,1,0": {"scored_checkpoint": True, "blue_visits": 0}}
 
 
+def test_the_rules_preview_reads_an_old_stored_log_as_a_re_score_does(client):
+    from rescue.rules import preview
+    from rescue.rules.service import rule_set_for
+
+    _resp, run = _post_maze(client, {"tiles": {"1,1,0": {"scored_checkpoint": True}}})
+    run.judge_log = {"tiles": {"1,1,0": {"scored_checkpoint": True, "is_linear": False}}, "LoPs": 0}
+    run.save()
+    rule_set = rule_set_for(run.stage)
+    tried = preview.try_it(rule_set, rule_set.definition, str(run.pk))
+    assert "error" not in tried and tried["score"] == 10
+
+
 def test_judge_maze_refuses_a_tile_the_map_does_not_have(client):
     resp, run = _post_maze(client, {"tiles": {"<img>": {"scored_checkpoint": True}}})
     assert "judge" in resp.url and run.status == RescueRun.Status.PENDING

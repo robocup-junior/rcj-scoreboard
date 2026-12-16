@@ -65,6 +65,7 @@ class RescueRuleSet(models.Model):
     definition = models.JSONField(default=dict)
     layout = models.JSONField(
         default=dict,
+        db_default={},  # the release before this one creates rule sets without a layout
         blank=True,
         help_text="The judge-screen layout (how inputs are entered, controls); empty: generated from the rules.",
     )
@@ -130,7 +131,7 @@ class RescueRuleSetVersion(models.Model):
     content_hash = models.CharField(max_length=64)
     definition = models.JSONField()
     layout = models.JSONField(
-        default=dict, blank=True
+        default=dict, db_default={}, blank=True
     )  # frozen with the graph; never empty once written
     created_at = models.DateTimeField(auto_now_add=True)
 
