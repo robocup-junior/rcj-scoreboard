@@ -84,7 +84,9 @@ def test_maps_pdf_leaves_drafts_out_by_default(client):
     url = _maps_pdf_url(tournament, stage.league, stage)
 
     assert _pdf_page_count(client.get(url).content) == 1
-    assert _pdf_page_count(client.get(url, {"drafts": "1"}).content) == 2
+    draft = RescueMap.objects.get(name="Draft")
+    assert _pdf_page_count(client.get(url, {"maps": [draft.pk]}).content) == 1  # ticked: printed
+    assert client.get(url, {"maps": ["\u00b2"]}).status_code in (200, 404)  # no digit, no 500
 
 
 def test_maps_pdf_with_only_drafts_is_404_by_default(client):
@@ -97,15 +99,10 @@ def test_maps_pdf_with_only_drafts_is_404_by_default(client):
 
 
 @pytest.mark.parametrize(
-    ("finished", "show_plain", "show_drafts"),
-    [
-        ([], False, False),
-        ([False], False, True),
-        ([True], True, False),
-        ([True, False], True, True),
-    ],
+    ("finished", "show_plain"),
+    [([], False), ([False], False), ([True], True), ([True, False], True)],
 )
-def test_maps_list_offers_only_pdf_buttons_that_work(client, finished, show_plain, show_drafts):
+def test_maps_list_offers_the_pdf_button_only_when_a_map_is_ready(client, finished, show_plain):
     tournament = TournamentFactory(is_public=True)
     stage = _run_stage(tournament)
     for i, is_finished in enumerate(finished):
@@ -121,14 +118,11 @@ def test_maps_list_offers_only_pdf_buttons_that_work(client, finished, show_plai
     html = client.get(_maps_url(tournament, stage.league, stage)).content.decode()
 
     assert (f'href="{pdf_url}"' in html) is show_plain
-    assert (f'href="{pdf_url}?drafts=1"' in html) is show_drafts
     assert ("Download PDF" in html) is show_plain
-    assert ("PDF with drafts" in html) is show_drafts
+    assert "PDF with drafts" not in html  # ticking maps and "PDF of selected" replaced it
     # Every button shown must lead to a PDF, never the 404 for "no maps".
     if show_plain:
         assert client.get(pdf_url).status_code == 200
-    if show_drafts:
-        assert client.get(pdf_url, {"drafts": "1"}).status_code == 200
 
 
 # ---------------------------------------------------------------------------

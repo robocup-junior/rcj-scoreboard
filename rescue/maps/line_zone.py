@@ -20,6 +20,9 @@ runs, proven on ``rescue/tests/fixtures/line_zone.json``.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
+
 from rescue.elements.schema import effect
 
 ENTRANCE, EXIT = "zone_entrance", "zone_exit"
@@ -74,15 +77,42 @@ def expects_exit(doc: dict) -> bool:
     return doc.get("league_type") != "entry" and any(effect(t, EXIT) for t in doc["types"])
 
 
+#: The zone of the documents :func:`remembered` is open for (``[document, tiles]`` pairs): the checks
+#: of one request ask for it several times.
+_memo: ContextVar[dict | None] = ContextVar("line_zone_memo", default=None)
+
+
+@contextmanager
+def remembered():
+    """Within the block :func:`tiles` works each document's zone out once. For a request that checks one
+    map several ways; the document must not change inside the block."""
+    token = _memo.set({})
+    try:
+        yield
+    finally:
+        _memo.reset(token)
+
+
 def tiles(doc: dict) -> frozenset:
     """The tiles of the zone, ``(x, y, z)``: the flood from the entrance (empty: no zone)."""
+    memo = _memo.get()
+    if memo is None:
+        return _flood(doc)
+    held = memo.get(id(doc))
+    if held is None or held[0] is not doc:
+        held = memo[id(doc)] = (doc, _flood(doc))
+    return held[1]
+
+
+def _flood(doc: dict) -> frozenset:
+    """The flood from the tile across the first entrance, stopped by walls, holes and the two gaps."""
     entrances = marks(doc, ENTRANCE)
     if not entrances:
         return frozenset()
     exits = marks(doc, EXIT)
     shut = {door(e) for e in (entrances[0], *exits[:1])}
     first = beyond(entrances[0])
-    walls = {(w["x"], w["y"], w["z"], w["side"]) for w in doc["walls"]}
+    blocked = {(w["x"], w["y"], w["z"], w["side"]) for w in doc["walls"]} | shut
     width, length = doc["size"]["width"], doc["size"]["length"]
     holes = {tuple(h) for h in doc["holes"]}
     if not (0 <= first[0] < width and 0 <= first[1] < length) or first[:2] in holes:
@@ -94,7 +124,7 @@ def tiles(doc: dict) -> frozenset:
             nx, ny = x + dx, y + dy
             if not (0 <= nx < width and 0 <= ny < length) or (nx, ny) in holes:
                 continue
-            if (nx, ny, z) in seen or canonical_edge(x, y, z, side) in walls | shut:
+            if (nx, ny, z) in seen or canonical_edge(x, y, z, side) in blocked:
                 continue
             seen.add((nx, ny, z))
             stack.append((nx, ny, z))

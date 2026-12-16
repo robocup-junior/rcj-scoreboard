@@ -206,6 +206,12 @@
     leagueTypes.forEach((radio) => radio.addEventListener("change", () => {
       ed.edit("league type", (d) => { d.league_type = radio.value === "entry" ? "entry" : "standard"; });
     }));
+    // An undo or redo brings another league type back: the radio shows it, or the save would post the old one.
+    ed.on("change", (label) => {
+      if (label !== "history") return;
+      const radio = Array.from(leagueTypes).find((r) => r.value === (ed.doc.league_type || "standard"));
+      if (radio) radio.checked = true;
+    });
     // Name and the victims are the form's: they count as unsaved changes too.
     const formState = () => [name.value, live ? live.value : "", dead ? dead.value : ""].join("|");
     let savedForm = formState();

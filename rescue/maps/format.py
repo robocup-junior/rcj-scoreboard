@@ -59,6 +59,7 @@ element whose type is not in ``types`` is refused.
 from __future__ import annotations
 
 import json
+import math
 import re
 
 from rescue.elements import schema
@@ -143,7 +144,7 @@ def _scalar(value) -> bool:
     return value is None or (
         isinstance(value, (bool, int, float, str))
         and (not isinstance(value, str) or len(value) <= MAX_TEXT)
-        and (not isinstance(value, float) or value == value)
+        and (not isinstance(value, float) or math.isfinite(value))
     )
 
 

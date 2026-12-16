@@ -488,8 +488,7 @@ class RescueStageMapsPdfView(CapabilityRequiredMixin, StageScopedMixin, View):
     scale and a scale bar).
 
     ``?maps=<id>`` (repeat it) prints just those maps of the stage, drafts included, in the list's
-    order; with none, the finished maps (and the drafts with ``?drafts=1``), so a printed stack never
-    carries an unfinished map unasked. Only floor 0 is drawn (the footer says so on a map with more).
+    order; with none, the finished maps, so a printed stack never carries an unfinished map unasked. Only floor 0 is drawn (the footer says so on a map with more).
     """
 
     required_caps = Cap.LEAGUE_CONFIGURE
@@ -498,11 +497,8 @@ class RescueStageMapsPdfView(CapabilityRequiredMixin, StageScopedMixin, View):
         stage = _require_map_stage(_require_rescue_stage(self.stage))
         league = self.league
         maps = RescueMap.objects.filter(stage=stage)
-        picked = [v for v in request.GET.getlist("maps") if v.isdigit()]
-        if picked:
-            maps = maps.filter(pk__in=picked)
-        elif request.GET.get("drafts") != "1":
-            maps = maps.filter(is_finished=True)
+        picked = [v for v in request.GET.getlist("maps") if v.isascii() and v.isdecimal()]
+        maps = maps.filter(pk__in=picked) if picked else maps.filter(is_finished=True)
         maps = sorted(maps, key=natural_name_key)
         if not maps:
             raise Http404

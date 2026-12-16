@@ -509,3 +509,18 @@ def test_the_guide_opens_in_chapters(host_page, smoke):
     expect(page.locator('[data-chapter="basic"]')).to_be_visible()
     page.locator('[data-go="keys"]').click()
     expect(page.locator('[data-chapter="keys"]')).to_be_visible()
+
+
+def test_undo_of_a_league_type_change_puts_the_radio_back_and_the_save_posts_it(host_page, smoke):
+    page, _ = maze(host_page, smoke)
+    standard = page.locator("[data-map-league-type][value=standard]")
+    assert standard.is_checked()
+    page.locator("[data-map-league-type][value=entry]").evaluate("r => r.click()")
+    assert doc(page)["league_type"] == "entry"
+    page.locator("[data-builder-undo]").click()
+    assert standard.is_checked()
+    page.locator("[data-builder-form]").evaluate(
+        "f => f.dispatchEvent(new Event('submit', {cancelable: true}))"
+    )
+    posted = json.loads(page.locator("input[name=definition_json]").input_value())
+    assert posted["league_type"] == "standard"

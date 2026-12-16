@@ -50,3 +50,38 @@ def test_a_stage_with_no_rule_set_has_no_limit_and_its_run_uses_the_default_floo
     assert time_limit(stage.pk) is None
     assert run.length == max(RescueRun.MIN_LENGTH, RescueRun.DEFAULT_LENGTH)
     assert RescueRun(round=None).length >= datetime.timedelta(minutes=8)
+
+
+def test_a_planned_run_with_no_round_ends_when_the_saved_run_ends():
+    from django.utils import timezone
+
+    from rescue.schedule_plan import Planned
+
+    stage = _run_stage()
+    set_limit(stage, 1200)
+    saved = RescueRunFactory(stage=stage, round=None, start_time=timezone.now())
+    planned = Planned(None, None, saved.field, None, saved.start_time, limit=time_limit(stage.pk))
+    assert planned.end == saved.start_time + saved.length
+
+
+def test_the_team_schedule_reads_a_stages_rule_set_once_however_many_runs_it_has():
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+    from django.utils import timezone
+
+    from core.teams.schedule import team_schedule
+    from core.tests.factories import TeamFactory
+
+    stage = _run_stage()
+    team = TeamFactory(league=stage.league)
+
+    def queries():
+        with CaptureQueriesContext(connection) as ctx:
+            team_schedule(team)
+        return len(ctx)
+
+    RescueRunFactory(stage=stage, team=team, round=None, start_time=timezone.now())
+    one = queries()
+    for _ in range(3):
+        RescueRunFactory(stage=stage, team=team, round=None, start_time=timezone.now())
+    assert queries() == one

@@ -339,3 +339,17 @@ def test_a_victim_pays_by_the_tile_type_the_walls_give(victim, key, score):
     values, _log = maze.observe(SimpleNamespace(definition=doc_of(definition)), payload)
     result = evaluate(MAZE_2026, inputs_by_binds(MAZE_2026, values))
     assert result.score == score
+
+
+ANALYSIS_CASES = json.loads(
+    (Path(__file__).parent / "fixtures" / "maze_analysis.json").read_text(encoding="utf-8")
+)["cases"]
+
+
+@pytest.mark.parametrize("case", ANALYSIS_CASES, ids=range(len(ANALYSIS_CASES)))
+def test_the_linear_and_reachable_tiles_of_a_document_are_what_the_fixture_says(case):
+    """``maze_analysis.json`` is the Python's answer the JavaScript twin is held to
+    (``tests/browser/test_rescue_editor_parity.py``): the Python must still give it."""
+    found = analyse(case["doc"])
+    assert sorted(found.linear) == sorted(case["linear"])
+    assert sorted(found.reachable) == sorted(case["reachable"])

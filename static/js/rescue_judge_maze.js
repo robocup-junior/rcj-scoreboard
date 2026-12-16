@@ -32,6 +32,9 @@
     .filter(([, cell]) => cell.isTile && cell.tile)
     .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
 
+  // Cell keys, type names and states are free text from the map definition: never markup.
+  const esc = (text) => String(text).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
   const savedTiles = savedLog.tiles || {};
 
   function terrainToggles(key, tile) {
@@ -40,7 +43,7 @@
     const toggle = (label, eventKey) => {
       const checked = events[eventKey] ? "checked" : "";
       parts.push(`<label class="form-check form-check-inline">
-        <input type="checkbox" class="form-check-input" data-terrain data-tile-key="${key}" data-event="${eventKey}" ${checked}>
+        <input type="checkbox" class="form-check-input" data-terrain data-tile-key="${esc(key)}" data-event="${eventKey}" ${checked}>
         <span class="form-check-label">${label}</span>
       </label>`);
     };
@@ -52,7 +55,7 @@
       const visits = events.blue_visits || 0;
       parts.push(`<label class="d-inline-flex align-items-center gap-1">
         Blue visits
-        <input type="number" min="0" class="form-control form-control-sm" style="width:4rem" data-blue-visits data-tile-key="${key}" value="${visits}">
+        <input type="number" min="0" class="form-control form-control-sm" style="width:4rem" data-blue-visits data-tile-key="${esc(key)}" value="${visits}">
       </label>`);
     }
     return parts.join(" ") || '<span class="muted">&mdash;</span>';
@@ -74,12 +77,12 @@
       const kits = rescueKits[edge] || 0;
       parts.push(`<div class="mb-1">
         <label class="form-check form-check-inline">
-          <input type="checkbox" class="form-check-input" data-victim-rescued data-tile-key="${key}" data-edge="${edge}" ${checked}>
-          <span class="form-check-label">${edge}: ${label} rescued</span>
+          <input type="checkbox" class="form-check-input" data-victim-rescued data-tile-key="${esc(key)}" data-edge="${esc(edge)}" ${checked}>
+          <span class="form-check-label">${esc(edge)}: ${esc(label)} rescued</span>
         </label>
         <label class="d-inline-flex align-items-center gap-1">
           Kits
-          <input type="number" min="0" max="${maxKits}" class="form-control form-control-sm" style="width:3.5rem" data-victim-kits data-tile-key="${key}" data-edge="${edge}" value="${kits}">
+          <input type="number" min="0" max="${maxKits}" class="form-control form-control-sm" style="width:3.5rem" data-victim-kits data-tile-key="${esc(key)}" data-edge="${esc(edge)}" value="${kits}">
         </label>
         <span class="pill mute" data-tile-type>${linear ? "Linear tile" : "Floating tile"}</span>
       </div>`);
@@ -91,7 +94,7 @@
   cells.forEach(([key, cell]) => {
     const tile = cell.tile;
     const row = document.createElement("tr");
-    row.innerHTML = `<td>${key}</td><td>${terrainToggles(key, tile)}</td><td>${victimControls(key, tile, cell.isLinear)}</td>`;
+    row.innerHTML = `<td>${esc(key)}</td><td>${terrainToggles(key, tile)}</td><td>${victimControls(key, tile, cell.isLinear)}</td>`;
     tbody.appendChild(row);
   });
 

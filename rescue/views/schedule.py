@@ -53,6 +53,7 @@ from rescue.forms import (
 from rescue.inspection_gate import KIND
 from rescue.models import RescueRound, RescueRun
 from rescue.rules import rescore
+from rescue.rules.service import time_limit
 from rescue.run_page import STATUS_PILL
 from rescue.run_writes import BULK_STATUS_CHOICES, plan_bulk_status, status_change
 from rescue.schedule_fit import calendar_fit
@@ -471,6 +472,7 @@ class RescueRunsView(
         user = User.objects.get(pk=int(raw)) if raw else None
         runs = list(self.selected(request, stage).select_related("round", "map", "team", "field"))
         clashes, stale, invalid = [], [], []
+        limit = time_limit(stage.pk)
         for run in runs:
             # The version the list showed: a run changed since then is left alone.
             shown = request.POST.get(f"version_{run.pk}", "")
@@ -490,7 +492,7 @@ class RescueRunsView(
                 continue
             if user is None or fresh.start_time is None:
                 continue
-            end = fresh.start_time + run.length
+            end = fresh.start_time + run.length_with(limit)
             held = holds(
                 self.tournament, fresh.start_time, end, user_ids=[user.pk], exclude_runs={run.pk}
             )

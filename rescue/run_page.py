@@ -39,6 +39,7 @@ from rescue.calendar_moves import (
 )
 from rescue.models import MAP_STAGE_TYPES, RescueRun, RunPerson
 from rescue.rules import rescore
+from rescue.rules.service import time_limits
 from rescue.views.guards import _require_rescue_stage, _require_run_stage
 
 #: The status badge's colour (``.pill`` variants).
@@ -164,11 +165,13 @@ def team_day(run, staff) -> list[dict]:
     runs = RescueRun.objects.filter(
         team=team, start_time__gte=day_start, start_time__lt=day_end
     ).select_related("stage__league__tournament", "field", "map", "round")
+    runs = list(runs)
+    limits = time_limits({other.stage_id for other in runs})
     for other in runs:
         rows.append(
             {
                 "start": other.start_time,
-                "end": other.start_time + other.length,
+                "end": other.start_time + other.length_with(limits[other.stage_id]),
                 "kind": "Run",
                 "title": f"{other.stage.name}"
                 + (f" · Round {other.round.name}" if other.round_id else ""),

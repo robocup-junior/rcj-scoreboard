@@ -140,6 +140,33 @@ def test_a_post_refuses_what_is_no_map_and_what_is_too_large(client, name):
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize("name", POSTS)
+def test_a_map_with_infinity_in_it_is_refused_not_a_server_error(client, name):
+    doc = browser_maze()
+    doc["elements"][-1]["attrs"]["note"] = float("inf")  # json.dumps writes Infinity
+    resp = post(client, name, doc)
+    assert resp.status_code == (200 if name == "check" else 400)
+    assert "plain value" in sentence(name, resp)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("name", ["cards", "check"])
+def test_the_checks_are_limited_an_address_at_a_time(client, name):
+    from django.core.cache import cache
+
+    cache.clear()
+    codes = {
+        post(client, name, "not json").status_code for _ in range(views.CHECK_LIMIT_PER_MIN + 1)
+    }
+    assert (429 in codes) is (
+        name == "cards"
+    )  # the check answers a limited post with its 200 sentence
+    last = post(client, name, "not json")
+    assert "Too many" in sentence(name, last)
+    cache.clear()
+
+
+@pytest.mark.django_db
 def test_the_posts_need_the_pages_csrf_token():
     client = Client(enforce_csrf_checks=True)
     assert post(client, "cards", browser_maze()).status_code == 403

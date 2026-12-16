@@ -63,6 +63,19 @@ def test_unknown_effects_field_kinds_and_their_keys_are_kept():
         ({"icon": {"kind": "png", "value": "x"}}, "base64"),
         ({"fields": [{"key": "a", "kind": "choice"}]}, "a choice needs a short list of options"),
         ({"fields": [{"key": "a", "kind": "rings"}]}, "rings need colours and states"),
+        (  # Infinity is no number to count with: a plain refusal, not an OverflowError
+            {
+                "league": "maze",
+                "fields": [
+                    {
+                        "key": "a",
+                        "kind": "rings",
+                        "rings": {"colours": {"K": float("inf")}, "states": {"s": 0}},
+                    }
+                ],
+            },
+            "must be a number",
+        ),
         (
             {"fields": [{"key": "a", "kind": "tick"}, {"key": "a", "kind": "text"}]},
             "two fields have the same key",

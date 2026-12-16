@@ -167,7 +167,19 @@
       });
     }
 
-    ["change", "tool"].forEach((n) => ed.on(n, () => { if (n === "change") render(); sync(); }));
+    // An undo or redo can bring another tile set back: the pick list and the designs follow the document.
+    function syncTileSet() {
+      const id = ed.doc.tile_set && ed.doc.tile_set.id;
+      if (!setBox || !id || id === ed.env.tileSet) return;
+      ed.env.tileSet = id;
+      const list = setBox.querySelector("[data-picklist]");
+      if (list && list.picklist) list.picklist.set([id]);
+    }
+
+    ["change", "tool"].forEach((n) => ed.on(n, (label) => {
+      if (n === "change") { if (label === "history") syncTileSet(); render(); }
+      sync();
+    }));
     render();
     sync();
     return { render };

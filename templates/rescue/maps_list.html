@@ -29,9 +29,6 @@
       {% if ready_count %}
         <a class="btn btn-sm" href="{% url 'rescue:stage_maps_pdf' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Download PDF</a>
       {% endif %}
-      {% if ready_count < maps|length %}
-        <a class="btn btn-sm" href="{% url 'rescue:stage_maps_pdf' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}?drafts=1">PDF with drafts</a>
-      {% endif %}
     </div>
   </div>
   {% if maps %}

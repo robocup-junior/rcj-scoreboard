@@ -69,19 +69,26 @@ def unusable_reason(definition) -> str | None:
     return _VERDICTS[digest]
 
 
-def time_limit(stage_id: int) -> int | None:
-    """The run time limit in seconds of the stage's rule set (its graph's Time input ``limit``), or
-    None when the stage has no rule set or its Time input sets none. One query."""
-    graph = (
-        RescueStageRules.objects.filter(stage_id=stage_id)
-        .values_list("rule_set__definition", flat=True)
-        .first()
+def time_limits(stage_ids) -> dict[int, int | None]:
+    """``{stage id: run time limit in seconds}`` of the stages' rule sets (a graph's Time input
+    ``limit``); None when a stage has no rule set or its Time input sets none. One query for all
+    the stages, so a loop over many runs reads each rule set once."""
+    found = dict.fromkeys(stage_ids)
+    rows = RescueStageRules.objects.filter(stage_id__in=found).values_list(
+        "stage_id", "rule_set__definition"
     )
-    for node in (graph or {}).get("nodes") or ():
-        limit = (node.get("settings") or {}).get("limit")
-        if node.get("type") == "time" and isinstance(limit, int) and limit > 0:
-            return limit
-    return None
+    for stage_id, graph in rows:
+        for node in (graph or {}).get("nodes") or ():
+            limit = (node.get("settings") or {}).get("limit")
+            if node.get("type") == "time" and isinstance(limit, int) and limit > 0:
+                found[stage_id] = limit
+                break
+    return found
+
+
+def time_limit(stage_id: int) -> int | None:
+    """``time_limits`` of one stage. One query."""
+    return time_limits([stage_id])[stage_id]
 
 
 def wanted_variant(stage) -> str:

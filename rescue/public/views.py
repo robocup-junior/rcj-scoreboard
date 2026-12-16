@@ -22,7 +22,7 @@ from rescue.elements.schema import effects_for, roles_for
 from rescue.forms import RescueMapEditorForm, RescueMazeMapEditorForm
 from rescue.map_render import render_line_map_png, render_maze_map_png
 from rescue.maps import format as map_format
-from rescue.maps import targets_pdf
+from rescue.maps import line_zone, targets_pdf
 from rescue.maps.elements import MAZE
 from rescue.views.map_elements import public_builder_context, public_cards, with_routes
 from rescue.views.map_targets import targets_of
@@ -33,6 +33,13 @@ MAX_BODY = 1_000_000
 MAX_PICTURE_TILES = 2_500
 EREBUS_URL = "https://world.erebus.rcj.cloud/"
 RENDER_LIMIT = method_decorator(ratelimit(key=client_ip, rate="30/m", method="POST", block=False))
+#: The checks run on every change in the builder, so their limit is far higher than a picture's; it
+#: keeps one address from asking for them without end (a map is already capped by ``format``).
+CHECK_LIMIT_PER_MIN = 240
+CHECK_RATE = f"{CHECK_LIMIT_PER_MIN}/m"
+CHECK_LIMIT = method_decorator(
+    ratelimit(key=client_ip, rate=CHECK_RATE, method="POST", block=False)
+)
 
 
 class HomeView(TemplateView):
@@ -82,7 +89,8 @@ class _DocumentPost(View):
             document = map_format.load_text(raw)
         except map_format.MapFormatError as error:
             return self.refuse(str(error), 400)
-        return self.answer(request, document)
+        with line_zone.remembered():  # the checks ask for the zone several times
+            return self.answer(request, document)
 
     def refuse(self, text, status):
         return HttpResponse(text, status=status)
@@ -91,14 +99,24 @@ class _DocumentPost(View):
         raise NotImplementedError
 
 
-class CardsView(_DocumentPost):
+class _CheckedPost(_DocumentPost):
+    """A post that costs work but is no picture: answered at :data:`CHECK_RATE` an address."""
+
+    @CHECK_LIMIT
+    def post(self, request, *args, **kwargs):
+        if getattr(request, "limited", False):
+            return self.refuse("Too many checks just now; try again in a minute.", 429)
+        return super().post(request, *args, **kwargs)
+
+
+class CardsView(_CheckedPost):
     """The checks card of the map on screen (what the builder's Checks panel shows)."""
 
     def answer(self, request, document):
         return render(request, "rescue/_map_elements_cards.html", {"cards": public_cards(document)})
 
 
-class CheckView(_DocumentPost):
+class CheckView(_CheckedPost):
     """An imported file: ``{"ok": true, "document": ...}`` (the map as the builder opens it) or
     ``{"ok": false, "error": <the first problem>}``, always a 200: a file that is no map is an answer."""
 

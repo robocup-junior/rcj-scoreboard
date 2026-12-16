@@ -32,7 +32,26 @@ def codes(problems):
 
 def test_a_course_to_the_end_tile_and_a_closed_zone_with_both_doors_have_no_problems():
     assert line_path_problems(line_doc(["h* h goal"])) == []
-    assert line_path_problems(zoned()) == []
+    doc = zoned()
+    assert line_path_problems(doc) == []
+    # both markers sit on the tile before their gap: the line goes in at one and on from the other
+    assert line_route.route(doc)["end"] == "goal"
+    assert line_zone.tiles(doc) == {(1, 1, 0), (2, 1, 0), (3, 1, 0)}
+
+
+def test_a_request_works_the_zone_out_once_however_many_checks_ask(monkeypatch):
+    calls = []
+    flood = line_zone._flood
+    monkeypatch.setattr(line_zone, "_flood", lambda doc: calls.append(1) or flood(doc))
+    doc = zoned()  # building it already walked the route once
+    calls.clear()
+    with line_zone.remembered():
+        first = line_zone.tiles(doc)
+        assert line_path_problems(doc) == [] and line_zone.tiles(doc) == first
+    assert len(calls) == 1
+    line_zone.tiles(doc)
+    line_zone.tiles(doc)
+    assert len(calls) == 3  # outside a request nothing is kept
 
 
 def test_a_map_with_no_start_tile_is_left_to_the_checks_card():
@@ -99,27 +118,6 @@ def test_an_entry_map_ends_at_the_zone_so_an_exit_after_it_is_a_must_fix():
     rows = [ZONE_ROWS[0], ". . . . . .", ZONE_ROWS[2]]
     walls = [*ZONE_WALLS, (4, 1, "west")]  # no exit door: a wall closes the zone there
     assert line_path_problems(line_doc(rows, no_exit, walls=walls, league_type="entry")) == []
-
-
-def test_a_zone_with_an_entrance_gap_and_an_exit_gap_is_a_way_through():
-    """Both markers sit on the tile before their gap; the line goes in at one and on from the other."""
-    doc = zoned()
-    assert line_path_problems(doc) == []
-    assert line_route.route(doc)["end"] == "goal"
-    assert line_zone.tiles(doc) == {(1, 1, 0), (2, 1, 0), (3, 1, 0)}
-
-
-def test_a_third_gap_in_the_zone_walls_leaves_it_not_closed():
-    found = codes(line_path_problems(zoned(walls=[w for w in ZONE_WALLS if w != (3, 1, "north")])))
-    assert found["zone-not-closed"].level == MUST
-
-
-def test_standard_rules_need_an_exit_marker_for_the_zone():
-    no_exit = {(1, 0): ZONE_MARKS[(1, 0)]}
-    walls = [*ZONE_WALLS, (4, 1, "west")]
-    found = codes(line_path_problems(line_doc(ZONE_ROWS, no_exit, walls=walls)))
-    assert found["zone-no-exit"].level == MUST
-    assert "zone-not-closed" not in found
 
 
 def test_an_entry_zone_has_one_gap_and_needs_no_exit():

@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 
 from rescue.elements.icons_upload import MAX_BYTES, IconError, validate_icon
@@ -96,12 +97,16 @@ def _scalar(value) -> bool:
     return value is None or (
         isinstance(value, (bool, int, float, str))
         and (not isinstance(value, str) or len(value) <= MAX_TEXT)
-        and (not isinstance(value, float) or value == value)
+        and (not isinstance(value, float) or math.isfinite(value))
     )
 
 
 def _number(value, what):
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or (isinstance(value, float) and not math.isfinite(value))
+    ):
         raise ElementTypeError(f"{what} must be a number.")
     return value
 
