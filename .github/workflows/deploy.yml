@@ -1,0 +1,37 @@
+name: deploy
+
+# Redeploy the Portainer stack on every push to main. Only the rcj-scoreboard-maintainers team can
+# update main, through a pull request with an approving review; the tests run nightly (ci.yml),
+# not before a deploy. The webhook URL is the stack's own webhook (Portainer > Stacks >
+# rcj-scoreboard > "Webhooks"); it pulls the repo and rebuilds. See docs/deploy.md.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# One deploy at a time, in push order.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: [self-hosted, linux, x64, portainer, docker]
+    # PORTAINER_WEBHOOK_URL is a secret of this environment, which only main may deploy to, so a
+    # workflow pushed on another branch cannot read it.
+    environment: production
+    env:
+      # Secrets are not usable in step-level `if:`; route through env
+      # so the step can skip gracefully until the operator creates the
+      # secret, instead of failing every main build with a bare curl.
+      PORTAINER_WEBHOOK_URL: ${{ secrets.PORTAINER_WEBHOOK_URL }}
+    steps:
+      - name: Trigger Portainer stack redeploy
+        run: |
+          if [ -z "$PORTAINER_WEBHOOK_URL" ]; then
+            echo "PORTAINER_WEBHOOK_URL secret is not set - skipping redeploy (see docs/deploy.md)."
+            exit 0
+          fi
+          curl --fail --silent --show-error -X POST "$PORTAINER_WEBHOOK_URL"

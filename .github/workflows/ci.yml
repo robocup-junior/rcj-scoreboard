@@ -1,88 +1,33 @@
 name: ci
 
+# The full gate runs once a night on main, on the self-hosted runner, and never on a push or a
+# pull request: the repository is public, and only code merged to main (by the
+# rcj-scoreboard-maintainers team, after an approving review) runs on the runner. The
+# rcj-scoreboard-runners group enforces that: it serves only this workflow, sweeps.yml and
+# deploy.yml from refs/heads/main (see docs/deploy.md). Deploys do not
+# wait for it (deploy.yml); a red night means the last day's merges need a look.
 on:
-  push:
-    # Branch pushes only: a pushed tag (e.g. a release for PR screenshots) would start a full run.
-    # (A tags-ignore filter alone would stop branch pushes too.)
-    branches: ["**"]
-  pull_request:
+  schedule:
+    - cron: "0 1 * * *"
 
-# One run per branch (or PR) at a time: a newer push to the same branch or PR cancels the older run,
-# whether it is still queued or already running, so the shared runner only tests the latest commit.
-# Main keeps one group per commit and is never cancelled, so every main commit is tested and may
-# deploy; its tests jobs queue one at a time.
+permissions:
+  contents: read
+
+# ci and sweeps share one host's CPUs, so their nightly runs queue behind each other.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: nightly
+  cancel-in-progress: false
+  queue: max
 
 jobs:
-  # A PR merged with its branch up to date lands on main with exactly the tree its branch push
-  # already tested (merge commit or squash alike), so rerunning the ~12 min suite there only
-  # delays the deploy. Look for a push run of this workflow on a commit with the same tree
-  # whose lint-and-test passed; if there is one, main skips lint-and-test and deploys right
-  # away. Any other main
-  # commit (a stale branch, a direct push) still runs the full suite before deploying.
-  tested-tree:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      actions: read
-      contents: read
-    outputs:
-      tested: ${{ steps.check.outputs.tested }}
-    steps:
-      - id: check
-        uses: actions/github-script@v9
-        with:
-          script: |
-            const { owner, repo } = context.repo;
-            const tree = context.payload.head_commit?.tree_id;
-            if (!tree) {
-              core.info('The push has no head commit tree; running the suite.');
-              core.setOutput('tested', 'false');
-              return;
-            }
-            // No status filter: what counts is the lint-and-test job, and browser-smoke
-            // keeps a branch run in progress for a while after it passes.
-            const { data } = await github.rest.actions.listWorkflowRuns({
-              owner, repo, workflow_id: 'ci.yml', event: 'push', per_page: 50,
-            });
-            const candidates = data.workflow_runs.filter(
-              (run) => run.head_sha !== context.sha && run.head_commit?.tree_id === tree,
-            );
-            for (const run of candidates) {
-              const { data: { jobs } } = await github.rest.actions.listJobsForWorkflowRun({
-                owner, repo, run_id: run.id, filter: 'latest',
-              });
-              const gate = jobs.find((job) => job.name === 'lint-and-test');
-              if (gate?.conclusion === 'success') {
-                core.notice(`Tree ${tree} already passed lint-and-test in ${run.html_url}; skipping the suite.`);
-                core.setOutput('tested', 'true');
-                return;
-              }
-            }
-            core.info(`No push run with tree ${tree} passed lint-and-test; running the suite.`);
-            core.setOutput('tested', 'false');
-
-  # The gate is split so its parts run side by side: ruff on its own (fails in about a
-  # minute), and the non-sweep tests in one job on all cores.
-  # `lint-and-test` below only collects their results, so branch protection, tested-tree
-  # and the jobs that wait for the gate keep their check name.
+  # Split so the parts run side by side: ruff on its own (fails in about a minute), and the
+  # non-sweep tests in one job on all cores.
   lint:
-    needs: tested-tree
-    # A PR from a branch in this repo is already tested by the push run of the same commit;
-    # the pull_request run is only needed for PRs from forks (no push event here).
-    # tested-tree is skipped off main; !cancelled() keeps that from skipping this job too.
-    if: >-
-      !cancelled()
-      && needs.tested-tree.outputs.tested != 'true'
-      && (github.event_name == 'push'
-          || github.event.pull_request.head.repo.full_name != github.repository)
     runs-on: [self-hosted, linux, x64, portainer, docker]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
         with:
           python-version: "3.14"
           enable-cache: true
@@ -107,28 +52,13 @@ jobs:
         run: uv run python manage.py makemigrations --check --dry-run
 
   tests:
-    needs: tested-tree
-    if: >-
-      !cancelled()
-      && needs.tested-tree.outputs.tested != 'true'
-      && (github.event_name == 'push'
-          || github.event.pull_request.head.repo.full_name != github.repository)
     runs-on: [self-hosted, linux, x64, portainer, docker]
     # One job with every core: xdist balances all tests over all workers, and one red test
     # still lets the rest run, so every failure shows.
-    # One tests job at a time on the shared host: a second push waits in line instead of
-    # splitting the CPUs with the first (two at once took 32 min each instead of 12).
-    # Main has its own line, so a deploy never waits behind queued branch runs; a main run
-    # can overlap at most one branch tests job. browser-smoke has its own group (see there).
-    concurrency:
-      group: ci-tests-${{ github.ref == 'refs/heads/main' && 'main' || 'branches' }}
-      cancel-in-progress: false
-      queue: max
-    # A hung job would hold the whole line (default limit: 6 h); the suite takes ~12 min alone,
-    # ~32 min beside another tests job (a main run may overlap one branch run).
+    # A hung job would otherwise hold the runner for 6 h; the suite takes ~12 min alone.
     timeout-minutes: 50
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       # Run the suite against Postgres (matching production, see
       # docker-compose.portainer.yml) instead of the SQLite fallback:
@@ -176,7 +106,7 @@ jobs:
             --format "{{(index .NetworkSettings.Networks \"$NET\").IPAddress}}")
           echo "DATABASE_URL=postgres://postgres:postgres@$PG_IP:5432/rcj_scoreboard_ci" >> "$GITHUB_ENV"
 
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
         with:
           python-version: "3.14"
           enable-cache: true
@@ -225,78 +155,17 @@ jobs:
           df -i / /tmp
           docker system df
 
-  lint-and-test:
-    needs: [tested-tree, lint, tests]
-    if: >-
-      !cancelled()
-      && needs.tested-tree.outputs.tested != 'true'
-      && (github.event_name == 'push'
-          || github.event.pull_request.head.repo.full_name != github.repository)
-    runs-on: [self-hosted, linux, x64, portainer, docker]
-    steps:
-      - name: Lint and the tests passed
-        run: |
-          echo "lint: ${{ needs.lint.result }}, tests: ${{ needs.tests.result }}"
-          test "${{ needs.lint.result }}" = success && test "${{ needs.tests.result }}" = success
-
-  # Whether browser-smoke can be affected. It is skipped only when every changed file is one no
-  # page depends on: Markdown, docs/, a unit-test module (`<app>/tests/test_*.py`, not
-  # tests/browser) or another workflow. Branch pushes compare against their merge base with
-  # main; main runs it when it runs the suite. A skipped job counts as passed, so if browser-smoke becomes a
-  # required check, this list is what it trusts.
-  browser-paths:
-    if: >-
-      github.event_name == 'push'
-      || github.event.pull_request.head.repo.full_name != github.repository
-    runs-on: ubuntu-latest
-    outputs:
-      run: ${{ steps.diff.outputs.run }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-      - id: diff
-        env:
-          BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
-        run: |
-          if [ "$GITHUB_REF" = refs/heads/main ] || ! base=$(git merge-base "$BASE" HEAD); then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          changed=$(git diff --name-only "$base" HEAD)
-          echo "$changed"
-          safe='\.md$|^docs/|^([a-z_]+/)?tests/test_[^/]*\.py$'
-          safe+='|^\.github/workflows/(sweeps|assign-linked-issues)\.yml$'
-          if grep -vqE "$safe" <<< "$changed"; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "Only docs, unit tests or other workflows changed; browser-smoke is skipped."
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          fi
-
   # Browser smoke tests (tests/browser): a handful of Playwright checks against a live server.
-  # Non-blocking for now: continue-on-error keeps a red run from failing the workflow or the PR
-  # check. To make it required, delete `continue-on-error` below and add "browser-smoke" to the
-  # required checks in the branch protection rules (see README, "Browser smoke tests").
+  # Non-blocking for now: continue-on-error keeps a red run from failing the night's run.
   browser-smoke:
-    needs: [lint-and-test, browser-paths]
-    # lint-and-test needs tested-tree, which is skipped off main; without this explicit
-    # condition the implicit success() would skip this job too. A failed browser-paths runs it.
-    if: >-
-      !cancelled() && needs.lint-and-test.result == 'success'
-      && needs.browser-paths.outputs.run != 'false'
+    needs: [lint, tests]
     runs-on: [self-hosted, linux, x64, portainer, docker]
-    # One browser-smoke job at a time across all branches: the runners share one host's CPUs.
-    concurrency:
-      group: ci-browser-smoke
-      cancel-in-progress: false
-      queue: max
     timeout-minutes: 30
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
-      # Same Postgres setup as lint-and-test (see the comment there for why `services:` and
+      # Same Postgres setup as the tests job (see the comment there for why `services:` and
       # `container:` are out). Additionally exports the network name: scripts/browser-tests.sh
       # runs the tests in the Playwright image on that network and reaches Postgres by IP.
       - name: Start Postgres
@@ -332,7 +201,7 @@ jobs:
 
       - name: Upload screenshots and traces
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: browser-test-failures
           path: test-results/browser/
@@ -344,31 +213,3 @@ jobs:
           if [ -n "$PG_CONTAINER" ]; then
             docker rm -f -v "$PG_CONTAINER" || true
           fi
-
-  deploy:
-    # Redeploy the Portainer stack on every green main build. The
-    # webhook URL is the stack's own webhook (Portainer > Stacks >
-    # rcj-scoreboard > "Webhooks"); it pulls the repo and rebuilds.
-    # See docs/deploy.md.
-    # Deploys after a green suite, or right away when tested-tree found this tree already
-    # green. A failed tested-tree (API error) blocks the deploy rather than guessing.
-    needs: [tested-tree, lint-and-test]
-    if: >-
-      !cancelled()
-      && github.event_name == 'push' && github.ref == 'refs/heads/main'
-      && needs.tested-tree.result == 'success'
-      && (needs.tested-tree.outputs.tested == 'true' || needs.lint-and-test.result == 'success')
-    runs-on: [self-hosted, linux, x64, portainer, docker]
-    env:
-      # Secrets are not usable in step-level `if:`; route through env
-      # so the step can skip gracefully until the operator creates the
-      # secret, instead of failing every main build with a bare curl.
-      PORTAINER_WEBHOOK_URL: ${{ secrets.PORTAINER_WEBHOOK_URL }}
-    steps:
-      - name: Trigger Portainer stack redeploy
-        run: |
-          if [ -z "$PORTAINER_WEBHOOK_URL" ]; then
-            echo "PORTAINER_WEBHOOK_URL secret is not set - skipping redeploy (see docs/deploy.md)."
-            exit 0
-          fi
-          curl --fail --silent --show-error -X POST "$PORTAINER_WEBHOOK_URL"
