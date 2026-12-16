@@ -28,8 +28,14 @@ from rescue.forms import (
     RescueMapImportForm,
     RescueMazeMapEditorForm,
 )
-from rescue.map_render import compose_scoresheet_page, render_line_map_png, render_maze_map_png
+from rescue.map_render import (
+    LINE_PITCH_PX,
+    MAZE_PITCH_PX,
+    render_line_map_png,
+    render_maze_map_png,
+)
 from rescue.maps import format as map_format
+from rescue.maps import maps_pdf
 from rescue.maps import model as map_model
 from rescue.maps.elements import LINE, MAZE
 from rescue.models import RescueMap, RescueRun
@@ -108,6 +114,7 @@ class RescueMapListView(CapabilityRequiredMixin, StageScopedMixin, TemplateView)
                 "stage": stage,
                 "maps": maps,
                 "ready_count": sum(map_.is_finished for map_ in maps),
+                "paper_choices": [(key, key.upper()) for key in maps_pdf.PAPERS],
                 "create_form": kwargs.get("create_form") or RescueMapCreateForm(stage=stage),
             }
         )
@@ -476,22 +483,13 @@ class RescueMapSaveAsView(CapabilityRequiredMixin, StageScopedMixin, View):
 
 
 class RescueStageMapsPdfView(CapabilityRequiredMixin, StageScopedMixin, View):
-    """One PDF page per map in the stage, each a rendered map image with a
-    small header strip (map / league / tournament identity).
+    """The maps of the stage as one PDF to print, one map to a page (:mod:`rescue.maps.maps_pdf`: A4 or
+    ``?paper=a3``, the orientation and a whole 1:n scale chosen per map, a header and a footer with the
+    scale and a scale bar).
 
-    A scoreboard-native port of the CMS's ``generateScoreSheetsFromMaps``
-    PDF variant (source: rcj-rescue-cms-1/helper/scoreSheetPDFLine2.js:58-96)
-    -- the map-only, page-per-map path used when there's no scheduled run
-    to pull a team/round/deadline header from. The fuller per-run
-    scoresheet booklet (one page per *run*, with that richer header) needs
-    a built schedule and is a separate, out-of-scope feature.
-
-    Draft maps (``is_finished`` unset) are left out unless ``?drafts=1``
-    asks for them, so a printed stack never carries an unfinished map.
-
-    No new PDF dependency: Pillow (already used for robot photo
-    processing, see inspection/photos.py) writes a list of Image
-    objects as one multi-page PDF directly.
+    ``?maps=<id>`` (repeat it) prints just those maps of the stage, drafts included, in the list's
+    order; with none, the finished maps (and the drafts with ``?drafts=1``), so a printed stack never
+    carries an unfinished map unasked. Only floor 0 is drawn (the footer says so on a map with more).
     """
 
     required_caps = Cap.LEAGUE_CONFIGURE
@@ -500,18 +498,40 @@ class RescueStageMapsPdfView(CapabilityRequiredMixin, StageScopedMixin, View):
         stage = _require_map_stage(_require_rescue_stage(self.stage))
         league = self.league
         maps = RescueMap.objects.filter(stage=stage)
-        if request.GET.get("drafts") != "1":
+        picked = [v for v in request.GET.getlist("maps") if v.isdigit()]
+        if picked:
+            maps = maps.filter(pk__in=picked)
+        elif request.GET.get("drafts") != "1":
             maps = maps.filter(is_finished=True)
         maps = sorted(maps, key=natural_name_key)
         if not maps:
             raise Http404
-        renderer = render_maze_map_png if _is_maze_stage(stage) else render_line_map_png
-        pages = [
-            compose_scoresheet_page(renderer(map_model.load(map_)), map_, stage) for map_ in maps
-        ]
-        buffer = io.BytesIO()
-        pages[0].save(buffer, format="PDF", save_all=True, append_images=pages[1:])
-        response = HttpResponse(buffer.getvalue(), content_type="application/pdf")
+        paper = request.GET.get("paper", "a4")
+        if paper not in maps_pdf.PAPERS:
+            raise Http404("Unknown paper.")
+        maze = _is_maze_stage(stage)
+        renderer = render_maze_map_png if maze else render_line_map_png
+        pitch = MAZE_PITCH_PX if maze else LINE_PITCH_PX
+        identity = f"{stage.league.tournament.name} \u00b7 {stage.league.name} \u00b7 {stage.name}"
+        pages = []
+        for map_ in maps:
+            document = map_model.load(map_)
+            tiles = (document["size"]["width"] * 300, document["size"]["length"] * 300)
+            detail = maps_pdf.detail_for(maps_pdf.fit(*tiles, paper).tile_mm)
+            notes = [
+                "" if map_.is_finished else "Draft",
+                "Ground floor only" if document["size"]["floors"] > 1 else "",
+            ]
+            pages.append(
+                maps_pdf.Page(
+                    image=renderer(document, detail=detail),
+                    pitch_px=pitch * detail,
+                    title=map_.name,
+                    subtitle=identity,
+                    note=" \u00b7 ".join(n for n in notes if n),
+                )
+            )
+        response = HttpResponse(maps_pdf.render(pages, paper), content_type="application/pdf")
         response["Content-Disposition"] = content_disposition_header(
             as_attachment=True, filename=f"{league.abbrev}-{stage.name}-maps.pdf"
         )

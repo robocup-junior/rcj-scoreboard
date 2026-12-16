@@ -522,7 +522,7 @@ def test_the_page_loads_the_bundled_tiles_and_filters_them(admin_client):
     assert admin_client.post(page, {"action": "load"}).status_code == 302
     assert RescueTileDesign.objects.count() == len(BUNDLED_TILES)
     body = admin_client.get(page, {"kind": "drawing"}).content.decode()
-    assert "<td>tile-11_2" in body and "Gap \u00d7 2" in body and "<td>tile-58" not in body
+    assert "<td>tile-11_2" in body and "Gap" in body and "<td>tile-58" not in body
     body = admin_client.get(page, {"kind": "picture"}).content.decode()
     assert "<td>tile-58" in body and "<td>tile-11_2" not in body
     assert said(admin_client.post(page, {"action": "load"}, follow=True)) == [

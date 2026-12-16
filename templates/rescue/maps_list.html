@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load form_extras %}
+{% load form_extras picklist_tags %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -38,11 +38,12 @@
     <div class="table-wrap">
       <table class="table table-sm table-borderless stack" aria-label="Maps">
         <thead>
-          <tr><th>Name</th><th>Size</th><th>Finished</th><th>Runs</th><th style="text-align:right">Actions</th></tr>
+          <tr><th scope="col"><input type="checkbox" data-select-rows="maps" aria-label="Tick every map"></th><th>Name</th><th>Size</th><th>Finished</th><th>Runs</th><th style="text-align:right">Actions</th></tr>
         </thead>
         <tbody>
           {% for map in maps %}
             <tr>
+              <td><input type="checkbox" name="maps" value="{{ map.pk }}" form="maps-bulk" aria-label="Tick {{ map.name }}"></td>
               <td class="stack-title">{{ map.name }}</td>
               <td>{{ map.width }}&times;{{ map.length }}</td>
               <td>{% if map.is_finished %}<span class="pill ok">Ready</span>{% else %}<span class="pill mute">Draft</span>{% endif %}</td>
@@ -60,6 +61,18 @@
         </tbody>
       </table>
     </div>
+    <noscript><style>[data-bulk-bar][hidden] { display: flex !important; } [data-bulk-hint] { display: none; }</style></noscript>
+    <p class="panel-body muted mb-0 bulk-hint" data-bulk-hint="maps">Tick the maps to print.</p>
+    <form id="maps-bulk" method="get" action="{% url 'rescue:stage_maps_pdf' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}" class="bulk-bar" role="region" aria-label="Actions for the ticked maps" data-bulk-bar="maps" hidden>
+      <div class="bulk-sel">
+        <strong class="bulk-count" role="status" aria-live="polite" data-bulk-count>0 selected</strong>
+        <button type="button" class="btn btn-field btn-outline-secondary" data-bulk-clear>Unselect all</button>
+      </div>
+      <div class="bulk-pair">
+        <div class="bulk-field">{% picklist "paper" paper_choices selected="a4" single=True submit=False label="Paper" id="maps-paper" %}</div>
+        <button type="submit" class="btn btn-field btn-primary">PDF of selected</button>
+      </div>
+    </form>
   {% else %}
     <div class="panel-empty">No maps yet.</div>
   {% endif %}

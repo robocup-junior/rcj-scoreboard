@@ -5,8 +5,7 @@ coverage; reuses rescue/tests/views_helpers.py rather than duplicating
 them.
 """
 
-import re
-
+import pypdfium2 as pdfium
 import pytest
 from django.urls import reverse
 
@@ -189,7 +188,13 @@ def test_map_editor_context_exposes_save_as_stages_for_host(client):
 # ---------------------------------------------------------------------------
 
 
-def test_maps_pdf_export_returns_one_page_per_map(client):
+def _pages(content):
+    """``[(width pt, height pt, text)]`` of each page of the PDF bytes."""
+    pdf = pdfium.PdfDocument(content)
+    return [(*page.get_size(), page.get_textpage().get_text_range()) for page in pdf]
+
+
+def test_maps_pdf_export_returns_one_a4_page_per_map(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
     RescueMapFactory(stage=stage, name="Map A", definition=_cms_map_definition(), is_finished=True)
@@ -201,17 +206,32 @@ def test_maps_pdf_export_returns_one_page_per_map(client):
     resp = client.get(_maps_pdf_url(tournament, stage.league, stage))
     assert resp.status_code == 200
     assert resp["Content-Type"] == "application/pdf"
-    assert resp.content.startswith(b"%PDF-")
+    pages = _pages(resp.content)
+    assert [text.split("\r\n")[0] for _w, _h, text in pages] == ["Map A", "Map B"]
+    for width, height, text in pages:
+        assert sorted((round(width), round(height))) == [595, 842]  # A4, either way up
+        assert "Scale 1:" in text and "Page" in text and "on the field" in text
 
-    # Pillow's PDF plugin is write-only (it produces PDFs via
-    # `Image.save(..., "PDF")` but has no reader/opener registered), so a
-    # round-trip `Image.open()` can't verify page count here. Parse the
-    # page count directly out of the PDF's own object graph instead --
-    # `/Type /Pages ... /Count N` is a stable, simple PDF structural
-    # marker regardless of which page each map's image ended up as.
-    match = re.search(rb"/Type\s*/Pages.*?/Count\s+(\d+)", resp.content, re.DOTALL)
-    assert match is not None, "no /Pages /Count marker found in PDF output"
-    assert int(match.group(1)) == 2
+
+def test_maps_pdf_of_a_selection_holds_exactly_the_ticked_maps_in_list_order(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    made = {
+        name: RescueMapFactory(
+            stage=stage, name=name, definition=_cms_map_definition(name=name), is_finished=False
+        )
+        for name in ("Map 10", "Map 2", "Map 3")
+    }
+    client.force_login(_staff(tournament, "rescue.committee"))
+
+    url = _maps_pdf_url(tournament, stage.league, stage)
+    resp = client.get(url, {"maps": [made["Map 10"].pk, made["Map 2"].pk], "paper": "a3"})
+    pages = _pages(resp.content)
+    # the list's natural order, drafts included once ticked, on the paper asked for
+    assert [text.split("\r\n")[0] for _w, _h, text in pages] == ["Map 2", "Map 10"]
+    assert all(sorted((round(w), round(h))) == [842, 1191] for w, h, _t in pages)
+    assert "Draft" in pages[0][2]
+    assert client.get(url, {"maps": [made["Map 3"].pk], "paper": "a5"}).status_code == 404
 
 
 def test_maps_pdf_export_filename_keeps_a_quoted_stage_name_intact(client):

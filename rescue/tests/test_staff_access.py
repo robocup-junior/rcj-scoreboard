@@ -1,7 +1,6 @@
 """Rescue staff tools require their specific hardcoded capabilities."""
 
-import re
-
+import pypdfium2 as pdfium
 import pytest
 from django.urls import reverse
 
@@ -75,9 +74,7 @@ def test_non_staff_post_changes_nothing(client, actor):
 
 
 def _pdf_page_count(content):
-    match = re.search(rb"/Type\s*/Pages.*?/Count\s+(\d+)", content, re.DOTALL)
-    assert match is not None
-    return int(match.group(1))
+    return len(pdfium.PdfDocument(content))
 
 
 def test_maps_pdf_leaves_drafts_out_by_default(client):
