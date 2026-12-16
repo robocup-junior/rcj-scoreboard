@@ -12,6 +12,10 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        migrations.RemoveField(
+            model_name='rescuemap',
+            name='duration_seconds',
+        ),
         migrations.AddField(
             model_name='rescuemap',
             name='course_check',
