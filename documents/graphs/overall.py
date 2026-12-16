@@ -204,10 +204,9 @@ def _stored(league, parts=None) -> dict | None:
     if row is None or row.scoring_graph is None:
         return None
     try:
-        definition = row.scoring_graph.definition
-        if errors(check(model.read(definition))):
-            return None
-        return adopting.bind(definition, league, parts)
+        # Bound (and an old typed-in link upgraded) before the check: the check refuses the old link.
+        graph = adopting.bind(model.read(row.scoring_graph.definition), league, parts)
+        return None if errors(check(graph)) else graph
     except model.GraphFormatError:
         return None
 

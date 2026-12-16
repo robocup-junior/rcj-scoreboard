@@ -238,6 +238,35 @@ def test_a_library_row_scores_a_league_only_once_it_is_copied_into_it(rescue):
     assert overall.evaluate(rescue).totals[team.pk] == 40
 
 
+def test_a_stored_graph_with_the_old_typed_in_link_is_upgraded_and_scores_not_the_default(league):
+    """The check refuses a link into a typed-in score; a stored graph from before is upgraded first,
+    so the league is still scored with its own graph (7 for a team with nothing typed in)."""
+    from documents.models import RankingSettings
+
+    old = bundled.new_graph("Old")
+    old["nodes"] = [
+        bundled.node_of("n", "number", 0, 0, value="7"),
+        bundled.node_of("h", "hand", 1, 0, key="interview", max="5"),
+        bundled.node_of("r", "result", 2, 0),
+    ]
+    old["links"] = [
+        {"id": "a", "type": "number", "from": {"node": "n", "port": "value"},
+         "to": {"node": "h", "port": "else"}},
+        {"id": "b", "type": "number", "from": {"node": "h", "port": "value"},
+         "to": {"node": "r", "port": "score"}},
+    ]  # fmt: skip
+    graph = ScoringGraph.objects.create(
+        tournament=league.tournament, league_kind="soccer", year=2026, name="Own", definition=old
+    )
+    RankingSettings.objects.create(league=league, scoring_graph=graph)
+    team = TeamFactory(league=league)
+
+    evaluated = overall.evaluate(league)
+
+    assert [n["type"] for n in evaluated.graph["nodes"]] == ["number", "hand", "result", "if"]
+    assert evaluated.totals[team.pk] == 7
+
+
 def test_a_bug_in_the_inputs_is_not_taken_for_a_broken_graph(league, monkeypatch):
     """Only the graph's own evaluation falls back; a provider error must surface."""
 
