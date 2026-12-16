@@ -145,7 +145,8 @@ uv run python manage.py makemigrations --check --dry-run
 Pre-commit hooks (`.pre-commit-config.yaml`) run ruff and hygiene
 checks on every commit. CI does not run on pushes or pull requests: it runs
 once a night on `main` (`.github/workflows/ci.yml`), so run the gate above and
-`uv run pytest` before asking for a review. The exhaustive route sweeps, link crawls,
+`uv run pytest` before asking for a review, and record the run on Prehistoriq
+(see [CONTRIBUTING.md](CONTRIBUTING.md)). The exhaustive route sweeps, link crawls,
 the glossary scan and migration tests (marker `sweep`, set in `conftest.py`) are
 deselected by default and run nightly in
 `.github/workflows/sweeps.yml`; run them yourself with `-m sweep` after changing routes,
