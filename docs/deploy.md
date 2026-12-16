@@ -339,7 +339,7 @@ Wipe it (`down -v`) and migrate fresh, or run
 `RescueMap.definition` holds the `rcj-rescue-map` document now; maps are not converted. A stored
 map in the old CMS shape is read as an empty map of its league and size (the Maps page still lists
 it, the editor opens blank): redraw it, or wipe the local demos. Map files import and export in the
-new format only; CMS exports are refused with a sentence. No migration is involved. The bundled
+new format only; CMS exports are refused with a sentence. No data migration is involved. The bundled
 library names its one Maze set "Rescue Maze 2026/2027" (the same scoring in both years):
 the site admin's "Load the bundled rule sets" adds it (the old "Rescue Maze 2026" row stays under its name).
 
@@ -356,19 +356,14 @@ entered in it before are not carried over.
 
 ## Notes for the map builder release (#666)
 
-Rule sets keep the judge-screen layout: `RescueRuleSet.layout` and `RescueRuleSetVersion.layout`
-(JSON). Until the first production deploy they live in rescue `0001_initial`, so `migrate` does
-nothing on a database that already has rescue `0001`, and the app then fails on
-`rescue_rescueruleset.layout`. Wipe such a database (`down -v`) or, to keep its data, run
-`ALTER TABLE rescue_rescueruleset ADD COLUMN layout jsonb NOT NULL DEFAULT '{}'` and the same for
-`rescue_rescuerulesetversion` (then `ALTER COLUMN layout DROP DEFAULT`). An empty layout is fine:
-the layout is generated from the rules (`rescue.rules.layout.starter`) until somebody stores one.
-
-The tile library (`RescueTileDesign`) and the element library (`RescueElementType`) are folded into
-`0001_initial` too, and a tile has `bundled_id`, `bundled_version` and `bundled_hash` instead of
-`builtin`. The map builders keep no data worth carrying over (maps in the old formats are redrawn):
-wipe such a database, or drop the two tables' rows, run the SQL for the new columns and press
-"Load the bundled tiles" and "Load the bundled types" again.
+Rescue `0002_map_builder_tiles_element_types_layouts` adds `RescueRuleSet.layout` and
+`RescueRuleSetVersion.layout` (JSON, default empty: the judge-screen layout is generated from the
+rules until somebody stores one), `RescueMap.course_check` (JSON, default empty), the tile library
+(`RescueTileDesign`) and the element library (`RescueElementType`), and drops
+`RescueMap.duration_seconds` (a run's length comes from its round or its stage's rule set now).
+`migrate` does all of it; there is no data step. The libraries start empty: the site admin presses
+"Load the bundled tiles" and "Load the bundled types". Reversing the migration re-creates
+`duration_seconds` at its default (480); the values it held are not restored.
 
 ## Notes for the rounds-per-stage release (#582)
 
