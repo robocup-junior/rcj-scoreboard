@@ -5,15 +5,18 @@ import core.ical.models
 import core.mail.models
 import core.models.hours
 import core.models.league
+import core.models.screens
 import core.models.users
 import core.notifications.models
 import core.people.models
 import core.regions
 import django.core.validators
 import django.db.models.deletion
+import django.db.models.functions.text
 import django.utils.timezone
 import django_countries.fields
 import re
+from decimal import Decimal
 from django.conf import settings
 from django.db import migrations, models
 
@@ -113,6 +116,8 @@ class Migration(migrations.Migration):
                 ('abbrev', models.CharField(help_text='Short code used in URLs and match codes, e.g. IR, VIS, E1SK.', max_length=10, validators=[django.core.validators.RegexValidator('^[A-Z0-9]+$', 'Use uppercase letters and digits only.')])),
                 ('order', models.PositiveIntegerField()),
                 ('league_type', models.CharField(choices=[('soccer', 'Soccer'), ('rescue', 'Rescue'), ('onstage', 'OnStage')], default='soccer', help_text='Competition family this league belongs to.', max_length=16, verbose_name='what the league plays')),
+                ('document_deadline', models.DateTimeField(blank=True, null=True)),
+                ('document_deadline_zone', models.CharField(blank=True, db_default='', default='', max_length=64)),
                 ('points_win', models.PositiveSmallIntegerField(blank=True, null=True)),
                 ('points_draw', models.PositiveSmallIntegerField(blank=True, null=True)),
                 ('points_loss', models.PositiveSmallIntegerField(blank=True, null=True)),
@@ -585,6 +590,7 @@ class Migration(migrations.Migration):
                 ('end_date', models.DateField()),
                 ('timezone', models.CharField(help_text='IANA timezone name, e.g. Europe/London', max_length=63, validators=[core.models.hours.validate_timezone])),
                 ('is_public', models.BooleanField(default=False)),
+                ('goes_live_on', models.DateField(blank=True, null=True)),
                 ('description', models.TextField(blank=True, default='')),
                 ('points_win', models.PositiveSmallIntegerField(default=3)),
                 ('points_draw', models.PositiveSmallIntegerField(default=1)),
@@ -617,6 +623,7 @@ class Migration(migrations.Migration):
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
                 ('filename', models.CharField(max_length=255)),
                 ('background', models.BinaryField()),
+                ('digest', models.CharField(max_length=64)),
                 ('box', models.JSONField(help_text='Left, top, width and height in percent of the page.')),
                 ('updated_at', models.DateTimeField(auto_now=True)),
                 ('tournament', models.OneToOneField(on_delete=django.db.models.deletion.CASCADE, to='core.tournament')),
@@ -695,6 +702,103 @@ class Migration(migrations.Migration):
             ],
             options={
                 'ordering': ['scope', 'id'],
+            },
+        ),
+        migrations.CreateModel(
+            name='ScreenConfig',
+            fields=[
+                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('name', models.CharField(max_length=60)),
+                ('mode', models.CharField(choices=[('rotate', 'Rotate, one league per page'), ('combined', 'One combined list')], default='rotate', max_length=10)),
+                ('panels', models.JSONField(default=core.models.screens.default_panels)),
+                ('now_mark', models.BooleanField(default=True, verbose_name='Mark what is playing now')),
+                ('seconds', models.PositiveSmallIntegerField(choices=[(10, '10 s'), (15, '15 s'), (20, '20 s'), (30, '30 s')], default=15, verbose_name='Seconds per page')),
+                ('per_location', models.PositiveSmallIntegerField(choices=[(1, '1'), (2, '2'), (3, '3')], default=2, verbose_name='Up next per location')),
+                ('results_per_location', models.PositiveSmallIntegerField(choices=[(1, '1'), (2, '2'), (3, '3')], default=1, verbose_name='Results per location')),
+                ('standings_top', models.PositiveSmallIntegerField(choices=[(3, '3'), (5, '5'), (8, '8'), (12, '12'), (20, '20')], default=8, verbose_name='Standings rows per league')),
+                ('qr', models.BooleanField(default=True, verbose_name='Show the QR code')),
+                ('order', models.PositiveIntegerField(default=0)),
+                ('leagues', models.ManyToManyField(related_name='screen_configs', to='core.league')),
+                ('tournament', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='screen_configs', to='core.tournament')),
+            ],
+            options={
+                'ordering': ['order', 'name', 'id'],
+                'constraints': [models.UniqueConstraint(fields=('tournament', 'name'), name='core_screenconfig_tournament_name_uniq')],
+            },
+        ),
+        migrations.CreateModel(
+            name='ScreenGroup',
+            fields=[
+                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('name', models.CharField(max_length=60)),
+                ('configs', models.ManyToManyField(blank=True, related_name='groups', to='core.screenconfig', verbose_name='configurations')),
+                ('tournament', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='screen_groups', to='core.tournament')),
+            ],
+            options={
+                'ordering': ['name', 'id'],
+                'constraints': [models.UniqueConstraint(fields=('tournament', 'name'), name='core_screengroup_tournament_name_uniq')],
+            },
+        ),
+        migrations.CreateModel(
+            name='Screen',
+            fields=[
+                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('name', models.CharField(max_length=60)),
+                ('code', models.CharField(editable=False, max_length=8, unique=True)),
+                ('size', models.CharField(choices=[('15', '15"'), ('27', '27"'), ('42', '42-60"')], default='42', max_length=4)),
+                ('orientation', models.CharField(choices=[('landscape', 'Widescreen'), ('portrait', 'Portrait')], default='landscape', max_length=10)),
+                ('tournament', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='screens', to='core.tournament')),
+                ('configs', models.ManyToManyField(blank=True, related_name='screens', to='core.screenconfig', verbose_name='configurations')),
+                ('group', models.ForeignKey(blank=True, help_text="A screen in a group shows the group's configurations, not its own.", null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='screens', to='core.screengroup')),
+            ],
+            options={
+                'ordering': ['name', 'id'],
+                'constraints': [models.UniqueConstraint(fields=('tournament', 'name'), name='core_screen_tournament_name_uniq')],
+            },
+        ),
+        migrations.CreateModel(
+            name='BadgeLayout',
+            fields=[
+                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('badge_width', models.DecimalField(decimal_places=1, default=Decimal('90'), max_digits=5, validators=[django.core.validators.MinValueValidator(Decimal('25')), django.core.validators.MaxValueValidator(Decimal('500'))])),
+                ('badge_height', models.DecimalField(decimal_places=1, default=Decimal('55'), max_digits=5, validators=[django.core.validators.MinValueValidator(Decimal('20')), django.core.validators.MaxValueValidator(Decimal('500'))])),
+                ('paper_width', models.DecimalField(decimal_places=1, default=Decimal('210'), max_digits=5, validators=[django.core.validators.MinValueValidator(Decimal('25')), django.core.validators.MaxValueValidator(Decimal('1000'))])),
+                ('paper_height', models.DecimalField(decimal_places=1, default=Decimal('297'), max_digits=5, validators=[django.core.validators.MinValueValidator(Decimal('20')), django.core.validators.MaxValueValidator(Decimal('1000'))])),
+                ('margin', models.DecimalField(decimal_places=1, default=Decimal('10'), max_digits=5, validators=[django.core.validators.MinValueValidator(Decimal('0')), django.core.validators.MaxValueValidator(Decimal('100'))])),
+                ('one_per_page', models.BooleanField(default=False)),
+                ('tournament', models.OneToOneField(on_delete=django.db.models.deletion.CASCADE, related_name='badge_layout', to='core.tournament')),
+            ],
+        ),
+        migrations.CreateModel(
+            name='CustomBadge',
+            fields=[
+                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('name', models.CharField(blank=True, default='', max_length=120)),
+                ('line1', models.CharField(blank=True, default='', max_length=120, verbose_name='Line 1')),
+                ('line2', models.CharField(blank=True, default='', max_length=120, verbose_name='Line 2')),
+                ('kind', models.SlugField(max_length=40)),
+                ('tournament', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='custom_badges', to='core.tournament')),
+            ],
+            options={
+                'ordering': ['name', 'id'],
+            },
+        ),
+        migrations.CreateModel(
+            name='BadgeKind',
+            fields=[
+                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('key', models.SlugField(max_length=40)),
+                ('name', models.CharField(max_length=60)),
+                ('colour', models.CharField(blank=True, default='', max_length=7, validators=[django.core.validators.RegexValidator('^#[0-9a-f]{6}$', 'Use a colour like #1f6fb2.')])),
+                ('artwork', models.BinaryField(blank=True, default=b'')),
+                ('artwork_name', models.CharField(blank=True, default='', max_length=200)),
+                ('order', models.PositiveSmallIntegerField(default=0)),
+                ('built_in', models.BooleanField(default=False)),
+                ('tournament', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='badge_kinds', to='core.tournament')),
+            ],
+            options={
+                'ordering': ['order', 'id'],
+                'constraints': [models.UniqueConstraint(fields=('tournament', 'key'), name='core_badgekind_tournament_key_uniq'), models.UniqueConstraint(models.F('tournament'), django.db.models.functions.text.Lower('name'), name='core_badgekind_tournament_name_ci_uniq')],
             },
         ),
     ]

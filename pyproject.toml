@@ -2,6 +2,8 @@
 name = "rcj-scoreboard"
 version = "0.1.0"
 description = "Django web app for running RoboCupJunior competitions"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE", "licenses/*"]
 requires-python = ">=3.14,<3.15"
 dependencies = [
     "django~=6.0",
@@ -25,6 +27,14 @@ dependencies = [
     "font-source-sans-pro>=0.0.1",
     "django-prometheus>=2.5.0",
     "prometheus-client>=0.26.0",
+    "reportlab>=4.4,<5",
+    "pypdfium2>=5,<6",
+    "font-source-sans-pro>=0.0.1",
+]
+
+[project.optional-dependencies]
+backups = [
+    "boto3>=1.40,<2",
 ]
 
 [dependency-groups]

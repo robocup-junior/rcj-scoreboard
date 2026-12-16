@@ -625,7 +625,9 @@ def _validate_and_classify(records, present: set, tournament, tz) -> list[Parsed
             continue
         if matches := conflict_unassignments(referee, row.data, state.current(referee)):
             row.data["unassign_match_ids"] = [match.pk for match in matches]
-            row.warnings["unassign"] = _unassign_text(matches, row.data)
+            # Listed again in the preview's confirm box, which the import needs ticked.
+            row.data["unassign_matches"] = _unassign_lines(matches, row.data)
+            row.warnings["unassign"] = _unassign_text(row.data["unassign_matches"])
     return rows
 
 
@@ -653,16 +655,23 @@ def _warn_replaced_windows(row: ParsedRow, tournament, tz) -> None:
         )
 
 
-def _unassign_text(matches, data) -> str:
+def _unassign_lines(matches, data) -> list[dict]:
+    """``[{"match": code, "teams": "A and B"}]``: each match and its teams the row adds as
+    a conflict (JSON-safe, for the stash)."""
     added = set(data["conflict_team_ids"])
-    parts = []
+    lines = []
     for match in matches:
         names = [
             team.name
             for team in (match.home_team, match.away_team)
             if team is not None and team.pk in added
         ]
-        parts.append(f"{match.code} (conflict with {' and '.join(names)})")
+        lines.append({"match": match.code, "teams": " and ".join(names)})
+    return lines
+
+
+def _unassign_text(lines) -> str:
+    parts = [f"{line['match']} (conflict with {line['teams']})" for line in lines]
     return "from " + ", ".join(parts) + " when imported"
 
 
@@ -931,6 +940,13 @@ def assignment_problems(referee: Referee, data: dict, current: dict | None = Non
         current = current_data(referee)
     assignments = _scheduled_assignments([referee.pk]).get(referee.pk, [])
     return _problems(referee, assignments, data, current)
+
+
+def broken_assignments(referee: Referee, data: dict, current: dict) -> list[MatchReferee]:
+    """The scheduled assignments behind :func:`assignment_problems`: those ``data`` breaks
+    and ``current`` does not."""
+    assignments = _scheduled_assignments([referee.pk]).get(referee.pk, [])
+    return [a for a in assignments if _problems(referee, [a], data, current)]
 
 
 def _problems(

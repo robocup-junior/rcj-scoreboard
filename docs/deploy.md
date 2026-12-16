@@ -3,7 +3,7 @@
 The production stack (issue #37, design spec §15) is
 `docker-compose.portainer.yml`: a `web` container (gunicorn, non-root,
 WhiteNoise-compressed static files) and a `db` container (Postgres 16),
-with named volumes for the database and for uploaded files (robot photos,
+with named volumes for database backups, the database and uploaded files (robot photos,
 Cabinet and document uploads).
 House style matches `rcj-slot-manager`.
 
@@ -23,7 +23,9 @@ House style matches `rcj-slot-manager`.
    of the gunicorn worker (120 s timeout) being killed mid-batch. Keep
    `MAIL_BATCH_SECONDS + EMAIL_TIMEOUT` below 120.
    The settings module refuses to boot with `DEBUG=False` and dev-ish
-   values (dev SECRET_KEY, loopback/`*` ALLOWED_HOSTS) — see the
+   values (dev SECRET_KEY, a `change-me` placeholder left in
+   `DJANGO_SECRET_KEY`, the `DATABASE_URL` password or
+   `EMAIL_HOST_PASSWORD`, loopback/`*` ALLOWED_HOSTS) — see the
    production-safety tripwires at the bottom of
    `rcj_scoreboard/settings.py`. Rate-limit counters (sign-in, referee API)
    live in the stack's Postgres via `CACHE_URL` (default
@@ -37,9 +39,27 @@ House style matches `rcj-slot-manager`.
    burst of clients; a `?timeout=` or `?max_entries=` in `CACHE_URL`
    overrides them.
 3. **Enable the stack webhook.** Stack → *Webhooks* → enable, copy the
-   URL into this repo's GitHub Actions secret `PORTAINER_WEBHOOK_URL`.
-   The `deploy` job in `.github/workflows/ci.yml` POSTs to it after
-   every green build of `main`; Portainer then pulls and redeploys.
+   URL into the secret `PORTAINER_WEBHOOK_URL` of this repo's `production`
+   environment (*Settings → Environments*), which only `main` may deploy to.
+   `.github/workflows/deploy.yml` POSTs to it on every push to `main`;
+   Portainer then pulls and redeploys.
+   The repository is public, and the self-hosted runner only runs code on
+   `main`: the deploy on each push, and the nightly `ci.yml` and `sweeps.yml`
+   runs. No workflow has a "Run workflow" button, and none runs on that
+   runner for a pull request; the only pull request workflow,
+   `assign-linked-issues.yml`, runs on a GitHub-hosted runner and never
+   checks out PR code.
+   - Only the `rcj-scoreboard-maintainers` team can update `main`, through a
+     pull request with one approving review (the repository's rulesets).
+   - The self-hosted jobs run in the organization's `rcj-scoreboard-runners`
+     runner group (`runner-5` and `runner-6` of the
+     robocup-junior/portainer-github-runner stack). Only this repository can
+     use it, and under *Workflow access* only its `ci.yml`, `sweeps.yml` and
+     `deploy.yml` on `refs/heads/main`, so a workflow file pushed on another
+     branch never gets a runner. A new workflow that needs the runner has to
+     be added there after it reaches `main`.
+   - `PORTAINER_WEBHOOK_URL` is a secret of the `production` environment,
+     which only `main` may deploy to.
 4. **Front with a TLS-terminating reverse proxy** (nginx/traefik/Caddy):
    - Forward to the stack's `APP_PORT` (default 8000).
    - Set `X-Forwarded-Proto` (and strip it from inbound requests). The
@@ -70,7 +90,7 @@ House style matches `rcj-slot-manager`.
      | `inspection/teams/<pk>/photos/` (robot and team photos, kept as originals) | 20 MB | `25m` |
      | `cabinet/everyone/`, `cabinet/sport/<sport>/`, `cabinet/league/<abbrev>/`, `cabinet/team/<pk>/` (host Cabinet uploads) | 100 MB | `105m` |
      | `leagues/<abbrev>/documents/<pk>/files/` (Cabinet picker upload in the description editor) | 100 MB | `105m` |
-     | `team/<pk>/documents/<pk>/answer-file/` (portal file answer, one file per request: picture 5, pdf 20, zip 50, movie 500 MB) | 500 MB | `520m` |
+     | `team/<pk>/documents/<pk>/answer-file/` (portal file answer, one file per request: the largest `max_file_mb` an organizer sets on a question; the shipped templates go up to 500 MB, the default is 20 MB) | the largest `max_file_mb` set on a question (500 MB in the shipped templates) | that size plus 20 MB headroom (`520m` for 500 MB) |
      | `team/<pk>/documents/<pk>/upload-image/` (answer images) | 5 MB | default |
 
      Each cap is the largest file on that route plus headroom for the
@@ -136,8 +156,9 @@ House style matches `rcj-slot-manager`.
 
 ## What happens on each deploy
 
-- CI (`lint-and-test`) must pass first; the `deploy` job only runs on
-  `push` to `main`.
+- Every push to `main` deploys; the tests do not run first. They run
+  nightly on `main` (`ci.yml`), so check the next morning's run after a
+  merge.
 - Portainer pulls the repo, rebuilds the image (dependency install and
   `collectstatic` happen at build time, off the startup critical path)
   and recreates the containers.
@@ -148,13 +169,130 @@ House style matches `rcj-slot-manager`.
   otherwise); `db` has a `pg_isready` healthcheck and `web` waits for
   it to be healthy.
 
+## Notes for the backups release (#644)
+
+A tournament can set the date its five-minute backups start (`Tournament.goes_live_on`). Until the
+first production deploy the change lives in core `0001_initial`, not in a new migration, so
+`migrate` does nothing on a database that already has core `0001` applied, and the app then fails
+on the missing `core_tournament.goes_live_on` column. Wipe it (`down -v`) and migrate fresh, or run
+`ALTER TABLE core_tournament ADD COLUMN goes_live_on date NULL;` once. Nothing is deployed yet.
+
 ## Notes for the standings template release (#639)
 
 Hosts can upload a PDF template for printed standings (`StandingsTemplate`). Until the first
 production deploy the change lives in core `0001_initial`, not in a new migration, so `migrate`
 does nothing on a database that already has core `0001` applied, and the app then fails on the
-missing `core_standingstemplate` table. Such a database (the Portainer test stack, local demos) is
-wiped (`down -v`) and migrated fresh; nothing is deployed yet.
+missing `core_standingstemplate` table. On such a database (the Portainer test stack, local
+demos) create the table once in `psql` (`docker exec -it <db> psql -U rcj -d rcj_scoreboard`):
+
+```sql
+CREATE TABLE "core_standingstemplate" ("id" bigint NOT NULL PRIMARY KEY GENERATED BY DEFAULT AS IDENTITY, "filename" varchar(255) NOT NULL, "background" bytea NOT NULL, "digest" varchar(64) NOT NULL, "box" jsonb NOT NULL, "updated_at" timestamp with time zone NOT NULL, "tournament_id" bigint NOT NULL UNIQUE);
+ALTER TABLE "core_standingstemplate" ADD CONSTRAINT "core_standingstempla_tournament_id_932cb7a3_fk_core_tour" FOREIGN KEY ("tournament_id") REFERENCES "core_tournament" ("id") DEFERRABLE INITIALLY DEFERRED;
+```
+
+These are the statements `python manage.py sqlmigrate core 0001` prints for the table.
+
+To go back: the old code leaves the table in place, and a tournament with a saved sheet then
+cannot be deleted (the database refuses because of the sheet's row). To keep the sheets, save
+them first with `docker exec <web> python manage.py dumpdata core.StandingsTemplate >
+standings-templates.json`. Once the revert is deployed, run `DROP TABLE
+"core_standingstemplate";` in `psql`. To go forward again, run the two statements above before
+the new code starts, then `docker exec -i <web> python manage.py loaddata --format json - <
+standings-templates.json` if you saved them (first remove the entries of tournaments deleted in
+the meantime; `loaddata` refuses a sheet whose tournament is gone).
+
+
+## Notes for the venue screens release (#642)
+
+Saved venue screens add three tables: `ScreenConfig`, `ScreenGroup` and `Screen`. Until the first
+production deploy they live in core `0001_initial`, not in a new migration, so `migrate` does
+nothing on a database that already has core `0001` applied, and the Screens page then fails on the
+missing tables. Wipe such a database (`down -v`) and migrate fresh. Nothing is deployed yet.
+
+To go back to a version without screens on a database you keep, empty the saved screens first:
+code from before #642 never reads these tables, but their rows stop it from deleting a league or a
+tournament they point to. In `psql`:
+
+```sql
+TRUNCATE core_screen, core_screengroup, core_screenconfig CASCADE;
+```
+
+## Notes for the file upload questions release (Shape 26)
+
+A document or template no longer has Hand in, File formats or Max file mb: a `file` question
+carries its own `formats`, `max_file_mb` and `max_files`, the picture, video, PDF and zip types
+became that one type, `select` became `choice`, and a question may hold several files. Until the
+first production deploy the change lives in documents `0001_initial`, not in a new migration, so
+`migrate` does nothing on a database that already has documents `0001` applied. Wipe such a
+database (`down -v`) and migrate fresh, or keep its data: in `docker exec -i <web> python
+manage.py shell`, convert every row's blocks first (the old settings are still in the columns,
+read with a raw cursor because Django reads jsonb as text there), then drop the columns:
+
+```python
+import json
+from django.db import connection, transaction
+from documents.library.legacy import upgrade_blocks
+
+with transaction.atomic(), connection.cursor() as cursor:
+    for table, formats in (("documents_documenttype", "formats"), ("documents_document", "file_formats")):
+        cursor.execute(f"select id, blocks, {formats}, max_file_mb from {table}")
+        for pk, blocks, old_formats, size in cursor.fetchall():
+            new = upgrade_blocks(json.loads(blocks), json.loads(old_formats), size)
+            cursor.execute(f"update {table} set blocks = %s::jsonb where id = %s", [json.dumps(new), pk])
+        cursor.execute(f"alter table {table} drop column hand_in, drop column {formats}, drop column max_file_mb")
+    cursor.execute("alter table documents_submissionfile drop constraint documents_submissionfile_one_per_question")
+```
+
+Answers already given stay as they are (a `select` answer is a string, which a `choice` reads).
+Template files exported before this release still import: the import upgrades them.
+
+## Notes for the required checklist version release
+
+Every inspection record now has to name the checklist version it was recorded against
+(`inspection_inspection.checklist_version_id` is NOT NULL). The app has always saved one; only
+records from before version pinning lack it, and the record page, the photo plan and the referee
+app's API no longer handle a record without one. Until the first production deploy the change
+lives in inspection `0001_initial`, not in a new migration, so `migrate` does nothing on a
+database that already has inspection `0001` applied, and the column there stays nullable. Wipe it
+(`down -v`) and migrate fresh, or, if it has no record without a version, run once:
+
+```sql
+ALTER TABLE inspection_inspection ALTER COLUMN checklist_version_id SET NOT NULL;
+```
+
+## Notes for the unique match numbers release
+
+The database now keeps match numbers and match codes unique per tournament: a match carries
+its tournament (`soccer_match.tournament_id`, copied from its stage) and two unique constraints
+use it. Until the first production deploy the change lives in soccer `0001_initial`, not in a
+new migration, so `migrate` does nothing on a database that already has soccer `0001` applied,
+and the app then fails on the missing column. Existing databases need a reset: wipe them
+(`down -v`) and migrate fresh.
+
+## Notes for the badges release
+
+Badges have kinds (with a colour band or artwork), hosts add other badges for people with no
+role, and the badge size is set per tournament. Until the first production deploy the change
+lives in core `0001_initial`, not in a new migration: it creates `BadgeKind`, `CustomBadge` and
+`BadgeLayout`. `migrate` does nothing on a database that already has core `0001` applied, and the
+badge pages then fail on the missing tables. Wipe it (`down -v`) and migrate fresh.
+
+The PDF is drawn on the server with ReportLab, in Source Sans Pro (from the
+`font-source-sans-pro` package) and the built-in CJK fonts; the image has no extra system
+packages to install.
+
+## Notes for the Documents deadline bar (#650)
+
+The optional deadline for new documents lives on each league. Before the first production
+deploy we keep these columns in core `0001_initial`. On databases that already applied it,
+run this once before starting the new code. Existing documents keep their deadlines.
+Keep the blank zone default so the previous version can still create leagues after a rollback.
+
+```sql
+ALTER TABLE core_league
+    ADD COLUMN document_deadline timestamp with time zone,
+    ADD COLUMN document_deadline_zone varchar(64) NOT NULL DEFAULT '';
+```
 
 ## Notes for the round-robin legs release
 
@@ -186,16 +324,6 @@ sets (`rescue/rules/library/rcj-rule-sets.json`) are not loaded by `migrate`: th
 Rescue rule sets page (under Settings in the sidebar) loads them with its "Load the bundled
 rule sets" button, which adds or updates them by name, and the first stage of a league type that
 finds its default set missing loads that one itself.
-
-## Notes for the Rescue place overrides
-
-Organizers can set a team's place in a Rescue league's Overall ranking by hand, which adds the
-table `rescue_rescueoveralloverride`. Until the first production deploy the table lives in rescue
-`0001_initial`, not in a new migration, so `migrate` does nothing on a database that already has
-rescue `0001` applied, and the Rescue Ranking page then fails on the missing table. Such a
-database (the Portainer test stack, local demos) is wiped (`down -v`) and migrated fresh. Nothing
-is deployed yet. The places set by hand are for the staff only; the public standings keep the
-computed places.
 
 ## Notes for the CMS import removal (#612)
 
@@ -407,8 +535,12 @@ In addition to Django request counts and latencies, use these PromQL queries.
   discussed on #184) and no worker is deployed yet: until something calls the command,
   messages stay queued and the Notifications settings page shows "Not running".
   **Test mode:** unless `RCJ_PRODUCTION=1` is set, no mail is delivered: outgoing mail is
-  marked sent with the reason "would have been sent (test mode)", links fall back to
-  `http://localhost:8000` and every signed-in user sees a "Test mode" strip. Production
+  marked sent with the reason "would have been sent (test mode)" and every signed-in user
+  sees a "Test mode" strip. Without `PUBLIC_BASE_URL`, links in mail and calendar feeds use
+  the address the instance's pages are served on (for example `http://localhost:8040`),
+  which the notifier command finds in the shared cache (`CACHE_URL`); only before the first
+  page was served, or with the default per-process cache, do they fall back to
+  `http://localhost:8000`. Production
   **must** set `RCJ_PRODUCTION=1` (the variable name is to be confirmed with mrshu).
   `PUBLIC_BASE_URL` should be set (links in mails cannot come from a request; without it
   mail waits in the outbox, marked "PUBLIC_BASE_URL is not set"); the
@@ -420,9 +552,11 @@ In addition to Django request counts and latencies, use these PromQL queries.
   omitted. Delivery is at-least-once: a crash between the SMTP send and the status update
   can resend one message. Notification mail is tracked (sent, opened, link clicked) like
   composed mail, and the mail says so; see `docs/data-protection.md`.
-- **Database** lives in the `postgres_data` volume. Backups (nightly
-  `pg_dump` + tournament-window hourly) are tracked separately in
-  issue #39 and are not part of this stack yet.
+- **Database** lives in the `postgres_data` volume. Install the [backup cron
+  schedule](runbook-restore.md) on the Docker host for nightly dumps and optional
+  five-minute copies during tournaments. The stack mounts `backup_data` at `/backups`.
+  The encrypted rclone job copies dumps and uploads together to Google Drive or Nextcloud.
+  Direct S3 uploads cover only dumps. Test a restore every quarter.
 - **Scaling**: `GUNICORN_WORKERS` (default 2) is plenty for a
   single-tournament host; raise it on bigger machines.
 - **Deviation from issue #37**: the web service runs plain gunicorn

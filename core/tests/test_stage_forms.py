@@ -93,32 +93,17 @@ def test_save_keeps_seeding_fields():
     )
 
 
-@pytest.mark.parametrize(
-    ("stage_type", "extra", "name"),
-    [
-        (RR, {"rr_legs": 1}, "Group stage"),
-        (SWISS, {"swiss_rounds": 3}, "Swiss"),
-        (SE, {"se_bracket_size": 4}, "Knockout"),
-    ],
-)
-def test_blank_name_defaults_from_the_stage_type(stage_type, extra, name):
-    form = StageForm(data={"name": "  ", "stage_type": stage_type, **extra})
-    assert form.is_valid(), form.errors
-    assert form.cleaned_data["name"] == name
-
-
 def test_typed_name_is_kept():
     form = _form(SWISS, swiss_rounds=3)
     assert form.is_valid(), form.errors
     assert form.cleaned_data["name"] == "X"
 
 
-def test_edit_form_keeps_the_name_required_and_unsuggested():
+def test_the_name_is_required():
     stage = StageFactory(stage_type=SWISS, name="Swiss")
     form = StageForm(data={"name": "", "stage_type": SE, "se_bracket_size": 4}, instance=stage)
     assert not form.is_valid()
     assert "name" in form.errors
-    assert "data-stage-name-defaults" not in form.fields["name"].widget.attrs
 
 
 def test_knockout_choices_say_what_the_stage_plays():

@@ -1,0 +1,11 @@
+<section class="door-slot">
+  <h2>{{ label }}</h2>
+  {% for slot in slots %}
+    <div>
+      <strong>{{ slot.teams }}</strong>
+      {% if slot.start.date != now.date %}{{ slot.start|date:"D j M" }} · {% endif %}{{ slot.start|date:"H:i" }}–{{ slot.end|date:"H:i" }}
+    </div>
+  {% empty %}
+    <div>{{ empty }}</div>
+  {% endfor %}
+</section>

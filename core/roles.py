@@ -51,6 +51,7 @@ class Cap(StrEnum):
     REFEREES_MANAGE = "referees.manage"  # referee roster, availability, assignments
     STAFF_GRANT = "staff.grant"  # People: grant non-committee roles
     VOLUNTEERS_MANAGE = "volunteers.manage"  # the sport's People tool and their roles
+    SCREENS_MANAGE = "screens.manage"  # venue screens that show only the sport's leagues
 
     # Team documents (soccer TDP, poster, video, journal; Rescue and OnStage documents).
     DOCS_CONFIGURE = "documents.configure"  # material + review setup
@@ -103,6 +104,7 @@ CAP_LABELS: dict[Cap, str] = {
     Cap.REFEREES_MANAGE: "Manage referees and assign them",
     Cap.STAFF_GRANT: "Grant the sport's other roles",
     Cap.VOLUNTEERS_MANAGE: "See and assign the sport's volunteers",
+    Cap.SCREENS_MANAGE: "Set up the venue screens of their leagues",
     Cap.DOCS_CONFIGURE: "Set up documents and reviews",
     Cap.DOCS_REVIEW: "Review assigned team documents",
     Cap.TEAM_RESOURCES: "Manage the Cabinet",
@@ -112,7 +114,7 @@ CAP_LABELS: dict[Cap, str] = {
     Cap.INTERVIEW_SCORE: "Score the team interviews assigned to them",
     Cap.SOCCER_MODULES_MANAGE: "Register, edit and delete communication modules",
     Cap.MAIL_SEND: "Email teams of the sport and read the outgoing messages",
-    Cap.MAIL_TEMPLATES_MANAGE: "Create, edit and delete email templates",
+    Cap.MAIL_TEMPLATES_MANAGE: "Create, edit and delete message templates",
     Cap.TOURNAMENT_SETTINGS: "Change or delete the tournament and its schedule settings",
     Cap.TOURNAMENT_LEAGUES_MANAGE: "Create, delete and reorder leagues",
     Cap.TOURNAMENT_FIELDS_MANAGE: "Create and change fields and their availability",

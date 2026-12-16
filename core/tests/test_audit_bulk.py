@@ -108,12 +108,18 @@ def test_bulk_copy_entries_logs_create_per_entry(host_client, stage, host):
 def test_first_stage_logs_create_per_entered_team(host_client, league, host):
     teams = TeamFactory.create_batch(3, league=league)
     before = snapshot()
-    url = reverse(
-        "tournament:stage_create",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
-    )
+    url = reverse("tournament:stage_series", kwargs={"slug": league.tournament.slug})
+    a = league.abbrev
 
-    host_client.post(url, {"name": "Swiss", "stage_type": "swiss", "swiss_rounds": 2})
+    host_client.post(
+        url,
+        {
+            "save_league": a,
+            f"s.{a}.0.name": "Swiss",
+            f"s.{a}.0.kind": "swiss",
+            f"s.{a}.0.rounds": 2,
+        },
+    )
 
     stage = league.stages.get()
     created = new_entries(before, StageEntry, LogEntry.Action.CREATE)
@@ -369,11 +375,11 @@ def test_catigoal_referee_sync_logs_create_and_role_change():
     actor = UserFactory()
     _import(actor, "RCJI25")
     match = Match.objects.get(sequence=1, stage__league__tournament__slug="rcji25")
-    paulo = MatchReferee.objects.get(match=match, referee__person__first_name="Paulo")
-    assert paulo.role == MatchReferee.Role.ASSISTANT
+    assistant = MatchReferee.objects.get(match=match, referee__person__last_name="057")
+    assert assistant.role == MatchReferee.Role.ASSISTANT
     before = snapshot()
     officials = [
-        {"first_name": "Paulo", "last_name": "Torda"},
+        {"first_name": "Referee", "last_name": "057"},
         {"first_name": "Nora", "last_name": "Newby"},
     ]
 
@@ -385,7 +391,7 @@ def test_catigoal_referee_sync_logs_create_and_role_change():
     assert created.object_pk == str(nora.pk)
     assert created.changes_dict["role"] == ["None", "assistant"]
     (updated,) = _match_referee_entries(before, LogEntry.Action.UPDATE)
-    assert updated.object_pk == str(paulo.pk)
+    assert updated.object_pk == str(assistant.pk)
     assert updated.changes_dict == {"role": ["assistant", "main"]}
     for entry in (created, updated):
         assert entry.additional_data["tournament_id"] == tournament_id

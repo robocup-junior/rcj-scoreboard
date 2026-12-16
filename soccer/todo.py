@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from itertools import pairwise
 from urllib.parse import urlencode
 
@@ -30,6 +30,7 @@ from inspection.sports import hooks_for
 from soccer.models import (
     KNOCKOUT_SINGLE_ROUND,
     STAGE_TYPE_SWISS,
+    Match,
     Referee,
     ScheduleTemplate,
 )
@@ -69,8 +70,26 @@ class SoccerData:
     referee_conflicts: list = field(default_factory=list)
     #: ``(stage entry, [open matches])`` of each withdrawn team that still has open matches.
     withdrawn_open: list = field(default_factory=list)
+    #: Played matches without a time: taken off the calendar, they wait in its tray.
+    played_untimed: list = field(default_factory=list)
+    #: Matches placed on a day outside the tournament dates (a confirmed warning allows it).
+    outside_dates: list = field(default_factory=list)
     #: Matches without a time that only fit by breaking a team's rest (REQ-SSC-027).
     rest_predictions: list = field(default_factory=list)
+
+
+def _outside_dates(tournament, stages, tz) -> list:
+    """The matches of ``stages`` whose start falls outside the tournament's days."""
+    first = timezone.make_aware(datetime.combine(tournament.start_date, datetime.min.time()), tz)
+    after = timezone.make_aware(datetime.combine(tournament.end_date, datetime.min.time()), tz)
+    after += timedelta(days=1)
+    return list(
+        Match.objects.filter(stage__in=stages, is_bye=False, scheduled_start__isnull=False)
+        .exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
+        .exclude(scheduled_start__gte=first, scheduled_start__lt=after)
+        .select_related("stage__league")
+        .order_by("scheduled_start", "pk")
+    )
 
 
 def _withdrawn_with_open_matches(stages) -> list:
@@ -96,7 +115,6 @@ def next_rounds_to_publish(stages_by_league) -> dict[int, NextRound]:
     """For each league the first round (stage order, then round order) that still has an
     internal match a host could publish and is not completely played yet. Whether times,
     tables or opponents are known does not matter: the host decides (D-W-34)."""
-    from soccer.models import Match
     from soccer.stages.sections import sections
 
     stages = [s for group in stages_by_league.values() for s in group]
@@ -212,6 +230,17 @@ def load(ctx: TodoContext) -> SoccerData:
         rest_predictions=predicted_rest_problems(ctx.tournament, stages) if setup else [],
         referee_conflicts=open_conflicts(tournament_id=ctx.tournament.pk),
         withdrawn_open=_withdrawn_with_open_matches(stages),
+        outside_dates=_outside_dates(ctx.tournament, stages, ctx.tz),
+        played_untimed=list(
+            Match.objects.filter(
+                stage__in=stages,
+                status=Match.Status.COMPLETED,
+                scheduled_start__isnull=True,
+                is_bye=False,
+            ).order_by("stage_id", "sequence", "pk")
+        )
+        if setup
+        else [],
         # Only people with a role read the unpublished-changes count (V8-20).
         summaries=fixture_summaries(stages, with_changes=ctx.staff is None or ctx.staff.has_role),
         entry_counts={stage_id: n for stage_id, n, _ in counts},
@@ -322,7 +351,7 @@ def _setup_items(league, ctx, data, stages) -> list[TodoItem]:
             else "Swiss rounds, groups, knockout: add every stage the league plays."
         ),
         url=reverse("tournament:stage_series", kwargs={"slug": slug}) + f"#series-{league.abbrev}",
-        cap=Cap.TOURNAMENT_SETTINGS,
+        cap=Cap.LEAGUE_CONFIGURE,
         required=True,
         due=ctx.event_start,
         done=series.plan_complete(stages, wizard.series_meta(ctx.tournament), data.entered_groups),
@@ -344,6 +373,81 @@ def _with_stages(out, league, ctx, data, stages) -> list[TodoItem]:
     out.extend(_overall_results_items(league, stages, ctx, data))
     out.extend(_referee_conflict_items(league, stages, ctx, data))
     out.extend(_withdrawn_items(league, stages, ctx, data))
+    out.extend(_played_untimed_items(league, stages, ctx, data))
+    out.extend(_outside_dates_items(league, stages, ctx, data))
+    return out
+
+
+def _outside_dates_items(league, stages, ctx, data) -> list[TodoItem]:
+    """ "SO-12 is outside the tournament dates": open until the match is placed on a tournament day.
+
+    The calendar shows the day it is on, marked, so it can be dragged back in. Saving it there
+    took a confirmed warning, so it stays on the list instead of being refused.
+    """
+    stage_index = {stage.pk: index for index, stage in enumerate(stages)}
+    out = []
+    for match in data.outside_dates:
+        if match.stage_id not in stage_index:
+            continue
+        day = match.scheduled_start.astimezone(ctx.tz)
+        out.append(
+            ctx.item(
+                key=f"league:{league.pk}:outside_dates:{match.pk}",
+                league=league,
+                stage=stages[stage_index[match.stage_id]],
+                phase=PHASE_STAGES + stage_index[match.stage_id] * PHASE_STAGE_STEP + 8,
+                step="outside_dates",
+                title=f"{match.code} is outside the tournament dates",
+                hint=(
+                    f"It is placed on {day:%a} {day.day} {day:%b}, which is not a tournament day. "
+                    "Move it onto a tournament day on the calendar."
+                ),
+                url=reverse(
+                    "soccer:match_schedule",
+                    kwargs={"slug": ctx.tournament.slug, "number": match.number},
+                ),
+                cap=Cap.SCHEDULE_EDIT,
+                required=True,
+                due=match.scheduled_start,
+                done=False,
+            )
+        )
+    return out
+
+
+def _played_untimed_items(league, stages, ctx, data) -> list[TodoItem]:
+    """Optional: "SO-12 was played but has no time", one per played match off the calendar.
+
+    Its result stays; the item only reminds that the calendar no longer shows when it was
+    played. It goes away when the match gets a time again, or a host dismisses it.
+    """
+    stage_index = {stage.pk: index for index, stage in enumerate(stages)}
+    out = []
+    for match in data.played_untimed:
+        if match.stage_id not in stage_index:
+            continue
+        out.append(
+            ctx.item(
+                key=f"league:{league.pk}:played_untimed:{match.pk}",
+                league=league,
+                stage=stages[stage_index[match.stage_id]],
+                phase=PHASE_STAGES + stage_index[match.stage_id] * PHASE_STAGE_STEP + 9,
+                step="played_untimed",
+                title=f"{match.code} was played but has no time",
+                hint=(
+                    "It waits under Played matches without a time or field on the calendar. Drag it "
+                    "onto the calendar, or dismiss this if the time does not matter."
+                ),
+                url=reverse(
+                    "soccer:match_schedule",
+                    kwargs={"slug": ctx.tournament.slug, "number": match.number},
+                ),
+                cap=Cap.SCHEDULE_EDIT,
+                required=False,
+                due=None,
+                done=False,
+            )
+        )
     return out
 
 
@@ -552,12 +656,16 @@ def _closed_hours_items(league, stages, ctx, data) -> list[TodoItem]:
     """ "M12 is outside its field's hours": open until the match is back inside them (SSC-038).
 
     A match left in hours that closed later (a ceremony cut them) or moved there with the red
-    confirmation stays on the list until someone moves it, like a double booking.
+    confirmation stays on the list until someone moves it, like a double booking. A match on a
+    day outside the tournament dates gets that item instead (``_outside_dates_items``).
     """
     stage_index = {stage.pk: index for index, stage in enumerate(stages)}
+    outside_dates = {match.pk for match in data.outside_dates}
     out = []
     for match, notice in data.closed_hours:
         if match.stage.league_id != league.pk or match.stage_id not in stage_index:
+            continue
+        if match.pk in outside_dates:
             continue
         stage = stages[stage_index[match.stage_id]]
         out.append(

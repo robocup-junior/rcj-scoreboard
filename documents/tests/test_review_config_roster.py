@@ -47,8 +47,6 @@ def _editor(tournament, league, **fields):
         "name": config.name,
         "description": "",
         "requirement": config.requirement,
-        "hand_in": config.hand_in,
-        "formats": "",
         "late_policy": "accept_late",
         "late_penalty_percent": "0",
         "blocks_json": json.dumps(config.blocks),

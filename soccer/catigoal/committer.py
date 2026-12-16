@@ -448,6 +448,7 @@ def commit_plan(plan, params, *, actor):
         )
         imported = Match(
             stage=stage,
+            tournament_id=stage.league.tournament_id,
             sequence=pm.sequence,
             code=code,
             is_bye=pm.is_bye,

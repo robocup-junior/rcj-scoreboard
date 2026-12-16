@@ -1,0 +1,150 @@
+/* A page of the shape's lines (core.calendar.screen_setting.Shape): --columns columns of --rows
+   lines between a fixed header and footer. Sized in viewport units, so a 4K screen shows the
+   same page as FHD, larger. Use the same tournament palette as the dashboard. */
+.venue {
+  --columns: 2;
+  --rows: 11;
+  /* 100vh less the padding, header, footer and the two gaps below. */
+  --page: 75vh;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+  padding: 2vh 2.5vw;
+  gap: 1.5vh;
+  font-size: calc(var(--page) / var(--rows) * .42);
+  line-height: 1.2;
+}
+.venue header, .venue footer, .venue-scan, .venue nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2vw;
+}
+.venue header { height: 6vh; flex-shrink: 0; font-size: 3.4vh; }
+.venue h1 { font-size: 1em; margin: 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.venue time { font-weight: 600; font-size: 1.2em; }
+.venue h1 span, .venue-label, .venue-controls, .venue .th { color: var(--ink-2); }
+
+.venue-page {
+  display: grid;
+  height: var(--page);
+  flex-shrink: 0;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--rows), minmax(0, 1fr));
+  column-gap: 2vw;
+}
+/* Every heading and row of a section is one line of the page. */
+.venue .panel {
+  display: grid;
+  grid-auto-rows: minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--surface);
+  border-left: .2em solid var(--brand-orange);
+}
+.venue ol { display: contents; }
+.venue .panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1em;
+  background: var(--emphasis);
+  color: var(--bg);
+  padding: 0 .6em;
+  white-space: nowrap;
+}
+.venue h2 { color: var(--surface); font-size: 1em; margin: 0; overflow: hidden; text-overflow: ellipsis; }
+.venue h2 span { font-weight: 400; }
+.venue li {
+  display: grid;
+  grid-template-columns: 3em 3.2em minmax(0, 1fr) minmax(0, 6em);
+  align-items: center;
+  gap: .5em;
+  padding: 0 .6em;
+  min-width: 0;
+}
+.venue li > * { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A line too long for its place slides to its end and back instead, from its start even when it
+   is right-aligned (static/js/venue_marquee.js wraps it, sets the distance and the time); the
+   ellipsis shows only until the script has measured. */
+.venue .marquee { display: inline-block; }
+.venue .scrolls { text-overflow: clip; text-align: left; }
+.venue .scrolls > .marquee { animation: venue-marquee var(--marquee-time) ease-in-out infinite alternate; }
+@keyframes venue-marquee {
+  0%, 20% { transform: translateX(0); }
+  80%, 100% { transform: translateX(var(--marquee-shift)); }
+}
+.venue li + li { border-top: 1px solid var(--line); }
+.venue li .mono { color: var(--accent); font-weight: 600; }
+.venue li.now { background: #fff4ec; }
+.venue strong { font-weight: 600; font-size: .94em; }
+/* Field names and league tags are read from across the hall: no smaller than the text around them. */
+.venue-label, .venue-place { font-size: 1.1em; font-weight: 600; }
+.venue-place { text-align: right; }
+.nowtag { display: inline-block; background: var(--accent); color: #fff; border-radius: .25em; padding: 0 .25em; font-size: .8em; }
+.venue .score { font-variant-numeric: tabular-nums; background: var(--surface-2); border-radius: .2em; padding: 0 .25em; margin: 0 .2em; font-size: .85em; }
+.venue .panel--soccer li { grid-template-columns: 2em minmax(0, 1fr) 3.2em 4.4em 3.4em 3.2em; }
+.venue .panel--rescue li { grid-template-columns: 2em minmax(0, 1fr) 5em; }
+.venue .panel--ranking li { grid-template-columns: 2em minmax(0, 1fr) minmax(0, 1fr); }
+/* Smaller column names on the same em grid as the rows below them. */
+.venue .th > * { font-size: .75em; }
+.venue .num { text-align: right; font-variant-numeric: tabular-nums; }
+.venue .panel-empty { font-size: 1em; padding: 6vh 0; flex: 1; }
+
+.venue footer { height: 12vh; flex-shrink: 0; margin-top: auto; font-size: max(14px, 1.9vh); }
+.venue-scan { gap: 1.2vw; justify-content: flex-start; font-weight: 600; min-width: 0; }
+.venue-scan .mono { display: block; color: var(--ink-2); overflow-wrap: anywhere; font-weight: 400; margin-top: .3em; }
+.venue-scan .join-qr-svg { width: 12vh; height: 12vh; flex-shrink: 0; }
+.venue-controls { flex-shrink: 0; margin-left: auto; text-align: right; }
+.venue nav { gap: 1.1em; margin-bottom: .7em; justify-content: flex-end; }
+.venue nav a { padding: .3em 0; white-space: nowrap; }
+.venue nav [aria-current] { color: var(--ink); font-weight: 600; border-bottom: .15em solid var(--brand-orange); }
+.venue-dots { display: inline-flex; align-items: center; gap: .6em; }
+.venue-dots .dot { display: inline-block; width: .55em; height: .55em; margin-right: .3em; border-radius: 50%; border: .1em solid var(--ink-2); }
+.venue-dots .dot.on { background: var(--brand-orange); border-color: var(--brand-orange); }
+.screen--portrait header { font-size: 2.4vh; }
+.screen--portrait footer { font-size: max(14px, 1.3vh); }
+.screen--portrait .venue-scan .join-qr-svg { width: 10vh; height: 10vh; }
+
+/* A phone (someone opened the screen's link): one flowing list, rows wrap. */
+@media (max-width: 680px) {
+  .venue { height: auto; min-height: 100svh; overflow: visible; font-size: 16px; padding: 16px; gap: 18px; }
+  .venue header { height: auto; font-size: 18px; }
+  .venue-page { display: flex; flex-direction: column; gap: 18px; height: auto; }
+  .venue .panel { display: block; }
+  .venue .panel-head { padding: 8px 12px; }
+  .venue ol { display: block; list-style: none; padding: 0; margin: 0; }
+  .venue li { grid-template-columns: 3.3em 1fr; gap: 4px 10px; padding: 10px 12px; }
+  .venue li > * { white-space: normal; overflow-wrap: anywhere; }
+  .venue li strong { grid-column: 2; grid-row: 1; }
+  .venue-label { grid-column: 1; }
+  .venue-place { text-align: left; }
+  .venue .panel--soccer li, .venue .panel--rescue li, .venue .panel--ranking li { grid-template-columns: 2em minmax(0, 1fr) auto auto auto auto; }
+  .venue footer { height: auto; flex-direction: column; gap: 16px; font-size: 14px; }
+  .venue-scan { gap: 12px; max-width: 100%; }
+  .venue-scan .join-qr-svg { width: 26vw; height: 26vw; }
+  .venue-controls { text-align: center; margin-left: 0; }
+  .venue nav { flex-wrap: wrap; justify-content: center; margin-bottom: 0; }
+  .venue-controls a { display: inline-flex; align-items: center; min-height: 44px; }
+}
+
+/* A TV outside an interview room stays on the same pair of slots. */
+.door { height: 100svh; font-size: 4.5vmin; }
+.door header { font-size: 4vmin; }
+.door-slot {
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: safe center;
+  gap: 1.5vmin;
+  background: var(--surface);
+  border-left: .8vmin solid var(--brand-orange);
+  padding: 2vmin 4vmin;
+  font-variant-numeric: tabular-nums;
+}
+.door-slot:first-of-type { background: var(--emphasis); color: var(--surface); }
+.door-slot h2 { color: inherit; }
+.door-slot strong { display: block; font-size: 2em; line-height: 1.1; overflow-wrap: anywhere; }

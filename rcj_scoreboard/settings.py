@@ -58,6 +58,9 @@ MIDDLEWARE = [
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
+    # After CommonMiddleware (the Host is validated): test mode remembers the served address
+    # for mail links built outside a request (core/site_address.py).
+    "core.site_address.SiteAddressMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     # After AuthenticationMiddleware so audit entries carry the actor.
@@ -240,9 +243,10 @@ MAIL_BATCH_SECONDS = env.int("MAIL_BATCH_SECONDS", default=90)
 # Links in these mails cannot come from a request, so notifications stay off without this.
 PUBLIC_BASE_URL = env("PUBLIC_BASE_URL", default="").rstrip("/")
 # Test mode (the default): nothing is delivered. Outgoing mail is marked sent with the reason
-# "would have been sent (test mode)", no SMTP call is made, and links fall back to
-# MAIL_TEST_BASE_URL when PUBLIC_BASE_URL is not set. Production sets RCJ_PRODUCTION=1. The
-# variable name is to be confirmed with mrshu (docs/deploy.md, "Test mode").
+# "would have been sent (test mode)" and no SMTP call is made. Without PUBLIC_BASE_URL, links
+# use the address the instance's pages are served on (core/site_address.py), and
+# MAIL_TEST_BASE_URL only before the first page was served. Production sets RCJ_PRODUCTION=1.
+# The variable name is to be confirmed with mrshu (docs/deploy.md, "Test mode").
 MAIL_TEST_MODE = not env.bool("RCJ_PRODUCTION", default=False)
 MAIL_TEST_BASE_URL = "http://localhost:8000"
 # Sends per rolling minute across the site (the pass counts what already went out).
@@ -287,6 +291,22 @@ if not DEBUG:
         raise ImproperlyConfigured(
             f"DJANGO_SECRET_KEY is unset or still the dev default ({_DEV_SECRET_KEY!r}). "
             "Set a real secret for DEBUG=False."
+        )
+    # .env.portainer.example ships "change-me" for every secret; a deployment that kept one would
+    # run with a password anyone can read in this public repository.
+    _placeholder_secrets = [
+        name
+        for name, value in (
+            ("DJANGO_SECRET_KEY", SECRET_KEY),
+            ("the DATABASE_URL password", DATABASES["default"].get("PASSWORD") or ""),
+            ("EMAIL_HOST_PASSWORD", EMAIL_HOST_PASSWORD),
+        )
+        if "change-me" in value.lower()
+    ]
+    if _placeholder_secrets:
+        raise ImproperlyConfigured(
+            f"{', '.join(_placeholder_secrets)} still holds the 'change-me' placeholder from "
+            "the example env file. Set a real secret for DEBUG=False."
         )
     if "*" in ALLOWED_HOSTS:
         raise ImproperlyConfigured(
