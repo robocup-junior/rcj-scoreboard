@@ -36,8 +36,7 @@
   {% with league=block.league %}
   {% card title=league.abbrev subtitle=league.name id=block.anchor %}
       {% if block.profile %}
-      {% card_actions %}
-      <form method="post" class="d-flex flex-wrap gap-3 align-items-center" data-auto-submit data-robots-form="{{ league.abbrev }}" novalidate>
+      <form method="post" class="d-flex flex-wrap gap-3 align-items-center mb-3" data-auto-submit data-robots-form="{{ league.abbrev }}" novalidate>
         {% csrf_token %}
         <input type="hidden" name="action" value="save_robots">
         <label class="mb-0">Robots per team
@@ -52,7 +51,6 @@
         <noscript><button type="submit" class="btn btn-outline-secondary btn-sm">Save</button></noscript>
         {% if block.surplus_url %}<a class="btn btn-sm btn-outline-secondary" href="{{ block.surplus_url }}">Surplus robots</a>{% endif %}
       </form>
-      {% endcard_actions %}
       {% endif %}
       {% if not block.inspectable %}
         <p class="mb-0 text-muted">This kind of league has no inspection.</p>
@@ -61,9 +59,10 @@
         {% if confirm %}
           <div class="alert alert-danger" role="alert" data-confirm="{{ confirm.kind }}">
             {% if confirm.kind == "change" %}
-              <strong>{{ league.abbrev }} &middot; {{ confirm.point.name }}</strong> has {{ confirm.records }} inspection{{ confirm.records|pluralize }} recorded against <em>{{ confirm.old }}</em>. They stay as recorded. New inspections use <em>{{ confirm.new }}</em>.
+              {% if confirm.warning %}<p class="mb-1" data-sport-warning>{{ confirm.warning }}</p>{% endif %}
+              {% if confirm.records %}<strong>{{ league.abbrev }} &middot; {{ confirm.point.name }}</strong> has {{ confirm.records }} inspection{{ confirm.records|pluralize }} recorded against <em>{{ confirm.old }}</em>. They stay as recorded. New inspections use <em>{{ confirm.new }}</em>.{% else %}<strong>{{ league.abbrev }} &middot; {{ confirm.point.name }}</strong> would use <em>{{ confirm.new }}</em>.{% endif %}
             {% else %}
-              <strong>{{ league.abbrev }} &middot; {{ confirm.point.name }}</strong> has {{ confirm.records }} inspection{{ confirm.records|pluralize }} recorded. Removing the inspection point keeps {{ confirm.records|pluralize:"it,them" }} as recorded, visible on the teams' pages.
+              This will disable {{ confirm.point.name }} ({{ league.abbrev }}). Are you sure? Its {{ confirm.records }} recorded inspection{{ confirm.records|pluralize }} stay{{ confirm.records|pluralize:"s," }} as recorded, visible on the teams' pages.
             {% endif %}
             <form method="post" class="mt-2 d-flex gap-2">
               {% csrf_token %}
@@ -106,7 +105,7 @@
                 <td class="text-nowrap">
                   {% if row.records %}<span class="pill mute" data-records>{{ row.records }} inspection{{ row.records|pluralize }} recorded</span>{% endif %}
                   {% if row.edit_url %}<a class="btn btn-sm btn-outline-secondary" href="{{ row.edit_url }}">Edit checklist</a>{% endif %}
-                  <form method="post" class="d-inline" data-confirm="{% if row.records %}Remove inspection point {{ row.point.name }} from {{ league.abbrev }}? Its {{ row.records }} recorded inspection{{ row.records|pluralize }} stay{{ row.records|pluralize:"s," }} as recorded and stay{{ row.records|pluralize:"s," }} visible on the teams' pages.{% else %}Remove inspection point {{ row.point.name }} from {{ league.abbrev }}?{% endif %}" data-confirm-label="Remove inspection point" data-confirm-danger>
+                  <form method="post" class="d-inline" data-confirm="This will disable {{ row.point.name }} ({{ league.abbrev }}). Are you sure?" data-confirm-label="Remove inspection point" data-confirm-danger>
                     {% csrf_token %}
                     <input type="hidden" name="action" value="remove_point">
                     <input type="hidden" name="league" value="{{ league.abbrev }}">
@@ -135,9 +134,11 @@
             {% picklist "moment" moments selected=add.moment|default:moments.0.0 single=True submit=False label="When" id="add-moment-"|add:abbrev %}
             {% if add %}{% picklist "checklist" block.options selected=add.checklist single=True submit=False label="Checklist of the new point" id="add-checklist-"|add:abbrev %}{% else %}{% picklist "checklist" block.options selected=block.default_checklist single=True submit=False label="Checklist of the new point" id="add-checklist-"|add:abbrev %}{% endif %}
             {% endwith %}
+            {% if add.warning %}<input type="hidden" name="confirm" value="1">{% endif %}
             <button type="submit" class="btn btn-primary btn-sm">Add</button>
             <a class="btn btn-outline-secondary btn-sm" href="{{ page_url }}">Cancel</a>
             {% if add.error %}<span class="text-danger small align-self-center" role="alert" data-add-error>{{ add.error }}</span>{% endif %}
+            {% if add.warning %}<span class="text-warning-emphasis small align-self-center" role="alert" data-sport-warning>{{ add.warning }} Add it anyway?</span>{% endif %}
           </form>
         </details>
         {% endwith %}
