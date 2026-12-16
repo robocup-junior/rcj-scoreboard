@@ -64,14 +64,27 @@ def _source(graph: dict, node_id: str, port: str) -> tuple[str, str] | None:
     return None
 
 
-def _node_source(graph: dict, node_type: str, port: str, key: str | None = None):
-    """``_source`` of input ``port`` of the first ``node_type`` node (with settings ``key`` when
-    given)."""
+def _node_source(graph: dict, node_type: str, port: str):
+    """``_source`` of input ``port`` of the first ``node_type`` node that is wired in."""
     for node in graph["nodes"]:
-        if node["type"] == node_type and (key is None or node["settings"].get("key") == key):
+        if node["type"] == node_type:
             found = _source(graph, node["id"], port)
             if found:
                 return found
+    return None
+
+
+def _computed_interview(graph: dict) -> tuple[str, str] | None:
+    """The ``(node id, port)`` the interview points come from: what an If takes in place of the
+    typed-in interview score (``then`` is that Typed-in score; ``else`` is the computed number)."""
+    for hand in graph["nodes"]:
+        if hand["type"] == "hand" and hand["settings"].get("key") == AwardScore.Criterion.INTERVIEW:
+            for node in graph["nodes"]:
+                if node["type"] == "if" and _source(graph, node["id"], "then") == (
+                    hand["id"],
+                    "value",
+                ):
+                    return _source(graph, node["id"], "else")
     return None
 
 
@@ -135,7 +148,7 @@ def award_ranking(league: League) -> AwardRanking:
 
     maxima = maxima_of(graph)
     documents = _node_source(graph, "weighted", "in.documents")
-    interview = _node_source(graph, "hand", "else", AwardScore.Criterion.INTERVIEW.value)
+    interview = _computed_interview(graph)
     interviewed = set().union(*(pv.judged[p.key].scored for p in ev.parts if p.kind == INTERVIEW))
 
     total_over = overrides_for(league.tournament)
