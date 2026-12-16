@@ -189,6 +189,11 @@
     toolbar.addHandler("image", function () {
       pickAndUploadImage(quill, uploadUrl, questionId);
     });
+    var imageButton = toolbar.container.querySelector("button.ql-image");
+    if (imageButton) {
+      imageButton.setAttribute("aria-label", "Insert image");
+      imageButton.title = "Insert image";
+    }
     quill.root.addEventListener("paste", function (e) {
       var items = (e.clipboardData || {}).items || [];
       for (var i = 0; i < items.length; i++) {

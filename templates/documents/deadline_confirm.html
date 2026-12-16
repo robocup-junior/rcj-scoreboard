@@ -13,7 +13,7 @@
 <div class="alert alert-danger" role="alert">
   <p class="mb-1"><strong>Replaces {{ replaced|length }} deadline{{ replaced|length|pluralize }}:</strong></p>
   <ul class="mb-0">
-    {% for entry in replaced %}<li>{{ entry.config.name }} ({{ entry.config.league.abbrev }}) {{ entry.old }} &rarr; {{ entry.new }}</li>{% endfor %}
+    {% for name, old in replaced %}<li>{{ name }} {{ old }} &rarr; {{ new }}</li>{% endfor %}
   </ul>
 </div>
 <form method="post">{% csrf_token %}
@@ -22,8 +22,9 @@
   <input type="hidden" name="date" value="{{ date }}">
   <input type="hidden" name="time" value="{{ time }}">
   <input type="hidden" name="zone" value="{{ zone }}">
+  {% for league in defaults %}<input type="hidden" name="defaults" value="{{ league.pk }}">{% endfor %}
   {% for pk in ids %}<input type="hidden" name="items" value="{{ pk }}">{% endfor %}
-  <label class="d-block mb-2"><input type="checkbox" name="keep_existing" value="1"> Keep rows that already have a deadline ({{ replaced|length }})</label>
+  <label class="d-block mb-2"><input type="checkbox" name="keep_existing" value="1"> Keep existing deadlines ({{ replaced|length }})</label>
   <button type="submit" class="btn btn-danger">Replace</button>
   <a href="{% url 'documents:hub' slug=tournament.slug %}{% if sport %}?sport={{ sport }}{% endif %}" class="btn btn-outline-secondary">Cancel</a>
 </form>

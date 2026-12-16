@@ -4,6 +4,7 @@ import datetime
 from urllib.parse import parse_qs, urlsplit
 
 from django.urls import reverse
+from django.utils import timezone
 from playwright.sync_api import expect
 
 from core.models import TeamEvent, tournament_tz
@@ -156,3 +157,36 @@ def test_sidebar_chooser_refuses_nothing_ticked_and_opens_a_rotation(host_page, 
         assert query["now"] == ["0", "1"] and query["every"] == ["15"]
     finally:
         screen.close()
+
+
+def test_long_team_names_fit_both_door_slots_after_rotation(page, public_tournament, league):
+    """Measure the resized text after rotating the same TV from landscape to portrait."""
+    t = public_tournament
+    room = FieldFactory(tournament=t, group="room")
+    now = timezone.now()
+    for minutes in (-10, 10):
+        start = now + datetime.timedelta(minutes=minutes)
+        talk = TeamEvent.objects.create(
+            tournament=t,
+            kind="interview",
+            name="Robot design",
+            starts_at=start,
+            ends_at=start + datetime.timedelta(minutes=20),
+            public=True,
+            published_at=now,
+        )
+        name = f"RoboCup Junior International Robotics Club of the Northern Lights {minutes}"
+        talk.teams.add(TeamFactory(league=league, name=name))
+        talk.fields.add(room)
+
+    page.goto(_screen(t, f"?room={room.pk}"))
+    for width, height in ((1280, 720), (720, 1280)):
+        page.set_viewport_size({"width": width, "height": height})
+        page.wait_for_function(
+            """() => {
+                const slots = document.querySelectorAll(".door-slot");
+                return slots.length === 2 && [...slots].every(slot =>
+                    slot.querySelector("strong") && slot.scrollHeight <= slot.clientHeight + 1
+                    && slot.getBoundingClientRect().bottom <= innerHeight);
+            }"""
+        )

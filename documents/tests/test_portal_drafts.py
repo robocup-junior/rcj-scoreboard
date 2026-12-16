@@ -13,7 +13,6 @@ from django.utils import timezone
 
 from core.models import TournamentMembership
 from core.tests.factories import TeamFactory, TournamentFactory, UserFactory, make_rescue_league
-from documents.forms import DocumentFileUploadForm
 from documents.models import Document, Submission, SubmissionFile
 from documents.scoring import compute_document_scores
 from documents.submissions import missing_documents, submission_rows
@@ -60,7 +59,8 @@ BLOCKS = [
             {"question_id": "q_url", "type": "url", "title": "Video link"},
             {
                 "question_id": "q_pdf",
-                "type": "pdf",
+                "type": "file",
+                "formats": ["pdf"],
                 "title": "Team description PDF",
                 "required": True,
             },
@@ -391,7 +391,7 @@ def test_save_after_closed_deadline_is_refused(client, team, config, contact):
         _save(client, team, "q_text", "<p>After</p>"),
         _upload(client, team),
         _post(client, team, "submit", {}),
-        _post(client, team, "answer_file_remove", {"question_id": "q_pdf"}),
+        _post(client, team, "answer_file_remove", {"question_id": "q_pdf", "file_id": 1}),
     ):
         assert response.status_code == 409
         assert "deadline" in response.json()["error"]
@@ -426,12 +426,13 @@ def test_accept_late_submit_marks_late_with_penalty(client, team, config, contac
     assert status_of(submission)["key"] == "late"
 
 
-def test_upload_rejects_wrong_format_and_size(client, team, contact, monkeypatch):
+def test_upload_rejects_wrong_format_and_size(client, team, config, contact):
     wrong = _upload(client, team, name="notes.txt", data=b"hello", ctype="text/plain")
     assert wrong.status_code == 400 and "extension" in wrong.json()["error"]
 
-    monkeypatch.setattr(DocumentFileUploadForm, "MAX_PDF_BYTES", 8)
-    big = _upload(client, team)
+    config.blocks[1]["questions"][1]["max_file_mb"] = 1
+    config.save()
+    big = _upload(client, team, data=PDF + b"x" * 1024 * 1024)
     assert big.status_code == 400 and "too large" in big.json()["error"]
 
     not_a_file = _upload(client, team, question_id="q_text")
@@ -446,11 +447,29 @@ def test_a_file_can_be_replaced_removed_and_downloaded_by_the_team(client, team,
 
     replaced = _upload(client, team, name="v2.pdf", data=PDF + b"2").json()
     assert replaced["name"] == "v2.pdf" and SubmissionFile.objects.count() == 1
+    assert client.get(first["url"]).status_code == 404  # the replaced file is gone
 
-    removed = _post(client, team, "answer_file_remove", {"question_id": "q_pdf"})
+    removed = _post(
+        client, team, "answer_file_remove", {"question_id": "q_pdf", "file_id": replaced["id"]}
+    )
     assert removed.status_code == 200 and removed.json()["revision"]
     assert not SubmissionFile.objects.exists()
-    assert client.get(first["url"]).status_code == 404
+
+
+def test_a_question_with_max_files_keeps_several_refuses_one_more_and_removes_by_id(
+    client, team, config, contact
+):
+    config.blocks[1]["questions"][1]["max_files"] = 3
+    config.save()
+    ids = [_upload(client, team, name=f"{n}.pdf").json()["id"] for n in "abc"]
+
+    fourth = _upload(client, team, name="d.pdf")
+    assert fourth.status_code == 400 and "at most 3 files" in fourth.json()["error"]
+
+    removed = _post(client, team, "answer_file_remove", {"question_id": "q_pdf", "file_id": ids[1]})
+    assert removed.status_code == 200
+    assert list(SubmissionFile.objects.values_list("pk", flat=True)) == [ids[0], ids[2]]
+    assert _upload(client, team, name="d.pdf").status_code == 200
 
 
 def test_the_page_shows_the_draft_and_has_no_form_post(client, team, contact):
@@ -473,7 +492,7 @@ def test_contact_of_other_team_gets_404_on_endpoints(client, team, contact):
     for name, url in pages.items():
         response = client.post(url, "{}", content_type="application/json")
         assert response.status_code == 404, name
-    assert client.get(pages["answer_file"] + "?question_id=q_pdf").status_code == 404
+    assert client.get(pages["answer_file"] + "?question_id=q_pdf&file=1").status_code == 404
     assert not Submission.objects.filter(team=stranger).exists()
     # A visitor who is not signed in is sent to sign in, before any lookup.
     client.logout()
@@ -670,7 +689,12 @@ def test_hub_count_excludes_drafts(client, team):
 
 def test_answer_file_download_is_404_when_the_document_is_off_for_the_team(client, team, contact):
     client.force_login(contact)
-    url = _url(team, "answer_file") + "?question_id=q_pdf"
+    stored = _upload(client, team).json()
+    url = _url(team, "answer_file") + f"?question_id=q_pdf&file={stored['id']}"
+    served = client.get(url)
+    assert served.status_code == 200
+    for closer in served._resource_closers:  # not served.close(): it closes the test's connection
+        closer()
     for document in Document.objects.filter(league=team.league):
         document.requirement = "off"
         document.save()

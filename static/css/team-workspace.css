@@ -234,8 +234,13 @@
 .portal-picker { max-width: 480px; }
 .portal-picker .picklist .pl-row { min-height: 44px; }  /* a team votes on a phone: finger-sized rows */
 .portal-upload { max-width: 640px; }
-.portal-upload-current { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-.portal-upload-current a { overflow-wrap: anywhere; font-weight: 500; }
+.portal-files { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 12px; }
+.portal-file { display: grid; gap: 6px; }
+.portal-file-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.portal-file-meta a { overflow-wrap: anywhere; font-weight: 500; }
+.portal-file-preview { display: block; max-width: 100%; }
+.portal-file-preview img, video.portal-file-preview { display: block; width: auto; height: auto; max-width: 100%; max-height: 180px; object-fit: contain; border: 1px solid var(--line); border-radius: 6px; }
+video.portal-file-preview { background: #000; }
 .portal-upload-picker { display: flex; flex-wrap: wrap; gap: 8px; }
 .portal-upload-picker .form-control { flex: 1 1 240px; min-width: 0; }
 .portal-upload-progress { margin-top: 8px; height: 18px; }
@@ -274,5 +279,5 @@
   .portal-picker, .portal-upload { max-width: none; }
   .portal-url { flex-wrap: wrap; }
   .portal-url .btn { width: 100%; min-height: 44px; }
-  .portal-upload-picker .btn, .portal-upload-current .btn { min-height: 44px; }
+  .portal-upload-picker .btn, .portal-file-meta .btn { min-height: 44px; }
 }

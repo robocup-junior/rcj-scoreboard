@@ -18,9 +18,7 @@
 
   const blockTemplate = document.querySelector("template[data-block-template]");
   const questionTemplate = document.querySelector("template[data-question-template]");
-  const optionTemplate = document.querySelector("template[data-option-template]");
 
-  const FILE_TYPES = new Set(["picture", "movie", "pdf", "zip", "file"]);
   const importUrl = root.getAttribute("data-import-teams-url");
 
   const { uid, linkLabels } = window.BuilderCommon;
@@ -34,18 +32,34 @@
     return { block_id: uid(), title: "", weight: 1, questions: [] };
   }
 
+  // "pdf, .PNG;jpg" -> ["pdf", "png", "jpg"]: lowercase extensions without a dot, no repeats.
+  function parseFormats(text) {
+    const out = [];
+    text.split(/[\s,;]+/).forEach((part) => {
+      const ext = part.replace(/^\*?\.+/, "").toLowerCase();
+      if (ext && out.indexOf(ext) < 0) out.push(ext);
+    });
+    return out;
+  }
+
   function normalizeQuestion(q) {
     return {
       question_id: q.question_id || uid(),
-      type: q.type || "input",
+      // The retired "select" is a choice of one; max_choices below already defaults to 1.
+      type: q.type === "select" ? "choice" : q.type || "input",
       title: q.title || "",
       description: typeof q.description === "string" ? q.description : "",
       required: !!q.required,
+      hint: typeof q.hint === "string" ? q.hint : "",
       max_length: q.max_length ?? null,
+      formats: Array.isArray(q.formats) ? parseFormats(q.formats.join(" ")) : [],
+      max_file_mb: Number.isInteger(q.max_file_mb) && q.max_file_mb > 0 ? q.max_file_mb : null,
+      max_files: Number.isInteger(q.max_files) && q.max_files >= 1 ? q.max_files : 1,
+      teams_as_options: !!q.teams_as_options,
       scale: q.scale && typeof q.scale === "object" ? { ...q.scale } : undefined,
       options: Array.isArray(q.options) ? q.options.map((o) => ({ ...o })) : undefined,
-      max_choices: Number.isInteger(q.max_choices) && q.max_choices >= 1 ? q.max_choices : 1,
-      exclude_own_team: q.exclude_own_team === undefined ? true : !!q.exclude_own_team,
+      max_choices: q.type !== "select" && Number.isInteger(q.max_choices) && q.max_choices >= 1 ? q.max_choices : 1,
+      exclude_own_team: !!q.exclude_own_team, // a missing key is false, as the server reads it
       import: q.import && typeof q.import === "object" ? { ...q.import } : null,
     };
   }
@@ -67,26 +81,6 @@
     }
   } catch (e) {
     /* malformed existing JSON -- start from an empty builder rather than crash */
-  }
-
-  function renderOptions(question, optionsListEl) {
-    optionsListEl.innerHTML = "";
-    (question.options || []).forEach((option, oi) => {
-      const node = optionTemplate.content.firstElementChild.cloneNode(true);
-    linkLabels(node);
-      const labelInput = node.querySelector("[data-option-label]");
-      labelInput.value = option.label || "";
-      labelInput.addEventListener("input", () => {
-        option.label = labelInput.value;
-      });
-      node.querySelector('[data-move-option="-1"]').addEventListener("click", () => moveItem(question.options, oi, -1));
-      node.querySelector('[data-move-option="1"]').addEventListener("click", () => moveItem(question.options, oi, 1));
-      node.querySelector("[data-remove-option]").addEventListener("click", () => {
-        question.options.splice(oi, 1);
-        render();
-      });
-      optionsListEl.appendChild(node);
-    });
   }
 
   // ---- The choice question and its "Import teams..." dialog (P-M12) -------------------------
@@ -296,6 +290,7 @@
     const T = window.TeamImport;
     node.querySelector("[data-type-fields-choice]").style.display = "";
     question.options = question.options || [];
+    if (!Number.isInteger(question.max_choices) || question.max_choices < 1) question.max_choices = 1;
     const many = node.querySelector('[data-choice-n="many"]');
     const one = node.querySelector('[data-choice-n="one"]');
     const max = node.querySelector("[data-choice-max]");
@@ -323,6 +318,22 @@
     own.addEventListener("change", () => {
       question.exclude_own_team = own.checked;
     });
+
+    // A document editor imports teams; a template editor (no import url) can only say "the teams are the options".
+    const optionsPart = node.querySelector("[data-choice-options-part]");
+    node.querySelectorAll("[data-document-only]").forEach((n) => { if (!importUrl) n.remove(); });
+    const teamsLabel = node.querySelector("[data-template-only]");
+    if (importUrl) {
+      teamsLabel.remove();
+    } else {
+      const teams = teamsLabel.querySelector("[data-choice-teams]");
+      teams.checked = question.teams_as_options;
+      optionsPart.hidden = question.teams_as_options;
+      teams.addEventListener("change", () => {
+        question.teams_as_options = teams.checked;
+        optionsPart.hidden = teams.checked;
+      });
+    }
 
     const info = node.querySelector("[data-choice-info]");
     const optionsEl = node.querySelector("[data-choice-options]");
@@ -353,7 +364,10 @@
         optionsEl.appendChild(chip);
       });
       const meta = question.import;
-      info.textContent = T.infoLine(question.options.length, question.import, since || 0);
+      info.textContent =
+        !importUrl && !question.options.length
+          ? "No options yet. Add them by hand."
+          : T.infoLine(question.options.length, question.import, since || 0);
       reimport.style.display = meta && since ? "" : "none";
     }
 
@@ -367,7 +381,8 @@
       }
     }
 
-    node.querySelector("[data-choice-import]").addEventListener("click", () => openImport(question, refresh));
+    const importBtn = node.querySelector("[data-choice-import]");
+    if (importBtn) importBtn.addEventListener("click", () => openImport(question, refresh));
     reimport.addEventListener("click", () => openImport(question, refresh, T.filterOfMeta(question.import)));
     node.querySelector("[data-choice-add]").addEventListener("click", () => {
       question.options.push({ key: "o" + uid().slice(0, 12), label: "New option " + (question.options.length + 1) });
@@ -440,6 +455,16 @@
       render();
     });
 
+    if (question.type === "input" || question.type === "url") {
+      const hintWrap = node.querySelector("[data-question-hint-wrap]");
+      hintWrap.style.display = "";
+      const hintInput = node.querySelector("[data-question-hint]");
+      hintInput.value = question.hint || "";
+      hintInput.addEventListener("input", () => {
+        question.hint = hintInput.value;
+      });
+    }
+
     if (question.type === "input") {
       const wrap = node.querySelector("[data-type-fields-input]");
       wrap.style.display = "";
@@ -465,17 +490,24 @@
       });
     } else if (question.type === "choice") {
       renderChoice(node, question);
-    } else if (question.type === "select") {
-      const wrap = node.querySelector("[data-type-fields-select]");
-      wrap.style.display = "";
-      question.options = question.options && question.options.length
-        ? question.options
-        : [{ key: uid(), label: "" }];
-      const optionsListEl = node.querySelector("[data-options-list]");
-      renderOptions(question, optionsListEl);
-      node.querySelector("[data-add-option]").addEventListener("click", () => {
-        question.options.push({ key: uid(), label: "" });
-        render();
+    } else if (question.type === "file") {
+      node.querySelector("[data-type-fields-file]").style.display = "";
+      const formats = node.querySelector("[data-file-formats]");
+      const maxMb = node.querySelector("[data-file-max-mb]");
+      const maxFiles = node.querySelector("[data-file-max-files]");
+      formats.value = question.formats.join(", ");
+      maxMb.value = question.max_file_mb ?? "";
+      maxFiles.value = question.max_files;
+      formats.addEventListener("input", () => {
+        question.formats = parseFormats(formats.value);
+      });
+      maxMb.addEventListener("input", () => {
+        const v = parseInt(maxMb.value, 10);
+        question.max_file_mb = Number.isFinite(v) && v > 0 ? v : null;
+      });
+      maxFiles.addEventListener("input", () => {
+        const v = parseInt(maxFiles.value, 10);
+        question.max_files = Number.isFinite(v) && v >= 1 ? v : 1;
       });
     }
 
@@ -537,9 +569,15 @@
         const qOut = { question_id: q.question_id, type: q.type, title: q.title };
         if (q.description) qOut.description = q.description;
         if (q.type !== "explanationOnly") qOut.required = !!q.required;
+        if ((q.type === "input" || q.type === "url") && q.hint) qOut.hint = q.hint;
         if (q.type === "input" && q.max_length) qOut.max_length = q.max_length;
         if (q.type === "scale") qOut.scale = { least: q.scale.least, most: q.scale.most };
-        if (q.type === "select") qOut.options = (q.options || []).map((o) => ({ key: o.key, label: o.label }));
+        if (q.type === "file") {
+          qOut.formats = q.formats;
+          if (q.max_file_mb) qOut.max_file_mb = q.max_file_mb;
+          // One file is the default the server reads from a missing key; a saved 1 would differ from a template without it.
+          if (q.max_files > 1) qOut.max_files = q.max_files;
+        }
         if (q.type === "choice") {
           qOut.options = (q.options || []).map((o) => {
             const out = { key: o.key, label: o.label };
@@ -548,17 +586,19 @@
             return out;
           });
           qOut.max_choices = q.max_choices >= 1 ? q.max_choices : 1;
-          qOut.exclude_own_team = !!q.exclude_own_team;
+          if (q.exclude_own_team) qOut.exclude_own_team = true;
+          if (q.teams_as_options) qOut.teams_as_options = true;
           if (q.import) qOut.import = q.import;
         }
         return qOut;
       });
-    return blocks.map((block) => ({
-      block_id: block.block_id,
-      title: block.title,
-      weight: block.weight,
-      questions: questionsOut(block),
-    }));
+    return blocks.map((block) => {
+      const out = { block_id: block.block_id, title: block.title };
+      // Written only when it is not the default of 1, so a plain save adds no key a template lacks.
+      if (block.weight !== 1) out.weight = block.weight;
+      out.questions = questionsOut(block);
+      return out;
+    });
   }
 
   const json = window.BuilderCommon.mountJsonToggle({
