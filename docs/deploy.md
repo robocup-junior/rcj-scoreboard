@@ -23,7 +23,9 @@ House style matches `rcj-slot-manager`.
    of the gunicorn worker (120 s timeout) being killed mid-batch. Keep
    `MAIL_BATCH_SECONDS + EMAIL_TIMEOUT` below 120.
    The settings module refuses to boot with `DEBUG=False` and dev-ish
-   values (dev SECRET_KEY, loopback/`*` ALLOWED_HOSTS) — see the
+   values (dev SECRET_KEY, a `change-me` placeholder left in
+   `DJANGO_SECRET_KEY`, the `DATABASE_URL` password or
+   `EMAIL_HOST_PASSWORD`, loopback/`*` ALLOWED_HOSTS) — see the
    production-safety tripwires at the bottom of
    `rcj_scoreboard/settings.py`. Rate-limit counters (sign-in, referee API)
    live in the stack's Postgres via `CACHE_URL` (default
@@ -37,9 +39,27 @@ House style matches `rcj-slot-manager`.
    burst of clients; a `?timeout=` or `?max_entries=` in `CACHE_URL`
    overrides them.
 3. **Enable the stack webhook.** Stack → *Webhooks* → enable, copy the
-   URL into this repo's GitHub Actions secret `PORTAINER_WEBHOOK_URL`.
-   The `deploy` job in `.github/workflows/ci.yml` POSTs to it after
-   every green build of `main`; Portainer then pulls and redeploys.
+   URL into the secret `PORTAINER_WEBHOOK_URL` of this repo's `production`
+   environment (*Settings → Environments*), which only `main` may deploy to.
+   `.github/workflows/deploy.yml` POSTs to it on every push to `main`;
+   Portainer then pulls and redeploys.
+   The repository is public, and the self-hosted runner only runs code on
+   `main`: the deploy on each push, and the nightly `ci.yml` and `sweeps.yml`
+   runs. No workflow has a "Run workflow" button, and none runs on that
+   runner for a pull request; the only pull request workflow,
+   `assign-linked-issues.yml`, runs on a GitHub-hosted runner and never
+   checks out PR code.
+   - Only the `rcj-scoreboard-maintainers` team can update `main`, through a
+     pull request with one approving review (the repository's rulesets).
+   - The self-hosted jobs run in the organization's `rcj-scoreboard-runners`
+     runner group (`runner-5` and `runner-6` of the
+     robocup-junior/portainer-github-runner stack). Only this repository can
+     use it, and under *Workflow access* only its `ci.yml`, `sweeps.yml` and
+     `deploy.yml` on `refs/heads/main`, so a workflow file pushed on another
+     branch never gets a runner. A new workflow that needs the runner has to
+     be added there after it reaches `main`.
+   - `PORTAINER_WEBHOOK_URL` is a secret of the `production` environment,
+     which only `main` may deploy to.
 4. **Front with a TLS-terminating reverse proxy** (nginx/traefik/Caddy):
    - Forward to the stack's `APP_PORT` (default 8000).
    - Set `X-Forwarded-Proto` (and strip it from inbound requests). The
@@ -136,8 +156,9 @@ House style matches `rcj-slot-manager`.
 
 ## What happens on each deploy
 
-- CI (`lint-and-test`) must pass first; the `deploy` job only runs on
-  `push` to `main`.
+- Every push to `main` deploys; the tests do not run first. They run
+  nightly on `main` (`ci.yml`), so check the next morning's run after a
+  merge.
 - Portainer pulls the repo, rebuilds the image (dependency install and
   `collectstatic` happen at build time, off the startup critical path)
   and recreates the containers.

@@ -91,6 +91,21 @@ def test_per_process_cache_can_be_allowed_explicitly():
     assert _boot_settings(ALLOW_PER_PROCESS_CACHE="1").returncode == 0
 
 
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"DJANGO_SECRET_KEY": "change-me"},
+        {"DATABASE_URL": "postgres://rcj:change-me@db:5432/rcj_scoreboard"},
+        {"EMAIL_HOST_PASSWORD": "Change-Me"},
+    ],
+    ids=["secret-key", "database-password", "email-password"],
+)
+def test_placeholder_secret_refuses_to_boot(override):
+    result = _boot_settings(CACHE_URL="dbcache://rcj_cache_table", **override)
+    assert result.returncode != 0
+    assert "'change-me' placeholder" in result.stderr
+
+
 def test_proxy_without_trusted_hops_refuses_to_boot():
     """Behind the TLS proxy REMOTE_ADDR is the proxy, so 0 hops would put every client in
     one login bucket."""
