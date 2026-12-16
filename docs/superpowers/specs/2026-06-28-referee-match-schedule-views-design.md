@@ -23,7 +23,7 @@ to **Spec #2** and is explicitly out of scope here.
 
 A referee currently has no way to see the matches assigned to them. The closest
 external reference is catigoal's per-referee schedule page
-(`catigoal.com/RCJI25/matches?first_name=Fabian&last_name=Weller`), which is a
+(`catigoal.com/<SLUG>/matches?first_name=<first>&last_name=<last>`), which is a
 public, no-login page filtered to one official.
 
 We want two surfaces over the assignment data we already store
