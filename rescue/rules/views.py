@@ -275,6 +275,18 @@ class LibraryView(SiteAdminRequiredMixin, RuleSetListMixin, TemplateView):
         elif action == "load":
             written = library.load_bundled()
             messages.success(request, f"Loaded the bundled rule sets ({written} added or updated).")
+        elif action == "delete":
+            row = get_object_or_404(library_rows(), pk=posted_pk(request))
+            copies = library.delete_row(row)
+            messages.success(
+                request,
+                f"Deleted {row.name}."
+                + (
+                    f" {copies} tournament cop{'y keeps its' if copies == 1 else 'ies keep their'} rules."
+                    if copies
+                    else ""
+                ),
+            )
         else:
             return HttpResponseBadRequest("Unknown action.")
         return redirect("rescue_rules:library")

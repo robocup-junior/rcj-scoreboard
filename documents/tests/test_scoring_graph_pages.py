@@ -90,6 +90,36 @@ def test_the_site_library_editor_has_no_problems_card_and_a_blocking_problem_sti
     assert "rg-problems-card" in admin_client.get(tab_url(tournament, ir_league)).content.decode()
 
 
+def test_deleting_a_library_graph_keeps_the_leagues_copies_and_they_lose_only_the_link(
+    admin_client, ir_league, row
+):
+    mine = own_graph(ir_league)
+    assert mine.source == row
+
+    admin_client.post(reverse("documents:scoring_library"), {"action": "delete", "graph": row.pk})
+
+    assert not ScoringGraph.objects.filter(pk=row.pk).exists()
+    kept = own_graph(ir_league)
+    assert (kept.pk, kept.source, kept.definition) == (mine.pk, None, mine.definition)
+
+
+def test_loading_the_bundle_updates_a_changed_graph_in_place_and_leaves_the_others(row):
+    other = library.library_rows().exclude(pk=row.pk).first()
+    stamp, pk = other.updated_at, row.pk
+    row.definition = {**row.definition, "name": "Edited by a site admin"}
+    row.save()
+
+    written = library.load_bundled()
+
+    assert written >= 1
+    row.refresh_from_db()
+    assert row.pk == pk
+    assert row.definition == next(e for e in bundled.LIBRARY if e["name"] == row.name)["definition"]
+    assert library.library_rows().filter(name=row.name).count() == 1
+    other.refresh_from_db()
+    assert other.updated_at == stamp
+
+
 def test_a_league_start_replaces_its_graph(ir_league, row):
     first = library.copy_to_league(row, ir_league)
 

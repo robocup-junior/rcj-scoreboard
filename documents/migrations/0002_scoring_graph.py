@@ -2,9 +2,11 @@
 
 """One scoring graph per league (Shape 12), and the template ids its site graphs name documents by.
 
-- ``ScoringGraph`` and ``RankingSettings.scoring_graph``. A league gets its graph when it is added,
-  or the first time it is read while the library has a graph for its kind
-  (``documents.graphs.library.read_graph``): nothing is stored here.
+- ``ScoringGraph`` and ``RankingSettings.scoring_graph``, and the site library loaded with the
+  bundled graphs (``load_library``), so it is never empty after ``migrate``: a league that already
+  exists gets a copy of the library graph of its kind the first time it is read
+  (``documents.graphs.library.read_graph``), a new league when it is added. No league graph is
+  stored here. Reverse of the load: nothing (the table goes with the migration).
 - The old fixed ranking settings are dropped: ``Document.ranking_weight`` and
   ``RankingSettings.documents_mode / normalize_to_best / overall``. Their values are not converted
   into a graph. Reverse: the columns come back empty (their defaults).
@@ -21,6 +23,24 @@ import django.db.models.deletion
 from django.db import migrations, models
 
 SHIPPED = Path(__file__).resolve().parents[1] / "library" / "rcj-templates.json"
+
+
+def load_library(apps, schema_editor):
+    """The bundled graphs as site library rows (a row of that name that exists is left alone)."""
+    from documents.graphs import bundled
+
+    ScoringGraph = apps.get_model("documents", "ScoringGraph")
+    for entry in bundled.LIBRARY:
+        if not ScoringGraph.objects.filter(
+            tournament__isnull=True, archived=False, name=entry["name"]
+        ).exists():
+            ScoringGraph.objects.create(
+                name=entry["name"],
+                league_kind=entry["league_kind"],
+                year=entry["year"],
+                notes=entry["notes"],
+                definition=entry["definition"],
+            )
 
 
 def fill_uids(apps, schema_editor):
@@ -124,4 +144,5 @@ class Migration(migrations.Migration):
             model_name='scoringgraph',
             constraint=models.UniqueConstraint(condition=models.Q(('archived', False), ('tournament__isnull', True)), fields=('name',), name='documents_scoringgraph_library_name_uniq'),
         ),
+        migrations.RunPython(load_library, migrations.RunPython.noop),
     ]

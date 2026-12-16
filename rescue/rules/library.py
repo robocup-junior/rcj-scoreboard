@@ -58,6 +58,18 @@ def load_bundled(only: str = "") -> int:
     return written
 
 
+@transaction.atomic
+def delete_row(row: RescueRuleSet) -> int:
+    """Delete a library rule set. Its tournament copies keep their rules and lose only their link
+    (no more "Update from library"). Returns how many copies were unlinked."""
+    copies = list(row.copies.all())
+    for copy in copies:
+        copy.source = None
+        copy.save(update_fields=["source", "updated_at"])
+    row.delete()
+    return len(copies)
+
+
 #: The library rule set a new stage starts with, by league type and variant: named, never "the first
 #: row", so a rule set a site admin makes cannot become everybody's default.
 DEFAULTS = {

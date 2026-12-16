@@ -1,6 +1,6 @@
-"""``documents.0002`` and ``interviews.0002``: the template ids are filled for rows that already
-exist (shipped templates their fixed uid, a copy its source's, the rest new and unique), and both
-migrations go back."""
+"""``documents.0002`` and ``interviews.0002``: the site library of scoring graphs is loaded, the
+template ids are filled for rows that already exist (shipped templates their fixed uid, a copy its
+source's, the rest new and unique), and both migrations go back."""
 
 import json
 import uuid
@@ -10,6 +10,7 @@ from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 
 from core.tests.factories import TournamentFactory
+from documents.graphs import bundled
 from documents.library import BUNDLED
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -23,7 +24,7 @@ def migrate(targets):
     return MigrationExecutor(connection).loader.project_state(targets).apps
 
 
-def test_existing_templates_get_their_uids_and_the_migrations_reverse():
+def test_existing_templates_get_their_uids_the_library_is_loaded_and_the_migrations_reverse():
     latest = [
         (a, MigrationExecutor(connection).loader.graph.leaf_nodes(a)[0][1]) for a, _ in BEFORE
     ]
@@ -55,6 +56,10 @@ def test_existing_templates_get_their_uids_and_the_migrations_reverse():
         assert documents[copy.pk] == documents[site.pk]
         assert len({documents[mine.pk], documents[own.pk], documents[site.pk]}) == 3
         assert interviews[interview_copy.pk] == interviews[site_interview.pk]
+        library = new.get_model("documents", "ScoringGraph").objects.filter(tournament__isnull=True)
+        assert sorted(library.values_list("name", flat=True)) == sorted(
+            e["name"] for e in bundled.LIBRARY
+        )
 
         back = migrate(BEFORE)  # the columns go, the rows stay
         assert back.get_model("documents", "DocumentType").objects.count() == 4

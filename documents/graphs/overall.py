@@ -67,6 +67,17 @@ class PartValues:
     missing: dict = field(default_factory=dict)
 
 
+#: A stage's 0 to 100 value is rounded to this many decimals (half to even) where it enters the
+#: graph. It is a quotient with 28 digits (a mean, a share of the best); two of them normalized
+#: and added would pass the 40 digits a number may have, and every total would be undefined.
+STAGE_DECIMALS = Decimal(1).scaleb(-6)
+
+
+def stage_value(value: Decimal) -> Fraction:
+    """A run stage's or the Technical Challenge's value as the graph reads it (6 decimals)."""
+    return Fraction(value.quantize(STAGE_DECIMALS))
+
+
 def values(league, parts, team_ids=None) -> PartValues:
     """Every part's input values per team and what each team lacks."""
     team_ids = list(league.teams.values_list("pk", flat=True)) if team_ids is None else team_ids
@@ -78,7 +89,7 @@ def values(league, parts, team_ids=None) -> PartValues:
         if part.kind == RUN:
             out.runs.append(part.key)
         if part.kind in (RUN, CHALLENGE):
-            out.scores[part.key] = {t: Fraction(v) for t, v in stage_values(part.stage).items()}
+            out.scores[part.key] = {t: stage_value(v) for t, v in stage_values(part.stage).items()}
         elif part.kind == GAMEPLAY:
             out.scores[part.key] = {t: Fraction(p) for t, p in gameplay_places(league).items()}
         else:

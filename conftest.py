@@ -90,6 +90,8 @@ def _scoring_graph_library(request):
         }
         for sport in ("soccer", "rescue")
     ]
+    # (``documents.0002`` loads the bundled graphs into a database it creates; a flush removes them.)
+    have = set(ScoringGraph.objects.filter(tournament__isnull=True).values_list("name", flat=True))
     ScoringGraph.objects.bulk_create(
         ScoringGraph(
             name=e["name"],
@@ -99,6 +101,7 @@ def _scoring_graph_library(request):
             definition=e["definition"],
         )
         for e in [*bundled.LIBRARY, *sports]
+        if e["name"] not in have
     )
 
 

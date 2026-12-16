@@ -138,7 +138,11 @@
           <td>{% if entry.rule_set.kind == "standard" %}Competition{% else %}{{ entry.rule_set.get_kind_display }}{% endif %}</td>
           <td>{{ entry.rule_set.year }}</td>
           <td>{{ entry.rule_set.copy_count }}</td>
-          <td class="d-flex flex-wrap gap-2 align-items-center"><a class="btn btn-sm btn-outline-secondary" href="{{ entry.url }}">Edit</a>{% include "_library_copy_form.html" with route="rescue_rules:library_copy" pk=entry.rule_set.pk %}</td>
+          <td class="d-flex flex-wrap gap-2 align-items-center"><a class="btn btn-sm btn-outline-secondary" href="{{ entry.url }}">Edit</a>{% include "_library_copy_form.html" with route="rescue_rules:library_copy" pk=entry.rule_set.pk %}
+            <form method="post" class="d-inline" data-confirm="Delete {{ entry.rule_set.name }}?{% if entry.rule_set.copy_count %} {{ entry.rule_set.copy_count }} tournament cop{{ entry.rule_set.copy_count|pluralize:"y,ies" }} {{ entry.rule_set.copy_count|pluralize:"was,were" }} made from it; they keep their rules and only lose Update from library.{% else %} No tournament copy was made from it.{% endif %}" data-confirm-label="Delete the rule set" data-confirm-danger>{% csrf_token %}
+              <input type="hidden" name="action" value="delete"><input type="hidden" name="rule_set" value="{{ entry.rule_set.pk }}">
+              <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+            </form></td>
         </tr>
         {% endfor %}
       </tbody>

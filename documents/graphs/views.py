@@ -124,8 +124,17 @@ class SiteGraphsView(SiteAdminRequiredMixin, TemplateView):
             messages.success(request, f"Loaded the bundled graphs ({written} added or updated).")
         elif action == "delete":
             row = get_object_or_404(library_rows(), pk=posted_pk(request))
-            row.delete()
-            messages.success(request, f"Deleted {row.name}.")
+            copies = library.delete_row(row)
+            messages.success(
+                request,
+                f"Deleted {row.name}."
+                + (
+                    f" {copies} league graph{'' if copies == 1 else 's'} made from it "
+                    f"keep{'s' if copies == 1 else ''} their rules."
+                    if copies
+                    else ""
+                ),
+            )
         else:
             return HttpResponseBadRequest("Unknown action.")
         return redirect("documents:scoring_library")

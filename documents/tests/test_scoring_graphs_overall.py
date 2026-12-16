@@ -2,6 +2,7 @@
 and one evaluation gives a team's total and what it lacks."""
 
 from decimal import Decimal
+from fractions import Fraction
 
 import pytest
 
@@ -391,3 +392,52 @@ def test_a_team_without_a_run_in_a_stage_wired_through_all_run_stages_is_incompl
     graph = _all_stages_graph()
     graph["links"] = []
     assert overall.evaluate(rescue, graph).incomplete[b.pk] == []
+
+
+def test_two_stages_with_endless_quotients_normalized_and_weighed_stay_defined():
+    """Mean mode and a share of the best give 28-digit quotients; normalized to the best team and
+    added they used to pass the 40 digits a number may have, and every total was undefined."""
+    from core.rule_graph.check import check, errors
+    from core.rule_graph.evaluate import NodeError, evaluate_scores
+
+    third, sixth = Decimal(1) / 3 * 100, Decimal(5) / 7 * 100  # 33.33..., 71.4285714...
+    assert overall.stage_value(third) == Fraction(33333333, 1000000)
+    graph = bundled.new_graph("Two stages")
+    for n, stage in enumerate(("a", "b")):
+        graph["nodes"] += [
+            bundled.node_of(stage, "competition", 0, n),
+            bundled.node_of(f"n{stage}", "normalize", 1, n, mode="best", to="100"),
+        ]
+        bundled.connect(graph, f"{stage}.score", f"n{stage}.value")
+    graph["nodes"] += [
+        bundled.node_of(
+            "w",
+            "weighted",
+            2,
+            0,
+            entries=[
+                {"key": "a", "label": "A", "weight": "40"},
+                {"key": "b", "label": "B", "weight": "40"},
+            ],
+        ),
+        bundled.node_of("result", "result", 3, 0),
+    ]
+    bundled.connect(graph, "na.normalized", "w.in.a")
+    bundled.connect(graph, "nb.normalized", "w.in.b")
+    bundled.connect(graph, "w.total", "result.score")
+    assert errors(check(graph)) == []
+    four7 = Decimal(4) / 7 * 100  # 57.14285714...
+    best = (Decimal("80.12345678901234567890123457"), Decimal("90.98765432109876543210987654"))
+    scores = {1: (third, sixth), 2: (four7, third), 3: best}  # per team: stage a, stage b
+
+    def runs_of(read):
+        return {
+            team: {s: {"score": read(v), "max": None} for s, v in zip("ab", pair, strict=True)}
+            for team, pair in scores.items()
+        }
+
+    totals = evaluate_scores(graph, runs_of(overall.stage_value))  # no TooLarge
+    with pytest.raises(NodeError, match="too large"):  # the 28-digit quotients themselves
+        evaluate_scores(graph, runs_of(Fraction))
+    # Team 3 is the best in both stages: 0.4 * 100 + 0.4 * 100.
+    assert round(float(totals[3]), 4) == 80.0

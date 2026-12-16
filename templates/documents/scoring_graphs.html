@@ -40,7 +40,7 @@
           <td class="d-flex flex-wrap gap-2 align-items-center">
             <a class="btn btn-sm btn-outline-secondary" href="{{ row.url }}">Edit</a>
             {% include "_library_copy_form.html" with route="documents:scoring_library_copy" pk=row.graph.pk %}
-            <form method="post" class="d-inline" data-confirm="Delete {{ row.graph.name }}?{% if row.graph.copy_count %} {{ row.graph.copy_count }} league{{ row.graph.copy_count|pluralize }} {{ row.graph.copy_count|pluralize:"was,were" }} started from it; they keep their own graphs.{% endif %}" data-confirm-label="Delete the graph" data-confirm-danger>{% csrf_token %}
+            <form method="post" class="d-inline" data-confirm="Delete {{ row.graph.name }}?{% if row.graph.copy_count %} {{ row.graph.copy_count }} league{{ row.graph.copy_count|pluralize }} {{ row.graph.copy_count|pluralize:"was,were" }} started from it; they keep their own graphs and only lose Update from library.{% endif %}" data-confirm-label="Delete the graph" data-confirm-danger>{% csrf_token %}
               <input type="hidden" name="action" value="delete"><input type="hidden" name="graph" value="{{ row.graph.pk }}">
               <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
             </form>

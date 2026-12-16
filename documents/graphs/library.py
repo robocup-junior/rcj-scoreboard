@@ -56,6 +56,18 @@ def load_bundled(only: str = "") -> int:
     return written
 
 
+@transaction.atomic
+def delete_row(row: ScoringGraph) -> int:
+    """Delete a library graph. The leagues' copies keep their graph and lose only their link (no
+    more "Update from library"). Returns how many."""
+    copies = list(row.copies.all())
+    for copy in copies:
+        copy.source = None
+        copy.save(update_fields=["source", "updated_at"])
+    row.delete()
+    return len(copies)
+
+
 def kind_of(league) -> str:
     """The catalog key the league's graph is tagged with (its sport when it has no catalog row)."""
     entry = catalog_entry_for(league)
