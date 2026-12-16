@@ -201,6 +201,9 @@ jobs:
               "CREATE DATABASE test_rcj_scoreboard_ci_gw$i TEMPLATE test_rcj_scoreboard_ci_gw0"
           done
 
+      - name: Restore a nightly backup into a new database
+        run: scripts/check-backup.sh
+
       # DATABASE_URL is exported to $GITHUB_ENV by "Start Postgres".
       # The `sweep` tests (route sweeps, link crawls, glossary scan, migration tests) run nightly in
       # sweeps.yml; addopts in pyproject.toml deselects them here.

@@ -68,6 +68,7 @@ class Tournament(models.Model):
     # ``gameplay_overrides`` (a team's gameplay points), each ``{team id: {value, reason}}``. Table 1
     # is the Places node of the league's Overall graph.
     award_scoring = models.JSONField(default=dict, blank=True)
+    goes_live_on = models.DateField(null=True, blank=True)
     is_archived = models.BooleanField(default=False)
     archived_at = models.DateTimeField(null=True, blank=True)
     setup_checklist_hidden = models.BooleanField(
