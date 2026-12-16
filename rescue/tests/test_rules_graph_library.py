@@ -234,7 +234,7 @@ def test_deleting_a_library_rule_set_keeps_the_tournament_copies_and_they_lose_o
 def test_loading_the_bundle_updates_a_changed_rule_set_in_place_and_leaves_the_others():
     library.load_bundled()
     site = RescueRuleSet.objects.get(tournament__isnull=True, name=LINE)
-    other = RescueRuleSet.objects.get(tournament__isnull=True, name="Rescue Maze 2026")
+    other = RescueRuleSet.objects.get(tournament__isnull=True, name="Rescue Maze 2026/2027")
     stamp, pk = other.updated_at, site.pk
     site.definition = {**site.definition, "name": "Edited by a site admin"}
     site.save()
