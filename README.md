@@ -139,6 +139,7 @@ uv run pytest -n auto --dist loadgroup   # the CI gate, parallel (sweeps deselec
 uv run pytest -n auto -m sweep   # only the sweeps
 uv run ruff check .
 uv run ruff format --check .
+uv run python scripts/check_file_size.py
 uv run python manage.py makemigrations --check --dry-run
 ```
 
@@ -199,8 +200,8 @@ Production runs as a Portainer stack — gunicorn behind a
 TLS-terminating reverse proxy, Postgres 16, WhiteNoise-compressed
 static files baked into the image, named volumes for the database and
 uploaded robot photos, and a `/healthz/` probe wired into the Docker
-healthcheck. Merges to `main` redeploy automatically via the stack
-webhook once CI is green.
+healthcheck. Every merge to `main` redeploys right away via the stack
+webhook. The tests run at night, after the deploy.
 
 **The step-by-step guide is [`docs/deploy.md`](docs/deploy.md).** The
 moving parts:

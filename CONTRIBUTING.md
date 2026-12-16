@@ -16,8 +16,9 @@ Fork the repository, create a branch, and follow the setup in the
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): where code lives;
 - [docs/DESIGN.md](docs/DESIGN.md): the UI conventions, including filters and tables;
-- [AGENTS.md](AGENTS.md): the rules for tests and pull requests. They apply to people as
-  much as to coding agents.
+- [AGENTS.md](AGENTS.md): the rules for migrations, tests and pull requests. They apply to
+  people as much as to coding agents, except § Text that agents post to GitHub or
+  Prehistoriq.
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/)
 (`feat:`, `fix:`, `chore:`, …).

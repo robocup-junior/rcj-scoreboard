@@ -169,6 +169,10 @@ House style matches `rcj-slot-manager`.
   otherwise); `db` has a `pg_isready` healthcheck and `web` waits for
   it to be healthy.
 
+Some of the release notes below say a change lives in core `0001_initial` until the first production deploy.
+That was the old practice. Now every model change gets a new migration, and migrations on `main`
+stay as they are (AGENTS.md § Migrations).
+
 ## Notes for the backups release (#644)
 
 A tournament can set the date its five-minute backups start (`Tournament.goes_live_on`). Until the
