@@ -58,11 +58,12 @@ class OverallView(_RescueRanking):
         ctx = super().get_context_data(**kwargs)
         cards = []
         for league in self.filtered(ctx):
+            ranking = compute_overall(league)
             cards.append(
                 {
                     "league": league,
-                    "overall": compute_overall(league),
-                    "summary": self.overall_summary(league),
+                    "overall": ranking,
+                    "summary": self.overall_summary(league, ranking.error),
                     "published": overall_published(league),
                 }
             )

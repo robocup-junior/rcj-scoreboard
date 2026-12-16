@@ -11,18 +11,36 @@
   ``RankingSettings.documents_mode / normalize_to_best / overall``. Their values are not converted
   into a graph. Reverse: the columns come back empty (their defaults).
 - ``DocumentType.uid``: added empty, filled, then made unique on site rows. A shipped template gets
-  the uid of ``library/rcj-templates.json``, a tournament copy its source's, any other a new one.
+  the uid of ``SHIPPED`` (``library/rcj-templates.json`` as of writing), a tournament copy its source's, any other a new one.
   Reverse: the column is dropped; nothing else has to be undone.
 """
 
-import json
 import uuid
-from pathlib import Path
 
 import django.db.models.deletion
 from django.db import migrations, models
 
-SHIPPED = Path(__file__).resolve().parents[1] / "library" / "rcj-templates.json"
+#: The shipped templates' uids (``library/rcj-templates.json``), frozen here so the migration does
+#: not read the repository's file: ``(name, year, audience): uid``.
+SHIPPED = {
+    ("Bill of materials (PDF upload)", 2026, ""): "36fffb9d-974e-56da-a576-b4c757564eee",
+    ("Technical demonstration video", 2026, "onstage"): "0db338a2-1ad3-554d-b3ad-a3bc6f4a9b3d",
+    ("Technical demonstration video (video upload)", 2026, "onstage"): "bc02fdba-f7bd-5b0d-92d2-83f5ec5aeb38",
+    ("Technical description poster", 2026, "onstage"): "e416ef1b-bac2-5a67-acde-803c7886ca64",
+    ("Technical description poster (Entry)", 2026, "onstage"): "a77a4d86-de65-5f54-81af-d46ce941036d",
+    ("Technical description poster (Entry) (PDF upload)", 2026, "onstage"): "0ba9934d-3c9a-562e-8493-486e8061f541",
+    ("Technical description poster (PDF upload)", 2026, "onstage"): "2c96a690-eb0d-59dd-8e6a-97c8cf7bcb43",
+    ("Poster (Line & Maze)", 2026, "rescue"): "df9c7000-2d4b-5ff0-b66b-15b2e2a4c532",
+    ("Poster (Simulation)", 2026, "rescue"): "dbfde8da-23be-588c-bf7e-a2f56058218e",
+    ("Presentation video", 2026, "rescue"): "5de7455e-a844-5c20-a477-f9ae5708574c",
+    ("Technical description paper (Line & Maze)", 2026, "rescue"): "940c557f-90a4-59b3-a9a0-f34518cae748",
+    ("Technical description paper (Simulation)", 2026, "rescue"): "8de42656-ba10-5c2b-952a-e8107bed57a4",
+    ("Poster", 2026, "soccer"): "2042da8b-82ba-5423-8b0b-e0480a405951",
+    ("Short-form video", 2026, "soccer"): "dffeec4e-7e51-574c-aa0e-a52f71596982",
+    ("Short-form video (video upload)", 2026, "soccer"): "828be2de-5653-53d3-a380-5329f1ca187a",
+    ("Team description paper", 2026, "soccer"): "41b5c88f-e2db-53ce-ac8a-1c8db418a86f",
+    ("Team description paper (PDF upload)", 2026, "soccer"): "4120ab8a-5ad3-5ff6-9637-23c7c330a2f2",
+}
 
 
 def load_library(apps, schema_editor):
@@ -47,10 +65,7 @@ def fill_uids(apps, schema_editor):
     """Site rows: the shipped file's uid where (name, year, audience) match, else a new one. A copy:
     its source's uid (a new one when it has none)."""
     DocumentType = apps.get_model("documents", "DocumentType")
-    shipped = {
-        (t["name"], t["year"], t["audience"]): uuid.UUID(t["uid"])
-        for t in json.loads(SHIPPED.read_text(encoding="utf-8"))["templates"]
-    }
+    shipped = {key: uuid.UUID(uid) for key, uid in SHIPPED.items()}
     for row in DocumentType.objects.filter(tournament__isnull=True, uid__isnull=True).order_by("pk"):
         row.uid = shipped.pop((row.name, row.year, row.audience), None) or uuid.uuid4()
         row.save(update_fields=["uid"])

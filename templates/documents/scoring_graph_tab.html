@@ -42,6 +42,7 @@
   <button type="submit" name="action" value="try" class="btn btn-outline-secondary">Try these changes</button>
   {% if tried %}
     {% if tried.error %}<p class="mt-3 mb-0">{{ tried.error }}</p>{% else %}
+    {% if tried.rows.0.error %}<p class="mt-3 mb-0">{{ tried.rows.0.error }}</p>{% endif %}
     <div class="table-wrap mt-3"><table class="table table-sm table-borderless mb-0" aria-label="Score by team">
       <thead><tr><th>Team</th><th class="text-end">With these changes</th><th class="text-end">Saved graph</th></tr></thead>
       <tbody>{% for r in tried.rows %}<tr{% if r.changed %} class="rg-changed"{% endif %}><td>{{ r.team }}{% if r.changed %} <span class="pill warn">changed</span>{% endif %}</td><td class="text-end mono">{{ r.now|floatformat:"-2"|default:"–" }}</td><td class="text-end mono">{{ r.saved|floatformat:"-2"|default:"–" }}</td></tr>{% endfor %}</tbody>

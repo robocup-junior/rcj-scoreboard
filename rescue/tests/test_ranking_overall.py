@@ -350,3 +350,17 @@ def test_an_undefined_score_gives_no_total_no_rank_and_a_note_on_the_page(client
     client.force_login(_staff(tournament, "rescue.committee"))
     html = client.get(_url(tournament)).content.decode()
     assert "has no parts yet, so no score is worked out" in html and "&mdash;" in html
+
+
+def test_the_overall_page_works_the_graph_out_once_per_league(client, world, monkeypatch):
+    tournament, *_ = world
+    calls = []
+    real = overall.evaluate
+    monkeypatch.setattr(
+        overall, "evaluate", lambda *args, **kw: calls.append(1) or real(*args, **kw)
+    )
+    client.force_login(_staff(tournament, "rescue.committee"))
+
+    assert client.get(_url(tournament)).status_code == 200
+
+    assert len(calls) == 1

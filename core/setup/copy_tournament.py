@@ -17,7 +17,7 @@ personal or recorded during the event. Rescue maps stay behind: they belong to a
 layout (a separate "Save maps as" exists for them). Documents are not copied either (their
 deadlines need shifting by the start date). A league's scoring graph is not copied: its parts
 (stages, documents, interviews) are new rows, so a copied league starts from the library graph of
-its kind (``documents.graphs.library``) when its graph is first edited or used.
+its kind (``documents.graphs.library``) when the league is created.
 
 Every row is saved one at a time, so each reaches the audit log; the caller holds the target's
 lock (``core.archive.lock_tournament``) inside its transaction.

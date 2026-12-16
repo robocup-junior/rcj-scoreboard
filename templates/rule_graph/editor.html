@@ -23,7 +23,7 @@
 </div>
 {% endif %}
 
-<form method="post" id="rule-editor-form" data-rg-editor data-rg-endpoint="{{ request.get_full_path }}" data-rg-view-key="{{ rule_set.pk }}"{% if changes %} data-unsaved{% endif %} novalidate>
+<form method="post" id="rule-editor-form" data-rg-editor data-rg-endpoint="{{ request.get_full_path }}" data-rg-view-key="{{ request.path }}"{% if changes %} data-unsaved{% endif %} novalidate>
   {% csrf_token %}
   {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
   <input type="hidden" name="graph" id="rg-graph" value="{{ graph_text }}">

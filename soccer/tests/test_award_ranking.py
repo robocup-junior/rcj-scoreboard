@@ -5,6 +5,7 @@ from django.urls import reverse
 
 from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
+from documents.graphs import overall
 from soccer.models import AwardScore
 from soccer.results import award_ranking as ar
 from soccer.results.gameplay import gameplay_places
@@ -224,3 +225,31 @@ def test_a_stored_graph_that_cannot_be_read_gives_an_undefined_ranking_not_an_er
 
     assert ranking.defined is False and "cannot be read" in ranking.error
     assert [(r.team, r.total, r.rank) for r in ranking.rows] == [(team, None, None)]
+
+
+def test_a_gameplay_override_with_a_graph_that_cannot_be_worked_out_gives_the_undefined_ranking(
+    league, monkeypatch
+):
+    from core.rule_graph.evaluate import NodeError
+
+    team = TeamFactory(league=league, name="Only")
+    league.tournament.award_scoring = {
+        "gameplay_overrides": {str(team.pk): {"points": 5, "reason": "by hand"}}
+    }
+    league.tournament.save()
+    real = overall._evaluate
+    monkeypatch.setattr(
+        overall,
+        "_evaluate",
+        lambda *args: (real(*args)[0], None, NodeError("n", "is too large.")),
+    )
+    monkeypatch.setattr(
+        ar,
+        "evaluate_scores",
+        lambda *a, **k: (_ for _ in ()).throw(NodeError("n", "is too large.")),
+    )
+
+    ranking = ar.award_ranking(league)  # used to raise on the "Computed" value
+
+    assert ranking.defined is False and "too large" in ranking.error
+    assert [(r.total, r.computed_gameplay) for r in ranking.rows] == [(None, None)]

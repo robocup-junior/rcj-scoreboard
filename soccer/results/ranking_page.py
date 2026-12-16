@@ -122,7 +122,7 @@ class OverallView(_SoccerRanking):
                     "ranking": ranking,
                     "rows": rows,
                     "maxima": maxima,
-                    "summary": self.overall_summary(league),
+                    "summary": self.overall_summary(league, ranking.error),
                 }
             )
         ctx["cards"] = cards

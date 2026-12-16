@@ -147,11 +147,15 @@ def award_ranking(league: League) -> AwardRanking:
     places_node = next((n["id"] for n in graph["nodes"] if n["type"] == "places"), None)
     gameplay_over = gameplay_overrides_for(league.tournament) if places_node else {}
     computed = {}
-    if gameplay_over:
-        # What Places gives the overridden teams without the override, for "Computed N".
+    if gameplay_over and not ev.error:
+        # What Places gives the overridden teams without the override, for "Computed N". A graph
+        # that cannot be worked out has none: the ranking is undefined, as the Overall shows.
         ids = [t.pk for t in teams]
         free = {}
-        evaluate_scores(graph, overall.runs_of(graph, pv, ids), node_outputs=free)
+        try:
+            evaluate_scores(graph, overall.runs_of(graph, pv, ids), node_outputs=free)
+        except overall.EVALUATION_ERRORS:
+            free = {}
         computed = {t: free[t][places_node]["points"] for t in gameplay_over if t in free}
 
     maxima = maxima_of(graph)

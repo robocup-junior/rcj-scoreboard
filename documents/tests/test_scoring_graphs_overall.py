@@ -441,3 +441,18 @@ def test_two_stages_with_endless_quotients_normalized_and_weighed_stay_defined()
         evaluate_scores(graph, runs_of(Fraction))
     # Team 3 is the best in both stages: 0.4 * 100 + 0.4 * 100.
     assert round(float(totals[3]), 4) == 80.0
+
+
+def test_a_documents_scores_survive_a_league_graph_that_cannot_be_worked_out(rescue, monkeypatch):
+    from core.rule_graph.evaluate import NodeError
+
+    team = TeamFactory(league=rescue)
+    document = _scored_document(rescue, "Poster", {team: 8})
+    real = overall._evaluate
+    monkeypatch.setattr(
+        overall, "_evaluate", lambda *args: (real(*args)[0], None, NodeError("n", "is too large."))
+    )
+
+    scores = rubric.scores_for_document(document)  # used to leave every team out
+
+    assert scores[team.pk]["score"] == Decimal("8.00") and scores[team.pk]["reviewed"]

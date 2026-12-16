@@ -52,7 +52,8 @@ def _source(item, evaluation):
     part = part_of(item)
     evaluation = evaluation or overall.evaluate(item.league)
     judged = evaluation.values.judged.get(part.key)
-    if judged is not None and evaluation.points(part.key) is not None:
+    # A league graph that could not be worked out has no values for the part: its own chain does.
+    if judged is not None and not evaluation.error and evaluation.points(part.key) is not None:
         return evaluation.graph, evaluation.outputs, judged.scored, part
     team_ids = list(item.league.teams.values_list("pk", flat=True))
     graph, outputs, judged = _alone(part, team_ids)
