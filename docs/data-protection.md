@@ -28,8 +28,8 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   2026-10-29: it must be possible to trace, for example, why someone was not notified.
 - **Team documents keep every version and every replaced file** (Documents, C-MAT-1). Decided
   2026-11-04: no cap on versions or kept files. Each save of a document is kept with its files,
-  so a poster re-uploaded ten times takes ten times its size in storage (movie questions allow
-  500 MB each), until the tournament's data is deleted. Plan the volume for it.
+  so a poster re-uploaded ten times takes ten times its size in storage (a file question may allow
+  500 MB per file), until the tournament's data is deleted. Plan the volume for it.
 - **Open sign-up stays.** Anyone can request a sign-in link and gets an account; permissions
   are granted separately.
 - **Inspection photos** ([#380](https://github.com/robocup-junior/rcj-scoreboard/issues/380))

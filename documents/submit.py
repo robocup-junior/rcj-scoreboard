@@ -22,10 +22,7 @@ from django.utils.html import strip_tags
 from core.richtext import sanitize_answer_html
 from documents.blocks import choice_options
 from documents.forms import DocumentFileUploadForm
-from documents.models import (
-    DOCUMENT_FILE_QUESTION_TYPES,
-    SubmissionFile,
-)
+from documents.models import SubmissionFile
 from documents.review_changes import reopen_reviews
 
 
@@ -103,8 +100,6 @@ def _clean_answer(config, team, question, value):
         if least is not None and most is not None and not (least <= numeric <= most):
             raise AnswerRejected(f"Answer must be between {least} and {most}.")
         return numeric
-    elif qtype == "select" and raw not in {opt.get("key") for opt in question.get("options", [])}:
-        raise AnswerRejected("Select a valid option.")
     return raw
 
 
@@ -157,7 +152,7 @@ def save_answer(submission, question_id, value, *, base_revision=None):
     question = _find_question(config, question_id)
     if question is None:
         raise AnswerRejected("Unknown question.")
-    if question["type"] in DOCUMENT_FILE_QUESTION_TYPES:
+    if question["type"] == "file":
         raise AnswerRejected("Upload a file for this question.")
     stored = _clean_answer(config, submission.team, question, value)
 
@@ -184,7 +179,7 @@ def save_answer(submission, question_id, value, *, base_revision=None):
 
 def _file_question(config, question_id):
     question = _find_question(config, question_id)
-    if question is None or question["type"] not in DOCUMENT_FILE_QUESTION_TYPES:
+    if question is None or question["type"] != "file":
         raise AnswerRejected("Unknown question.")
     return question
 
@@ -197,31 +192,33 @@ def _touch_revision(submission, question_id):
 
 
 def upload_answer_file(submission, question_id, upload):
-    """Keep ``upload`` as the draft file of the file question ``question_id`` (replacing an
-    earlier one) after checking its format and size. Returns ``(SubmissionFile, revision)``."""
-    config = submission.document
-    question = _file_question(config, question_id)
-    form = DocumentFileUploadForm(
-        files={"file": upload},
-        question_type=question["type"],
-        formats=config.file_formats,
-        max_mb=config.max_file_mb,
-    )
+    """Keep ``upload`` as a draft file of the file question ``question_id`` after checking its
+    format and size. A question that takes one file has it replaced; one that takes several
+    refuses a file beyond its ``max_files``. Returns ``(SubmissionFile, revision)``."""
+    question = _file_question(submission.document, question_id)
+    form = DocumentFileUploadForm(files={"file": upload}, question=question)
     if not form.is_valid():
         raise AnswerRejected(" ".join(form.errors.get("file", ["Invalid file."])))
     upload.seek(0)
-    SubmissionFile.objects.filter(submission=submission, question_id=question_id).delete()
+    kept = SubmissionFile.objects.filter(submission=submission, question_id=question_id)
+    max_files = question.get("max_files") or 1
+    if max_files == 1:
+        kept.delete()
+    elif kept.count() >= max_files:
+        raise AnswerRejected(f"This question takes at most {max_files} files; remove one first.")
     stored = SubmissionFile.objects.create(
         submission=submission, question_id=question_id, file=upload, original_name=upload.name
     )
     return stored, _touch_revision(submission, question_id)
 
 
-def remove_answer_file(submission, question_id):
-    """Drop the draft file of ``question_id``; the revision of the question. A file a submitted
-    version refers to stays in storage for that version."""
+def remove_answer_file(submission, question_id, file_id):
+    """Drop the draft file ``file_id`` of ``question_id``; the revision of the question. A file a
+    submitted version refers to stays in storage for that version."""
     _file_question(submission.document, question_id)
-    SubmissionFile.objects.filter(submission=submission, question_id=question_id).delete()
+    SubmissionFile.objects.filter(
+        submission=submission, question_id=question_id, pk=file_id
+    ).delete()
     return _touch_revision(submission, question_id)
 
 

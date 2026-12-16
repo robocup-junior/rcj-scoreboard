@@ -404,7 +404,13 @@ def test_a_contacts_file_hand_in_is_saved_for_the_team(client, team):
             "block_id": "b1",
             "title": "Robot",
             "questions": [
-                {"question_id": "q_pdf", "type": "pdf", "title": "PDF", "required": True}
+                {
+                    "question_id": "q_pdf",
+                    "type": "file",
+                    "formats": ["pdf"],
+                    "title": "PDF",
+                    "required": True,
+                }
             ],
         }
     ]
