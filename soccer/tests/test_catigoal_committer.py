@@ -289,9 +289,9 @@ class TestOfficials:
 
     def test_reimport_does_not_duplicate_referee_people(self, actor):
         _import(actor, "RCJI25")
-        paulo = Referee.objects.get(person__first_name="Referee", person__last_name="057")
-        paulo.person.first_name = "Referee "  # stored untrimmed
-        paulo.person.save(update_fields=["first_name"])
+        referee = Referee.objects.get(person__first_name="Referee", person__last_name="057")
+        referee.person.first_name = "Referee "  # stored untrimmed
+        referee.person.save(update_fields=["first_name"])
         officials = [
             {"first_name": " referee ", "last_name": "057"},
             {"first_name": "Nora", "last_name": "Newby"},
@@ -312,7 +312,7 @@ class TestOfficials:
             ("Nora", "Newby"): MatchReferee.Role.ASSISTANT,
         }
         main = MatchReferee.objects.get(match=_match("rcji25", 1), role=MatchReferee.Role.MAIN)
-        assert main.referee_id == paulo.pk
+        assert main.referee_id == referee.pk
         nora = people.get(first_name="Nora")
         assert RoleAssignment.objects.filter(person=nora, role__is_referee=True).exists()
         assert not PersonAvailability.objects.exists()
