@@ -1,7 +1,7 @@
 """The Documents hub and the document settings pages.
 
 One hub for every sport: a card per league, a row per document, with the host's setup of each
-document (requirement, hand-in mode, deadline, late rule, rubric). A league has the documents its host adds; nothing is added by itself.
+document (requirement, deadline, late rule, rubric). A league has the documents its host adds; nothing is added by itself.
 """
 
 from urllib.parse import urlencode
@@ -37,6 +37,7 @@ from documents.deadlines import (
     AOE_CHOICE,
     AOE_VALUE,
     deadline_date,
+    deadline_html,
     deadline_text,
     is_zone,
     local_deadline,
@@ -49,17 +50,6 @@ from documents.models import Document, Reviewer, Submission
 from documents.nav import DOCUMENTS_TABS
 from documents.scoring import document_max_points
 from documents.types import templates_for_league, type_differences
-
-
-def hand_in_text(config) -> str:
-    """``File · pdf, png · 20 MB``: how an item is handed in, in one line."""
-    parts = [config.get_hand_in_display()]
-    if config.hand_in == Document.HandIn.FILE:
-        if config.file_formats:
-            parts.append(", ".join(config.file_formats))
-        if config.max_file_mb:
-            parts.append(f"{config.max_file_mb} MB")
-    return " \u00b7 ".join(parts)
 
 
 class DocumentsTabMixin(CapabilityRequiredMixin):
@@ -102,6 +92,12 @@ class DocumentsTabMixin(CapabilityRequiredMixin):
             Cap.MAIL_SEND in self.staff.caps(league) for league in self.leagues()
         )
         return ctx
+
+
+def _save_default(league, deadline, zone):
+    league.document_deadline = deadline
+    league.document_deadline_zone = zone
+    league.save(update_fields=["document_deadline", "document_deadline_zone"])
 
 
 class DocumentsHubView(DocumentsTabMixin, TemplateView):
@@ -168,7 +164,6 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
                 "on_time_kept": kept_on_time.get(config.pk, 0),
                 "changed": bool(type_differences(config, type_values)),
                 "custom": config.type_id is None,
-                "hand_in_text": hand_in_text(config),
                 "deadline_date": deadline_date(config, self.tournament),
                 "no_deadline": config.is_on and not config.default_deadline,
                 "rubric_missing": scored_no_rubric,
@@ -192,6 +187,9 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
                 {
                     "league": league,
                     "cells": cells,
+                    "default_label": deadline_html(
+                        league.document_deadline, league.document_deadline_zone, self.tournament
+                    ),
                     "type_choices": [
                         ("", "An empty document"),
                         *((t.pk, f"From template: {t.name}") for t in templates_for_league(league)),
@@ -245,6 +243,13 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
             return self._set_requirement(request)
         if action == "set_deadline":
             return self._set_deadline(request)
+        if action == "clear_default":
+            for league in self.leagues():
+                if str(league.pk) == request.POST.get("league"):
+                    _save_default(league, None, "")
+                    messages.success(request, f"Cleared the default for {league.abbrev}.")
+                    return self._back()
+            raise Http404
         if action == "bulk_deadline":
             return self._bulk_deadline(request)
         raise Http404
@@ -298,14 +303,15 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
         return back
 
     def _bulk_deadline(self, request):
-        """The bar's button: one deadline on the ticked rows. Rows that already have another
-        deadline are listed on a red confirmation first; its tick "Keep rows that already have
-        a deadline" leaves them alone."""
+        """Apply one deadline to selected documents and league defaults. Ask before
+        overwriting either, with the option to fill only missing deadlines."""
         post = request.POST
         back = self._back()
         ids = [i for i in post.getlist("items") if i.isdecimal()]
         found = self._scoped_items().in_bulk([int(i) for i in ids])
         configs = [found[int(i)] for i in ids if int(i) in found]
+        selected = set(post.getlist("defaults"))
+        defaults = [league for league in self.leagues() if str(league.pk) in selected]
         zone = post.get("zone") or AOE_VALUE
         if not is_zone(zone):
             messages.error(request, "Pick a time zone from the list.")
@@ -314,10 +320,21 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
         if deadline is None:
             messages.error(request, "Pick a date for the deadline first.")
             return back
-        if not configs:
-            messages.error(request, "Tick the rows the deadline is for first.")
+        if not configs and not defaults:
+            messages.error(request, "Tick a document or a league default first.")
             return back
-        replaced = [c for c in configs if c.default_deadline and c.default_deadline != deadline]
+        targets = [
+            (f"{c.name} ({c.league.abbrev})", c.default_deadline, c.deadline_zone) for c in configs
+        ] + [
+            (f"New documents ({lg.abbrev})", lg.document_deadline, lg.document_deadline_zone)
+            for lg in defaults
+        ]
+        saved_zone = stored_zone(zone, self.tournament)
+        replaced = [
+            (name, deadline_text(old, old_zone, self.tournament))
+            for name, old, old_zone in targets
+            if old and (old, old_zone) != (deadline, saved_zone)
+        ]
         if replaced and not post.get("confirmed"):
             return render(
                 request,
@@ -332,19 +349,9 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
                         slug=self.tournament.slug,
                     ),
                     "sport": self.sport,
-                    "replaced": [
-                        {
-                            "config": c,
-                            "old": deadline_text(
-                                c.default_deadline, c.deadline_zone, self.tournament
-                            ),
-                            "new": deadline_text(
-                                deadline, stored_zone(zone, self.tournament), self.tournament
-                            ),
-                        }
-                        for c in replaced
-                    ],
-                    "total": len(configs),
+                    "replaced": replaced,
+                    "new": deadline_text(deadline, saved_zone, self.tournament),
+                    "defaults": defaults,
                     "ids": [c.pk for c in configs],
                     "date": post.get("date"),
                     "time": post.get("time"),
@@ -352,19 +359,28 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
                 },
             )
         return self._apply_deadline(
-            request, configs, deadline, zone, keep=bool(post.get("keep_existing"))
+            request, configs, defaults, deadline, saved_zone, keep=bool(post.get("keep_existing"))
         )
 
-    def _apply_deadline(self, request, configs, deadline, zone, keep):
+    def _apply_deadline(self, request, configs, defaults, deadline, zone, keep):
         changed = 0
         for config in configs:
             if keep and config.default_deadline:
                 continue
             config.default_deadline = deadline
-            config.deadline_zone = stored_zone(zone, self.tournament)
+            config.deadline_zone = zone
             config.save(update_fields=["default_deadline", "deadline_zone"])
             changed += 1
-        messages.success(
-            request, f"Set the deadline on {changed} document{'s' if changed != 1 else ''}."
-        )
+        if configs:
+            messages.success(
+                request, f"Set the deadline on {changed} document{'s' if changed != 1 else ''}."
+            )
+        updated = []
+        for league in defaults:
+            if keep and league.document_deadline:
+                continue
+            _save_default(league, deadline, zone)
+            updated.append(league.abbrev)
+        if updated:
+            messages.success(request, f"Set the default for new documents in {', '.join(updated)}.")
         return self._back()

@@ -412,6 +412,7 @@
 .rich-text-wrapper .ql-editor.ql-blank::before {
   color: #9ca3af;
   font-style: normal;
+  white-space: pre-line; /* keep line breaks of a multi-line hint */
 }
 
 /* A course check annotates the saved grid without covering the tile features or walls. */

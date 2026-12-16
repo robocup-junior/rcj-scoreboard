@@ -69,6 +69,7 @@ class Tournament(models.Model):
     # places), ``base`` (a later place scores ``base - place``) and the hand overrides. Empty means
     # the published RCJ defaults (``soccer.results.award_ranking.scoring_for``).
     award_scoring = models.JSONField(default=dict, blank=True)
+    goes_live_on = models.DateField(null=True, blank=True)
     is_archived = models.BooleanField(default=False)
     archived_at = models.DateTimeField(null=True, blank=True)
     setup_checklist_hidden = models.BooleanField(

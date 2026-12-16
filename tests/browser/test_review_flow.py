@@ -41,7 +41,9 @@ BLOCKS = [
     {
         "block_id": "b_poster",
         "title": "Poster",
-        "questions": [{"question_id": "q_pdf", "type": "pdf", "title": "Poster"}],
+        "questions": [
+            {"question_id": "q_pdf", "type": "file", "formats": ["pdf"], "title": "Poster"}
+        ],
     },
 ]
 LEVELS = [

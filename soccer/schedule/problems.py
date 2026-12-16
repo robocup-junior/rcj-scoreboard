@@ -13,6 +13,7 @@ import datetime
 from dataclasses import dataclass
 from itertools import combinations
 
+from core.calendar.busy import holding_matches
 from core.calendar.hours import TournamentHours, tournament_days
 from core.models import tournament_tz
 from core.team_events.models import AVOID, TRY_TO_AVOID
@@ -83,10 +84,11 @@ def detect(tournament, stage=None) -> list[Problem]:
     ``stage`` keeps only the problems that involve one of its matches.
     """
     matches = list(
-        Match.objects.filter(
-            stage__league__tournament=tournament, scheduled_start__isnull=False, is_bye=False
+        holding_matches(
+            Match.objects.filter(
+                stage__league__tournament=tournament, scheduled_start__isnull=False, is_bye=False
+            )
         )
-        .exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
         .select_related(
             "stage__league__tournament__schedule_template", "stage__league__schedule_overrides"
         )

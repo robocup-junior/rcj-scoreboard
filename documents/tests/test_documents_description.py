@@ -23,8 +23,6 @@ def _save(client, league, config, description):
         "name": config.name,
         "description": description,
         "requirement": "required",
-        "hand_in": "form",
-        "formats": "",
         "late_policy": "accept_late",
         "late_penalty_percent": "0",
         "blocks_json": json.dumps(config.blocks),
