@@ -135,7 +135,7 @@ stack (below).
 ## Tests and linting
 
 ```sh
-uv run pytest -n auto --dist loadgroup   # the CI gate, parallel (sweeps deselected)
+uv run pytest -n auto --dist loadgroup   # the full suite, parallel (sweeps deselected); CI runs it nightly
 uv run pytest -n auto -m sweep   # only the sweeps
 uv run ruff check .
 uv run ruff format --check .

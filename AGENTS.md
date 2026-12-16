@@ -39,6 +39,6 @@
 - Parametrize near-copies, and vary one axis at a time (no full cross-product).
 - Reuse the shared test data instead of building your own: the fixtures in the root `conftest.py` (`tournament`, `league`, `stage`, `host_client`, `client_for`) and the access matrix `World` (`core/tests/access_matrix_helpers.py`).
 - Do not commit a big fixture per test. Tests of the CatiGoal import (`soccer/catigoal`, which reads CatiGoal's public JSON feed) use the trimmed feed from `soccer/tests/catigoal_fixtures.py`, about a dozen rows. Pass `keep=` with the match numbers a test needs. Use `full=True` only for a smoke import or a test that counts what a whole feed holds.
-- A test slower than 0.5 s says why in its docstring.
+- A test that takes longer than 0.5 s in the nightly CI run says why in its docstring.
 - Tests you add after review comments go in the feature's own test file. Do not create `*_regressions.py` or `*_review_fixes.py` files, and do not import fixtures from another test module; move them to `conftest.py` or `tests/helpers.py`.
 - A PR that adds more than 30 tests lists in its body the existing tests it made redundant, and deletes them.
