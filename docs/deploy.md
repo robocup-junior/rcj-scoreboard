@@ -44,7 +44,10 @@ House style matches `rcj-slot-manager`.
    Portainer then pulls and redeploys.
    The repository is public, and the self-hosted runner only runs code on
    `main`: the deploy on each push, and the nightly `ci.yml` and `sweeps.yml`
-   runs. No workflow runs on a pull request or has a "Run workflow" button.
+   runs. No workflow has a "Run workflow" button, and none runs on that
+   runner for a pull request; the only pull request workflow,
+   `assign-linked-issues.yml`, runs on a GitHub-hosted runner and never
+   checks out PR code.
    - Only the `rcj-scoreboard-maintainers` team can update `main`, through a
      pull request with one approving review (the repository's rulesets).
    - The organization's `portainer-runners` runner group must allow public
