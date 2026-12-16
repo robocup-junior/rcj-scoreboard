@@ -10,7 +10,7 @@ from django.utils import timezone
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
 from documents.graphs import overall
 from documents.models import RankingSettings, ScoringGraph
-from documents.tests.scoring_helpers import _scored_document
+from documents.tests.scoring_helpers import _scored_document, fit_graph
 from rescue.league_provisioning import provision_rescue_league
 from rescue.models import RescueRankingConfig, RescueRun
 from rescue.ranking_overall import compute_overall
@@ -55,13 +55,17 @@ def _weigh(league, weights):
     """Store the league's graph with ``weights`` (percent by part key, or ``documents``) in its
     weights node; a stage the library graph has no role for is wired in too."""
     parts = overall.parts_of(league)
-    graph = overall.sync_parts(overall.default_graph(league, parts), parts)
+    fit_graph(league)
+    graph = overall.sync_parts(overall.graph_of(league, parts), parts)
     node = next(n for n in graph["nodes"] if n["type"] == "weighted")
     entries = node["settings"]["entries"]
+    part_of = {n["id"]: n["settings"].get("part") for n in graph["nodes"]}
+    node_of = {v: k for k, v in part_of.items()}
     for part in parts:
-        key = part.key.replace(":", "_")
+        key = node_of.get(part.key, part.key.replace(":", "_"))
         if part.stage and key not in {e["key"] for e in entries}:
             entries.append({"key": key, "label": part.label, "weight": "0"})
+            part_of[key] = part.key
             graph["links"].append(
                 {
                     "id": f"l_{key}",
@@ -71,7 +75,7 @@ def _weigh(league, weights):
                 }
             )
     for entry in entries:
-        entry["weight"] = str(weights.get(entry["key"].replace("_", ":"), 0))
+        entry["weight"] = str(weights.get(part_of.get(entry["key"], entry["key"]), 0))
     row = ScoringGraph.objects.create(
         tournament=league.tournament,
         league_kind="rescue_line",
@@ -87,6 +91,7 @@ def test_main_and_documents_are_weighted_80_20_by_default(world):
     _run(main, a, 100)
     _run(main, b, 50)
     _scored_document(league, "TDP", {a: 10, b: 5})
+    fit_graph(league)
     rows = _rows(league)
     assert rows["A"].total == Decimal(100)
     assert rows["B"].total == Decimal(50)  # 0.8 * 50 + 0.2 * 50
@@ -141,6 +146,7 @@ def test_a_team_without_runs_scores_zero_for_main_and_is_incomplete(world):
     _t, league, main, _challenge, a, b = world
     _run(main, a, 100)
     _scored_document(league, "TDP", {a: 10, b: 10})
+    fit_graph(league)
     rows = _rows(league)
     assert rows["B"].values[f"stage:{main.pk}"] == 0
     assert rows["B"].incomplete == ["no runs in Main competition"]
@@ -151,6 +157,7 @@ def test_a_part_without_weight_never_makes_a_team_incomplete(world):
     _t, league, main, _challenge, a, _b = world
     _run(main, a, 100)
     _scored_document(league, "TDP", {a: 10})
+    fit_graph(league)
     # B has no runs, no document; the challenge weighs 0.
     assert _rows(league)["B"].incomplete == ["no runs in Main competition", "no scored document"]
     assert "no Technical Challenge score" not in _rows(league)["B"].incomplete
@@ -324,3 +331,22 @@ def test_teams_tied_on_everything_share_a_rank(world):
     _run(main, a, 100)
     _run(main, b, 100)
     assert [r.rank for r in compute_overall(league).rows] == [1, 1]
+
+
+def test_an_undefined_score_gives_no_total_no_rank_and_a_note_on_the_page(client, world):
+    from documents.tests.scoring_helpers import give_empty_graph
+
+    tournament, league, main, _challenge, _a, b = world
+    _run(main, b, 100)
+    give_empty_graph(league)
+
+    ranking = compute_overall(league)
+
+    assert ranking.defined is False
+    assert [(r.team.name, r.total, r.rank) for r in ranking.rows] == [
+        ("A", None, None),
+        ("B", None, None),
+    ]
+    client.force_login(_staff(tournament, "rescue.committee"))
+    html = client.get(_url(tournament)).content.decode()
+    assert "has no parts yet, so no score is worked out" in html and "&mdash;" in html

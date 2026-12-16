@@ -14,7 +14,7 @@
 {% if page_errors or summary_lines %}
 <div class="alert alert-danger" role="alert" tabindex="-1" data-error-summary id="rg-not-saved">
   <h2 class="h6 alert-heading mb-1">{{ summary_title }}</h2>
-  <p class="mb-1">Fix the problems below and try again.</p>
+  <p class="mb-1">{% if problem_card %}Fix the problems below and try again.{% else %}Fix these and try again.{% endif %}</p>
   <ul class="mb-0">
     {% for text in page_errors %}<li>{{ text }}</li>{% endfor %}
     {% for line in summary_lines %}<li>{% if line.node %}<a href="#rg-node-{{ line.node }}" class="alert-link" data-rg-node="{{ line.node }}"{% if line.link %} data-rg-link="{{ line.link }}"{% endif %}{% if line.field %} data-rg-field="{{ line.field }}"{% endif %}>{{ line.text }}</a>{% elif line.link %}<a href="#rg-link-{{ line.link }}" class="alert-link" data-rg-link="{{ line.link }}">{{ line.text }}</a>{% else %}{{ line.text }}{% endif %}</li>{% endfor %}
@@ -62,15 +62,19 @@
             <ul class="rg-legend list-unstyled" aria-label="Link types" data-rg-legend></ul>
           </div>
         </details>
+        {% if problem_card %}
         <button type="button" class="btn btn-sm btn-outline-secondary rg-problem-jump" data-rg-problems-jump title="Go to the problem list"{% if not problems %} disabled{% endif %}><span id="rg-problem-count" aria-live="polite">{% if problems %}{{ problems|length }} problem{{ problems|length|pluralize }}{% else %}No problems{% endif %}</span><span aria-hidden="true"{% if not problems %} hidden{% endif %} data-rg-jump-arrow> &darr;</span></button>
+        {% else %}<span class="muted small" id="rg-problem-count" aria-live="polite">{% if problems %}{{ problems|length }} problem{{ problems|length|pluralize }}{% else %}No problems{% endif %}</span>{% endif %}
       </div>
     </div>
     <div id="rg-canvas" class="rg-canvas" data-rg-canvas{% if start_full %} data-rg-start-full{% endif %} tabindex="0" aria-label="Rule graph"></div>
     <noscript><div class="alert alert-warning mt-2" role="status">The graph editor needs JavaScript.</div></noscript>
   {% endcard %}
 
+  {% if problem_card %}
   {% if problems %}{% include "rule_graph/_problems_card.html" %}{% endif %}
   <template data-rg-problems-template>{% include "rule_graph/_problems_card.html" with problems=None %}</template>
+  {% endif %}
 
   {% block editor_extra %}{% endblock %}
 

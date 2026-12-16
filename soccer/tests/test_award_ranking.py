@@ -178,3 +178,33 @@ def test_the_leagues_edit_graph_sets_table_1_and_the_hand_score_maxima(league, p
     gameplay = {r.team.name: r.gameplay for r in ranking.rows}
     assert gameplay == {"Near": 10, "Far": 17}  # first place; 20 - 3
     assert ranking.maxima == {"interview": 8, "sportsmanship": 3, "community": 5}
+
+
+def test_an_undefined_score_gives_no_total_and_no_rank_but_a_hand_set_total_still_counts(
+    league, host_client
+):
+    from documents.tests.scoring_helpers import give_empty_graph
+
+    give_empty_graph(league)
+    first = TeamFactory(league=league, name="First")
+    TeamFactory(league=league, name="Second")
+
+    ranking = ar.award_ranking(league)
+
+    assert ranking.defined is False
+    assert [(r.team.name, r.total, r.rank) for r in ranking.rows] == [
+        ("First", None, None),
+        ("Second", None, None),
+    ]
+    html = host_client.get(
+        reverse("soccer:ranking_overall", kwargs={"slug": league.tournament.slug})
+    ).content.decode()
+    assert "has no parts yet, so no score is worked out" in html
+    tournament = league.tournament
+    tournament.award_scoring = {"overrides": {str(first.pk): {"total": 7.0, "reason": "by hand"}}}
+    tournament.save()
+    rows = ar.award_ranking(league).rows
+    assert [(r.team.name, r.total, r.rank) for r in rows] == [
+        ("First", 7, 1),
+        ("Second", None, None),
+    ]

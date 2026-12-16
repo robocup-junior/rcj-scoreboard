@@ -7,7 +7,7 @@ import pytest
 
 from core.models import Stage
 from core.tests.factories import StageFactory, TeamFactory, make_rescue_league
-from documents.graphs import adopt, bundled, overall, rubric
+from documents.graphs import bundled, overall, rubric
 from documents.graphs.parts import parts_of
 from documents.models import ReviewQuestion, ScoringGraph
 from documents.tests.factories import ReviewQuestionFactory
@@ -28,7 +28,7 @@ def graph(rescue):
     """The league's graph with one document, adopted."""
     team = TeamFactory(league=rescue)
     _scored_document(rescue, "Poster", {team: 8})
-    return adopt.adopt(bundled.default_definition(rescue), rescue)
+    return overall.graph_of(rescue)
 
 
 def codes(graph, league):
@@ -57,7 +57,7 @@ def test_a_removed_stage_is_flagged_and_counts_nothing(rescue, graph):
     assert [c for c, _ in codes(graph, rescue)] == ["part-removed"]
     assert [row[:2] for row in overall.part_status(rescue, graph)] == [
         ("Poster", "counts"),
-        ("Main", "removed from the league"),
+        ("Run stage 1", "removed from the league"),  # the library graph's own name for the node
     ]
 
 
@@ -88,8 +88,9 @@ def test_one_evaluation_gives_the_total_the_flags_and_the_documents_score(rescue
     reviewed, unreviewed = TeamFactory(league=rescue), TeamFactory(league=rescue)
     document = _scored_document(rescue, "Poster", {reviewed: 8})
     result = overall.evaluate(rescue)
-    # Poster 8 of 10 = 80%, the only document, weighing 20%: 16. The run stage has no runs.
-    assert result.totals == {reviewed.pk: Decimal(16), unreviewed.pk: Decimal(0)}
+    # Poster 8 of 10 = 80%; the graph has three document nodes, the other two unlinked (0 %), so the
+    # documents' mean is 80 / 3, weighing 20%: 16 / 3. The run stage has no runs.
+    assert result.totals == {reviewed.pk: Decimal(16) / 3, unreviewed.pk: Decimal(0)}
     assert result.incomplete == {
         reviewed.pk: ["no runs in Main"],
         unreviewed.pk: ["no runs in Main", "no scored document"],
@@ -101,6 +102,19 @@ def test_one_evaluation_gives_the_total_the_flags_and_the_documents_score(rescue
         "max_points": Decimal(10),
     }
     assert scores[unreviewed.pk]["reviewed"] is False
+
+
+def test_nothing_wired_into_the_score_node_gives_no_score_not_0(league):
+    team = TeamFactory(league=league)
+    empty = overall.evaluate(league, bundled.empty_graph("Empty"))
+    assert (empty.defined, empty.totals, empty.error) == (False, {team.pk: None}, "")
+
+    graph = overall.graph_of(league)  # the library graph, then its Score node unwired
+    graph["links"] = [k for k in graph["links"] if k["to"]["node"] != "result"]
+    unwired = overall.evaluate(league, graph)
+    assert (unwired.defined, unwired.totals) == (False, {team.pk: None})
+    assert [r["now"] for r in overall.preview(league, graph)] == [None]
+    assert overall.evaluate(league).defined  # the league's own graph is wired
 
 
 def test_the_late_penalty_is_the_documents_own_setting_and_follows_a_change(rescue):
@@ -140,16 +154,19 @@ def test_soccer_total_and_flags_with_a_computed_and_a_typed_in_interview_score(l
     AwardScore.objects.create(team=typed, criterion="interview", points=Decimal(3))
 
     result = overall.evaluate(league)
-    # No gameplay place. scored: documents 80% of 13 = 10.4; the interview 11 of 22 = 50% of 5 = 2.5.
-    # typed: the typed-in 3 instead of a computed score.
-    assert result.totals == {scored.pk: Decimal("12.9"), typed.pk: Decimal(3)}
+    # No gameplay place. scored: the documents' mean is 80 / 3 % (two of the three document nodes are
+    # unlinked, 0 %) of 13 = 52 / 15; the interview 11 of 22 = 50% of 5 = 2.5. typed: the typed-in 3
+    # instead of a computed score.
+    assert result.totals == {scored.pk: Decimal(52) / 15 + Decimal("2.5"), typed.pk: Decimal(3)}
     assert result.incomplete == {
         scored.pk: ["no gameplay place"],
         typed.pk: ["no gameplay place", "no scored document"],
     }
 
 
-def test_a_graph_that_passes_the_check_but_grows_too_large_falls_back_and_says_so(league):
+def test_a_graph_that_passes_the_check_but_grows_too_large_leaves_the_score_undefined_and_says_so(
+    league,
+):
     from core.rule_graph.check import check, errors
     from soccer.models import AwardScore
 
@@ -175,25 +192,10 @@ def test_a_graph_that_passes_the_check_but_grows_too_large_falls_back_and_says_s
 
     result = overall.evaluate(league, graph)
     assert "too large" in result.error
-    assert result.totals[team.pk] == 5  # the bundled graph: sportsmanship 5 as typed
-    # A library row for the league's kind does not change the fallback: it stays the bundled graph.
-    library = bundled.new_graph("Library")
-    library["nodes"] += [
-        bundled.node_of("hand", "hand", 0, 0, key="sportsmanship"),
-        bundled.node_of("twice", "add", 1, 0),
-        bundled.node_of("result", "result", 2, 0),
-    ]
-    bundled.connect(library, "hand.value", "twice.terms")
-    bundled.connect(library, "hand.value", "twice.terms")
-    bundled.connect(library, "twice.out", "result.score")
-    ScoringGraph.objects.create(
-        league_kind=league.catalog_key or league.league_type,
-        year=2026,
-        name="L",
-        definition=library,
-    )
-    assert overall.evaluate(league, graph).totals[team.pk] == 5
-    assert [r["error"] == result.error for r in overall.preview(league, graph)] == [True]
+    assert result.defined is False and result.totals == {team.pk: None}  # not 0, not a fallback
+    assert [
+        r["error"] == result.error and r["now"] is None for r in overall.preview(league, graph)
+    ] == [True]
 
 
 def test_a_forged_question_list_is_ignored_not_raised_on(rescue, graph):
@@ -210,7 +212,6 @@ def test_a_forged_question_list_is_ignored_not_raised_on(rescue, graph):
 
 def test_a_library_row_scores_a_league_only_once_it_is_copied_into_it(rescue):
     from documents.graphs import library
-    from documents.models import ScoringGraph
 
     team = TeamFactory(league=rescue)
     for name in ("Poster", "Paper", "Video"):  # the library graph has three document chains
@@ -255,10 +256,9 @@ def test_a_stored_graph_with_the_old_typed_in_link_is_upgraded_and_scores_not_th
         {"id": "b", "type": "number", "from": {"node": "h", "port": "value"},
          "to": {"node": "r", "port": "score"}},
     ]  # fmt: skip
-    graph = ScoringGraph.objects.create(
-        tournament=league.tournament, league_kind="soccer", year=2026, name="Own", definition=old
-    )
-    RankingSettings.objects.create(league=league, scoring_graph=graph)
+    graph = RankingSettings.objects.get(league=league).scoring_graph  # made with the league
+    graph.definition = old
+    graph.save()
     team = TeamFactory(league=league)
 
     evaluated = overall.evaluate(league)
@@ -288,14 +288,16 @@ def test_part_status_says_counts_weight_zero_or_missing_and_names_the_node(rescu
         order=5,
     )
     StageFactory(league=rescue, league_app="rescue", stage_type="maze", name="Second", order=6)
-    graph = adopt.adopt(bundled.default_definition(rescue), rescue)
-    main, _challenge, second = parts_of(rescue)
+    graph = overall.graph_of(rescue)
+    main, _challenge, _second = parts_of(rescue)
     rows = {label: (status, node) for label, status, node in overall.part_status(rescue, graph)}
     assert rows["Main"][0] == "counts"
     assert rows["Challenge"][0] == "in the graph, weight 0"
-    assert rows["Second"][0] == "missing from the graph"  # added unwired: no wire to the result
-    assert rows["Second"][1] == f"stage_{second.stage.pk}"
-    assert rows["Main"][1] == f"stage_{main.stage.pk}"
+    assert rows["Second"][0] == "missing from the graph"
+    assert rows["Second"][1] == ""  # no node: "Add the missing parts" adds one
+    assert rows["Main"][1] == next(
+        n["id"] for n in graph["nodes"] if n["settings"].get("part") == f"stage:{main.stage.pk}"
+    )
 
 
 def test_breakdowns_show_the_averages_and_the_score_before_the_late_penalty(rescue):

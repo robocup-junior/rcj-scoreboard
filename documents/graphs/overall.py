@@ -1,7 +1,8 @@
 """A league's scoring graph in use: the graph, the numbers its inputs read, the totals, the flags.
 
-The graph is the league's own (``RankingSettings.scoring_graph``) or the bundled graph of its
-kind adopted to its parts. The part providers (``documents.graphs.parts``) decide what a team
+The graph is the league's own (``RankingSettings.scoring_graph``), bound to its parts. With
+nothing wired into its Score node, or when it cannot be worked out, the score is undefined: every
+total is ``None``, never 0. The part providers (``documents.graphs.parts``) decide what a team
 lacks, which flags it incomplete; the graph does not know "incomplete".
 """
 
@@ -13,7 +14,7 @@ from fractions import Fraction
 
 from core.rule_graph import model
 from core.rule_graph.catalogue import form_questions, weighted_entries
-from core.rule_graph.check import Problem, check, errors
+from core.rule_graph.check import Problem
 from core.rule_graph.evaluate import NodeError, evaluate_scores
 from core.rule_graph.nodes import RuleError
 from documents.graphs import adopt as adopting
@@ -39,7 +40,6 @@ from documents.graphs.parts import (
     parts_of,
     question_rows,
 )
-from documents.models import RankingSettings
 from soccer.models import AwardScore
 
 EMPTY_ASSESSED = {"factor": Fraction(1), "questions": [], "max": Fraction(0)}
@@ -197,29 +197,30 @@ def decimal_of(value) -> Decimal:
     return Decimal(value.numerator) / Decimal(value.denominator)
 
 
-def _stored(league, parts=None) -> dict | None:
-    """The league's own graph if it passes the check, with the nodes that name a template bound
-    to the league's documents made from it (nothing is written)."""
-    row = RankingSettings.objects.filter(league=league).select_related("scoring_graph").first()
-    if row is None or row.scoring_graph is None:
-        return None
+def result_is_wired(graph) -> bool:
+    """Whether anything is wired into the graph's Score node: without it no number is worked out."""
+    results = _result_ids(graph)
+    return any(link["to"]["node"] in results for link in graph["links"])
+
+
+def graph_and_problem(league, parts=None) -> tuple[dict, str]:
+    """``(graph, problem)``: the league's own graph bound to its parts, and a sentence when it
+    cannot be read at all. A league with no graph yet (made before graphs came with the league)
+    gets one now (``library.ensure_graph``)."""
+    from documents.graphs import library
+
+    definition = library.ensure_graph(league).definition
     try:
-        # Bound (and an old typed-in link upgraded) before the check: the check refuses the old link.
-        graph = adopting.bind(model.read(row.scoring_graph.definition), league, parts)
-        return None if errors(check(graph)) else graph
-    except model.GraphFormatError:
-        return None
-
-
-def default_graph(league, parts=None) -> dict:
-    """The graph of a league with none of its own: the bundled graph of its kind, adopted to its
-    parts, built in memory. A library row never scores a league until it is copied into it."""
-    return adopting.adopt(bundled.default_definition(league), league, parts)
+        return adopting.bind(model.read(definition), league, parts), ""
+    except model.GraphFormatError as error:
+        return bundled.empty_graph(f"{league.name} · scoring graph"), (
+            f"The scoring graph cannot be read: {error}"
+        )
 
 
 def graph_of(league, parts=None) -> dict:
-    """The league's own graph when it has one that passes the check, else the bundled one."""
-    return _stored(league, parts) or default_graph(league, parts)
+    """The league's own graph, bound to its parts."""
+    return graph_and_problem(league, parts)[0]
 
 
 @dataclass
@@ -227,15 +228,20 @@ class Evaluated:
     parts: list[Part]
     graph: dict
     values: PartValues
-    #: ``{team id: total}``, unrounded (28 digits).
-    totals: dict[int, Decimal]
+    #: ``{team id: total}``, unrounded (28 digits); ``None`` for every team when the score is
+    #: undefined: nothing is wired into the graph's Score node, or the graph cannot be worked out.
+    totals: dict[int, Decimal | None]
     #: ``{team id: [what is missing]}``: the sentences that flag a team incomplete.
     incomplete: dict[int, list[str]]
     #: ``{team id: {node id: {port: value}}}`` of the evaluation.
     outputs: dict
-    #: A plain sentence when the graph could not be worked out: the totals then come from the
-    #: bundled graph of the league's kind instead.
+    #: A plain sentence when the graph could not be worked out: the totals are then undefined.
     error: str = ""
+
+    @property
+    def defined(self) -> bool:
+        """Whether the graph gives every team a score; else every total is ``None``."""
+        return all(total is not None for total in self.totals.values())
 
     def points(self, key) -> dict | None:
         """``{team id: Fraction}``: the value of the part score node of the part ``key`` (a
@@ -243,7 +249,7 @@ class Evaluated:
         node = next((n for n in carriers_of(self.graph, key) if n["type"] == "part_score"), None)
         if node is None:
             return None
-        return {team: out[node["id"]]["score"] for team, out in self.outputs.items()}
+        return {team: out.get(node["id"], {}).get("score") for team, out in self.outputs.items()}
 
 
 def _pins(league, graph, team_ids) -> dict:
@@ -284,26 +290,28 @@ def _evaluate(league, graph, pv, team_ids):
         return outputs, None, error
 
 
-def run(league, graph, parts, pv, team_ids) -> Evaluated:
-    """``graph`` worked out for every team. A graph that cannot be worked out (a number grows too
-    large, a forged setting) gives the totals of the bundled graph and says why in ``error``."""
-    outputs, totals, error = _evaluate(league, graph, pv, team_ids)
-    message = ""
-    if error is not None:
-        message = (
-            str(error)
-            if isinstance(error, NodeError)
-            else f"The graph could not be worked out ({type(error).__name__}: {error})."
-        )
-        graph = default_graph(league, parts)
-        outputs, totals, again = _evaluate(league, graph, pv, team_ids)
-        if again is not None:
-            raise error
+def run(league, graph, parts, pv, team_ids, problem="") -> Evaluated:
+    """``graph`` worked out for every team. The score is undefined (every total ``None``, never 0)
+    when nothing is wired into the Score node, and when the graph cannot be worked out (``error``
+    says why); every other node's values are still worked out, for the pages that read them."""
+    message = problem
+    if message:
+        outputs, totals = _pins(league, graph, team_ids), None
+    else:
+        outputs, totals, error = _evaluate(league, graph, pv, team_ids)
+        if error is not None:
+            message = (
+                str(error)
+                if isinstance(error, NodeError)
+                else f"The graph could not be worked out ({type(error).__name__}: {error})."
+            )
+        elif not result_is_wired(graph):
+            totals = None
     return Evaluated(
         parts,
         graph,
         pv,
-        {t: decimal_of(totals[t]) for t in team_ids},
+        {t: None if totals is None else decimal_of(totals[t]) for t in team_ids},
         incomplete(graph, parts, pv),
         outputs,
         message,
@@ -315,14 +323,16 @@ def evaluate(league, graph=None) -> Evaluated:
     instead), for every team."""
     parts = parts_of(league)
     team_ids = list(league.teams.values_list("pk", flat=True))
-    graph = graph if graph is not None else graph_of(league, parts)
-    return run(league, graph, parts, values(league, parts, team_ids), team_ids)
+    problem = ""
+    if graph is None:
+        graph, problem = graph_and_problem(league, parts)
+    return run(league, graph, parts, values(league, parts, team_ids), team_ids, problem)
 
 
 def preview(league, graph) -> list[dict]:
     """``[{"team", "now", "saved", "error"}]`` by team name: the total under the draft ``graph`` and
     under the league's saved graph. ``error`` is the sentence of a draft that cannot be worked
-    out (``Evaluated.error``; ``now`` is then the bundled graph's total), else ``""``."""
+    out (``Evaluated.error``; ``now`` is then ``None``), else ``""``."""
     parts = parts_of(league)
     teams = list(league.teams.order_by("name"))
     team_ids = [t.pk for t in teams]

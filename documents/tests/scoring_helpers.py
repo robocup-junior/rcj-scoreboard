@@ -30,3 +30,56 @@ def _scored_document(league, name, scores_by_team, *, counts=True, **fields):
             submitted_at=timezone.now(),
         )
     return document
+
+
+def give_empty_graph(league):
+    """The league's graph is the empty one: only the Score node, nothing wired (its score is
+    undefined)."""
+    from documents.graphs import bundled
+    from documents.models import RankingSettings
+
+    graph = RankingSettings.objects.get(league=league).scoring_graph
+    graph.definition = bundled.empty_graph("Empty")
+    graph.save()
+    return graph
+
+
+def fit_graph(league):
+    """Store the league's graph without its unlinked nodes and what only they feed: the library
+    graph cut to the parts the league has (what a host does by deleting the nodes), so a Mean has
+    only the league's own documents."""
+    from core.rule_graph import check
+    from documents.graphs import overall, templates
+    from documents.models import RankingSettings
+
+    graph = overall.graph_of(league)
+    gone = {n for p in templates.unlinked_problems(graph, league) for n in p.nodes}
+    while True:
+        more = {
+            n["id"]
+            for n in graph["nodes"]
+            if n["id"] not in gone
+            and n["type"] not in ("result", "weighted")
+            and (feeds := [k for k in graph["links"] if k["to"]["node"] == n["id"]])
+            and all(k["from"]["node"] in gone for k in feeds)
+        }
+        if not more:
+            break
+        gone |= more
+    dead_ports = {
+        (k["to"]["node"], k["to"]["port"]) for k in graph["links"] if k["from"]["node"] in gone
+    }
+    for node in graph["nodes"]:
+        if node["type"] == "weighted":
+            node["settings"]["entries"] = [
+                e
+                for e in node["settings"]["entries"]
+                if (node["id"], f"in.{e['key']}") not in dead_ports
+            ]
+    graph["nodes"] = [n for n in graph["nodes"] if n["id"] not in gone]
+    graph["links"] = [k for k in graph["links"] if not {k["from"]["node"], k["to"]["node"]} & gone]
+    assert check.errors(check.check(graph)) == []
+    row = RankingSettings.objects.get(league=league).scoring_graph
+    row.definition = graph
+    row.save()
+    return graph

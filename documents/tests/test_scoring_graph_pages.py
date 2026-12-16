@@ -8,7 +8,7 @@ from django.urls import reverse
 
 from core.rule_graph.model import content_hash
 from core.tests.factories import LeagueFactory, TeamFactory
-from documents.graphs import adopt, bundled, choices, library, overall
+from documents.graphs import bundled, choices, library, overall
 from documents.models import RankingSettings, ScoringGraph
 from documents.tests.factories import (
     DocumentFactory,
@@ -16,6 +16,7 @@ from documents.tests.factories import (
     ReviewBlockFactory,
     ReviewQuestionFactory,
     add_document,
+    login_host,
 )
 from interviews.tests.factories import InterviewFactory
 
@@ -59,9 +60,34 @@ def save(client, url, graph, base):
 
 
 def test_loading_the_bundled_graphs_fills_the_library(admin_client):
+    ScoringGraph.objects.filter(tournament__isnull=True).delete()
     admin_client.post(reverse("documents:scoring_library"), {"action": "load"})
 
     assert library.library_rows().count() == len(bundled.LIBRARY)
+
+
+def test_the_site_library_editor_has_no_problems_card_and_a_blocking_problem_still_refuses_the_save(
+    admin_client, tournament, ir_league, row
+):
+    url = reverse("documents:scoring_library_edit", kwargs={"pk": row.pk})
+    page = admin_client.get(url).content.decode()
+    assert "rg-problems-card" not in page and "data-rg-problems-template" not in page
+
+    broken = copy.deepcopy(row.definition)
+    broken["links"] = [k for k in broken["links"] if k["to"]["node"] != "result"]
+    refused = save(admin_client, url, broken, row.definition)
+
+    assert refused.status_code == 400
+    html = refused.content.decode()
+    assert "Not saved" in html and "Fix these and try again." in html
+    assert "rg-problems-card" not in html
+    # The reason is in the summary, a link to the node that lacks its input.
+    assert 'data-rg-node="result"' in html
+    row.refresh_from_db()
+    assert any(k["to"]["node"] == "result" for k in row.definition["links"])
+    # A tournament's editor keeps the card.
+    login_host(admin_client, tournament)
+    assert "rg-problems-card" in admin_client.get(tab_url(tournament, ir_league)).content.decode()
 
 
 def test_a_league_start_replaces_its_graph(ir_league, row):
@@ -74,12 +100,13 @@ def test_a_league_start_replaces_its_graph(ir_league, row):
     assert not ScoringGraph.objects.filter(pk=first.pk).exists()
 
 
-def test_a_read_writes_nothing_and_the_first_save_makes_one_graph(
+def test_a_league_has_its_graph_from_the_start_and_a_save_changes_that_row(
     host_client, tournament, ir_league, row
 ):
+    made = own_graph(ir_league)  # made when the league was added, from the library graph
+    assert (made.source, made.tournament_id) == (row, tournament.pk)
     url = tab_url(tournament, ir_league)
     page = host_client.get(url)
-    nothing = (ScoringGraph.objects.count(), RankingSettings.objects.count())
     draft = json.loads(page.context["graph_text"])
     draft["nodes"][0]["label"] = "Renamed in the editor"
 
@@ -93,11 +120,7 @@ def test_a_read_writes_nothing_and_the_first_save_makes_one_graph(
     )
 
     graph = own_graph(ir_league)
-    assert (nothing, graph.source, graph.definition["nodes"][0]["label"]) == (
-        (len(bundled.LIBRARY), 0),
-        None,  # the league was scored with the bundled graph, not with a library row
-        "Renamed in the editor",
-    )
+    assert (graph.pk, graph.definition["nodes"][0]["label"]) == (made.pk, "Renamed in the editor")
     assert ScoringGraph.objects.filter(tournament=tournament).count() == 1
 
 
@@ -179,17 +202,50 @@ def test_copy_and_delete_in_the_site_library(admin_client, row):
     assert not ScoringGraph.objects.filter(pk=made.pk).exists()
 
 
-def test_an_archived_tournament_shows_the_graph_without_writing_one(
-    host_client, tournament, ir_league
+def test_a_league_from_before_graphs_gets_its_graph_the_first_time_it_is_read(
+    host_client, tournament, ir_league, row
 ):
-    tournament.is_archived = True
-    tournament.save()
+    RankingSettings.objects.filter(league=ir_league).delete()  # a league with no graph row
+    ScoringGraph.objects.filter(tournament=tournament).delete()
 
     response = host_client.get(tab_url(tournament, ir_league))
 
-    assert (response.status_code, ScoringGraph.objects.filter(tournament=tournament).count()) == (
-        200,
-        0,
+    assert response.status_code == 200
+    assert own_graph(ir_league).source == row  # the library graph of its kind, then its own
+
+
+def test_a_league_of_a_kind_the_library_lacks_gets_the_empty_graph(tournament):
+    ScoringGraph.objects.filter(tournament__isnull=True).delete()
+
+    league = LeagueFactory(tournament=tournament, league_type="soccer", abbrev="NEW")
+
+    graph = own_graph(league)
+    assert (
+        graph.source,
+        [n["type"] for n in graph.definition["nodes"]],
+        graph.definition["links"],
+    ) == (
+        None,
+        ["result"],
+        [],
+    )
+
+
+def test_a_new_league_gets_the_library_graph_of_its_kind(tournament):
+    soccer = LeagueFactory(
+        tournament=tournament, league_type="soccer", abbrev="SV", catalog_key="soccer_vision"
+    )
+    rescue = LeagueFactory(
+        tournament=tournament, league_type="rescue", abbrev="RM", catalog_key="rescue_maze"
+    )
+
+    assert (own_graph(soccer).source.league_kind, own_graph(rescue).source.league_kind) == (
+        "soccer_vision",
+        "rescue_maze",
+    )
+    assert (
+        own_graph(soccer).definition
+        == library.library_rows().get(league_kind="soccer_vision").definition
     )
 
 
@@ -270,7 +326,7 @@ def test_picking_another_document_takes_its_questions_and_drops_stale_wires(
     """The Poster's second question has a wire; Essay's rubric has one question of its own."""
     poster = judged_document(ir_league, "Poster", "Look", "Feel")
     essay = judged_document(ir_league, "Essay", "Text", counts=False)
-    graph = library.ensure_graph(ir_league).definition
+    graph = overall.graph_of(ir_league)
     node = next(
         n
         for n in graph["nodes"]
@@ -305,8 +361,8 @@ def test_the_list_has_a_row_for_a_single_league_too(host_client, tournament, ir_
     [only] = page.context["rows"]
     assert (only["league"], only["graph"], only["problems"], only["edit_url"]) == (
         ir_league,
-        "Bundled graph of its sport, no graph of its own yet",
-        0,
+        f"Library: {row.name} ({row.year}) \u00b7 unchanged",
+        4,  # the library graph's three document nodes and its interview node: no part yet
         tab_url(tournament, ir_league),
     )
 
@@ -413,7 +469,8 @@ def test_deleting_the_unlinked_node_removes_its_error_and_update_from_library_br
     stored = own_graph(ir_league).definition
     chain = {n["id"] for n in stored["nodes"] if n["id"].startswith("document_1")}
     graph = copy.deepcopy(stored)
-    adopt._remove(graph, adopt._cascade(graph, chain))
+    graph["nodes"] = [n for n in graph["nodes"] if n["id"] not in chain]
+    graph["links"] = [k for k in graph["links"] if not {k["from"]["node"], k["to"]["node"]} & chain]
     assert save(host_client, url, graph, stored).status_code == 302
 
     assert template_errors(host_client.get(url)) == []
@@ -434,7 +491,11 @@ def test_update_from_library_gives_the_library_graph_apart_from_the_binding(
     host_client.post(url, {"action": "start_from", "graph": str(row.pk)})
     own = own_graph(ir_league).definition
     graph = copy.deepcopy(own)
-    adopt._remove(graph, adopt._cascade(graph, {"document_2_item"}))  # the league edits its graph
+    gone = {n["id"] for n in graph["nodes"] if n["id"].startswith("document_2")}
+    graph["nodes"] = [
+        n for n in graph["nodes"] if n["id"] not in gone
+    ]  # the league edits its graph
+    graph["links"] = [k for k in graph["links"] if not {k["from"]["node"], k["to"]["node"]} & gone]
     assert save(host_client, url, graph, own).status_code == 302
 
     host_client.post(url, {"action": "update_library"})
@@ -465,9 +526,8 @@ def test_none_is_offered_saves_and_scores_zero_with_the_error(host_client, tourn
 
     team = TeamFactory(league=ir_league)
     poster = _scored_document(ir_league, "Poster", {team: 8})
-    library.ensure_graph(ir_league)
     url = tab_url(tournament, ir_league)
-    own = own_graph(ir_league).definition
+    own = overall.graph_of(ir_league)
     node = next(n for n in own["nodes"] if n["settings"].get("part") == f"document:{poster.pk}")
     chain = f"{node['id'].removesuffix('_item')}_score"
     assert overall.evaluate(ir_league).outputs[team.pk][chain]["score"] == 8
@@ -475,7 +535,7 @@ def test_none_is_offered_saves_and_scores_zero_with_the_error(host_client, tourn
 
     graph = copy.deepcopy(own)
     next(n for n in graph["nodes"] if n["id"] == node["id"])["settings"]["part"] = ""
-    assert save(host_client, url, graph, own).status_code == 302
+    assert save(host_client, url, graph, own_graph(ir_league).definition).status_code == 302
 
     assert (
         next(n for n in own_graph(ir_league).definition["nodes"] if n["id"] == node["id"])[

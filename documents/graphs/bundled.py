@@ -380,10 +380,18 @@ def _library() -> list[dict]:
 LIBRARY = _library()
 
 
+def empty_graph(name: str) -> dict:
+    """A graph with only the Score node, nothing wired: what a league gets when the site library
+    has no graph for its kind. It works out no score (``overall.Evaluated.defined``)."""
+    graph = new_graph(name)
+    graph["nodes"].append(node_of("result", "result", 0, 0))
+    return graph
+
+
 def default_definition(kind) -> dict:
     """A copy of the bundled graph for ``kind``: a league (its catalog league's library graph, else
     its sport's), a catalog league key (``rescue_line``) or a sport (``rescue``, ``soccer``). Role
-    keys, not adopted; ``adopt.adopt`` binds them to a league's parts."""
+    keys, not bound; ``adopt.bind`` binds them to a league's parts."""
     if not isinstance(kind, str):
         from core.league_catalog import catalog_entry_for
 

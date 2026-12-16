@@ -4,7 +4,9 @@ The totals come from the league's scoring graph (``documents.graphs.overall``): 
 stage, each Technical Challenge stage, each counting document and interview) are wired and
 weighted there. This module orders the teams: by total, then the rules' tie-breakers. A team the
 graph flags incomplete (no runs in a stage, no Technical Challenge score, no scored document or
-interview score, for a part that counts) or with a total of 0 has no rank.
+interview score, for a part that counts) or with a total of 0 has no rank. While the graph's score is
+undefined (nothing wired into its Score node) no team has a total or a rank: the teams are listed by
+name.
 """
 
 from dataclasses import dataclass, field
@@ -20,7 +22,8 @@ class OverallRow:
     team: object
     #: ``{part key: the team's value in the part}``: 0 to 100, a document's points.
     values: dict = field(default_factory=dict)
-    total: Decimal = Decimal(0)
+    #: ``None`` while the league's score is undefined (``Overall.defined``).
+    total: Decimal | None = Decimal(0)
     #: What is missing in a part that counts ("no runs in Main competition").
     incomplete: list[str] = field(default_factory=list)
     rank: int | None = None
@@ -33,6 +36,10 @@ class OverallRow:
 class Overall:
     parts: list
     rows: list[OverallRow]
+    #: Whether the league's graph works out a score; else every total is ``None``, no team has a
+    #: rank, and ``error`` may say why.
+    defined: bool = True
+    error: str = ""
 
 
 def compute_overall(league) -> Overall:
@@ -54,6 +61,9 @@ def compute_overall(league) -> Overall:
         )
         for team in league.teams.order_by("name")
     ]
+    if not result.defined:
+        rows.sort(key=lambda r: r.team.name.lower())
+        return Overall(result.parts, rows, False, result.error)
     _rank(rows, run_tiebreaks(result.parts))
     return Overall(result.parts, rows)
 

@@ -9,8 +9,7 @@ from django.utils import timezone
 
 from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
-from documents.models import RankingSettings
-from documents.tests.scoring_helpers import _scored_document
+from documents.tests.scoring_helpers import _scored_document, fit_graph
 from soccer.models import AwardScore
 from soccer.results import award_ranking as ar
 from tests.helpers import give_permission
@@ -63,7 +62,6 @@ def test_an_archived_tournament_reads_but_refuses_every_save(client, league):
     for name, data in posts:
         assert client.post(_url(league, name), {"league": league.pk, **data}).status_code == 423
     assert not AwardScore.objects.exists()
-    assert not RankingSettings.objects.exists()
     assert not league.tournament.award_scoring
 
 
@@ -71,6 +69,7 @@ def test_a_row_shows_the_parts_the_graph_adds_up(league, places):
     team = TeamFactory(league=league, name="A")
     places({team.pk: 2})
     _scored_document(league, "Poster", {team: 7})
+    fit_graph(league)
     for criterion, points in (("interview", 3), ("sportsmanship", 2), ("community", 4)):
         AwardScore.objects.create(team=team, criterion=criterion, points=points)
     [row] = ar.award_ranking(league).rows

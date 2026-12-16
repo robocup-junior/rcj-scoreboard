@@ -144,6 +144,7 @@ class LibraryCopyGraphView(LibraryCopyView):
 class ScoringLibraryEditView(SiteAdminRequiredMixin, ScoringEditorMixin, TemplateView):
     """A library graph: saving changes it only."""
 
+    problem_card = False
     template_name = "documents/scoring_graph_editor.html"
 
     def get_context_data(self, **kwargs):

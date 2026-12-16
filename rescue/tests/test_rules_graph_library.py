@@ -171,3 +171,32 @@ def test_load_bundled_leaves_a_stages_copy_of_a_bundled_name_alone():
 
 def test_a_library_post_without_an_action_is_a_400(admin_client):
     assert admin_client.post(reverse("rescue_rules:library")).status_code == 400
+
+
+def test_the_site_rule_set_editor_has_no_problems_card_and_a_blocking_problem_still_refuses_the_save(
+    client, admin_user
+):
+    import copy
+
+    from core.rule_graph.model import content_hash
+
+    library.load_bundled()
+    row = RescueRuleSet.objects.filter(tournament__isnull=True).first()
+    client.force_login(admin_user)
+    url = reverse("rescue_rules:library_edit", kwargs={"pk": row.pk})
+    page = client.get(url).content.decode()
+    assert "rg-problems-card" not in page and "data-rg-problems-template" not in page
+
+    broken = copy.deepcopy(row.definition)
+    broken["links"] = [k for k in broken["links"] if k["to"] != {"node": "final", "port": "score"}]
+    refused = client.post(
+        url,
+        {"action": "save", "graph": json.dumps(broken), "base_hash": content_hash(row.definition)},
+    )
+
+    assert refused.status_code == 400
+    html = refused.content.decode()
+    assert "Not saved" in html and "rg-problems-card" not in html
+    assert 'data-rg-node="final"' in html
+    row.refresh_from_db()
+    assert any(k["to"] == {"node": "final", "port": "score"} for k in row.definition["links"])

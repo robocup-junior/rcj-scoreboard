@@ -19,6 +19,7 @@
     {% if card.published %}<span class="pill ok">Public</span>{% else %}<span class="pill mute">Not public</span>{% endif %}
     <span class="muted small">The public sees rank, team and total of the Overall ranking on the league's standings page{% if card.published %}.{% else %}, once published.{% endif %}</span>
   </form>
+  {% if not overall.defined %}{% include "ranking/_undefined_note.html" with league=card.league graph_url=card.summary.graph_url error=overall.error %}{% endif %}
   {% if overall.rows %}
   <div class="table-responsive">
     <table class="table table-sm" data-sortable id="rank-overall-{{ card.league.abbrev|slugify }}" aria-label="Overall ranking of {{ card.league.abbrev }}">
@@ -34,13 +35,13 @@
           <td class="text-end" data-sort-value="{{ row.rank|default_if_none:'' }}">{{ row.rank|default_if_none:"&mdash;" }}</td>
           <th scope="row">{{ row.team.name }}</th>
           {% for part_key, value in row.values.items %}<td class="text-end" data-sort-value="{{ value|floatformat:'4u' }}">{{ value|floatformat:2 }}</td>{% endfor %}
-          <td class="text-end" data-sort-value="{{ row.total|floatformat:'4u' }}"><strong>{{ row.total|floatformat:2 }}</strong>{% if row.incomplete %} <span class="pill warn" title="{{ row.incomplete|join:', '|capfirst }}">incomplete</span>{% endif %}</td>
+          <td class="text-end" data-sort-value="{{ row.total|floatformat:'4u' }}"><strong>{% if row.total is None %}&mdash;{% else %}{{ row.total|floatformat:2 }}{% endif %}</strong>{% if row.incomplete %} <span class="pill warn" title="{{ row.incomplete|join:', '|capfirst }}">incomplete</span>{% endif %}</td>
         </tr>
       {% endfor %}
       </tbody>
     </table>
   </div>
-  <p class="muted small mb-0" data-tie-rule>Ties: higher run score, then less run time. A team that is incomplete or has a total of 0 has no rank.</p>
+  <p class="muted small mb-0" data-tie-rule>Ties: higher run score, then less run time. A team that is incomplete or has a total of 0 has no rank. While no score is worked out (the scoring graph's Score node has nothing wired in), no team has a total or a rank.</p>
   {% else %}
     {% card_empty "This league has no teams." %}
   {% endif %}

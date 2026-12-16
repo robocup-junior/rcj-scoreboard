@@ -363,6 +363,8 @@ class LibraryCopyRuleSetView(LibraryCopyView):
 
 
 class LibraryEditView(SiteAdminRequiredMixin, RescueEditorMixin, TemplateView):
+    problem_card = False
+
     def get_context_data(self, **kwargs):
         return super().get_context_data(base_template="documents/_site_frame.html", **kwargs)
 

@@ -298,29 +298,23 @@ def test_a_rescue_league_is_provisioned_and_keeps_its_ranking_settings():
     assert (publishing.score_display, publishing.rerun_rule) == ("normalized", "last")
 
 
-def test_a_copied_league_has_no_graph_row_and_still_ranks():
-    from documents.graphs import overall
+def test_a_copied_league_gets_the_library_graph_of_its_kind_not_the_sources_graph():
     from documents.models import RankingSettings, ScoringGraph
     from rescue.league_provisioning import provision_rescue_league
 
     src = TournamentFactory(start_date=D(2025, 7, 1), end_date=D(2025, 7, 2))
     league = LeagueFactory(tournament=src, league_type="rescue", abbrev="LINE", name="Rescue Line")
     provision_rescue_league(league, "line")
-    graph = ScoringGraph.objects.create(
-        tournament=src,
-        league_kind="rescue_line",
-        year=2025,
-        name="Line graph",
-        definition=overall.default_graph(league),
-    )
-    RankingSettings.objects.create(league=league, scoring_graph=graph)
+    own = RankingSettings.objects.get(league=league).scoring_graph
+    own.name, own.definition["name"] = "Edited by the source's host", "Edited"
+    own.save()
     target = TournamentFactory(start_date=D(2026, 8, 10), end_date=D(2026, 8, 11))
     copy_setup(src, target)
-    assert not ScoringGraph.objects.filter(tournament=target).exists()
-    assert not RankingSettings.objects.filter(league__tournament=target).exists()
+    assert not ScoringGraph.objects.filter(tournament=target, name=own.name).exists()
     copy = target.leagues.get(abbrev="LINE")
-    team = TeamFactory(league=copy)
-    assert overall.evaluate(copy).totals == {team.pk: 0}
+    graph = RankingSettings.objects.get(league=copy).scoring_graph
+    assert graph.tournament_id == target.pk and graph.source.tournament_id is None
+    assert graph.source.league_kind == "rescue_line"
 
 
 def test_the_saved_mail_texts_are_copied_but_other_templates_are_not(source):

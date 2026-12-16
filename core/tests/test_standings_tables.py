@@ -101,6 +101,28 @@ def test_rescue_league_overall_omits_internal_breakdown(rescue_league):
     assert internal.rows == [["—", "Alpha", "0.00", "0.00 (incomplete)"]]
 
 
+def test_an_undefined_score_exports_dashes_not_zeros(league, rescue_league):
+    from documents.tests.scoring_helpers import give_empty_graph
+
+    give_empty_graph(rescue_league)
+    StageFactory(league=rescue_league, league_app="rescue", stage_type="line")
+    TeamFactory(league=rescue_league, name="Alpha")
+    set_overall_published(rescue_league, True)
+    (public,) = standings_tables(rescue_league, None, HOST)
+    (internal,) = standings_tables(rescue_league, None, HOST, overall=True)
+    assert public.rows == [["—", "Alpha", "—"]]
+    assert internal.rows == [["—", "Alpha", "0.00", "—"]]
+
+    give_empty_graph(league)
+    TeamFactory(league=league, name="Alpha")
+    TeamFactory(league=league, name="Beta")
+    (soccer,) = standings_tables(league, None, HOST, overall=True)
+    assert [(row[0], row[1], row[-1]) for row in soccer.rows] == [
+        ("—", "Alpha", "—"),
+        ("—", "Beta", "—"),
+    ]
+
+
 def test_challenge_exports_the_raw_score_for_this_stage(rescue_league):
     stage = StageFactory(
         league=rescue_league, league_app="rescue", stage_type="technical_challenge"

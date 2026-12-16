@@ -6,7 +6,7 @@
 {% block ranking_content %}
 {% if rows %}
 {% card title="Scoring graphs" count=rows|length flush=True %}
-  <p class="card-intro">A league's scoring graph says how its documents, interviews, run stages and typed-in scores add up to the ranking score. Until a league has its own graph it is scored with the bundled graph of its sport; start from a library graph in its editor to change that.</p>
+  <p class="card-intro">A league's scoring graph says how its documents, interviews, run stages and typed-in scores add up to the ranking score. A league gets its graph when it is added: the site library's graph for its kind of league, or only the Score node when the library has none. Until something is wired into the Score node, no score is worked out.</p>
   <div class="table-responsive">
     <table class="table table-sm" data-sortable id="scoring-graphs" aria-label="Scoring graphs">
       <thead><tr>

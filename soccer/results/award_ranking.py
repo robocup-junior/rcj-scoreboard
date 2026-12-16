@@ -97,7 +97,9 @@ class AwardRow:
     #: What the graph's documents part adds to the total, in points.
     document_points: Decimal = Decimal(0)
     hand_saved: dict = field(default_factory=dict)  # criterion -> Decimal, None when not entered
-    total: Decimal = Decimal(0)
+    #: ``None`` while the league's score is undefined (``AwardRanking.defined``) and no total was
+    #: set by hand for the team.
+    total: Decimal | None = Decimal(0)
     rank: int | None = None
     #: What is missing ("no gameplay place", "no scored document", "no interview score"): that
     #: part counts 0.
@@ -125,6 +127,10 @@ class AwardRanking:
     has_gameplay: bool
     #: The league's interview counts toward the ranking: its points are computed.
     interview_computed: bool = False
+    #: Whether the league's graph works out a score (else no total, no rank, teams by name: a
+    #: total an organizer set by hand still counts) and, when it could not be worked out, why.
+    defined: bool = True
+    error: str = ""
 
     @property
     def criteria(self) -> list[str]:
@@ -159,7 +165,7 @@ def award_ranking(league: League) -> AwardRanking:
         row = AwardRow(
             team=team,
             place=None if place is None else int(place),
-            gameplay=overall.decimal_of(out[places_node]["points"] if places_node else None),
+            gameplay=overall.decimal_of(out.get(places_node, {}).get("points")),
             hand_saved={
                 c: overall.decimal_of(pv.hand[team.pk][c]) if c in pv.hand[team.pk] else None
                 for c in maxima
@@ -171,10 +177,10 @@ def award_ranking(league: League) -> AwardRanking:
             row.computed_gameplay = overall.decimal_of(computed[team.pk])
             row.gameplay_reason = hand_gameplay["reason"]
         if documents:
-            row.document_points = overall.decimal_of(out[documents[0]].get(documents[1]))
+            row.document_points = overall.decimal_of(out.get(documents[0], {}).get(documents[1]))
         if interview and team.pk in interviewed:
-            row.computed_interview = overall.decimal_of(out[interview[0]].get(interview[1]))
-        row.total = row.computed_total = ev.totals[team.pk]
+            row.computed_interview = overall.decimal_of(out.get(interview[0], {}).get(interview[1]))
+        row.total = row.computed_total = ev.totals[team.pk]  # None: undefined
         override = total_over.get(team.pk)
         if override is not None:
             row.total, row.override_reason = override["total"], override["reason"]
@@ -183,12 +189,12 @@ def award_ranking(league: League) -> AwardRanking:
     # Highest total first; a tie goes to the better gameplay place (no place: last). A team that
     # is incomplete or has a total of 0 gets no rank (``None``) and is listed after the ranked.
     def ranked(row):
-        return not row.incomplete and row.total > 0
+        return row.total is not None and not row.incomplete and row.total > 0
 
     rows.sort(
         key=lambda r: (
             not ranked(r),
-            -r.total,
+            -(r.total or 0),
             (r.place if r.place is not None else float("inf")) if ranked(r) else 0,
             r.team.name,
         )
@@ -202,4 +208,6 @@ def award_ranking(league: League) -> AwardRanking:
         if key != previous:
             rank, previous = index, key
         row.rank = rank
-    return AwardRanking(rows, maxima, bool(pv.scores.get("gameplay")), interview is not None)
+    return AwardRanking(
+        rows, maxima, bool(pv.scores.get("gameplay")), interview is not None, ev.defined, ev.error
+    )

@@ -147,6 +147,9 @@ class EditorMixin:
 
     template_name = "rule_graph/editor.html"
     can_try = False
+    #: Whether the page has the Problems card under the canvas. A site library editor has none: the
+    #: nodes carry their problems and a refused Save lists the ones that stop it.
+    problem_card = True
     #: Further posted actions of a page: each is a ``do_<name>(request, item, graph)`` method.
     extra_actions: tuple[str, ...] = ()
 
@@ -247,6 +250,7 @@ class EditorMixin:
             graph_text=json.dumps(graph, separators=(",", ":")),
             base_hash=content_hash(rule_set.definition) if base_hash is None else base_hash,
             problems=[p.as_json() for p in found],
+            problem_card=self.problem_card,
             rg_data={
                 "palette": describe(self.scope_of(rule_set)),
                 "problems": [p.as_json() for p in found],

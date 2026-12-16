@@ -20,10 +20,9 @@ from core.archive import locks_tournament
 from core.rule_graph import model as graph_model
 from core.rule_graph import upgrade
 from core.rule_graph.check import Problem, check, errors
-from core.rule_graph.editor_views import STALE, EditorMixin
-from core.rule_graph.model import content_hash
+from core.rule_graph.editor_views import EditorMixin
 from documents.graphs import adopt, choices, library, overall, templates
-from documents.models import RankingSettings, ScoringGraph
+from documents.models import ScoringGraph
 from documents.ranking_page import RankingPageMixin
 
 SCOPE = "ranking"
@@ -140,20 +139,8 @@ class ScoringGraphEditMixin(RankingPageMixin, ScoringEditorMixin):
 
     @cached_property
     def item(self) -> ScoringGraph:
-        """The league's own graph, else an unsaved one holding what the league is scored with now
-        (``overall.graph_of``): a read writes nothing. The row is made by the first Save, "Start
-        from another library graph" or "Update from library"."""
-        league = self.graph_league
-        settings = getattr(league, "ranking_settings", None)
-        if settings is not None and settings.scoring_graph is not None:
-            return settings.scoring_graph
-        return ScoringGraph(
-            tournament=self.tournament,
-            source=None,
-            league_kind=library.kind_of(league),
-            name=f"{league.name} · scoring graph",
-            definition=overall.graph_of(league),
-        )
+        """The league's own graph (a league from before graphs came with the league gets one now)."""
+        return library.ensure_graph(self.graph_league)
 
     def rule_set(self):
         return self.item
@@ -184,25 +171,6 @@ class ScoringGraphEditMixin(RankingPageMixin, ScoringEditorMixin):
         if action == "start_from":
             return self.start_from(request)
         return ScoringEditorMixin.post(self, request, *args, **kwargs)
-
-    def do_save(self, request, item, graph):
-        """The first Save of a league with no graph row of its own makes the row (under the
-        tournament lock); nothing is made when the draft is refused or changes nothing."""
-        if item.pk is not None:
-            return super().do_save(request, item, graph)
-        base = request.POST.get("base_hash", "")
-        graph_model.normalize_binds(graph)
-        found = self.problems_of(item, graph)
-        if base != content_hash(item.definition):
-            return self.page(item, graph=graph, status=400, page_errors=[STALE], base_hash=base)
-        if errors(found):
-            return self.page(item, graph=graph, status=400, found=found, base_hash=base)
-        if graph_model.canonical(graph) == graph_model.canonical(item.definition):
-            messages.info(request, "Nothing to save: there are no changes.")
-        else:
-            library.store_graph(self.graph_league, graph, source=item.source)
-            messages.success(request, self.saved_message())
-        return redirect(request.get_full_path())
 
     def update_from_library(self, request):
         try:
@@ -257,8 +225,6 @@ class ScoringGraphEditMixin(RankingPageMixin, ScoringEditorMixin):
 
 def _graph_text(league, own) -> str:
     """Where the league's graph comes from, and whether the league changed it."""
-    if own is None:
-        return "Bundled graph of its sport, no graph of its own yet"
     if own.source is None:
         return "Own graph (no library graph)"
     try:
@@ -274,7 +240,7 @@ def _graph_text(league, own) -> str:
 
 def _problem_count(league, own) -> int:
     """The errors of the league's graph plus the notes about its parts."""
-    graph = overall.graph_of(league) if own is None else adopt.bind(own.definition, league)
+    graph = adopt.bind(own.definition, league)
     try:
         found = errors(check(graph_model.read(graph)))
     except graph_model.GraphFormatError:
@@ -293,17 +259,12 @@ class ScoringGraphListMixin(RankingPageMixin):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         shown = self.filtered(ctx)
-        own = {
-            s.league_id: s.scoring_graph
-            for s in RankingSettings.objects.filter(league__in=shown).select_related(
-                "scoring_graph__source"
-            )
-        }
+        own = {league.pk: library.ensure_graph(league) for league in shown}
         ctx["cards"] = rows = [
             {
                 "league": league,
-                "graph": _graph_text(league, own.get(league.pk)),
-                "problems": _problem_count(league, own.get(league.pk)),
+                "graph": _graph_text(league, own[league.pk]),
+                "problems": _problem_count(league, own[league.pk]),
                 "edit_url": self.graph_tab_url(league),
             }
             for league in shown

@@ -1,23 +1,20 @@
-"""Starting a league from a library graph, and fitting the bundled graph to a league.
+"""A library graph for a league: bind the graph's roles and templates to the league's parts.
 
 A library graph is written for a typical league (``run#1``, ``document#1``..``#3``, ``interview#1``,
-``gameplay``) or names a document by its template (``document#<uid>``, ``templates.py``).
-
-* ``bind`` (a library graph to a league: copy, Start from, Update from library, and every read of a
-  league's stored graph): the graph stays exactly as written. Only the *binding* of a node that
-  names a role or a template changes: its ``part`` becomes the league's document, interview or stage
-  (and its question list is read from that rubric). A role the league has no part for stays: the node
-  is unlinked, shown with "None" and an error (``templates.unlinked_problems``), and scores 0.
-* ``adopt`` (the bundled graph of a league that has none of its own): the graph is fitted to the
-  league's parts: roles with no part go with their chains, parts the graph lacks get an unwired
-  chain, nodes are renamed to the part names.
+``gameplay``) or names a document by its template (``document#<uid>``, ``templates.py``). ``bind``
+(a library graph to a league: when the league is added, Start from, Update from library, and every
+read of the league's stored graph) leaves the graph exactly as written. Only the *binding* of a node
+that names a role or a template changes: its ``part`` becomes the league's document, interview or
+stage (and its question list is read from that rubric). A role the league has no part for stays: the
+node is unlinked, shown with "None" and an error (``templates.unlinked_problems``), and scores 0.
+``add_missing`` and ``merge_questions`` are "Add the missing parts" of the editor.
 """
 
 import copy
 from collections import Counter
 
 from core.rule_graph import model, upgrade
-from core.rule_graph.catalogue import form_questions, ports_of, weighted_entries
+from core.rule_graph.catalogue import form_questions
 from documents.graphs import bundled
 from documents.graphs.bundled import ROLE, ROW, TEMPLATE_ROLE, slug
 from documents.graphs.parts import (
@@ -132,104 +129,6 @@ def _ids_of(graph, prefix) -> list[str]:
     return [
         n["id"] for n in graph["nodes"] if n["id"] == prefix or n["id"].startswith(prefix + "_")
     ]
-
-
-def _rebind(graph, bindings) -> None:
-    """Make the nodes of each bound role the nodes of its part (all at once, so roles may swap
-    numbers): the ``part`` setting, the labels, the ids and the weights entries."""
-    moves = {role: part for role, part in bindings.items() if part is not None and part.key != role}
-    ids, entries = {}, {}
-    for role, part in moves.items():
-        old, new = slug(role), slug(part.key)
-        entries[old] = (new, part.label)
-        role_label = next((n["label"] for n in item_nodes(graph, role)), "")
-        for node in graph["nodes"]:
-            carrier = node["type"] in ITEMS and node["settings"].get("part") == role
-            owned = node["id"] == old or node["id"].startswith(old + "_")
-            if owned:
-                ids[node["id"]] = new + node["id"][len(old) :]
-            if (carrier or owned) and role_label:
-                node["label"] = node["label"].replace(role_label, part.label)
-    for node in graph["nodes"]:
-        for role, part in moves.items():
-            if node["type"] in ITEMS and node["settings"].get("part") == role:
-                node["settings"]["part"] = part.key
-        if node["type"] == "weighted":
-            for entry in weighted_entries(node):
-                if entry["key"] in entries:
-                    entry["key"], entry["label"] = entries[entry["key"]]
-    for node in graph["nodes"]:
-        node["id"] = ids.get(node["id"], node["id"])
-    for link in graph["links"]:
-        for end in (link["from"], link["to"]):
-            end["node"] = ids.get(end["node"], end["node"])
-            if end["port"].startswith("in.") and end["port"][3:] in entries:
-                end["port"] = "in." + entries[end["port"][3:]][0]
-
-
-def _cascade(graph, doomed: set[str]) -> set[str]:
-    """``doomed`` and every node then left with fewer links on an input than the port needs."""
-    doomed = set(doomed)
-    while True:
-        fed: dict = {}
-        for link in graph["links"]:
-            if link["from"]["node"] not in doomed and link["to"]["node"] not in doomed:
-                key = (link["to"]["node"], link["to"]["port"])
-                fed[key] = fed.get(key, 0) + 1
-        more = {
-            n["id"]
-            for n in graph["nodes"]
-            if n["id"] not in doomed
-            and n["type"] != "result"
-            and any(p.dir == "in" and p.min > fed.get((n["id"], p.id), 0) for p in ports_of(n))
-        }
-        if not more:
-            return doomed
-        doomed |= more
-
-
-def _bypass_picks(graph, doomed: set[str]) -> None:
-    """An If that was to pick between a typed-in score and a computed number (the typed-in
-    interview score) and lost the computed one: what it fed is fed by the typed-in score alone."""
-    for node in graph["nodes"]:
-        if node["type"] != "if" or node["id"] not in doomed:
-            continue
-        then = next(
-            (
-                link["from"]
-                for link in graph["links"]
-                if link["to"] == {"node": node["id"], "port": "then"}
-            ),
-            None,
-        )
-        if then is None or then["node"] in doomed:
-            continue
-        for link in graph["links"]:
-            if link["from"]["node"] == node["id"]:
-                link["from"] = dict(then)
-
-
-def _remove(graph, doomed: set[str]) -> None:
-    """Delete ``doomed`` and the weights entries that only they fed."""
-    lost = {
-        (link["to"]["node"], link["to"]["port"])
-        for link in graph["links"]
-        if link["from"]["node"] in doomed and link["to"]["node"] not in doomed
-    }
-    graph["nodes"] = [n for n in graph["nodes"] if n["id"] not in doomed]
-    graph["links"] = [
-        link
-        for link in graph["links"]
-        if link["from"]["node"] not in doomed and link["to"]["node"] not in doomed
-    ]
-    still = {(link["to"]["node"], link["to"]["port"]) for link in graph["links"]}
-    for node in graph["nodes"]:
-        if node["type"] == "weighted":
-            node["settings"]["entries"] = [
-                e
-                for e in weighted_entries(node)
-                if (node["id"], f"in.{e['key']}") not in lost - still
-            ]
 
 
 def _next_row(graph) -> int:
@@ -351,24 +250,5 @@ def bind(definition, league, parts=None) -> dict:
     for node in graph["nodes"]:
         if node["type"] in ITEMS and node["settings"].get("part") in moves:
             node["settings"]["part"] = moves[node["settings"]["part"]]
-    merge_questions(graph, parts)
-    return model.read(graph)
-
-
-def adopt(definition, league, parts=None) -> dict:
-    """A copy of the library graph ``definition`` for ``league``'s parts (``parts_of(league)``).
-    The graph is the bundled one, never a library row (``bind`` does those)."""
-    graph = copy.deepcopy(definition)
-    parts = parts_of(league) if parts is None else parts
-    bindings = _bindings(graph, parts, made_from(league))
-    doomed = set()
-    for role, part in bindings.items():
-        if part is None:
-            doomed |= {n["id"] for n in carriers_of(graph, role)}
-    doomed = _cascade(graph, doomed)
-    _bypass_picks(graph, doomed)
-    _remove(graph, doomed)
-    _rebind(graph, bindings)
-    add_missing(graph, parts)
     merge_questions(graph, parts)
     return model.read(graph)

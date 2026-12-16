@@ -10,7 +10,7 @@
 {% if score_error %}<div class="alert alert-danger" role="alert">{{ score_error }}</div>{% endif %}
 <p class="muted">One graph turns every score source of {{ graph_league.name }} into its ranking score; saving changes scores from now on.</p>
 {% card title="Library graph" id="rg-library-card" %}
-  <p class="mb-2">{% if source %}Based on <strong>{{ source.name }}</strong> ({{ source.year }}). Editing this graph never changes the library, and the library changing never changes this graph.{% elif rule_set.pk %}Not made from a library graph.{% else %}{{ graph_league.abbrev }} has no graph of its own yet: it is scored with the bundled graph of its sport. A library graph only counts once you start from it here.{% endif %}{% if not rule_set.pk %} The first Save keeps it as {{ graph_league.abbrev }}'s own graph.{% endif %}</p>
+  <p class="mb-2">{% if source %}Based on <strong>{{ source.name }}</strong> ({{ source.year }}). Editing this graph never changes the library, and the library changing never changes this graph.{% else %}Not made from a library graph: the site library had none for this kind of league when {{ graph_league.abbrev }} was added, so it started with only the Score node. Wire the parts into it, or start from a library graph.{% endif %}</p>
   {% if writable %}
   <div class="d-flex flex-wrap gap-4 align-items-end">
     {% if source %}

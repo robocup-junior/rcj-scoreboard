@@ -64,7 +64,7 @@ def kind_of(league) -> str:
 
 def rows_for(league) -> list[ScoringGraph]:
     """The library graphs a league may start from: those of its catalog league. Empty when there is
-    none: the league then starts from the bundled graph of its sport."""
+    none: the league then starts from the empty graph."""
     return list(library_rows().filter(league_kind=kind_of(league)).order_by("-year", "name"))
 
 
@@ -134,16 +134,17 @@ def copy_to_league(row: ScoringGraph, league) -> ScoringGraph:
 
 
 def ensure_graph(league) -> ScoringGraph:
-    """The league's own graph; else a copy of the first library graph of its kind (the bundled
-    library is loaded when it is empty), else the bundled graph of its sport fitted to the league."""
+    """The league's own graph; else it is made now: a copy of the first library graph of the
+    league's kind (``copy_to_league``: only its roles and templates bound to the league's parts),
+    or, when the library has none for that kind, the empty graph (only the Score node, nothing
+    wired). A new league gets it when it is added (``documents.apps``); a league from before that
+    gets it the first time its graph is read. Nothing is loaded into an empty library."""
     settings = RankingSettings.objects.filter(league=league).select_related("scoring_graph").first()
     if settings is not None and settings.scoring_graph_id:
         return settings.scoring_graph
-    if not library_rows().exists():
-        load_bundled()
     if (row := start_row(league)) is not None:
         return copy_to_league(row, league)
-    return store_graph(league, adopt.adopt(bundled.default_definition(league), league))
+    return store_graph(league, bundled.empty_graph(_own_name(league)))
 
 
 def update_from_library(league) -> ScoringGraph:

@@ -218,7 +218,7 @@ class DocumentSettings(models.Model):
 
 class RankingSettings(models.Model):
     """One league's ranking settings: its scoring graph (``documents.graphs``), a copy of a library
-    graph. No row, or no graph: the bundled graph of the league's kind, built from its parts."""
+    graph; a league has one from the moment it is added (``documents.graphs.library.ensure_graph``)."""
 
     league = models.OneToOneField(
         "core.League", on_delete=models.CASCADE, related_name="ranking_settings"
