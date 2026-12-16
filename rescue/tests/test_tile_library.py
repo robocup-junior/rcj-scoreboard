@@ -125,7 +125,9 @@ def test_a_marker_keeps_any_angle_and_is_drawn_turned_by_it():
     )
     assert turned["angle"] == 33.46 and upright["angle"] == 180
     assert 'transform="rotate(33.46 100 100)"' in drawing.to_svg([turned])
-    assert "transform" not in drawing.to_svg([upright])  # a square turned by a half turn is the same
+    assert "transform" not in drawing.to_svg(
+        [upright]
+    )  # a square turned by a half turn is the same
     # a marker turned 45 degrees has a corner straight above its centre
     corners = drawing.marker_corners({"points": [[100, 100]], "angle": 45})
     assert min(y for _, y in corners) == pytest.approx(100 - 25 / 2 * 2**0.5)
@@ -759,7 +761,9 @@ def test_a_marker_beside_a_slanting_line_lies_parallel_to_it_and_touches_its_edg
 
 
 def test_a_marker_on_an_arc_faces_along_the_circle_s_tangent_at_that_point():
-    arc = shape("arc", [(50, 150), (150, 50), (250, 150)])  # a circle of radius 100 about (150, 150)
+    arc = shape(
+        "arc", [(50, 150), (150, 50), (250, 150)]
+    )  # a circle of radius 100 about (150, 150)
     for pointer in ((80, 70), (150, 30), (230, 80)):
         spot = markers.snap_marker(drawing.canonical_shapes([arc]), pointer)
         mx, my = spot["point"]
