@@ -363,11 +363,11 @@ entered in it before are not carried over.
 Rescue `0002_map_builder_tiles_element_types_layouts` adds `RescueRuleSet.layout` and
 `RescueRuleSetVersion.layout` (JSON, default empty: the judge-screen layout is generated from the
 rules until somebody stores one), `RescueMap.course_check` (JSON, default empty), the tile library
-(`RescueTileDesign`) and the element library (`RescueElementType`), and drops
-`RescueMap.duration_seconds` (a run's length comes from its round or its stage's rule set now).
-`migrate` does all of it; there is no data step. The libraries start empty: the site admin presses
-"Load the bundled tiles" and "Load the bundled types". Reversing the migration re-creates
-`duration_seconds` at its default (480); the values it held are not restored.
+(`RescueTileDesign`) and the element library (`RescueElementType`). `migrate` does all of it; there
+is no data step, and nothing is dropped: `RescueMap.duration_seconds` stays as an unused column (a
+run's length comes from its round or its stage's rule set now), to be dropped by a follow-up PR once
+no release reads it. The libraries start empty: the site admin presses "Load the bundled tiles" and
+"Load the bundled types". Reversing the migration removes the two tables and the three columns.
 
 ## Notes for the rounds-per-stage release (#582)
 

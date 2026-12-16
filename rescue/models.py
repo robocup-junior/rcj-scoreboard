@@ -139,6 +139,9 @@ class RescueMap(models.Model):
     width = models.PositiveSmallIntegerField(default=4, validators=[MinValueValidator(1)])
     length = models.PositiveSmallIntegerField(default=4, validators=[MinValueValidator(1)])
     height = models.PositiveSmallIntegerField(default=1, validators=[MinValueValidator(1)])
+    duration_seconds = models.PositiveIntegerField(  # unused since #666; drop in the follow-up PR
+        default=480, validators=[MinValueValidator(1)]
+    )
     is_finished = models.BooleanField(default=False)
     live_victims = models.PositiveSmallIntegerField(default=2, validators=[MinValueValidator(0)])
     dead_victims = models.PositiveSmallIntegerField(default=1, validators=[MinValueValidator(0)])
