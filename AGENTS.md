@@ -19,7 +19,14 @@
 
 ## Migrations
 
-- Production runs every migration, so a model change gets a new migration (`uv run python manage.py makemigrations`). Never edit, fold or delete a migration that is on `main`.
+- Every merge to `main` redeploys production, and `scripts/start-web.sh` runs `migrate` when the container starts, so a model change gets a new migration (`uv run python manage.py makemigrations`). Never edit, fold or delete a migration that is on `main`, and do not fold a change into `0001_initial`.
+- Do not squash migrations or reset the migration history. Production has already applied the migrations on `main`, and each merge deploys without anyone watching, so `migrate` has to succeed on that database with no manual step. The last reset (#556) needed a hand edit of `django_migrations` (docs/deploy.md § Notes for the migration reset release).
+- Until a maintainer deletes this bullet, a migration may be irreversible (no reverse operation, or `RunPython` without `reverse_code`), because production has no real tournament data yet. While the bullet is here, do not ask or guess whether that is still true.
+
+## Text posted to GitHub or Prehistoriq
+
+- Run every text you post to GitHub or Prehistoriq through the writing skill that `p9q writing` names, and follow its instructions. `p9q` is the Prehistoriq command-line tool (CONTRIBUTING.md § Record your check run on Prehistoriq). The rule covers pull request and issue titles and bodies, comments, review comments, replies, the commit messages you push (they end up in the squash commit on `main`), and Prehistoriq reports, shapes and stone answers. No exceptions, not for a one-line reply or an edit of text already posted.
+- If the writing check cannot run, do not post the text, even where `p9q` allows posting it marked `unavailable`. Fix the setup that `p9q` suggests, or tell the person who gave you the task.
 
 ## Tests in a feature PR
 
