@@ -138,11 +138,23 @@ def ensure_graph(league) -> ScoringGraph:
     league's kind (``copy_to_league``: only its roles and templates bound to the league's parts),
     or, when the library has none for that kind, the empty graph (only the Score node, nothing
     wired). A new league gets it when it is added (``documents.apps``); a league from before that
-    gets it the first time its graph is read. Nothing is loaded into an empty library."""
+    gets it the first time its graph is read, except in an archived tournament, which a read never
+    writes to: that league gets the same graph unsaved. Nothing is loaded into an empty library."""
     settings = RankingSettings.objects.filter(league=league).select_related("scoring_graph").first()
     if settings is not None and settings.scoring_graph_id:
         return settings.scoring_graph
-    if (row := start_row(league)) is not None:
+    row = start_row(league)
+    if league.tournament.is_archived:
+        return ScoringGraph(
+            tournament=league.tournament,
+            source=row,
+            league_kind=kind_of(league),
+            name=_own_name(league),
+            definition=adopt.bind(row.definition, league)
+            if row
+            else bundled.empty_graph(_own_name(league)),
+        )
+    if row is not None:
         return copy_to_league(row, league)
     return store_graph(league, bundled.empty_graph(_own_name(league)))
 

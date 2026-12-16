@@ -214,6 +214,22 @@ def test_a_league_from_before_graphs_gets_its_graph_the_first_time_it_is_read(
     assert own_graph(ir_league).source == row  # the library graph of its kind, then its own
 
 
+def test_an_archived_tournament_shows_a_league_without_a_graph_row_and_writes_nothing(
+    host_client, tournament, ir_league, row
+):
+    RankingSettings.objects.filter(league=ir_league).delete()
+    ScoringGraph.objects.filter(tournament=tournament).delete()
+    tournament.is_archived = True
+    tournament.save()
+
+    response = host_client.get(tab_url(tournament, ir_league))
+
+    assert response.status_code == 200
+    assert overall.evaluate(ir_league).defined  # scored with the library graph, unsaved
+    assert not RankingSettings.objects.filter(league=ir_league).exists()
+    assert not ScoringGraph.objects.filter(tournament=tournament).exists()
+
+
 def test_a_league_of_a_kind_the_library_lacks_gets_the_empty_graph(tournament):
     ScoringGraph.objects.filter(tournament__isnull=True).delete()
 

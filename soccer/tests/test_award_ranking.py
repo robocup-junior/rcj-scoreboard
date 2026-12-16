@@ -210,3 +210,17 @@ def test_an_undefined_score_gives_no_total_and_no_rank_but_a_hand_set_total_stil
         ("First", 7, 1),
         ("Second", None, None),
     ]
+
+
+def test_a_stored_graph_that_cannot_be_read_gives_an_undefined_ranking_not_an_error(league):
+    from documents.models import RankingSettings
+
+    team = TeamFactory(league=league, name="Only")
+    stored = RankingSettings.objects.get(league=league).scoring_graph
+    stored.definition = {"version": 1, "nodes": "not a list", "links": []}
+    stored.save()
+
+    ranking = ar.award_ranking(league)
+
+    assert ranking.defined is False and "cannot be read" in ranking.error
+    assert [(r.team, r.total, r.rank) for r in ranking.rows] == [(team, None, None)]

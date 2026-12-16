@@ -307,6 +307,8 @@ def run(league, graph, parts, pv, team_ids, problem="") -> Evaluated:
             )
         elif not result_is_wired(graph):
             totals = None
+    for team in team_ids:
+        outputs.setdefault(team, {})  # a graph that could not be worked out has no values
     return Evaluated(
         parts,
         graph,
