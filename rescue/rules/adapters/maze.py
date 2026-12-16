@@ -33,56 +33,70 @@ def _as_dict(value):
 MAX_COUNT = 1_000
 
 
-def _flag(value) -> bool:
-    if not isinstance(value, bool):
+def _flag(value, strict) -> bool:
+    if strict and not isinstance(value, bool):
         raise InvalidJudgeLog
-    return value
+    return bool(value)
 
 
-def _count(value) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= MAX_COUNT:
+def _count(value, strict) -> int:
+    if strict:
+        if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= MAX_COUNT:
+            raise InvalidJudgeLog
+        return value
+    return min(map_count(value), MAX_COUNT)
+
+
+def _per_edge(value, clean, strict) -> dict:
+    if not isinstance(value, dict):
+        if strict:
+            raise InvalidJudgeLog
+        return {}
+    if strict and any(edge not in EDGES for edge in value):
         raise InvalidJudgeLog
-    return value
+    return {edge: clean(item, strict) for edge, item in value.items() if edge in EDGES}
 
 
-def _per_edge(value, clean) -> dict:
-    if not isinstance(value, dict) or any(edge not in EDGES for edge in value):
-        raise InvalidJudgeLog
-    return {edge: clean(item) for edge, item in value.items()}
-
-
-def clean_tile_events(events) -> dict:
-    """One tile's events as the stock screen sends them, or :class:`InvalidJudgeLog`: the scored
-    terrain flags (true or false), ``blue_visits`` (a whole number from 0 to :data:`MAX_COUNT`),
-    ``scored_victims`` (an edge's flag) and ``rescue_kits`` (an edge's whole number). Whatever else
-    is in the log is never stored, so a log never carries anything but numbers and flags."""
+def clean_tile_events(events, *, strict=True) -> dict:
+    """One tile's events: the scored terrain flags, ``blue_visits``, ``scored_victims`` (an edge's flag)
+    and ``rescue_kits`` (an edge's count). Only those are kept, so a log never holds anything but
+    numbers and flags. ``strict`` (a judge's post): a value that is no flag or no whole number from 0
+    to :data:`MAX_COUNT`, or any other key, is :class:`InvalidJudgeLog`. Not strict (a log stored
+    before, scored again): other keys are dropped and counts read as ever (junk is 0)."""
     if not isinstance(events, dict):
         raise InvalidJudgeLog
+    flags = {f"scored_{flag}" for flag in MAZE_ITEMS}
     cleaned = {}
     for key, value in events.items():
-        if key in {f"scored_{flag}" for flag in MAZE_ITEMS}:
-            cleaned[key] = _flag(value)
+        if key in flags:
+            cleaned[key] = _flag(value, strict)
         elif key == "blue_visits":
-            cleaned[key] = _count(value)
+            cleaned[key] = _count(value, strict)
         elif key == "scored_victims":
-            cleaned[key] = _per_edge(value, _flag)
+            cleaned[key] = _per_edge(value, _flag, strict)
         elif key == "rescue_kits":
-            cleaned[key] = _per_edge(value, _count)
-        else:
+            cleaned[key] = _per_edge(value, _count, strict)
+        elif strict:
             raise InvalidJudgeLog
     return cleaned
 
 
-def observe(run_map, payload):
-    """``(values by bind, judge log)`` of one Maze run. Raises :class:`InvalidJudgeLog`."""
+def observe(run_map, payload, *, strict=True):
+    """``(values by bind, judge log)`` of one Maze run. Raises :class:`InvalidJudgeLog`. ``strict`` is for
+    what a judge posts; a log stored before and scored again is read leniently (see
+    :func:`clean_tile_events`)."""
     definition = editor_definition(run_map)
     raw_tiles = payload.get("tiles")
     if raw_tiles is not None and not isinstance(raw_tiles, dict):
         raise InvalidJudgeLog
     tile_keys = {key for key, _tile in ordered_scoring_tiles(definition)}
-    if any(key not in tile_keys for key in raw_tiles or {}):
+    if strict and any(key not in tile_keys for key in raw_tiles or {}):
         raise InvalidJudgeLog
-    events_by_key = {key: clean_tile_events(events) for key, events in (raw_tiles or {}).items()}
+    events_by_key = {
+        key: clean_tile_events(events, strict=strict)
+        for key, events in (raw_tiles or {}).items()
+        if key in tile_keys
+    }
     items: dict[str, list[dict]] = {kind: [] for kind in MAZE_ITEMS}
     blue, victim_rows = [], []
 

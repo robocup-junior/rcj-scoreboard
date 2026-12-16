@@ -146,7 +146,9 @@ def plan(stage, *, run_ids=None, judged=False, include_signed=False, maps=None) 
             run.map = maps[run.map_id]
         try:
             new = (
-                compute_from_inputs(run, log) if v2 else compute(run, payload, rule_set.definition)
+                compute_from_inputs(run, log)
+                if v2
+                else compute(run, payload, rule_set.definition, stored=True)
             )
         except InvalidJudgeLog:
             rows.append(Row(run, None, "Its judge log no longer fits the map"))

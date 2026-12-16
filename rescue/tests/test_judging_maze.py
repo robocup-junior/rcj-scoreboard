@@ -125,6 +125,26 @@ def test_judge_maze_refuses_a_tile_value_that_is_no_whole_number_or_flag(client,
     assert not run.judge_log
 
 
+def test_a_stored_log_with_old_noise_in_it_is_still_scored_again_and_comes_out_clean(client):
+    """Logs saved before the strict reading may hold ``is_linear``, a count that is no number or a
+    tile the map lost: re-scoring reads them as it always did and stores only numbers and flags."""
+    from rescue.rules import rescore
+
+    _resp, run = _post_maze(client, {"tiles": {"1,1,0": {"scored_checkpoint": True}}})
+    run.judge_log = {
+        "tiles": {
+            "1,1,0": {"scored_checkpoint": True, "is_linear": False, "blue_visits": "abc"},
+            "9,9,0": {"scored_checkpoint": True},
+        },
+        "LoPs": "x",
+    }
+    run.save()
+    (row,) = [r for r in rescore.plan(run.stage, run_ids=[run.pk], judged=True) if r.run == run]
+    assert row.new is not None, row.why
+    assert row.new["score"] == run.score  # the checkpoint still counts, the noise counts nothing
+    assert row.new["judge_log"]["tiles"] == {"1,1,0": {"scored_checkpoint": True, "blue_visits": 0}}
+
+
 def test_judge_maze_refuses_a_tile_the_map_does_not_have(client):
     resp, run = _post_maze(client, {"tiles": {"<img>": {"scored_checkpoint": True}}})
     assert "judge" in resp.url and run.status == RescueRun.Status.PENDING
