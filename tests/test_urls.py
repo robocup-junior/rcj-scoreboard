@@ -343,6 +343,9 @@ EXPECTED_GATES = {
         "tournament:applications_settings",
         "tournament:person_delete",
         "tournament:application_delete",
+        "tournament:onsite",
+        "tournament:onsite_catering",
+        "tournament:onsite_points",
         "tournament:person_edit",
         "tournament:past_event_create",
         "tournament:past_event_delete",
@@ -565,6 +568,7 @@ EXPECTED_GATES = {
         "portal:home",
     },
     "SiteAdminRequiredMixin": {
+        "core:checkin_points",
         "inspection:library",
         "inspection:library_edit",
         "rescue_rules:library",
