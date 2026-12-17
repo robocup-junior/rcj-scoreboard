@@ -66,7 +66,8 @@ class VolunteerDataView(LoginRequiredVisibleMixin, TemplateView):
             if person is not None:  # without an application there is nothing to answer for
                 form = ConsentForm(request.POST, tournament=tournament, person=person)
                 refused = tournament.is_archived and form.withdraw_only()
-                if form.is_valid():
+                # Disabled boxes are not an answer. Only a withdrawal can change an archive.
+                if form.is_valid() and (not tournament.is_archived or form.has_changed()):
                     changed = record_answers(person, **form.consent_answers())
         if form is not None and form.errors:
             # Its one error: the notice changed while the page was open. The page comes back

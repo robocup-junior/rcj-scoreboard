@@ -57,7 +57,10 @@ def test_a_reply_is_sent_to_the_asker_and_the_enquiry_stops_waiting(
     assert (reply.kind, reply.author, reply.body) == ("out", host, "Behind the hall.")
 
 
-def test_a_reply_names_the_mailbox_as_the_address_to_answer(host_client, enquiry):
+def test_a_reply_names_the_mailbox_as_the_address_to_answer(host_client, enquiry, settings):
+    settings.ENQUIRY_MAILBOXES = {
+        "help@example.org": {"host": "imap.example.org", "tournament_ids": [enquiry.tournament_id]}
+    }
     EnquiryMailbox.objects.create(tournament=enquiry.tournament, address="help@example.org")
 
     _reply(host_client, enquiry)
@@ -117,9 +120,30 @@ def test_the_reply_is_sent_after_the_tournament_lock_is_released(host_client, en
     assert enquiry.messages.get(kind="out").outbound.status == OutboundEmail.Status.SENT
 
 
-def test_a_reply_left_unsent_by_a_crash_is_sent_by_the_outbox_later(host, enquiry, settings):
+@pytest.mark.parametrize(
+    ("action", "follow_up", "status"),
+    [
+        ("reply", False, Status.IN_PROGRESS),
+        ("reply_resolve", False, Status.RESOLVED),
+        ("reply_resolve", True, Status.OPEN),
+    ],
+)
+def test_a_reply_left_unsent_by_a_crash_is_sent_by_the_outbox_later(
+    host_client, enquiry, settings, monkeypatch, action, follow_up, status
+):
     settings.PUBLIC_BASE_URL = "https://scores.example.org"
-    reply = service.queue_reply(enquiry, host, "Behind the hall.")
+
+    # Interrupt the request after committing the reply, before contacting the mail server.
+    def crash(*args, **kwargs):
+        raise RuntimeError("interrupted")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(service, "deliver_reply", crash)
+        with pytest.raises(RuntimeError, match="interrupted"):
+            _reply(host_client, enquiry, action)
+    reply = enquiry.messages.get(kind="out")
+    if follow_up:
+        service.add_inbound(enquiry, from_email="ada@example.org", body="Which entrance?")
 
     outbox.drain()
     assert mail.outbox == []  # still claimed by the request that queued it
@@ -129,6 +153,38 @@ def test_a_reply_left_unsent_by_a_crash_is_sent_by_the_outbox_later(host, enquir
     assert sent.extra_headers["Message-ID"] == reply.message_id
     reply.outbound.refresh_from_db()
     assert reply.outbound.status == OutboundEmail.Status.SENT
+    enquiry.refresh_from_db()
+    assert (enquiry.status, enquiry.awaits_staff) == (status, follow_up)
+
+
+def test_recovering_an_old_resolve_does_not_override_a_newer_reply(host, enquiry, settings):
+    settings.PUBLIC_BASE_URL = "https://scores.example.org"
+    service.queue_reply(enquiry, host, "We found parking.", resolve=True)
+    service.deliver_reply(service.queue_reply(enquiry, host, "We still need the licence plate."))
+
+    outbox.drain(now=timezone.now() + outbox.CLAIM_TTL + datetime.timedelta(minutes=1))
+
+    enquiry.refresh_from_db()
+    assert len(mail.outbox) == 2
+    assert (enquiry.status, enquiry.awaits_staff) == (Status.IN_PROGRESS, False)
+
+
+def test_outbox_does_not_send_a_reply_to_a_mailbox_that_changed_hands(host, enquiry, settings):
+    settings.PUBLIC_BASE_URL = "https://scores.example.org"
+    address = "help@example.org"
+    settings.ENQUIRY_MAILBOXES = {
+        address: {"host": "imap.example.org", "tournament_ids": [enquiry.tournament_id]}
+    }
+    EnquiryMailbox.objects.create(tournament=enquiry.tournament, address=address)
+    reply = service.queue_reply(enquiry, host, "Behind the hall.")
+    settings.ENQUIRY_MAILBOXES = {}
+
+    outbox.drain(now=timezone.now() + outbox.CLAIM_TTL + datetime.timedelta(minutes=1))
+
+    assert not mail.outbox
+    enquiry.refresh_from_db()
+    reply.outbound.refresh_from_db()
+    assert enquiry.awaits_staff and reply.outbound.status == OutboundEmail.Status.DROPPED
 
 
 def test_a_reply_is_shown_as_text_never_as_html(host_client, enquiry):

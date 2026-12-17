@@ -1,7 +1,10 @@
 {% comment %} The privacy notice with its tick and the two opt-in boxes (core.forms.consent), on the
   volunteer application and on the volunteer's own "Your data" page. Needs ``form``. The notice is
   text the staff typed: it is escaped, and only its line breaks are kept. {% endcomment %}
+{% load tz %}
 {% if form.notice %}
+  {% firstof join_tournament.timezone tournament.timezone as notice_zone %}
+  {% timezone notice_zone %}
   <div class="border rounded p-2 mb-2" data-privacy-notice>{{ form.notice.body|linebreaksbr }}</div>
   {% if form.notice_confirmed_at %}
     <p class="form-text mt-0" data-notice-confirmed>You confirmed this notice on {{ form.notice_confirmed_at|date:"j M Y" }}.</p>
@@ -9,6 +12,7 @@
     {% if form.notice_earlier_at %}<p class="form-text mt-0" data-notice-changed>This notice changed since you confirmed it on {{ form.notice_earlier_at|date:"j M Y" }}.</p>{% endif %}
     {% if "privacy_notice" in form.fields %}<input type="hidden" name="shown_notice" value="{{ form.notice_token }}">{% include "people/_check.html" with field=form.privacy_notice %}{% endif %}
   {% endif %}
+  {% endtimezone %}
 {% endif %}
 <fieldset class="mt-3">
   <legend class="form-label">Your choice</legend>

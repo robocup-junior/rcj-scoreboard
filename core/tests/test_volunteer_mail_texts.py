@@ -33,6 +33,7 @@ from core.tests.factories import (
     UserFactory,
     make_applicant,
 )
+from core.tests.volunteer_form_helpers import TICK
 from tests.audit_guard import unlogged_writes
 from tests.helpers import give_permission
 
@@ -144,6 +145,13 @@ class TestAcceptanceMail:
         assert mail.to_email == person.user.email
         assert Purpose.ACCEPTED in mail.types
 
+    @pytest.mark.parametrize("offered", [True, False])
+    def test_a_plain_referee_grant_counts_as_acceptance_only_if_offered(self, tournament, offered):
+        role = RoleFactory(tournament=tournament, is_referee=True)
+        person = make_applicant(tournament=tournament, referee=offered)
+        (mail,) = acceptance_mails(person, [role])
+        assert (Purpose.ACCEPTED if offered else Purpose.ROLE_ASSIGNED) in mail.types
+
     def test_a_role_with_its_own_text_sends_that_text(self, tournament):
         _set_text(tournament, Purpose.ROLE_ASSIGNED, "Your roles", "<p>Roles</p>")
         own = MailTemplateFactory(
@@ -153,7 +161,9 @@ class TestAcceptanceMail:
             html_body="<p>Bring a whistle</p>",
         )
         league = LeagueFactory(tournament=tournament, name="Lightweight")
-        referee = RoleFactory(tournament=tournament, league=league, acceptance_template=own)
+        referee = RoleFactory(
+            tournament=tournament, league=league, is_referee=True, acceptance_template=own
+        )
         helper, runner = RoleFactory(tournament=tournament), RoleFactory(tournament=tournament)
         person = make_applicant(tournament=tournament)
 
@@ -308,7 +318,9 @@ class TestMailRecord:
         code = JoinLink.create_for(tournament, label="Helpers Saturday").code
         joiner = UserFactory()
         client.force_login(joiner)
-        client.post(reverse("core:join_code", args=[code]), {"first_name": "G", "last_name": "H"})
+        client.post(
+            reverse("core:join_code", args=[code]), {"first_name": "G", "last_name": "H", **TICK}
+        )
         # The same text as an application from the volunteer form, sent at once.
         [received] = OutboundEmail.objects.filter(tournament=tournament)
         assert Purpose.APPLICATION_RECEIVED in received.types

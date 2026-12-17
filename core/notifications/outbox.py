@@ -417,11 +417,13 @@ def _send_one(mail: OutboundEmail, connection, now, result: DrainResult) -> None
     mail.record_event("retry" if mail.events else "queued")
     send_outbound_email(mail, connection=connection, headers=headers)
     settled = (Status.SENT, Status.ERROR)
-    if mail.status != Status.ERROR:
+    if mail.status == Status.DROPPED:
+        result.dropped += 1
+    elif mail.status != Status.ERROR:
         _finish(
             mail,
             only=settled,
-            sent_at=timezone.now(),
+            sent_at=mail.sent_at if mail.kind == Kind.ENQUIRY else timezone.now(),
             reason=TEST_MODE_REASON if settings.MAIL_TEST_MODE else "",
         )
         result.sent += 1

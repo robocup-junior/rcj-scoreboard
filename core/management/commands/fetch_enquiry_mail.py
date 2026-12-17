@@ -18,6 +18,7 @@ import logging
 from dataclasses import dataclass
 
 from django.core.management.base import BaseCommand
+from django.db import transaction
 from django.utils import timezone
 
 from core.archive import TournamentArchived
@@ -27,7 +28,7 @@ from core.enquiries.mailboxes import accounts, live_readers, read_addresses
 
 logger = logging.getLogger(__name__)
 
-NOT_CONFIGURED = "The deployment has no sign-in for this mailbox (ENQUIRY_MAILBOXES)."
+NOT_MARKED_READ = "The mailbox did not mark an e-mail read. The next run will try again."
 READ_FAILED = "The mailbox could not be read."
 NOT_HANDED_OVER = "The e-mail server did not hand the e-mail over."
 NOT_STORED = "The e-mail could not be stored ({error})."
@@ -50,20 +51,20 @@ class Run:
     reason: str = ""
 
 
-def fetch(address: str, account) -> Run:
+def fetch(address: str) -> Run:
     """Store the unread e-mails of the mailbox ``address`` and set aside the ones that cannot be
     processed."""
     run = Run()
-    if account is None:
-        run.error = NOT_CONFIGURED
+    if not live_readers(address).exists():
         return run
+    account = accounts()[address]
     try:
         with imap.open_mailbox(account) as mailbox:
             for uid, raw in mailbox.unread():
                 try:
                     if raw is None:
                         raise Unprocessable(NOT_HANDED_OVER)
-                    message = receive(address, raw)
+                    message = receive(address, raw, uid_key=mailbox.uid_key(uid))
                 except NoReader, TournamentArchived:
                     continue  # archived since the run began: the e-mail stays where it is
                 except Unprocessable as exc:
@@ -73,8 +74,9 @@ def fetch(address: str, account) -> Run:
                     # e-mail.
                     reason = NOT_STORED.format(error=type(exc).__name__)
                 else:
-                    mailbox.mark_read(uid)
                     run.stored += message is not None
+                    if not mailbox.mark_read(uid):
+                        run.error = NOT_MARKED_READ
                     continue
                 # One e-mail we cannot process must not block the ones behind it, and must not
                 # be tried on every run. It stays in the mailbox for a person to read.
@@ -88,9 +90,10 @@ def fetch(address: str, account) -> Run:
     return run
 
 
+@transaction.atomic
 def note_run(address: str, now, run: Run) -> None:
-    """Keep the outcome of this run on the mailbox of every tournament that reads ``address``."""
-    for row in live_readers(address):
+    """Don't write a run's results over those of a newly selected mailbox."""
+    for row in live_readers(address).select_for_update(of=("self",)):
         row.last_checked_at = now
         row.last_fetched = run.stored
         row.last_error = run.error[:300]
@@ -115,10 +118,9 @@ class Command(BaseCommand):
     help = "Read the tournaments' enquiry mailboxes and store new e-mails as enquiries."
 
     def handle(self, *args, **options):
-        configured = accounts()
         for address in read_addresses():
             try:
-                run = fetch(address, configured.get(address))
+                run = fetch(address)
             except Exception as exc:
                 # Whatever goes wrong with one mailbox, the next one is still read. The log
                 # names the error's type only: its text may quote the sign-in.

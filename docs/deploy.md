@@ -650,9 +650,27 @@ In addition to Django request counts and latencies, use these PromQL queries.
   tournament whose run fails is logged with its id and skipped; the others still get theirs.
   Until something calls it, held applications stay held past their hold and none of these
   mails go out.
-  **Enquiries by e-mail** (#690) are read by `python manage.py fetch_enquiry_mail`: it signs
-  in to each mailbox a live tournament reads, stores the unread e-mails as enquiries and
-  marks them read. It sends nothing. Run it every few minutes on a cron line of its own, for
+
+  **Enquiries by e-mail** (#690). Use a dedicated inbox. Keep `ENQUIRY_MAILBOXES` in the
+  deployment's private environment. For each address, put the tournament's numeric database
+  ID in `tournament_ids` (see `.env.portainer.example`). To find the IDs, run
+  `python manage.py shell -c "from core.models import Tournament; print(list(Tournament.objects.values_list('id', 'slug')))"`.
+  Use IDs from this deployment, not slugs. A missing, empty or invalid list disables the
+  address even if an organizer selected it before. Add the IDs to existing entries before
+  upgrading. Restart the web and mail processes after changing access.
+
+  To share one inbox, list only tournaments whose organizers agree to share incoming mail,
+  for example `"tournament_ids": [42, 57]`. Each organizer then selects that address on
+  **Enquiry mailbox**. Agree which tournament takes mail from unknown senders. If several
+  or none opt in, the one with the latest start date takes it. Before assigning an inbox to
+  another event, stop fetching and move the previous event's mail out of the selected
+  folder. A signed answer that cannot reach its original enquiry stays flagged in the inbox.
+
+  `python manage.py fetch_enquiry_mail` stores unread mail as enquiries and marks it read.
+  It sends nothing. **Test mode does not prevent IMAP changes.** If the server refuses to mark
+  a message read, the next run retries without storing it twice. For mail without a usable
+  Message-ID, the command uses the folder's IMAP UIDVALIDITY and the message UID.
+  Run it every few minutes on a cron line of its own, for
   example `*/5 * * * * docker exec <web> python manage.py fetch_enquiry_mail`, not chained to
   either command above: a mail server that hangs (each call gives up after 20 s)
   must not delay the notifications. A mailbox that cannot be read is noted on the
@@ -661,10 +679,18 @@ In addition to Django request counts and latencies, use these PromQL queries.
   fails) is set aside: it stays in the mailbox, unread, with the IMAP flag `\Flagged` (a
   star or a flag in a mail program), and later runs skip it. The same page shows how many
   are set aside and why. Removing the flag in a mail program makes the next run try the
-  e-mail again. The command also skips an unread e-mail that a person flagged by hand. The
-  mailboxes and their sign-in come from `ENQUIRY_MAILBOXES` (`.env.portainer.example`); a
-  tournament only picks one of the addresses. Until something calls the command, e-mails
-  stay unread in the mailbox and nothing is lost.
+  e-mail again. The command also skips an unread e-mail that a person flagged by hand.
+
+  Before rolling back enquiries, stop new replies and pause `fetch_enquiry_mail` and
+  `send_due_notifications`. Check pending replies against the mail server's delivery log.
+  Finish or cancel them on this version so the old worker cannot send them without their
+  reply headers. Back up the database to keep the enquiries and T-shirt settings. If reverting
+  to the application-flow version, reverse `core.0008_enquiries` with
+  `python manage.py migrate core 0007_application_flow` before starting the old code.
+  This drops enquiry data. Remove the fetch cron entry and `ENQUIRY_MAILBOXES`, then
+  restart the notification worker. A rollback cannot recall sent mail or restore IMAP flags.
+  Check the inbox in a mail client before handing it back to other readers.
+
   **Test mode:** unless `RCJ_PRODUCTION=1` is set, no mail is delivered: outgoing mail is
   marked sent with the reason "would have been sent (test mode)" and every signed-in user
   sees a "Test mode" strip. Without `PUBLIC_BASE_URL`, links in mail and calendar feeds use
