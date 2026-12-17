@@ -363,7 +363,13 @@ urlpatterns = [
     path("calendar/", calendar.CalendarView.as_view(), name="calendar"),
     path("screen/", venue_screen.VenueScreenView.as_view(), name="venue_screen"),
     path("screen/<slug:code>/", screens.SavedScreenView.as_view(), name="saved_screen"),
+    path("displays/show/", screens.ShowDisplayView.as_view(), name="show_display"),
     path("screens/", screens.ScreensView.as_view(), name="screens"),
+    path(
+        "screens/ready/public/",
+        screens.ReadyDisplayPublicView.as_view(),
+        name="screen_ready_public",
+    ),
     path("screens/new/", screens.ScreenCreateView.as_view(), name="screen_create"),
     path("screens/<int:pk>/edit/", screens.ScreenUpdateView.as_view(), name="screen_edit"),
     path("screens/<int:pk>/delete/", screens.ScreenDeleteView.as_view(), name="screen_delete"),
