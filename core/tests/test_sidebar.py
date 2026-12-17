@@ -424,6 +424,15 @@ def test_roles_link_for_organizers_and_a_committee(client, host_client, tourname
     assert client.get(roles).status_code == 200
 
 
+@pytest.mark.parametrize("tab", ["roles", "qualifications", "role_permissions"])
+def test_the_roles_item_is_active_on_every_roles_tab(host_client, tournament, tab):
+    roles = _people_links(tournament)["Roles"]
+    aside = sidebar_html(
+        host_client, reverse(f"tournament:{tab}", kwargs={"slug": tournament.slug})
+    )
+    assert re.search(rf'active"\s+href="{roles}"', aside)
+
+
 def test_a_committee_gets_everyone_but_not_join_links(client, tournament):
     links = _people_links(tournament)
     client.force_login(_committee(tournament))

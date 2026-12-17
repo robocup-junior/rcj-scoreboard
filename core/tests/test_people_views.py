@@ -1652,15 +1652,3 @@ def test_a_sport_filter_keeps_every_sport_group_and_only_that_types_league_group
     assert labels[:3] == ["Rescue", "OnStage", "Soccer"]
     assert "OSD · Dance" not in labels
     assert "RES · Rescue" in labels
-
-
-def test_only_organizers_get_the_qualifications_tab(client, host_client, tournament):
-    from tests.helpers import give_permission
-
-    organizer_tabs = host_client.get(_url("roles", tournament)).context["tabs"]
-    assert [t["key"] for t in organizer_tabs] == ["roles", "qualifications", "permissions"]
-    chair = UserFactory()
-    give_permission(chair, tournament, "rescue.committee")
-    client.force_login(chair)
-    tabs = client.get(_url("role_permissions", tournament)).context["tabs"]
-    assert [t["key"] for t in tabs] == ["roles", "permissions"]

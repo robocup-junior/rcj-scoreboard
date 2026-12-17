@@ -208,7 +208,7 @@ def people_links(snapshot, slug, view_name, application_count, *, slot_manager=F
     if Cap.TOURNAMENT_SETTINGS in caps and not slot_manager:
         items.append(("Join links", "join_links", ("join_link_", "join_warning_done")))
     if opens_roles_page(snapshot):
-        items.append(("Roles", "roles", ("role",)))
+        items.append(("Roles", "roles", ("role", "qualification")))
     namespace, _, page = (view_name or "").rpartition(":")
     return [
         {
