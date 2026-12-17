@@ -453,6 +453,8 @@ def test_the_create_form_copies_the_qualifications_and_requirements_but_no_value
         tournament=source, name="Field judge", description="Judges the runs."
     )
     referee = source.roles.get(is_referee=True, league=None)
+    referee.description = "Runs the matches."
+    referee.save(update_fields=["description"])
     for role, qualification, minimum in [
         (judge, licence, "Gold"),
         (referee, source.qualifications.get(name="Age"), "16"),
@@ -473,6 +475,7 @@ def test_the_create_form_copies_the_qualifications_and_requirements_but_no_value
         (referee.name, "Age", "16"),
     ]
     assert created.roles.get(name="Field judge").description == "Judges the runs."
+    assert created.roles.get(is_referee=True, league=None).description == "Runs the matches."
     assert not PersonQualification.objects.filter(qualification__tournament=created).exists()
 
 

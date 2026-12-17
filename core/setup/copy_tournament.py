@@ -464,7 +464,8 @@ def _copy_roles(source, target, leagues, report) -> dict[int, Role]:
     """The role list, never who holds a role. A role the target has already (a built-in role,
     made with the tournament) keeps the target's default choice, made on the create form. A
     built-in role is the target's role carrying the same permission set, or its general
-    referee role, whatever either is named. Returns each source role's pk -> the target's role."""
+    referee role, whatever either is named; it takes the source role's description. Returns each
+    source role's pk -> the target's role."""
     defaults = set(source.default_roles.values_list("pk", flat=True))
     roles = {}
     for role in source.roles.order_by("pk"):
@@ -474,6 +475,9 @@ def _copy_roles(source, target, leagues, report) -> dict[int, Role]:
         elif role.is_referee and role.league_id is None:
             builtin = target.roles.filter(is_referee=True, league=None).first()
         if builtin is not None:
+            if role.description:
+                builtin.description = role.description
+                builtin.save(update_fields=["description"])
             roles[role.pk] = builtin
             continue
         copy, created = Role.objects.get_or_create(
