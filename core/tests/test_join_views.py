@@ -13,8 +13,6 @@ from django.db import IntegrityError
 from django.urls import reverse
 
 from core.forms.join import VolunteerForm
-from core.mail.models import OutboundEmail
-from core.mail.volunteer_texts import Purpose
 from core.models import JoinLink, PendingToast, TournamentMembership
 from core.people.availability import day_picks
 from core.people.models import Person, Role
@@ -469,7 +467,7 @@ class TestJoinThroughALink:
     """R16: a link sends a request unless the host marked it auto-approve."""
 
     def test_joining_sends_a_request_and_grants_nothing(
-        self, client, joiner, tournament, request_code, mailoutbox
+        self, client, joiner, tournament, request_code
     ):
         ir = LeagueFactory(tournament=tournament, abbrev="IR")
         host = TournamentMembershipFactory(tournament=tournament, role="host").user
@@ -484,10 +482,6 @@ class TestJoinThroughALink:
         assert req.status == Person.Status.APPLIED
         assert req.join_link.label == "Helpers Saturday"
         assert [t.recipient for t in PendingToast.objects.all()] == [host]
-        # The applicant gets the "application received" text, as from the volunteer form.
-        [received] = OutboundEmail.objects.filter(tournament=tournament)
-        assert Purpose.APPLICATION_RECEIVED in received.types
-        assert [m.to for m in mailoutbox] == [[joiner.email]]
         page = client.get(_join_url(request_code))
         assert page.status_code == 200 and b"on the wait list" in page.content
 

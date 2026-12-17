@@ -56,6 +56,7 @@ WRITERS: dict[str, str] = {
     "core.StageRound": "tournament:stage_next_round",
     "core.StandingsTemplate": "tournament:league_standings_pdf",
     "core.TodoDismissal": "tournament:todo_dismiss",
+    "core.HiddenReadyDisplay": "tournament:screen_ready_public",  # the Public tick of a ready-made display
     "core.PlaceOverride": "soccer:place_override",
     "core.QualifyOverride": "soccer:place_override",
     "core.CalendarExportLink": "tournament:ical_link_create",

@@ -55,8 +55,6 @@ _EMPTY_NAV = {
     "display_name": None,
     "role_label": None,
     "nav_tournament_leagues": [],
-    # The sidebar Displays menu: the Soccer leagues, each with its "Next matches" screen.
-    "nav_next_matches_leagues": [],
     # The Leagues tree: one core.sports.NavSport per sport the tournament has.
     "nav_sports": [],
     # The current page sits in one of nav_sports' branches, which marks it there.
@@ -214,7 +212,7 @@ def people_links(
     if Cap.TOURNAMENT_SETTINGS in caps and not slot_manager:
         items.append(("Join links", "join_links", ("join_link_", "join_warning_done")))
     if opens_roles_page(snapshot) or junior_exec:
-        items.append(("Roles", "roles", ("role",)))
+        items.append(("Roles", "roles", ("role", "qualification")))
     namespace, _, page = (view_name or "").rpartition(":")
     return [
         {
@@ -317,7 +315,6 @@ def _tournament_context(user, slug, is_region_admin, request, match):
     )
     ctx = {
         "nav_tournament_leagues": leagues,
-        "nav_next_matches_leagues": [lg for lg in leagues if lg.league_type == League.Type.SOCCER],
         "nav_has_soccer": any(league.league_type == League.Type.SOCCER for league in leagues),
         "nav_sports": sport_tree(
             leagues,

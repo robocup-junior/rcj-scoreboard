@@ -233,9 +233,12 @@ TAGS: dict[str, Tags] = {
     "core.ApprovalGroup": _none(ACCESS, "an approver or junior execs group is tournament-wide"),
     "core.ApprovalGroupMember": _none(ACCESS, "a member of an approver or junior execs group"),
     "core.TodoDismissal": _none(SETUP, "the to-do list is shared by the whole tournament"),
-    "core.Screen": _none(SETUP, "a TV at the venue; its configurations may show any league"),
-    "core.ScreenGroup": _none(SETUP, "TVs that show the same pages, tournament-wide"),
-    "core.ScreenConfig": _none(SETUP, "a saved display choice, usually across several leagues"),
+    "core.Screen": _none(SETUP, "a TV at the venue; its displays may show any league"),
+    "core.ScreenGroup": _none(SETUP, "a TV group: TVs that show the same pages, tournament-wide"),
+    "core.ScreenConfig": _none(SETUP, "a display, usually across several leagues"),
+    "core.HiddenReadyDisplay": _none(
+        SETUP, "a ready-made display taken off the public page; room doors span every league"
+    ),
     "soccer.Match": Tags(
         GAMEPLAY,
         leagues=("stage__league_id",),
