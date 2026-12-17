@@ -10,7 +10,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0010_registration'),
+        ('core', '0011_volunteer_todo'),
     ]
 
     operations = [
@@ -28,6 +28,11 @@ class Migration(migrations.Migration):
             model_name='tournament',
             name='accommodation_total_beds',
             field=models.PositiveIntegerField(blank=True, help_text='The real beds: only the LOC can confirm more on a night, after a warning. Empty: the beds of the top-level blocks added up.', null=True, verbose_name='Total beds per night'),
+        ),
+        migrations.AddField(
+            model_name='tournament',
+            name='accommodation_night_beds',
+            field=models.JSONField(blank=True, default=dict),
         ),
         migrations.AddField(
             model_name='tournament',
@@ -50,6 +55,7 @@ class Migration(migrations.Migration):
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
                 ('name', models.CharField(max_length=60)),
                 ('beds', models.PositiveIntegerField(blank=True, null=True, verbose_name='Beds per night')),
+                ('night_beds', models.JSONField(blank=True, default=dict)),
                 ('is_default', models.BooleanField(default=False, verbose_name='Default')),
                 ('parent', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.CASCADE, related_name='children', to='core.accommodationblock')),
                 ('tournament', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='accommodation_blocks', to='core.tournament')),
@@ -83,11 +89,17 @@ class Migration(migrations.Migration):
                 ('decision_note', models.TextField(blank=True, default='')),
                 ('international_at', models.DateTimeField(blank=True, null=True)),
                 ('decided_at', models.DateTimeField(blank=True, null=True)),
+                ('change_nights', models.JSONField(blank=True, default=list)),
+                ('change_note', models.TextField(blank=True, default='')),
+                ('changed_at', models.DateTimeField(blank=True, null=True)),
+                ('role_blocks_seen', models.JSONField(blank=True, default=list)),
                 ('created_at', models.DateTimeField(auto_now_add=True)),
                 ('updated_at', models.DateTimeField(auto_now=True)),
                 ('block', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='requests', to='core.accommodationblock')),
                 ('decided_by', models.ForeignKey(blank=True, help_text='Who confirmed for the LOC, declined or sent the request back.', null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to=settings.AUTH_USER_MODEL)),
                 ('international_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to=settings.AUTH_USER_MODEL)),
+                ('change_block', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to='core.accommodationblock')),
+                ('changed_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to=settings.AUTH_USER_MODEL)),
                 ('person', models.OneToOneField(on_delete=django.db.models.deletion.CASCADE, related_name='accommodation', to='core.person')),
             ],
         ),

@@ -174,6 +174,18 @@ House style matches `rcj-slot-manager`.
   otherwise); `db` has a `pg_isready` healthcheck and `web` waits for
   it to be healthy.
 
+## Notes for the Cvent registration release (Shape 7)
+
+Migration core `0010_registration` adds the `core_registrationcase` table and two columns on
+`core_person` (`registration_support`, `symposium_attending`). Both columns default to false in
+the database, so the previous version can still add people after a rollback.
+
+To go back: the old code leaves the table in place, and a person with a Cvent case then cannot be
+deleted, nor their application or their tournament (the database refuses because of the case's
+row). Before deploying the revert, run `docker exec <web> python manage.py migrate core
+0009_onsite` on the new release. It drops the table with the cases and the two columns with the
+volunteers' answers.
+
 ## Notes for the backups release (#644)
 
 A tournament can set the date its five-minute backups start (`Tournament.goes_live_on`). Until the
@@ -471,9 +483,9 @@ pytest once with `--create-db`.
   longer public after deploy: the committee ticks the rounds to publish on the Ranking page's
   Runs tab and publishes the Overall ranking on its Overall tab.
 
-## Notes for the volunteer to-dos release (#721, migration core 0009)
+## Notes for the volunteer to-dos release (#721, migration core 0011)
 
-- **Deploy:** core `0009` adds the response times, the skip notes, the change times and the
+- **Deploy:** core `0011` adds the response times, the skip notes, the change times and the
   enquiry assignment times. It dates the enquiries assigned before the deploy to the deploy, so
   the timed work frees only those whose reply falls due after it.
 - **Revert:** keep this release's `templates/enquiries/detail.html` in the revert. The timed work
@@ -489,7 +501,7 @@ pytest once with `--create-db`.
   ```
 
   To drop the columns as well, run `docker exec <web> python manage.py migrate core
-  0008_volunteer_consent` on this release's image before the revert is deployed. That loses the
+  0010_registration` on this release's image before the revert is deployed. That loses the
   skip notes, the change times and the response times; the previous version reads none of them.
 
 ## Prometheus metrics

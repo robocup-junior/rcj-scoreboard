@@ -10,11 +10,12 @@ from django.contrib.messages import get_messages
 from django.core import mail
 from django.urls import reverse
 
+from core.forms.join import REGISTRATION_FIELDS
 from core.mail.models import MailTemplate
 from core.mail.volunteer_texts import ensure_volunteer_texts
 from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, ApprovalMode, Side
 from core.people.checklist import checklist
-from core.people.cvent_export import HEADERS, cvent_league
+from core.people.cvent_export import HEADERS, cvent_league, person_league
 from core.people.models import Person
 from core.people.registration_models import RegistrationCase
 from core.people.service import give_role
@@ -25,6 +26,7 @@ from core.tests.factories import (
     UserFactory,
     make_applicant,
 )
+from core.tests.join_link_discipline_boundary_helpers import setup_link
 from core.tests.retract_helpers import signed_in
 from core.tests.volunteer_form_helpers import TICK, volunteer_url, wishes
 from core.tests.volunteer_form_helpers import clear_cache as clear_cache
@@ -149,6 +151,26 @@ def test_league_names_take_cvents_form(name, expected):
     assert cvent_league(name) == expected
 
 
+def test_a_volunteer_with_roles_in_two_sports_has_no_one_league(tour):
+    rescue = LeagueFactory(tournament=tour, name="Rescue Line", league_type="rescue")
+    person = _accepted(tour)
+    give_role(person, RoleFactory(tournament=tour, league=rescue))
+    give_role(person, RoleFactory(tournament=tour, sport="soccer"))
+
+    assert person_league(person) == "RoboCupJunior"
+
+
+def test_recording_before_any_download_sends_nobody(intl, tour):
+    person = _accepted(tour, registration_support=True)
+
+    response = intl.post(_url(tour), {"action": "sent"})
+
+    assert [str(m) for m in get_messages(response.wsgi_request)] == [
+        "Download the Cvent file first."
+    ]
+    assert not RegistrationCase.objects.filter(person=person).exists()
+
+
 def test_confirming_sends_only_the_people_in_the_downloaded_file(intl, intl_user, tour):
     listed = _accepted(tour, registration_support=True)
     done = _accepted(tour, registration_support=True)
@@ -172,14 +194,6 @@ def test_confirming_sends_only_the_people_in_the_downloaded_file(intl, intl_user
     # The record used up the download: a second click records nothing.
     intl.post(_url(tour), {"action": "sent"})
     assert RegistrationCase.objects.filter(state=State.SENT).count() == 1
-
-
-def test_confirming_without_a_download_records_nothing(intl, tour):
-    _accepted(tour, registration_support=True)
-
-    intl.post(_url(tour), {"action": "sent"})
-
-    assert not RegistrationCase.objects.exists()
 
 
 def test_every_symposium_answer_is_counted(intl, tour):
@@ -271,6 +285,17 @@ def test_only_the_international_side_works_the_cases(tour, who, allowed):
     assert RegistrationCase.objects.exists() is allowed
 
 
+def test_the_sidebar_links_the_page_for_the_international_side_only(intl, tour):
+    shown = intl.get(_url(tour)).context["nav_people"]
+    assert [(item["label"], item["active"]) for item in shown] == [("Cvent registration", True)]
+
+    host = signed_in(make_caller("host", tour))
+    labels = [
+        item["label"] for item in host.get(_url(tour, "tournament:people")).context["nav_people"]
+    ]
+    assert "Everyone" in labels and "Cvent registration" not in labels
+
+
 def _steps(tour, user):
     return {row["step"].key: row["state"] for row in checklist(tour, user)}
 
@@ -315,3 +340,30 @@ def test_the_form_asks_only_an_international_tournaments_volunteers(client, volu
     person = Person.objects.get(user=volunteer)
     asked = mode == ApprovalMode.INTERNATIONAL
     assert (person.registration_support, person.symposium_attending) == (asked, asked)
+
+
+@pytest.mark.parametrize("auto", [True, False])
+def test_a_join_link_keeps_an_accepted_volunteers_answers(client, auto):
+    # An accepted volunteer who follows another sport's link sends the boxes as the page shows
+    # them: an untouched box must keep its answer, or they drop off the Cvent list.
+    tournament, _, _, link, user = setup_link(client, "rescue", auto)
+    tournament.approval_mode = ApprovalMode.INTERNATIONAL
+    tournament.save(update_fields=["approval_mode"])
+    person = _accepted(
+        tournament,
+        user=user,
+        email=user.email,
+        first_name="Ava",
+        last_name="Helper",
+        registration_support=True,
+        symposium_attending=True,
+    )
+    url = reverse("core:join_code", args=[link.code])
+
+    form = client.get(url).context["form"]
+    shown = {name: "on" for name in REGISTRATION_FIELDS if form[name].value()}
+    sent = client.post(url, {"first_name": "Ava", "last_name": "Helper", **TICK, **shown})
+
+    assert sent.status_code == 302
+    person.refresh_from_db()
+    assert (person.registration_support, person.symposium_attending) == (True, True)

@@ -389,8 +389,11 @@ class Person(models.Model):
     dietary_note = models.CharField(
         "Other dietary requirements", max_length=200, blank=True, default=""
     )
+    # db_default: the previous release, which doesn't know these columns, can still add
+    # people after a rollback (docs/deploy.md).
     registration_support = models.BooleanField(
         default=False,
+        db_default=False,
         help_text=(
             "They asked for help with their RoboCup registration in Cvent (international "
             "tournaments only, core.people.registration)."
@@ -398,6 +401,7 @@ class Person(models.Model):
     )
     symposium_attending = models.BooleanField(
         default=False,
+        db_default=False,
         help_text="They said they will attend the RoboCup Symposium (international tournaments).",
     )
     application_note = models.TextField(
@@ -873,3 +877,11 @@ def _validate_person_experience_invariant(sender, instance, action, pk_set, reve
 def in_discipline(queryset, sport: str):
     """People who help with ``sport`` (their primary ``league_type`` or any listed one)."""
     return queryset.filter(models.Q(league_type=sport) | models.Q(disciplines__contains=sport))
+
+
+def in_leagues(queryset, leagues):
+    """A league's people: who holds one of its roles, and its referees."""
+    return queryset.filter(
+        models.Q(assignments__role__league__in=leagues)
+        | models.Q(referee__league_eligibilities__league__in=leagues)
+    )

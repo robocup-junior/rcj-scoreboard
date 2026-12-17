@@ -204,6 +204,9 @@ class Tournament(models.Model):
         help_text="The real beds: only the LOC can confirm more on a night, after a warning. "
         "Empty: the beds of the top-level blocks added up.",
     )
+    #: The nights whose total differs from ``accommodation_total_beds``: the ISO date a night
+    #: starts on → its beds.
+    accommodation_night_beds = models.JSONField(default=dict, blank=True)
     # How soon the volunteer to-dos are due (core.people.response_times): per kind, days after
     # what started the wait and a date; the sooner wins, neither set: no due time.
     todo_applications_days = models.PositiveSmallIntegerField(null=True, blank=True, default=3)

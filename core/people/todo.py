@@ -1,8 +1,8 @@
 """The volunteer to-dos of the tournament's list (Shape 9): one item for each application that
 waits for the viewer's decision, each enquiry that waits for a reply, each rejection notice
 nobody has sent, each request to retract an application, each accepted volunteer whose
-changed application nobody has looked at, and each bed whose hand-picked block no longer
-matches its volunteer's roles.
+changed application nobody has looked at, and each bed whose hand-picked or confirmed block no
+longer matches its volunteer's roles.
 
 An item is made only for a viewer who may act on it, by the rules of the page that acts on it:
 
@@ -15,8 +15,8 @@ An item is made only for a viewer who may act on it, by the rules of the page th
 - changed applications: those of accepted volunteers they decide on, as approvers
   (``decidable_applications``), who settle the change on the Accepted tab;
 - bed blocks: for the LOC (``core.people.accommodation.confirm_side``), whose domain the beds
-  are, each bed it has yet to decide that a role change left in a block none of the roles
-  names (``core.people.accommodation.beds_astray``).
+  are, each bed it has yet to decide or has confirmed that a role change left in a block none
+  of the roles names (``core.people.accommodation.beds_astray``).
 
 Each item is due by the tournament's response time for its kind (``core.people.response_times``);
 a held application is due when its hold ends, and a bed block has no due time (nothing records
@@ -44,7 +44,7 @@ from core.enquiries import access
 from core.enquiries.models import EnquiryMessage
 from core.mail.volunteer_texts import open_rejection_notices
 from core.people import response_times
-from core.people.accommodation import beds_astray, confirm_side
+from core.people.accommodation import astray_where, beds_astray, confirm_side
 from core.people.applications import decidable_applications
 from core.people.approval_models import Side
 from core.people.approvers import (
@@ -394,8 +394,8 @@ def _blocks(ctx: TodoContext, viewer: _Viewer):
                 bed.person_id,
                 title=f"{bed.person.full_name}'s bed block no longer matches their roles",
                 hint=(
-                    f"Their bed is in {block.name}, a block picked by hand; their roles name "
-                    f"{theirs}. Keep it, or move the bed with Approve with changes."
+                    f"Their bed is in {astray_where(bed, block)}; their roles name {theirs}. "
+                    "Keep it, or move the bed with Approve with changes."
                 ),
                 url=viewer.url("accommodation_confirm", pk=bed.person_id),
                 due=None,

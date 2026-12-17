@@ -20,7 +20,6 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.datastructures import MultiValueDict
 
-from core.calendar.hours import day_label
 from core.forms.accommodation import VolunteerAccommodationForm
 from core.forms.volunteer import VolunteerRoleForm
 from core.people.accommodation import (
@@ -32,6 +31,7 @@ from core.people.accommodation import (
     confirm,
     confirm_side,
     decline,
+    night_label,
     offered_nights,
     prefilled_nights,
     save_request,
@@ -225,10 +225,7 @@ def test_only_the_loc_confirms_more_beds_than_there_are_and_only_after_it_said_y
     tour.save(update_fields=["approval_mode", "accommodation_total_beds"])
     soccer, field, bed = _soccer(tour)
     night = _keys(tour)[0]
-    lines = [
-        f"{name}, {day_label(datetime.date.fromisoformat(night))}: 1 bed over (3 of 2)"
-        for name in over
-    ]
+    lines = [f"{name}, {night_label(night)}: 1 bed over (3 of 2)" for name in over]
     by = UserFactory()
 
     if side == Side.INTERNATIONAL:
@@ -269,12 +266,13 @@ def test_a_bed_needs_both_sides_in_either_order_and_the_last_yes_sends_the_email
         last = first
 
     assert confirm(bed, side=last, by=by).mailed
-    confirm(bed, side=Side.LOCAL, by=by, nights=_keys(tour)[1:2])  # a later change sends none
+    # A later change by the LOC waits for the international side and sends nothing yet.
+    assert not confirm(bed, side=Side.LOCAL, by=by, nights=_keys(tour)[1:2]).final
     with pytest.raises(Refused, match="Only the LOC can change it now"):
         send_back(bed, side=Side.INTERNATIONAL, by=by, note="Other nights")
 
     bed.refresh_from_db()
-    assert (bed.state, bed.confirmed_nights) == (State.CONFIRMED, _keys(tour)[1:2])
+    assert (bed.state, bed.change_nights) == (State.CONFIRMED, _keys(tour)[1:2])
     assert [(m.to, m.subject) for m in mail.outbox] == [
         ([person.user.email], f"Your bed is confirmed - {tour.name}")
     ]

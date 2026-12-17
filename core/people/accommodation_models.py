@@ -27,16 +27,18 @@ from core.storage import delete_storage_file_on_commit
 
 
 class AccommodationBlock(models.Model):
-    """Beds kept for the volunteers of some roles (Soccer, Rescue, ...), the same number each
-    night. A block inside another (``parent``) counts toward it too, so the parent's beds cap
-    its whole subtree; a block without beds of its own (only inside another) has no limit but
-    its parent's."""
+    """Beds kept for the volunteers of some roles (Soccer, Rescue, ...): ``beds`` each night,
+    unless ``night_beds`` gives a night another number. A block inside another (``parent``)
+    counts toward it too, so the parent's beds cap its whole subtree; a block without beds of
+    its own (only inside another) has no limit but its parent's."""
 
     tournament = models.ForeignKey(
         "core.Tournament", on_delete=models.CASCADE, related_name="accommodation_blocks"
     )
     name = models.CharField(max_length=60)
     beds = models.PositiveIntegerField("Beds per night", null=True, blank=True)
+    #: The nights whose beds differ from ``beds``: the ISO date a night starts on → its beds.
+    night_beds = models.JSONField(default=dict, blank=True)
     parent = models.ForeignKey(
         "self", on_delete=models.CASCADE, null=True, blank=True, related_name="children"
     )
@@ -64,7 +66,12 @@ class AccommodationRequest(models.Model):
     needs both sides, in either order: the first is ``CONFIRMED_INTERNATIONAL`` or
     ``CONFIRMED_LOCAL``, the last ``CONFIRMED`` (a role can let the LOC confirm alone). ``block``
     is set once a side confirmed (or a confirmer moves it); before that the block picked for the
-    volunteer, else their roles name it."""
+    volunteer, else their roles name it.
+
+    A change the LOC makes to a ``CONFIRMED`` bed that needs both sides waits for the
+    international side in ``change_*`` (``changed_at`` set): it holds the beds at once, while the
+    volunteer still sees ``confirmed_nights`` and ``block``. It is final once the international
+    side confirms it or the tournament's hold hours pass (``core.people.accommodation_change``)."""
 
     class State(models.TextChoices):
         ASKED = "asked", "Asked"
@@ -114,6 +121,23 @@ class AccommodationRequest(models.Model):
         help_text="Who confirmed for the LOC, declined or sent the request back.",
     )
     decided_at = models.DateTimeField(null=True, blank=True)
+    change_nights = models.JSONField(default=list, blank=True)
+    change_block = models.ForeignKey(
+        "core.AccommodationBlock",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    change_note = models.TextField(blank=True, default="")
+    changed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    #: When the LOC saved the change still waiting; None: no change waits.
+    changed_at = models.DateTimeField(null=True, blank=True)
+    #: The pks of the blocks the volunteer's roles named when the LOC last confirmed the bed:
+    #: once they name others, the LOC checks the block (``accommodation.beds_astray``).
+    role_blocks_seen = models.JSONField(default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

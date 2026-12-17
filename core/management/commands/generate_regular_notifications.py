@@ -1,6 +1,8 @@
 """The timed work of the volunteer application flow, for every live tournament:
 
 - accept each Held application whose hold ran out, and queue its accepted mail;
+- make final each change of a confirmed bed that waited its hold hours, and queue its
+  accommodation mail (``core.people.accommodation_change``);
 - queue the pending digest to the approvers, once per day of the tournament;
 - queue the reminder for each draft that is due;
 - unassign each enquiry whose reply is overdue (``core.enquiries.overdue``).
@@ -25,6 +27,7 @@ from core.enquiries.overdue import release_overdue_assignments
 from core.mail.volunteer_texts import Purpose, address, queue, volunteer_mail
 from core.models import Tournament
 from core.models.hours import tournament_tz
+from core.people.accommodation_change import settle_changes
 from core.people.approval import expire_holds
 from core.people.approvers import queue_pending_digest
 from core.people.drafts import remind_due_drafts
@@ -45,6 +48,7 @@ def run_timed_work(tournament, now) -> None:
                 dedupe_key=f"hold-expired:{decision.pk}",
             )
         )
+    settle_changes(tournament, now)
     today = timezone.localdate(now, timezone=tournament_tz(tournament))
     if tournament.pending_digest_sent_on != today:
         queue_pending_digest(tournament, now)
@@ -56,8 +60,8 @@ def run_timed_work(tournament, now) -> None:
 
 class Command(BaseCommand):
     help = (
-        "Expire application holds, queue the timed volunteer mail and unassign overdue "
-        "enquiries (idempotent)."
+        "Expire application holds and waiting bed changes, queue the timed volunteer mail and "
+        "unassign overdue enquiries (idempotent)."
     )
 
     def handle(self, *args, **options):

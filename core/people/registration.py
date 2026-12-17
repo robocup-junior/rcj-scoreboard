@@ -110,10 +110,6 @@ class CaseRow:
         return self.case.state if self.case else State.REQUESTED
 
     @property
-    def state_label(self) -> str:
-        return State(self.state).label
-
-    @property
     def added_by(self):
         """Who added the volunteer without them asking; None when they asked."""
         return self.case.added_by if self.case else None
@@ -123,7 +119,6 @@ class CaseRow:
         """An added case nobody worked yet, of someone who did not ask, can be taken off."""
         return (
             self.case is not None
-            and self.case.added_by_id is not None
             and self.state == State.REQUESTED
             and not self.person.registration_support
         )
@@ -132,12 +127,7 @@ class CaseRow:
 def case_rows(tournament, *, open_only: bool = False) -> list[CaseRow]:
     """One row per volunteer of :func:`needing`, with their case (and, for the Cvent file,
     their roles). ``open_only``: those not registered yet, the people the file lists."""
-    people = needing(tournament).select_related(
-        "user",
-        "registration__added_by",
-        "registration__sent_by",
-        "registration__registered_by",
-    )
+    people = needing(tournament).select_related("user", "registration__added_by")
     if open_only:
         people = people.exclude(registration__state=State.REGISTERED)
     people = people.prefetch_related(
@@ -162,8 +152,8 @@ def leagues_and_sports(person) -> tuple[set[str], set[str]]:
         if assignment.limited:
             leagues.update(league.name for league in assignment.leagues.all())
             sports.update(league.league_type for league in assignment.leagues.all())
-        if role.sport:
-            sports.add(role.sport)
+        if role.decided_by_sport:
+            sports.add(role.decided_by_sport)
     return leagues, sports
 
 
