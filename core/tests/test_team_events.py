@@ -10,6 +10,7 @@ from django.db import IntegrityError, transaction
 from core.archive import TournamentArchived
 from core.fields.locations import room
 from core.models import TeamEvent
+from core.numbering import natural_name_key
 from core.team_events.series import create_series, plan_series
 from core.team_events.service import (
     TeamEventError,
@@ -693,7 +694,8 @@ def test_an_event_can_hold_several_tables_and_each_is_busy_but_it_warns(tourname
     assert saved.field_ids == {t6.pk, t7.pk}
     spans = field_event_spans(tournament)
     assert set(spans) == {t6.pk, t7.pk}
-    assert saved.place_label == ", ".join(sorted([t6.name, t7.name]))
+    # Natural order, as held_fields sorts: "Field 99" before "Field 100".
+    assert saved.place_label == ", ".join(sorted([t6.name, t7.name], key=natural_name_key))
 
 
 def test_a_second_event_on_one_of_the_tables_is_warned(tournament, team):
