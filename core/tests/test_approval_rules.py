@@ -340,7 +340,8 @@ class TestInternationalDecisions:
         person.refresh_from_db()
 
         [row] = add_role_picks(mia, tournament, [person], {person.pk: GROUP})
-        assert [(tick.key, tick.checked) for tick in row.role_picks] == [(str(helper.pk), True)]
+        # The hold's role is ticked; her group is offered the applicant's wishes too, unticked.
+        assert [tick.key for tick in row.role_picks if tick.checked] == [str(helper.pk)]
         _decide(_client(mia), tournament, person, "approve", roles_shown="1", roles=[helper.pk])
         person.refresh_from_db()
         assert person.status == S.APPROVED
