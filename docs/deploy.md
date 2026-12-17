@@ -466,6 +466,24 @@ pytest once with `--create-db`.
   longer public after deploy: the committee ticks the rounds to publish on the Ranking page's
   Runs tab and publishes the Overall ranking on its Overall tab.
 
+## Notes for the volunteer to-dos release (#721, migration core 0009)
+
+- **Deploy:** core `0009` adds the response times, the skip notes, the change times and the
+  enquiry assignment times, and dates the enquiries already assigned to the deploy, so the first
+  run of the timed work frees only those whose reply falls due later.
+- **Revert:** the previous version runs with the new columns in place (the skip note has a
+  database default). The timed work frees an overdue assigned enquiry; to give the enquiries
+  still free back to whom they were taken from, run this in `psql` before anything else below:
+
+  ```sql
+  UPDATE core_enquiry SET assignee_id = unassigned_from_id
+  WHERE assignee_id IS NULL AND unassigned_from_id IS NOT NULL;
+  ```
+
+  To drop the columns as well, run `docker exec <web> python manage.py migrate core
+  0008_volunteer_consent` on this release's image before the revert is deployed. That loses the
+  skip notes, the change times and the response times; the previous version reads none of them.
+
 ## Prometheus metrics
 
 Staff can sign in to Django and open `/metrics/`. Other visitors go to the
