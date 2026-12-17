@@ -168,10 +168,13 @@ bash scripts/impact-run.sh origin/main -x  # further arguments go to pytest
 It needs a map of which code and templates each test uses. The first run for a merge-base
 records one: a full run with per-test coverage (about twice the normal time) in a temporary
 worktree at that commit, kept in `~/.cache/rcj-impact/maps/`. Later runs for the same base reuse
-it, from any worktree; a map this version of the tool cannot use is recorded again. The script
-waits while another pytest runs on the machine. On macOS and Linux it uses `python3` to lock
-the cache. Set `IMPACT_WORKERS` to limit workers for both recording and selection. A relative
-`IMPACT_CACHE` path starts in the directory where you run the script.
+it, from any worktree; a map this version of the tool cannot use is recorded again. Recording
+needs PostgreSQL, since some migrations use Postgres functions: it takes `DATABASE_URL` from the
+environment, else from the checkout's `.env`, and keeps no map in which most tests failed. The
+script waits while another pytest runs on the machine (`IMPACT_WAIT=0` skips that wait). On
+macOS and Linux it uses `python3` to lock the cache. Set `IMPACT_WORKERS` to limit workers for
+both recording and selection. A relative `IMPACT_CACHE` path starts in the directory where you
+run the script.
 
 The selected run compares your working tree (commits, edits and new files) with the base. It
 keeps the tests that ran a changed function or rendered a changed template, every test the map

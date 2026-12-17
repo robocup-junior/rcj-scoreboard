@@ -761,9 +761,14 @@ def script_repo(tmp_path, base_files, uv=None):
     (repo / "conftest.py").write_text('pytest_plugins = ["tests.impact_plugin"]\n')
     git(repo, "add", ".")
     git(repo, "commit", "-qm", "add the plugin")
-    env = {k: v for k, v in os.environ.items() if k not in ("DJANGO_SETTINGS_MODULE", "PYTHONPATH")}
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("DJANGO_SETTINGS_MODULE", "PYTHONPATH", "DATABASE_URL")
+    }
     env |= {
         "PATH": f"{bin_dir}{os.pathsep}{env['PATH']}",
+        "DATABASE_URL": "postgres://impact-test/db",  # the recording refuses SQLite; nothing connects
         "IMPACT_CACHE": "../cache",
         "IMPACT_WORKERS": "1",
         "IMPACT_WAIT": "0",  # the pytest running this test is one
@@ -816,6 +821,36 @@ def test_script_rejects_a_recording_that_pytest_failed(tmp_path):
     done, base = run_script(tmp_path, TEST_X | {"conftest.py": conftest})
     assert done.returncode == 2
     assert "recording failed (exit 3)" in done.stderr
+    assert not (tmp_path / "cache" / "maps" / f"{base}.json.gz").exists()
+
+
+def test_script_refuses_to_record_without_postgres(tmp_path):
+    repo, base, env = script_repo(tmp_path, TEST_X)
+    (repo / ".env").write_text("DATABASE_URL=sqlite:///db.sqlite3\n")
+    del env["DATABASE_URL"]
+    done = subprocess.run(
+        ["bash", str(SCRIPT), base], cwd=repo, capture_output=True, text=True, env=env
+    )
+    assert done.returncode == 2
+    assert "needs PostgreSQL" in done.stderr
+    assert not (tmp_path / "cache" / "maps" / f"{base}.json.gz").exists()
+
+
+def test_script_takes_the_recording_database_from_the_checkout_s_env_file(tmp_path):
+    repo, base, env = script_repo(tmp_path, TEST_X)
+    (repo / ".env").write_text('DATABASE_URL="postgres://from-env-file/db"\n')
+    del env["DATABASE_URL"]
+    done = subprocess.run(
+        ["bash", str(SCRIPT), base], cwd=repo, capture_output=True, text=True, env=env
+    )
+    assert done.returncode == 0, done.stderr[-800:]
+
+
+def test_script_does_not_keep_a_map_where_most_tests_failed(tmp_path):
+    # A broken set-up (every test erroring on the database) would make each later run select all.
+    done, base = run_script(tmp_path, {"test_x.py": "def test_x():\n    assert False\n"})
+    assert done.returncode == 2
+    assert "most tests failed while recording" in done.stderr
     assert not (tmp_path / "cache" / "maps" / f"{base}.json.gz").exists()
 
 

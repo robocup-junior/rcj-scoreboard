@@ -14,7 +14,9 @@
 # The first run for a base records a coverage map at that commit: one full run with per-test
 # coverage (about twice the normal time) in a temporary detached worktree, stored as
 # ~/.cache/rcj-impact/maps/<sha>.json.gz. Later runs for the same base reuse it; a map this
-# version of the tool cannot use is recorded again.
+# version of the tool cannot use is recorded again. The recording needs PostgreSQL (migrations
+# use Postgres functions): DATABASE_URL from the environment, else from this checkout's .env. A
+# recording in which most tests failed is not kept.
 #
 # It runs everything when the change touches a file that the `run = "all"` rule in
 # tests/impact_rules.toml lists, or a non-Python file that no rule there covers. The map holds no
@@ -22,7 +24,8 @@
 # Browser tests (tests/browser) never run here. A selected run is a progress signal, not a gate:
 # run the full suite before a review (CONTRIBUTING.md § Run the checks yourself).
 #
-# Only one pytest runs at a time: the script waits while another pytest runs on this machine.
+# Only one pytest runs at a time: the script waits while another pytest runs on this machine
+# (IMPACT_WAIT=0 skips that wait on a shared machine; impact runs still go one at a time).
 #
 # Environment: IMPACT_CACHE (default ~/.cache/rcj-impact), IMPACT_WORKERS (default: by the
 # number of selected tests), IMPACT_WAIT=0 (do not wait for other pytest runs).
@@ -93,6 +96,15 @@ select_tests || rc=$?
 if [ "$rc" = 3 ]; then
   [ ! -f "$map" ] || sed -n 1p "$state/summary.txt" >&2 # why the cached map cannot be used
   echo "impact-run: recording a map at ${base:0:12} (a full run with coverage)" >&2
+  # The temporary worktree has no .env, so the database comes from here.
+  db=${DATABASE_URL:-$(sed -n 's/^DATABASE_URL=//p' "$root/.env" 2>/dev/null | tail -n 1 | tr -d "\"'")}
+  case $db in
+    postgres://* | postgresql://* | pgsql://*) ;;
+    *)
+      echo "impact-run: recording a map needs PostgreSQL; set DATABASE_URL (or put it in .env)" >&2
+      exit 2
+      ;;
+  esac
   rec=$(mktemp -d "${TMPDIR:-/tmp}/impact-record.XXXXXX")
   # An interrupted recording must not leave the worktree registered.
   trap 'git worktree remove --force "$rec/tree" 2>/dev/null; rm -rf "$rec"' EXIT
@@ -102,7 +114,7 @@ if [ "$rc" = 3 ]; then
   # pytest runs last in the subshell, so rc is its exit status.
   (
     cd "$rec/tree"
-    uv run -q python -m pytest "${plugin[@]}" --impact-record \
+    DATABASE_URL=$db uv run -q python -m pytest "${plugin[@]}" --impact-record \
       --impact-commit="$base" --impact-map="$map.tmp" -n "${IMPACT_WORKERS:-auto}" \
       "${common[@]}" >"$rec/log" 2>&1
   ) || rc=$?
@@ -114,6 +126,18 @@ if [ "$rc" = 3 ]; then
   # 1: some tests failed at the base. The map lists them and they always run.
   if [ "$rc" -gt 1 ] || [ ! -f "$map.tmp" ]; then
     echo "impact-run: recording failed (exit $rc); see $cache/maps/$base.log" >&2
+    exit 2
+  fi
+  # Failed tests always run, so a map where most failed (a broken set-up) would select everything.
+  # An unreadable map passes here; the selection below says so and runs everything.
+  if ! uv run -q python -c 'import gzip, json, sys
+try:
+    d = json.load(gzip.open(sys.argv[1], "rt"))
+except Exception:
+    sys.exit(0)
+sys.exit(2 * len(d["failed"]) > len(d["tests"]))' "$map.tmp"; then
+    rm -f "$map.tmp"
+    echo "impact-run: most tests failed while recording; map not kept; see $cache/maps/$base.log" >&2
     exit 2
   fi
   mv "$map.tmp" "$map"
