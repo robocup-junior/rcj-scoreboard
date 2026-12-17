@@ -7,6 +7,7 @@ import pytest
 from django.test import Client
 from django.urls import reverse
 
+from core.mail import volunteer_texts
 from core.mail.models import MailTemplate, OutboundEmail
 from core.mail.volunteer_texts import (
     Purpose,
@@ -14,6 +15,7 @@ from core.mail.volunteer_texts import (
     ensure_volunteer_texts,
     open_rejection_notices,
     queue,
+    send_now,
     send_rejection_notice,
     volunteer_mail,
     volunteer_mail_log,
@@ -280,6 +282,22 @@ class TestMailRecord:
         assert [(m.pk, m.status) for m in volunteer_mail_log(tournament)] == [
             (row.pk, OutboundEmail.Status.SENT)
         ]
+
+    def test_a_notifier_pass_during_a_send_at_once_does_not_send_it_again(
+        self, tournament, settings, monkeypatch, mailoutbox
+    ):
+        settings.PUBLIC_BASE_URL = "https://scores.example.test"
+        person = make_applicant(tournament=tournament)
+        send = volunteer_texts.send_outbound_email
+
+        def notifier_runs_first(row):
+            drain()
+            send(row)
+
+        monkeypatch.setattr(volunteer_texts, "send_outbound_email", notifier_runs_first)
+        row = volunteer_mail(tournament, Purpose.ACCEPTED, to=person.email, applicant=person)
+        assert send_now(row) is True
+        assert len(mailoutbox) == 1
 
     def test_the_record_lists_the_mail_to_applicants_and_none_to_approvers(self, tournament):
         person = make_applicant(tournament=tournament)
