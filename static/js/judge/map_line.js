@@ -25,15 +25,17 @@
       const cur = M.round(ctx.b, ctx.s);
       if (!cur) return "";
       const tiles = new Set(cur.tiles.filter((t) => t.endsWith(`,${floor}`)).map((t) => t.split(",").slice(0, 2).join(",")));
-      let svg = `<svg class="rj-frame" viewBox="0 0 ${map.width} ${map.length}" preserveAspectRatio="none" aria-hidden="true">`;
+      // Boxes, not an SVG: WebKit paints a stretched SVG with non-scaling strokes over the picture.
+      let html = "";
       tiles.forEach((key) => {
         const [x, y] = key.split(",").map(Number);
-        svg += `<rect class="rj-frame-fill" x="${x}" y="${y}" width="1" height="1"/>`;
-        [[0, -1, x, y, x + 1, y], [0, 1, x, y + 1, x + 1, y + 1], [-1, 0, x, y, x, y + 1], [1, 0, x + 1, y, x + 1, y + 1]].forEach(([dx, dy, x1, y1, x2, y2]) => {
-          if (!tiles.has(`${x + dx},${y + dy}`)) svg += `<line class="rj-frame-edge" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" vector-effect="non-scaling-stroke"/>`;
-        });
+        const edges = [[0, -1, "top"], [0, 1, "bottom"], [-1, 0, "left"], [1, 0, "right"]]
+          .filter(([dx, dy]) => !tiles.has(`${x + dx},${y + dy}`))
+          .map(([, , side]) => `border-${side}-width:4px`)
+          .join(";");
+        html += `<div class="rj-frame-tile" aria-hidden="true" style="left:${(x / map.width) * 100}%;top:${(y / map.length) * 100}%;width:${100 / map.width}%;height:${100 / map.length}%;${edges}"></div>`;
       });
-      return svg + "</svg>";
+      return html;
     },
   };
 

@@ -80,11 +80,7 @@
   }
 
   function gridSvg(map) {
-    const w = map.width, h = map.length;
-    let s = `<svg class="rj-grid" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">`;
-    for (let x = 0; x <= w; x++) s += `<line x1="${x}" y1="0" x2="${x}" y2="${h}" vector-effect="non-scaling-stroke"/>`;
-    for (let y = 0; y <= h; y++) s += `<line x1="0" y1="${y}" x2="${w}" y2="${y}" vector-effect="non-scaling-stroke"/>`;
-    return s + "</svg>";
+    return `<div class="rj-grid" style="--w:${map.width};--h:${map.length}" aria-hidden="true"></div>`;
   }
 
   function floorBar(ctx, map, z) {
