@@ -69,7 +69,7 @@ def try_it(rule_set, graph, run_pk) -> dict | None:
         run = SimpleNamespace(stage=stage, map=run_map, score=None, judge_log={})
         payload = {"score": 0, "minutes": 0, "seconds": 0} if run_map is None else {}
     try:
-        fields = compute(run, payload, graph)
+        fields = compute(run, payload, graph, stored=True)
     except NoRuleSet as error:  # a node that cannot score it: the sentence names the node
         return {"error": str(error)}
     except InvalidJudgeLog, NodeError, KeyError, IndexError:

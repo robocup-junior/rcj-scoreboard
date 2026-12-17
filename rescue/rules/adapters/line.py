@@ -7,64 +7,35 @@ sections. The payload checks that the Line judge view used to do live here, with
 
 from __future__ import annotations
 
-from core.rule_graph.units import whole
-from rescue.forms import normalize_line_map_definition
+from rescue.maps import model as map_model
 from rescue.rules.adapters.binds import LINE_ITEMS
-from rescue.rules.adapters.common import map_count
 from rescue.run_writes import InvalidJudgeLog
 
-
-def _tile_path_indices(tile):
-    return [index for index in (tile.get("index") or []) if whole(index, -1) >= 0]
-
-
-def _tile_scorable_items(tile):
-    """Scorable items of one map tile, in ``initRunData.js``'s push order
-    (obstacle, speedbump, gap, intersection, seesaw, ramp, checkpoint)."""
-    tile_type = tile.get("tileType") or {}
-    tile_items = tile.get("items") or {}
-    counts = (
-        ("obstacle", map_count(tile_items.get("obstacles"))),
-        ("speedbump", map_count(tile_items.get("speedbumps"))),
-        ("gap", map_count(tile_type.get("gaps"))),
-        ("intersection", map_count(tile_type.get("intersections"))),
-        ("seesaw", map_count(tile_type.get("seesaw"))),
-        ("ramp", 1 if tile_items.get("rampPoints") else 0),
-        ("checkpoint", 1 if tile.get("checkPoint") else 0),
-    )
-    return [{"item": item, "count": count} for item, count in counts if count > 0]
+#: The items of a path position in the order the old judge screen lists them.
+SCORABLE = ("obstacle", "speedbump", "gap", "intersection", "seesaw", "ramp", "checkpoint")
 
 
-def build_line_path_tiles(definition, *, entry_rules=False):
-    """One entry per path index, every scorable map item listed.
+def build_line_path_tiles(doc, *, entry_rules=False):
+    """One entry per passage of the map's route, ``{"index", "key", "items": [{"item", "count"}]}``.
 
-    A tile the path crosses several times (``tile["index"]`` holds every visit) gets one run
-    position per visit, and every map item, including checkpoints the robot never reaches, is
-    listed so section lengths advance exactly as in the source. With ``entry_rules`` (a ramp
-    element counted per run of ramp tiles), consecutive ramp positions collapse into one ramp.
+    The route (:mod:`rescue.maps.line_route`) lists every passage, repeats included, so section
+    lengths advance as the rules say; a passage lists only what it newly scores (a hazard scores once
+    per intended direction through the course, a checkpoint is reached once). With ``entry_rules``
+    (a ramp element counted per run of ramp tiles), consecutive ramp positions collapse into one
+    ramp.
     """
-    tiles = definition.get("tiles") or {}
-    length = 0
-    for tile in tiles.values():
-        for index in _tile_path_indices(tile):
-            length = max(length, index + 1)
-    path = [{"index": i, "key": None, "items": []} for i in range(length)]
-    for tile_key, tile in tiles.items():
-        items = _tile_scorable_items(tile)
-        for index in _tile_path_indices(tile):
-            path[index]["key"] = tile_key
-            path[index]["items"].extend(dict(item) for item in items)
-
-    if entry_rules:
-        ramp_continues = False
-        for entry in reversed(path):
-            ramp = next((item for item in entry["items"] if item["item"] == "ramp"), None)
-            if ramp is None:
-                ramp_continues = False
-            elif ramp_continues:
-                entry["items"].remove(ramp)
-            else:
-                ramp_continues = True
+    path = []
+    for step in map_model.line_path(doc, entry=entry_rules):
+        counts = {item["item"]: item["count"] for item in step["items"]}
+        path.append(
+            {
+                "index": step["index"],
+                "key": step["key"],
+                "items": [
+                    {"item": name, "count": counts[name]} for name in SCORABLE if name in counts
+                ],
+            }
+        )
     return path
 
 
@@ -138,13 +109,12 @@ def _clean_rescue_order(raw, *, max_live, max_dead):
 def observe(run_map, payload, *, entry=False):
     """``(values by bind, cleaned judge log)`` of one Line run; ``entry``: Line Entry, one ramp per
     run of ramp tiles. Raises :class:`InvalidJudgeLog`."""
-    definition = normalize_line_map_definition(run_map.definition or {}, instance=run_map)
-    path = build_line_path_tiles(definition, entry_rules=entry)
+    doc = map_model.load(run_map)
+    path = build_line_path_tiles(doc, entry_rules=entry)
     scored = _clean_scored_tiles(payload.get("tiles"), path)
-    evac_index = int(definition.get("EvacuationAreaLoPIndex") or 0)
+    evac_index = map_model.evacuation_lop_index(doc)
     lops = _clean_lops(payload.get("LoPs"), max(checkpoint_count(path) + 1, evac_index + 1))
-    victims = definition.get("victims") or {}
-    live, dead = int(victims.get("live") or 0), int(victims.get("dead") or 0)
+    live, dead = (map_model.victim_counts(doc)[k] for k in ("live", "dead"))
     order = _clean_rescue_order(payload.get("rescueOrder"), max_live=live, max_dead=dead)
     exit_bonus, showed_up = bool(payload.get("exitBonus")), bool(payload.get("showedUp"))
 

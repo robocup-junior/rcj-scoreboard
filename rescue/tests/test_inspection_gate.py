@@ -17,9 +17,8 @@ from rescue.inspection_gate import KIND
 from rescue.models import RescueRun
 from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory, RescueRunFactory
 from rescue.tests.judging_simulation_helpers import _judge_url
-from rescue.tests.maze_map_editor_helpers import _maze_stage
+from rescue.tests.maze_map_editor_helpers import _maze_map_document, _maze_stage
 from rescue.tests.views_helpers import (
-    _cms_maze_map_definition,
     _map_with_two_checkpoints,
     _member,
     _run_stage,
@@ -296,7 +295,7 @@ def _maze_run(on_missing):
     LeagueInspectionFactory(
         league=stage.league, mode="every_game", robots_per_team=1, on_missing=on_missing
     )
-    map_ = RescueMazeMapFactory(stage=stage, definition=_cms_maze_map_definition())
+    map_ = RescueMazeMapFactory(stage=stage, definition=_maze_map_document())
     run = RescueRunFactory(
         stage=stage, map=map_, team=TeamFactory(league=stage.league), status="pending"
     )
