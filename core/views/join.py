@@ -22,6 +22,7 @@ from django_ratelimit.core import is_ratelimited
 from core.archive import TournamentArchived, lock_tournament
 from core.forms.join import VolunteerForm
 from core.forms.qualification_fields import initial_values
+from core.mail.volunteer_texts import Purpose, address, send_now, volunteer_mail
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import (
     JoinLink,
@@ -318,6 +319,11 @@ class JoinView(FormView):
                 f"You are already a volunteer at {tournament.name}. Your details were updated.",
             )
             return redirect("tournament:dashboard", slug=tournament.slug)
+        send_now(
+            volunteer_mail(
+                tournament, Purpose.APPLICATION_RECEIVED, to=address(applicant), applicant=applicant
+            )
+        )
         messages.success(self.request, "Request sent. You will get an email once it is decided.")
         return redirect("core:join_code", code=link.code)
 
