@@ -21,7 +21,7 @@
     {% timezone tournament.timezone %}
     <header>
       <h1>{{ door.room|default:"Interview room" }} <span>· {{ tournament.name }}</span></h1>
-      <time class="mono" datetime="{{ now|date:'c' }}">{{ now|date:"H:i" }}</time>
+      <time class="mono" datetime="{{ now|date:'c' }}">{{ now|date:"H:i T" }}</time>
     </header>
     {% if door.room %}
       {% include "calendar/_door_slot.html" with label="Now" slots=door.current empty="No interview now" %}
@@ -33,7 +33,7 @@
   {% else %}
   <header>
     <h1>{{ tournament.name }}{% if league %} <span>· {{ league.name }}</span>{% elif leagues %} <span>· {% for lg in leagues %}{{ lg.abbrev }}{% if not forloop.last %}, {% endif %}{% endfor %}</span>{% endif %}</h1>
-    <time class="mono" datetime="{{ now|date:'c' }}">{% timezone tournament.timezone %}{{ now|date:"H:i" }}{% endtimezone %}</time>
+    <time class="mono" datetime="{{ now|date:'c' }}">{% timezone tournament.timezone %}{{ now|date:"H:i T" }}{% endtimezone %}</time>
   </header>
   {% if sections %}
     <div class="venue-page">

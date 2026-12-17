@@ -40,6 +40,7 @@ from core.models import (
     ReminderRule,
     Team,
     TeamFollow,
+    tournament_tz,
 )
 from core.notifications import optin as optins
 from core.notifications import reminders
@@ -330,6 +331,16 @@ class _NotificationScopeMixin(_MailScopeMixin):
         return self.detail_emails().filter(kind__in=OutboundEmail.NOTIFICATION_KINDS)
 
 
+def _with_local_start(fp, tz):
+    """A tracked item's fingerprint with its start, stored as an ISO instant, written in the
+    tournament's zone (``Sat 14 Mar 14:20 CET``)."""
+    from core.notifications.planner import fmt_when
+
+    if not fp:
+        return fp
+    return {**fp, "start": fmt_when(fp["start"], tz) if fp.get("start") else ""}
+
+
 class NotificationLookupView(_NotificationScopeMixin, TemplateView):
     """ "Why wasn't I notified?" for one address, answered by the planner's own dry run."""
 
@@ -411,7 +422,8 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
         if can_view_consent and optin is None and not follows:
             reasons.append("They have not opted in: nobody recorded their consent.")
         elif optin is not None and not optin.active and not follows:
-            reasons.append(f"They opted out on {optin.opted_out_at:%Y-%m-%d %H:%M %Z}.")
+            opted_out = timezone.localtime(optin.opted_out_at, tournament_tz(self.tournament))
+            reasons.append(f"They opted out on {opted_out:%Y-%m-%d %H:%M %Z}.")
         rows, held = [], ""
         if not reasons:
             plans = plan_tournament(self.tournament, timezone.now(), only_email=email, dry_run=True)
@@ -420,6 +432,7 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
                 if self.staff.everything
                 else set(self.mail_teams().values_list("pk", flat=True))
             )
+            tz = tournament_tz(self.tournament)
             for plan in plans:
                 held = plan.held
                 for state in plan.save:
@@ -428,8 +441,8 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
                     rows.append(
                         {
                             "title": state.title,
-                            "told": state.notified_fp,
-                            "now": state.current_fp,
+                            "told": _with_local_start(state.notified_fp, tz),
+                            "now": _with_local_start(state.current_fp, tz),
                             "pending": state.pending_since,
                             "note": plan.notes.get(state.item_key, ""),
                         }

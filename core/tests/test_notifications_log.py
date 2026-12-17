@@ -91,6 +91,10 @@ def test_log_filters(client, world):
 
 
 def test_lookup_explains_each_reason(client, world):
+    from zoneinfo import ZoneInfo
+
+    world.tournament.timezone = "Asia/Tokyo"  # UTC+9 all year, so a UTC reading differs
+    world.tournament.save(update_fields=["timezone"])
     login(client, "host", world)
 
     def page(email):
@@ -102,7 +106,8 @@ def test_lookup_explains_each_reason(client, world):
     html = page("s@example.test")
     assert "opted in" in html and "recorded by" not in html
     optins.opt_out(optin)
-    assert "They opted out on" in page("s@example.test")
+    tokyo = optin.opted_out_at.astimezone(ZoneInfo("Asia/Tokyo"))
+    assert f"They opted out on {tokyo:%Y-%m-%d %H:%M} JST." in page("s@example.test")
     world.soccer.contacts.all().delete()
     optins.record_optin(world.tournament, "s@example.test", source="self")
     assert "not a team contact" in page("s@example.test")
@@ -110,20 +115,26 @@ def test_lookup_explains_each_reason(client, world):
 
 def test_lookup_runs_the_planner_and_shows_tracked_items(client, world):
     import datetime as dt
+    from zoneinfo import ZoneInfo
 
     from core.tests.factories import StageFactory
     from soccer.tests.factories import MatchFactory
 
+    world.tournament.timezone = "Asia/Tokyo"  # UTC+9 all year, so a UTC reading differs
+    world.tournament.save(update_fields=["timezone"])
     optins.record_optin(world.tournament, "s@example.test", source="host")
+    start = dt.datetime.now(dt.UTC) + dt.timedelta(hours=5)
     MatchFactory(
         stage=StageFactory(league=world.soccer.league, status="open"),
         home_team=world.soccer,
         away_team=TeamFactory(league=world.soccer.league, name="Rivals"),
-        scheduled_start=dt.datetime.now(dt.UTC) + dt.timedelta(hours=5),
+        scheduled_start=start,
     )
     login(client, "host", world)
     html = client.get(world.lookup, {"email": "s@example.test"}).content.decode()
     assert "Rivals" in html and "reminder due at" in html
+    # The item's start, stored as a UTC instant, reads in the tournament's zone.
+    assert f"{start.astimezone(ZoneInfo('Asia/Tokyo')):%a %d %b %H:%M} JST" in html
 
 
 def test_lookup_hides_roles_outside_the_committees_scope(client, world):

@@ -24,8 +24,8 @@ AOE_VALUE = "aoe"
 AOE_CHOICE = (AOE_VALUE, "Anywhere on Earth (UTC-12)")
 #: The tooltip of an AoE deadline; the page script adds the viewer's own reading to it.
 AOE_HELP = (
-    "AoE is Anywhere on Earth (UTC-12): the deadline passes once that day has ended "
-    "everywhere on Earth."
+    "AoE is Anywhere on Earth (UTC-12): the deadline passes once every place on Earth has "
+    "reached that date and time."
 )
 
 
