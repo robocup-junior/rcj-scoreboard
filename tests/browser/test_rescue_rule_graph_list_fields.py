@@ -7,9 +7,7 @@ from tests.browser.picklist import pick
 
 
 def _add_from_palette(page, name: str) -> str:
-    page.get_by_role("button", name=name, exact=True).focus()
-    page.keyboard.press("Enter")
-    return rg.graph(page)["nodes"][-1]["id"]
+    return rg.add_from_palette(page, name)
 
 
 def test_a_list_with_a_choice_field_shows_its_ports_after_apply(host_page, smoke):

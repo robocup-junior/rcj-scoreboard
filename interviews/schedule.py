@@ -508,7 +508,7 @@ def _replace(tournament, interviews) -> list[dict]:
         replaced.append(
             {
                 "name": event.name,
-                "when": f"{start:%a %d %b %H:%M}-{end:%H:%M}",
+                "when": f"{start:%a %d %b %H:%M}-{end:%H:%M %Z}",
                 "where": ", ".join(f.name for f in event.fields.all()),
                 "published": published,
             }

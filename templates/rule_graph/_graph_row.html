@@ -1,0 +1,13 @@
+{% load picklist_tags %}
+{# One row of a rows field or rows cell (editor_forms._row): a cell per column, each with its column label above its input; names and ids carry the row index (the token, "__i__" or "__j__", in the template row). A cell that applies only to some value of another cell of its row carries data-show-field / data-show-values and is hidden while that cell has none of the values. #}
+<tr data-row>
+  {% for c in row.cells %}
+  <td data-col="{{ c.key }}" data-kind="{{ c.kind }}"{% if c.show_field %} data-show-field="{{ c.show_field }}" data-show-values="{{ c.show_values }}"{% endif %}{% if c.hidden %} hidden{% endif %}>
+    <span class="form-label mb-1 d-block" aria-hidden="true">{{ c.label }}</span>
+    {% if c.kind == "select" %}{% picklist c.name c.choices selected=c.value single=True label=c.label submit=False empty="Choose" id=c.id %}
+    {% elif c.kind == "rows" %}{% include "rule_graph/_graph_rows.html" with r=c %}
+    {% else %}<input class="form-control form-control-sm" type="text" id="{{ c.id }}" name="{{ c.name }}" value="{{ c.value }}" aria-label="{{ c.label }}"{% if c.kind == "int" %} inputmode="numeric"{% elif c.kind == "decimal" %} inputmode="decimal"{% endif %}>{% endif %}
+  </td>
+  {% endfor %}
+  <td><button type="button" class="btn btn-sm btn-outline-secondary" data-rows-remove aria-label="Remove row">Remove</button></td>
+</tr>

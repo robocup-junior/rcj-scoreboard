@@ -60,6 +60,24 @@ def _limited(person) -> dict[str, list[int]]:
     }
 
 
+def shown_limits(person) -> str:
+    """The limits of ``person``'s committee roles as the person's page shows them (it posts them
+    back as ``shown_limits``): ``"soccer.committee:3,5"`` per limited role, space-separated; a
+    role with no limit is left out."""
+    return " ".join(
+        f"{key}:{','.join(map(str, sorted(ids)))}" for key, ids in sorted(_limited(person).items())
+    )
+
+
+def _read_shown(text: str) -> dict[str, set[int]]:
+    """The league ids per limited role in a posted :func:`shown_limits`."""
+    shown = {}
+    for token in text.split():
+        key, _, ids = token.partition(":")
+        shown[key] = {int(pk) for pk in ids.split(",") if pk.isdigit()}
+    return shown
+
+
 def empty_limits(person) -> list[str]:
     """The names of ``person``'s roles limited to leagues that were all deleted: they grant
     nothing until an organizer picks leagues or lifts the limit."""
@@ -128,7 +146,10 @@ def limit_errors(person, data, ticked) -> list[tuple[str, str]]:
 def set_league_limit(assignment: RoleAssignment, leagues, *, limited: bool, by=None) -> None:
     """Limit the committee role of ``assignment`` to ``leagues`` (``limited``: at least one), or
     lift its limit (not ``limited``: none). ``by``, the organizer making the change (None: code),
-    must be an organizer of the tournament."""
+    must be an organizer of the tournament. Interview assignments the person may no longer
+    hold go with a narrowed limit."""
+    from interviews.models import drop_lost_interview_assignments
+
     role = ROLES.get(assignment.role.permission)
     if role is None or not role.committee:
         raise ValidationError("Only a league organizer role can be limited to leagues.")
@@ -146,12 +167,16 @@ def set_league_limit(assignment: RoleAssignment, leagues, *, limited: bool, by=N
         assignment.limited = limited
         assignment.save(update_fields=["limited"])
         assignment.leagues.set(leagues)
+        drop_lost_interview_assignments(assignment.person)
 
 
-def save_league_limits(person, data, *, by=None) -> None:
+def save_league_limits(person, data, *, shown: str, by=None) -> None:
     """Apply the limits picked in the form (``data``: its cleaned data, checked by
     :func:`limit_errors`) to ``person``'s committee roles: limited unless No limit is ticked.
-    Fields the form did not show (a non-organizer's) are left alone."""
+    A limit the page posts back as it showed it (``shown``: :func:`shown_limits` when the page
+    was opened) is left alone, so a page opened before another organizer changed it does not
+    undo that."""
+    before = _read_shown(shown)
     assignments = (
         RoleAssignment.objects.filter(person=person, role__permission__in=_committee_keys())
         .select_related("role", "person__tournament")
@@ -165,6 +190,8 @@ def save_league_limits(person, data, *, by=None) -> None:
         limited = not data[no_limit_name(key)]
         picked = data[name] if limited else []
         wanted = {league.pk for league in picked}
+        if limited == (key in before) and (not limited or wanted == before[key]):
+            continue
         current = {league.pk for league in assignment.leagues.all()}
         if assignment.limited != limited or current != wanted:
             set_league_limit(assignment, picked, limited=limited, by=by)

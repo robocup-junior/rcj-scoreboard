@@ -4,7 +4,7 @@
 {% block title %}{% block page_title %}{% endblock %}RCJ Scoreboard{% endblock %}
 
 {% block content %}
-<div class="main-head"><div><h1>{% block tournament_heading %}{% endblock %}</h1></div></div>
+{% block tournament_head %}<div class="main-head"><div><h1>{% block tournament_heading %}{% endblock %}</h1></div></div>{% endblock %}
 <div class="page">
   {% block tournament_content %}{% endblock %}
 </div>

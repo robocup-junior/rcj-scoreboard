@@ -83,6 +83,8 @@ How to write a Banned cell:
 | small calendar | The window on a match's, run's or calendar item's page that shows where it sits among its neighbours; dragging in it changes its time. | - | calendar round 2, 2026-11-19 |
 | Active tournament | A tournament that is happening: today, on its own time zone's calendar, lies between its first and last day, and it isn't archived. No manual flag. The other tournaments' pages say it is running, to people who can change them. | - | #220 |
 | landing tournament | Where sign-in and every visit to Home from outside the site take a user (the logo and the Home link inside the site still show Home): for a host, a tournament they host (the active one, else the nearest upcoming, else the most recent past); else the one non-archived tournament they are linked to (admin rights are no link), active or not; else the active tournament (their own one when several are active). Archived ones never count. None: Home. | - | #220 |
+| Qualified | A team that moves on to the next stage or knockout round. | - | user ruling 2026-12-17 |
+| Eliminated | A team that is out and plays no further knockout matches. | - | user ruling 2026-12-17 |
 
 ## Naming conflicts still open
 - "Cabinet" and "Shared files": the same thing has an organizer-facing and a team-facing name (MAT-6); the rename to Documents is a separate change.

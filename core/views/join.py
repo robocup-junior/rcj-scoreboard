@@ -267,6 +267,11 @@ class JoinView(FormView):
                 # Re-checks the archive on the locked row: a tournament archived since the
                 # code was looked up takes no new referees.
                 lock_tournament(tournament.pk)
+                if tournament.people.filter(user=user, status__in=WAITING).exists():
+                    # An application waits (a double submit, or one sent or held since the page
+                    # checked): it stays with its deciders, and not even an auto-approve link
+                    # accepts it past a hold. The page says it is on the wait list.
+                    return redirect("core:join_code", code=link.code)
                 if link.approves_at_once:
                     referee = self._join_at_once(form, can, wanted)
                     notify_hosts(
@@ -275,9 +280,6 @@ class JoinView(FormView):
                         + ("as a referee." if referee else "as a volunteer."),
                         exclude=user,
                     )
-                elif tournament.people.filter(user=user, status__in=WAITING).exists():
-                    # A double submit: the first POST already left the application.
-                    return redirect("core:join_code", code=link.code)
                 else:
                     applicant = self._ask(form, can, wanted)
                     if applicant.status == Person.Status.APPROVED:

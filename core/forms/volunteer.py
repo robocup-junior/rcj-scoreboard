@@ -27,12 +27,14 @@ from core.people.league_limits import (
     limit_fields,
     no_limit_name,
     save_league_limits,
+    shown_limits,
 )
 from core.people.models import next_external_id
 from core.people.qualification_service import save_values
 from core.people.referee_loss import referee_loss_to_confirm
 from core.people.service import (
     BUILTIN_BY_LABEL,
+    FORMER_LABELS,
     account_for_email,
     assign_roles,
     assigned_tokens,
@@ -232,12 +234,13 @@ def _custom_name(name: str, tournament, *, exclude=None) -> str:
 
 def _builtin_name(name: str, tournament, *, exclude) -> str:
     """A built-in role (``exclude``: its pk) may be renamed, but never to the name of another
-    built-in role, which would make two look the same."""
+    built-in role, which would make two look the same. Its own former name stays its own."""
     own = Role.objects.get(pk=exclude)
     preset = ROLES[own.permission]
     taken = builtin_role_names(tournament, exclude=exclude) - {
         own_name.lower() for own_name in (preset.label, preset.display_label)
     }
+    taken -= {former for former, key in FORMER_LABELS.items() if key == own.permission}
     if name.strip().lower() in taken:
         raise forms.ValidationError(f"{name.strip()!r} is the name of another built-in role.")
     return name
@@ -465,8 +468,15 @@ class VolunteerForm(
             (group.label, [(o.token, o.label) for o in group.options])
             for group in group_options(self.options, self.leagues)
         ]
+        #: The league limits this page shows (posted back as ``shown_limits``): only a change
+        #: against these is saved (``save_league_limits``). A page shown again after an error
+        #: keeps the ones its first page posted.
+        self.shown_limits = None
         if self.organizer:
             self.fields.update(limit_fields(tournament, self.instance))
+            self.shown_limits = self.data.get("shown_limits") if self.is_bound else None
+            if self.shown_limits is None:
+                self.shown_limits = shown_limits(self.instance)
         self.fields["disciplines"].choices = list(League.Type.ordered_choices())
         self.fields["disciplines"].initial = self.instance.discipline_list
         if not self.organizer:
@@ -775,7 +785,8 @@ class VolunteerForm(
         newly_granted = assign_roles(
             volunteer, data["assigned_roles"], by=granted_by, shown=self._shown, scope=self._scope
         )
-        save_league_limits(volunteer, data, by=granted_by)
+        if self.shown_limits is not None:
+            save_league_limits(volunteer, data, shown=self.shown_limits, by=granted_by)
         if self._unlink and volunteer.user_id is not None:
             set_account(volunteer, None)
         return newly_granted
