@@ -321,10 +321,19 @@ def send_rejection_notice(decision, subject: str, body: str, by) -> bool:
     return True
 
 
-def skip_rejection_notice(decision, by) -> bool:
+def skip_rejection_notice(decision, by, *, note: str = "", asked=None) -> bool:
     """Leave ``decision``'s rejection unsent, as the organizer chose; it stays in
-    :func:`open_rejection_notices` and can still be sent. False when it was not pending."""
-    skipped = _move_notice(decision, [NoticeState.PENDING], notice_state=NoticeState.SKIPPED)
+    :func:`open_rejection_notices` and can still be sent. ``note`` says why and ``asked`` is
+    the approver asked to look; the to-do shows both. Skipping a skipped notice again replaces
+    them. False when it was no longer open."""
+    skipped = _move_notice(
+        decision,
+        OPEN_NOTICES,
+        notice_state=NoticeState.SKIPPED,
+        skip_note=note,
+        skip_asked=asked,
+        skipped_by=by,
+    )
     if skipped:
         logger.info("Rejection notice for person %s skipped by user %s", decision.person_id, by.pk)
     return skipped

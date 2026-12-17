@@ -70,7 +70,9 @@ class EnquiryListView(CapabilityRequiredMixin, TemplateView):
         elif assigned == "nobody":
             rows = rows.filter(assignee__isnull=True)
         total = rows.count()
-        rows = rows.select_related("assignee", "person").annotate(message_count=Count("messages"))
+        rows = rows.select_related("assignee", "unassigned_from", "person").annotate(
+            message_count=Count("messages")
+        )
         ctx.update(
             tabs=tabs,
             status=status,
@@ -100,7 +102,7 @@ class EnquiryDetailView(CapabilityRequiredMixin, TemplateView):
     def _enquiry(self) -> Enquiry:
         enquiry = (
             access.visible(self.tournament, self.staff)
-            .select_related("assignee", "person", "tournament")
+            .select_related("assignee", "unassigned_from", "person", "tournament")
             .filter(pk=self.kwargs["pk"])
             .first()
         )

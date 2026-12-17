@@ -420,6 +420,7 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(TOURNAMENT_SETTINGS)": {
         "tournament:mail_enquiry_mailbox",
         "tournament:applications_rules",
+        "tournament:applications_response_times",
         "tournament:applications_groups",
         "tournament:applications_notice",
         "tournament:applications_notice_mail",

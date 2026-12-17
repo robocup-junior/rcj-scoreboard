@@ -204,6 +204,18 @@ class Tournament(models.Model):
         help_text="The real beds: only the LOC can confirm more on a night, after a warning. "
         "Empty: the beds of the top-level blocks added up.",
     )
+    # How soon the volunteer to-dos are due (core.people.response_times): per kind, days after
+    # what started the wait and a date; the sooner wins, neither set: no due time.
+    todo_applications_days = models.PositiveSmallIntegerField(null=True, blank=True, default=3)
+    todo_applications_by = models.DateField(null=True, blank=True)
+    todo_notices_days = models.PositiveSmallIntegerField(null=True, blank=True, default=2)
+    todo_notices_by = models.DateField(null=True, blank=True)
+    todo_enquiries_days = models.PositiveSmallIntegerField(null=True, blank=True, default=2)
+    todo_enquiries_by = models.DateField(null=True, blank=True)
+    todo_retractions_days = models.PositiveSmallIntegerField(null=True, blank=True, default=7)
+    todo_retractions_by = models.DateField(null=True, blank=True)
+    todo_changes_days = models.PositiveSmallIntegerField(null=True, blank=True, default=7)
+    todo_changes_by = models.DateField(null=True, blank=True)
     pending_digest_sent_on = models.DateField(null=True, blank=True)
     external_ref = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
