@@ -25,6 +25,7 @@ from core.models import (
 )
 from core.people.applications import decidable_count
 from core.people.approval_models import ApprovalMode
+from core.people.approvers import group_sides
 from core.people.models import Person
 from core.people.registration import on_international_side
 from core.people.role_edit import is_junior_exec, opens_roles_page
@@ -200,6 +201,7 @@ def people_links(
     junior_exec=False,
     on_site=False,
     registration=False,
+    accommodation=False,
 ) -> list[dict]:
     """The sidebar's People group: label, url, active flag and badge of each nested page the
     caller may open, in order; the group links to the first. Everyone is a sport committee's too
@@ -213,9 +215,11 @@ def people_links(
     only a notice. On site is for those who manage all volunteers, ``on_site``: while the
     tournament checks volunteers in, hands out food vouchers or asks for dietary requirements.
     Cvent registration is the international side's in an international tournament (``registration``,
-    ``core.people.registration.works_cases``), not the LOC's."""
+    ``core.people.registration.works_cases``), not the LOC's. Accommodation is for those who
+    manage all volunteers and, while the tournament offers beds, an approver group's members
+    (``accommodation``, ``core.people.accommodation.confirm_side``)."""
     caps = snapshot.caps()
-    if not caps & _PEOPLE_CAPS and not junior_exec and not registration:
+    if not caps & _PEOPLE_CAPS and not junior_exec and not registration and not accommodation:
         return []
     items = []  # (label, url name, other pages of the tournament namespace it is active on)
     if Cap.VOLUNTEERS_MANAGE in caps:
@@ -229,6 +233,8 @@ def people_links(
         items.append(("Join links", "join_links", ("join_link_", "join_warning_done")))
     if opens_roles_page(snapshot) or junior_exec:
         items.append(("Roles", "roles", ("role",)))
+    if accommodation or Cap.TOURNAMENT_VOLUNTEERS_MANAGE in caps:
+        items.append(("Accommodation", "accommodation", ("accommodation_",)))
     if on_site and Cap.TOURNAMENT_VOLUNTEERS_MANAGE in caps:
         items.append(("On site", "onsite", ("onsite_",)))
     if registration:
@@ -268,7 +274,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
     by the breadcrumb trail)."""
     # One query for the caller's membership, how volunteers apply and how they are approved, and
     # whether anything is on site.
-    tournament_id, membership_role, people_source, approval_mode, *on_site = (
+    tournament_id, membership_role, people_source, approval_mode, accommodation, *on_site = (
         Tournament.objects.filter(slug=slug)
         .annotate(
             membership_role=Subquery(
@@ -282,12 +288,13 @@ def _tournament_context(user, slug, is_region_admin, request, match):
             "membership_role",
             "people_source",
             "approval_mode",
+            "accommodation_enabled",
             "checkin_enabled",
             "vouchers_enabled",
             "asks_dietary",
         )
         .first()
-    ) or (None, None, None, None)
+    ) or (None, None, None, None, None)
     leagues = list(
         League.objects.filter(tournament__slug=slug)
         .order_by("order", "name")
@@ -378,6 +385,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
             on_site=any(on_site),
             registration=approval_mode == ApprovalMode.INTERNATIONAL
             and on_international_side(user, tournament_id),
+            accommodation=bool(accommodation) and bool(group_sides(user, tournament_id)),
         ),
         "nav_application_count": application_count,
         # Sport-wide: a committee member has the results desk before the first soccer league

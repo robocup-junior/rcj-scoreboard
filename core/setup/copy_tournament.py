@@ -10,7 +10,8 @@ On site switches are not copied), and the Rescue rounds, fields and run-counting
 settings (the Overall parts, how documents count, the soccer Table 1 conversion), the
 interview templates and each league's interview (settings and rubric), the role
 list (names, descriptions, sports, leagues, permission sets, the referee mark, which roles are
-defaults), and the qualifications with what each role asks for (never anyone's values).
+defaults), the accommodation blocks with the roles that use them (not the switch, the total
+or General's beds), and the qualifications with what each role asks for (never anyone's values).
 Dates map by day index (the source's day 1 is the target's day 1); a window or block on
 a day the target does not have is dropped and reported.
 
@@ -42,6 +43,7 @@ from core.models import (
     Stage,
     TeamEvent,
 )
+from core.people.accommodation_models import AccommodationBlock
 from core.people.consent import own_text, save_notice
 from core.people.onsite_models import CheckinPoint
 from core.people.qualification_service import ensure_builtin_qualifications
@@ -155,6 +157,7 @@ def copy_setup(source, target) -> CopyReport:
     _copy_privacy_notice(source, target, report)
     _copy_checkin_points(source, target, shift, report)
     roles = _copy_roles(source, target, leagues, report)
+    _copy_accommodation(source, target, roles, report)
     _copy_qualifications(source, target, roles, report)
     return report
 
@@ -554,6 +557,23 @@ def _copy_roles(source, target, leagues, report) -> dict[int, Role]:
             if role.pk in defaults:
                 target.default_roles.add(copy)
     return roles
+
+
+def _copy_accommodation(source, target, roles, report) -> None:
+    """The accommodation blocks (name, beds) and which copied role uses which; never a request."""
+    blocks = {}
+    for block in AccommodationBlock.objects.filter(tournament=source).order_by("pk"):
+        blocks[block.pk] = AccommodationBlock.objects.create(
+            tournament=target, name=block.name, beds=block.beds
+        )
+    if not blocks:
+        return
+    report.add("accommodation blocks")
+    for role in source.roles.filter(accommodation_block__isnull=False).order_by("pk"):
+        copy = roles.get(role.pk)
+        if copy is not None and copy.accommodation_block_id is None:
+            copy.accommodation_block = blocks[role.accommodation_block_id]
+            copy.save(update_fields=["accommodation_block"])
 
 
 def _copy_qualifications(source, target, roles, report) -> None:
