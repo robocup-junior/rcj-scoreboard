@@ -1,13 +1,15 @@
 """What archiving a tournament deletes of its enquiries (#692): the enquiries of the volunteers
-who did not tick "Retain my data", and the mail sent to them.
+who did not tick "Retain my data", and the mail sent to them, when the server switch
+``ARCHIVE_DELETES_DATA`` is on.
 
 An enquiry counts when it is linked to such a volunteer (``Enquiry.person``); one from a sender
 who is no volunteer stays. The mail is what the volunteer mail log lists
 (:func:`core.mail.volunteer_texts.volunteer_mail_log`) to one of their addresses, the one they
 applied with or their account's, and the replies to their enquiries. An address a volunteer
 who ticked the box uses too is left alone: the mail may be theirs. The archive page lists the
-enquiries before and :func:`core.people.retention.blank_unretained_people` deletes them, under
-the tournament row lock, before it blanks the addresses this matching reads.
+enquiries before; :func:`core.teams.contact_retention.purge_kept_data` deletes them (when
+archiving, or later from "Delete kept data"), under the tournament row lock, before it blanks
+the addresses this matching reads.
 """
 
 from auditlog.models import LogEntry
@@ -15,7 +17,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.db.models import Q
 from django.db.models.functions import Lower
 
-from core.activity.audit import REDACTED, redact_for_audit
+from core.activity.audit import REDACTED, audit_context, redact_for_audit
 from core.enquiries.models import Enquiry, EnquiryMessage
 from core.mail.models import OutboundEmail
 from core.mail.volunteer_texts import volunteer_mail_log
@@ -59,24 +61,25 @@ def mails_to_delete(tournament):
     return OutboundEmail.objects.filter(Q(pk__in=to_them) | Q(pk__in=replies))
 
 
-def delete_for_archive(tournament) -> tuple[int, int]:
+def delete_for_archive(tournament, actor=None) -> tuple[int, int]:
     """Delete what :func:`enquiries_to_delete` and :func:`mails_to_delete` name; returns how
     many enquiries and e-mails. The activity log keeps its entries about the e-mails without
     their label (subject and address) and without the address a dropped one logs; the
     enquiries' entries lose their label on delete
-    (``audit_register(..., mask_label_on_delete=True)``)."""
+    (``audit_register(..., mask_label_on_delete=True)``). The caller checks the switch."""
     # The replies are found through the enquiries' messages, so read them before those go.
     mails = list(mails_to_delete(tournament).values_list("pk", flat=True))
-    enquiries = enquiries_to_delete(tournament).delete()[1].get(Enquiry._meta.label, 0)
-    entries = LogEntry.objects.filter(
-        content_type=ContentType.objects.get_for_model(OutboundEmail), object_id__in=mails
-    )
-    for entry in entries.filter(changes__has_key="to_email"):
-        changes = {
-            **entry.changes,
-            "to_email": [redact_for_audit(v) for v in entry.changes["to_email"]],
-        }
-        LogEntry.objects.filter(pk=entry.pk).update(changes=changes)
-    entries.update(object_repr=REDACTED)
-    deleted = OutboundEmail.objects.filter(pk__in=mails).delete()[1]
+    with audit_context(actor=actor, additional_data={"operation": "archive_purge"}):
+        enquiries = enquiries_to_delete(tournament).delete()[1].get(Enquiry._meta.label, 0)
+        entries = LogEntry.objects.filter(
+            content_type=ContentType.objects.get_for_model(OutboundEmail), object_id__in=mails
+        )
+        for entry in entries.filter(changes__has_key="to_email"):
+            changes = {
+                **entry.changes,
+                "to_email": [redact_for_audit(v) for v in entry.changes["to_email"]],
+            }
+            LogEntry.objects.filter(pk=entry.pk).update(changes=changes)
+        entries.update(object_repr=REDACTED)
+        deleted = OutboundEmail.objects.filter(pk__in=mails).delete()[1]
     return enquiries, deleted.get(OutboundEmail._meta.label, 0)

@@ -9,8 +9,9 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   Decided 2026-12-17: deleting on archive is switched off on the server (`ARCHIVE_DELETES_DATA`,
   off unless set; see `docs/deploy.md`). Archiving makes the tournament read-only and drops its
   queued mail, nothing more. Every archive deletion below (team contacts' Discord and phone,
-  volunteers' details, unsent drafts, proofs of travel, visitors' follow addresses) runs only
-  with the switch on. While it is off, nothing rewrites or deletes an audit log entry either.
+  volunteers' details, their enquiries and the mail sent to them, unsent drafts, proofs of
+  travel, visitors' follow addresses) runs only with the switch on. While it is off, nothing
+  rewrites or deletes an audit log entry either.
   The volunteer form texts still say what archiving deletes, and that promise is kept later:
   with the switch on, "Delete kept data" on an archived tournament's Archive page deletes what
   its archive kept, and the page shows how much that is.
@@ -201,13 +202,14 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     forged. Only a reply to one of our e-mails (its signed Message-ID) joins an existing
     enquiry.
   - *How long:* an enquiry linked to a volunteer's application is deleted with it, and when
-    the tournament is archived if that volunteer did not tick "Retain my data" (see *Archive*
-    under the volunteer privacy notice below). The others stay until the tournament is
-    deleted. Nothing is deleted after a set time.
+    the tournament is archived if that volunteer did not tick "Retain my data" (with
+    `ARCHIVE_DELETES_DATA` on; see *Archive* under the volunteer privacy notice below). The
+    others stay until the tournament is deleted. Nothing is deleted after a set time.
   - *Audit log:* the sender's name, address and subject are masked in what an entry records,
     and the text of a message is never logged. The log names an enquiry by its subject until
     the enquiry is deleted (with the application, by archiving or with the tournament); from
-    then on every entry about it shows "[redacted]" instead (decided 2026-12-17).
+    then on every entry about it shows "[redacted]" instead (decided 2026-12-17). With
+    `ARCHIVE_DELETES_DATA` off no entry is rewritten, so they keep the subject.
   - *The mailbox's password* is a deployment setting (`ENQUIRY_MAILBOXES`). It is not in the
     database, the audit log or any page.
 

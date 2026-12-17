@@ -1,6 +1,7 @@
 """The archive page lists the enquiries archiving deletes (#692) in a box that scrolls, and the
 keyboard reaches and scrolls it."""
 
+import pytest
 from django.urls import reverse
 from playwright.sync_api import expect
 
@@ -11,6 +12,7 @@ from core.tests.factories import PersonFactory, UserFactory
 TABS = 120  # more than the page has links before the box
 
 
+@pytest.mark.usefixtures("archive_deletes_data")  # the list shows what archiving deletes
 def test_the_enquiry_list_scrolls_and_the_keyboard_reaches_it(host_page, smoke):
     tournament = smoke.tournament
     ada = PersonFactory(

@@ -1,7 +1,9 @@
 """Archiving deletes the enquiries of volunteers who did not tick "Retain my data" and the mail
-sent to them, after the archive page listed them (#692)."""
+sent to them, after the archive page listed them (#692). Only with ``ARCHIVE_DELETES_DATA`` on:
+the module switches it on, the tests of the switch turned off switch it back off."""
 
 import json
+from html import unescape
 from types import SimpleNamespace
 
 import pytest
@@ -24,13 +26,17 @@ from core.tests.factories import (
     UserFactory,
 )
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("archive_deletes_data")]
 
 Purpose = MailTemplate.Purpose
 
 
 def _archive_url(tournament):
     return reverse("tournament:archive", kwargs={"slug": tournament.slug})
+
+
+def _text(response):
+    return " ".join(unescape(response.content.decode()).split())
 
 
 def _ask(tournament, person, subject):
@@ -180,7 +186,11 @@ def test_the_log_keeps_its_entries_without_the_subject_or_the_address(
     assert {e.object_repr for e in kept} == {"Bring my own whistle"}
 
 
-def test_a_deleted_enquiry_leaves_its_subject_out_of_the_log(tournament):
+@pytest.mark.parametrize("switched_on", [True, False])
+def test_a_deleted_enquiry_leaves_its_subject_out_of_the_log_while_deleting_is_on(
+    tournament, settings, switched_on
+):
+    settings.ARCHIVE_DELETES_DATA = switched_on
     enquiry = service.open_enquiry(
         tournament,
         source=Enquiry.Source.FORM,
@@ -192,7 +202,43 @@ def test_a_deleted_enquiry_leaves_its_subject_out_of_the_log(tournament):
     assert [e.object_repr for e in entries.all()] == ["Lost and found"]
 
     enquiry.delete()
-    assert [e.object_repr for e in entries.all()] == ["[redacted]", "[redacted]"]
+    label = "[redacted]" if switched_on else "Lost and found"
+    assert [e.object_repr for e in entries.all()] == [label, label]
+
+
+def test_with_deleting_switched_off_archiving_keeps_them_until_delete_kept_data(
+    host_client, tournament, scene, settings
+):
+    settings.ARCHIVE_DELETES_DATA = False
+    url = _archive_url(tournament)
+    keeps = (
+        '2 enquiries from volunteers without "Retain my data" and 3 e-mails sent to volunteers'
+        ' without "Retain my data".'
+    )
+    page = host_client.get(url)
+    assert "archiving deletes nothing. It keeps " in _text(page)
+    assert keeps in _text(page)
+    assert 'id="archive-enquiry-list"' not in page.content.decode()
+
+    every_mail = set(OutboundEmail.objects.all())
+    host_client.post(url, {"archive": "1"})
+    assert Enquiry.objects.count() == 5
+    assert set(OutboundEmail.objects.all()) == every_mail
+    asked = LogEntry.objects.filter(content_type__model="enquiry", object_id=scene.waiting.pk)
+    assert {e.object_repr for e in asked} == {"Parking at the venue"}
+
+    settings.ARCHIVE_DELETES_DATA = True
+    page = host_client.get(url)
+    assert 'id="archive-delete-kept"' in page.content.decode()
+    assert keeps in _text(page)
+    delete_kept = reverse("tournament:archive_delete_kept", kwargs={"slug": tournament.slug})
+    response = host_client.post(delete_kept, follow=True)
+
+    said = " ".join(m.message for m in response.context["messages"])
+    assert 'Deleted 2 enquiries from volunteers who did not tick "Retain my data".' in said
+    assert set(Enquiry.objects.all()) == {scene.kept, scene.unlinked, scene.elsewhere}
+    assert set(OutboundEmail.objects.all()) == set(scene.staying_mails)
+    assert {e.object_repr for e in asked.all()} == {"[redacted]"}
 
 
 def test_archiving_in_the_django_admin_deletes_them_too_and_drops_queued_mail(
