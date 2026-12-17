@@ -271,6 +271,17 @@ def test_only_the_international_side_works_the_cases(tour, who, allowed):
     assert RegistrationCase.objects.exists() is allowed
 
 
+def test_the_sidebar_links_the_page_for_the_international_side_only(intl, tour):
+    shown = intl.get(_url(tour)).context["nav_people"]
+    assert [(item["label"], item["active"]) for item in shown] == [("Cvent registration", True)]
+
+    host = signed_in(make_caller("host", tour))
+    labels = [
+        item["label"] for item in host.get(_url(tour, "tournament:people")).context["nav_people"]
+    ]
+    assert "Everyone" in labels and "Cvent registration" not in labels
+
+
 def _steps(tour, user):
     return {row["step"].key: row["state"] for row in checklist(tour, user)}
 
