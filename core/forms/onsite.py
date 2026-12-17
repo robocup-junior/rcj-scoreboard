@@ -17,6 +17,7 @@ class CheckinPointForm(forms.ModelForm):
         empty_value=None,
         label="Day",
         help_text="For a point checked in once: the day it is on. Any day: empty.",
+        widget=PickList(single=True, label="Day"),
     )
 
     class Meta:
@@ -34,7 +35,6 @@ class CheckinPointForm(forms.ModelForm):
                 ("", "Any day"),
                 *((day.isoformat(), day_label(day)) for day in tournament_days(tournament)),
             ]
-            self.fields["day"].widget = PickList(single=True, label="Day")
             if self.instance.day:
                 self.initial["day"] = self.instance.day.isoformat()
         self.fields["daily"].widget.attrs["class"] = "form-check-input"
