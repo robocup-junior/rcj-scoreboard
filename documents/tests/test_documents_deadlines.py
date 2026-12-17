@@ -3,15 +3,17 @@ has shortcut buttons."""
 
 import datetime
 import json
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
 from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, TournamentFactory
-from documents.deadlines import deadline_shortcuts
+from documents.deadlines import deadline_html, deadline_shortcuts
 from documents.models import Document
 from documents.tests.factories import item_kwargs, seed_item, seed_standard
+from tests.helpers import run_node
 
 pytestmark = pytest.mark.django_db
 
@@ -195,3 +197,38 @@ def test_team_deadline_text_is_the_earliest_open_deadline_with_extensions(tourna
     assert texts[bravo.pk] == deadline_text(extension, zone(second), tournament)
     assert texts[charlie.pk] == deadline_text(soon, zone(first), tournament)
     assert team_deadline_text(charlie, tournament) == texts[charlie.pk]
+
+
+# --- the AoE tooltip ------------------------------------------------------------------------
+
+
+def test_an_aoe_deadline_explains_aoe_in_its_tooltip_and_others_have_none(tournament):
+    deadline = datetime.datetime(2027, 3, 30, 11, 59, tzinfo=datetime.UTC)
+
+    aoe = deadline_html(deadline, "aoe", tournament)
+    berlin = deadline_html(deadline, "", tournament)
+
+    assert 'title="AoE is Anywhere on Earth (UTC-12)' in aoe and ">Mon 29 Mar 23:59 AoE<" in aoe
+    assert "title=" not in berlin and ">Tue 30 Mar 13:59 Europe/Berlin<" in berlin
+
+
+def test_the_page_script_puts_the_readers_own_time_in_the_tooltip():
+    """A reader in Tokyo sees the AoE deadline in their own time, in the tooltip and after the
+    deadline; month names and a 24-hour clock, whatever the browser's locale."""
+    script = Path(__file__).resolve().parents[2] / "static" / "js" / "deadline_local.js"
+    state = run_node(
+        "process.env.TZ = 'Asia/Tokyo';"
+        f"const {{reading}} = require({json.dumps(str(script))});"
+        "const iso = '2027-03-30T11:59:00+00:00';"
+        "console.log(JSON.stringify({"
+        "aoe: reading(iso, -720, 'AoE is Anywhere on Earth.'),"
+        "same: reading(iso, 540, ''),"
+        "bad: reading('soon', 0, ''),"
+        "}));"
+    )
+    assert state["aoe"] == {
+        "suffix": " · Tue 30 Mar 20:59 your time",
+        "title": "AoE is Anywhere on Earth. In your time zone (GMT+9): Tue 30 Mar 20:59.",
+    }
+    assert state["same"] == {"suffix": "", "title": ""}
+    assert state["bad"] is None

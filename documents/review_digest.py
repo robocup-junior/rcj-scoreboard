@@ -78,9 +78,9 @@ def _changed_in_window(user, tournament, since, until):
 
 
 def _line(when, team, document, day, tz) -> str:
-    """``Team · Document · 14:05``; with the date when the change was not on the digest's day."""
+    """``Team · Document · 14:05 IST``; with the date when the change was not on the digest's day."""
     local = when.astimezone(tz)
-    shown = f"{local:%H:%M}" if local.date() == day else f"{local:%a %d %b %H:%M}"
+    shown = f"{local:%H:%M %Z}" if local.date() == day else f"{local:%a %d %b %H:%M %Z}"
     return f"{team} · {document} · {shown}"
 
 
@@ -125,7 +125,7 @@ def _digests(tournament, now) -> list[OutboundEmail]:
                     :255
                 ],
                 payload={
-                    "heading": f"Newer versions handed in up to {day:%a %d %b} 23:59",
+                    "heading": f"Newer versions handed in up to {until:%a %d %b %H:%M %Z}",
                     "lines": lines,
                     "link_path": reverse("documents:my_reviews", kwargs={"slug": tournament.slug}),
                     "link_label": "Open My reviews",

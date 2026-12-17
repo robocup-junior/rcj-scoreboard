@@ -5,7 +5,7 @@ The panel asks one question first: *which level am I changing?* Levels: the sele
 a league, a discipline, the whole tournament. A change writes ``ReminderRule`` rows
 (``core.notifications.reminders``): one per selected item (``item_key``) at the items level, one per category
 of the selection at the others. A reminder can only be a "before" in minutes here ("at" times
-stay on the reminder settings), or an "at" row: one fixed time ("a reminder at Sat 07:30").
+stay on the reminder settings), or an "at" row: one fixed time ("a reminder at Sat 07:30 CET").
 """
 
 from __future__ import annotations
@@ -136,10 +136,8 @@ def _words(minutes: list[int], at=(), tz=None) -> str:
     return " and ".join(parts) if parts else "none"
 
 
-def _at_words(moment, tz=None) -> str:
-    if tz is not None:
-        moment = moment.astimezone(tz)
-    return f"a reminder at {moment:%a %H:%M}"
+def _at_words(moment, tz) -> str:
+    return f"a reminder at {moment.astimezone(tz):%a %H:%M %Z}"
 
 
 def _tz(tournament):
