@@ -60,6 +60,7 @@ pytestmark = pytest.mark.django_db
 READ_ONLY = frozenset(
     {
         "tournament:qualifications",
+        "tournament:onsite_catering",  # the caterer's counts
         "tournament:badge_sample",
         "soccer:match_entry_row",
         "soccer:referee_plan_preview",
@@ -187,6 +188,8 @@ LOCKED = frozenset(
         "tournament:screen_config_edit",
         "tournament:screen_config_delete",
         "tournament:volunteer_retract",
+        "tournament:onsite",  # check-ins and vouchers on the desk
+        "tournament:onsite_points",
         "tournament:volunteer_ask",
         "tournament:applications_notice",
         "tournament:applications_notice_mail",
@@ -491,6 +494,7 @@ ROOT = {
     "documents:types_export": R_NONE,
     "documents:type_edit": R_NONE,
     "inspection:library": R_NONE,  # the site checklist library, not tournament rows
+    "core:checkin_points": R_NONE,  # the site's default check-in points, not tournament rows
     "inspection:library_edit": R_NONE,
     "rescue_rules:library": R_NONE,  # the site Rescue rule set library, not tournament rows
     "rescue_rules:library_edit": R_NONE,
