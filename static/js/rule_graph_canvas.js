@@ -132,7 +132,8 @@
     return used;
   }
 
-  // The kinds a port shows: those of its links, else those it can still take or give.
+  // The kinds a port shows: those of its links, else those it can still take or give (the server limits them
+  // to the kinds of the legend).
   function kindsOf(used, key, port) {
     var linked = Object.keys(used["~" + key] || {});
     var all = Object.keys(linkTypes);

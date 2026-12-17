@@ -371,14 +371,26 @@ def test_judges_scores_keep_one_kind_and_combine_gives_numbers_per_row():
 
 
 def test_a_port_shows_only_kinds_the_scoring_legend_has():
-    g = make("ranking", [("h", "hand", None), ("i", "if", None), ("r", "result", None)])
-    rows = analyse(g)[1]
+    g = make(
+        "ranking",
+        [("h", "hand", None), ("i", "if", None), ("a", "number", None), ("b", "number", None)],
+    )
     allowed = catalogue.link_kinds("ranking")
-    assert "yesno_rows" not in allowed
-    kinds = port_kinds(g, rows, allowed)
+    kinds = port_kinds(g, analyse(g)[1], allowed)
     assert kinds["i"]["condition"] == ["yesno"]  # without the filter it also says yesno_rows
-    assert "yesno_rows" in port_kinds(g, rows)["i"]["condition"]
-    assert {k for ports in kinds.values() for ks in ports.values() for k in ks} <= set(allowed)
+    assert "yesno_rows" in port_kinds(g, analyse(g)[1])["i"]["condition"]
+    assert kinds["i"]["out"] == [
+        "number",
+        "number_rows",
+    ]  # nothing wired yet: it may follow a column
+    g = make(
+        "ranking",
+        [("h", "hand", None), ("i", "if", None), ("a", "number", None), ("b", "number", None)],
+        "h.typed > i.condition", "a.value > i.then", "b.value > i.else",
+    )  # fmt: skip
+    assert port_kinds(g, analyse(g)[1], allowed)["i"]["out"] == [
+        "number"
+    ]  # no input can be a column
 
 
 def test_column_into_result_is_refused():

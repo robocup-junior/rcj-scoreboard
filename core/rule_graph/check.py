@@ -153,6 +153,13 @@ def port_kinds(
                 fixed = {ONE}
             else:
                 fixed = both if passing else {ONE}
+            if (
+                allowed is not None and p.type != "scores"
+            ):  # a form this graph cannot carry is no form at all
+                carried = ({ONE} if p.type in allowed else set()) | (
+                    {ROWS} if f"{p.type}_rows" in allowed else set()
+                )
+                fixed = set(fixed) & carried or fixed
             form[i, p.id] = frozenset(fixed)
     links = []
     for k in graph["links"]:
@@ -234,7 +241,7 @@ def port_kinds(
             else:
                 found = {p.type if f == ONE else f"{p.type}_rows" for f in form[i, p.id]}
             keep = LINK_TYPES if allowed is None else allowed
-            answer[i][p.id] = sorted((k for k in found if k in keep), key=order.index)
+            answer[i][p.id] = sorted((k for k in found if k in keep), key=order.index) or [p.type]
     return answer
 
 
