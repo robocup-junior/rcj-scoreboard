@@ -4,6 +4,7 @@ the saved text, the checklist step and the form's two questions."""
 
 import csv
 import io
+import re
 
 import pytest
 from django.contrib.messages import get_messages
@@ -73,9 +74,21 @@ def _url(tour, name="tournament:registration"):
 
 
 def _file(client, tour):
-    response = client.get(_url(tour, "tournament:registration_export"))
+    return _download(client, _url(tour, "tournament:registration_export"))
+
+
+def _download(client, url):
+    response = client.get(url)
     assert response["Content-Disposition"].endswith('_volunteer_registration.csv"')
     return response.content
+
+
+def _download_from_page(client, page):
+    """Follow the rendered download link and keep the confirmation field from the same tab."""
+    html = page.content.decode()
+    url = re.search(r'href="([^"]+[?]download_id=[^"]+)"', html)[1]
+    _download(client, url)
+    return re.search(r'name="download_id" value="([^"]+)"', html)[1]
 
 
 def _rows(content):
@@ -178,13 +191,17 @@ def test_confirming_sends_only_the_people_in_the_downloaded_file(intl, intl_user
     waiting = PersonFactory(tournament=tour, status="applied", registration_support=True)
     silent = _accepted(tour)
 
-    _file(intl, tour)
-    # Accepted and added after the download, then the page is loaded again.
+    first = _download_from_page(intl, intl.get(_url(tour)))
+    # Accepted and added after the first download, then exported in another tab.
     waiting.status = Person.Status.APPROVED
     waiting.save(update_fields=["status"])
     intl.post(_url(tour), {"action": "add", "person": silent.pk})
-    assert intl.get(_url(tour)).context["file_changed"] is True
-    intl.post(_url(tour), {"action": "sent"})
+    second_tab = intl.get(_url(tour))
+    assert second_tab.context["downloads"][0]["file_changed"] is True
+    second = _download_from_page(intl, second_tab)
+    # A duplicate tab with the first link must not replace its original snapshot.
+    intl.get(_url(tour, "tournament:registration_export"), {"download_id": first})
+    intl.post(_url(tour), {"action": "sent", "download_id": first})
 
     listed.refresh_from_db()
     assert (listed.registration.state, listed.registration.sent_by) == (State.SENT, intl_user)
@@ -192,8 +209,11 @@ def test_confirming_sends_only_the_people_in_the_downloaded_file(intl, intl_user
     assert not RegistrationCase.objects.filter(person=waiting).exists()
     assert RegistrationCase.objects.get(person=silent).state == State.REQUESTED
     # The record used up the download: a second click records nothing.
-    intl.post(_url(tour), {"action": "sent"})
+    intl.post(_url(tour), {"action": "sent", "download_id": first})
     assert RegistrationCase.objects.filter(state=State.SENT).count() == 1
+    intl.post(_url(tour), {"action": "sent", "download_id": second})
+    assert RegistrationCase.objects.get(person=waiting).state == State.SENT
+    assert RegistrationCase.objects.get(person=silent).state == State.SENT
 
 
 def test_every_symposium_answer_is_counted(intl, tour):
@@ -242,8 +262,8 @@ def test_an_added_volunteer_comes_off_again_until_the_file_was_sent(intl, intl_u
     assert not RegistrationCase.objects.filter(person=added).exists()
 
     intl.post(_url(tour), {"action": "add", "person": added.pk})
-    _file(intl, tour)
-    intl.post(_url(tour), {"action": "sent"})
+    download_id = _download_from_page(intl, intl.get(_url(tour)))
+    intl.post(_url(tour), {"action": "sent", "download_id": download_id})
     intl.post(_url(tour), {"action": "remove", "person": added.pk})
     assert RegistrationCase.objects.get(person=added).state == State.SENT
 
@@ -283,6 +303,31 @@ def test_only_the_international_side_works_the_cases(tour, who, allowed):
     client.post(_url(tour), {"action": "add", "person": _accepted(tour).pk})
     client.post(_url(tour), {"action": "registered", "person": person.pk})
     assert RegistrationCase.objects.exists() is allowed
+
+
+@pytest.mark.parametrize("kind", [ApprovalGroup.Kind.APPROVERS, ApprovalGroup.Kind.JUNIOR_EXECS])
+def test_private_case_workers_gain_only_registration_access(tournament, kind):
+    tournament.approval_mode = ApprovalMode.INTERNATIONAL
+    tournament.save(update_fields=["approval_mode"])
+    side = Side.INTERNATIONAL if kind == ApprovalGroup.Kind.APPROVERS else Side.LOCAL
+    worker = signed_in(_in_group(tournament, UserFactory(), kind, side))
+    person = _accepted(tournament, registration_support=True)
+
+    page = worker.get(_url(tournament))
+    assert page.status_code == 200
+    download_id = _download_from_page(worker, page)
+    worker.post(_url(tournament), {"action": "sent", "download_id": download_id})
+    assert RegistrationCase.objects.get(person=person).state == State.SENT
+    assert worker.get(_url(tournament, "tournament:people")).status_code == 404
+
+
+def test_private_case_work_is_hidden_from_an_unrelated_user(tournament):
+    tournament.approval_mode = ApprovalMode.INTERNATIONAL
+    tournament.save(update_fields=["approval_mode"])
+    outsider = signed_in(UserFactory())
+
+    assert outsider.get(_url(tournament)).status_code == 404
+    assert outsider.get(_url(tournament, "tournament:registration_export")).status_code == 404
 
 
 def test_the_sidebar_links_the_page_for_the_international_side_only(intl, tour):
