@@ -123,7 +123,8 @@ def read_posted(raw, scope: str, name: str) -> dict:
 def ports_json(graph: dict, rows: list[str], allowed: tuple[str, ...]) -> dict:
     """``{node id: [port as dict]}`` for every node, so the browser can type a new link. Each port carries
     the ``kinds`` of link it can still take or give (``check.port_kinds``); ``rows`` are the row nodes and
-    ``allowed`` the kinds the editor's legend lists: a port shows no other kind."""
+    ``allowed`` the kinds the editor's legend lists, which the ports are held to (a port left with none keeps
+    its base kind)."""
     kinds = port_kinds(graph, rows, allowed)
     return {
         n["id"]: [

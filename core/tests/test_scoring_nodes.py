@@ -385,12 +385,12 @@ def test_a_port_shows_only_kinds_the_scoring_legend_has():
     ]  # nothing wired yet: it may follow a column
     g = make(
         "ranking",
-        [("h", "hand", None), ("i", "if", None), ("a", "number", None), ("b", "number", None)],
-        "h.typed > i.condition", "a.value > i.then", "b.value > i.else",
+        [("i", "if", None), ("a", "number", None), ("b", "number", None)],
+        "a.value > i.then", "b.value > i.else",
     )  # fmt: skip
-    assert port_kinds(g, analyse(g)[1], allowed)["i"]["out"] == [
-        "number"
-    ]  # no input can be a column
+    # The condition is left unwired: that it takes no column comes from the legend, not from a link.
+    assert port_kinds(g, analyse(g)[1], allowed)["i"]["out"] == ["number"]
+    assert port_kinds(g, analyse(g)[1])["i"]["out"] == ["number", "number_rows"]
 
 
 def test_column_into_result_is_refused():
