@@ -5,12 +5,12 @@ from django import forms
 from django.forms import BaseModelFormSet, modelformset_factory
 
 from core.forms.datetime import localize_datetime_fields
-from core.models import AccommodationBlock, Role, Tournament
+from core.models import AccommodationBlock, AccommodationRequest, Role, Tournament
 from core.people.accommodation import (
-    GENERAL,
     MAX_FILE_BYTES,
     MAX_FILE_MB,
     MAX_FILES,
+    block_tree,
     offered_nights,
 )
 from core.web.widgets import PickList
@@ -31,21 +31,23 @@ def _style(form):
 
 
 class AccommodationSettingsForm(forms.ModelForm):
-    """The switch, the total beds per night and the beds of General."""
+    """The switch and the total beds per night."""
 
     class Meta:
         model = Tournament
-        fields = ("accommodation_enabled", "accommodation_total_beds", "accommodation_general_beds")
+        fields = ("accommodation_enabled", "accommodation_total_beds")
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         _style(self)
-        for name in ("accommodation_total_beds", "accommodation_general_beds"):
-            self.fields[name].widget.attrs["class"] = "form-control form-control-sm"
+        self.fields["accommodation_total_beds"].widget.attrs["class"] = (
+            "form-control form-control-sm"
+        )
 
 
 class BlockForm(forms.ModelForm):
-    """One block: its name, its beds per night and the roles whose volunteers sleep in it."""
+    """One block: its name, its beds per night, the block it is inside, whether it is the
+    default, and the roles whose volunteers sleep in it."""
 
     roles = forms.ModelMultipleChoiceField(
         queryset=Role.objects.none(),
@@ -56,9 +58,10 @@ class BlockForm(forms.ModelForm):
 
     class Meta:
         model = AccommodationBlock
-        fields = ("name", "beds")
+        fields = ("name", "beds", "parent", "is_default")
+        widgets = {"parent": PickList(single=True, label="Inside", empty="Top level")}
 
-    def __init__(self, *args, roles, **kwargs):
+    def __init__(self, *args, roles, blocks, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["roles"].queryset = roles
         if self.instance.pk:
@@ -67,29 +70,44 @@ class BlockForm(forms.ModelForm):
                 for pk, block_id in roles.values_list("pk", "accommodation_block")
                 if block_id == self.instance.pk
             ]
+        parent = self.fields["parent"]
+        parent.label = "Inside"
+        parent.queryset = blocks.exclude(pk=self.instance.pk) if self.instance.pk else blocks
+        parent.empty_label = "Top level"
         self.fields["name"].widget.attrs.update(
             {"class": "form-control form-control-sm", "placeholder": "New block"}
         )
         self.fields["beds"].widget.attrs.update(
             {"class": "form-control form-control-sm", "style": "max-width: 6rem"}
         )
+        self.fields["is_default"].widget.attrs.update(
+            {"class": "form-check-input", "aria-label": "Default"}
+        )
 
 
 class BaseBlockFormSet(BaseModelFormSet):
-    """The blocks of a tournament, with an empty row to add one. A role sleeps in one block, and
-    no two blocks (nor a block and General) share a name."""
+    """The blocks of a tournament, with an empty row to add one. Blocks nest (``parent``): a
+    top-level block needs its beds, a block inside another has at most the beds around it and
+    none of its own when empty. A role sleeps in one block, no two blocks share a name, and
+    exactly one block is the default (a single block is it by itself)."""
+
+    def kept_forms(self) -> list:
+        """The forms of the blocks that stay: saved ones not deleted, and a filled new row."""
+        return [
+            form
+            for form in self.forms
+            if (form.instance.pk or form.has_changed())
+            and not (self.can_delete and self._should_delete_form(form))
+        ]
 
     def clean(self):
         super().clean()
         if any(self.errors):
             return
-        names: set[str] = {GENERAL.casefold()}
+        kept = self.kept_forms()
+        names: set[str] = set()
         picked: dict[int, str] = {}
-        for form in self.forms:
-            if not form.has_changed() and not form.instance.pk:
-                continue
-            if self.can_delete and self._should_delete_form(form):
-                continue
+        for form in kept:
             name = form.cleaned_data.get("name", "")
             if name.casefold() in names:
                 form.add_error("name", f"There is already a block named {name}.")
@@ -100,22 +118,90 @@ class BaseBlockFormSet(BaseModelFormSet):
                         "roles", f"{role.label} is in the block {picked[role.pk]} already."
                     )
                 picked[role.pk] = name
+        self._clean_tree(kept)
+        defaults = [form for form in kept if form.cleaned_data.get("is_default")]
+        if len(kept) == 1 and not defaults:
+            kept[0].instance.is_default = True
+        elif kept and len(defaults) != 1:
+            raise forms.ValidationError("Tick Default on exactly one block.")
+
+    def _clean_tree(self, kept):
+        by_pk = {form.instance.pk: form for form in kept if form.instance.pk}
+        deleted = {
+            form.instance.pk: form.instance for form in self.deleted_forms if form.instance.pk
+        }
+
+        def parent_of(pk):
+            parent = by_pk[pk].cleaned_data.get("parent")
+            return parent.pk if parent else None
+
+        for form in kept:
+            data = form.cleaned_data
+            parent = data.get("parent")
+            if parent is None:
+                if data.get("beds") is None:
+                    form.add_error("beds", "A top-level block needs its beds.")
+                continue
+            if parent.pk in deleted:
+                form.add_error(
+                    "parent", f"{parent.name} is deleted: delete this block too, or move it out."
+                )
+                continue
+            seen, pk = {form.instance.pk}, parent.pk
+            while pk is not None and pk in by_pk and pk not in seen:
+                seen.add(pk)
+                pk = parent_of(pk)
+            if pk is not None and pk in seen:
+                form.add_error("parent", "A block cannot be inside itself.")
+                continue
+            # The nearest block around it with beds of its own caps it.
+            pk = parent.pk
+            while pk in by_pk and by_pk[pk].cleaned_data.get("beds") is None:
+                pk = parent_of(pk)
+            cap = by_pk.get(pk)
+            beds = data.get("beds")
+            if cap is not None and beds is not None and beds > cap.cleaned_data["beds"]:
+                form.add_error(
+                    "beds",
+                    f"At most {cap.cleaned_data['beds']}: the beds of {cap.cleaned_data['name']}.",
+                )
 
     def save_blocks(self, tournament) -> None:
         """Save the blocks of ``tournament`` and point each role at the block that picked it
-        (General when none did). A deleted block's roles and requests move to General."""
-        for block in self.save(commit=False):
-            block.tournament = tournament
-            block.save()
-        for block in self.deleted_objects:
+        (none: the default block). A deleted block's confirmed beds move to the block around
+        it, else to the default block."""
+        kept = self.kept_forms()
+        for form in kept:
+            block = form.instance
+            if (
+                block.pk is None
+                or form.has_changed()
+                or block.is_default != form.initial.get("is_default", block.is_default)
+            ):
+                block.tournament = tournament
+                block.save()
+        default = next((form.instance for form in kept if form.instance.is_default), None)
+        deleted = [form.instance for form in self.deleted_forms if form.instance.pk]
+        gone = {block.pk for block in deleted}
+        parents = dict(
+            AccommodationBlock.objects.filter(tournament=tournament).values_list("pk", "parent_id")
+        )
+
+        def depth(pk):
+            return 0 if parents.get(pk) is None else 1 + depth(parents[pk])
+
+        for block in sorted(deleted, key=lambda block: -depth(block.pk)):
+            target = block.parent_id
+            while target in gone:
+                target = parents.get(target)
+            for request in AccommodationRequest.objects.filter(block=block):
+                request.block_id = target if target is not None else getattr(default, "pk", None)
+                request.save(update_fields=["block", "updated_at"])
             block.delete()
         wanted: dict[int, int] = {}
-        for form in self.forms:
-            block = form.instance
-            if block.pk is None or block in self.deleted_objects:
-                continue
+        for form in kept:
             for role in form.cleaned_data.get("roles", ()):
-                wanted[role.pk] = block.pk
+                wanted[role.pk] = form.instance.pk
         for role in Role.objects.filter(tournament=tournament):
             block_id = wanted.get(role.pk)
             if role.accommodation_block_id != block_id:
@@ -132,14 +218,40 @@ BlockFormSet = modelformset_factory(
 )
 
 
-def block_formset(tournament, data=None):
-    """The Blocks tab's formset for ``tournament``."""
-    return BlockFormSet(
+def block_formset(tournament, data=None, *, inside=None):
+    """The Blocks tab's formset for ``tournament``; ``inside`` (a block pk) puts the new row in
+    that block. Its ``rows`` are the forms depth first, each with its ``depth`` and, for a block
+    with blocks inside, ``inner`` (their beds together)."""
+    blocks = AccommodationBlock.objects.filter(tournament=tournament)
+    tree = block_tree(tournament)
+    if inside is not None and inside not in {block.pk for block in tree}:
+        inside = None
+    formset = BlockFormSet(
         data,
-        queryset=AccommodationBlock.objects.filter(tournament=tournament),
+        queryset=blocks,
         prefix="blocks",
-        form_kwargs={"roles": Role.objects.filter(tournament=tournament).select_related("league")},
+        initial=[{"parent": inside}] if inside else None,
+        form_kwargs={
+            "roles": Role.objects.filter(tournament=tournament).select_related("league"),
+            "blocks": blocks,
+        },
     )
+    rank = {block.pk: index for index, block in enumerate(tree)}
+    depth = {block.pk: block.depth for block in tree}
+    inner: dict[int, int] = {}
+    for block in tree:
+        if block.parent_id is not None and block.beds is not None:
+            inner[block.parent_id] = inner.get(block.parent_id, 0) + block.beds
+    for form in formset.initial_forms:
+        pk = form.instance.pk
+        form.depth, form.inner = depth.get(pk, 0), inner.get(pk)
+    for form in formset.extra_forms:
+        form.depth, form.inner = (depth[inside] + 1 if inside else 0), None
+    formset.rows = [
+        *sorted(formset.initial_forms, key=lambda form: rank.get(form.instance.pk, len(rank))),
+        *formset.extra_forms,
+    ]
+    return formset
 
 
 # --- the volunteer's request ------------------------------------------------------------------
@@ -259,7 +371,7 @@ class ConfirmForm(forms.Form):
     block = forms.ChoiceField(
         required=False,
         label="Block",
-        widget=PickList(single=True, label="Block", empty=GENERAL),
+        widget=PickList(single=True, label="Block"),
     )
     note = forms.CharField(
         required=False,
@@ -271,7 +383,8 @@ class ConfirmForm(forms.Form):
     def __init__(self, *args, tournament, blocks, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["nights"].choices = [(n.key, n.label) for n in offered_nights(tournament)]
-        self.fields["block"].choices = [(str(b.pk), b.name) for b in blocks] + [("", GENERAL)]
+        self.fields["block"].choices = [(str(b.pk), b.name) for b in blocks]
+        self.fields["block"].required = bool(blocks)
 
     def clean(self):
         data = super().clean()

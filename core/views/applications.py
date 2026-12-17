@@ -22,7 +22,7 @@ from django.views.generic import TemplateView, View
 
 from core.activity.audit import audit_context
 from core.archive import TournamentArchived, lock_tournament
-from core.calendar.hours import day_label, tournament_days
+from core.calendar.hours import availability_days, day_label
 from core.forms.application_rules import ApplicationRulesForm
 from core.mail.volunteer_texts import (
     NoticeNotSent,
@@ -115,8 +115,8 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
 
     @cached_property
     def days(self) -> dict[str, str]:
-        """``{ISO date: label}`` of the tournament's days."""
-        return {day.isoformat(): day_label(day) for day in tournament_days(self.tournament)}
+        """``{ISO date: label}`` of the days volunteers can help."""
+        return {day.isoformat(): day_label(day) for day in availability_days(self.tournament)}
 
     @cached_property
     def role_groups(self) -> list[tuple[str, list[str]]]:

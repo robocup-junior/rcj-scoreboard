@@ -1,6 +1,7 @@
 """Tournaments, their hosts and staff grants, and requests for a new tournament."""
 
 from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator
 from django.db import models
 from django.db.models.signals import post_save
 from django.dispatch import receiver
@@ -149,6 +150,21 @@ class Tournament(models.Model):
         blank=True,
         help_text="Remind volunteers with an unsent draft after this many days. Empty: never.",
     )
+    # The days volunteers give their availability for (``core.calendar.hours.availability_days``):
+    # the tournament's days and as many before (set-up) and after (tear-down). The beds offered
+    # follow them.
+    availability_days_before = models.PositiveSmallIntegerField(
+        "Availability days before the tournament",
+        default=0,
+        validators=[MaxValueValidator(14)],
+        help_text="Volunteers can also say they help this many days before the first day.",
+    )
+    availability_days_after = models.PositiveSmallIntegerField(
+        "Availability days after the tournament",
+        default=0,
+        validators=[MaxValueValidator(14)],
+        help_text="Volunteers can also say they help this many days after the last day.",
+    )
     tshirts_enabled = models.BooleanField(
         "Volunteers get a T-shirt",
         default=True,
@@ -181,17 +197,12 @@ class Tournament(models.Model):
         help_text="On: volunteers ask for a bed on the nights they need one, and the bed "
         "confirmers confirm it.",
     )
-    accommodation_general_beds = models.PositiveIntegerField(
-        "General: beds per night",
-        default=0,
-        help_text="The beds of the volunteers whose roles name no block.",
-    )
     accommodation_total_beds = models.PositiveIntegerField(
         "Total beds per night",
         null=True,
         blank=True,
-        help_text="The LOC cannot confirm more than this. It can be less than the sum of the "
-        "blocks. Empty: the sum of the blocks.",
+        help_text="The real beds: nobody can confirm more on a night, not even the LOC. Empty: "
+        "the beds of the top-level blocks added up.",
     )
     pending_digest_sent_on = models.DateField(null=True, blank=True)
     external_ref = models.JSONField(default=dict, blank=True)

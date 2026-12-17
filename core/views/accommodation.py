@@ -25,10 +25,12 @@ from core.people.accommodation import (
     State,
     confirm,
     confirm_side,
+    counted_nights,
     decline,
     has_proof,
     may_ask,
     night_words,
+    offered_nights,
     prefilled_nights,
     request_of,
     roles_label,
@@ -117,12 +119,17 @@ class AccommodationView(TournamentLockedPostMixin, BedConfirmersGate, TemplateVi
         for request in ledger.requests:
             tone, label = STATE_PILLS[request.state]
             locked = side != Side.LOCAL and request.state == State.CONFIRMED
+            waits = side == Side.LOCAL and ledger.waits_for_international(request)
+            if waits and request.state == State.ASKED:
+                tone, label = "warn", "waiting for the international side"
+            nights = counted_nights(request)
             rows.append(
                 {
                     "request": request,
                     "roles": roles_label(request.person),
-                    "block": ledger.names[ledger.block_of[request.pk]],
-                    "nights": night_words(request.nights),
+                    "block": ledger.names.get(ledger.block_of[request.pk], ""),
+                    "nights": night_words(nights),
+                    "asked": night_words(request.nights) if nights != request.nights else "",
                     "files": list(request.files.all()),
                     "proof": has_proof(request),
                     "tone": tone,
@@ -130,7 +137,7 @@ class AccommodationView(TournamentLockedPostMixin, BedConfirmersGate, TemplateVi
                     "full": night_words(ledger.full_nights(request))
                     if request.state not in (State.DECLINED, State.CONFIRMED)
                     else "",
-                    "can_confirm": not locked and request.state != State.CONFIRMED,
+                    "can_confirm": not (locked or waits) and request.state != State.CONFIRMED,
                     "can_decline": not locked and request.state != State.DECLINED,
                     "can_undo": not locked and request.state != State.ASKED,
                 }
@@ -141,7 +148,7 @@ class AccommodationView(TournamentLockedPostMixin, BedConfirmersGate, TemplateVi
             night_rows=ledger.rows(),
             alerts=ledger.alerts(),
             rows=rows,
-            waiting=to_confirm(ledger.requests, side),
+            waiting=to_confirm(ledger, side),
             side=side,
             max_files=MAX_FILES,
             max_file_mb=MAX_FILE_MB,
@@ -197,7 +204,7 @@ class AccommodationConfirmView(TournamentLockedPostMixin, BedConfirmersGate, Tem
         form = ConfirmForm(
             tournament=self.tournament,
             blocks=ledger.blocks,
-            initial={"nights": bed.nights, "block": str(ledger.block_of[bed.pk] or "")},
+            initial={"nights": counted_nights(bed), "block": str(ledger.block_of[bed.pk] or "")},
         )
         return self.render_to_response(self.get_context_data(bed=bed, ledger=ledger, form=form))
 
@@ -206,18 +213,21 @@ class AccommodationConfirmView(TournamentLockedPostMixin, BedConfirmersGate, Tem
         return redirect(self.url("tournament:accommodation"))
 
     def get_context_data(self, *, bed, ledger, **kwargs):
-        full = ledger.full_nights(bed) if bed.state not in (State.DECLINED, State.CONFIRMED) else []
         block_id = ledger.block_of[bed.pk]
+        full = []
+        if bed.state not in (State.DECLINED, State.CONFIRMED):
+            in_blocks, _ = ledger.over(bed, block_id, counted_nights(bed))
+            full = [f"{name} is full on {', '.join(map(str, over))}." for name, over in in_blocks]
         kwargs.update(
             bed=bed,
             roles=roles_label(bed.person),
             nights=night_words(bed.nights),
-            block=ledger.names[block_id],
-            full=[
-                f"{night_words([night], short=False)} ({ledger.taken[block_id, night]} of "
-                f"{ledger.beds.get(block_id, 0)})"
-                for night in full
-            ],
+            confirmed=night_words(bed.confirmed_nights)
+            if bed.state in CONFIRMED_STATES and bed.confirmed_nights != bed.nights
+            else "",
+            block=ledger.names.get(block_id, ""),
+            full=full,
+            waits=self.side == Side.LOCAL and ledger.waits_for_international(bed),
             files=list(bed.files.all()),
             proof=has_proof(bed),
             pill=STATE_PILLS[bed.state],
@@ -259,8 +269,9 @@ class AccommodationConfirmView(TournamentLockedPostMixin, BedConfirmersGate, Tem
 
 
 class AccommodationBlocksView(TournamentLockedPostMixin, CapabilityRequiredMixin, TemplateView):
-    """``people/accommodation/blocks/``: the switch, the total beds per night, the blocks with
-    their roles, General's beds, and the e-mail sent when a bed is confirmed."""
+    """``people/accommodation/blocks/``: the switch, the total beds per night, the blocks (nested,
+    one the default) with their roles, and the e-mail sent when a bed is confirmed.
+    ``?inside=<block pk>`` puts the new row inside that block."""
 
     template_name = "people/accommodation_blocks.html"
     required_caps = Cap.TOURNAMENT_VOLUNTEERS_MANAGE
@@ -269,13 +280,16 @@ class AccommodationBlocksView(TournamentLockedPostMixin, CapabilityRequiredMixin
     def get_context_data(self, **kwargs):
         tournament = self.tournament
         kwargs.setdefault("settings_form", AccommodationSettingsForm(instance=tournament))
-        kwargs.setdefault("formset", block_formset(tournament))
+        kwargs.setdefault(
+            "formset", block_formset(tournament, inside=_int(self.request.GET.get("inside")))
+        )
         text = MailTemplate.objects.filter(
             tournament=tournament, purpose=MailTemplate.Purpose.ACCOMMODATION_CONFIRMED
         ).first()
         kwargs.update(
             tabs=_tabs(self, "blocks"),
-            block_sum=sum(form.instance.beds for form in kwargs["formset"].initial_forms),
+            nights=offered_nights(tournament),
+            rules_url=self.url("tournament:applications_rules"),
             mail_url=self.url("tournament:mail_template_edit", pk=text.pk)
             if text
             else self.url("tournament:mail_template_list"),
@@ -286,7 +300,7 @@ class AccommodationBlocksView(TournamentLockedPostMixin, CapabilityRequiredMixin
     def locked_post(self, request, *args, **kwargs):
         tournament = self.tournament
         settings_form = AccommodationSettingsForm(request.POST, instance=tournament)
-        formset = block_formset(tournament, request.POST)
+        formset = block_formset(tournament, request.POST, inside=_int(request.GET.get("inside")))
         if not (settings_form.is_valid() and formset.is_valid()):
             return self.render_to_response(
                 self.get_context_data(settings_form=settings_form, formset=formset)
@@ -339,6 +353,10 @@ class VolunteerAccommodationView(
             files=list(bed.files.all()) if bed else [],
             proof=bool(bed) and has_proof(bed),
             pill=STATE_PILLS[bed.state] if bed else None,
+            confirmed=night_words(bed.confirmed_nights, short=False)
+            if bed and bed.state in CONFIRMED_STATES and bed.confirmed_nights != bed.nights
+            else "",
+            asked=night_words(bed.nights, short=False) if bed else "",
             approved=person is not None and person.status == Person.Status.APPROVED,
         )
         return super().get_context_data(**kwargs)

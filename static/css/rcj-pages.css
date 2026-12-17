@@ -684,3 +684,7 @@
 .sport-league-stages { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .sport-league-stages a.pill { text-decoration: none; }
 .sport-league-stages a.pill:hover { border-color: var(--accent); color: var(--accent); }
+
+/* Accommodation: a block inside another is indented by its depth. */
+.block-depth { padding-left: calc(var(--depth, 0) * 1.25rem); }
+.block-depth .tree-mark { color: var(--mute); margin-right: .25rem; }

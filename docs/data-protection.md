@@ -333,8 +333,9 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     when the application is retracted or deleted, and at the archive for everyone, "Retain my
     data" or not. The archive also blanks the free note and the times for those without
     "Retain my data"; the nights and the decision stay as a record of the tournament.
-  - *Audit log:* the nights, notes, times, link and file names are masked: the entry says who
-    asked or decided, never which nights or which ticket.
+  - *Audit log:* the notes, times, link and file names are masked: the entry says who asked
+    or decided and which nights were asked and confirmed (the beds are counted by night), never
+    which ticket.
   - *Consent:* the page says who sees the proof and when it is deleted. It is a notice; there
     is nothing to tick.
   - *Backups:* the nightly backup holds the database only until the local media snapshot

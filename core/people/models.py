@@ -103,7 +103,14 @@ class Role(models.Model):
         null=True,
         blank=True,
         related_name="roles",
-        help_text="The beds its volunteers sleep in (Accommodation); empty: General.",
+        help_text="The beds its volunteers sleep in (Accommodation); empty: the default block.",
+    )
+    beds_international_first = models.BooleanField(
+        "International side confirms beds first",
+        default=False,
+        help_text="International approval mode only. On: the international side confirms the "
+        "beds of this role's volunteers, then the LOC; until then the LOC can only decline. "
+        "Off: the LOC confirms at once.",
     )
 
     class Meta:

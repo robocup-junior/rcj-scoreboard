@@ -332,14 +332,13 @@ audit_register(VoucherIssue, tournament="person__tournament")
 # Cvent system registration: a tournament record of the person (who sent and registered them).
 audit_register(RegistrationCase, tournament="person__tournament")
 # Accommodation: a block is tournament setup. A request and its proof of travel are personal,
-# masked like a volunteer's other details: the entry says who decided, never which nights or
-# which ticket.
+# masked like a volunteer's other details: the entry says who decided and which nights were
+# asked and confirmed (the beds are counted by night), never the notes, times or ticket.
 audit_register(AccommodationBlock, tournament="tournament")
 audit_register(
     AccommodationRequest,
     tournament="person__tournament",
     mask_fields=[
-        "nights",
         "note",
         "arrival_at",
         "departure_at",

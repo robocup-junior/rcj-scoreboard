@@ -15,7 +15,7 @@
 {% for alert in alerts %}<div class="alert alert-warning small" role="alert">{{ alert }}</div>{% endfor %}
 
 {% card title="Beds per night" id="accommodation-beds" flush=True %}
-  <p class="card-intro px-3 pt-2">Allocated beds of all beds, for each block and night. Allocated means asked for or confirmed.</p>
+  <p class="card-intro px-3 pt-2">Allocated beds of all beds, for each block and night. Allocated means asked for or confirmed. A block counts the beds of the blocks inside it.</p>
   {% if ledger.nights %}
   <div class="table-wrap">
     <table class="table table-sm align-middle mb-0">
@@ -28,8 +28,8 @@
       <tbody>
         {% for row in night_rows %}
         <tr{% if row.total %} class="fw-semibold"{% endif %}>
-          <th scope="row">{{ row.name }}</th>
-          {% for cell in row.cells %}<td>{% if cell.over %}<span class="pill danger">{{ cell.taken }} of {{ cell.beds }}</span>{% else %}{{ cell.taken }} of {{ cell.beds }}{% endif %}</td>{% endfor %}
+          <th scope="row">{% if row.total %}{{ row.name }}{% else %}<div class="block-depth" style="--depth:{{ row.depth }}">{% if row.depth %}<span class="tree-mark">↳</span>{% endif %}{{ row.name }}{% if row.default %} <small class="text-muted">(default)</small>{% endif %}</div>{% endif %}</th>
+          {% for cell in row.cells %}<td>{% if cell.over %}<span class="pill danger">{{ cell.taken }} of {{ cell.beds }}</span>{% elif cell.beds is None %}{{ cell.taken }}{% else %}{{ cell.taken }} of {{ cell.beds }}{% endif %}</td>{% endfor %}
         </tr>
         {% endfor %}
       </tbody>
@@ -60,8 +60,8 @@
         {% for row in rows %}{% with bed=row.request %}
         <tr id="accommodation-{{ bed.person.pk }}">
           <td class="stack-title">{{ bed.person.full_name }}{% if row.roles %}<div><small class="text-muted">{{ row.roles }}</small></div>{% endif %}</td>
-          <td data-label="Block">{{ row.block }}</td>
-          <td data-label="Nights">{{ row.nights|default:"—" }}{% if bed.arrival_at or bed.departure_at %}<div><small class="text-muted">{% if bed.arrival_at %}arrives {{ bed.arrival_at|date:"D H:i" }}{% endif %}{% if bed.arrival_at and bed.departure_at %}, {% endif %}{% if bed.departure_at %}leaves {{ bed.departure_at|date:"D H:i" }}{% endif %}</small></div>{% endif %}{% if bed.note %}<div><small class="text-muted">{{ bed.note }}</small></div>{% endif %}</td>
+          <td data-label="Block">{{ row.block|default:"—" }}</td>
+          <td data-label="Nights">{{ row.nights|default:"—" }}{% if row.asked %}<div><small class="text-muted">asked {{ row.asked }}</small></div>{% endif %}{% if bed.arrival_at or bed.departure_at %}<div><small class="text-muted">{% if bed.arrival_at %}arrives {{ bed.arrival_at|date:"D H:i" }}{% endif %}{% if bed.arrival_at and bed.departure_at %}, {% endif %}{% if bed.departure_at %}leaves {{ bed.departure_at|date:"D H:i" }}{% endif %}</small></div>{% endif %}{% if bed.note %}<div><small class="text-muted">{{ bed.note }}</small></div>{% endif %}</td>
           <td data-label="Proof">
             {% for file in row.files %}<div><a href="{% url 'tournament:accommodation_file' slug=tournament.slug file_pk=file.pk %}?inline=1" target="_blank" rel="noopener">{{ file.original_name }}</a></div>{% endfor %}
             {% if bed.proof_link %}<div><a href="{{ bed.proof_link }}" target="_blank" rel="noopener noreferrer">link</a>{% if bed.proof_note %} <small class="text-muted">({{ bed.proof_note }})</small>{% endif %}</div>{% endif %}
@@ -69,7 +69,7 @@
           </td>
           <td data-label="State">
             <span class="pill {{ row.tone }}">{{ row.label }}</span>
-            {% if row.full %}<div><span class="pill warn">block full on {{ row.full }}</span></div>{% endif %}
+            {% if row.full %}<div><span class="pill warn">full on {{ row.full }}</span></div>{% endif %}
             {% if bed.state == "international" %}<div><small class="text-muted">waits for the LOC</small></div>{% endif %}
             {% if bed.decided_by and bed.decided_at %}<div><small class="text-muted">{{ bed.decided_by.get_full_name|default:bed.decided_by.email }}, {{ bed.decided_at|date:"j M" }}</small></div>{% endif %}
           </td>
