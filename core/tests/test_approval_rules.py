@@ -253,6 +253,17 @@ class TestSides:
         assert sides(member) == {INTL}  # a group approves any applicant
         assert sides(applicant.user) == frozenset()
 
+    @pytest.mark.parametrize("mode, expected", [(REGULAR, frozenset()), (INTERNATIONAL, {INTL})])
+    def test_a_junior_exec_approves_for_the_international_side_in_international_mode(
+        self, tournament, mode, expected
+    ):
+        tournament.approval_mode = mode
+        tournament.save(update_fields=["approval_mode"])
+        junior_exec = make_caller("junior_exec", tournament)
+        applicant = make_applicant(tournament=tournament)
+        staff = staff_snapshot(junior_exec, tournament)
+        assert approver_sides(junior_exec, tournament, staff, applicant) == expected
+
     def test_nobody_holds_a_side_on_their_own_application(self, tournament):
         member = group_member(tournament, LOCAL)
         own = make_applicant(tournament=TournamentlessUser.tournament(tournament), user=member)

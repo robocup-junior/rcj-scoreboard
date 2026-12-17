@@ -476,8 +476,8 @@ def test_the_plan_preview_shows_match_times_in_the_tournament_timezone(host_clie
     )
     preview = host_client.get(response["Location"]).content.decode()
     assert match.code in preview
-    assert f"{tournament.start_date:%Y-%m-%d} 10:00" in preview
-    assert f"{tournament.start_date:%Y-%m-%d} 09:00" not in preview
+    day = tournament.start_date
+    assert f"{day:%a} {day.day} {day:%b} 10:00 {start:%Z}" in preview
 
 
 def test_the_replan_page_asks_before_moving_referees(host_client, world):

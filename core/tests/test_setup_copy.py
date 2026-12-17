@@ -301,51 +301,23 @@ def test_a_rescue_league_is_provisioned_and_keeps_its_ranking_settings():
     assert (publishing.score_display, publishing.rerun_rule) == ("normalized", "last")
 
 
-def test_the_ranking_settings_of_every_league_are_copied_with_their_stage_weights():
-    from documents.models import RankingSettings
+def test_a_copied_league_gets_the_library_graph_of_its_kind_not_the_sources_graph():
+    from documents.models import RankingSettings, ScoringGraph
     from rescue.league_provisioning import provision_rescue_league
 
     src = TournamentFactory(start_date=D(2025, 7, 1), end_date=D(2025, 7, 2))
-    rescue = LeagueFactory(tournament=src, league_type="rescue", abbrev="LINE", name="Rescue Line")
-    provision_rescue_league(rescue, "line")
-    main = rescue.stages.get(name="Main competition")
-    challenge = StageFactory(
-        league=rescue,
-        name="Technical Challenge",
-        league_app="rescue",
-        stage_type="technical_challenge",
-        order=2,
-    )
-    RankingSettings.objects.create(
-        league=rescue,
-        documents_mode="sum",
-        normalize_to_best=True,
-        overall={f"stage:{main.pk}": "50", f"stage:{challenge.pk}": "30", "documents": "20"},
-    )
-    soccer = LeagueFactory(tournament=src, league_type="soccer", abbrev="SOC", name="Soccer")
-    RankingSettings.objects.create(league=soccer, overall={"documents": "9", "interview": "4"})
-    src.award_scoring = {"top_points": [10, 8], "base": 20, "overrides": {"1": {"total": 3}}}
-    src.save(update_fields=["award_scoring"])
+    league = LeagueFactory(tournament=src, league_type="rescue", abbrev="LINE", name="Rescue Line")
+    provision_rescue_league(league, "line")
+    own = RankingSettings.objects.get(league=league).scoring_graph
+    own.name, own.definition["name"] = "Edited by the source's host", "Edited"
+    own.save()
     target = TournamentFactory(start_date=D(2026, 8, 10), end_date=D(2026, 8, 11))
     copy_setup(src, target)
+    assert not ScoringGraph.objects.filter(tournament=target, name=own.name).exists()
     copy = target.leagues.get(abbrev="LINE")
-    settings = RankingSettings.objects.get(league=copy)
-    assert (settings.documents_mode, settings.normalize_to_best) == ("sum", True)
-    new_main = copy.stages.get(name="Main competition")
-    new_challenge = copy.stages.get(name="Technical Challenge")
-    # The stage weights follow the stages to their copies.
-    assert settings.overall == {
-        f"stage:{new_main.pk}": "50",
-        f"stage:{new_challenge.pk}": "30",
-        "documents": "20",
-    }
-    assert RankingSettings.objects.get(league__tournament=target, league__abbrev="SOC").overall == {
-        "documents": "9",
-        "interview": "4",
-    }
-    target.refresh_from_db()
-    # Table 1 is a setting; a hand override belongs to a team and stays behind.
-    assert target.award_scoring == {"top_points": [10, 8], "base": 20}
+    graph = RankingSettings.objects.get(league=copy).scoring_graph
+    assert graph.tournament_id == target.pk and graph.source.tournament_id is None
+    assert graph.source.league_kind == "rescue_line"
 
 
 def test_the_saved_mail_texts_are_copied_but_other_templates_are_not(source):
@@ -501,6 +473,8 @@ def test_the_create_form_copies_the_qualifications_and_requirements_but_no_value
         tournament=source, name="Field judge", description="Judges the runs."
     )
     referee = source.roles.get(is_referee=True, league=None)
+    referee.description = "Runs the matches."
+    referee.save(update_fields=["description"])
     for role, qualification, minimum in [
         (judge, licence, "Gold"),
         (referee, source.qualifications.get(name="Age"), "16"),
@@ -521,6 +495,7 @@ def test_the_create_form_copies_the_qualifications_and_requirements_but_no_value
         (referee.name, "Age", "16"),
     ]
     assert created.roles.get(name="Field judge").description == "Judges the runs."
+    assert created.roles.get(is_referee=True, league=None).description == "Runs the matches."
     assert not PersonQualification.objects.filter(qualification__tournament=created).exists()
 
 

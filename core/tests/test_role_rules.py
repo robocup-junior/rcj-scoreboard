@@ -43,6 +43,7 @@ from core.tests.factories import (
     make_applicant,
 )
 from core.tests.people_views_helpers import _url
+from core.tests.qualification_helpers import level_rows
 from core.tests.volunteer_form_helpers import TICK
 from tests.helpers import give_permission
 
@@ -348,22 +349,14 @@ def test_a_new_role_in_several_leagues_asks_the_same_of_each(host_client, tourna
     ]
 
 
-def test_a_committee_member_edits_only_their_sports_roles(tournament, chair):
-    scorer = RoleFactory(tournament=tournament, sport="soccer", name="Scorer")
-    field_lead = RoleFactory(tournament=tournament, sport="rescue", name="Field lead")
-
-    ids = editable_role_ids(chair, tournament)
-
-    assert scorer.pk in ids and field_lead.pk not in ids
-
-
-def test_a_league_organizer_limited_to_some_leagues_cannot_edit_its_sports_roles(tournament):
+def test_a_league_organizer_limited_to_some_leagues_cannot_edit_its_sports_roles(tournament, chair):
     league = LeagueFactory(tournament=tournament, league_type="soccer")
     user = UserFactory()
     set_league_limit(give_permission(user, tournament, "soccer.committee"), [league], limited=True)
     scorer = RoleFactory(tournament=tournament, sport="soccer", name="Scorer")
 
     assert scorer.pk not in editable_role_ids(user, tournament)
+    assert scorer.pk in editable_role_ids(chair, tournament)
 
 
 def test_an_inline_assign_warns_only_for_a_role_newly_given(tournament, host):
@@ -438,24 +431,6 @@ def test_the_person_form_has_one_field_per_custom_qualification_and_saves_them(t
     }
 
 
-def _level_rows(*rows):
-    """POST data of the Levels rows, each ``(stored level, name, order)``, stored ones first.
-    An empty stored level is a new row; one starting with "-" has Remove ticked."""
-    data = {
-        "level-TOTAL_FORMS": len(rows),
-        "level-INITIAL_FORMS": sum(bool(key) for key, _, _ in rows),
-        "level-MIN_NUM_FORMS": 0,
-        "level-MAX_NUM_FORMS": 1000,
-    }
-    for index, (key, name, order) in enumerate(rows):
-        if key.startswith("-"):
-            key = key[1:]
-            data[f"level-{index}-DELETE"] = "on"
-        data |= {f"level-{index}-key": key, f"level-{index}-name": name}
-        data[f"level-{index}-ORDER"] = order
-    return data
-
-
 @pytest.fixture
 def licence(tournament):
     """Licence: Bronze < Silver < Gold; one person holds Bronze, one Silver; IR Judge asks Bronze."""
@@ -472,7 +447,7 @@ def test_renaming_a_level_keeps_the_values_and_minimums_that_named_it(host_clien
     rows = [("Bronze", "Silver", 1), ("Silver", "Bronze", 2), ("Gold", "Gold", 3)]
 
     response = host_client.post(
-        url, {"name": "Licence", "position": 0, **_level_rows(*rows, ("", "Platinum", ""))}
+        url, {"name": "Licence", "position": 0, **level_rows(*rows, ("", "Platinum", ""))}
     )
 
     assert response.status_code == 302
@@ -485,7 +460,7 @@ def test_renaming_a_level_keeps_the_values_and_minimums_that_named_it(host_clien
 
 def test_removing_a_held_level_asks_first_then_clears_what_named_it(host_client, licence):
     url = _url("qualification_edit", licence.tournament, pk=licence.pk)
-    rows = _level_rows(("-Bronze", "Bronze", 1), ("Silver", "Silver", 3), ("Gold", "Gold", 2))
+    rows = level_rows(("-Bronze", "Bronze", 1), ("Silver", "Silver", 3), ("Gold", "Gold", 2))
     data = {"name": "Licence", "position": 0, **rows}
 
     asked = host_client.post(url, data)

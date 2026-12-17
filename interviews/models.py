@@ -5,6 +5,8 @@ starting points, as document types are for documents.
 The rubric rows mirror ``documents.ReviewBlock``/``ReviewQuestion`` field for field (and
 ``related_name``), so the duck-typed rubric helpers of ``documents`` work on an interview."""
 
+import uuid
+
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
@@ -74,6 +76,14 @@ class InterviewTemplate(InterviewSettings):
     source = models.ForeignKey(
         "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="copies"
     )
+    #: The template's stable identity: a copy keeps its source's, a copy in the library gets its
+    #: own. Scoring graphs name an interview by it (``documents.graphs.templates``). Never shown.
+    uid = models.UUIDField(
+        default=uuid.uuid4,
+        #: A row inserted without one (the release before this one) still gets a uid.
+        db_default=models.Func(function="gen_random_uuid", output_field=models.UUIDField()),
+        editable=False,
+    )
     #: Blank for everyone, else a league type: offered only in that sport's leagues.
     audience = models.CharField(
         max_length=16,
@@ -89,6 +99,13 @@ class InterviewTemplate(InterviewSettings):
 
     class Meta:
         ordering = ["tournament_id", "name", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["uid"],
+                condition=models.Q(tournament__isnull=True),
+                name="interviews_interviewtemplate_site_uid_uniq",
+            )
+        ]
 
     def __str__(self):
         return self.name
@@ -240,28 +257,28 @@ for _model, _path, _unscoped in (
 
 def drop_lost_interview_assignments(person, user_id=None) -> None:
     """Delete the interview assignments ``person``'s account (or ``user_id``) holds in the
-    leagues of each sport where the person no longer carries the interviewer role nor the
-    committee role (who may be assigned by hand): role taken back, person declined, or account
-    unlinked when ``user_id`` is the old account."""
+    leagues where the person no longer carries the interviewer role nor the committee role (who
+    may be assigned by hand) of the league's sport. A committee role limited to leagues counts
+    only in those. Cases: role taken back or limited to other leagues, person declined, or
+    account unlinked when ``user_id`` is the old account."""
     user_id = user_id or person.user_id
     if user_id is None:
         return
     sports = {ROLES[key].sport for key in INTERVIEWER_ROLE_KEYS}
-    held = set()
+    whole, leagues = set(), set()
     if user_id == person.user_id:
         keys = INTERVIEWER_ROLE_KEYS | {f"{sport}.committee" for sport in sports}
-        held = {
-            key.split(".")[0]
-            for key in held_permissions(person=person, role__permission__in=keys).values_list(
-                "role__permission", flat=True
-            )
-        }
-    lost = sports - held
+        held = held_permissions(person=person, role__permission__in=keys)
+        for key, limited, league_id in held.values_list("role__permission", "limited", "leagues"):
+            if not limited:
+                whole.add(key.split(".")[0])
+            elif league_id is not None:
+                leagues.add(league_id)
     InterviewAssignment.objects.filter(
         interviewer_id=user_id,
         interview__league__tournament_id=person.tournament_id,
-        interview__league__league_type__in=lost,
-    ).delete()
+        interview__league__league_type__in=sports - whole,
+    ).exclude(interview__league_id__in=leagues).delete()
 
 
 @receiver(post_delete, sender="core.RoleAssignment")

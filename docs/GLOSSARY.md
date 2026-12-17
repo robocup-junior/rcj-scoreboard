@@ -86,6 +86,8 @@ How to write a Banned cell:
 | check in, check-in point | A volunteer is **checked in** at a **check-in point** (Arrival, Each day, Referee training): once, or once on each day they come. Organizers name their own points; a new tournament starts from the site's default points. A check-in counts as having helped, so an application with one cannot be deleted, as retracted or as did not show up. Not the inspection's "check-in" (see Inspection point), which is about robots. | - | Shape 6, Q-B1, Q-B3 |
 | food voucher | What a volunteer collects for their meals, at most one each day; the desk records that they did. | - | Shape 6 |
 | dietary requirements | What a volunteer states they can or cannot eat, if the tournament asks. Seen by the organizers and those who manage all volunteers; the caterer gets counts without names. | - | Shape 6, Q-B5 |
+| Qualified | A team that moves on to the next stage or knockout round. | - | user ruling 2026-12-17 |
+| Eliminated | A team that is out and plays no further knockout matches. | - | user ruling 2026-12-17 |
 
 ## Naming conflicts still open
 - "Cabinet" and "Shared files": the same thing has an organizer-facing and a team-facing name (MAT-6); the rename to Documents is a separate change.

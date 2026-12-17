@@ -8,7 +8,8 @@ import re
 import pytest
 from django.urls import reverse
 
-from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory
+from core.tests.factories import LeagueFactory, StageEntryFactory, StageFactory, TeamFactory
+from rescue.tests.factories import RescueRunFactory
 from soccer.models import Match
 from soccer.publish import matches as publishing
 from soccer.stages import fixtures_page as stage_fixtures_page
@@ -202,6 +203,23 @@ def test_generate_with_a_team_left_out_leaves_it_out(host_client, rr):
     played = set(Match.objects.filter(stage=rr).values_list("home_team", "away_team"))
     assert out.pk not in {t for pair in played for t in pair}
     assert Match.objects.filter(stage=rr).count() == 3
+
+
+def test_generate_refuses_a_code_a_rescue_run_kept_after_a_league_rename(host_client, rr):
+    rescue = LeagueFactory(tournament=rr.league.tournament, abbrev="RL", league_type="rescue")
+    RescueRunFactory(
+        stage=StageFactory(league=rescue, league_app="rescue", stage_type="line", order=1)
+    )
+    rescue.abbrev = "RX"  # the run keeps RL#1:01
+    rescue.save()
+    rr.league.abbrev = "RL"
+    rr.league.save()
+    rr.order = 1
+    rr.save()
+    _r, body = get(host_client, rr)
+    resp = generate(host_client, body)
+    assert resp.status_code == 200 and "RL#1:01" in resp.content.decode()
+    assert not Match.objects.filter(stage=rr).exists()
 
 
 def test_generate_is_disabled_with_a_reason_when_it_cannot_run(host_client, stage):
