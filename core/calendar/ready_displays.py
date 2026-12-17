@@ -98,7 +98,8 @@ class PublicDisplay(NamedTuple):
 
 
 def public_displays(tournament, ready=None) -> list[PublicDisplay]:
-    """What a visitor may pick (``ready``: the page's ``ready_displays`` rows, when it has them): the public saved displays, then the public ready-made ones. A
+    """What a visitor may pick: the public saved displays, then the public ready-made ones.
+    ``ready`` is the page's ``ready_displays`` rows, when it has them. A
     display whose leagues were all deleted shows nothing, so it is left out. A room door is left
     out while its room has no public interview: the door hides the room's name then, because the
     room might only be known to staff (``core.calendar.screen.interview_door``)."""
