@@ -2,7 +2,7 @@
 
 The same for every sport (a document belongs to one league), so ``core.setup.todo`` calls this beside
 the sport's own provider. Missing hand-ins are not a to-do here (they are the Status page's
-"Missing" filter); the weights are set on the Ranking page.
+"Missing" filter); how documents count is the Overall graph on the Ranking page.
 """
 
 from __future__ import annotations

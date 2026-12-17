@@ -6,8 +6,8 @@ link type from the source port.
 
 import copy
 
-from rescue.rules.graph import model
-from rescue.rules.graph.catalogue import NODE_TYPES, port_of
+from core.rule_graph import model
+from core.rule_graph.catalogue import NODE_TYPES, port_of
 
 
 def new_node(type: str, node_id: str, *, label: str = "", pos: dict | None = None) -> dict:

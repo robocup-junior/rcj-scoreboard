@@ -225,9 +225,12 @@ TAGS: dict[str, Tags] = {
     "core.PersonAvailability": Tags(SETUP, referees=("person__referee__pk",)),
     "core.RoleAssignment": _none(ACCESS, "a role a person holds; its role may carry permissions"),
     "core.TodoDismissal": _none(SETUP, "the to-do list is shared by the whole tournament"),
-    "core.Screen": _none(SETUP, "a TV at the venue; its configurations may show any league"),
-    "core.ScreenGroup": _none(SETUP, "TVs that show the same pages, tournament-wide"),
-    "core.ScreenConfig": _none(SETUP, "a saved display choice, usually across several leagues"),
+    "core.Screen": _none(SETUP, "a TV at the venue; its displays may show any league"),
+    "core.ScreenGroup": _none(SETUP, "a TV group: TVs that show the same pages, tournament-wide"),
+    "core.ScreenConfig": _none(SETUP, "a display, usually across several leagues"),
+    "core.HiddenReadyDisplay": _none(
+        SETUP, "a ready-made display taken off the public page; room doors span every league"
+    ),
     "soccer.Match": Tags(
         GAMEPLAY,
         leagues=("stage__league_id",),
@@ -315,8 +318,12 @@ TAGS: dict[str, Tags] = {
     "rescue.RescueRound": Tags(SETUP, leagues=("stage__league_id",)),
     "rescue.RescueRuleSet": _none(SETUP, "a rule set is shared by the stages that score with it"),
     "rescue.RescueRuleSetVersion": _none(SETUP, "a frozen snapshot of a rule set"),
+    "rescue.RescueElementType": _none(
+        SETUP, "an element type is shared by the maps of a league's stages"
+    ),
     "rescue.RescueStageRules": Tags(SETUP, leagues=("stage__league_id",)),
     "rescue.RescueMap": Tags(SETUP, leagues=("stage__league_id",)),
+    "rescue.RescueRunCounter": Tags(GAMEPLAY, leagues=("stage__league_id",)),
     "rescue.RescueRun": Tags(GAMEPLAY, leagues=("stage__league_id",), teams=("team_id",)),
     "rescue.RunPerson": Tags(
         GAMEPLAY,
@@ -345,6 +352,9 @@ TAGS: dict[str, Tags] = {
     "documents.CabinetFile": Tags(SETUP, leagues=("league_id",), teams=("team_id",)),
     "documents.DocumentSettings": _none(SETUP, "a tournament-wide setting"),
     "documents.RankingSettings": Tags(SETUP, leagues=("league_id",)),
+    "documents.ScoringGraph": _none(
+        SETUP, "a graph is shared by the documents, interviews and leagues that score with it"
+    ),
     "interviews.InterviewTemplate": _none(
         SETUP, "a template is offered to every league of its sport, or is the site library"
     ),

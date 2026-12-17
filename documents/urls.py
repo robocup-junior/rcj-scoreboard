@@ -20,6 +20,7 @@ from documents import (
     submissions,
     type_views,
 )
+from documents.graphs import urls as graph_urls
 
 # A league's documents are addressed by pk under the league (``leagues/<abbrev>/documents/<pk>/``).
 documents_urls = [
@@ -188,6 +189,7 @@ site_urls = [
     path("document-types/export/", type_views.SiteTypesExportView.as_view(), name="types_export"),
     path("document-types/<int:pk>/", type_views.SiteTypeEditView.as_view(), name="type_edit"),
     path("document-types/<int:pk>/copy/", type_views.SiteTypeCopyView.as_view(), name="type_copy"),
+    *graph_urls.site_urls,
 ]
 
 #: Namespace -> patterns, mounted at the site root (``rcj_scoreboard.urls``): the tournament

@@ -14,6 +14,7 @@ from core.models import Stage
 from core.people import service as people
 from core.roles import Cap
 from rescue.models import RescueRun
+from rescue.rules.service import time_limits
 
 
 class RescueFeed:
@@ -43,16 +44,19 @@ class RescueFeed:
             word = "Judge"
         else:
             return []
-        runs = runs.filter(start_time__isnull=False).select_related(
-            "stage__league", "team", "field", "map", "round"
+        runs = list(
+            runs.filter(start_time__isnull=False).select_related(
+                "stage__league", "team", "field", "map", "round"
+            )
         )
+        limits = time_limits({r.stage_id for r in runs})
         return [
             ExportItem(
                 key=f"run-{run.pk}",
-                summary=f"{word}: {run.team.name if run.team_id else 'Rescue run'} "
+                summary=f"{word} #{run.reference}: {run.team.name if run.team_id else 'Rescue run'} "
                 f"({run.stage.league.abbrev}{f', {run.round.name}' if run.round_id else ''})",
                 starts_at=run.start_time,
-                ends_at=run.start_time + run.length,
+                ends_at=run.start_time + run.length_with(limits[run.stage_id]),
                 location=run.field.name,
                 categories=(run.stage.league.abbrev, "Run"),
             )
@@ -72,13 +76,13 @@ class RescueFeed:
         )
         runs = [r for r in runs if r.start_time is not None or edit[r.stage.league_id]]
         seated = people.run_people(ctx.tournament, [r.pk for r in runs]) if ctx.people_ok else {}
+        limits = time_limits({r.stage_id for r in runs})
         out = []
         for run in runs:
             item = {
                 "id": run.pk,
                 "kind": "run",
-                # The round, never the run's global number; the team is the card's teams line.
-                "code": run.round.name if run.round_id else "Run",
+                "code": f"#{run.reference}" + (f" · {run.round.name}" if run.round_id else ""),
                 "league": run.stage.league_id,
                 "stage": run.stage_id,
                 "stageName": run.stage.name,
@@ -100,7 +104,7 @@ class RescueFeed:
                     pk=run.stage_id,
                     run_pk=run.pk,
                 ),
-                "dur": int(run.length.total_seconds() // 60),
+                "dur": int(run.length_with(limits[run.stage_id]).total_seconds() // 60),
                 "people": ctx.people(people.RUN_NEEDS, seated.get(run.pk, [])),
             }
             if run.start_time is None:
