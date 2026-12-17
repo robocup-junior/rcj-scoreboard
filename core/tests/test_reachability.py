@@ -73,7 +73,7 @@ _MAX_REQUESTS = 2500
 # route name -> why it is not a screen to link to. Growing this needs the user's OK.
 UNLINKED: dict[str, str] = {
     "tournament:saved_screen": (
-        "a TV's own address: the Screens page lists it with Copy and Open for organizers, "
+        "a TV's own address: the Displays page lists it with Copy link and Open for organizers, "
         "who open it on the TV"
     ),
     "rescue:stage_map_export": ("export: downloads the map list"),
@@ -210,6 +210,34 @@ _LINKED_PUBLIC_VIEW = (
     "assigned_referee-private",
     *_BELOW_COMMITTEE_STAFF,
 )
+# The public Displays card: a pick list and Show (a GET form to tournament:show_display), which the
+# crawl does not follow. Next matches is one of what a visitor may pick there (Shape 28, must-have 6).
+_DISPLAYS_CARD = (
+    tuple(
+        f"{caller}-public"
+        for caller in (
+            "anon",
+            "assigned_referee",
+            "foreign_admin",
+            "inactive_host",
+            "inactive_superuser",
+            "referee",
+            "viewer",
+            "reviewer_row",
+            "rescue.judge",
+            "rescue.inspector",
+            "rescue.interviewer",
+            "rescue.reviewer",
+            "soccer.inspector",
+            "soccer.interviewer",
+            "soccer.reviewer",
+            "onstage.judge",
+            "onstage.reviewer",
+        )
+    ),
+    "the Displays card's links to Next matches became a pick list and Show, a GET form the crawl "
+    "does not follow (Shape 28, must-have 6); organizers reach them on the Displays page",
+)
 _TEAMS_FIELDS_REMOVED = (
     _LINKED_PUBLIC_VIEW,
     "Teams and Fields buttons removed from the public league/dashboard view "
@@ -229,6 +257,8 @@ _STAGE_PAGES_UNLINKED = (
 # route name -> (the test ids it is exempt for, the decision). Unlike ``UNLINKED`` this hides the
 # route for the named callers only, so a staff gap on the same route still fails.
 UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
+    "soccer:next_matches": _DISPLAYS_CARD,
+    "soccer:league_next_matches": _DISPLAYS_CARD,
     "tournament:team_list": _TEAMS_FIELDS_REMOVED,
     "tournament:team_schedule": (
         _PUBLIC_LEAGUE_CALLERS,

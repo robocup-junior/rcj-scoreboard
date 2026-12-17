@@ -1,0 +1,124 @@
+"""The displays that need no setup, and the list of public displays visitors pick from.
+
+A ready-made display is a link the app already has: Next matches (all Soccer leagues, or one
+league) and a room door per room. Like a saved display (``ScreenConfig``) each carries a public
+tick; ``HiddenReadyDisplay`` rows hold the ones that are off, so a new room or league starts on.
+"""
+
+from dataclasses import dataclass
+from typing import NamedTuple
+from urllib.parse import urlencode
+
+from django.urls import reverse
+
+from core.calendar.screen_setting import Setting
+from core.models import Field, HiddenReadyDisplay, League
+from core.numbering import natural_name_key
+
+NEXT_MATCHES, ROOM_DOORS = "Next matches", "Room doors"
+_PICK_LABEL = {NEXT_MATCHES: "Next matches", ROOM_DOORS: "Room door"}
+
+
+@dataclass
+class ReadyDisplay:
+    key: str
+    group: str
+    label: str
+    shows: str
+    path: str
+    public: bool
+    # The leagues it spans: whoever changes its tick must set up screens for all of them.
+    league_pks: frozenset
+
+    @property
+    def name(self) -> str:
+        return f"{_PICK_LABEL[self.group]}: {self.label}"
+
+
+def display_path(slug: str, config) -> str:
+    """The venue screen address of a saved display: what a visitor's Show opens."""
+    query = Setting.from_config(config).query()
+    return reverse("tournament:venue_screen", kwargs={"slug": slug}) + "?" + urlencode(query)
+
+
+def ready_displays(tournament) -> list[ReadyDisplay]:
+    slug = tournament.slug
+    hidden = set(
+        HiddenReadyDisplay.objects.filter(tournament=tournament).values_list("key", flat=True)
+    )
+    leagues = list(tournament.leagues.order_by("order", "name"))
+    soccer = [lg for lg in leagues if lg.league_type == League.Type.SOCCER]
+    rows = []
+    if soccer:
+        rows.append(
+            ReadyDisplay(
+                "next",
+                NEXT_MATCHES,
+                "All Soccer leagues",
+                ", ".join(lg.abbrev for lg in soccer),
+                reverse("soccer:next_matches", kwargs={"slug": slug}),
+                "next" not in hidden,
+                frozenset(lg.pk for lg in soccer),
+            )
+        )
+    for lg in soccer:
+        key = f"next-{lg.pk}"
+        rows.append(
+            ReadyDisplay(
+                key,
+                NEXT_MATCHES,
+                lg.name,
+                lg.abbrev,
+                reverse("soccer:league_next_matches", kwargs={"slug": slug, "abbrev": lg.abbrev}),
+                key not in hidden,
+                frozenset([lg.pk]),
+            )
+        )
+    everything = frozenset(lg.pk for lg in leagues)
+    rooms = sorted(tournament.fields.filter(group=Field.Group.ROOM), key=natural_name_key)
+    for room in rooms:
+        key = f"room-{room.pk}"
+        rows.append(
+            ReadyDisplay(
+                key,
+                ROOM_DOORS,
+                room.name,
+                "Its interviews, now and next",
+                reverse("tournament:venue_screen", kwargs={"slug": slug})
+                + "?"
+                + urlencode({"room": room.pk}),
+                key not in hidden,
+                everything,
+            )
+        )
+    return rows
+
+
+class PublicDisplay(NamedTuple):
+    key: str
+    name: str  # in a sentence
+    label: str  # in the visitors' pick list
+    path: str
+
+
+def public_displays(tournament) -> list[PublicDisplay]:
+    """What a visitor may pick: the public saved displays, then the public ready-made ones. A
+    display whose leagues were all deleted shows nothing, so it is left out."""
+    configs = tournament.screen_configs.filter(public=True).prefetch_related("leagues")
+    shown = []
+    for config in configs:
+        leagues = sorted(config.leagues.all(), key=lambda lg: (lg.order, lg.pk))
+        if leagues:
+            label = f"{config.name} · {', '.join(lg.abbrev for lg in leagues)}"
+            shown.append(
+                PublicDisplay(
+                    f"display-{config.pk}",
+                    config.name,
+                    label,
+                    display_path(tournament.slug, config),
+                )
+            )
+    for row in ready_displays(tournament):
+        if row.public:
+            shown.append(PublicDisplay(row.key, row.name, row.name, row.path))
+    return shown

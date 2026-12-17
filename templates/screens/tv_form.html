@@ -1,0 +1,22 @@
+{% extends "crud/form.html" %}
+{% comment %}
+  The TV form (core.forms.screens.ScreenForm): name, size, orientation, then one "Shows" choice:
+  its own displays or the same as a TV group. Each choice's pick list shows only while it is
+  chosen (js/reveal_when.js; without the script both show, and the server reads the choice).
+{% endcomment %}
+
+{% block form_fields %}
+  {% include "tournament/_form_field.html" with field=form.name %}
+  {% include "tournament/_form_field.html" with field=form.size %}
+  {% include "tournament/_form_field.html" with field=form.orientation %}
+  {% include "tournament/_form_field.html" with field=form.shows %}
+  <div aria-live="polite">
+    <div data-reveal-when="shows" data-reveal-value="own"{% if form.shows.value != "own" %} hidden{% endif %}>
+      {% include "tournament/_form_field.html" with field=form.configs %}
+    </div>
+    <div data-reveal-when="shows" data-reveal-value="group"{% if form.shows.value != "group" %} hidden{% endif %}>
+      {% include "tournament/_form_field.html" with field=form.group %}
+    </div>
+  </div>
+  <noscript><style>[data-reveal-when][hidden] { display: block !important; }</style></noscript>
+{% endblock %}

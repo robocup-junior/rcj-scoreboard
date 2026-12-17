@@ -1,4 +1,4 @@
-"""Saved venue screens: the Screens pages and the screen a TV opens by its code."""
+"""Saved displays: the Displays pages, the screen a TV opens by its code and a visitor's Show."""
 
 import datetime
 
@@ -6,8 +6,8 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import Screen, ScreenConfig, ScreenGroup, tournament_tz
-from core.tests.factories import LeagueFactory
+from core.models import HiddenReadyDisplay, Screen, ScreenConfig, ScreenGroup, tournament_tz
+from core.tests.factories import FieldFactory, LeagueFactory
 from core.views import screens as screens_view
 
 pytestmark = pytest.mark.django_db
@@ -33,7 +33,7 @@ def _show(client, screen, **query):
     )
 
 
-def test_host_adds_edits_and_deletes_configurations_groups_and_screens(
+def test_host_creates_edits_and_deletes_displays_tv_groups_and_tvs(
     host_client, public_tournament, league
 ):
     t = public_tournament
@@ -58,6 +58,10 @@ def test_host_adds_edits_and_deletes_configurations_groups_and_screens(
         20,
         False,
     )
+    # The public tick is a form field, on for a new display.
+    assert config.public is False
+    new = host_client.get(url("screen_config_create")).context["form"]
+    assert new["public"].value() is True
     assert list(config.leagues.all()) == [league]
 
     edit = host_client.get(url("screen_config_edit", config.pk))
@@ -85,7 +89,13 @@ def test_host_adds_edits_and_deletes_configurations_groups_and_screens(
 
     host_client.post(
         url("screen_create"),
-        {"name": "Door TV", "size": "27", "orientation": "portrait", "group": group.pk},
+        {
+            "name": "Door TV",
+            "size": "27",
+            "orientation": "portrait",
+            "shows": "group",
+            "group": group.pk,
+        },
     )
     screen = Screen.objects.get(tournament=t)
     assert len(screen.code) == 8 and screen.code.isalnum() and screen.code.islower()
@@ -176,10 +186,15 @@ def test_a_committee_manages_the_screens_of_its_own_leagues_only(client_for, tou
 
     # A screen picks from the committee's configurations and groups only.
     screen_data = {"name": "Soccer TV", "size": "42", "orientation": "landscape"}
-    for picked in ({"configs": [rescue_hall.pk]}, {"group": rescue_wall.pk}):
+    for picked in (
+        {"shows": "own", "configs": [rescue_hall.pk]},
+        {"shows": "group", "group": rescue_wall.pk},
+    ):
         refused = committee.post(url("screen_edit", soccer_tv.pk), {**screen_data, **picked})
         assert refused.status_code == 400, picked
-    saved = committee.post(url("screen_edit", soccer_tv.pk), {**screen_data, "configs": [foyer.pk]})
+    saved = committee.post(
+        url("screen_edit", soccer_tv.pk), {**screen_data, "shows": "own", "configs": [foyer.pk]}
+    )
     assert saved.status_code == 302
     assert list(soccer_tv.configs.all()) == [foyer]
 
@@ -271,3 +286,114 @@ def test_a_screen_with_nothing_to_show_says_so(client, public_tournament):
     response = _show(client, screen)
     assert response.status_code == 200
     assert "nothing to show yet" in response.content.decode()
+
+
+def test_a_tv_shows_its_own_displays_or_a_tv_group_chosen_in_one_field(
+    host_client, public_tournament, league
+):
+    t = public_tournament
+    hall, wall = _config(t, "Hall", league), _config(t, "Wall", league)
+    group = ScreenGroup.objects.create(tournament=t, name="Wall of TVs")
+    group.configs.set([wall])
+    data = {"name": "Door", "size": "42", "orientation": "landscape"}
+    create = reverse("tournament:screen_create", args=[t.slug])
+
+    own_nothing = host_client.post(create, {**data, "shows": "own"})
+    assert "configs" in own_nothing.context["form"].errors
+    group_nothing = host_client.post(create, {**data, "shows": "group", "configs": [hall.pk]})
+    assert "group" in group_nothing.context["form"].errors
+    assert not Screen.objects.exists()
+
+    host_client.post(create, {**data, "shows": "own", "configs": [hall.pk]})
+    tv = Screen.objects.get()
+    assert list(tv.shown_configs()) == [hall]
+    # Following a group keeps the TV's own displays for later.
+    edit = reverse("tournament:screen_edit", args=[t.slug, tv.pk])
+    host_client.post(edit, {**data, "shows": "group", "group": group.pk})
+    tv.refresh_from_db()
+    assert tv.group == group and list(tv.shown_configs()) == [wall]
+    assert list(tv.configs.all()) == [hall]
+    host_client.post(edit, {**data, "shows": "own", "configs": [hall.pk], "group": group.pk})
+    tv.refresh_from_db()
+    assert tv.group is None and list(tv.shown_configs()) == [hall]
+
+
+def _ready(t, key):
+    return reverse("tournament:screen_ready_public", args=[t.slug, key])
+
+
+def test_a_ready_made_display_is_public_until_its_tick_is_taken_off(
+    host_client, client, public_tournament, league
+):
+    t = public_tournament
+    room = FieldFactory(tournament=t, group="room", name="Room 1")
+    show = reverse("tournament:show_display", args=[t.slug])
+    new = {
+        row.key: row.public
+        for row in host_client.get(reverse("tournament:screens", args=[t.slug])).context["ready"]
+    }
+    assert new == {"next": True, f"next-{league.pk}": True, f"room-{room.pk}": True}
+
+    host_client.post(_ready(t, "next"), {"public": "0"})
+    host_client.post(_ready(t, f"room-{room.pk}"), {"public": "0"})
+    listed = host_client.get(reverse("tournament:screens", args=[t.slug])).context["ready"]
+    assert {row.key for row in listed if not row.public} == {"next", f"room-{room.pk}"}
+    # Off the visitors' list: Show refuses it.
+    assert client.get(show, {"display": "next"}).url == reverse(
+        "tournament:dashboard", args=[t.slug]
+    )
+    # Next matches of the league stays on it.
+    assert client.get(show, {"display": f"next-{league.pk}"}).url == reverse(
+        "soccer:league_next_matches", args=[t.slug, league.abbrev]
+    )
+
+    host_client.post(_ready(t, "next"), {"public": "1"})
+    assert not HiddenReadyDisplay.objects.filter(key="next").exists()
+    assert client.get(show, {"display": "next"}).url == reverse(
+        "soccer:next_matches", args=[t.slug]
+    )
+
+
+def test_a_committee_ticks_ready_made_displays_of_its_own_leagues_only(
+    client_for, public_tournament, league
+):
+    t = public_tournament
+    room = FieldFactory(tournament=t, group="room", name="Room 1")
+    LeagueFactory(tournament=t, league_type="rescue", abbrev="RL", name="Rescue Line")
+    committee = client_for("soccer.committee")
+    assert committee.post(_ready(t, f"next-{league.pk}"), {"public": "0"}).status_code == 302
+    assert HiddenReadyDisplay.objects.filter(key=f"next-{league.pk}").exists()
+    # A room door spans every league, so a committee of one sport does not decide it.
+    assert committee.post(_ready(t, f"room-{room.pk}"), {"public": "0"}).status_code == 404
+    assert not HiddenReadyDisplay.objects.filter(key=f"room-{room.pk}").exists()
+
+
+def test_a_visitor_shows_a_public_display_and_a_tv_link_ignores_the_tick(
+    client, public_tournament, league
+):
+    t = public_tournament
+    shown = _config(t, "Soccer hall", league)
+    hidden = _config(t, "Staff only", league)
+    hidden.public = False
+    hidden.save()
+    tv = Screen.objects.create(tournament=t, name="Hall TV")
+    tv.configs.set([hidden])
+    show = reverse("tournament:show_display", args=[t.slug])
+
+    response = client.get(show, {"display": f"display-{shown.pk}"})
+    assert response.url.startswith(reverse("tournament:venue_screen", args=[t.slug]) + "?")
+    assert f"leagues={league.abbrev}" in response.url
+    # Not on the list, so no Show for it; the TV that shows it keeps working signed out.
+    assert client.get(show, {"display": f"display-{hidden.pk}"}).url == reverse(
+        "tournament:dashboard", args=[t.slug]
+    )
+    assert _show(client, tv).status_code == 200
+
+
+def test_show_is_not_found_while_the_tournament_is_private(host_client, tournament, league):
+    shown = _config(tournament, "Hall", league)
+    response = host_client.get(
+        reverse("tournament:show_display", args=[tournament.slug]),
+        {"display": f"display-{shown.pk}"},
+    )
+    assert response.status_code == 404

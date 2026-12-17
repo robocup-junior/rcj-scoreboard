@@ -1,26 +1,35 @@
-"""Saved venue screens: the Screens page for organizers and the screen a TV opens.
+"""Saved displays: the Displays page for organizers, the screen a TV opens and what a visitor's
+Show opens.
 
-A screen shows the pages of its configurations (its group's, when it is in a group) one after
-another. The page shown follows the clock, not the TV: every screen of a group shows the same
-configuration at the same moment, and a TV reloads when its page ends.
+A TV shows the pages of its displays (its TV group's, when it follows a group) one after
+another. The page shown follows the clock, not the TV: every TV of a group shows the same
+display at the same moment, and a TV reloads when its page ends.
 """
 
 from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.db.models import Max, Q
-from django.shortcuts import get_object_or_404, render
+from django.http import Http404
+from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.functional import cached_property
+from django.views import View
 from django.views.generic import CreateView, TemplateView, UpdateView
 
 from core.archive_views import TournamentLockedPostMixin
+from core.calendar.ready_displays import (
+    NEXT_MATCHES,
+    ROOM_DOORS,
+    display_path,
+    public_displays,
+    ready_displays,
+)
 from core.calendar.screen import pages
 from core.calendar.screen_setting import ALL_SHAPES, Setting, Shape
 from core.forms.screens import ScreenConfigForm, ScreenForm, ScreenGroupForm
 from core.mixins import CapabilityRequiredMixin
-from core.models import Field, League, Screen, ScreenConfig, ScreenGroup, tournament_tz
-from core.numbering import natural_name_key
+from core.models import HiddenReadyDisplay, League, Screen, ScreenConfig, ScreenGroup, tournament_tz
 from core.roles import Cap
 from core.scopes import leagues_for
 from core.views.venue_screen import ScreenVisibleMixin, screen_context
@@ -98,9 +107,9 @@ def _shape_key(shape: Shape) -> str:
 
 
 class ScreenScope:
-    """The rows a caller may manage: the configurations whose leagues are all leagues the
-    caller sets up screens for (hosts: every league), then the screen groups and screens that
-    show only those. A form saved by the caller can then never drop a row hidden from them."""
+    """The rows a caller may manage: the displays whose leagues are all leagues the caller sets
+    up screens for (hosts: every league), then the TV groups and TVs that show only those. A
+    form saved by the caller can then never drop a row hidden from them."""
 
     def __init__(self, tournament, leagues):
         self.leagues = leagues
@@ -118,7 +127,7 @@ class ScreenScope:
 
 
 class _ScopedMixin(CapabilityRequiredMixin):
-    """Hosts manage every screen; a committee those of its own leagues (``ScreenScope``)."""
+    """Hosts manage every display; a committee those of its own leagues (``ScreenScope``)."""
 
     required_caps = Cap.SCREENS_MANAGE
 
@@ -130,38 +139,63 @@ class _ScopedMixin(CapabilityRequiredMixin):
 
 
 class ScreensView(_ScopedMixin, TemplateView):
-    """The screens, screen groups and configurations the caller may manage."""
+    """The Displays page: the displays, TVs, TV groups and ready-made displays the caller may
+    manage."""
 
     template_name = "screens/list.html"
 
     def get_context_data(self, **kwargs):
         scope = self.scope
+        tournament = self.tournament
+        preview = "" if tournament.is_public else "&preview=1"
+        configs = list(scope.configs.prefetch_related("leagues"))
+        for config in configs:
+            config.open_url = display_path(tournament.slug, config) + preview
         screens = list(
             scope.screens.select_related("group").prefetch_related("configs", "group__configs")
         )
         for screen in screens:
-            screen.link = self.request.build_absolute_uri(
-                self.url("tournament:saved_screen", code=screen.code)
+            screen.path = self.url("tournament:saved_screen", code=screen.code)
+            screen.link = self.request.build_absolute_uri(screen.path)
+            screen.open_url = screen.path + ("" if tournament.is_public else "?preview=1")
+        managed = {lg.pk for lg in scope.leagues}
+        ready = ready_displays(tournament)
+        for row in ready:
+            row.link = self.request.build_absolute_uri(row.path)
+            # Next matches has no preview; a room door is a venue screen.
+            row.open_url = row.path + (
+                "&preview=1" if row.group == ROOM_DOORS and not tournament.is_public else ""
             )
-        rooms = sorted(self.tournament.fields.filter(group=Field.Group.ROOM), key=natural_name_key)
-        for room in rooms:
-            room.link = self.request.build_absolute_uri(
-                self.url("tournament:venue_screen") + "?" + urlencode({"room": room.pk})
-            )
+            row.can_tick = row.league_pks <= managed
         return super().get_context_data(
+            configs=configs,
             screens=screens,
-            rooms=rooms,
             groups=scope.groups.prefetch_related("screens", "configs"),
-            configs=scope.configs.prefetch_related("leagues"),
-            can_edit=not self.tournament.is_archived,
+            ready=ready,
+            ready_groups=[
+                (
+                    [r for r in ready if r.group == NEXT_MATCHES],
+                    NEXT_MATCHES,
+                    "a list of the next matches, by field",
+                ),
+                (
+                    [r for r in ready if r.group == ROOM_DOORS],
+                    ROOM_DOORS,
+                    "the current and next interviews of a room",
+                ),
+            ],
+            open_groups=self.request.GET.get("open") == "groups",
+            public_names=[row.name for row in public_displays(tournament)],
+            can_edit=not tournament.is_archived,
             **kwargs,
         )
 
 
 class _RowMixin(TournamentLockedPostMixin, _ScopedMixin, FormPageMixin, UniqueRaceMixin):
-    """One of the Screens page's rows: a screen, a screen group or a configuration."""
+    """One of the Displays page's rows: a TV, a TV group or a display."""
 
     noun = ""
+    open_groups = False  # land on the Displays page with the TV groups fold open
     integrity_error_field = "name"
     integrity_error_message = "This name is already taken. Try a different one."
 
@@ -172,21 +206,21 @@ class _RowMixin(TournamentLockedPostMixin, _ScopedMixin, FormPageMixin, UniqueRa
         return {**super().get_form_kwargs(), "tournament": self.tournament, "scope": self.scope}
 
     def get_success_url(self):
-        return self.url("tournament:screens")
+        return self.url("tournament:screens") + ("?open=groups" if self.open_groups else "")
 
 
 class _CreateMixin(_RowMixin):
     def get_form_title(self):
-        return f"Add {self.noun}"
+        return f"Create {self.noun}"
 
     @property
     def submit_label(self):
-        return f"Add {self.noun}"
+        return f"Create {self.noun}"
 
     def form_valid(self, form):
         response = super().form_valid(form)
         if response.status_code == 302:
-            messages.success(self.request, f"Added the {self.noun} {self.object.name}.")
+            messages.success(self.request, f"Created the {self.noun} {self.object.name}.")
         return response
 
 
@@ -203,12 +237,13 @@ class _UpdateMixin(_RowMixin):
 
 class _DeleteView(_ScopedMixin, ConfirmDeleteView):
     noun = ""
+    open_groups = False
 
     def get_queryset(self):
         return self.scope.rows(self.model)
 
     def get_success_url(self):
-        return self.url("tournament:screens")
+        return self.url("tournament:screens") + ("?open=groups" if self.open_groups else "")
 
     def get_confirm_heading(self):
         return f"Delete the {self.noun} {self.object.name}?"
@@ -221,16 +256,16 @@ class _DeleteView(_ScopedMixin, ConfirmDeleteView):
 
 
 class _ConfigPreviewMixin:
-    """The configuration form beside a live preview: a frame of the ad hoc screen link with
-    the form's values, at a shape's real size, scaled into the page
+    """The display form beside a live preview: a frame of the ad hoc screen link with the
+    form's values, at a shape's real size, scaled into the page
     (``static/js/screen_preview.js``)."""
 
     template_name = "screens/config_form.html"
 
     def preview_choices(self) -> tuple[list[tuple[str, str]], str]:
-        """``(value, label)`` for the six shapes, then for the screens showing this
-        configuration (``size:orient:code``, so each is its own choice); and the one picked
-        first (the first such screen, else 42-60" widescreen)."""
+        """``(value, label)`` for the six shapes, then for the TVs showing this display
+        (``size:orient:code``, so each is its own choice); and the one picked first (the first
+        such TV, else 42-60" widescreen)."""
         choices = [(_shape_key(s), s.label) for s in ALL_SHAPES]
         picked = _shape_key(Shape())
         config = self.object
@@ -270,7 +305,7 @@ class _ConfigPreviewMixin:
 class ScreenConfigCreateView(_ConfigPreviewMixin, _CreateMixin, CreateView):
     model = ScreenConfig
     form_class = ScreenConfigForm
-    noun = "configuration"
+    noun = "display"
 
     def form_valid(self, form):
         last = self.tournament.screen_configs.aggregate(last=Max("order"))["last"]
@@ -281,52 +316,94 @@ class ScreenConfigCreateView(_ConfigPreviewMixin, _CreateMixin, CreateView):
 class ScreenConfigUpdateView(_ConfigPreviewMixin, _UpdateMixin, UpdateView):
     model = ScreenConfig
     form_class = ScreenConfigForm
-    noun = "configuration"
+    noun = "display"
 
 
 class ScreenConfigDeleteView(_DeleteView):
     model = ScreenConfig
-    noun = "configuration"
+    noun = "display"
 
     def get_confirm_warning(self):
-        return "Screens and groups showing it stop showing it."
+        return "TVs and TV groups showing it stop showing it."
 
 
 class ScreenGroupCreateView(_CreateMixin, CreateView):
+    open_groups = True
     model = ScreenGroup
     form_class = ScreenGroupForm
-    noun = "screen group"
+    noun = "TV group"
 
 
 class ScreenGroupUpdateView(_UpdateMixin, UpdateView):
+    open_groups = True
     model = ScreenGroup
     form_class = ScreenGroupForm
-    noun = "screen group"
+    noun = "TV group"
 
 
 class ScreenGroupDeleteView(_DeleteView):
+    open_groups = True
     model = ScreenGroup
-    noun = "screen group"
+    noun = "TV group"
 
     def get_confirm_warning(self):
-        return "Its screens leave the group and show their own configurations again."
+        return "Its TVs leave the group and show their own displays again."
 
 
 class ScreenCreateView(_CreateMixin, CreateView):
     model = Screen
     form_class = ScreenForm
-    noun = "screen"
+    template_name = "screens/tv_form.html"
+    noun = "TV"
 
 
 class ScreenUpdateView(_UpdateMixin, UpdateView):
     model = Screen
     form_class = ScreenForm
-    noun = "screen"
+    template_name = "screens/tv_form.html"
+    noun = "TV"
 
 
 class ScreenDeleteView(_DeleteView):
     model = Screen
-    noun = "screen"
+    noun = "TV"
 
     def get_confirm_warning(self):
         return "Its link stops working; a TV showing it gets a page that is not found."
+
+
+class ReadyDisplayPublicView(TournamentLockedPostMixin, _ScopedMixin, View):
+    """Ticks a ready-made display (Next matches, a room door) on or off the public tournament
+    page. The caller must set up screens for every league it spans."""
+
+    http_method_names = ["post"]
+
+    def locked_post(self, request, *args, **kwargs):
+        row = next(
+            (r for r in ready_displays(self.tournament) if r.key == kwargs["ready_key"]), None
+        )
+        # Like a row of the page: hidden from a caller who does not set up all its leagues.
+        if row is None or not row.league_pks <= {lg.pk for lg in self.scope.leagues}:
+            raise Http404
+        public = request.POST.get("public") == "1"
+        if public:
+            HiddenReadyDisplay.objects.filter(tournament=self.tournament, key=row.key).delete()
+        else:
+            HiddenReadyDisplay.objects.get_or_create(tournament=self.tournament, key=row.key)
+        words = "on" if public else "off"
+        messages.success(request, f"{row.name} is {words} the public tournament page.")
+        return redirect(self.url("tournament:screens"))
+
+
+class ShowDisplayView(ScreenVisibleMixin, View):
+    """What a visitor's Show opens, in the same tab: the picked public display. Nothing picked
+    (or a display no longer public) goes back to the tournament page."""
+
+    http_method_names = ["get"]
+
+    def get(self, request, *args, **kwargs):
+        picked = request.GET.get("display", "")
+        for display in public_displays(self.tournament):
+            if display.key == picked:
+                return redirect(display.path)
+        return redirect(self.url("tournament:dashboard"))

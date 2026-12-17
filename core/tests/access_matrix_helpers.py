@@ -625,6 +625,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
         "module_pk": world.module.pk,
         "photo_pk": world.photo.pk,
         "key": world.answer_image.access_key,
+        "ready_key": f"room-{world.room.pk}",
     }
     kwargs = {}
     for name in route.kwarg_names:
@@ -742,6 +743,7 @@ def expected_outcome(
     if (
         outcome is Outcome.ALLOW
         and route.name in SCREEN_ROWS
+        and hasattr(route.view, method.lower())  # else a 405 before the row is read
         and not all(Cap.SCREENS_MANAGE in caller.caps(sp) for sp in (SOCCER, RESCUE))
     ):
         return Outcome.NOT_FOUND
@@ -774,7 +776,11 @@ def _gate_outcome(
         return Outcome.NOT_FOUND
     if not caller.sees(public):
         return Outcome.LOGIN if caller.anonymous else Outcome.NOT_FOUND
-    if route.name in ("tournament:venue_screen", "tournament:saved_screen") and not public:
+    if (
+        route.name
+        in ("tournament:venue_screen", "tournament:saved_screen", "tournament:show_display")
+        and not public
+    ):
         # Even a TV signed in as a host stops showing a tournament that goes private.
         return Outcome.NOT_FOUND
     if klass == "member" and not caller.linked:

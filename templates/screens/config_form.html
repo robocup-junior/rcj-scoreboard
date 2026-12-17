@@ -1,7 +1,7 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load static picklist_tags %}
 {% comment %}
-  A configuration's form beside a live preview (core.views.screens._ConfigPreviewMixin): a frame
+  A display's form beside a live preview (core.views.screens._ConfigPreviewMixin): a frame
   of the ad hoc screen link with the form's values, at the shape's real size and scaled down
   (static/js/screen_preview.js). Context: FormPageMixin's, plus preview_base, preview_src,
   preview_shapes ([(value, label)]), preview_picked and preview_shape.
@@ -34,12 +34,12 @@
       {% picklist "preview_as" preview_shapes single=True selected=preview_picked label="Preview as" empty="Pick a shape" id="preview-as" %}
     </div>
     <div data-preview-box style="position:relative;overflow:hidden;max-width:100%;border:1px solid #d0d5dd">
-      <iframe title="Preview of the screen" src="{{ preview_src }}" tabindex="-1"
+      <iframe title="Preview of the display" src="{{ preview_src }}" tabindex="-1"
               width="{{ preview_shape.width }}" height="{{ preview_shape.height }}"
               style="position:absolute;top:0;left:0;border:0;transform-origin:0 0"></iframe>
     </div>
     <p class="form-text">
-      What the screen shows right now with these settings: only public data, as on the TV.
+      What the display shows right now with these settings: only public data, as on a TV.
       <a href="{{ preview_src }}" target="_blank" rel="noopener" data-preview-open>Open the preview in a new tab</a>
     </p>
   </section>
