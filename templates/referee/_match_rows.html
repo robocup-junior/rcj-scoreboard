@@ -16,7 +16,7 @@
     {% for a in assignments %}
       <tr>
         <td class="mono">
-          {% if a.match.scheduled_start %}{{ a.match.scheduled_start|date:"Y-m-d H:i T" }}{% else %}<span class="text-muted">—</span>{% endif %}
+          {% if a.match.scheduled_start %}{{ a.match.scheduled_start|date:"D j M H:i T" }}{% else %}<span class="text-muted">—</span>{% endif %}
         </td>
         <td>
           {{ a.match.home_label }}

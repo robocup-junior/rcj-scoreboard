@@ -107,7 +107,7 @@ def test_lookup_explains_each_reason(client, world):
     assert "opted in" in html and "recorded by" not in html
     optins.opt_out(optin)
     tokyo = optin.opted_out_at.astimezone(ZoneInfo("Asia/Tokyo"))
-    assert f"They opted out on {tokyo:%Y-%m-%d %H:%M} JST." in page("s@example.test")
+    assert f"They opted out on {tokyo.day} {tokyo:%b %Y %H:%M} JST." in page("s@example.test")
     world.soccer.contacts.all().delete()
     optins.record_optin(world.tournament, "s@example.test", source="self")
     assert "not a team contact" in page("s@example.test")

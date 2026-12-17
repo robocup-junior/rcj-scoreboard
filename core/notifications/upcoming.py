@@ -18,7 +18,7 @@ from django.conf import settings
 
 from core.mail.models import Mailing, OutboundEmail
 from core.models import Team
-from core.notifications.planner import plan_tournament, short_notice_minutes
+from core.notifications.planner import fmt_when, plan_tournament, short_notice_minutes
 
 HORIZON = datetime.timedelta(days=7)
 
@@ -76,10 +76,6 @@ def _reminder_reason(up) -> str:
     return "reminder"
 
 
-def _fmt(when, tz) -> str:
-    return when.astimezone(tz).strftime("%a %d %b %H:%M %Z")
-
-
 def stored_rows(emails, now, tz) -> list[MailRow]:
     """``emails``: scoped, filtered ``OutboundEmail`` rows (with ``team`` and ``teams__league``
     already loaded)."""
@@ -94,7 +90,7 @@ def stored_rows(emails, now, tz) -> list[MailRow]:
         reason = ""
         if future:
             reason = mail.reason or (
-                f"scheduled for {_fmt(when, tz)}" if when > now else "waiting for the next pass"
+                f"scheduled for {fmt_when(when, tz)}" if when > now else "waiting for the next pass"
             )
         rows.append(
             MailRow(
@@ -153,7 +149,7 @@ def mailing_rows(mailings, tz) -> list[MailRow]:
                 mail_types=[OutboundEmail.Kind.COMPOSE],
                 status=OutboundEmail.Status.QUEUED,
                 status_label="Queued",
-                reason=f"scheduled {_fmt(mailing.send_at, tz)} · {who}",
+                reason=f"scheduled {fmt_when(mailing.send_at, tz)} · {who}",
                 team_ids=team_ids,
                 league_ids={team_leagues[tid] for tid in team_ids if tid in team_leagues},
                 actions=True,
@@ -227,7 +223,7 @@ def planned_rows(
                     when=up.when,
                     future=True,
                     key=f"reminder-{len(groups)}",
-                    subject=f"Reminder: {up.title} at {_fmt(up.start, tz)}",
+                    subject=f"Reminder: {up.title} at {fmt_when(up.start, tz)}",
                     about=up.title,
                     category=up.item_kind,
                     mail_type=OutboundEmail.Kind.REMINDER,

@@ -423,7 +423,7 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
             reasons.append("They have not opted in: nobody recorded their consent.")
         elif optin is not None and not optin.active and not follows:
             opted_out = timezone.localtime(optin.opted_out_at, tournament_tz(self.tournament))
-            reasons.append(f"They opted out on {opted_out:%Y-%m-%d %H:%M %Z}.")
+            reasons.append(f"They opted out on {opted_out.day} {opted_out:%b %Y %H:%M %Z}.")
         rows, held = [], ""
         if not reasons:
             plans = plan_tournament(self.tournament, timezone.now(), only_email=email, dry_run=True)

@@ -94,7 +94,7 @@
     {% endif %}
     <div class="muted mb-3" style="font-size:12px">
       {% if inspection.inspected_by %}Inspected by {{ inspection.inspected_by.email }} · {% endif %}
-      last updated {% timezone tournament.timezone %}{{ inspection.updated_at|date:"Y-m-d H:i T" }}{% endtimezone %}
+      last updated {% timezone tournament.timezone %}{{ inspection.updated_at|date:"j M Y H:i T" }}{% endtimezone %}
     </div>
   {% endcard %}
   </div>

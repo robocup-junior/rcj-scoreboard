@@ -167,8 +167,8 @@ def test_home_shows_the_soonest_match_of_all_tournaments_and_the_count(client):
     client.force_login(user)
     html = client.get(HOME).content.decode()
     assert "Your next match" in html
-    assert f"2027-01-01 09:00 GMT · {field.short_name}" in html
-    assert "2027-02-01 09:00" not in html
+    assert f"Fri 1 Jan 09:00 GMT · {field.short_name}" in html
+    assert "Mon 1 Feb" not in html
     assert "2 upcoming matches" in html
 
 
@@ -197,7 +197,7 @@ def test_my_matches_shows_the_leagues_round_schedule(client, public_tournament):
     client.force_login(user)
     page = client.get(my_matches_url(public_tournament)).content.decode()
     assert "Round schedule" in page
-    assert "2027-03-01 09:00 &ndash; 11:10" in page
+    assert "Mon 1 Mar 09:00 &ndash; 11:10 GMT" in page
     # Round 2 has only an unscheduled published match; the internal one stays hidden.
     assert "Round 2" in page and "to be scheduled" in page
     assert "2027-03-02" not in page
