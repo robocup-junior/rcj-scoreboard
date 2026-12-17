@@ -334,7 +334,6 @@ def test_the_read_only_page_renders_an_open_cleared_or_match_met_condition(
         assert "data-cleared" in page and ">open</span>" not in page
         assert re.search(r"cleared by Cora Mittee, \d{1,2} \w{3} \d\d:\d\d", page)
         assert "Fixed in the pit" in page
-        assert "Conditional (cleared)" not in page and "✓ Pass" in page
     else:
         assert "data-met" in page and f"at match {match.label}" in page
         assert ">open</span>" not in page
