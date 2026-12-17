@@ -198,6 +198,16 @@ def hold_steps(people) -> dict[int, ApplicationDecision]:
     }
 
 
+def hold_roles(tournament, steps) -> dict[int, list[Role]]:
+    """``{person id: roles}`` for approve ``steps`` that hold applications (:func:`hold_steps`):
+    the roles each one picked that are still there, in the order picked, in one query."""
+    steps = list(steps)
+    ids = {pk for step in steps for pk in step.roles}
+    roles = Role.objects.filter(tournament=tournament, pk__in=ids).select_related("league")
+    by_pk = {role.pk: role for role in roles}
+    return {step.person_id: [by_pk[pk] for pk in step.roles if pk in by_pk] for step in steps}
+
+
 def accept_sports(person, disciplines=()) -> None:
     """Set the sports an accepted ``person`` helps with. A person with no sport yet gets the one
     sport their application is for (``Person.wished_sports``) and ``disciplines`` (when there is
@@ -254,12 +264,10 @@ def expire_holds(tournament, now) -> list[tuple[ApplicationDecision, list[Role]]
         .order_by("hold_until", "id")
     )
     steps = hold_steps(expired)
+    held = hold_roles(tournament, steps.values())
     for person in expired:
-        step = steps.get(person.pk)
-        if step is None or (person.user_id is not None and not person.user.is_active):
-            continue
-        roles = list(Role.objects.filter(tournament=tournament, pk__in=step.roles))
-        if not roles:
+        roles = held.get(person.pk)
+        if not roles or (person.user_id is not None and not person.user.is_active):
             continue
         move = plan(
             person,
@@ -271,5 +279,6 @@ def expire_holds(tournament, now) -> list[tuple[ApplicationDecision, list[Role]]
         decision = record(person, move, actor=None)
         accept_sports(person, person.join_link.join_disciplines if person.join_link_id else ())
         with audit_context(additional_data={"reason": "volunteer application hold ran out"}):
-            accepted.append((decision, give_picked_roles(person, roles, by=step.actor)))
+            by = steps[person.pk].actor
+            accepted.append((decision, give_picked_roles(person, roles, by=by)))
     return accepted

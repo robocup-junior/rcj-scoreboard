@@ -1,7 +1,7 @@
 {# The comments on one application and the form to add one. Needs person, tournament, comments (core.people.comments.visible_comments), choices (comment_choices: what the viewer may post as) and idp, a prefix for the field ids. #}
 {% for comment in comments %}
   <div class="small border-start ps-2 mb-2" data-comment>
-    <div class="text-muted">{% firstof comment.author.email "—" %} · {{ comment.created_at|date:"j M Y, H:i" }} · {{ comment.get_visibility_display|lower }}</div>
+    <div class="text-muted">{% firstof comment.author.email "—" %} · {{ comment.created_at|date:"j M Y, H:i T" }} · {{ comment.get_visibility_display|lower }}</div>
     <div>{{ comment.body|linebreaksbr }}</div>
   </div>
 {% endfor %}
