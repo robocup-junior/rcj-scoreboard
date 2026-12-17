@@ -51,7 +51,7 @@
       {{ form.note }}
       {% include "people/_field_errors.html" with field=form.note %}
     </div>
-    <button class="btn btn-sm btn-primary" type="submit">Save decision</button>
+    <button class="btn btn-sm btn-primary" type="submit">Save</button>
     <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:accommodation' slug=tournament.slug %}">Cancel</a>
   </form>
 {% endcard %}

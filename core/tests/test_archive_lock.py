@@ -105,6 +105,7 @@ READ_ONLY = frozenset(
         "tournament:mail_drafts",
         "tournament:mail_enquiries",
         "tournament:volunteer_checklist",
+        "tournament:accommodation_file",
         "tournament:mail_detail",
         "tournament:notification_log",
         "tournament:notification_lookup",
@@ -183,6 +184,10 @@ READ_ONLY = frozenset(
 LOCKED = frozenset(
     {
         "tournament:registration",
+        "tournament:accommodation",
+        "tournament:accommodation_blocks",
+        "tournament:accommodation_confirm",
+        "tournament:volunteer_accommodation",
         "tournament:screen_create",
         "tournament:screen_edit",
         "tournament:screen_delete",
