@@ -25,6 +25,7 @@ from core.people.accommodation import (
     NeedsConfirm,
     Refused,
     State,
+    beds_astray,
     confirm,
     confirm_side,
     current_nights,
@@ -247,6 +248,10 @@ class AccommodationConfirmView(TournamentLockedPostMixin, BedConfirmersGate, Tem
             proof=has_proof(bed),
             pill=STATE_PILLS[bed.state],
             frozen=bed.state in CONFIRMED_STATES,
+            astray=next(
+                (names for _bed, _block, names in beds_astray(self.tournament, [bed.person])),
+                None,
+            ),
         )
         return super().get_context_data(**kwargs)
 

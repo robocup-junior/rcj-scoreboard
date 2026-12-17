@@ -278,6 +278,8 @@ def offered_roles(user, tournament, kind, applicant=None) -> list[Role]:
     roles they may pass on (:func:`core.people.default_roles.assignable_keys`: those they hold). A
     fellow volunteer (``PEER``) gives only the roles they hold themselves
     (:func:`peer_roles`) of the sports ``applicant`` wishes, never a committee role (Ruling AW).
+    An approval group member (``GROUP``) is also offered the roles ``applicant`` wished for, but
+    no committee role: the group accepts what the volunteer asked for, and may untick it.
     """
     if kind == PEER:
         sports = applicant.wished_sports() if applicant is not None else set()
@@ -289,6 +291,10 @@ def offered_roles(user, tournament, kind, applicant=None) -> list[Role]:
     wanted = Q(pk__in=assignable_roles(user, tournament).values("pk")) | Q(
         permission__in=assignable_keys(user, tournament)
     )
+    if kind == GROUP and applicant is not None:
+        roles = Role.objects.filter(tournament=tournament).select_related("league")
+        asked = wished_roles(applicant, roles)
+        wanted |= Q(pk__in=[role.pk for role in asked if not is_committee(role)])
     return in_role_order(
         Role.objects.filter(wanted, tournament=tournament).select_related("league")
     )
@@ -371,13 +377,14 @@ def rename_role_wishes(role, old_name: str, old_league: str | None, *, to=None) 
             person.save(update_fields=["preferred_roles", "application_decided"])
 
 
-def prefilled_roles(person, roles, defaults) -> list[Role]:
+def prefilled_roles(person, roles, defaults, *, every_wish=False) -> list[Role]:
     """The roles of ``roles`` the picker starts with for ``person``: the role of their first
-    wish unless it carries a permission (an applicant never pre-ticks permissions for the
-    decider; the referee role has none, so a Referee wish pre-ticks it, Ruling AO), plus
-    the roles of the join link they came by, never a committee role (the decider ticks one by
-    hand). A new application without a link starts from ``defaults``
-    (:func:`decision_defaults`); wishes changed after approval only from what they asked for."""
+    wish (``every_wish``: of each wish, for an approval group, :func:`offered_roles`) unless it
+    carries a permission (an applicant never pre-ticks permissions for the decider; the
+    referee role has none, so a Referee wish pre-ticks it, Ruling AO), plus the roles of the
+    join link they came by, never a committee role (the decider ticks one by hand). A new
+    application without a link starts from ``defaults`` (:func:`decision_defaults`); wishes
+    changed after approval only from what they asked for."""
     if person.join_link_id:
         base = list(person.join_link.roles.all())
     elif wishes_changed(person):
@@ -385,9 +392,11 @@ def prefilled_roles(person, roles, defaults) -> list[Role]:
     else:
         base = defaults
     ids = {role.pk for role in base}
-    wished = wished_role(person, roles)
-    if wished is not None and not wished.permission:
-        ids.add(wished.pk)
+    if every_wish:
+        wishes = wished_roles(person, roles)
+    else:
+        wishes = [wished] if (wished := wished_role(person, roles)) is not None else []
+    ids |= {role.pk for role in wishes if not role.permission}
     return [role for role in roles if role.pk in ids and not is_committee(role)]
 
 
@@ -430,14 +439,20 @@ def add_role_picks(user, tournament, people, kinds) -> list[Person]:
     prefetch_related_objects(list(people), "qualification_values")
     for person in people:
         kind = kinds[person.pk]
-        key = (kind, frozenset(person.wished_sports())) if kind == PEER else kind
+        if kind == PEER:
+            key = (kind, frozenset(person.wished_sports()))
+        elif kind == GROUP:  # a group's offer holds the person's wishes
+            key = (kind, person.pk)
+        else:
+            key = kind
         if key not in offered:
             offered[key] = offered_roles(user, tournament, kind, person)
             prefetch_requirements(offered[key])
         if kind not in defaults:
             defaults[kind] = decision_defaults(tournament, kind)
         roles = offered[key]
-        ticked = {role.pk for role in prefilled_roles(person, roles, defaults[kind])}
+        prefilled = prefilled_roles(person, roles, defaults[kind], every_wish=kind == GROUP)
+        ticked = {role.pk for role in prefilled}
         person.role_picks = [
             RoleTick(
                 key=str(role.pk),

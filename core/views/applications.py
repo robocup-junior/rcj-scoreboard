@@ -540,7 +540,8 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
         post = self.request.POST
         if post.get("roles_shown"):
             return picked_roles(post.getlist("roles"), offered)
-        return prefilled_roles(person, offered, decision_defaults(self.tournament, self.decider))
+        defaults = decision_defaults(self.tournament, self.decider)
+        return prefilled_roles(person, offered, defaults, every_wish=self.decider == GROUP)
 
     def _to_rejection(self, person):
         """On to the rejection e-mail of the veto just made, which an approver sends or skips;

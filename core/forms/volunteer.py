@@ -19,6 +19,7 @@ from core.forms.qualification_fields import QualificationFieldsMixin
 from core.forms.team import PinnedParentUniqueMixin
 from core.mail.models import MailTemplate
 from core.models import League, Person, Role, VolunteerEvent
+from core.people.accommodation import astray_pks, astray_warnings
 from core.people.applications import HOST_OR_COMMITTEE, offered_roles
 from core.people.approval_models import ApprovalMode
 from core.people.availability import availability_problems, save_days, uncovered_assignments
@@ -387,6 +388,8 @@ class VolunteerForm(
         widget=forms.RadioSelect,
         label="Their assigned matches outside these hours",
     )
+
+    bed_warnings = ()  # said after saving: a role change left a hand-picked bed block astray
 
     class Meta:
         model = Person
@@ -787,9 +790,11 @@ class VolunteerForm(
                 self.unassigned = unassign_from(referee, self.unassign_match_ids)
         save_offers(volunteer, self.review_values(self.review_documents))
         save_values(volunteer, self.qualification_values())
+        astray = astray_pks(volunteer.tournament, [volunteer])
         newly_granted = assign_roles(
             volunteer, data["assigned_roles"], by=granted_by, shown=self._shown, scope=self._scope
         )
+        self.bed_warnings = astray_warnings(volunteer.tournament, [volunteer], astray)
         save_league_limits(volunteer, data, by=granted_by)
         if self._unlink and volunteer.user_id is not None:
             set_account(volunteer, None)

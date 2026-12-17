@@ -453,7 +453,7 @@ def test_a_held_card_opened_on_the_dashboard_keeps_confirm_now_beside_the_name(
     page, context, live_server, smoke, width
 ):
     """An approval group member opens "Roles they get" on a held application: the card says no
-    role is theirs to give, the block picker stays, and "Confirm now" stays in its row."""
+    role they asked for is theirs to give, the block picker stays, and "Confirm now" stays in its row."""
     from core.people.accommodation_models import AccommodationBlock
     from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, ApprovalMode
 
@@ -464,7 +464,9 @@ def test_a_held_card_opened_on_the_dashboard_keeps_confirm_now_beside_the_name(
     AccommodationBlock.objects.create(
         tournament=tournament, name="Everyone else", beds=3, is_default=True
     )
-    person = make_applicant(tournament=tournament, first_name="Clara", last_name="Jensen")
+    person = make_applicant(
+        tournament=tournament, first_name="Clara", last_name="Jensen", referee=False
+    )
     host = Client()
     host.force_login(smoke.host)
     host.post(_url("application_decide", tournament, pk=person.pk), {"decision": "approve"})
@@ -486,7 +488,7 @@ def test_a_held_card_opened_on_the_dashboard_keeps_confirm_now_beside_the_name(
 
     card = page.locator(".dash-request").filter(has_text="Clara Jensen")
     card.get_by_text("Roles they get", exact=True).click()
-    none = "None you may give: the LOC gives roles on the People pages."
+    none = "They asked for no role you can give. The LOC gives roles on the People pages."
     expect(card.get_by_text(none)).to_be_visible()
     expect(card.locator(".form-label", has_text="Accommodation block")).to_be_visible()
     who = card.locator(".dash-request-who").bounding_box()

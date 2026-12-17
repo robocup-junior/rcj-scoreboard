@@ -1,7 +1,8 @@
 """The volunteer to-dos of the tournament's list (Shape 9): one item for each application that
 waits for the viewer's decision, each enquiry that waits for a reply, each rejection notice
-nobody has sent, each request to retract an application, and each accepted volunteer whose
-changed application nobody has looked at.
+nobody has sent, each request to retract an application, each accepted volunteer whose
+changed application nobody has looked at, and each bed whose hand-picked block no longer
+matches its volunteer's roles.
 
 An item is made only for a viewer who may act on it, by the rules of the page that acts on it:
 
@@ -12,17 +13,21 @@ An item is made only for a viewer who may act on it, by the rules of the page th
 - rejection notices: those of applicants they approve for (``approver_sides``), who handle them;
 - requests to retract: for those who may delete the application (the organizers);
 - changed applications: those of accepted volunteers they decide on, as approvers
-  (``decidable_applications``), who settle the change on the Accepted tab.
+  (``decidable_applications``), who settle the change on the Accepted tab;
+- bed blocks: for the LOC (``core.people.accommodation.confirm_side``), whose domain the beds
+  are, each bed it has yet to decide that a role change left in a block none of the roles
+  names (``core.people.accommodation.beds_astray``).
 
 Each item is due by the tournament's response time for its kind (``core.people.response_times``);
-a held application is due when its hold ends. A dismissal is stored per viewer
+a held application is due when its hold ends, and a bed block has no due time (nothing records
+when the role changed). A dismissal is stored per viewer
 (``TodoItem.covers``): an organizer's dismissal hides nothing from a committee. A dismissed
 enquiry comes back when the asker writes again. ``core.setup.todo.tournament_todo`` adds the
 items to the tournament-wide group; the dashboard's ``?todo=`` filter picks one of
-:data:`CATEGORIES`.
+:data:`CATEGORIES`. A dismissed bed block comes back when the roles name other blocks.
 
 A new kind of item is a source function in :data:`_SOURCES`, an entry in :data:`CATEGORIES`, and
-its response time (``core.people.response_times.KINDS``).
+its response time (``core.people.response_times.KINDS``) when something dates it.
 """
 
 from __future__ import annotations
@@ -39,7 +44,9 @@ from core.enquiries import access
 from core.enquiries.models import EnquiryMessage
 from core.mail.volunteer_texts import open_rejection_notices
 from core.people import response_times
+from core.people.accommodation import beds_astray, confirm_side
 from core.people.applications import decidable_applications
+from core.people.approval_models import Side
 from core.people.approvers import (
     approver_sides,
     approves_any,
@@ -65,6 +72,7 @@ CATEGORIES = (
     ("notices", "Rejection notices"),
     ("retractions", "Requests to retract"),
     ("changes", "Changed applications"),
+    ("blocks", "Bed blocks to check"),
 )
 
 
@@ -373,5 +381,29 @@ def _changes(ctx: TodoContext, viewer: _Viewer):
         )
 
 
+def _blocks(ctx: TodoContext, viewer: _Viewer):
+    if confirm_side(viewer.user, ctx.tournament, ctx.staff) != Side.LOCAL:
+        return  # the LOC allocates the beds
+    for bed, block, names in beds_astray(ctx.tournament):
+        theirs = " and ".join(names)
+        yield (
+            bed.created_at,
+            _item(
+                ctx,
+                "blocks",
+                bed.person_id,
+                title=f"{bed.person.full_name}'s bed block no longer matches their roles",
+                hint=(
+                    f"Their bed is in {block.name}, a block picked by hand; their roles name "
+                    f"{theirs}. Keep it, or move the bed with Approve with changes."
+                ),
+                url=viewer.url("accommodation_confirm", pk=bed.person_id),
+                due=None,
+                # Covers the blocks: a dismissed item comes back when the roles name others.
+                cover=f":{block.pk}:{theirs}",
+            ),
+        )
+
+
 #: Where the items come from, each a generator of ``(since, item)``.
-_SOURCES = (_applications, _enquiries, _notices, _retractions, _changes)
+_SOURCES = (_applications, _enquiries, _notices, _retractions, _changes, _blocks)
