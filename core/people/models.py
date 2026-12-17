@@ -424,6 +424,14 @@ class Person(models.Model):
             "to-do counts from it until the note is read."
         ),
     )
+    referee_answers_changed_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text=(
+            "When an approved person last changed their referee answers; the volunteer to-do "
+            "counts from it while the answers have an open row."
+        ),
+    )
     wishes_changed_at = models.DateTimeField(
         null=True,
         blank=True,

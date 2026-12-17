@@ -64,6 +64,15 @@ class Migration(migrations.Migration):
             ),
         ),
         migrations.AddField(
+            model_name="person",
+            name="referee_answers_changed_at",
+            field=models.DateTimeField(
+                blank=True,
+                help_text="When an approved person last changed their referee answers; the volunteer to-do counts from it while the answers have an open row.",
+                null=True,
+            ),
+        ),
+        migrations.AddField(
             model_name="tournament",
             name="todo_applications_by",
             field=models.DateField(blank=True, null=True),

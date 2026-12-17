@@ -316,7 +316,11 @@ def _changes(ctx: TodoContext, viewer: _Viewer):
     unread_note = ~Q(application_note=Coalesce(KT("application_decided__note"), Value("")))
     changed = (
         ctx.tournament.people.filter(status=Person.Status.APPROVED)
-        .filter(Q(wishes_changed_at__isnull=False) | unread_note)
+        .filter(
+            Q(wishes_changed_at__isnull=False)
+            | Q(referee_answers_changed_at__isnull=False)
+            | unread_note
+        )
         .exclude(user=viewer.user)
         .order_by("pk")
     )
@@ -336,7 +340,8 @@ def _changes(ctx: TodoContext, viewer: _Viewer):
         times = [
             when
             for when, shown in (
-                (person.wishes_changed_at, person.wishes_changed or person.referee_updated),
+                (person.wishes_changed_at, person.wishes_changed),
+                (person.referee_answers_changed_at, person.referee_updated),
                 (person.note_changed_at, person.note_unread),
             )
             if shown and when is not None

@@ -513,7 +513,10 @@ def record_application(
     Details, days and review numbers are saved at once; when the wishes
     or the referee answers change, ``wishes_changed_at`` marks it for a decider
     (:func:`wishes_changed`, Rulings G and AE), and a changed note is marked by the copy taken
-    here (``core.people.updates``) and dated by ``note_changed_at`` for the volunteer to-do.
+    here (``core.people.updates``). For the volunteer to-do, ``note_changed_at`` dates a changed
+    note and ``referee_answers_changed_at`` changed referee answers: saving the page as another
+    sport's committee clears ``wishes_changed_at`` while the answers still wait for the Soccer
+    committee.
     The caller holds the tournament lock.
     """
     from documents.review_offers import save_offers
@@ -610,8 +613,11 @@ def record_application(
     save_offers(person, counts, replace=not approved)
     if approved:
         changed = []
-        if new_link or re_offer or _application_state(person) != before:
+        after = _application_state(person)
+        if new_link or re_offer or after != before:
             changed.append("wishes_changed_at")
+        if after["answers"] != before["answers"]:
+            changed.append("referee_answers_changed_at")
         if person.application_note != note:
             changed.append("note_changed_at")
         if changed:

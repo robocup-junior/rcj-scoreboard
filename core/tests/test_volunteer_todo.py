@@ -18,13 +18,15 @@ from core.management.commands.generate_regular_notifications import run_timed_wo
 from core.people import response_times
 from core.people.approval_models import ApprovalMode, Side
 from core.people.models import Person
+from core.people.updates import keep_application, referee_rows, settle_application, shown_state
 from core.scopes import StaffSnapshot, staff_snapshot
 from core.setup.todo import TodoItem, Urgency, build_panel, tournament_todo
-from core.tests.factories import LeagueFactory, make_applicant
+from core.tests.factories import LeagueFactory, UserFactory, make_applicant
 from core.tests.person_updates_helpers import _apply
 from core.tests.person_updates_helpers import tour as tour
 from core.tests.person_updates_helpers import volunteer as volunteer
 from core.tests.test_approval_rules import group_member
+from soccer.tests.factories import RefereeFactory
 from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
@@ -434,6 +436,33 @@ def test_an_accepted_volunteer_who_changes_their_note_is_an_item_for_the_approve
     # A group member decides on the dashboard: the Accepted tab, which settles a change, is not
     # theirs.
     assert not _volunteer_items(tour, member)
+
+
+def test_changed_referee_answers_stay_an_item_after_another_committee_saves_the_page(tour, host):
+    answers = {"organizations": ["Robo Club"]}
+    referee = RefereeFactory(
+        tournament=tour,
+        person__user=UserFactory(),
+        person__status=Person.Status.APPROVED,
+        person__applied_at=timezone.now(),
+        person__referee_answers=answers,
+        person__referee_answers_decided=answers,
+    )
+    person = referee.person
+    keep_application(person)
+
+    _apply(person, referee_answers={"organizations": ["Robo Club", "Other Club"]})
+    person.refresh_from_db()
+    # The Rescue committee saves the page: it does not read the answers, so they still wait.
+    rescue = make_caller("rescue.committee", tour)
+    settle_application(person, by=rescue, shown=shown_state(person), referee_reader=False)
+
+    person.refresh_from_db()
+    assert person.wishes_changed_at is None
+    assert [row.key for row in referee_rows(referee)] == ["organizations"]
+    item = _volunteer_items(tour, host)[_key("changes", person)]
+    assert item.hint.startswith("Changed their referee answers on ")
+    assert item.due == person.referee_answers_changed_at + timedelta(days=7)
 
 
 def test_the_applications_page_links_to_the_viewers_volunteer_items(tournament, host_client):
