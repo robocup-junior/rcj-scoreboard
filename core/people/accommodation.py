@@ -1,28 +1,28 @@
 """Accommodation (Shape 4): who may ask for a bed, the beds each night, and the decisions.
 
-An accepted volunteer asks for a bed on the nights they need one. The nights offered run from the
-night before the first day volunteers can help (``availability_days``) to the night of the last
-day; the ones first ticked are, for each run of days they said they can help, the night before
-it and the nights between its days. They show they travel to the tournament with files, a link
-or both; a missing proof only warns. A confirmer can give other nights than those asked
-(``confirmed_nights``); a confirmed bed counts the confirmed nights, any other the asked ones.
+An accepted volunteer asks for a bed on the nights they need one. The nights offered are those
+of the days volunteers can help (``availability_days``), a night named by the day it starts on;
+the ones first ticked are the nights of the days they said they can help. They show they travel
+to the tournament with files, a link or both; a missing proof only warns. A confirmer can give
+other nights than those asked (``confirmed_nights``).
 
 The beds come in blocks (``AccommodationBlock``), which nest: a bed counts toward its block and
 every block around it, so a block's beds cap its whole subtree. A volunteer's block is the one
-their first role names (in the order of the role list), the default block when none does. Once a
-request is confirmed its block is frozen on it, so a later role change does not move a confirmed
-bed. A night's bed is *allocated* while the request is not declined: asked, sent back, or
-confirmed by either side.
+picked when they were accepted (``Person.accommodation_block``), else the one their first role
+names (in the order of the role list), else the default block. Once a side confirmed a request
+its block is frozen on it, so a later role change does not move the bed. A night's bed is
+*taken* once a side confirmed it, on the confirmed nights; a request nobody confirmed yet, sent
+back or declined holds no bed.
 
 The bed confirmers are those who manage all volunteers and, while the tournament offers beds,
-the members of its approver groups. Each confirms for a side (:func:`confirm_side`):
-
-* the LOC (the local side, and everyone in a tournament with regular approval) confirms at once,
-  and its confirmation sends the saved text "Accommodation confirmed". A block (at any level)
-  over its beds only warns the LOC; the total beds of the night refuse it. In the international
-  approval mode, a volunteer one of whose roles says "International side confirms beds first"
-  waits for the international side: until then the LOC can only decline.
-* the international side's confirmation waits for the LOC. A block over its beds refuses it.
+the members of its approver groups. Each confirms for a side (:func:`confirm_side`). In the
+regular approval mode everyone is the LOC, and its confirmation is final. In the international
+mode a bed needs the LOC and the international side, in either order, unless the role of the
+volunteer's block says "LOC confirms beds alone" (:meth:`Ledger.loc_alone`). The final
+confirmation sends the saved text "Accommodation confirmed". A confirmation with other nights or
+another block than the other side's clears that side's. A confirmation that puts a block (at any
+level) or the total over its beds asks the LOC first (:class:`NeedsConfirm`) and is refused to
+the international side.
 
 A volunteer who changes their nights or times after a decision asks again; one whose request was
 sent back asks again with their next save. Proof of travel never changes the state.
@@ -53,12 +53,29 @@ State = AccommodationRequest.State
 MAX_FILES = 10
 MAX_FILE_MB = 50
 MAX_FILE_BYTES = MAX_FILE_MB * 1024 * 1024
-#: The states whose bed is frozen in the request's block.
-CONFIRMED_STATES = frozenset({State.CONFIRMED_INTERNATIONAL, State.CONFIRMED})
+#: The states that take a bed on the confirmed nights, frozen in the request's block.
+CONFIRMED_STATES = frozenset(
+    {State.CONFIRMED_INTERNATIONAL, State.CONFIRMED_LOCAL, State.CONFIRMED}
+)
+#: The posted block of an acceptance that leaves the bed to the volunteer's roles.
+ROLE_BLOCK = "role"
 
 
 class Refused(Exception):
     """A decision the rules do not allow; the message says why, to the confirmer."""
+
+
+class NeedsConfirm(Exception):
+    """A confirmation that goes over the beds: the LOC confirms it again with ``override`` set
+    to :attr:`text`. ``lines``: one per block (or the total) and night over."""
+
+    def __init__(self, lines):
+        self.lines = lines
+        super().__init__(self.text)
+
+    @property
+    def text(self) -> str:
+        return "; ".join(self.lines)
 
 
 # --- who --------------------------------------------------------------------------------------
@@ -136,26 +153,21 @@ _ONE_DAY = datetime.timedelta(days=1)
 
 
 def offered_nights(tournament) -> list[Night]:
-    """The nights a volunteer can ask a bed for: from the night before the first day volunteers
-    can help to the night of the last."""
-    days = availability_days(tournament)
-    return [Night(days[0] - _ONE_DAY), *(Night(day) for day in days)]
+    """The nights a volunteer can ask a bed for: the night of each day volunteers can help."""
+    return [Night(day) for day in availability_days(tournament)]
 
 
 def prefilled_nights(person) -> list[str]:
-    """The nights first ticked for ``person``: for each run of days they can help, the night
-    before it and the nights between its days (they go home after the last)."""
+    """The nights first ticked for ``person``: the night of each day they can help."""
     from core.people.availability import day_picks
 
     offered = {night.key for night in offered_nights(person.tournament)}
-    days = set(day_picks(person))
-    nights = [day - _ONE_DAY for day in days if day - _ONE_DAY not in days]  # before each run
-    nights += [day for day in days if day + _ONE_DAY in days]  # between two of its days
-    return sorted(key for key in (night.isoformat() for night in nights) if key in offered)
+    return sorted(key for key in (day.isoformat() for day in day_picks(person)) if key in offered)
 
 
-def counted_nights(request) -> list[str]:
-    """The nights ``request`` holds a bed: the confirmed ones once confirmed, else the asked."""
+def current_nights(request) -> list[str]:
+    """The nights ``request`` is about: the confirmed ones once a side confirmed, else the
+    asked."""
     return request.confirmed_nights if request.state in CONFIRMED_STATES else request.nights
 
 
@@ -187,15 +199,17 @@ def block_tree(tournament) -> list[AccommodationBlock]:
     return ordered
 
 
-def role_blocks(tournament, *, person=None) -> dict[int, int]:
-    """Person pk → the block of their first role (in the role list's order) that names one; a
-    person missing here sleeps in the default block. ``person``: read only theirs."""
-    rank = {
-        pk: index
-        for index, pk in enumerate(
-            Role.objects.filter(tournament=tournament).values_list("pk", flat=True)
-        )
-    }
+def role_rank(tournament) -> dict[int, int]:
+    """Role pk → its place in the role list."""
+    pks = Role.objects.filter(tournament=tournament).values_list("pk", flat=True)
+    return {pk: index for index, pk in enumerate(pks)}
+
+
+def role_blocks(tournament, *, person=None, rank=None) -> dict[int, int]:
+    """Person pk → the block of their first role (in the role list's order, ``rank``) that
+    names one; a person missing here sleeps in the default block. ``person``: read only
+    theirs."""
+    rank = role_rank(tournament) if rank is None else rank
     assignments = RoleAssignment.objects.filter(
         role__tournament=tournament, role__accommodation_block__isnull=False
     )
@@ -211,11 +225,35 @@ def role_blocks(tournament, *, person=None) -> dict[int, int]:
 
 
 def block_of(request, blocks_by_person, default=None) -> int | None:
-    """The block ``request``'s bed is in: frozen once confirmed, else its volunteer's role
-    block, else ``default``. None: no block (the tournament has none)."""
+    """The block ``request``'s bed is in: frozen once a side confirmed, else the one picked for
+    its volunteer, else their role block, else ``default``. None: no block (the tournament has
+    none)."""
     if request.state in CONFIRMED_STATES:
         return request.block_id
-    return blocks_by_person.get(request.person_id, default)
+    picked = request.person.accommodation_block_id
+    return picked or blocks_by_person.get(request.person_id, default)
+
+
+def block_choices(tournament) -> list[tuple[str, str]]:
+    """The Accept dialog's blocks: "The role's block" first, then the blocks depth first; empty
+    while the tournament offers no beds or has no block."""
+    if not tournament.accommodation_enabled:
+        return []
+    blocks = block_tree(tournament)
+    if not blocks:
+        return []
+    named = [(str(block.pk), block.name) for block in blocks]
+    return [(ROLE_BLOCK, "The role's block"), *named]
+
+
+def set_block(person, value) -> None:
+    """Count ``person``'s bed in the block of the posted pk ``value``, picked when accepting
+    them; :data:`ROLE_BLOCK` (or a pk not of their tournament): the block of their roles."""
+    pk = int(value) if str(value).isdecimal() else None
+    block = AccommodationBlock.objects.filter(tournament_id=person.tournament_id, pk=pk).first()
+    if person.accommodation_block_id != (block.pk if block else None):
+        person.accommodation_block = block
+        person.save(update_fields=["accommodation_block"])
 
 
 def total_beds(tournament, blocks) -> int:
@@ -224,18 +262,6 @@ def total_beds(tournament, blocks) -> int:
     if tournament.accommodation_total_beds is not None:
         return tournament.accommodation_total_beds
     return sum(block.beds or 0 for block in blocks if block.parent_id is None)
-
-
-def first_international(tournament) -> set[int]:
-    """The pks of the people whose beds the international side confirms first: in the
-    international approval mode, those holding a role that says so."""
-    if tournament.approval_mode != ApprovalMode.INTERNATIONAL:
-        return set()
-    return set(
-        RoleAssignment.objects.filter(
-            role__tournament=tournament, role__beds_international_first=True
-        ).values_list("person_id", flat=True)
-    )
 
 
 @dataclass(frozen=True)
@@ -250,24 +276,10 @@ class Cell:
         return self.beds is not None and self.taken > self.beds
 
 
-@dataclass(frozen=True)
-class Over:
-    """One night over its beds: ``taken`` of ``beds``."""
-
-    night: str
-    taken: int
-    beds: int
-
-    def __str__(self) -> str:
-        excess = self.taken - self.beds
-        day = day_label(datetime.date.fromisoformat(self.night))
-        return f"{day} ({self.taken} of {self.beds}, {excess} bed{'s' * (excess != 1)} over)"
-
-
 class Ledger:
     """The beds of ``tournament`` and the requests that hold them, read once: for each block
-    (depth first; a block counts the beds of the blocks inside it) and in total, the beds
-    allocated on each night."""
+    (depth first; a block counts the beds of the blocks inside it) and in total, the beds a
+    side confirmed on each night."""
 
     def __init__(self, tournament):
         self.tournament = tournament
@@ -278,7 +290,7 @@ class Ledger:
         self.parent = {block.pk: block.parent_id for block in self.blocks}
         self.default = next((block.pk for block in self.blocks if block.is_default), None)
         self.total_beds = total_beds(tournament, self.blocks)
-        self.first_international = first_international(tournament)
+        self.rank = role_rank(tournament)
         self.requests = list(
             AccommodationRequest.objects.filter(person__tournament=tournament)
             .select_related("person", "international_by", "decided_by")
@@ -291,15 +303,15 @@ class Ledger:
             )
             .order_by("person__last_name", "person__first_name", "pk")
         )
-        by_person = role_blocks(tournament)
+        by_person = role_blocks(tournament, rank=self.rank)
         self.block_of = {
             request.pk: block_of(request, by_person, self.default) for request in self.requests
         }
         self.taken: Counter = Counter()
         self.total: Counter = Counter()
         for request in self.requests:
-            if request.state != State.DECLINED:
-                self._count(self.block_of[request.pk], counted_nights(request), 1)
+            if request.state in CONFIRMED_STATES:
+                self._count(request.block_id, request.confirmed_nights, 1)
 
     def chain(self, block_id) -> list[int]:
         """``block_id`` and every block around it, innermost first."""
@@ -309,21 +321,41 @@ class Ledger:
             block_id = self.parent[block_id]
         return chain
 
-    def _count(self, block_id, nights, step, taken=None, total=None):
-        taken = self.taken if taken is None else taken
-        total = self.total if total is None else total
+    def _count(self, block_id, nights, step):
         chain = self.chain(block_id)
         for night in nights:
             for pk in chain:
-                taken[pk, night] += step
-            total[night] += step
+                self.taken[pk, night] += step
+            self.total[night] += step
 
-    def waits_for_international(self, request) -> bool:
-        """Whether the LOC must wait for the international side before confirming
-        ``request``."""
-        return (
-            request.person_id in self.first_international and request.state not in CONFIRMED_STATES
-        )
+    def loc_alone(self, request, block_id) -> bool:
+        """Whether the LOC's confirmation of ``request`` in ``block_id`` is final: always in
+        the regular approval mode; in the international one when the volunteer's role of that
+        block (the one naming it or the nearest block around it; else their first role) says
+        "LOC confirms beds alone"."""
+        if self.tournament.approval_mode != ApprovalMode.INTERNATIONAL:
+            return True
+        roles = [assignment.role for assignment in request.person.assignments.all()]
+        if not roles:
+            return False
+        chain = self.chain(block_id)
+
+        def nearness(role):
+            block = role.accommodation_block_id
+            return (chain.index(block) if block in chain else len(chain), self.rank.get(role.pk))
+
+        return min(roles, key=nearness).beds_loc_only
+
+    def waits_for(self, request, side) -> bool:
+        """Whether ``request`` waits for ``side``'s confirmation."""
+        if request.state == State.ASKED:
+            return True
+        if request.state == State.CONFIRMED_INTERNATIONAL:
+            return side == Side.LOCAL
+        if request.state == State.CONFIRMED_LOCAL:
+            alone = self.loc_alone(request, request.block_id)
+            return side == (Side.LOCAL if alone else Side.INTERNATIONAL)
+        return False
 
     def rows(self) -> list[dict]:
         """The table "Beds per night": a row per block (depth first), then the total."""
@@ -346,59 +378,69 @@ class Ledger:
         )
         return rows
 
-    def _over(self, block_id, nights, taken) -> list[Over]:
-        beds = self.beds[block_id]
-        if beds is None:
-            return []
-        return [Over(n, taken[block_id, n], beds) for n in nights if taken[block_id, n] > beds]
-
-    def over(self, request, block_id, nights) -> tuple[list[tuple[str, list[Over]]], list[Over]]:
-        """The nights over their beds with ``request`` in ``block_id`` on ``nights``: for each
-        block of the chain (innermost first) its name and nights, and in total."""
-        taken, total = Counter(self.taken), Counter(self.total)
-        if request.pk in self.block_of and request.state != State.DECLINED:
-            self._count(self.block_of[request.pk], counted_nights(request), -1, taken, total)
-        self._count(block_id, nights, 1, taken, total)
-        in_blocks = [
-            (self.names[pk], over)
-            for pk in self.chain(block_id)
-            if (over := self._over(pk, nights, taken))
-        ]
-        in_total = [
-            Over(n, total[n], self.total_beds) for n in nights if total[n] > self.total_beds
-        ]
-        return in_blocks, in_total
+    def over(self, request, block_id, nights) -> list[str]:
+        """``Soccer, Sat 10 Apr: 1 bed over (31 of 30)``: a line for each block of the chain of
+        ``block_id`` (innermost first), then the total, and each of ``nights`` that confirming
+        ``request`` there would take over its beds. A night the request already takes in that
+        block adds no bed."""
+        held = set(request.confirmed_nights) if request.state in CONFIRMED_STATES else set()
+        held_in = set(self.chain(request.block_id)) if held else set()
+        lines = []
+        for pk in self.chain(block_id):
+            for night in nights:
+                if not (pk in held_in and night in held):
+                    lines += _over_line(self.names[pk], night, self.taken[pk, night], self.beds[pk])
+        for night in nights:
+            if night not in held:
+                lines += _over_line("Total", night, self.total[night], self.total_beds)
+        return lines
 
     def full_nights(self, request) -> list[str]:
-        """The nights of ``request`` its block or one around it is over its beds (as it
-        stands)."""
-        nights = counted_nights(request)
-        chain = self.chain(self.block_of[request.pk])
-        return [n for n in nights if any(self._over(pk, [n], self.taken) for pk in chain)]
+        """The nights of a request nobody confirmed yet that would go over the beds of its
+        block, one around it or the total."""
+        if request.state in CONFIRMED_STATES:
+            return []
+        nights = []
+        for night in request.nights:
+            if self.over(request, self.block_of[request.pk], [night]):
+                nights.append(night)
+        return nights
 
     def alerts(self) -> list[str]:
         """A sentence for each block over its beds, and for the nights over the total."""
-        said = []
         keys = [night.key for night in self.nights]
-        over_total = [k for k in keys if self.total[k] > self.total_beds]
+        said = []
         for block in self.blocks:
-            over = self._over(block.pk, keys, self.taken)
-            if not over:
-                continue
-            nights = ", ".join(map(str, over))
-            if any(o.night in over_total for o in over):
-                said.append(f"Block {block.name} is over its beds on {nights}.")
-            else:
-                said.append(
-                    f"Block {block.name} is over its beds on {nights}. The total is not "
-                    "exceeded, so the LOC can still confirm."
-                )
-        if over_total:
-            said.append(
-                f"All beds are taken on {night_words(over_total, short=False)}: nobody can "
-                "confirm more beds on that night."
-            )
+            over = [
+                f"{_day(key)} ({self.taken[block.pk, key]} of {block.beds})"
+                for key in keys
+                if block.beds is not None and self.taken[block.pk, key] > block.beds
+            ]
+            if over:
+                said.append(f"Block {block.name} is over its beds on {', '.join(over)}.")
+        over = [
+            f"{_day(key)} ({self.total[key]} of {self.total_beds})"
+            for key in keys
+            if self.total[key] > self.total_beds
+        ]
+        if over:
+            said.append(f"More beds are confirmed than the total on {', '.join(over)}.")
         return said
+
+
+def _day(key) -> str:
+    return day_label(datetime.date.fromisoformat(key))
+
+
+def _over_line(name, night, taken, beds) -> list[str]:
+    """The line for one more bed on ``night`` where ``taken`` of ``beds`` are taken; none while
+    it fits (``beds`` None: no limit of its own)."""
+    if beds is None or taken + 1 <= beds:
+        return []
+    excess = taken + 1 - beds
+    return [
+        f"{name}, {_day(night)}: {excess} bed{'s' * (excess != 1)} over ({taken + 1} of {beds})"
+    ]
 
 
 def roles_label(person) -> str:
@@ -454,11 +496,10 @@ _KEEP = object()
 
 @dataclass(frozen=True)
 class Confirmed:
-    """What :func:`confirm` did: ``final`` when the LOC confirmed, ``warning`` for a block over
-    its beds, ``mailed`` whether the e-mail went out (None: none was due)."""
+    """What :func:`confirm` did: ``final`` when the bed is now confirmed by all it needs,
+    ``mailed`` whether the e-mail went out (None: none was due)."""
 
     final: bool
-    warning: str = ""
     mailed: bool | None = None
 
 
@@ -475,35 +516,42 @@ def _guard(request, side):
         raise Refused("The LOC confirmed this bed. Only the LOC can change it now.")
 
 
-def confirm(request, *, side, by, nights=None, block=_KEEP, note="", ledger=None) -> Confirmed:
+def confirm(
+    request, *, side, by, nights=None, block=_KEEP, note="", ledger=None, override=""
+) -> Confirmed:
     """Confirm ``request`` for ``side``, with the ``nights`` and ``block`` (a block pk, None
-    when the tournament has none) a confirmer changed; the nights default to those it counts
-    (the international side's, when it confirmed first). Raises :class:`Refused` when the rules
-    say no."""
+    when the tournament has none) a confirmer changed; the nights default to those it is about
+    (the other side's, when it confirmed first). Raises :class:`Refused` when the rules say no,
+    and :class:`NeedsConfirm` when the LOC goes over the beds without ``override`` naming each
+    bed over as the question did."""
     _guard(request, side)
     ledger = ledger or Ledger(request.person.tournament)
-    if side == Side.LOCAL and ledger.waits_for_international(request):
-        raise Refused("The international side confirms this bed first. You can decline it.")
-    nights = counted_nights(request) if nights is None else sorted(nights)
+    nights = current_nights(request) if nights is None else sorted(nights)
     block_id = ledger.block_of.get(request.pk) if block is _KEEP else block
-    in_blocks, in_total = ledger.over(request, block_id, nights)
-    full = " ".join(
-        f"Block {name} is full on {', '.join(map(str, over))}." for name, over in in_blocks
-    )
-    if side != Side.LOCAL and in_blocks:
-        raise Refused(f"{full} Only the LOC can confirm it now.")
-    if in_total:
-        raise Refused(f"All beds are taken on {', '.join(map(str, in_total))}.")
+    lines = ledger.over(request, block_id, nights)
+    if lines and side != Side.LOCAL:
+        raise Refused(f"{'; '.join(lines)}. Only the LOC can confirm more beds than there are.")
+    if lines and override != "; ".join(lines):
+        raise NeedsConfirm(lines)
     was = request.state
+    same = (nights, block_id) == (request.confirmed_nights, request.block_id)
     request.confirmed_nights, request.block_id, request.decision_note = nights, block_id, note
     now = timezone.now()
     if side == Side.LOCAL:
-        request.state, request.decided_by, request.decided_at = State.CONFIRMED, by, now
+        request.decided_by, request.decided_at = by, now
+        other = was == State.CONFIRMED_INTERNATIONAL and same
+        final = was == State.CONFIRMED or other or ledger.loc_alone(request, block_id)
+        request.state = State.CONFIRMED if final else State.CONFIRMED_LOCAL
+        if was == State.CONFIRMED_INTERNATIONAL and not same:
+            request.international_by = request.international_at = None
     else:
-        request.state = State.CONFIRMED_INTERNATIONAL
         request.international_by, request.international_at = by, now
+        final = was == State.CONFIRMED_LOCAL and same
+        request.state = State.CONFIRMED if final else State.CONFIRMED_INTERNATIONAL
+        if was == State.CONFIRMED_LOCAL and not same:
+            request.decided_by = request.decided_at = None
     request.save()
-    if side != Side.LOCAL:
+    if not final:
         return Confirmed(final=False)
     mailed = None
     if was != State.CONFIRMED:
@@ -517,7 +565,7 @@ def confirm(request, *, side, by, nights=None, block=_KEEP, note="", ledger=None
                 page="tournament:volunteer_accommodation",
             )
         )
-    return Confirmed(final=True, warning=full, mailed=mailed)
+    return Confirmed(final=True, mailed=mailed)
 
 
 def _decide(request, state, *, side, by, note):
@@ -539,23 +587,19 @@ def decline(request, *, side, by, note=""):
 
 
 def undo(request, *, side):
-    """Take back the decisions on ``request``: it is asked again."""
+    """Take back the decisions on ``request``: it is asked again. The international side cannot
+    take back the LOC's confirmation; it can decline the bed."""
     _guard(request, side)
+    if side != Side.LOCAL and request.state == State.CONFIRMED_LOCAL:
+        raise Refused("The LOC confirmed this bed. You can confirm or decline it.")
     _clear(request)
     request.state = State.ASKED
     request.save()
 
 
 def to_confirm(ledger, side) -> int:
-    """How many of the ledger's requests wait for ``side``: the LOC confirms what the
-    international side confirmed too, and not what waits for it."""
-    waiting = {State.ASKED} | ({State.CONFIRMED_INTERNATIONAL} if side == Side.LOCAL else set())
-    return sum(
-        1
-        for request in ledger.requests
-        if request.state in waiting
-        and not (side == Side.LOCAL and ledger.waits_for_international(request))
-    )
+    """How many of the ledger's requests wait for ``side``'s confirmation."""
+    return sum(1 for request in ledger.requests if ledger.waits_for(request, side))
 
 
 # --- archive ----------------------------------------------------------------------------------

@@ -1,8 +1,9 @@
 """Accommodation (Shape 4, ``core.people.accommodation``): who confirms for which side, the beds
-the blocks (nested, one the default) and the total allow, the order of the confirmations and the
-e-mail, the nights offered and first ticked, the confirmed nights, when a decided request is
-asked again, the proof of travel (its limits, who reads it, when it is deleted), the checklist
-step, the Blocks tab and the copied setup."""
+the blocks (nested, one the default) and the total allow and the LOC's yes to more, the two
+confirmations in either order and the e-mail, the block picked on acceptance, the nights offered
+and first ticked, the confirmed nights, when a decided request is asked again, the proof of
+travel (its limits, who reads it, when it is deleted), the checklist step, the Blocks tab and
+the copied setup."""
 
 import datetime
 import zoneinfo
@@ -17,11 +18,14 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.datastructures import MultiValueDict
 
+from core.calendar.hours import day_label
 from core.forms.accommodation import VolunteerAccommodationForm
 from core.forms.volunteer import VolunteerRoleForm
 from core.people.accommodation import (
     MAX_FILES,
+    ROLE_BLOCK,
     Ledger,
+    NeedsConfirm,
     Refused,
     confirm,
     confirm_side,
@@ -30,6 +34,7 @@ from core.people.accommodation import (
     prefilled_nights,
     save_request,
     send_back,
+    set_block,
     to_confirm,
 )
 from core.people.accommodation_models import AccommodationBlock, AccommodationRequest, ProofFile
@@ -41,7 +46,13 @@ from core.people.retention import blank_unretained_people
 from core.people.service import give_role
 from core.scopes import staff_snapshot
 from core.setup.copy_tournament import copy_setup
-from core.tests.factories import PersonFactory, RoleFactory, TournamentFactory, UserFactory
+from core.tests.factories import (
+    PersonFactory,
+    RoleFactory,
+    TournamentFactory,
+    UserFactory,
+    make_applicant,
+)
 from core.tests.retract_helpers import signed_in
 
 pytestmark = pytest.mark.django_db
@@ -159,20 +170,26 @@ def test_whoever_manages_all_volunteers_is_the_loc_even_without_beds(tournament,
 # --- beds -------------------------------------------------------------------------------------
 
 
-def test_asked_and_confirmed_requests_hold_beds_in_the_default_block_and_a_declined_one_none(
-    tour, everyone
-):
+@pytest.mark.parametrize(
+    ("mode", "held"), [(ApprovalMode.REGULAR, 1), (ApprovalMode.INTERNATIONAL, 2)]
+)
+def test_only_confirmed_requests_hold_beds_and_one_sides_yes_is_enough(tour, everyone, mode, held):
     everyone.beds = 5
     everyone.save()
+    tour.approval_mode = mode
+    tour.save(update_fields=["approval_mode"])
     night = _keys(tour)[0]
     by = UserFactory()
     _bed(_accepted(tour))
     confirm(_bed(_accepted(tour)), side=Side.LOCAL, by=by)
     decline(_bed(_accepted(tour)), side=Side.LOCAL, by=by)
+    send_back(_bed(_accepted(tour)), side=Side.LOCAL, by=by, note="Other nights")
+    if mode == ApprovalMode.INTERNATIONAL:
+        confirm(_bed(_accepted(tour)), side=Side.INTERNATIONAL, by=by)
 
     ledger = Ledger(tour)
 
-    assert (ledger.taken[everyone.pk, night], ledger.total[night]) == (2, 2)
+    assert (ledger.taken[everyone.pk, night], ledger.total[night]) == (held, held)
 
 
 def _soccer(tour):
@@ -190,95 +207,159 @@ def _soccer(tour):
 
 
 @pytest.mark.parametrize(
-    ("side", "total", "refused"),
+    ("side", "total", "over"),
     [
-        (Side.INTERNATIONAL, None, "Block Soccer is full on"),
-        (Side.LOCAL, None, None),  # warned; the top-level blocks add up to 3 beds
-        (Side.LOCAL, 2, "All beds are taken on"),
-        (Side.INTERNATIONAL, 2, "Block Soccer is full on"),
+        (Side.INTERNATIONAL, None, ["Soccer"]),
+        (Side.LOCAL, None, ["Soccer"]),  # the top-level blocks add up to 3 beds
+        (Side.LOCAL, 2, ["Soccer", "Total"]),
     ],
 )
-def test_a_full_block_around_stops_the_international_side_and_only_the_total_stops_the_loc(
-    tour, side, total, refused
+def test_only_the_loc_confirms_more_beds_than_there_are_and_only_after_it_said_yes(
+    tour, side, total, over
 ):
     tour.approval_mode, tour.accommodation_total_beds = ApprovalMode.INTERNATIONAL, total
     tour.save(update_fields=["approval_mode", "accommodation_total_beds"])
     soccer, field, bed = _soccer(tour)
+    night = _keys(tour)[0]
+    lines = [
+        f"{name}, {day_label(datetime.date.fromisoformat(night))}: 1 bed over (3 of 2)"
+        for name in over
+    ]
+    by = UserFactory()
 
-    if refused:
-        with pytest.raises(Refused, match=refused):
-            confirm(bed, side=side, by=UserFactory())
-        bed.refresh_from_db()
-        assert bed.state == State.ASKED
-        return
-    done = confirm(bed, side=side, by=UserFactory())
-
-    assert done.final
-    assert done.warning.startswith("Block Soccer is full on")
-    assert "(3 of 2, 1 bed over)" in done.warning
+    if side == Side.INTERNATIONAL:
+        with pytest.raises(Refused, match="Only the LOC can confirm more beds than there are"):
+            confirm(bed, side=side, by=by, override="; ".join(lines))
+    else:
+        with pytest.raises(NeedsConfirm) as asked:
+            confirm(bed, side=side, by=by, override=lines[0] if len(lines) > 1 else "")
+        assert asked.value.lines == lines
     bed.refresh_from_db()
-    assert (bed.state, bed.block) == (State.CONFIRMED, field)
-    assert Ledger(tour).taken[soccer.pk, _keys(tour)[0]] == 3
+    assert bed.state == State.ASKED
+    if side == Side.LOCAL:
+        confirm(bed, side=side, by=by, override=asked.value.text)
+        bed.refresh_from_db()
+        assert (bed.state, bed.block) == (State.CONFIRMED_LOCAL, field)
+        assert Ledger(tour).taken[soccer.pk, night] == 3
 
 
-def test_the_loc_confirms_after_the_international_side_and_only_that_sends_the_email(tour):
+@pytest.mark.parametrize("first", [Side.INTERNATIONAL, Side.LOCAL])
+@pytest.mark.parametrize("changed", [False, True])
+def test_a_bed_needs_both_sides_in_either_order_and_the_last_yes_sends_the_email(
+    tour, first, changed
+):
     tour.approval_mode = ApprovalMode.INTERNATIONAL
     tour.save(update_fields=["approval_mode"])
     person = _accepted(tour)
-    bed = _bed(person)
+    bed = _bed(person, nights=_keys(tour)[:2])
+    last = Side.LOCAL if first == Side.INTERNATIONAL else Side.INTERNATIONAL
     by = UserFactory()
 
-    assert not confirm(bed, side=Side.INTERNATIONAL, by=by).final
-    assert (bed.state, mail.outbox) == (State.CONFIRMED_INTERNATIONAL, [])
+    assert not confirm(bed, side=first, by=by).final
     ledger = Ledger(tour)
-    assert (to_confirm(ledger, Side.LOCAL), to_confirm(ledger, Side.INTERNATIONAL)) == (1, 0)
+    assert (to_confirm(ledger, first), to_confirm(ledger, last), mail.outbox) == (0, 1, [])
+    if changed:  # other nights than the first side confirmed wait for it again
+        assert not confirm(bed, side=last, by=by, nights=_keys(tour)[:1]).final
+        ledger = Ledger(tour)
+        assert (to_confirm(ledger, first), to_confirm(ledger, last), mail.outbox) == (1, 0, [])
+        last = first
 
-    assert confirm(bed, side=Side.LOCAL, by=by).mailed
-    confirm(bed, side=Side.LOCAL, by=by, nights=_keys(tour)[:2])  # a later change sends none
+    assert confirm(bed, side=last, by=by).mailed
+    confirm(bed, side=Side.LOCAL, by=by, nights=_keys(tour)[1:2])  # a later change sends none
     with pytest.raises(Refused, match="Only the LOC can change it now"):
         send_back(bed, side=Side.INTERNATIONAL, by=by, note="Other nights")
 
+    bed.refresh_from_db()
+    assert (bed.state, bed.confirmed_nights) == (State.CONFIRMED, _keys(tour)[1:2])
     assert [(m.to, m.subject) for m in mail.outbox] == [
         ([person.user.email], f"Your bed is confirmed - {tour.name}")
     ]
 
 
 @pytest.mark.parametrize(
-    ("mode", "first", "waits"),
+    ("mode", "loc_only", "final"),
     [
         (ApprovalMode.INTERNATIONAL, True, True),
         (ApprovalMode.INTERNATIONAL, False, False),
-        (ApprovalMode.REGULAR, True, False),  # one side only: the setting does nothing
+        (ApprovalMode.REGULAR, False, True),  # one side only: the LOC's yes is the last
     ],
 )
-def test_a_role_can_have_the_international_side_confirm_its_beds_before_the_loc(
-    tour, mode, first, waits
+def test_the_locs_yes_is_final_with_one_side_or_for_a_role_the_loc_confirms_alone(
+    tour, mode, loc_only, final
 ):
     tour.approval_mode = mode
     tour.save(update_fields=["approval_mode"])
-    role = RoleFactory(tournament=tour, beds_international_first=first)
-    bed = _bed(_member(tour, role))
-    by = UserFactory()
+    bed = _bed(_member(tour, RoleFactory(tournament=tour, beds_loc_only=loc_only)))
 
-    ledger = Ledger(tour)
-    assert to_confirm(ledger, Side.LOCAL) == (0 if waits else 1)
-    if waits:
-        with pytest.raises(Refused, match="The international side confirms this bed first"):
-            confirm(bed, side=Side.LOCAL, by=by)
-        assert not confirm(bed, side=Side.INTERNATIONAL, by=by).final
-        assert to_confirm(Ledger(tour), Side.LOCAL) == 1
-    assert confirm(bed, side=Side.LOCAL, by=by).final
-    decline(bed, side=Side.LOCAL, by=by)  # the LOC can always decline
+    assert confirm(bed, side=Side.LOCAL, by=UserFactory()).final is final
+    assert to_confirm(Ledger(tour), Side.INTERNATIONAL) == (0 if final else 1)
+
+
+@pytest.mark.parametrize(("picked", "final"), [("LOC alone", True), ("Both sides", False)])
+def test_the_role_of_the_volunteers_block_says_whether_the_loc_confirms_alone(tour, picked, final):
+    tour.approval_mode = ApprovalMode.INTERNATIONAL
+    tour.save(update_fields=["approval_mode"])
+    blocks = {
+        name: AccommodationBlock.objects.create(tournament=tour, name=name, beds=5)
+        for name in ("LOC alone", "Both sides")
+    }
+    person = _member(tour, RoleFactory(tournament=tour, accommodation_block=blocks["Both sides"]))
+    loc_alone = RoleFactory(
+        tournament=tour, accommodation_block=blocks["LOC alone"], beds_loc_only=True
+    )
+    give_role(person, loc_alone)
+    set_block(person, blocks[picked].pk)
+
+    assert confirm(_bed(person), side=Side.LOCAL, by=UserFactory()).final is final
 
 
 @pytest.mark.parametrize(
     ("mode", "shown"), [(ApprovalMode.INTERNATIONAL, True), (ApprovalMode.REGULAR, False)]
 )
-def test_the_role_form_offers_international_first_only_with_two_sides(tour, mode, shown):
+def test_the_role_form_offers_loc_alone_only_with_two_sides(tour, mode, shown):
     tour.approval_mode = mode
     tour.save(update_fields=["approval_mode"])
 
-    assert ("beds_international_first" in VolunteerRoleForm(tournament=tour).fields) is shown
+    assert ("beds_loc_only" in VolunteerRoleForm(tournament=tour).fields) is shown
+
+
+@pytest.mark.parametrize(("picked", "block"), [(ROLE_BLOCK, None), ("Judges", "Judges")])
+def test_the_approval_that_accepts_a_volunteer_picks_the_block_of_their_bed(
+    tour, host_client, picked, block
+):
+    judges = AccommodationBlock.objects.create(tournament=tour, name="Judges", beds=2)
+    person = make_applicant(tournament=tour, referee=False)
+    value = str(judges.pk) if picked == "Judges" else picked
+
+    host_client.post(
+        _url(tour, "application_decide", pk=person.pk),
+        {"decision": "approve", "accommodation_block": value},
+    )
+
+    person.refresh_from_db()
+    assert person.status == Person.Status.APPROVED
+    assert getattr(person.accommodation_block, "name", None) == block
+
+
+@pytest.mark.parametrize("override", ["", "Everyone else, an older question"])
+def test_the_loc_is_asked_before_going_over_the_beds_and_an_unconfirmed_post_saves_nothing(
+    tour, host_client, everyone, override
+):
+    confirm(_bed(_accepted(tour)), side=Side.LOCAL, by=UserFactory())  # the one bed
+    bed = _bed(_accepted(tour))
+    url = _url(tour, "accommodation_confirm", pk=bed.person.pk)
+    post = {"decision": "approve", "block": str(everyone.pk), "nights": bed.nights}
+
+    response = host_client.post(url, post | {"override": override})
+
+    bed.refresh_from_db()
+    assert (response.status_code, bed.state, len(mail.outbox)) == (200, State.ASKED, 1)
+    assert len(response.context["ask"]) == 2  # the default block and the total
+
+    host_client.post(url, post | {"override": response.context["form"]["override"].value()})
+
+    bed.refresh_from_db()
+    assert (bed.state, len(mail.outbox)) == (State.CONFIRMED, 2)
 
 
 def test_the_loc_confirms_other_nights_than_asked_and_only_those_hold_beds(tour, everyone):
@@ -305,8 +386,8 @@ def test_the_loc_confirms_other_nights_than_asked_and_only_those_hold_beds(tour,
 # --- the volunteer's request ------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(("before", "after", "first", "last"), [(0, 0, -1, 2), (2, 1, -3, 3)])
-def test_the_nights_run_from_the_night_before_the_first_day_volunteers_help_to_the_last(
+@pytest.mark.parametrize(("before", "after", "first", "last"), [(0, 0, 0, 2), (2, 1, -2, 3)])
+def test_the_nights_run_from_the_first_day_volunteers_help_to_the_last(
     tour, before, after, first, last
 ):
     tour.availability_days_before, tour.availability_days_after = before, after
@@ -318,9 +399,8 @@ def test_the_nights_run_from_the_night_before_the_first_day_volunteers_help_to_t
 @pytest.mark.parametrize(
     ("days", "nights"),
     [
-        ((0, 1, 2), (-1, 0, 1)),  # the night before, the nights between, home after the last
-        ((-1, 0, 2, 3), (-2, -1, 1, 2)),  # two runs of days
-        ((2,), (1,)),
+        ((0, 1, 2), (0, 1, 2)),  # the night of each day
+        ((-1, 0, 2, 3), (-1, 0, 2, 3)),  # two runs of days
     ],
 )
 def test_the_nights_start_ticked_from_the_days_the_volunteer_can_help(tour, days, nights):
@@ -624,7 +704,7 @@ def test_a_single_block_is_the_default_and_a_new_block_can_start_inside_another(
     assert str(form["parent"].value()) == str(block.pk)
 
 
-def test_saving_the_blocks_points_the_roles_and_a_deleted_block_hands_on_its_beds(
+def test_saving_the_blocks_points_the_roles_and_a_deleted_block_hands_on_its_beds_and_people(
     tour, host_client, everyone
 ):
     referee, judge = RoleFactory(tournament=tour), RoleFactory(tournament=tour)
@@ -657,6 +737,9 @@ def test_saving_the_blocks_points_the_roles_and_a_deleted_block_hands_on_its_bed
     confirm(refereeing, side=Side.LOCAL, by=by)
     confirm(judging, side=Side.LOCAL, by=by)
     judges = judging.block
+    picked, unpicked = _accepted(tour), _accepted(tour)
+    set_block(picked, referees.pk)
+    set_block(unpicked, judges.pk)
 
     host_client.post(
         url,
@@ -673,6 +756,9 @@ def test_saving_the_blocks_points_the_roles_and_a_deleted_block_hands_on_its_bed
     refereeing.refresh_from_db()
     judging.refresh_from_db()
     assert (refereeing.block, judging.block) == (soccer, everyone)  # around it, else the default
+    picked.refresh_from_db()
+    unpicked.refresh_from_db()
+    assert (picked.accommodation_block, unpicked.accommodation_block) == (soccer, None)
     referee.refresh_from_db()
     assert referee.accommodation_block is None
 
@@ -681,7 +767,7 @@ def test_the_copied_setup_has_the_blocks_and_their_roles_but_no_request(tour):
     soccer = AccommodationBlock.objects.create(tournament=tour, name="Soccer", beds=6)
     block = AccommodationBlock.objects.create(tournament=tour, name="Referees", parent=soccer)
     role = RoleFactory(
-        tournament=tour, name="Referee", accommodation_block=block, beds_international_first=True
+        tournament=tour, name="Referee", accommodation_block=block, beds_loc_only=True
     )
     _bed(_member(tour, role))
     target = TournamentFactory(slug="next")
@@ -692,7 +778,7 @@ def test_the_copied_setup_has_the_blocks_and_their_roles_but_no_request(tour):
     assert _setup(target) == _setup(tour)
     referee = target.roles.get(name="Referee")
     assert referee.accommodation_block == copied.get(name="Referees")
-    assert referee.beds_international_first
+    assert referee.beds_loc_only
     assert not AccommodationRequest.objects.filter(person__tournament=target).exists()
     target.refresh_from_db()
     assert not target.accommodation_enabled

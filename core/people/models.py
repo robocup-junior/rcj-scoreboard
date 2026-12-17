@@ -105,12 +105,12 @@ class Role(models.Model):
         related_name="roles",
         help_text="The beds its volunteers sleep in (Accommodation); empty: the default block.",
     )
-    beds_international_first = models.BooleanField(
-        "International side confirms beds first",
+    beds_loc_only = models.BooleanField(
+        "LOC confirms beds alone",
         default=False,
-        help_text="International approval mode only. On: the international side confirms the "
-        "beds of this role's volunteers, then the LOC; until then the LOC can only decline. "
-        "Off: the LOC confirms at once.",
+        help_text="International approval mode only. Off: a bed of this role's volunteers needs "
+        "the LOC and the international side, in either order. On: the LOC's confirmation alone "
+        "is final.",
     )
 
     class Meta:
@@ -410,6 +410,15 @@ class Person(models.Model):
         blank=True,
         related_name="people",
         help_text="The join link they applied through, if any.",
+    )
+    accommodation_block = models.ForeignKey(
+        "core.AccommodationBlock",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="people",
+        help_text="The block picked for their bed when they were accepted; empty: their roles' "
+        "block.",
     )
     applied_at = models.DateTimeField(null=True, blank=True)
     retraction_requested_at = models.DateTimeField(

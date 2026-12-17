@@ -36,6 +36,7 @@ from core.mail.volunteer_texts import (
 )
 from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin, archived_response
 from core.models import League, PendingToast
+from core.people.accommodation import set_block
 from core.people.applications import (
     GROUP,
     HOST_OR_COMMITTEE,
@@ -513,6 +514,8 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
             # Only organizers and the Soccer committee read the referee answers: a Rescue or
             # OnStage committee's decision leaves those rows for them.
             keep_decided(person)
+        if self.decider != PEER and "accommodation_block" in self.request.POST:
+            set_block(person, self.request.POST["accommodation_block"])
         roles = self._picked(person)
         if person.user_id is not None and not person.user.is_active:
             return []  # a deactivated account gets no roles

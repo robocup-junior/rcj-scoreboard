@@ -16,8 +16,8 @@ class Migration(migrations.Migration):
     operations = [
         migrations.AddField(
             model_name='role',
-            name='beds_international_first',
-            field=models.BooleanField(default=False, help_text="International approval mode only. On: the international side confirms the beds of this role's volunteers, then the LOC; until then the LOC can only decline. Off: the LOC confirms at once.", verbose_name='International side confirms beds first'),
+            name='beds_loc_only',
+            field=models.BooleanField(default=False, help_text="International approval mode only. Off: a bed of this role's volunteers needs the LOC and the international side, in either order. On: the LOC's confirmation alone is final.", verbose_name='LOC confirms beds alone'),
         ),
         migrations.AddField(
             model_name='tournament',
@@ -27,7 +27,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='tournament',
             name='accommodation_total_beds',
-            field=models.PositiveIntegerField(blank=True, help_text='The real beds: nobody can confirm more on a night, not even the LOC. Empty: the beds of the top-level blocks added up.', null=True, verbose_name='Total beds per night'),
+            field=models.PositiveIntegerField(blank=True, help_text='The real beds: only the LOC can confirm more on a night, after a warning. Empty: the beds of the top-level blocks added up.', null=True, verbose_name='Total beds per night'),
         ),
         migrations.AddField(
             model_name='tournament',
@@ -59,6 +59,11 @@ class Migration(migrations.Migration):
             },
         ),
         migrations.AddField(
+            model_name='person',
+            name='accommodation_block',
+            field=models.ForeignKey(blank=True, help_text="The block picked for their bed when they were accepted; empty: their roles' block.", null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='people', to='core.accommodationblock'),
+        ),
+        migrations.AddField(
             model_name='role',
             name='accommodation_block',
             field=models.ForeignKey(blank=True, help_text='The beds its volunteers sleep in (Accommodation); empty: the default block.', null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='roles', to='core.accommodationblock'),
@@ -74,14 +79,14 @@ class Migration(migrations.Migration):
                 ('departure_at', models.DateTimeField(blank=True, null=True)),
                 ('proof_link', models.URLField(blank=True, default='', max_length=500)),
                 ('proof_note', models.CharField(blank=True, default='', help_text='For example the password of the link.', max_length=200)),
-                ('state', models.CharField(choices=[('asked', 'Asked'), ('international', 'Confirmed by the international side'), ('confirmed', 'Confirmed'), ('rework', 'Sent back'), ('declined', 'Declined')], default='asked', max_length=13)),
+                ('state', models.CharField(choices=[('asked', 'Asked'), ('international', 'Confirmed by the international side'), ('loc', 'Confirmed by the LOC'), ('confirmed', 'Confirmed'), ('rework', 'Sent back'), ('declined', 'Declined')], default='asked', max_length=13)),
                 ('decision_note', models.TextField(blank=True, default='')),
                 ('international_at', models.DateTimeField(blank=True, null=True)),
                 ('decided_at', models.DateTimeField(blank=True, null=True)),
                 ('created_at', models.DateTimeField(auto_now_add=True)),
                 ('updated_at', models.DateTimeField(auto_now=True)),
                 ('block', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='requests', to='core.accommodationblock')),
-                ('decided_by', models.ForeignKey(blank=True, help_text='Who confirmed (the LOC), declined or sent the request back.', null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to=settings.AUTH_USER_MODEL)),
+                ('decided_by', models.ForeignKey(blank=True, help_text='Who confirmed for the LOC, declined or sent the request back.', null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to=settings.AUTH_USER_MODEL)),
                 ('international_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to=settings.AUTH_USER_MODEL)),
                 ('person', models.OneToOneField(on_delete=django.db.models.deletion.CASCADE, related_name='accommodation', to='core.person')),
             ],

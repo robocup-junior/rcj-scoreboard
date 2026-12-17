@@ -160,7 +160,7 @@ class VolunteerRoleForm(_AcceptanceTextMixin, _TournamentPinnedForm):
 
     class Meta:
         model = Role
-        fields = ["league", "sport", "name", "position", "description", "beds_international_first"]
+        fields = ["league", "sport", "name", "position", "description", "beds_loc_only"]
         help_texts = {"sport": SPORT_HELP}
         widgets = {
             "sport": PickList(single=True, label="Sport"),
@@ -171,7 +171,7 @@ class VolunteerRoleForm(_AcceptanceTextMixin, _TournamentPinnedForm):
         super().__init__(*args, tournament=tournament, **kwargs)
         self._add_acceptance_text()
         if tournament.approval_mode != ApprovalMode.INTERNATIONAL:
-            del self.fields["beds_international_first"]  # only the international side waits
+            del self.fields["beds_loc_only"]  # the LOC confirms alone anyway
         if self.instance.is_referee or self.instance.permission:
             for name in ("league", "sport", "merge_into"):
                 del self.fields[name]

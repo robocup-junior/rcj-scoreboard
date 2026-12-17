@@ -169,7 +169,8 @@ class BaseBlockFormSet(BaseModelFormSet):
     def save_blocks(self, tournament) -> None:
         """Save the blocks of ``tournament`` and point each role at the block that picked it
         (none: the default block). A deleted block's confirmed beds move to the block around
-        it, else to the default block."""
+        it, else to the default block; the volunteers picked for it, to the block around it,
+        else to their role's block."""
         kept = self.kept_forms()
         for form in kept:
             block = form.instance
@@ -197,6 +198,9 @@ class BaseBlockFormSet(BaseModelFormSet):
             for request in AccommodationRequest.objects.filter(block=block):
                 request.block_id = target if target is not None else getattr(default, "pk", None)
                 request.save(update_fields=["block", "updated_at"])
+            for person in block.people.all():
+                person.accommodation_block_id = target
+                person.save(update_fields=["accommodation_block"])
             block.delete()
         wanted: dict[int, int] = {}
         for form in kept:
@@ -379,6 +383,8 @@ class ConfirmForm(forms.Form):
         label="Note to the volunteer (optional)",
         widget=forms.Textarea(attrs={"rows": 2, "class": "form-control"}),
     )
+    #: The beds over the LOC said yes to (``core.people.accommodation.NeedsConfirm``).
+    override = forms.CharField(required=False, widget=forms.HiddenInput)
 
     def __init__(self, *args, tournament, blocks, **kwargs):
         super().__init__(*args, **kwargs)
