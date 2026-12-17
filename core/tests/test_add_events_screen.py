@@ -207,7 +207,7 @@ def test_several_tables_warn_and_the_batch_is_confirmed(tournament):
     items = [{"start": at(tournament, 10), "end": at(tournament, 11), "tables": [t6, t7]}]
     with pytest.raises(TeamEventNeedsConfirmation) as asked:
         save_team_events(tournament, {"name": "Challenge", "kind": "technical_challenge"}, items)
-    assert any("rarely span fields" in w.text for w in asked.value.warnings)
+    assert any("more than one location" in w.text for w in asked.value.warnings)
 
 
 def test_an_avoid_period_is_red_on_a_proposed_item(host_client, tournament, league):

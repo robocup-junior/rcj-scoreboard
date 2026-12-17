@@ -41,7 +41,6 @@ def event_data(tournament, **extra):
         "kind": "briefing",
         "starts_at": at(tournament, 10),
         "ends_at": at(tournament, 11),
-        "new_room": "Hall",
         **extra,
     }
 
