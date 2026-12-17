@@ -318,18 +318,20 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
 
     def _todo_groups(self):
         """Per league: what is left, what is done and what was dismissed (#386), and the
-        Volunteers filter (``?todo=volunteers``: only ``core.people.todo``'s items), which shows
-        while the viewer has such an item or it is on.
+        category filter (``?todo=<category>``: only those of ``core.people.todo``'s items), which
+        shows while the viewer has such an item or it is on.
 
         Leaves the dashboard only when every item of every league is done.
         """
         todo_ctx = TodoContext.load(self.tournament, staff=self.staff, user=self.request.user)
         started = todo_ctx.now >= todo_ctx.event_start
         grouped = tournament_todo(self.tournament, staff=self.staff, ctx=todo_ctx)
-        only = self.request.GET.get("todo") == volunteer_todo.FILTER
+        chosen = self.request.GET.get("todo", "")
+        only = chosen if chosen in dict(volunteer_todo.CATEGORIES) else ""
         todo_filter = {
-            "value": volunteer_todo.FILTER if only else "",
-            "choices": [("", "All to-dos"), (volunteer_todo.FILTER, "Volunteers")],
+            "value": only,
+            "label": dict(volunteer_todo.CATEGORIES).get(only, ""),
+            "choices": [("", "All to-dos"), *volunteer_todo.CATEGORIES],
             "show": only
             or any(
                 volunteer_todo.is_volunteer_item(item)
@@ -339,7 +341,7 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         }
         if only:
             grouped = {
-                league: [item for item in items if volunteer_todo.is_volunteer_item(item)]
+                league: [item for item in items if volunteer_todo.in_category(item, only)]
                 for league, items in grouped.items()
             }
         groups = []

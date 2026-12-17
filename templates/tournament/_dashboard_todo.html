@@ -1,9 +1,9 @@
 {% load ui picklist_tags %}{% comment %}
   The to-do cards of the dashboard, one per league and one for the whole tournament. A card is open
   while something is needed from the viewer and folded otherwise; the browser remembers each card's
-  choice. Above them, the Volunteers filter (?todo=volunteers) while the viewer has a volunteer
-  to-do or the filter is on. Context: todo_groups, todo_filter, dates_in_past
-  (core.views.tournament.TournamentDashboardView).
+  choice. Above them, the category filter (?todo=volunteers or one category of volunteer to-dos)
+  while the viewer has a volunteer to-do or the filter is on. Context: todo_groups, todo_filter,
+  dates_in_past (core.views.tournament.TournamentDashboardView).
 {% endcomment %}
 {% if todo_groups or todo_filter.value %}
   {% if todo_groups and dates_in_past and not tournament.is_archived %}
@@ -33,7 +33,7 @@
         {% endcard %}
       </div>
     {% empty %}
-      <p class="form-text" data-todo-none>No volunteer to-dos.</p>
+      <p class="form-text" data-todo-none>Nothing to do under {{ todo_filter.label }}.</p>
     {% endfor %}
   </div>
 {% endif %}
