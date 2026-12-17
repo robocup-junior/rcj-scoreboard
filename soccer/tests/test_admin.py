@@ -1,5 +1,6 @@
 import pytest
 from django.contrib import admin
+from django.forms.models import model_to_dict
 from django.test import RequestFactory
 from django.urls import reverse
 from django.utils import timezone
@@ -12,6 +13,7 @@ from core.tests.factories import (
     TournamentMembershipFactory,
     UserFactory,
 )
+from rescue.tests.factories import RescueRunFactory
 from soccer.models import (
     Match,
     RefereeTeamConflict,
@@ -203,3 +205,29 @@ def test_conflict_admin_add_uses_single_picklists_and_saves(admin_client):
     assert response.status_code == 302
     conflict = RefereeTeamConflict.objects.get()
     assert (conflict.referee, conflict.team) == (ref, team)
+
+
+def test_match_admin_add_reports_a_taken_code_on_the_sequence(admin_client):
+    tournament = TournamentFactory()
+    rescue = LeagueFactory(tournament=tournament, abbrev="IR", league_type="rescue")
+    RescueRunFactory(
+        stage=StageFactory(league=rescue, league_app="rescue", stage_type="line", order=1)
+    )
+    rescue.abbrev = "RX"  # renamed in the admin: its run keeps the code it was printed with
+    rescue.save()
+    stage = StageFactory(league=LeagueFactory(tournament=tournament, abbrev="IR"), order=1)
+    url = reverse("admin:soccer_match_add")
+    page = admin_client.get(url).context
+    fields = list(page["adminform"].form.fields)
+    prefix = page["inline_admin_formsets"][0].formset.prefix
+    built = factories.MatchFactory.build(stage=stage, sequence=1)
+    data = {k: v for k, v in model_to_dict(built, fields=fields).items() if v is not None}
+    data.update({f"{prefix}-TOTAL_FORMS": "0", f"{prefix}-INITIAL_FORMS": "0", "_save": "Save"})
+
+    response = admin_client.post(url, data)
+
+    assert response.status_code == 200
+    assert response.context["adminform"].form.errors["sequence"] == [
+        "Match code 'IR#1:01' is held by a Rescue run of this tournament."
+    ]
+    assert not Match.objects.filter(stage=stage).exists()

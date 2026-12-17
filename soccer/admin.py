@@ -100,8 +100,20 @@ class FieldAvailabilityAdmin(admin.ModelAdmin):
     readonly_fields = ("created_at",)
 
 
+class MatchAdminForm(forms.ModelForm):
+    """The code is read-only here and comes from the stage and the sequence, so a taken code is
+    the sequence's error: the form has no code field, and naming one would make it raise."""
+
+    def _update_errors(self, errors):
+        error_dict = getattr(errors, "error_dict", None)
+        if error_dict and "code" in error_dict:
+            error_dict.setdefault("sequence", []).extend(error_dict.pop("code"))
+        super()._update_errors(errors)
+
+
 @admin.register(Match)
 class MatchAdmin(admin.ModelAdmin):
+    form = MatchAdminForm
     list_display = (
         "code",
         "stage",
