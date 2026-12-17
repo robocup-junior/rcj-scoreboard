@@ -97,7 +97,7 @@ if [ "$rc" = 3 ]; then
   [ ! -f "$map" ] || sed -n 1p "$state/summary.txt" >&2 # why the cached map cannot be used
   echo "impact-run: recording a map at ${base:0:12} (a full run with coverage)" >&2
   # The temporary worktree has no .env, so the database comes from here.
-  db=${DATABASE_URL:-$(sed -n 's/^DATABASE_URL=//p' "$root/.env" 2>/dev/null | tail -n 1 | tr -d "\"'")}
+  db=${DATABASE_URL:-$(sed -n 's/^DATABASE_URL=//p' "$root/.env" 2>/dev/null | tail -n 1 | tr -d "\"'" || true)}
   case $db in
     postgres://* | postgresql://* | pgsql://*) ;;
     *)

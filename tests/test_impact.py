@@ -824,9 +824,11 @@ def test_script_rejects_a_recording_that_pytest_failed(tmp_path):
     assert not (tmp_path / "cache" / "maps" / f"{base}.json.gz").exists()
 
 
-def test_script_refuses_to_record_without_postgres(tmp_path):
+@pytest.mark.parametrize("env_file", [None, "DATABASE_URL=sqlite:///db.sqlite3\n"])
+def test_script_refuses_to_record_without_postgres(tmp_path, env_file):
     repo, base, env = script_repo(tmp_path, TEST_X)
-    (repo / ".env").write_text("DATABASE_URL=sqlite:///db.sqlite3\n")
+    if env_file:
+        (repo / ".env").write_text(env_file)
     del env["DATABASE_URL"]
     done = subprocess.run(
         ["bash", str(SCRIPT), base], cwd=repo, capture_output=True, text=True, env=env

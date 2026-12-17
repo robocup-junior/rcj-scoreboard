@@ -199,10 +199,10 @@ there too).
 
 **A selected run is a progress signal, not a gate.** It can miss failures that coverage
 cannot see: code that runs at import time, behaviour reached through a name in a string, a
-template that no test in the suite renders, PostgreSQL-only behaviour (the map is recorded on
-SQLite), or a data file without a rule. CI runs the full suite only at night on `main`, so run
-it yourself before you ask for a review (CONTRIBUTING.md § Run the checks yourself). When
-a selected run misses a failure, add a rule to `tests/impact_rules.toml`.
+template that no test in the suite renders, or a data file without a rule. CI runs the full
+suite only at night on `main`, so run it yourself before you ask for a review (CONTRIBUTING.md
+§ Run the checks yourself). When a selected run misses a failure, add a rule to
+`tests/impact_rules.toml`.
 
 Test settings notes: `[tool.pytest_env]` in `pyproject.toml` pins a
 test secret key, `testserver` host, and the plain static-files backend
