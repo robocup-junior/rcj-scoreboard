@@ -26,6 +26,8 @@ from core.tests.factories import (
 from core.tests.team_contact_messaging_helpers import _contact
 from documents.models import SubmissionImage
 from documents.tests.factories import ReviewFactory, SubmissionFactory, SubmissionFileFactory
+from interviews.models import InterviewAssignment
+from interviews.tests.factories import InterviewFactory, score_by_title
 from rescue.tests.factories import RescueRunFactory
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, report_match
 
@@ -79,6 +81,8 @@ def test_archived_handoff_links_assignments_results_and_audit(host_client, tourn
         "matches.csv",
         "teams.csv",
         "reviewers.csv",
+        "interviewers.csv",
+        "interview-results.csv",
         "referee-assignments.csv",
         "audit.csv",
         "tournament.json",
@@ -205,6 +209,68 @@ def test_reviewers_are_named_as_the_review_screens_name_them(
     submission = SubmissionFactory(team=TeamFactory(league=league), submitted_at=timezone.now())
     ReviewFactory(submission=submission, reviewer=reviewer, submitted_at=timezone.now())
     assert rows(export(tournament), "reviewers.csv") == [{"id": str(reviewer.pk), "name": shown}]
+
+
+def test_a_file_missing_from_storage_is_skipped_and_listed(tournament, league, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    submission = SubmissionFactory(team=TeamFactory(league=league))
+    gone = SubmissionFileFactory(submission=submission)
+    submission.submitted_at = timezone.now()
+    submission.save()
+    submission.record_version()
+    gone.file.delete(save=False)
+    files = export(tournament)
+    assert gone.file.name not in files
+    assert f"- {gone.file.name}\n" in files["README.md"]
+
+
+def test_only_submitted_interview_scores_are_in_with_the_result(tournament, league):
+    interview = InterviewFactory(league=league)
+    team = TeamFactory(league=league)
+    submitted = score_by_title(
+        interview,
+        team,
+        UserFactory(),
+        {"Design": 4, "Code": 6, "Teamwork": 10},
+        comments={"overall": "Strong demo"},
+    )
+    score_by_title(
+        interview, team, UserFactory(), {"Design": 1}, submitted=False, comments={"overall": "Half"}
+    )
+    files = export(tournament)
+    (record,) = records(files, "interviews.InterviewScore")
+    assert record["pk"] == submitted.pk
+    assert record["fields"]["comments"] == {"overall": "Strong demo"}
+    assert [row["id"] for row in rows(files, "interviewers.csv")] == [str(submitted.interviewer.pk)]
+    (result,) = rows(files, "interview-results.csv")
+    assert (result["team_id"], result["scored"], result["expected"]) == (str(team.pk), "1", "2")
+    assert (result["points"], result["result"]) == ("20.00", "90.91")
+    assert "Half" not in "".join(files.values())
+
+
+@pytest.mark.parametrize(
+    ("conflict", "assigned", "reason", "unassigned"),
+    [(True, True, "Coached them", False), (False, False, "", True)],
+)
+def test_an_interview_score_says_whether_it_was_a_conflict_or_unassigned(
+    tournament, league, conflict, assigned, reason, unassigned
+):
+    """Either keeps a submitted score from counting; the reason goes with a conflict."""
+    interview = InterviewFactory(league=league)
+    score = score_by_title(
+        interview,
+        TeamFactory(league=league),
+        UserFactory(),
+        {"Design": 4},
+        conflict_declared_at=timezone.now() if conflict else None,
+        conflict_reason=reason,
+    )
+    if not assigned:
+        InterviewAssignment.objects.filter(interview=interview).delete()
+    (record,) = records(export(tournament), "interviews.InterviewScore")
+    assert record["pk"] == score.pk
+    assert record["fields"]["conflict_reason"] == reason
+    assert record["fields"]["unassigned"] is unassigned
 
 
 def tournament_models():

@@ -4,6 +4,7 @@ import csv
 import json
 import re
 from collections import defaultdict
+from decimal import Decimal
 from io import TextIOWrapper
 from shutil import copyfileobj
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -11,7 +12,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from django.apps import apps
 from django.core.files.storage import default_storage
 from django.core.serializers.json import DjangoJSONEncoder
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.template.loader import render_to_string
 from django.utils import timezone
 
@@ -20,6 +21,8 @@ from core.activity.page import tournament_entries
 from core.csv_safe import csv_safe
 from core.models import Team, User, tournament_tz
 from documents.models import Review, SubmissionImage, SubmissionVersion
+from interviews.models import Interview, InterviewAssignment, InterviewScore
+from interviews.ranking_page import InterviewsTabMixin
 
 # The same scope paths that keep a tournament's Activity page separate. A model or field
 # added later (e.g. a token, contact address or free-text note) stays out until it is listed
@@ -42,7 +45,11 @@ _FIELDS = {
     "documents.Submission": "team document enabled public deadline penalty_percent submitted_at late",
     "documents.SubmissionVersion": "submission saved_at late answers files",
     "documents.SubmissionImage": "submission question_id file access_key",
-    "documents.Review": "submission reviewer scores comments submitted_at reviewed_version conflict_declared_at unassigned_at",
+    "documents.Review": "submission reviewer scores comments submitted_at reviewed_version conflict_declared_at conflict_reason unassigned_at",
+    "interviews.Interview": "league name description interviewers_per_team duration_minutes teams_per_interview mix_leagues buffer_before_minutes buffer_after_minutes counts_toward_ranking",
+    "interviews.InterviewBlock": "interview client_key title weight order",
+    "interviews.InterviewQuestion": "review_block client_key title description scale_least scale_most required levels order",
+    "interviews.InterviewScore": "interview team interviewer scores comments submitted_at conflict_declared_at conflict_reason",
     "documents.RankingSettings": "league documents_mode normalize_to_best overall",
     "inspection.Robot": "team number name",
     "inspection.Inspection": "robot inspection_date result occasion cleared_at cleared_how",
@@ -69,7 +76,9 @@ TOKEN = "secret link code or access token"
 PERSONAL = "personal data of a volunteer or team member; the copy leaves out contact records"
 UPLOAD = "uploaded file; of the uploads, the copy keeps only the files teams handed in"
 UI_STATE = "editor or dashboard state"
-JUDGING = "interview judging; the copy keeps document hand-ins and their reviews"
+TEMPLATE = (
+    "template a record is copied from; each exported record keeps its own questions and rubric"
+)
 INSPECTION_SETUP = "inspection setup; each exported inspection keeps its result"
 
 _LEFT_OUT = {
@@ -144,7 +153,7 @@ _LEFT_OUT = {
     "core.NotifiedItemState": MAIL,
     "core.OrganizerRequest": "a user's request to create the tournament, with their message",
     "core.UserPreference": UI_STATE,
-    "documents.DocumentType": "template a document is copied from; each document keeps its own questions and rubric",
+    "documents.DocumentType": TEMPLATE,
     "documents.SubmissionImage.uploaded_at": BOOKKEEPING,
     "documents.SubmissionVersion.saved_by": ACCOUNT,
     "core.BadgeKind": SETUP,
@@ -181,7 +190,6 @@ _LEFT_OUT = {
     "documents.DocumentSettings": "switch for reviewer conflict checks, not a competition record",
     "documents.Review.reopened_at": BOOKKEEPING,
     "documents.Review.changed_at": "when a resubmission touched the review; the daily digest reads it",
-    "documents.Review.conflict_reason": PRIVATE_NOTE,
     "documents.Review.reopen_requested_at": "a pending ask to reopen the review",
     "documents.Review.updated_at": BOOKKEEPING,
     "documents.ReviewAssignment": "who is to review which team; each exported review names its reviewer",
@@ -207,12 +215,13 @@ _LEFT_OUT = {
     "inspection.InspectionResult": "per-criterion measurements; each inspection's result is exported",
     "inspection.LeagueInspection": INSPECTION_SETUP,
     "inspection.Photo": UPLOAD,
-    "interviews.Interview": JUDGING,
-    "interviews.InterviewAssignment": JUDGING,
-    "interviews.InterviewBlock": JUDGING,
-    "interviews.InterviewQuestion": JUDGING,
-    "interviews.InterviewScore": JUDGING,
-    "interviews.InterviewTemplate": JUDGING,
+    "interviews.Interview.template": TEMPLATE,
+    "interviews.Interview.calendar_items": "scheduling link; the calendar items themselves are exported",
+    "interviews.InterviewAssignment": "who interviews which team; each exported score says whether its interviewer is still assigned",
+    "interviews.InterviewScore.reopened_at": BOOKKEEPING,
+    "interviews.InterviewScore.reopen_requested_at": "a pending ask to reopen the score",
+    "interviews.InterviewScore.updated_at": BOOKKEEPING,
+    "interviews.InterviewTemplate": TEMPLATE,
 }
 
 _providers = {}
@@ -261,20 +270,33 @@ def _handed_in(tournament):
         "documents.Submission": Q(submitted_at__isnull=False),
         "documents.Review": Q(submitted_at__isnull=False),
         "documents.SubmissionImage": Q(pk__in=list(shown)),
+        "interviews.InterviewScore": Q(submitted_at__isnull=False),
     }
     return only, sorted(names)
 
 
+def _added():
+    # Columns a model has no field for. An interview score stops counting when its
+    # interviewer's assignment is removed, which leaves no timestamp as a review's has.
+    assigned = InterviewAssignment.objects.filter(
+        interview=OuterRef("interview"), team=OuterRef("team"), interviewer=OuterRef("interviewer")
+    )
+    return {"interviews.InterviewScore": {"unassigned": ~Exists(assigned)}}
+
+
 def _records(tournament, only):
+    added = _added()
     fields_by_model, _left_out, scopes = catalog()
     for label, fields in fields_by_model.items():
         model = apps.get_model(label)
         path = scopes[model]
         filters = {"pk": tournament.pk} if path == "self" else {path: tournament}
+        extra = added.get(label, {})
         rows = (
             model.objects.filter(only.get(label, Q()), **filters)
+            .annotate(**extra)
             .order_by("pk")
-            .values("id", *fields.split())
+            .values("id", *fields.split(), *extra)
         )
         for row in rows.iterator():
             if label == "core.Tournament":
@@ -317,19 +339,45 @@ def _audit_rows(tournament, tz):
         )
 
 
-def _reviewer_rows(tournament, submitted):
-    # Named as the review screens name them for organizers: the full name, else the e-mail.
-    reviews = Review.objects.filter(submitted, submission__team__league__tournament=tournament)
-    for user in User.objects.filter(pk__in=reviews.values("reviewer")).order_by("pk").iterator():
+def _people(judged):
+    # Named as the judging screens name them for organizers: the full name, else the e-mail.
+    for user in User.objects.filter(pk__in=judged).order_by("pk").iterator():
         yield user.pk, user.get_full_name() or user.email
 
 
+def _interview_results(tournament):
+    # The Interviews tab of the Ranking page, row for row.
+    interviews = Interview.objects.filter(league__tournament=tournament).select_related("league")
+    for interview in interviews.order_by("league__order", "pk"):
+        for row in InterviewsTabMixin.card(interview.league, interview)["rows"]:
+            value = row["value"]
+            yield (
+                interview.league.abbrev,
+                interview.pk,
+                interview.name,
+                row["team"].pk,
+                row["team"].name,
+                row["scored"],
+                row["expected"],
+                row["score"],
+                row["max_points"],
+                None if value is None else value.quantize(Decimal("0.01")),
+            )
+
+
 def _files(archive, names):
-    # Under their storage names, which tournament.json lists in each version's files and
-    # each inline image's file.
+    """Copies each file under its storage name, which tournament.json lists in each version's
+    files and each inline image's file. Returns the names missing from storage."""
+    missing = []
     for name in names:
-        with default_storage.open(name) as source, archive.open(name, "w") as member:
+        try:
+            source = default_storage.open(name)
+        except FileNotFoundError:
+            missing.append(name)
+            continue
+        with source, archive.open(name, "w") as member:
             copyfileobj(source, member)
+    return missing
 
 
 def _csv(archive, name, headers, rows):
@@ -368,18 +416,13 @@ def write_export(file, tournament):
     archived = tournament.archived_at
     teams = Team.objects.filter(league__tournament=tournament).order_by("league__order", "name")
     only, handed_in_files = _handed_in(tournament)
+    reviews = Review.objects.filter(
+        only["documents.Review"], submission__team__league__tournament=tournament
+    )
+    scores = InterviewScore.objects.filter(
+        only["interviews.InterviewScore"], interview__league__tournament=tournament
+    )
     with ZipFile(file, "w", compression=ZIP_DEFLATED) as archive:
-        archive.writestr(
-            "README.md",
-            render_to_string(
-                "tournament/export_readme.txt",
-                {
-                    "tournament": tournament,
-                    "generated": generated,
-                    "archived": archived.astimezone(tz).isoformat() if archived else None,
-                },
-            ),
-        )
         _csv(
             archive,
             "teams.csv",
@@ -390,7 +433,14 @@ def write_export(file, tournament):
             archive,
             "reviewers.csv",
             "id name",
-            _reviewer_rows(tournament, only["documents.Review"]),
+            _people(reviews.values("reviewer")),
+        )
+        _csv(archive, "interviewers.csv", "id name", _people(scores.values("interviewer")))
+        _csv(
+            archive,
+            "interview-results.csv",
+            "league interview_id interview team_id team scored expected points max_points result",
+            _interview_results(tournament),
         )
         _csv(
             archive,
@@ -413,4 +463,17 @@ def write_export(file, tournament):
                 json.dump(record, stream, cls=DjangoJSONEncoder, ensure_ascii=False)
             stream.write("\n]\n")
         _standings(archive, tournament, generated)
-        _files(archive, handed_in_files)
+        missing = _files(archive, handed_in_files)
+        # Last, so it can list the files missing from storage.
+        archive.writestr(
+            "README.md",
+            render_to_string(
+                "tournament/export_readme.txt",
+                {
+                    "tournament": tournament,
+                    "generated": generated,
+                    "archived": archived.astimezone(tz).isoformat() if archived else None,
+                    "missing": missing,
+                },
+            ),
+        )
