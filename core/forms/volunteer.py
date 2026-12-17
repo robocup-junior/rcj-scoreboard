@@ -457,8 +457,12 @@ class VolunteerForm(
             choices = list(self.fields[name].choices)
             if choices and choices[0][0] == "":
                 self.fields[name].choices = [("", "Not given"), *choices[1:]]
-        if not tournament.tshirts_enabled:
-            del self.fields["tshirt_size"]  # the tournament gives no T-shirt: nothing to ask
+        # A page opened before T-shirts were enabled posts no size. Only an explicit
+        # "Not given" (an empty value) should clear the stored size.
+        if not tournament.tshirts_enabled or (
+            self.is_bound and self.add_prefix("tshirt_size") not in self.data
+        ):
+            del self.fields["tshirt_size"]
         # Dietary requirements: asked by the tournament, and seen only by those who manage the
         # volunteers (``dietary``, the view's check); a form without them leaves them as they are.
         if tournament.asks_dietary and dietary:
