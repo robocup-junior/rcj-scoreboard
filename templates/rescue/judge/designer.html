@@ -1,0 +1,92 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static %}
+{# The stage's judge screen designer. static/js/judge/designer*.js draw the toolbar state, the inspector, the cards and the live preview (judge/renderer.js) from #jd-data; the server draws the rest. #}
+{% block page_title %}{{ stage.name }} · Judge screen · {% endblock %}
+{% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">Judge screen</span>{% endblock %}
+{% block tournament_heading %}{{ stage.name }} &middot; Judge screen{% endblock %}
+
+{% block tournament_content %}
+{% if not rule_set %}
+<div class="alert alert-warning" role="status">This stage has no scoring rules yet, so it has no judge screen. <a class="alert-link" href="{{ rules_url }}">Choose a rule set on the Rules page</a> first.</div>
+{% else %}
+<link rel="stylesheet" href="{% static 'css/rescue-judge.css' %}">
+<link rel="stylesheet" href="{% static 'css/rescue-designer.css' %}">
+<div class="jd" data-jd>
+  <p class="jd-sub">Rules: <a href="{{ rules_url }}">{{ rule_set.name }}</a>.
+    {% if template %}Started from <strong>{{ template.name }}</strong> (site library); this stage's screen is its own copy.{% else %}Started empty: no library template fits these rules.{% endif %}</p>
+  {% if update_available %}
+  <div class="alert alert-info jd-update" role="status">
+    <strong>Update available</strong> · {{ template.name }} changed in the library.
+    <details class="d-inline"><summary class="d-inline">See what changed</summary>
+      <ul class="mb-1 mt-1">{% for line in changes %}<li>{{ line }}</li>{% empty %}<li>Only links or settings changed.</li>{% endfor %}</ul>
+    </details>
+    {% if not tournament.is_archived %}
+    <form method="post" class="d-inline" data-confirm="Replaces this judge screen with the template's. Changes you have not saved are lost. The rules are not changed." data-confirm-label="Update the judge screen">
+      {% csrf_token %}<input type="hidden" name="action" value="update">
+      <button type="submit" class="btn btn-sm btn-primary">Update…</button>
+    </form>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  <div class="jd-toolbar" role="toolbar" aria-label="Judge screen">
+    <div class="jd-seg" role="group" aria-label="Page">
+      <button type="button" class="btn" data-page="start" aria-pressed="false">Start</button>
+      <button type="button" class="btn" data-page="scoring" aria-pressed="true">Scoring</button>
+      <button type="button" class="btn" data-page="review" aria-pressed="false">Review and sign</button>
+    </div>
+    <div class="jd-seg" role="group" aria-label="Device">
+      <button type="button" class="btn" data-device="land" aria-pressed="true">Tablet landscape</button>
+      <button type="button" class="btn" data-device="port" aria-pressed="false">Tablet portrait</button>
+      <button type="button" class="btn" data-device="phone" aria-pressed="false">Phone</button>
+    </div>
+    <span class="jd-grow"></span>
+    {% if not tournament.is_archived %}
+    <span data-jd-edit class="jd-edit-tools">
+      <button type="button" class="btn" id="jd-undo" disabled>&#8630; Undo</button>
+      <button type="button" class="btn" id="jd-redo" disabled>&#8631; Redo</button>
+      <span id="jd-status" role="status"></span>
+      <button type="button" class="btn btn-primary" id="jd-save" disabled>Save judge screen</button>
+      <details class="jd-menu">
+        <summary class="btn" aria-label="More">&#8943;</summary>
+        <div class="jd-menu-body">
+          <p class="jd-menu-h">Start again from a library template…</p>
+          {% for t in templates %}
+          <form method="post" data-confirm="Replaces this stage's judge screen with {{ t.name }}. Elements are linked again by id; what the rules do not have stays Not linked. Changes you have not saved are lost." data-confirm-label="Start again from {{ t.name }}">
+            {% csrf_token %}<input type="hidden" name="action" value="apply"><input type="hidden" name="template" value="{{ t.pk }}">
+            <button type="submit" class="btn btn-sm">{{ t.name }}</button>
+          </form>
+          {% empty %}<p class="jd-hint">The library has no template for this league yet.</p>{% endfor %}
+        </div>
+      </details>
+    </span>
+    {% else %}
+    <span id="jd-status" role="status"></span>
+    <button type="button" class="btn" id="jd-undo" hidden></button><button type="button" class="btn" id="jd-redo" hidden></button><button type="button" class="btn" id="jd-save" hidden></button>
+    <span class="pill mute">Archived: read only</span>
+    {% endif %}
+  </div>
+
+  <div class="alert" id="jd-notice" hidden></div>
+  <div class="alert alert-warning" id="jd-rescore" role="status" hidden></div>
+
+  <div class="jd-grid">
+    <div class="jd-cards" id="jd-cards"></div>
+    <div class="jd-preview" id="jd-preview" aria-label="Preview of the judge screen"></div>
+    <aside class="jd-insp panel" aria-label="Inspector"><div class="panel-head"><div class="panel-title">Inspector</div></div><div class="panel-body" id="jd-insp"></div></aside>
+  </div>
+</div>
+{{ design|json_script:"jd-data" }}
+<script src="{% static 'js/judge/model.js' %}"></script>
+<script src="{% static 'js/judge/renderer.js' %}"></script>
+<script src="{% static 'js/judge/renderer_review.js' %}"></script>
+<script src="{% static 'js/judge/map_view.js' %}"></script>
+<script src="{% static 'js/judge/map_line.js' %}"></script>
+<script src="{% static 'js/judge/map_maze.js' %}"></script>
+<script src="{% static 'js/judge/designer_rules.js' %}"></script>
+<script src="{% static 'js/judge/designer_model.js' %}"></script>
+<script src="{% static 'js/judge/designer_inspector.js' %}"></script>
+<script src="{% static 'js/judge/designer_cards.js' %}"></script>
+<script src="{% static 'js/judge/designer.js' %}"></script>
+{% endif %}
+{% endblock %}

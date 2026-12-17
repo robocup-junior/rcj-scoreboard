@@ -156,7 +156,7 @@
             <td data-label="Score" class="text-end mono">{{ run.score }}</td>
             <td data-label="Adj." class="text-end mono">{{ run.adjustment }}%</td>
             <td data-label="Time" class="text-end mono">{{ run.time_display }}</td>
-            <td data-label="Status"><span class="pill {{ run.status_pill }}">{{ run.get_status_display }}</span>{% if run.rescored %} <span class="pill warn" title="{{ run.rescored.reason }}">Re-scored after signing</span>{% endif %}{% if run.inspection_pill %} <span class="pill {% if run.inspection_pill == 'blocked' %}danger{% else %}warn{% endif %}">{{ run.inspection_pill }}</span>{% endif %}</td>
+            <td data-label="Status"><span class="pill {{ run.status_pill }}">{{ run.get_status_display }}</span>{% if run.rescored %} <span class="pill warn" title="{{ run.rescored.reason }}">Re-scored after signing</span>{% endif %}{% if run.disputed %} {% include "rescue/_disputed_pill.html" %}{% endif %}{% if run.inspection_pill %} <span class="pill {% if run.inspection_pill == 'blocked' %}danger{% else %}warn{% endif %}">{{ run.inspection_pill }}</span>{% endif %}</td>
             <td class="stack-actions text-nowrap d-print-none">
               <a class="btn btn-sm btn-outline-secondary" href="{% url 'rescue:stage_run_edit' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">Edit</a>
               {% if stage.stage_type == "line" %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'rescue:stage_run_judge_line' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">Judge</a>

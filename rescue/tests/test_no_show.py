@@ -18,6 +18,7 @@ from rescue.constants import (
 )
 from rescue.models import RescueRankingConfig, RescueRun, RunPerson
 from rescue.ranking import compute_ranking
+from rescue.rules.service import time_limit
 from rescue.tests.factories import RescueRoundFactory, RescueRunFactory
 from rescue.tests.views_helpers import (
     JUDGE_URLS,
@@ -56,7 +57,13 @@ def test_the_judges_no_show_scores_zero_and_locks_the_run(client, stage_type):
 
     assert client.post(url, {"no_show": "1"}).status_code in (302, 303)
     run.refresh_from_db()
-    assert (run.status, run.score, run.raw_score, run.time_seconds) == (NO_SHOW, 0, 0, 0)
+    limit = time_limit(stage.pk)
+    assert limit and (run.status, run.score, run.raw_score, run.time_seconds) == (
+        NO_SHOW,
+        0,
+        0,
+        limit,
+    )
     assert run.judge_log == {"no_show": True}
 
     # Locked like a signed run: a score is refused, the screen offers no button.
@@ -171,9 +178,14 @@ def test_staff_set_and_undo_a_no_show_on_the_edit_form(client):
         run.refresh_from_db()
         return resp
 
-    # Whatever result the form carried, a no-show has none.
+    # Whatever result the form carried, a no-show scores 0 and took the whole run time.
     assert edit(status="no_show", score=50, time_seconds=30).status_code == 302
-    assert (run.status, run.score, run.raw_score, run.time_seconds) == (NO_SHOW, 0, 0, 0)
+    assert (run.status, run.score, run.raw_score, run.time_seconds) == (
+        NO_SHOW,
+        0,
+        0,
+        time_limit(stage.pk),
+    )
     assert run.judge_log == {"no_show": True}
 
     assert edit(status="pending").status_code == 302
@@ -254,3 +266,14 @@ def test_a_judge_without_the_right_to_enter_results_is_not_offered_the_manual_ed
     assert page.status_code == 200 and "Manual edit instead" not in page.content.decode()
     client.force_login(_staff(tournament, "rescue.committee"))
     assert "Manual edit instead" in client.get(url).content.decode()
+
+
+def test_a_no_shows_run_time_is_not_a_result_so_it_can_be_moved_back_without_wiping():
+    from rescue.run_writes import has_result, plan_status, set_no_show
+
+    _tournament, stage, run = _world(status=RescueRun.Status.PENDING, score=0)
+    set_no_show(run, save=False)
+    assert run.time_seconds == time_limit(stage.pk) > 0
+    assert not has_result(run)
+    assert plan_status(run, RescueRun.Status.PENDING) == (None, False)
+    assert plan_status(run, RescueRun.Status.SCORED)[0] == "no result to mark as scored"

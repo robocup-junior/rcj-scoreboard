@@ -3,7 +3,8 @@ filled, the rules' side of every input (how it is entered, its fields and limits
 limit and, for a Line or Maze stage with a map, what the map holds as chips.
 
 ``build(stage, run)`` is the one function: ``run`` None draws the designer's preview (the map of the
-stage with the most elements, if it has one). Shape::
+stage with the most elements, if it has one); a judge page gets :func:`for_run`, which adds ``run`` and
+``page``. Shape::
 
     {"league": "line" | "maze", "entry": bool, "limit": seconds | None,
      "screen": <rescue.judge.screen layout, linked>,
@@ -175,17 +176,23 @@ def _design_map(stage):
     return best
 
 
-def build(stage, run=None) -> dict:
-    """The JSON of ``stage``'s judge screen for ``run`` (None: the designer's preview). Raises
-    :class:`rescue.rules.service.NoRuleSet` for a stage without usable rules."""
+def build(stage, run=None, *, draft=None) -> dict:
+    """The JSON of ``stage``'s judge screen for ``run`` (None: the designer's preview). ``draft``
+    (the designer's unsaved work: ``{"layout": a read screen, "controls": the rule set's controls}``)
+    is drawn in place of what is stored. Raises :class:`rescue.rules.service.NoRuleSet` for a stage
+    without usable rules."""
     rule_set = rule_set_for(stage)
     row = screen.for_stage(stage)
     targets = screen.targets_for(stage)
-    layout = screen.resolved(row, targets)
+    if draft is None:
+        layout = screen.resolved(row, targets)
+    else:
+        targets.controls = draft["controls"]
+        layout = screen.link(draft["layout"], targets)
     league, entry = stage.stage_type, wanted_variant(stage) == "entry"
     map_row = run.map if run is not None else _design_map(stage)
     doc = map_model.load(map_row) if map_row is not None else None
-    rule_layout = rule_set.effective_layout()
+    rule_layout = {**rule_set.effective_layout(), "controls": targets.controls}
     perfect = None
     if doc is not None:
         try:
@@ -204,3 +211,17 @@ def build(stage, run=None) -> dict:
         "perfect": perfect,
         "map": _map_part(targets, layout, doc, league, entry, map_row.pk) if doc else None,
     }
+
+
+def flow_inputs(stage) -> list[str]:
+    """The inputs Advance sets to yes (the layout's ``flow`` entries, e.g. Line Entry's Showed up)."""
+    return [i for i, e in screen.targets_for(stage).inputs.items() if e.get("enter") == "flow"]
+
+
+def for_run(stage, run, page: str, caps, csrf: str) -> dict:
+    """:func:`build` for a judge page: the screen drawn for ``run`` plus ``run`` (the run, its team,
+    the stored draft, the signatures and the endpoints: :mod:`rescue.judge.run_part`) and ``page``
+    (``start``, ``scoring`` or ``review``)."""
+    from rescue.judge import run_part
+
+    return {**build(stage, run), "run": run_part.build(stage, run, caps, csrf), "page": page}

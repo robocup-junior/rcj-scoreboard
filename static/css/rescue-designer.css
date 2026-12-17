@@ -1,0 +1,61 @@
+/* The stage's judge screen designer (templates/rescue/judge/designer.html): toolbar, the Not placed and
+   Checks cards, the live preview (drawn by judge/renderer.js, styled by rescue-judge.css) and the docked
+   inspector. Organizer tools: targets of at least 32 px, text on the app's tokens. */
+.jd-sub { margin: 0 0 10px; color: var(--ink-2); }
+.jd-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px; }
+.jd-toolbar .btn { min-height: 32px; }
+.jd-edit-tools { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.jd-grow { flex: 1 1 auto; }
+.jd-seg { display: inline-flex; gap: 0; }
+.jd-seg .btn { border-radius: 0; margin-left: -1px; }
+.jd-seg .btn:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
+.jd-seg .btn:last-child { border-radius: 0 6px 6px 0; }
+.jd-seg .btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.jd-menu { position: relative; }
+.jd-menu > summary { list-style: none; cursor: pointer; }
+.jd-menu > summary::-webkit-details-marker { display: none; }
+.jd-menu-body { position: absolute; right: 0; z-index: 20; min-width: 260px; padding: 10px; background: var(--surface); border: 1px solid var(--line-2); border-radius: 8px; box-shadow: 0 8px 24px rgb(44 26 16 / 16%); display: grid; gap: 6px; }
+.jd-menu-h { margin: 0; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-2); }
+.jd-menu-body form { margin: 0; }
+.jd-menu-body .btn { width: 100%; text-align: left; }
+.jd-update form { margin-left: 8px; }
+
+.jd-grid { display: grid; grid-template-columns: 280px minmax(0, 1fr) 340px; gap: 14px; align-items: start; }
+.jd-cards { display: grid; gap: 14px; }
+.jd-cards .panel, .jd-insp.panel { margin: 0; }
+.jd-preview { min-width: 0; }
+.jd-insp { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }
+@media (max-width: 1100px) {
+  .jd-grid { grid-template-columns: minmax(0, 1fr); }
+  .jd-preview { order: 1; }
+  .jd-insp { order: 2; position: static; max-height: none; }
+  .jd-cards { order: 3; }
+}
+
+.jd-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
+.jd-h { margin: 0 0 6px; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.jd-fields h4 { margin: 14px 0 6px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-2); }
+.jd-pills { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
+.jd-field { margin-bottom: 10px; }
+.jd-field .form-control, .jd-field .form-select, .jd-rule .form-select { min-height: 32px; }
+.jd-hint { margin: 4px 0 0; font-size: 12px; color: var(--ink-2); }
+.jd-err { margin-top: 4px; font-size: 12px; font-weight: 600; color: var(--danger); }
+.jd-err::before { content: "✕ "; }
+.jd-ro { margin: 0 0 10px; padding: 6px 8px; background: var(--surface-2); border-radius: 6px; font-size: 12px; }
+.jd-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.jd-fields .btn { min-height: 32px; }
+.jd-rule { margin-bottom: 10px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; display: grid; gap: 6px; }
+.jd-rule-top, .jd-rule-detail { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.jd-rule-top .form-select { width: auto; }
+.jd-rule-detail .form-select { width: auto; max-width: 100%; }
+.jd-num { width: 72px; min-height: 32px; }
+
+.jd-np { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); }
+.jd-np:first-child { border-top: 0; }
+.jd-np.is-selected { background: var(--accent-soft); }
+.jd-check { display: flex; gap: 8px; align-items: flex-start; width: 100%; min-height: 32px; padding: 6px 4px; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; font: inherit; color: inherit; }
+button.jd-check { cursor: pointer; }
+button.jd-check:hover, .jd-check.is-selected { background: var(--accent-soft); }
+.jd-check .pill { flex: none; }
+.jd-card .jd-pills { margin-bottom: 4px; }
+.jd .btn:focus-visible, .jd-check:focus-visible, .jd-fields :focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }

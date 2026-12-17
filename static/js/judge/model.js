@@ -1,0 +1,309 @@
+/*
+ * What an entry on the judge screen means: where each element, chip and control reads and writes in
+ * the judge log (v2: inputs, controls, clock), and the one place that knows a screen's links. Pure
+ * functions of the bundle (rescue.judge.bundle.build) and the state; nothing here draws, stores or
+ * scores (the score is the server's, D117).
+ *
+ * A change is { label, edits: [{ path, to }] }: paths into the state ("inputs", id, row, field);
+ * `to` null deletes the key. events.js applies a change and logs it.
+ *
+ * Browser: window.RCJJudge.Model.
+ */
+(function (root) {
+  "use strict";
+
+  const J = (root.RCJJudge = root.RCJJudge || {});
+
+  const get = (obj, path) => path.reduce((o, k) => (o == null ? undefined : o[k]), obj);
+  const copy = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+
+  // Sets `path` in `obj` (null deletes it), making the containers on the way.
+  function set(obj, path, value) {
+    if (!path.length) return;
+    let o = obj;
+    for (let i = 0; i < path.length - 1; i++) {
+      const k = path[i];
+      if (o[k] == null || typeof o[k] !== "object") o[k] = {};
+      o = o[k];
+    }
+    const last = path[path.length - 1];
+    if (value == null) delete o[last];
+    else o[last] = copy(value);
+  }
+
+  const rounds = (b) => (b.map && b.map.rounds) || [];
+  const round = (b, s) => {
+    const all = rounds(b);
+    return all.find((r) => r.id === s.round) || all[0] || null;
+  };
+  const isLastRound = (b, r) => {
+    const all = rounds(b);
+    return !all.length || (r && all[all.length - 1].id === r.id);
+  };
+  // The sections a page shows: `last_round` ones only on the last round.
+  const sectionShown = (b, s, section) =>
+    section.show !== "last_round" || isLastRound(b, round(b, s));
+
+  const input = (b, id) => b.inputs[id] || null;
+  const isRoundInput = (b, id) => ["stretches", "last_stretch"].includes((input(b, id) || {}).rows);
+  const label = (b, id) => (input(b, id) || {}).label || id;
+
+  // --- controls -----------------------------------------------------------------------------------
+
+  const control = (b, id) => b.controls[id] || null;
+  const controlRow = (b, id, r) => (control(b, id).per === "round" && r ? r.id : "run");
+  const controlValue = (s, id, row) => ((s.controls || {})[id] || {})[row];
+  // The control that asks "Robot moved on / The run ended here" after a No, if the rules have one.
+  const closesLater = (b) => Object.keys(b.controls).find((id) => b.controls[id].closes_later) || null;
+  const advances = (b, id, value) =>
+    (control(b, id).when || []).some(
+      (rule) => rule.is === value && (rule.do || []).some((a) => a.op === "advance"),
+    );
+
+  // --- elements -----------------------------------------------------------------------------------
+
+  // The path of the number or flag an element fills for round `r`, or null (Not linked).
+  function elementPath(b, el, r) {
+    const link = el.link;
+    if (!link) return null;
+    if (link.control) {
+      if (!control(b, link.control)) return null;
+      return ["controls", link.control, controlRow(b, link.control, r)];
+    }
+    if (!link.input || !input(b, link.input)) return null;
+    if (!link.field) return ["inputs", link.input];
+    if (isRoundInput(b, link.input)) {
+      if (!r || !r.input || !(input(b, r.input).fields || {})[link.field]) return null;
+      return ["inputs", r.input, r.id, link.field];
+    }
+    return null;
+  }
+
+  // { min, max } of a counter element.
+  function bounds(b, el, r) {
+    const link = el.link || {};
+    const spec = link.field
+      ? ((r && r.input && input(b, r.input).fields) || {})[link.field]
+      : input(b, link.input);
+    if (!spec) return { min: 0, max: null };
+    return { min: spec.min == null ? 0 : spec.min, max: spec.max == null ? null : spec.max };
+  }
+
+  // The current value of an element for round `r`: a number, true/false/undefined, or a list.
+  function elementValue(b, s, el, r) {
+    const path = elementPath(b, el, r);
+    if (!path) return el.kind === "list" ? [] : undefined;
+    const v = get(s, path);
+    if (el.kind === "counter") return typeof v === "number" ? v : 0;
+    if (el.kind === "list") return Array.isArray(v) ? v : [];
+    return v;
+  }
+
+  // The list element's choice field: { key, options, limit } for the + buttons.
+  function listChoice(b, el) {
+    const spec = input(b, (el.link || {}).input);
+    if (!spec) return null;
+    const key = Object.keys(spec.fields).find(
+      (k) => spec.fields[k].kind === "choice" && ["judge", "judge-on-map"].includes(spec.fields[k].side),
+    );
+    return key ? { key, options: spec.fields[key].options, limit: (spec.limit || {})[key] || {} } : null;
+  }
+
+  const countOf = (list, key, option) => list.filter((row) => row[key] === option).length;
+
+  function optionLabel(b, el, option) {
+    const choice = listChoice(b, el);
+    const found = choice && choice.options.find((o) => o.key === option);
+    return found ? found.label : option;
+  }
+
+  // What the judge did with `el`, as a change: ops are counter "inc"/"dec", checkbox "toggle",
+  // yesno "yes"/"no"/"toggle", list "add:<option>" / "remove:<index>".
+  function elementEdit(b, s, el, r, op) {
+    const path = elementPath(b, el, r);
+    if (!path) return null;
+    const name = el.label || "Element";
+    const where = r && elementPathIsRound(path) ? ` (stretch ${roundNumber(b, r)})` : "";
+    const value = get(s, path);
+    switch (el.kind) {
+      case "counter": {
+        const { min, max } = bounds(b, el, r);
+        const now = typeof value === "number" ? value : 0;
+        const next = Math.max(min, Math.min(max == null ? Infinity : max, now + (op === "inc" ? 1 : -1)));
+        if (next === now) return null;
+        return { label: `${name}${where}: ${next}`, edits: [{ path, to: next }] };
+      }
+      case "checkbox": {
+        const next = value !== true;
+        return { label: `${name}: ${next ? "ticked" : "not ticked"}`, edits: [{ path, to: next }] };
+      }
+      case "yesno":
+        return yesnoEdit(b, s, el, r, path, op, name, where);
+      case "list": {
+        const list = Array.isArray(value) ? value.slice() : [];
+        const choice = listChoice(b, el);
+        if (!choice) return null;
+        if (op.startsWith("add:")) {
+          const option = op.slice(4);
+          const cap = choice.limit[option];
+          if (cap != null && countOf(list, choice.key, option) >= cap) return null;
+          list.push({ [choice.key]: option });
+          return { label: `${name}: added ${optionLabel(b, el, option).toLowerCase()}`, edits: [{ path, to: list }] };
+        }
+        const index = Number(op.slice(7));
+        if (!(index >= 0 && index < list.length)) return null;
+        const [gone] = list.splice(index, 1);
+        return {
+          label: `${name}: removed ${optionLabel(b, el, gone[choice.key]).toLowerCase()} ${index + 1}`,
+          edits: [{ path, to: list }],
+        };
+      }
+      default:
+        return null;
+    }
+  }
+
+  const elementPathIsRound = (path) => path[0] === "inputs" && path.length === 4;
+
+  function yesnoEdit(b, s, el, r, path, op, name, where) {
+    const now = get(s, path);
+    const next = op === "yes" ? true : op === "no" ? false : now === true ? null : true;
+    if (next === (now === undefined ? null : now)) return null;
+    const words = next === true ? "Yes" : next === false ? "No" : "not answered";
+    const edits = [{ path, to: next }];
+    const ender = closesLater(b);
+    const id = (el.link || {}).control;
+    // Yes takes the "run ended here / moved on" answer of the round back (it is a question about No).
+    if (id && ender && id !== ender && next !== false && control(b, id).per === "round") {
+      const answer = ["controls", ender, controlRow(b, ender, r)];
+      if (get(s, answer) != null) edits.push({ path: answer, to: null });
+    }
+    return { label: `${name}${where}: ${words}`, edits };
+  }
+
+  // After No on a round control: the follow-up answer ("moved on" false / "ended here" true).
+  function endedEdit(b, s, r, how) {
+    const ender = closesLater(b);
+    if (!ender) return null;
+    const path = ["controls", ender, controlRow(b, ender, r)];
+    const next = how === "ended";
+    if (get(s, path) === next) return null;
+    return {
+      label: `Stretch ${roundNumber(b, r)}: ${next ? "the run ended here" : "robot moved on"}`,
+      edits: [{ path, to: next }],
+    };
+  }
+
+  const roundNumber = (b, r) => rounds(b).findIndex((x) => x.id === r.id) + 1;
+
+  // --- map rows -----------------------------------------------------------------------------------
+
+  // The fields of a row's input the judge fills on the map: the tick that scores it and the numbers.
+  function rowFields(b, row) {
+    const spec = input(b, row.input);
+    if (!spec) return { kind: "none", tick: null, numbers: [] };
+    if (spec.type !== "list") return { kind: "ticks", tick: null, numbers: [] };
+    const mine = Object.keys(spec.fields).filter((k) =>
+      ["judge", "judge-on-map"].includes(spec.fields[k].side),
+    );
+    const numbers = mine
+      .filter((k) => ["count", "capped", "number"].includes(spec.fields[k].kind))
+      .map((k) => ({ key: k, ...spec.fields[k] }));
+    return { kind: "list", tick: mine.find((k) => spec.fields[k].kind === "tick") || null, numbers };
+  }
+
+  function rowEntry(s, row) {
+    return ((s.inputs || {})[row.input] || {})[row.id];
+  }
+
+  // { done, values } of a row: done (scored), and the numbers the judge entered on it.
+  function rowState(b, s, row) {
+    const fields = rowFields(b, row);
+    const entry = rowEntry(s, row);
+    if (fields.kind === "ticks") return { done: entry === true, values: {} };
+    const e = entry && typeof entry === "object" ? entry : {};
+    const values = {};
+    fields.numbers.forEach((f) => (values[f.key] = typeof e[f.key] === "number" ? e[f.key] : 0));
+    const counted = fields.numbers.some((f) => values[f.key] > 0);
+    return { done: fields.tick ? e[fields.tick] === true : counted, values };
+  }
+
+  // Tapping a row's chip: toggles its tick; a row with only numbers (a blue tile) just gets selected.
+  function rowToggle(b, s, row, name) {
+    const fields = rowFields(b, row);
+    if (fields.kind === "ticks") {
+      const on = rowEntry(s, row) !== true;
+      return { label: `${name}: ${on ? "scored" : "not scored"}`, edits: [{ path: ["inputs", row.input, row.id], to: on }] };
+    }
+    if (fields.kind === "list" && fields.tick) {
+      const on = !rowState(b, s, row).done;
+      return {
+        label: `${name}: ${on ? "scored" : "not scored"}`,
+        edits: [{ path: ["inputs", row.input, row.id, fields.tick], to: on }],
+      };
+    }
+    return null;
+  }
+
+  function rowStep(b, s, row, key, d, name) {
+    const f = rowFields(b, row).numbers.find((n) => n.key === key);
+    if (!f) return null;
+    const now = rowState(b, s, row).values[key];
+    const low = f.min == null ? 0 : Math.max(f.min, 0);
+    const next = Math.max(low, Math.min(f.max == null ? Infinity : f.max, now + d));
+    if (next === now) return null;
+    return {
+      label: `${name}: ${f.label.toLowerCase()} ${next}`,
+      edits: [{ path: ["inputs", row.input, row.id, key], to: next }],
+    };
+  }
+
+  // Every chip row of the map as { chip (id), row }, in the order the bundle lists them.
+  function chipRows(b) {
+    const out = [];
+    const chips = (b.map && b.map.chips) || {};
+    Object.keys(chips).forEach((id) => chips[id].forEach((row) => out.push({ chip: id, row })));
+    return out;
+  }
+
+  const chipLabel = (b, id) => (b.screen.chips.find((c) => c.id === id) || {}).label || id;
+
+  // The name a row goes by: its chip's word, with the direction on a Line tile passed both ways.
+  function rowName(b, chip, row) {
+    const same = ((b.map.chips || {})[chip] || []).filter((r) => r.tile === row.tile);
+    const dir = /#(\d+)$/.exec(row.id);
+    const word = row.name || chipLabel(b, chip);
+    if (row.wall) return `${word} · ${row.wall.length === 2 ? `${row.wall.toUpperCase()} corner` : `${row.wall} wall`}`;
+    return same.length > 1 && dir && b.league === "line" ? `${word} · direction ${Number(dir[1]) + 1}` : word;
+  }
+
+  // --- Tick everything (D59) ------------------------------------------------------------------------
+
+  function perfectChange(b) {
+    if (!b.perfect) return null;
+    return {
+      label: "Tick everything",
+      edits: [
+        { path: ["inputs"], to: b.perfect.inputs },
+        { path: ["controls"], to: b.perfect.controls },
+      ],
+    };
+  }
+
+  // The paths a review correction touched, as strings, for the "Corrected in review" mark.
+  function correctedPaths(events) {
+    const out = new Set();
+    (events || []).forEach((e) => {
+      if (!e.review) return;
+      (e.sets || (e.set ? [e.set] : [])).forEach((x) => out.add(x.path.join("/")));
+    });
+    return out;
+  }
+
+  J.Model = {
+    get, set, copy, rounds, round, isLastRound, sectionShown, input, label, control, controlRow,
+    controlValue, closesLater, advances, elementPath, elementValue, elementEdit, endedEdit, bounds,
+    listChoice, countOf, optionLabel, roundNumber, rowFields, rowEntry, rowState, rowToggle, rowStep,
+    chipRows, chipLabel, rowName, perfectChange, correctedPaths, isRoundInput,
+  };
+})(window);

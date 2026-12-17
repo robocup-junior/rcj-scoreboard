@@ -1,7 +1,8 @@
-"""The site library of Rescue rule sets (site admins, no tournament in the URL)."""
+"""The site libraries of Rescue rule sets and judge screen templates (site admins, no tournament in the URL)."""
 
 from django.urls import path
 
+from rescue.judge import template_views
 from rescue.rules import views
 
 NAMESPACES = {
@@ -13,5 +14,22 @@ NAMESPACES = {
             views.LibraryCopyRuleSetView.as_view(),
             name="library_copy",
         ),
-    ]
+    ],
+    "rescue_judge_templates": [
+        path(
+            "judge-screen-templates/",
+            template_views.LibraryView.as_view(),
+            name="library",
+        ),
+        path(
+            "judge-screen-templates/<int:pk>/",
+            template_views.LibraryEditView.as_view(),
+            name="library_edit",
+        ),
+        path(
+            "judge-screen-templates/<int:pk>/copy/",
+            template_views.LibraryCopyTemplateView.as_view(),
+            name="library_copy",
+        ),
+    ],
 }

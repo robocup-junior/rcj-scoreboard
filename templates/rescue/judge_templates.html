@@ -1,0 +1,56 @@
+{% extends "documents/_site_frame.html" %}
+{% load ui picklist_tags %}
+{# The site library of judge screen templates (site admins): Library tools, a saved filter bar and the templates. #}
+{% block page_title %}Judge screen templates · {% endblock %}
+{% block tournament_heading %}Judge screen templates{% endblock %}
+
+{% block tournament_content %}
+{% card title="Library tools" %}
+  <div class="d-flex flex-wrap gap-4 align-items-end">
+    <form method="post" class="d-flex flex-wrap gap-2 align-items-end" aria-label="New template">{% csrf_token %}
+      <input type="hidden" name="action" value="create">
+      <div><label class="form-label" for="new-template-name">New template</label>
+        <input type="text" class="form-control" id="new-template-name" name="name" maxlength="120" required></div>
+      <div><span class="form-label d-block">For</span>{% picklist "league_type" new_for_choices selected=new_for single=True label="For" submit=False id="new-template-for" %}</div>
+      <button type="submit" class="btn btn-outline-secondary btn-field">Create template</button>
+    </form>
+    <form method="post" class="d-inline" aria-label="Load the bundled templates">{% csrf_token %}
+      <input type="hidden" name="action" value="load">
+      <button type="submit" class="btn btn-outline-secondary btn-field">Load the bundled templates</button>
+    </form>
+  </div>
+  <p class="muted mt-3 mb-0">"Load the bundled templates" imports the templates that ship with the app. Loading again restores their own layouts; the judge screens of stages are never changed.</p>
+{% endcard %}
+
+{% include "_saved_filter_bar.html" with controls="rescue/_rule_set_filter_controls.html" live=1 %}
+
+{% card title="Site library" count=rows|length flush=True %}
+  <p class="card-intro">A stage's judge screen starts as a copy of the template that matches its rule set's league, year and variant. A template links nothing: a stage links an element by its id when it copies the template. Editing a template here never changes a stage's screen; the stage offers "Update available".</p>
+  {% if rows %}
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless" aria-label="Judge screen templates">
+      <thead><tr><th>Name</th><th>League</th><th>Year</th><th>Variant</th><th>Stages</th><th>Notes</th><th></th></tr></thead>
+      <tbody>
+        {% for entry in rows %}
+        {% with t=entry.row %}
+        <tr data-template="{{ t.pk }}">
+          <td>{{ t.name }}</td>
+          <td>{{ t.get_league_type_display }}</td>
+          <td>{{ t.year }}</td>
+          <td>{{ t.variant|capfirst|default:"Main" }}</td>
+          <td>{{ t.stage_count }}</td>
+          <td>{{ t.notes }}</td>
+          <td class="d-flex flex-wrap gap-2 align-items-center"><a class="btn btn-sm btn-outline-secondary" href="{{ entry.url }}">Edit</a>{% include "_library_copy_form.html" with route="rescue_judge_templates:library_copy" pk=t.pk %}
+            <form method="post" class="d-inline" data-confirm="Delete {{ t.name }}?{% if t.stage_count %} {{ t.stage_count }} stage{{ t.stage_count|pluralize }} {{ t.stage_count|pluralize:"was,were" }} made from it; {{ t.stage_count|pluralize:"it keeps its,they keep their" }} judge screen and only lose Update available.{% else %} No stage was made from it.{% endif %}" data-confirm-label="Delete the template" data-confirm-danger>{% csrf_token %}
+              <input type="hidden" name="action" value="delete"><input type="hidden" name="template" value="{{ t.pk }}">
+              <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+            </form></td>
+        </tr>
+        {% endwith %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}{% card_empty "No templates match." %}{% endif %}
+{% endcard %}
+{% endblock %}

@@ -7,7 +7,7 @@
   <span class="sep">/</span>
   <span class="cur">Run {{ run.reference }}</span>
 {% endblock %}
-{% block tournament_heading %}<span class="run-kicker">{{ league.abbrev }} · {{ stage.name }}{% if run.round %} · Round {{ run.round.name }}{% endif %}</span>{% if run.team %}{{ run.team.name }}{% else %}No team{% endif %} <span class="pill big {{ status_pill }} item-state" data-run-status>{{ run.get_status_display }}</span>{% if rescored %} <span class="pill big warn item-state" title="{{ rescored.reason }}">Re-scored after signing</span>{% endif %}{% endblock %}
+{% block tournament_heading %}<span class="run-kicker">{{ league.abbrev }} · {{ stage.name }}{% if run.round %} · Round {{ run.round.name }}{% endif %}</span>{% if run.team %}{{ run.team.name }}{% else %}No team{% endif %} <span class="pill big {{ status_pill }} item-state" data-run-status>{{ run.get_status_display }}</span>{% if rescored %} <span class="pill big warn item-state" title="{{ rescored.reason }}">Re-scored after signing</span>{% endif %}{% if disputed %} {% include "rescue/_disputed_pill.html" with big=True %}{% endif %}{% endblock %}
 
 {% block tournament_actions %}
 <button type="button" class="btn btn-outline-secondary" onclick="window.print()">Print score sheet</button>
@@ -79,4 +79,16 @@
     <a class="btn btn-outline-secondary" href="{{ return_url }}">Cancel</a>
   </div>
 </form>
+{% if can_reopen %}
+<form method="post" action="{% url 'rescue:stage_run_reopen' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}" class="panel item-card run-reopen" aria-labelledby="card-reopen" data-reopen-form>
+  {% csrf_token %}
+  <div class="panel-head"><h2 class="panel-title" id="card-reopen">Reopen run</h2></div>
+  <div class="panel-body">
+    <p class="mb-2">Give the run back to its judge to correct. Both signatures are deleted, the run is Running again and the judge submits it again.</p>
+    <label class="form-label" for="reopen-reason">Why is it reopened?</label>
+    <input class="form-control mb-2" type="text" id="reopen-reason" name="reason" required maxlength="500" autocomplete="off">
+    <button class="btn btn-outline-danger" type="submit">Reopen run</button>
+  </div>
+</form>
+{% endif %}
 {% endblock %}

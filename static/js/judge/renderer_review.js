@@ -1,0 +1,224 @@
+/*
+ * The Review and sign page: what was scored in the Scoring page's order with Edit per group, the
+ * server's number and its breakdown, the judge's signature, the captain's full-screen step and
+ * Submit (spec D13, D115). Registers RCJJudge.pages.review; renderer.js draws and routes the taps.
+ *
+ * State it reads: state.score ({value, pending}), state.result (the preview: {breakdown}),
+ * state.signatures ({judge, captain}, as the server gives them), state.ui (edit groups, the
+ * typed fields, capOpen, capLeft) and RCJJudge.pads (signature pads, signature_pad.js).
+ */
+(function (root) {
+  "use strict";
+
+  const J = (root.RCJJudge = root.RCJJudge || {});
+  const M = J.Model;
+  const R = J.Renderer || {};
+
+  const num = (v) => {
+    if (v && typeof v === "object" && "n" in v) {
+      const x = v.n / v.d;
+      return String(Math.round(x * 1000) / 1000);
+    }
+    return String(v);
+  };
+
+
+  // Does an element repeat per stretch (a stretch's lack of progress, a per-round control)?
+  const perRound = (b, el) => {
+    const l = el.link || {};
+    return !!(l.field && M.isRoundInput(b, l.input)) || !!(l.control && b.controls[l.control] && b.controls[l.control].per === "round");
+  };
+
+  function valueText(ctx, el, r) {
+    const { b, s } = ctx;
+    if (ctx.design) return el.kind === "counter" ? "0" : el.kind === "list" ? "None" : "✕ No";
+    if (!el.link) return "Not linked";
+    const v = M.elementValue(b, s, el, r);
+    switch (el.kind) {
+      case "counter": return String(v);
+      case "checkbox": return v === true ? "✓ Yes" : "✕ No";
+      case "yesno": {
+        if (v === undefined) return "Not answered";
+        const ender = M.closesLater(b);
+        const how = ender && v === false && r ? M.controlValue(s, ender, M.controlRow(b, ender, r)) : undefined;
+        return v === true ? "✓ Yes" : `✕ No${how === true ? " · the run ended here" : how === false ? " · robot moved on" : ""}`;
+      }
+      case "list": return v.length ? v.map((row) => M.optionLabel(b, el, row[M.listChoice(b, el).key])).join(", ") : "None";
+      default: return "";
+    }
+  }
+
+  const corrected = (ctx, path) => {
+    if (!path) return false;
+    const key = path.join("/");
+    for (const p of ctx.corrected) if (p === key || p.startsWith(key + "/")) return true;
+    return false;
+  };
+  const badge = (on) => (on ? `<span class="rj-corr">Corrected in review</span>` : "");
+
+  // One group (a card with Edit): `items` is html; `edit` the group's id for the Edit button.
+  function group(ctx, id, title, items, can) {
+    const open = !!can && !!(ctx.s.ui && ctx.s.ui.edit && ctx.s.ui.edit[id]);
+    const btn = ctx.design ? ctx.btn(ctx, "Edit", {}, "") : ctx.btn(ctx, open ? "✓ Done" : "Edit", { a: "edit", id }, "", { disabled: !can });
+    return { html: `<div class="rj-card rj-grp"><h3><span>${ctx.esc(title)}</span>${btn}</h3>${items(open)}</div>` };
+  }
+
+  function mapGroup(ctx) {
+    const { b, s } = ctx;
+    if (ctx.design) {
+      const chips = b.screen.chips;
+      return group(ctx, "map", "On the map", () => `<div class="rj-items">${chips.map((c, i) => `<div class="rj-item"><span class="rj-item-t">${ctx.esc(c.label)}${c.link ? "" : " · Not linked"}</span><b>${i % 2 ? "✕ none" : "✓ ×1"}</b></div>`).join("") || `<p class="rj-note">No chips on this screen.</p>`}</div>`, true);
+    }
+    const rows = M.chipRows(b);
+    if (!rows.length) return null;
+    return group(ctx, "map", "On the map", (open) => `${open ? `<p class="rj-note">Tap an item to change it.</p>` : ""}<div class="rj-items">${rows.map(({ chip, row }) => {
+      const st = M.rowState(b, s, row);
+      const f = M.rowFields(b, row);
+      const name = M.rowName(b, chip, row);
+      const extra = f.numbers.map((n) => `${n.label.toLowerCase()} ${st.values[n.key]}`).join(", ");
+      const text = `${st.done ? "✓" : "✕"} ${st.done ? "scored" : "not scored"}${extra ? " · " + extra : ""}`;
+      const mark = badge(corrected(ctx, ["inputs", row.input, row.id]));
+      if (!open) return `<div class="rj-item"><span class="rj-item-t">${ctx.esc(name)} ${mark}</span><b>${ctx.esc(text)}</b></div>`;
+      const toggle = f.kind === "ticks" || f.tick ? ctx.btn(ctx, `<span class="rj-box" aria-hidden="true">${st.done ? "✓" : ""}</span> ${ctx.esc(name)}`, { a: "row", id: row.id, chip }, `rj-toggle ${st.done ? "is-on" : ""}`, { pressed: st.done }) : `<span>${ctx.esc(name)}</span>`;
+      const steps = f.numbers.map((n) => `<span class="rj-stepper">${ctx.btn(ctx, "−", { a: "row-step", id: row.id, chip, key: n.key, d: -1 }, "rj-sq", { aria: `One less: ${n.label}`, disabled: st.values[n.key] <= (n.min || 0) })}<span class="rj-n" aria-label="${ctx.esc(n.label)}: ${st.values[n.key]}">${st.values[n.key]}</span>${ctx.btn(ctx, "+", { a: "row-step", id: row.id, chip, key: n.key, d: 1 }, "rj-sq", { aria: `One more: ${n.label}`, disabled: n.max != null && st.values[n.key] >= n.max })}</span>`).join("");
+      return `<div class="rj-item">${toggle}${steps}${mark}</div>`;
+    }).join("")}</div>`, !locked(ctx));
+  }
+
+  function sectionGroup(ctx, section) {
+    const { b, s } = ctx;
+    const els = b.screen.elements.filter((e) => e.page === "scoring" && e.section === section.id && e.kind !== "text");
+    if (!els.length) return null;
+    const all = M.rounds(b);
+    return group(ctx, `sec:${section.id}`, section.name, (open) => els.map((el) => {
+      const rounds = !ctx.design && perRound(b, el) ? (section.show === "last_round" ? all.slice(-1) : all) : [null];
+      return rounds.map((r) => {
+        const c2 = r ? { ...ctx, s: { ...s, round: r.id } } : ctx;
+        const name = `${el.label}${r ? ` · stretch ${M.roundNumber(b, r)}` : ""}`;
+        const mark = badge(!ctx.design && corrected(ctx, M.elementPath(b, el, r)));
+        if (open && !ctx.design) return `<div class="rj-item"><span class="rj-item-t"><b>${ctx.esc(name)}</b> ${mark}</span></div><div class="rj-el">${R.elementBody ? R.elementBody(c2, el) : ""}</div>`;
+        return `<div class="rj-item"><span class="rj-item-t">${ctx.esc(name)} ${mark}</span><b>${ctx.esc(valueText(c2, el, r))}</b></div>`;
+      }).join("");
+    }).join(""), !locked(ctx));
+  }
+
+  function timeGroup(ctx) {
+    const { b, s } = ctx;
+    const secs = ctx.design ? 252 : (s.clock || {}).seconds;
+    return group(ctx, "time", "Time", (open) => {
+      const mark = badge(corrected(ctx, ["clock", "seconds"]));
+      if (open && !ctx.design) return `<div class="rj-row"><input type="text" class="rj-input rj-time-in" data-in="time" data-fk="time" value="${ctx.mmss(secs || 0)}" inputmode="numeric" aria-label="Run time, mm:ss"><span class="rj-note">mm:ss${b.limit != null ? `, at most ${ctx.mmss(b.limit)}` : ""}</span> ${mark}</div>`;
+      return `<div class="rj-item"><span class="rj-item-t"><span class="rj-time">${secs == null ? "Not recorded" : ctx.mmss(secs)}</span>${b.limit != null ? `<span class="rj-note">of ${ctx.mmss(b.limit)}</span>` : ""} ${mark}</span></div>`;
+    }, !locked(ctx));
+  }
+
+  const sig = (ctx, role) => ((ctx.s.signatures || ctx.run.signatures || {})[role]) || null;
+  const locked = (ctx) => !!ctx.run.locked || !!sig(ctx, "captain");
+
+  function scoreCard(ctx) {
+    const sc = ctx.s.score || {};
+    const rows = ctx.design
+      ? [["Showed up", "5"], ["Points from elements", "40"], ["Stretch points", "45"], ["Score before the multiplier", "90"], ["Evacuation multiplier", "× 2.744"]]
+      : ((ctx.s.result || {}).breakdown || []).map((x) => [x.label, num(x.value)]);
+    const value = ctx.design ? "112" : sc.pending ? "…" : sc.value == null ? "–" : sc.value;
+    const table = rows.length ? `<table class="rj-lines">${rows.map(([k, v]) => `<tr><td>${ctx.esc(k)}</td><td>${ctx.esc(v)}</td></tr>`).join("")}</table>` : "";
+    return `<div class="rj-card"><div class="rj-k">${sc.error ? "The server could not score this run" : "Checked by the server"} ✓</div><div class="rj-big" role="status" aria-live="polite" aria-busy="${!!sc.pending}" data-score>${ctx.esc(value)}</div><div class="rj-k">points</div>${sc.error ? `<p class="rj-banner is-bad">${ctx.esc(sc.error)}</p>` : ""}${table}</div>`;
+  }
+
+  // The drawn signature or the typed name of a pad, with the fallback switch.
+  function padBlock(ctx, role, typedKey, textKey, drawnKey) {
+    const ui = ctx.s.ui || {};
+    if (ctx.design) return `<div class="rj-pad rj-pad-none">Signature pad</div>`;
+    if (ui[typedKey]) {
+      return `<div class="rj-typed" aria-live="polite">${ctx.esc(ui[textKey] || "") || `<span class="rj-note">Type the name below</span>`}</div><input type="text" class="rj-input" data-in="${textKey}" data-fk="${textKey}" value="${ctx.esc(ui[textKey] || "")}" placeholder="Type the name" aria-label="Typed signature" style="margin-top:8px">${ctx.btn(ctx, "Draw the signature instead", { a: "typed", role, v: 0 }, "rj-link")}`;
+    }
+    return `<canvas class="rj-pad${role === "captain" ? " is-big" : ""}" data-pad="${role}" aria-label="Signature pad. Draw the signature with a finger or a pen."></canvas><div class="rj-row">${ctx.btn(ctx, "Clear", { a: "pad-clear", role }, "")}${ctx.btn(ctx, "Type the name instead", { a: "typed", role, v: 1 }, "rj-link")}</div>`;
+  }
+
+  const signedLine = (ctx, role) => {
+    const x = sig(ctx, role);
+    const img = x.image_url ? `<img class="rj-sigimg" src="${ctx.esc(x.image_url)}" alt="Signature of ${ctx.esc(x.name)}">` : x.typed ? `<div class="rj-typed">${ctx.esc(x.name)}</div>` : "";
+    return img;
+  };
+
+  const judgeStep = (ctx) => {
+    const ui = ctx.s.ui || {};
+    const done = sig(ctx, "judge");
+    if (done) return `<div class="rj-card"><h3>1. Judge signature ${ctx.pill("✓ Signed", "ok")}</h3><p>${ctx.esc(done.name)}</p>${signedLine(ctx, "judge")}</div>`;
+    const ok = !!(ui.judgeName || "").trim() && (ui.judgeTyped ? !!(ui.judgeTypedText || "").trim() : !!ui.judgeDrawn);
+    return `<div class="rj-card"><h3>1. Judge signature</h3><div class="rj-label">Your name</div><input type="text" class="rj-input" data-in="judgeName" data-fk="judgeName" value="${ctx.esc(ui.judgeName || "")}" autocomplete="name">
+      <div class="rj-label" style="margin-top:12px">Your signature</div>${padBlock(ctx, "judge", "judgeTyped", "judgeTypedText", "judgeDrawn")}<div class="rj-gap">${ctx.btn(ctx, "Sign", { a: "sign-judge" }, "rj-main rj-fill rj-wide", { disabled: !ok })}</div></div>`;
+  };
+
+  const captainSummary = (ctx) => {
+    const x = sig(ctx, "captain");
+    if (!x) return `<p class="rj-note">Not done yet.</p>`;
+    const line = x.cannot_sign_reason ? `Captain could not sign: ${ctx.esc(x.cannot_sign_reason)}` : `${x.agrees ? "✓ Agrees" : "✕ Does not agree"} · signed by ${ctx.esc(x.name)}`;
+    return `<p>${line}</p>${x.comment ? `<p class="rj-note">“${ctx.esc(x.comment)}”</p>` : ""}${signedLine(ctx, "captain")}`;
+  };
+
+  function submitHint(ctx) {
+    const m = [];
+    if (!sig(ctx, "judge")) m.push("sign as the judge");
+    if (!sig(ctx, "captain")) m.push("get the captain's answer");
+    return m.length ? `To submit: ${m.join(", ")}.` : "Submit locks the run. Only the committee or an organizer can reopen it.";
+  }
+
+  function signCard(ctx) {
+    if (ctx.design) return `<div class="rj-card"><h3>Signatures</h3><div class="rj-pad rj-pad-none">Judge signs here</div><div class="rj-gap">${ctx.btn(ctx, "Hand the tablet to the captain →", {}, "rj-main rj-fill rj-wide")}</div></div>`;
+    if (ctx.run.locked) {
+      return `<div class="rj-card"><h3>Signatures ${ctx.run.disputed ? ctx.pill("⚠ Disputed", "danger") : ""}</h3>${sig(ctx, "judge") ? `<p>Judge: ${ctx.esc(sig(ctx, "judge").name)}</p>` : ""}${captainSummary(ctx)}</div>`;
+    }
+    const cap = sig(ctx, "captain");
+    const capStep = `<div class="rj-card"><h3>2. Captain ${cap ? ctx.pill("✓ Done", "ok") : ""}</h3>${captainSummary(ctx)}${cap ? `<div class="rj-gap">${ctx.btn(ctx, "Remove captain's signature", { a: "unsign-captain" }, "rj-wide")}</div>` : `<div class="rj-gap">${ctx.btn(ctx, "Hand the tablet to the captain →", { a: "captain-open" }, "rj-main rj-fill rj-wide", { disabled: !sig(ctx, "judge") })}</div>`}</div>`;
+    const ready = sig(ctx, "judge") && cap;
+    return `${judgeStep(ctx)}${capStep}<div class="rj-card">${ctx.btn(ctx, "Submit run", { a: "submit" }, "rj-main rj-fill rj-wide", { disabled: !ready })}<p class="rj-note" id="gate">${ctx.esc(submitHint(ctx))}</p></div>`;
+  }
+
+  // The captain's own screen: score, plain lines, the answer, a pad of at least 220 px.
+  function captainView(ctx) {
+    const ui = ctx.s.ui || {};
+    const sc = ctx.s.score || {};
+    const lines = ((ctx.s.result || {}).breakdown || []).slice(0, 8).map((x) => `<li>${ctx.esc(x.label)}: ${ctx.esc(num(x.value))}</li>`).join("");
+    const left = Math.max(0, Math.ceil(ui.capLeft == null ? 60 : ui.capLeft));
+    const agrees = ui.capAgrees;
+    const needComment = agrees === false;
+    const cannot = !!ui.capCannot;
+    const ok = cannot ? !!(ui.capReason || "").trim() : agrees != null && (!needComment || !!(ui.capComment || "").trim()) && !!(ui.capName || "").trim() && (ui.capTyped ? !!(ui.capTypedText || "").trim() : !!ui.capDrawn);
+    const answer = `<h3>Does the team agree with the score?</h3><div class="rj-yn">${ctx.btn(ctx, "✓ I agree", { a: "cap-agree", v: 1 }, "rj-main is-yes", { pressed: agrees === true })}${ctx.btn(ctx, "✕ I do not agree", { a: "cap-agree", v: 0 }, "rj-main is-no", { pressed: agrees === false })}</div>
+      <div class="rj-label" style="margin-top:12px">Comment ${needComment ? `<span class="rj-req">required</span>` : `<span class="rj-note">optional</span>`}</div><textarea class="rj-area" data-in="capComment" data-fk="capComment" aria-label="Comment">${ctx.esc(ui.capComment || "")}</textarea>
+      <label class="rj-check"><input type="checkbox" data-in="capCannot" data-fk="capCannot"${cannot ? " checked" : ""}> Captain cannot sign</label>`;
+    const sign = cannot
+      ? `<div class="rj-label">Reason</div><input type="text" class="rj-input" data-in="capReason" data-fk="capReason" value="${ctx.esc(ui.capReason || "")}" placeholder="Why can the captain not sign?">`
+      : `<div class="rj-label">Captain's name</div><input type="text" class="rj-input" data-in="capName" data-fk="capName" value="${ctx.esc(ui.capName || "")}" autocomplete="off"><div class="rj-label" style="margin-top:12px">Captain's signature</div>${padBlock(ctx, "captain", "capTyped", "capTypedText", "capDrawn")}`;
+    return `<div class="rj-cap" role="dialog" aria-modal="true" aria-label="Captain: read the score and sign"><div class="rj-cap-in"><div class="rj-k">${ctx.esc(ctx.run.team_name)} · ${ctx.esc(ctx.run.round || "")}</div><div class="rj-big" role="status" data-score>${ctx.esc(sc.value == null ? "–" : sc.value)}</div><div class="rj-k">points</div><ol>${lines}</ol>
+      <div class="rj-banner${left ? "" : " is-bad"}">${left ? `You have 1 minute to read this and sign. <span data-cap>${left}</span> s left` : "Time is up. Hand the tablet back to the judge."}</div>
+      <div class="rj-card">${answer}</div><div class="rj-card">${sign}</div>${ctx.btn(ctx, "Done · hand the tablet back", { a: "captain-sign" }, "rj-main rj-fill rj-wide", { disabled: !ok })}${ctx.btn(ctx, "Cancel", { a: "captain-close" }, "rj-link")}</div></div>`;
+  }
+
+  function pageReview(ctx) {
+    const { b, run } = ctx;
+    const groups = [mapGroup(ctx), ...b.screen.pages.scoring.sections.map((s) => sectionGroup(ctx, s)), timeGroup(ctx)].filter(Boolean);
+    const list = ctx.fixed(ctx, "rv_list", groups.map((g) => g.html).join(""));
+    const cap = !ctx.design && sig(ctx, "captain") && !run.locked
+      ? `<div class="rj-banner">The captain's signature is on this run, so editing is off. ${ctx.btn(ctx, "Remove captain's signature", { a: "unsign-captain" }, "rj-link")}</div>` : "";
+    const back = !ctx.design && (run.locked ? run.urls.schedule : run.urls.scoring)
+      ? ctx.linkBtn(ctx, run.locked ? "← My schedule" : "← Scoring page", run.locked ? run.urls.schedule : run.urls.scoring, "") : "";
+    const right = `${ctx.fixed(ctx, "rv_score", scoreCard(ctx))}${ctx.fixed(ctx, "rv_sign", signCard(ctx), "rj-gap")}`;
+    const open = !ctx.design && ctx.s.ui && ctx.s.ui.capOpen && !run.locked;
+    return `${ctx.head(ctx, "Review and sign", `${run.team_name} · ${ctx.runSub(run)}`, ctx.syncPill(ctx), back)}${ctx.lockedBanner(ctx)}${cap}<div class="rj-split"><div>${list}</div><div>${right}</div></div>${open ? captainView(ctx) : ""}`;
+  }
+
+  // Signature pads are canvases: mounted after every draw, strokes live in RCJJudge.pads.
+  const previous = J.afterRender;
+  J.afterRender = (rootEl, ctx) => {
+    if (previous) previous(rootEl, ctx);
+    if (!J.pads || !J.SignaturePad) return;
+    rootEl.querySelectorAll("canvas[data-pad]").forEach((canvas) => {
+      const role = canvas.dataset.pad;
+      J.SignaturePad.mount(canvas, J.pads[role], () => ctx.act && ctx.act({ type: "pad", role }));
+    });
+  };
+
+  J.pages.review = pageReview;
+})(window);

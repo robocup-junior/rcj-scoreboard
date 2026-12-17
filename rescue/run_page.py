@@ -37,6 +37,7 @@ from rescue.calendar_moves import (
     check_run_change,
     commit_run_move,
 )
+from rescue.judge import flow, signing
 from rescue.models import MAP_STAGE_TYPES, RescueRun, RunPerson
 from rescue.rules import rescore
 from rescue.rules.service import time_limits
@@ -332,6 +333,11 @@ class RescueRunView(CapabilityRequiredMixin, StageScopedMixin, View):
                 "form": form,
                 "status_pill": STATUS_PILL.get(run.status, "mute"),
                 "rescored": rescore.after_signing(run),
+                "disputed": signing.is_disputed(run),
+                # The committee hands a finished run back to the judge (never the seated judge).
+                "can_reopen": Cap.LEAGUE_CONFIGURE in caps
+                and not self.tournament.is_archived
+                and run.status in flow.REOPENABLE,
                 "can_edit": Cap.SCHEDULE_EDIT in caps and not self.tournament.is_archived,
                 "errors": list(errors),
                 "ask": ask,

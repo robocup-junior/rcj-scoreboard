@@ -40,11 +40,15 @@ _RESULT_FIELDS = [
 
 
 def set_no_show(run, *, save=True):
-    """Mark ``run`` a no-show: a played run with score 0 and no time, locked for the judge UIs
-    like a signed one. The caller holds the row lock and has checked ``run.status`` is not in
-    :data:`LOCKED_JUDGE_RUN_STATUSES`."""
+    """Mark ``run`` a no-show: a played run with score 0 that took the whole run time (the rules'
+    limit; 0 when they set none), locked for the judge UIs like a signed one. The caller holds the
+    row lock and has checked the run may become one (the judge's button: not locked, not
+    submitted; the staff paths: :func:`plan_status`)."""
+    from rescue.rules.service import time_limit
+
     run.status = RescueRun.Status.NO_SHOW
-    run.score = run.raw_score = run.time_seconds = 0
+    run.score = run.raw_score = 0
+    run.time_seconds = time_limit(run.stage_id) or 0
     run.judge_log = dict(NO_SHOW_LOG)
     run.rule_version = None
     if save:
@@ -58,10 +62,11 @@ def clear_no_show(run) -> None:
 
 
 def has_result(run) -> bool:
-    """Whether the run carries a result: a score, a time or a judge log of a judged run (the
-    no-show marker is not one)."""
-    log = run.judge_log if run.judge_log != NO_SHOW_LOG else None
-    return bool(run.score or run.raw_score or run.time_seconds or log)
+    """Whether the run carries a result: a score, a time or a judge log of a judged run (a
+    no-show's marker and its time, the run limit, are not one)."""
+    if run.judge_log == NO_SHOW_LOG:
+        return bool(run.score or run.raw_score)
+    return bool(run.score or run.raw_score or run.time_seconds or run.judge_log)
 
 
 def reset_result(run) -> None:
@@ -99,7 +104,8 @@ def plan_status(run, to) -> tuple[str | None, bool]:
       from Scored it reopens the run and keeps the result.
     - Scored: needs a result (a score, a time or a judge log); keeps it. Signed likewise, from
       Running or Scored only.
-    - No show: only from Not started, as the judge's button: score 0, no time, locked.
+    - No show: only from Not started on the staff paths (the judge's button also takes a Running
+      run): score 0, the run limit as time, locked.
     """
     S = RescueRun.Status
     frm = run.status
@@ -146,6 +152,19 @@ def status_change(run, to, *, save=True) -> None:
         run.save(update_fields=_RESULT_FIELDS)
 
 
+def is_submitted(run) -> bool:
+    """The judge pressed Submit on the new judge pages (the server wrote ``submitted``); only a
+    reopen takes it away."""
+    log = run.judge_log
+    return isinstance(log, dict) and "submitted" in log
+
+
+def judge_locked(run) -> bool:
+    """Whether the new judge pages accept no more entries: signed, no show or submitted (a Scored
+    run is still open to the old pages and to staff, so only its ``submitted`` mark locks it)."""
+    return run.status in LOCKED_JUDGE_RUN_STATUSES or is_submitted(run)
+
+
 class InvalidJudgeLog(ValueError):
     """The browser-submitted judge log does not match the run's map."""
 
@@ -171,11 +190,11 @@ def lock_run(stage, run_pk):
     return get_object_or_404(RescueRun.objects.select_for_update(), pk=run_pk, stage=stage)
 
 
-def lock_run_for_judging(stage, run_pk):
-    """:func:`lock_run`, raising :class:`JudgeRunLocked` when the locked
-    run may no longer be judged."""
+def lock_run_for_judging(stage, run_pk, *, submitted_locks=False):
+    """:func:`lock_run`, raising :class:`JudgeRunLocked` when the locked run may no longer be
+    judged (``submitted_locks``: the new judge pages, where Submit locks a Scored run too)."""
     run = lock_run(stage, run_pk)
-    if run.status in LOCKED_JUDGE_RUN_STATUSES:
+    if judge_locked(run) if submitted_locks else run.status in LOCKED_JUDGE_RUN_STATUSES:
         raise JudgeRunLocked(run)
     return run
 

@@ -61,21 +61,18 @@ def canonical(layout: dict) -> dict:
 
 
 def scoring_part(layout: dict) -> dict:
-    """What of ``layout`` the evaluator reads; a change here is a new rule version."""
-    controls = {
-        cid: {
-            "fills": c.get("fills"),  # a fill sets an input from the control: it changes scores
-            "closes_later": bool(c.get("closes_later")),
-            "when": [
-                {
-                    "is": rule.get("is"),
-                    "do": [a for a in rule.get("do", []) if a.get("op") != "advance"],
-                }
-                for rule in (c.get("when") or [])
-            ],
-        }
-        for cid, c in (layout.get("controls") or {}).items()
-    }
+    """What of ``layout`` the evaluator reads; a change here is a new rule version. A control that
+    fills nothing, closes nothing and has no rule beyond *advance* scores nothing: it is not here."""
+    controls = {}
+    for cid, c in (layout.get("controls") or {}).items():
+        when = [
+            {"is": rule.get("is"), "do": do}
+            for rule in (c.get("when") or [])
+            if (do := [a for a in rule.get("do", []) if a.get("op") != "advance"])
+        ]
+        part = {"fills": c.get("fills"), "closes_later": bool(c.get("closes_later")), "when": when}
+        if part["fills"] or part["closes_later"] or when:
+            controls[cid] = part
     return {"controls": controls, "inputs": layout.get("inputs", {})}
 
 

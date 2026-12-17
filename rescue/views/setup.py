@@ -19,6 +19,7 @@ from core.roles import Cap
 from core.web.crud import FailedSaveStatusMixin
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LABELS
 from rescue.forms import RescueStageForm, RescueStageStatusForm
+from rescue.judge import screen as judge_screen
 from rescue.models import RescueRun
 from rescue.rules.views import rules_card
 from rescue.views.guards import (
@@ -67,6 +68,8 @@ class RescueStageLandingView(PublicOrMemberMixin, StageScopedMixin, TemplateView
             if has_maps:
                 ctx["map_count"] = stage.rescue_maps.count()
             ctx["rules"] = rules_card(stage, self.staff.caps(league))
+            if has_maps and ctx["rules"] and ctx["rules"]["rule_set"]:
+                ctx["judge_todos"] = judge_screen.todos_for(stage)
         elif is_technical_challenge_stage:
             ctx["technical_challenge_team_count"] = league.teams.count()
         return ctx

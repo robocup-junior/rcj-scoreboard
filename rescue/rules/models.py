@@ -16,8 +16,13 @@ from rescue.rules.layout import model as layout_model
 
 def version_hash(definition, layout) -> str:
     """Hash of what makes a rule version: the graph, plus the score-affecting part of a stored
-    layout (how inputs are entered, and control rules). A rule set with no stored layout hashes as its graph."""
-    if not layout:
+    layout (how inputs are entered, and control rules). A rule set with no stored layout, or one
+    whose score-affecting part is the starter's, hashes as its graph."""
+    from rescue.rules.layout.starter import starter
+
+    if not layout or layout_model.scoring_part(layout) == layout_model.scoring_part(
+        starter(definition)
+    ):
         return content_hash(definition)
     canonical = {
         "graph": content_hash(definition),

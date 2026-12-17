@@ -1,0 +1,23 @@
+{% extends "documents/_site_frame.html" %}
+{% load ui %}
+{# A site library judge screen template: its facts and its layout as JSON. #}
+{% block page_title %}{{ object.name }} · Judge screen templates · {% endblock %}
+{% block tournament_heading %}{{ object.name }}{% endblock %}
+
+{% block tournament_content %}
+<p class="mb-3"><a class="link-secondary" href="{{ list_url }}">&larr; Judge screen templates</a></p>
+<form method="post" novalidate aria-label="{{ object.name }}">{% csrf_token %}
+  {% include "_error_summary.html" %}
+  {% card title="Template" %}
+    <p class="card-intro">{{ object.stage_count }} stage{{ object.stage_count|pluralize }} {{ object.stage_count|pluralize:"uses,use" }} this template. Saving never changes a stage's judge screen; each stage offers "Update available".</p>
+    {% for field in form %}{% if field.name != "layout_json" %}{% include "tournament/_form_field.html" with field=field %}{% endif %}{% endfor %}
+  {% endcard %}
+  {% card title="Layout" %}
+    {% include "tournament/_form_field.html" with field=form.layout_json %}
+  {% endcard %}
+  <div class="d-flex gap-2">
+    <button type="submit" class="btn btn-primary">Save</button>
+    <a class="btn btn-outline-secondary" href="{{ list_url }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

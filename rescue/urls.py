@@ -19,6 +19,10 @@ from rescue import (
     technical_challenge,
 )
 from rescue.elements import views as element_views
+from rescue.judge import api as judge_api
+from rescue.judge import designer_views
+from rescue.judge import pages as judge_pages
+from rescue.judge.reopen import RescueRunReopenView
 from rescue.rules import views as rules_views
 from rescue.views import map_check, map_targets
 from rescue.views import maps as map_views
@@ -180,6 +184,76 @@ urlpatterns = [
         name="stage_run_judge_maze",
     ),
     path(
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge2/start/",
+        judge_pages.JudgeStartView.as_view(),
+        name="stage_run_judge_start",
+    ),
+    path(
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge2/scoring/",
+        judge_pages.JudgeScoringView.as_view(),
+        name="stage_run_judge_scoring",
+    ),
+    path(
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge2/review/",
+        judge_pages.JudgeReviewView.as_view(),
+        name="stage_run_judge_review",
+    ),
+    path(
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge2/map.png",
+        judge_pages.JudgeMapPngView.as_view(),
+        name="stage_run_judge_map_png",
+    ),
+    path(
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge2/team-photo/",
+        judge_pages.JudgePhotoView.as_view(),
+        name="stage_run_judge_team_photo",
+    ),
+    path(
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge2/robot-photo/",
+        judge_pages.JudgeRobotPhotoView.as_view(),
+        name="stage_run_judge_robot_photo",
+    ),
+    path(
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge2/draft/",
+        judge_api.JudgeDraftView.as_view(),
+        name="stage_run_judge_draft",
+    ),
+    path(
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge2/preview/",
+        judge_api.JudgePreviewView.as_view(),
+        name="stage_run_judge_preview",
+    ),
+    path(
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge2/advance/",
+        judge_api.JudgeAdvanceView.as_view(),
+        name="stage_run_judge_advance",
+    ),
+    path(
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge2/no-show/",
+        judge_api.JudgeNoShowView.as_view(),
+        name="stage_run_judge_no_show",
+    ),
+    path(
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge2/sign/",
+        judge_api.JudgeSignView.as_view(),
+        name="stage_run_judge_sign",
+    ),
+    path(
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge2/unsign-captain/",
+        judge_api.JudgeUnsignCaptainView.as_view(),
+        name="stage_run_judge_unsign_captain",
+    ),
+    path(
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge2/submit/",
+        judge_api.JudgeSubmitView.as_view(),
+        name="stage_run_judge_submit",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/rescue/runs/<int:run_pk>/reopen/",
+        RescueRunReopenView.as_view(),
+        name="stage_run_reopen",
+    ),
+    path(
         "leagues/<str:abbrev>/rescue/stages/<int:pk>/rules/<int:rule_set>/",
         rules_views.RuleSetEditView.as_view(),
         name="rule_set_edit",
@@ -193,6 +267,16 @@ urlpatterns = [
         "leagues/<str:abbrev>/rescue/stages/<int:pk>/rules/rescore/",
         rules_views.StageRescoreView.as_view(),
         name="stage_rescore",
+    ),
+    path(
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/judge-screen/",
+        designer_views.StageJudgeScreenView.as_view(),
+        name="stage_judge_screen",
+    ),
+    path(
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/judge-screen/data/",
+        designer_views.StageJudgeScreenDataView.as_view(),
+        name="stage_judge_screen_data",
     ),
     path(
         "leagues/<str:abbrev>/rescue/stages/<int:pk>/element-types/",

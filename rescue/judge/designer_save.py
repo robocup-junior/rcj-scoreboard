@@ -1,0 +1,261 @@
+"""Saving the judge screen designer's work (spec D107, D108, D111).
+
+The stage's screen (what shows where, labels, links) is the stage's own. A Yes/No question that
+fills nothing is a *control* with rules, and those are the rule set's, shared by every stage on it:
+saving them writes ``RescueRuleSet.layout``, and what changes a score makes a new rule version
+(:func:`rescue.rules.models.version_hash`) the host then re-scores on purpose. The browser is never
+trusted: the posted screen goes through :func:`rescue.judge.screen.read` and
+:func:`rescue.judge.screen.link`, the posted controls are cut down to what a browser may set and
+checked like any other layout."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from django.db import transaction
+from django.urls import reverse
+from django.utils import timezone
+
+from core.models import tournament_tz
+from rescue.judge import designer_state, screen
+from rescue.judge.models import RescueJudgeScreen
+from rescue.rules import rescore
+from rescue.rules.layout import check as layout_check
+from rescue.rules.layout import model as layout_model
+from rescue.rules.models import RescueRuleSet, RescueStageRules, version_hash
+from rescue.rules.service import rule_set_for
+
+CONTROL_ID = re.compile(r"[A-Za-z0-9_.-]{1,60}")
+MAX_CONTROLS = 60
+MAX_RULES = 40
+MAX_ACTIONS = 10
+OPS = ("advance", "add", "set")
+STALE = "Someone saved after you opened it. Reload."
+
+
+class Refused(Exception):
+    """The save or preview is refused; ``message`` is the plain sentence the page shows."""
+
+    def __init__(self, message: str, status: int = 400):
+        super().__init__(message)
+        self.message, self.status = message, status
+
+
+def _scalar(value):
+    return value if value is None or isinstance(value, (bool, int, float, str)) else None
+
+
+def _actions(raw, what: str) -> list[dict]:
+    if not isinstance(raw, list) or len(raw) > MAX_ACTIONS:
+        raise Refused(f"A rule of “{what}” is malformed.")
+    out = []
+    for a in raw:
+        if not isinstance(a, dict) or a.get("op") not in OPS:
+            raise Refused(f"A rule of “{what}” does something we do not know.")
+        action = {"op": a["op"]}
+        if a["op"] != "advance":
+            action["input"] = _scalar(a.get("input"))
+            if a.get("field") is not None:
+                action["field"] = _scalar(a["field"])
+            action["n" if a["op"] == "add" else "value"] = _scalar(
+                a.get("n" if a["op"] == "add" else "value")
+            )
+        out.append(action)
+    return out
+
+
+def clean_controls(posted, stored: dict, nodes: dict) -> dict:
+    """The rule set's controls as the designer posted them, cut down to what a browser may set: a
+    new question's label and place (``per``) and every question's label and rules. What the rules
+    own (``fills``, ``closes_later``, an existing control's ``per``) is read from ``stored``.
+    Raises :class:`Refused` for a malformed one, a rule the evaluator cannot read, or the removal
+    of a control the rules need."""
+    if not isinstance(posted, dict) or len(posted) > MAX_CONTROLS:
+        raise Refused("The questions of this judge screen are malformed.")
+    out = {}
+    for cid, raw in posted.items():
+        if not isinstance(cid, str) or not CONTROL_ID.fullmatch(cid) or not isinstance(raw, dict):
+            raise Refused("A question of this judge screen is malformed.")
+        label = raw.get("label")
+        if not isinstance(label, str) or not label.strip() or len(label) > screen.LABEL_MAX:
+            raise Refused("Give every question a label.")
+        rules = raw.get("when") or []
+        if not isinstance(rules, list) or len(rules) > MAX_RULES:
+            raise Refused(f"The rules of “{label}” are malformed.")
+        old = stored.get(cid)
+        per = old.get("per") if old else raw.get("per")
+        if per not in ("round", "run"):
+            raise Refused(f"“{label}” is neither per round nor per run.")
+        out[cid] = {
+            # a new question fills nothing; the rules own what an old one fills
+            **(old or {"fills": None, "closes_later": False}),
+            "label": label.strip(),
+            "kind": "yesno",
+            "per": per,
+            "when": [
+                {"is": r.get("is"), "do": _actions(r.get("do"), label)}
+                for r in rules
+                if isinstance(r, dict) and isinstance(r.get("is"), bool)
+            ],
+        }
+        if len(out[cid]["when"]) != len(rules):
+            raise Refused(f"A rule of “{label}” says when, but not for which answer.")
+    for cid, old in stored.items():
+        if cid not in out and (old.get("fills") or old.get("closes_later")):
+            raise Refused(
+                f"“{old.get('label', cid)}” is needed by the rules and cannot be removed."
+            )
+    for cid, control in out.items():
+        for p in layout_check.must_fix(
+            layout_check._check_controls({"controls": {cid: control}}, nodes)
+        ):
+            raise Refused(p.message)
+    return out
+
+
+@dataclass
+class Draft:
+    layout: dict  # a read screen
+    controls: dict  # clean controls
+
+
+def read_draft(stage, payload: dict) -> Draft:
+    """The posted work as a :class:`Draft`, or :class:`Refused`."""
+    targets = screen.targets_for(stage)
+    controls = clean_controls(payload.get("controls"), targets.controls, targets.nodes)
+    try:
+        layout = screen.read(payload.get("layout"))
+    except screen.ScreenFormatError as error:
+        raise Refused(str(error)) from error
+    targets.controls = controls
+    for e in layout["elements"]:
+        link = e["link"]
+        if link and targets.what(link) not in screen.FITS.get(e["kind"], ()):
+            raise Refused(f"“{e['label']}” cannot be linked to that.")
+        if link and "control" in link and e["enter"] != "buttons":
+            raise Refused(
+                f"“{e['label']}” asks a question with rules, so it needs Yes and No buttons."
+            )
+    for c in layout["chips"]:
+        if c["link"] and targets.what(c["link"]) not in ("type", "ticks"):
+            raise Refused(f"The map chip “{c['label']}” cannot show that.")
+    return Draft(layout, controls)
+
+
+def tokens(row: RescueJudgeScreen, rule_set: RescueRuleSet) -> dict:
+    """What the page carries to tell a save over a newer one: when the screen and the rule set
+    were last saved."""
+    saved = row.updated_at  # None: an archived tournament's screen that was never stored
+    return {
+        "screen": saved.isoformat() if saved else "",
+        "rules": rule_set.updated_at.isoformat(),
+    }
+
+
+def kept_controls(stage, rule_set) -> list[str]:
+    """The controls the designer never removes: the rules' own, and the ones another stage's
+    screen on this rule set shows (by link or by id, which is how a template links them)."""
+    others = RescueJudgeScreen.objects.filter(
+        stage__in=RescueStageRules.objects.filter(rule_set=rule_set)
+        .exclude(stage=stage)
+        .values("stage")
+    )
+    used = {
+        key
+        for other in others
+        for e in (other.layout or {}).get("elements", [])
+        for key in (e.get("id"), (e.get("link") or {}).get("control"))
+    }
+    return sorted(used | set(designer_state.builtin_controls(rule_set.definition)))
+
+
+def _unusable_removals(stage, rule_set, removed: list[str]) -> None:
+    kept = kept_controls(stage, rule_set)
+    for cid in removed:
+        if cid in kept:
+            raise Refused(
+                f"The question “{cid}” is used by the rules or by another stage's judge screen, "
+                "so it cannot be removed."
+            )
+
+
+@dataclass
+class Saved:
+    saved_at: str  # "14:32 CET"
+    scores_changed: bool
+    tokens: dict
+
+
+@transaction.atomic
+def save(stage, payload: dict) -> Saved:
+    """Store the draft: the screen on the stage, changed controls on the rule set. Raises
+    :class:`Refused` (a save over a newer one is 409)."""
+    rule_set = RescueRuleSet.objects.select_for_update().get(pk=rule_set_for(stage).pk)
+    row = RescueJudgeScreen.objects.select_for_update().get(pk=screen.for_stage(stage).pk)
+    posted = payload.get("tokens") or {}
+    if posted != tokens(row, rule_set):
+        raise Refused(STALE, 409)
+    draft = read_draft(stage, payload)
+    targets = screen.targets_for(stage)
+    stored = targets.controls
+    _unusable_removals(stage, rule_set, [c for c in stored if c not in draft.controls])
+    targets.controls = draft.controls
+    layout = screen.link(draft.layout, targets)
+    must = [c for c in designer_state.checks(layout, targets) if c["level"] == "must"]
+    if must:
+        raise Refused(must[0]["text"] + " Fix it before saving.")
+    scores_changed = False
+    if draft.controls != stored:
+        before = version_hash(rule_set.definition, rule_set.layout)
+        rule_set.layout = layout_model.canonical(
+            {**rule_set.effective_layout(), "controls": draft.controls}
+        )
+        rule_set.save(update_fields=["layout", "updated_at"])
+        scores_changed = version_hash(rule_set.definition, rule_set.layout) != before
+    row.layout = layout
+    row.save(update_fields=["layout", "updated_at"])
+    when = timezone.localtime(row.updated_at, tournament_tz(stage.league.tournament))
+    return Saved(when.strftime("%H:%M %Z"), scores_changed, tokens(row, rule_set))
+
+
+def rescore_steps(rule_set: RescueRuleSet) -> list[dict]:
+    """Every stage on ``rule_set`` with the runs its re-score page would change: a rule change is
+    never re-scored silently, the host opens each page and confirms."""
+    links = rule_set.stage_links.select_related("stage__league__tournament")
+    return [
+        {
+            "name": f"{link.stage.league.abbrev} · {link.stage.name}",
+            "stale": rescore.stale_count(link.stage),
+            "url": reverse(
+                "rescue:stage_rescore",
+                kwargs={
+                    "slug": link.stage.league.tournament.slug,
+                    "abbrev": link.stage.league.abbrev,
+                    "pk": link.stage.pk,
+                },
+            ),
+        }
+        for link in links
+    ]
+
+
+def template_changes(row: RescueJudgeScreen, targets: screen.Targets, limit: int = 12) -> list[str]:
+    """What the library template this screen came from has that this screen does not (what
+    "Update" would bring), in a few plain lines."""
+    if row.template is None:
+        return []
+    theirs = screen.link(row.template.layout, targets)
+    mine = screen.resolved(row, targets)
+    have = {e["id"]: e for e in mine["elements"]}
+    lines = []
+    for e in theirs["elements"]:
+        if e["id"] not in have:
+            lines.append(f"New: {e['label'] or e['id']}")
+        elif have[e["id"]]["label"] != e["label"]:
+            lines.append(f"Renamed: {have[e['id']]['label']} → {e['label']}")
+    ours = {e["id"] for e in theirs["elements"]}
+    lines += [f"Removed: {e['label'] or e['id']}" for e in mine["elements"] if e["id"] not in ours]
+    chips = {c["id"] for c in mine["chips"]}
+    lines += [f"New map chip: {c['label']}" for c in theirs["chips"] if c["id"] not in chips]
+    return lines[:limit] + (["and more"] if len(lines) > limit else [])

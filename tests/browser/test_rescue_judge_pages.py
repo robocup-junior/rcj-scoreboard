@@ -1,0 +1,175 @@
+"""The judge pages' JavaScript: taps on the map, the server's number, what a reload keeps, a blocked
+start check, and the layout on a tablet and a phone. What the server does with a log is tested
+beside the views (rescue/tests/test_judge_views.py); nothing here checks a score by itself."""
+
+import re
+
+import pytest
+from django.conf import settings
+from django.test import Client
+from playwright.sync_api import expect
+
+from rescue.tests.judge_views_helpers import JudgedRun, judge_url
+from rescue.tests.line_map_helpers import line_doc
+
+#: What the judge has entered when a test starts: the checks done, the clock not started.
+FRESH = {
+    "v": 2,
+    "start": {"checks": {"name": "ok", "team": "ok", "robot": "ok"}},
+    "clock": {},
+    "inputs": {},
+    "controls": {},
+    "events": [],
+}
+
+
+@pytest.fixture
+def judged(db, context, live_server):
+    """A Line run (the map with two checkpoints) with the judge's page signed in."""
+    world = JudgedRun(Client())
+    cookie = world.client.cookies[settings.SESSION_COOKIE_NAME].value
+    context.add_cookies(
+        [{"name": settings.SESSION_COOKIE_NAME, "value": cookie, "url": live_server.url}]
+    )
+    return world
+
+
+def dead_end_map(world):
+    """The route runs out to a dead end and back: the speed bump is passed in two directions."""
+    world.map.definition = {
+        **line_doc(["h* h h dead_w"], {(1, 0): {"speedbump": 1}}),
+        "name": "Dead end",
+        "finished": True,
+    }
+    world.map.save()
+
+
+def open_page(page, world, name):
+    page.goto(judge_url(name, world.stage, world.run))
+    expect(page.locator("#judge-app .rj")).to_be_visible()
+
+
+def score(page):
+    return page.locator("[data-score]").first
+
+
+def settled(page):
+    """The server's number, once it has answered (not "…" or the dash)."""
+    expect(score(page)).to_have_text(re.compile(r"^-?\d+$"))
+    return score(page).inner_text()
+
+
+def test_a_tap_per_passage_direction_is_undone_and_a_reload_keeps_the_entries(page, judged):
+    dead_end_map(judged)
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    chips = page.locator(".rj-chip", has_text="Speed bump")
+    expect(chips).to_have_count(2)  # out to the dead end and back: one tap per direction
+
+    chips.nth(0).click()
+    chips.nth(1).click()
+    expect(chips.nth(0)).to_have_attribute("aria-pressed", "true")
+    expect(chips.nth(1)).to_have_attribute("aria-pressed", "true")
+    page.get_by_role("button", name=re.compile("Undo: Speed bump")).click()
+    expect(chips.nth(1)).to_have_attribute("aria-pressed", "false")
+    expect(chips.nth(0)).to_have_attribute("aria-pressed", "true")
+
+    settled(page)
+    page.reload()
+    expect(page.locator(".rj-chip", has_text="Speed bump").nth(0)).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    expect(page.locator(".rj-chip", has_text="Speed bump").nth(1)).to_have_attribute(
+        "aria-pressed", "false"
+    )
+
+
+def test_checkpoint_not_reached_changes_the_servers_number_and_reached_takes_it_back(page, judged):
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    before = settled(page)
+
+    page.get_by_role("button", name="✕ No").click()
+    expect(page.get_by_text("Robot moved on to the next checkpoint")).to_be_visible()
+    expect(score(page)).not_to_have_text(before)
+    after = settled(page)
+    assert after != before  # the lack of progress is the server's rule: the page only asks for it
+
+    page.get_by_role("button", name="✓ Yes").first.click()
+    expect(score(page)).to_have_text(before)
+
+
+def test_a_check_that_is_not_correct_blocks_the_run_until_it_is_fixed(page, judged):
+    open_page(page, judged, "start")
+    advance = page.get_by_role("button", name=re.compile("start scoring"))
+    page.get_by_role("button", name="Confirm all").click()
+    expect(advance).to_be_enabled()
+
+    page.get_by_role("button", name="Undo").first.click()
+    page.get_by_role("button", name="Not correct…").first.click()
+    page.get_by_role("button", name=re.compile("different from the team")).click()
+    expect(page.get_by_text("The run is blocked")).to_be_visible()
+    expect(advance).to_be_disabled()
+
+
+@pytest.mark.parametrize(
+    ("size", "name"),
+    [({"width": 1280, "height": 800}, "tablet"), ({"width": 390, "height": 844}, "phone")],
+)
+def test_the_pages_fit_the_screen_and_every_target_is_big_enough(page, judged, size, name):
+    judged.started(FRESH)
+    page.set_viewport_size(size)
+    for page_name in ("start", "scoring", "review"):
+        open_page(page, judged, page_name)
+        page.wait_for_timeout(300)
+        wide = page.evaluate(
+            "document.documentElement.scrollWidth - document.documentElement.clientWidth"
+        )
+        assert wide <= 0, f"{name} {page_name}: the page scrolls sideways by {wide}px"
+        small = page.evaluate(
+            """() => [...document.querySelectorAll('#judge-app button, #judge-app a.rj-btn')]
+              .filter((n) => n.offsetParent !== null)
+              .map((n) => [n.textContent.trim().slice(0, 30), n.getBoundingClientRect().height])
+              .filter(([, h]) => h < 47.5)"""
+        )
+        assert small == [], f"{name} {page_name}: targets under 48px: {small}"
+
+
+def test_design_mode_regions_are_buttons_that_choose_and_move_with_the_arrow_keys(page, judged):
+    """The designer draws the same renderer in design mode: every region is one Tab stop of
+    focusable buttons with a data-sel, the arrow keys move between them, Enter chooses."""
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    page.evaluate(
+        """() => {
+          const holder = document.createElement('div');
+          holder.id = 'design-holder';
+          document.body.prepend(holder);
+          window.chosen = [];
+          const bundle = JSON.parse(document.getElementById('judge-bundle').textContent);
+          delete bundle.run;
+          window.designView = RCJJudge.Renderer.create(holder, {
+            bundle, mode: 'design', device: 'land', onSelect: (s) => { window.chosen.push(s); window.designView.setSelection(s); },
+          });
+          window.designView.setPage('scoring');
+        }"""
+    )
+    regions = page.locator("#design-holder [data-sel]")
+    assert regions.count() > 8
+    roles = page.evaluate(
+        """() => [...document.querySelectorAll('#design-holder [data-sel]')]
+          .filter((n) => !n.matches('button')).map((n) => n.getAttribute('role'))"""
+    )
+    assert set(roles) == {"button"}
+    assert page.locator("#design-holder [data-sel][tabindex='0']").count() == 1  # one Tab stop
+
+    first = regions.first
+    first.focus()
+    page.keyboard.press("ArrowDown")
+    assert page.evaluate("document.activeElement.dataset.sel") != first.get_attribute("data-sel")
+    page.keyboard.press("Enter")
+    chosen = page.evaluate("window.chosen")
+    assert chosen and {"t", "id"} <= set(chosen[-1])
+    expect(page.locator("#design-holder .is-selected")).to_have_count(1)
+    page.keyboard.press("Escape")
+    assert page.evaluate("window.chosen.at(-1)") is None

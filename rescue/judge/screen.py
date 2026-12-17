@@ -316,7 +316,10 @@ def for_stage(stage):
     template = library.template_for(rule_set)
     row = RescueJudgeScreen(stage=stage)
     _apply(row, template, targets_for(stage))
-    row.save()
+    if (
+        not stage.league.tournament.is_archived
+    ):  # an archived tournament is read-only, even to a GET
+        row.save()
     return row
 
 

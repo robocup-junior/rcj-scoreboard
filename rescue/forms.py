@@ -403,6 +403,12 @@ class RescueRunForm(forms.ModelForm):
         if status == RescueRun.Status.NO_SHOW:
             # A team that did not come has no result, whatever the form carried.
             cleaned["score"] = cleaned["time_seconds"] = 0
+        elif self.instance.status == RescueRun.Status.NO_SHOW and (
+            "time_seconds" not in self.changed_data
+        ):
+            # The no-show's time is the run limit, not a result of its own: leaving the no-show
+            # starts from none.
+            cleaned["time_seconds"] = 0
         has_result = cleaned.get("score") or cleaned.get("time_seconds")
         moved = status and "status" in self.changed_data
         if moved:
