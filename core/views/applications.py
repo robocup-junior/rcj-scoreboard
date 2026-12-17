@@ -288,7 +288,8 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
             international=self.tournament.approval_mode == ApprovalMode.INTERNATIONAL,
             manages_volunteers=self.holds(Cap.VOLUNTEERS_MANAGE),
             retract_count=sum(person.retraction_requested_at is not None for person in people),
-            # The link to the viewer's volunteer items on the dashboard (``?todo=volunteers``).
+            # The link to the viewer's volunteer items on the dashboard (``?todo=volunteers``, for
+            # that visit alone).
             todo_count=open_count(self.tournament, self.staff, self.request.user),
             people=people,
             # One group per league of the first wish; the sport filter folds the others.

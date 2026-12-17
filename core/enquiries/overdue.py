@@ -5,6 +5,8 @@ with the reason. The reply's due time is the tournament's response time for enqu
 (``core.people.response_times``); an enquiry assigned after it went overdue keeps its assignee,
 who took it on knowing."""
 
+from django.db import transaction
+
 from core.activity.audit import audit_context
 from core.enquiries import access, service
 from core.enquiries.models import Enquiry
@@ -28,17 +30,23 @@ def release_overdue_assignments(tournament, now) -> int:
             continue
         if enquiry.assigned_at is not None and enquiry.assigned_at >= due:
             continue
-        holder = enquiry.assignee
-        enquiry.unassigned_from, enquiry.assignee = holder, None
-        with audit_context(additional_data={"reason": REASON}):
-            enquiry.save(update_fields=["assignee", "unassigned_from"])
-        local = due.astimezone(tz)
-        service.add_note(
-            enquiry,
-            None,
-            f"No longer assigned to {holder.get_full_name() or holder.email}: the reply was due "
-            f"{local:%a} {local.day} {local:%b}, {local:%H:%M}. Anyone who sees this enquiry may "
-            "answer it.",
-        )
+        with transaction.atomic():
+            # A reply sent since the list was read no longer waits: ``deliver_reply`` takes only
+            # the enquiry's row lock, not the tournament's.
+            locked = Enquiry.objects.select_for_update().filter(pk=enquiry.pk)
+            if not access.awaiting_reply(locked).values_list("pk", flat=True):
+                continue
+            holder = enquiry.assignee
+            enquiry.unassigned_from, enquiry.assignee = holder, None
+            with audit_context(additional_data={"reason": REASON}):
+                enquiry.save(update_fields=["assignee", "unassigned_from"])
+            local = due.astimezone(tz)
+            service.add_note(
+                enquiry,
+                None,
+                f"No longer assigned to {holder.get_full_name() or holder.email}: the reply was "
+                f"due {local:%a} {local.day} {local:%b}, {local:%H:%M}. Anyone who sees this "
+                "enquiry may answer it.",
+            )
         released += 1
     return released

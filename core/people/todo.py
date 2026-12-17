@@ -30,7 +30,7 @@ from __future__ import annotations
 from datetime import datetime
 from functools import cache, partial
 
-from django.db.models import Max, Q, Value
+from django.db.models import F, Max, Q, Value
 from django.db.models.fields.json import KT
 from django.db.models.functions import Coalesce
 from django.urls import reverse
@@ -50,6 +50,7 @@ from core.people.approvers import (
 from core.people.models import Person, share_leagues
 from core.roles import Cap
 from core.setup.todo import PHASE_SETUP, TodoContext, TodoItem
+from core.web.saved_filters import ONCE_PARAM
 
 _PREFIX = "volunteers:"
 #: The ``?todo=`` value that shows every volunteer item.
@@ -114,6 +115,12 @@ class _Viewer:
 
     def url(self, name: str, **kwargs) -> str:
         return reverse(f"tournament:{name}", kwargs={"slug": self.slug, **kwargs})
+
+
+def _row_url(viewer: _Viewer, tab: str, person) -> str:
+    """The person's row on the Applications tab ``tab``. The viewer's saved filter could hide the
+    row: an empty search turns it off for this visit alone (``?once=1``), and it stays saved."""
+    return f"{viewer.url(tab)}?q=&{ONCE_PARAM}=1#person-{person.pk}"
 
 
 def _item(
@@ -188,7 +195,7 @@ def _applications(ctx: TodoContext, viewer: _Viewer):
                 ),
                 hint=applied + ("Confirm or veto it." if held else "Approve or veto it."),
                 url=(
-                    f"{viewer.url(tab)}#person-{person.pk}"
+                    _row_url(viewer, tab, person)
                     if viewer.lists
                     else viewer.url("dashboard") + "#decide"
                 ),
@@ -312,13 +319,15 @@ def _retractions(ctx: TodoContext, viewer: _Viewer):
 def _changes(ctx: TodoContext, viewer: _Viewer):
     if not (viewer.approver and viewer.lists):
         return  # the Accepted tab settles a change
-    # A cheap superset of the changed ones; decidable_applications tells them for sure.
+    # A cheap superset of the changed ones; decidable_applications tells them for sure. Referee
+    # answers that differ from the decided copy hold every open referee row, also one whose change
+    # predates referee_answers_changed_at.
     unread_note = ~Q(application_note=Coalesce(KT("application_decided__note"), Value("")))
     changed = (
         ctx.tournament.people.filter(status=Person.Status.APPROVED)
         .filter(
             Q(wishes_changed_at__isnull=False)
-            | Q(referee_answers_changed_at__isnull=False)
+            | ~Q(referee_answers=F("referee_answers_decided"))
             | unread_note
         )
         .exclude(user=viewer.user)
@@ -356,7 +365,7 @@ def _changes(ctx: TodoContext, viewer: _Viewer):
                 person.pk,
                 title=f"{person.full_name} changed their application after it was accepted",
                 hint=f"Changed their {' and '.join(what)}{on}. Look at it on the Accepted tab.",
-                url=f"{viewer.url('applications_approved')}#person-{person.pk}",
+                url=_row_url(viewer, "applications_approved", person),
                 due=_due(ctx, "changes", since),
             ),
         )

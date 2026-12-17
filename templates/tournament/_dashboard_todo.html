@@ -1,8 +1,8 @@
-{% load ui picklist_tags %}{% comment %}
+{% load ui %}{% comment %}
   The to-do cards of the dashboard, one per league and one for the whole tournament. A card is open
   while something is needed from the viewer and folded otherwise; the browser remembers each card's
-  choice. Above them, the category filter (?todo=volunteers or one category of volunteer to-dos)
-  while the viewer has a volunteer to-do or the filter is on. Context: todo_groups, todo_filter,
+  choice. Above them, the category filter (?todo=volunteers or one category of volunteer to-dos, saved
+  per user) while the viewer has a volunteer to-do or the filter is on. Context: todo_groups, todo_filter,
   dates_in_past (core.views.tournament.TournamentDashboardView).
 {% endcomment %}
 {% if todo_groups or todo_filter.value %}
@@ -14,11 +14,7 @@
   {% endif %}
   <div id="todo-dashboard">
     {% if todo_filter.show %}
-      <form method="get" class="d-flex align-items-center gap-2 mb-2" data-todo-filter data-auto-submit>
-        <label>Show</label>
-        {% picklist "todo" todo_filter.choices selected=todo_filter.value single=True popover="Show" label="Show" id="todo-filter" %}
-        <button type="submit" class="btn btn-sm btn-outline-secondary" data-auto-submit-fallback>Filter</button>
-      </form>
+      {% include "_saved_filter_bar.html" with state=todo_filter.state chips=todo_filter.chips count_label=todo_filter.count_label controls="tournament/_todo_filter_controls.html" live=1 %}
     {% endif %}
     {% for group in todo_groups %}
       <div data-todo-league="{{ group.key }}">

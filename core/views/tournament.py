@@ -57,7 +57,14 @@ from core.scopes import (
 from core.setup import setup_templates, wizard
 from core.setup.apply_template import apply_template
 from core.setup.copy_tournament import copy_setup
-from core.setup.todo import TodoContext, build_panel, tournament_todo
+from core.setup.todo import (
+    State,
+    TodoContext,
+    build_panel,
+    split_by_state,
+    tournament_todo,
+    visible_items,
+)
 from core.sports import SPORTS_BY_KEY
 from core.teams.contact_retention import archive_tournament, contacts_to_purge
 from core.teams.contacts import linked_teams
@@ -81,9 +88,15 @@ from core.web.landing import (
     tournament_status,
 )
 from core.web.nav import NextUrlMixin
+from core.web.saved_filters import FilterSpec, filter_bar_context, resolve_filters
 
 #: How many upcoming calendar items the staff dashboard lists.
 NEXT_EVENTS = 5
+#: The dashboard's to-do filter (``?todo=``, one of ``core.people.todo.CATEGORIES``).
+TODO_FILTER = FilterSpec(
+    key="dashboard_todo",
+    fields={"todo": lambda raw: raw if raw in dict(volunteer_todo.CATEGORIES) else None},
+)
 
 
 class HomeView(TemplateView):
@@ -318,19 +331,20 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
 
     def _todo_groups(self):
         """Per league: what is left, what is done and what was dismissed (#386), and the
-        category filter (``?todo=<category>``: only those of ``core.people.todo``'s items), which
-        shows while the viewer has such an item or it is on.
+        category filter (:data:`TODO_FILTER`: only those of ``core.people.todo``'s items, saved per
+        user), which shows while the viewer has such an item or it is on.
 
         Leaves the dashboard only when every item of every league is done.
         """
         todo_ctx = TodoContext.load(self.tournament, staff=self.staff, user=self.request.user)
         started = todo_ctx.now >= todo_ctx.event_start
         grouped = tournament_todo(self.tournament, staff=self.staff, ctx=todo_ctx)
-        chosen = self.request.GET.get("todo", "")
-        only = chosen if chosen in dict(volunteer_todo.CATEGORIES) else ""
+        state = resolve_filters(self.request, self.tournament, TODO_FILTER)
+        only = state.values.get("todo", "")
+        labels = dict(volunteer_todo.CATEGORIES)
         todo_filter = {
             "value": only,
-            "label": dict(volunteer_todo.CATEGORIES).get(only, ""),
+            "label": labels.get(only, ""),
             "choices": [("", "All to-dos"), *volunteer_todo.CATEGORIES],
             "show": only
             or any(
@@ -339,6 +353,10 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
                 for item in items
             ),
         }
+        total = sum(
+            len(split_by_state(visible_items(items, self.staff))[State.OPEN])
+            for items in grouped.values()
+        )
         if only:
             grouped = {
                 league: [item for item in items if volunteer_todo.in_category(item, only)]
@@ -367,6 +385,14 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
                         "panel": panel,
                     }
                 )
+        todo_filter |= filter_bar_context(
+            TODO_FILTER,
+            state,
+            shown=sum(group["panel"].open_count for group in groups),
+            total=total,
+            noun="open to-do",
+            choices=(("todo", "Show", labels),),
+        )
         if all(group["panel"].all_done for group in groups):
             return [], todo_filter
         # A group with nothing open must not claim "Everything is done" while another has tasks.

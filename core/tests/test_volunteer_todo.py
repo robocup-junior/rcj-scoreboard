@@ -68,6 +68,11 @@ def _question(tournament, **fields):
     )
 
 
+def _row(name, tournament, person):
+    """The to-do link to ``person``'s row on the Applications tab ``name``."""
+    return _url(name, tournament) + f"?q=&once=1#person-{person.pk}"
+
+
 def _dashboard_keys(client, tournament, **query):
     """The keys of the open to-dos the dashboard shows, in their order."""
     response = client.get(_url("dashboard", tournament), query)
@@ -102,7 +107,7 @@ def test_each_application_is_an_item_for_those_who_decide_it(tournament, host):
     assert not _volunteer_items(tournament, referees[0].user)
     item = soccers[_key("applications", referees[0])]
     assert item.title == "Application from Ada Byron waits for your decision"
-    assert item.url == _url("applications", tournament) + f"#person-{referees[0].pk}"
+    assert item.url == _row("applications", tournament, referees[0])
     # An approval group member decides on the dashboard: no Volunteer applications page.
     assert all(i.url.endswith("#decide") for i in _volunteer_items(tournament, member).values())
 
@@ -120,11 +125,21 @@ def test_a_held_application_waits_only_for_the_side_that_confirms_it(tournament,
     assert set(_volunteer_items(tournament, host)) == {_key("applications", waiting)}
     items = _volunteer_items(tournament, committee)
     assert set(items) == {_key("held", held), _key("applications", waiting)}
-    assert items[_key("held", held)].url == (
-        _url("applications_held", tournament) + f"#person-{held.pk}"
-    )
+    assert items[_key("held", held)].url == _row("applications_held", tournament, held)
     # Its hold ends when the other side has not answered: that is when it is due.
     assert items[_key("held", held)].due == held.hold_until
+
+
+def test_an_application_link_shows_the_row_through_the_saved_filter(tournament, host, host_client):
+    person = make_applicant(tournament=tournament, last_name="Byron")
+    applications = _url("applications", tournament)
+    host_client.get(applications, {"q": "Nobody"})  # the host's saved filter hides the row
+    assert person not in host_client.get(applications).context["people"]
+
+    url = _volunteer_items(tournament, host)[_key("applications", person)].url
+
+    assert person in host_client.get(url).context["people"]
+    assert person not in host_client.get(applications).context["people"]  # still saved
 
 
 def test_volunteer_items_sort_by_due_time_inside_their_urgency_group(tournament, host, host_client):
@@ -263,7 +278,11 @@ def test_the_category_filter_keeps_only_that_category(tournament, host_client):
     assert _dashboard_keys(host_client, tournament, todo="volunteers") == [question, application]
     assert _dashboard_keys(host_client, tournament, todo="applications") == [application]
     assert _dashboard_keys(host_client, tournament, todo="enquiries") == [question]
+    # Saved: the next visit restores it; a link's ``once=1`` filter does not replace it.
+    assert _dashboard_keys(host_client, tournament, todo="applications", once=1) == [application]
+    assert _dashboard_keys(host_client, tournament) == [question]
     assert _dashboard_keys(host_client, tournament, todo="nonsense") == everything
+    assert _dashboard_keys(host_client, tournament) == everything
 
 
 def _name(user):
@@ -404,6 +423,33 @@ def test_the_timed_job_frees_an_enquiry_whose_assignee_let_it_go_overdue(
     assert (overdue.assignee, overdue.unassigned_from) == (host, None)
 
 
+def test_the_timed_job_keeps_the_assignee_of_an_enquiry_answered_meanwhile(tournament, monkeypatch):
+    soccer = make_caller("soccer.committee", tournament)
+    now = timezone.now()
+    enquiry = _question(tournament)
+    message = enquiry.messages.get()
+    message.created_at = now - timedelta(days=3)  # the reply was due a day ago
+    message.save(update_fields=["created_at"])
+    enquiry.assignee, enquiry.assigned_at = soccer, now - timedelta(days=3)
+    enquiry.save(update_fields=["assignee", "assigned_at"])
+    due = response_times.due
+
+    def answered_meanwhile(*args, **kwargs):
+        # deliver_reply, which takes only the enquiry's row lock, ends the wait after the timed
+        # job read the list.
+        answered = Enquiry.objects.get(pk=enquiry.pk)
+        answered.awaits_staff = False
+        answered.save(update_fields=["awaits_staff"])
+        return due(*args, **kwargs)
+
+    monkeypatch.setattr(response_times, "due", answered_meanwhile)
+    run_timed_work(tournament, now)
+
+    enquiry.refresh_from_db()
+    assert enquiry.assignee == soccer
+    assert not enquiry.messages.filter(kind=EnquiryMessage.Kind.NOTE).exists()
+
+
 def test_a_request_to_retract_is_an_item_for_those_who_may_delete_the_application(tournament, host):
     soccer = make_caller("soccer.committee", tournament)
     person = make_applicant(tournament=tournament, status=Person.Status.APPROVED, last_name="Byron")
@@ -432,7 +478,7 @@ def test_an_accepted_volunteer_who_changes_their_note_is_an_item_for_the_approve
     assert item.title == f"{volunteer.full_name} changed their application after it was accepted"
     assert item.hint.startswith("Changed their note on ")
     assert item.due == volunteer.note_changed_at + timedelta(days=7)
-    assert item.url == _url("applications_approved", tour) + f"#person-{volunteer.pk}"
+    assert item.url == _row("applications_approved", tour, volunteer)
     # A group member decides on the dashboard: the Accepted tab, which settles a change, is not
     # theirs.
     assert not _volunteer_items(tour, member)
@@ -463,6 +509,10 @@ def test_changed_referee_answers_stay_an_item_after_another_committee_saves_the_
     item = _volunteer_items(tour, host)[_key("changes", person)]
     assert item.hint.startswith("Changed their referee answers on ")
     assert item.due == person.referee_answers_changed_at + timedelta(days=7)
+    # Answers changed before their change time was kept still have their item.
+    person.referee_answers_changed_at = None
+    person.save(update_fields=["referee_answers_changed_at"])
+    assert _key("changes", person) in _volunteer_items(tour, host)
 
 
 def test_the_applications_page_links_to_the_viewers_volunteer_items(tournament, host_client):
@@ -472,5 +522,5 @@ def test_the_applications_page_links_to_the_viewers_volunteer_items(tournament, 
     page = host_client.get(_url("applications", tournament))
 
     assert page.context["todo_count"] == 2
-    link = f'href="{_url("dashboard", tournament)}?todo=volunteers#todo-dashboard"'
+    link = f'href="{_url("dashboard", tournament)}?todo=volunteers&amp;once=1#todo-dashboard"'
     assert link in page.content.decode()

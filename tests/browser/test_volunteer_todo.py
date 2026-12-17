@@ -39,7 +39,7 @@ def test_a_skipped_notice_keeps_its_note_and_whom_it_asks_on_the_dashboard(
     expect(link).to_be_visible()
     link.click()
 
-    page.wait_for_url(re.compile(r"\?todo=volunteers#todo-dashboard$"))
+    page.wait_for_url(re.compile(r"\?todo=volunteers&once=1#todo-dashboard$"))
     item = page.locator('[data-todo-key^="volunteers:notices:"]')
     expect(item).to_contain_text("Dan Declined")
     expect(item.locator(".todo-hint")).to_contain_text(
