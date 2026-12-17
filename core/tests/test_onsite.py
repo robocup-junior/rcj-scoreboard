@@ -90,7 +90,18 @@ def test_a_check_in_outside_the_stated_days_is_kept_with_a_warning(tour, volunte
     }
 
 
-def test_a_voucher_is_given_once_a_day(tour, volunteer, host):
+def test_check_in_without_a_registration_point_blocks_vouchers(tour, volunteer, host):
+    shown = host.get(_everyone(tour), {"view": "onsite"})
+    _desk(host, tour, action="voucher", person=volunteer.pk)
+    assert not VoucherIssue.objects.filter(person=volunteer).exists()
+    assert not shown.context["rows"][0].voucher_offered
+
+
+def test_vouchers_only_allows_one_voucher_per_day(tour, volunteer, host):
+    tour.checkin_enabled = False
+    tour.save(update_fields=["checkin_enabled"])
+    shown = host.get(_everyone(tour), {"view": "onsite"})
+    assert shown.context["rows"][0].voucher_offered
     posted = {"action": "voucher", "person": volunteer.pk, "day": _day(tour, 0).isoformat()}
     _desk(host, tour, **posted)
     assert "already" in _desk(host, tour, **posted)
@@ -125,8 +136,9 @@ def test_the_voucher_comes_after_the_registration_desk(tour, volunteer, host):
     )
     assert not VoucherIssue.objects.exists()
     _desk(host, tour, action="checkin", person=volunteer.pk, point=desk.pk, day=day)
-    [row] = desk_rows(tour, [desk, lunch], _day(tour, 0))
-    assert row.voucher_offered and not desk_rows(tour, [desk], _day(tour, 1))[0].voucher_offered
+    [row] = desk_rows(tour, [desk, lunch], _day(tour, 0), desk=desk)
+    [tomorrow] = desk_rows(tour, [desk], _day(tour, 1), desk=desk)
+    assert row.voucher_offered and not tomorrow.voucher_offered
     _desk(host, tour, action="voucher", person=volunteer.pk, day=day)
     assert VoucherIssue.objects.get(person=volunteer).day == _day(tour, 0)
 
@@ -167,7 +179,9 @@ def test_a_day_without_points_lists_volunteers_and_filter_links_keep_the_day(tou
     assert host.get(_everyone(tour) + chip["remove_url"]).context["day_value"] == day
 
 
-def test_who_never_arrived_is_offered_as_no_show_from_the_second_day(tour, volunteer):
+def test_who_never_arrived_is_offered_as_no_show_from_the_second_day(
+    tour, volunteer, django_assert_max_num_queries
+):
     point = CheckinPoint.objects.create(tournament=tour, name="Arrival")
     here = make_volunteer(tour)
     Checkin.objects.create(point=point, person=here, day=tour.start_date)
@@ -177,10 +191,12 @@ def test_who_never_arrived_is_offered_as_no_show_from_the_second_day(tour, volun
 
     def offered(day):
         now = datetime.datetime.combine(day, datetime.time(12), tzinfo=tz)
-        return {row.person.pk for row in desk_rows(tour, [point], day, now=now) if row.no_show}
+        rows = desk_rows(tour, [point], day, desk=point)
+        return onsite.no_show_ids(rows) if onsite.no_show_offered(tour, now) else set()
 
     assert offered(_day(tour, 0)) == set()
-    assert offered(_day(tour, 1)) == {volunteer.pk}
+    with django_assert_max_num_queries(7):
+        assert offered(_day(tour, 1)) == {volunteer.pk}
     assert Person.objects.filter(pk=volunteer.pk).exists()  # offered, never marked by itself
 
 
