@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+
+{% block title %}Map builders · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  <a href="/">Home</a><span class="sep">/</span><span class="cur">Map builders</span>
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div>
+    <div class="eyebrow">rescue · no sign-in</div>
+    <h1>Map builders</h1>
+    <div class="sub">
+      Draw a RoboCupJunior Rescue map, keep it as a file and take it home. You don't need an account or a tournament.
+    </div>
+  </div>
+</div>
+
+<div class="page">
+  <div class="start-grid">
+    <section class="panel">
+      <div class="panel-head"><h2 class="panel-title">Rescue Line map builder</h2></div>
+      <div class="panel-body">
+        <p>Lay out tiles, the evacuation zone with its walls and the elements on them, and see the route the line takes. Your map is kept in your browser; nothing is stored on this server.</p>
+        <a class="btn btn-primary" href="{% url 'rescue_public:line' %}">Build a Line map</a>
+      </div>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2 class="panel-title">Rescue Maze map builder</h2></div>
+      <div class="panel-body">
+        <p>Draw walls and floors and place victims, checkpoints and tiles, with the checks a maze needs. Your map is kept in your browser; nothing is stored on this server.</p>
+        <a class="btn btn-primary" href="{% url 'rescue_public:maze' %}">Build a Maze map</a>
+      </div>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2 class="panel-title">Rescue Simulation worlds</h2></div>
+      <div class="panel-body">
+        <p>Simulation worlds are built in the Erebus World Editor, which belongs to the simulator and always matches its version.</p>
+        <a class="btn" href="{{ erebus_url }}" target="_blank" rel="noopener">Open the Erebus World Editor</a>
+      </div>
+    </section>
+  </div>
+  <p class="muted mt-3">A map you export is a file you can import into a tournament's Maps page, here or on another scoreboard, and open again in these builders.</p>
+</div>
+{% endblock %}

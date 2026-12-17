@@ -1,12 +1,12 @@
 import pytest
 
-from rescue.rules.graph import model
-from rescue.rules.graph.catalogue import (
+from core.rule_graph import model
+from core.rule_graph.catalogue import (
     can_connect,
     port_of,
     ports_of,
 )
-from rescue.rules.graph.units import parse_decimal
+from core.rule_graph.units import parse_decimal
 from rescue.tests.graph_builder import new_node
 
 INPUTS = {"tick", "ticks", "count", "capped", "list", "time"}
