@@ -14,6 +14,7 @@ from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.views.generic import View
 
+from core.concurrency import Stale, check_token
 from core.mixins import CapabilityRequiredMixin
 from core.models import League, tournament_tz
 from core.numbering import natural_name_key
@@ -282,13 +283,22 @@ class MatchResultJSONView(MatchMixin, CapabilityRequiredMixin, View):
 
     def post(self, request, *args, **kwargs):
         match = self.get_match()
-        edit_url = self.edit_url(match)
-        if match.status != Match.Status.SCHEDULED:
+        try:
+            return self._save(request, match)
+        except Stale as exc:
+            # The row keeps the typed score and links the newest version in a new tab.
             return JsonResponse(
-                {"ok": False, "reason": "terminal", "edit_url": edit_url}, status=409
+                {
+                    "ok": False,
+                    "reason": "stale",
+                    "message": str(exc),
+                    "edit_url": self.edit_url(match),
+                    "current": current_state(exc.obj),
+                },
+                status=409,
             )
-        if not (match.home_team_id and match.away_team_id):
-            return invalid_response({"__all__": ["match has unresolved placeholders"]})
+
+    def _save(self, request, match):
         body = parse_json_body(request)
         if body is None:
             return invalid_response({"__all__": ["malformed body"]})
@@ -297,6 +307,12 @@ class MatchResultJSONView(MatchMixin, CapabilityRequiredMixin, View):
         home_points, away_points = parse_optional_points(body, errors)
         if errors:
             return invalid_response(errors)
+        check_token(match, version)
+        # The grid offers Save on scheduled rows only, so another status means the row changed.
+        if match.status != Match.Status.SCHEDULED:
+            raise Stale(match)
+        if not (match.home_team_id and match.away_team_id):
+            return invalid_response({"__all__": ["match has unresolved placeholders"]})
 
         # Soft checks (#433): the client shows the messages and resends with ``confirm``.
         warnings = result_warnings(
@@ -332,16 +348,7 @@ class MatchResultJSONView(MatchMixin, CapabilityRequiredMixin, View):
             extra_filters=SCHEDULED_WITH_TEAMS,
             audit_extra=confirmation_audit([w["code"] for w in warnings]),
         ):
-            current = Match.objects.get(pk=match.pk)
-            return JsonResponse(
-                {
-                    "ok": False,
-                    "reason": "conflict",
-                    "edit_url": edit_url,
-                    "current": current_state(current),
-                },
-                status=409,
-            )
+            raise Stale(Match.objects.get(pk=match.pk))
         unlocked = []
         propagation_failed = not resolve_downstream_placeholders_best_effort(
             match, actor=request.user, expected_feeder_version=match.version, unlocked=unlocked
