@@ -6,16 +6,22 @@ import pytest
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
+from django.urls import reverse
 
 from core.forms.volunteer import VolunteerForm
+from core.models import EventCategory
 from core.people.league_limits import NO_LEAGUE, field_name, no_limit_name, set_league_limit
 from core.people.service import grantable_keys, permission_role
 from core.roles import Cap
 from core.scopes import staff_snapshot
 from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
+from core.tests.item_people_helpers import _url
 from core.tests.person_page_helpers import person_url, post_person_page
 from documents.review_mail import docs_managers
 from interviews.assign import interviewer_users
+from soccer.models import Match
+from soccer.tests.factories import MatchFactory
+from tests.audit_guard import unlogged_writes
 from tests.helpers import give_permission, make_caller
 
 pytestmark = pytest.mark.django_db
@@ -41,6 +47,40 @@ def test_limited_role_counts_only_in_its_leagues():
     assert Cap.RESULTS_ENTER in snapshot.caps(mine)
     assert Cap.RESULTS_ENTER not in snapshot.caps(other)
     assert Cap.RESULTS_ENTER not in snapshot.caps(sport="soccer")
+
+
+def test_limited_organizer_gets_the_match_controls_of_its_league(client, tournament, host):
+    mine = LeagueFactory(tournament=tournament, league_type="soccer")
+    LeagueFactory(tournament=tournament, league_type="soccer")
+    match = MatchFactory(stage__league=mine)
+    with unlogged_writes("test data: a reported match"):
+        Match.objects.filter(pk=match.pk).update(
+            status=Match.Status.COMPLETED, home_goals=3, away_goals=1
+        )
+    user, _ = _limited_holder(tournament, [mine], by=host)
+    client.force_login(user)
+    url = reverse("soccer:match_edit", kwargs={"slug": tournament.slug, "number": match.number})
+    page = client.get(url).content.decode()
+    assert "Reopen match" in page
+    assert 'class="card-header">Referees<' in page
+
+
+def test_a_need_saved_with_the_old_committee_name_keeps_its_role(host_client, tournament):
+    category = EventCategory.objects.filter(tournament=tournament).first()
+    old = {"role": KEY, "label": "Soccer committee", "count": 1}
+    with unlogged_writes("test data: a need saved before core.0004"):
+        EventCategory.objects.filter(pk=category.pk).update(needs=[old])
+    response = host_client.post(
+        _url("event_categories", tournament),
+        {
+            f"label_{category.pk}": category.label,
+            f"need_label_{category.pk}": ["Soccer committee"],
+            f"need_count_{category.pk}": ["1"],
+        },
+    )
+    assert response.status_code == 302
+    category.refresh_from_db()
+    assert category.needs == [old]
 
 
 def test_unlimited_role_counts_in_every_league():
