@@ -5,7 +5,8 @@ Organizers edit every role, and create or delete them. The committee of a sport 
 roles. Creating and deleting roles stays with organizers (:func:`core.people.service.may_edit_roles`).
 """
 
-from core.people.service import may_edit_roles
+from collections.abc import Callable
+
 from core.roles import Cap, Sport
 from core.scopes import staff_snapshot
 
@@ -24,17 +25,19 @@ def opens_roles_page(snapshot) -> bool:
     return snapshot.everything or bool(committee_sports(snapshot))
 
 
-def _committee_sports(user, tournament) -> set[str]:
-    """The sports whose committee ``user`` sits on in ``tournament``."""
-    return committee_sports(staff_snapshot(user, tournament))
+def _role_editor(snapshot) -> Callable[[object], bool]:
+    """The test of whether the holder of ``snapshot`` may edit a role: every role for an
+    organizer (:func:`core.people.service.may_edit_roles`), else the roles of the sports whose
+    committee they sit on. A role of no sport is the organizers' alone."""
+    if snapshot.everything:
+        return lambda role: True
+    sports = committee_sports(snapshot)
+    return lambda role: role.decided_by_sport in sports
 
 
 def may_edit_role(user, tournament, role) -> bool:
     """Whether ``user`` may change ``role``'s description and requirements."""
-    if may_edit_roles(user, tournament):
-        return True
-    sport = role.decided_by_sport
-    return bool(sport) and sport in _committee_sports(user, tournament)
+    return _role_editor(staff_snapshot(user, tournament))(role)
 
 
 def may_edit_any_role(user, tournament) -> bool:
@@ -45,8 +48,5 @@ def may_edit_any_role(user, tournament) -> bool:
 def editable_role_ids(user, tournament) -> set[int]:
     """The ids of the roles ``user`` may edit: all of them for an organizer, else those of the
     sports whose committee they sit on."""
-    roles = list(tournament.roles.select_related("league"))
-    if may_edit_roles(user, tournament):
-        return {role.pk for role in roles}
-    sports = _committee_sports(user, tournament)
-    return {role.pk for role in roles if role.decided_by_sport in sports}
+    may_edit = _role_editor(staff_snapshot(user, tournament))
+    return {role.pk for role in tournament.roles.select_related("league") if may_edit(role)}
