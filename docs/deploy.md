@@ -173,19 +173,23 @@ Some of the release notes below say a change lives in core `0001_initial` until 
 That was the old practice. Now a PR with model changes adds one new migration per app, and migrations on `main`
 stay as they are (AGENTS.md § Migrations).
 
-## Notes for the Cvent registration release (Shape 7)
+## Notes for the Cvent registration release (Prehistoriq shape 7)
 
-Migration core `0010_registration` adds the `core_registrationcase` table and two columns on
-`core_person` (`registration_support`, `symposium_attending`). Both columns default to false in
-the database, so code that does not know them can still add people.
+This release tracks where an accepted volunteer of an international tournament stands with their
+RoboCup registration in Cvent, one registration case per volunteer. Migration core
+`0010_registration` adds the `core_registrationcase` table and two columns on `core_person`
+(`registration_support`, `symposium_attending`). Both columns default to false in the database,
+so code that does not know them can still add people.
 
-To go back, roll forward (AGENTS.md § Migrations). The revert PR restores the old code and adds a
+To go back, roll forward (AGENTS.md § Migrations). A revert PR restores the old code and adds a
 core migration that drops the table and the two columns; `makemigrations core` on the restored
-models writes it. The deploy's `migrate` runs it before gunicorn starts, and it deletes the cases
-and the volunteers' two answers. Do not revert without that migration. Django deletes a person's
-case in Python (`on_delete=CASCADE`), and the foreign key in the database has no `ON DELETE`, so
-the old code, which does not know about cases, cannot delete a person who has one, nor their
-application or their tournament.
+models writes it. The `migrate` that `scripts/start-web.sh` runs at container start applies it
+before gunicorn starts, and it deletes the registration cases (rows in `core_registrationcase`)
+and the volunteers' answers in `registration_support` and `symposium_attending`. Do not revert
+without that migration. Django deletes a person's registration case in Python
+(`on_delete=CASCADE`), and the foreign key in the database has no `ON DELETE`, so the code from
+before this release, which does not know about registration cases, cannot delete a person who has
+one, nor delete their volunteer application or the tournament they belong to.
 
 ## Notes for the backups release (#644)
 
