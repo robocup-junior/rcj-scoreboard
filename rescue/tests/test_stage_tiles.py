@@ -304,7 +304,9 @@ def test_saving_a_relinked_tile_clears_its_relink_note(tab):
     assert gap.lost_links == GAP and shown(client.get(url)) == ["Gap", "Straight"]
     assert client.get(url).context["relink"] == 1
     edit = page("map_tile_edit", stage, map_, tile=gap.pk)
-    assert "which the stage's rules lack" in client.get(edit).content.decode()
+    form_page = client.get(edit)
+    assert "which the stage's rules lack" in form_page.content.decode()
+    assert "in_gap" not in dict(form_page.context["form"].fields["link_inputs"].choices)
     edit_post(client, edit)
     gap.refresh_from_db()
     assert gap.lost_links == []
@@ -335,7 +337,7 @@ def test_ticked_tiles_get_a_label_added_or_removed_at_once(tab):
     client.post(url, {"action": "label_remove", "tiles": ids[:1], "label": "New label"})
     labels = [("New label" in t.labels) for t in mine(stage).order_by("pk")]
     assert labels == [False, True]
-    assert library.library_rows().filter(labels__contains=["New label"]).count() == 0
+    assert not [t for t in library.library_rows() if "New label" in t.labels]
 
 
 def test_a_copy_is_a_drawn_tile_and_update_from_library_replaces_an_edited_one(tab):

@@ -17,12 +17,9 @@ from __future__ import annotations
 
 import copy
 from dataclasses import dataclass, field
-from functools import reduce
-from operator import or_
 
 from auditlog.context import disable_auditlog
 from auditlog.models import LogEntry
-from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
 
@@ -77,7 +74,9 @@ def with_labels(queryset, labels):
     """``queryset`` narrowed to the tiles carrying any of ``labels`` (none given: all of them)."""
     if not labels:
         return queryset
-    return queryset.filter(reduce(or_, (Q(labels__contains=[label]) for label in labels)))
+    wanted = set(labels)  # in Python: SQLite (the dev database) has no JSON contains lookup
+    ids = [pk for pk, have in queryset.values_list("pk", "labels") if wanted.intersection(have)]
+    return queryset.filter(pk__in=ids)
 
 
 def layout_of(stage) -> dict | None:
@@ -97,7 +96,9 @@ def layout_of(stage) -> dict | None:
 def link_inputs(stage) -> list[dict]:
     """The inputs a tile of ``stage`` may link to: its current rules' (``{"id", "name"}``)."""
     link = RescueStageRules.objects.select_related("rule_set").filter(stage=stage).first()
-    return library.link_choices([link.rule_set] if link else [])
+    if link is None or layout_of(stage) is None:  # no rules, or rules nothing can read
+        return []
+    return library.link_choices([link.rule_set])
 
 
 def _lost(cleared) -> list[dict]:
@@ -118,7 +119,7 @@ def _from_site(tile: RescueTileDesign, site: RescueTileDesign, layout, taken: se
     tile.name = library.unique_name(site.name, taken)
     taken.add(tile.name.lower())
     tile.links, tile.lost_links = linked.kept, _lost(linked.cleared)
-    tile.source, tile.edited = site, False
+    tile.source, tile.origin, tile.edited = site, site.pk, False
     tile.source_hash = library.content_hash(vars(site))
 
 
@@ -170,7 +171,7 @@ def copy_stage(source_stage, stage, *, actor=None) -> int:
     """Give ``stage`` a copy of every tile of ``source_stage`` with its edits (a copied tournament
     keeps its stages' tiles), in place of what it holds. One summary entry; returns how many."""
     with disable_auditlog():
-        rows(stage).delete()
+        replaced, _ = rows(stage).delete()
     fields = [
         f.attname
         for f in RescueTileDesign._meta.concrete_fields
@@ -185,7 +186,8 @@ def copy_stage(source_stage, stage, *, actor=None) -> int:
     summarize(
         stage,
         f"{len(made)} tile{'s' if len(made) != 1 else ''} copied with the stage "
-        f"from {source_stage.league.tournament.name}",
+        f"from {source_stage.league.tournament.name}"
+        + (f" (they replace the {replaced} loaded when the stage was made)" if replaced else ""),
         actor=actor,
     )
     return len(made)

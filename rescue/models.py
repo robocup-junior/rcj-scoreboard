@@ -552,6 +552,9 @@ class RescueTileDesign(models.Model):
     source = models.ForeignKey(
         "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="copies"
     )
+    #: The library tile's id this copy was made from. Unlike ``source`` it stays when that tile is
+    #: deleted, so a map saved with the tile still finds the copy under the same palette id.
+    origin = models.PositiveIntegerField(null=True, blank=True)
     name = models.CharField(max_length=120)
     kind = models.CharField(max_length=10, choices=Kind.choices)
     role = models.CharField(max_length=16, choices=Role.choices, default=Role.NORMAL)

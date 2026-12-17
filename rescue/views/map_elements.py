@@ -295,7 +295,7 @@ def line_builder_context(stage, document, *, map_row, locked, user) -> dict:
 def _label_picker(designs: list[dict], start: list[str]) -> dict:
     """The context of the Map tab's label filter pick list: every label of the tiles offered, ticked
     on ``start``."""
-    names = sorted({label for d in designs for label in d["labels"]}, key=str.lower)
+    names = sorted({*start, *(label for d in designs for label in d["labels"])}, key=str.lower)
     return {"tile_label_choices": [(n, n) for n in names], "tile_labels": start}
 
 

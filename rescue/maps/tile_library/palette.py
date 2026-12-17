@@ -29,7 +29,7 @@ TILE_PICTURES = "images/rescue/line/tiles/"
 
 
 def key_of(design: RescueTileDesign) -> str:
-    return f"lib-{design.source_id or design.pk}"
+    return f"lib-{design.origin or design.pk}"
 
 
 def document_paths(paths: dict) -> dict:

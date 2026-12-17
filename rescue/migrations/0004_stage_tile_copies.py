@@ -79,6 +79,7 @@ def give_stages_their_tiles(apps, schema_editor):
                 Tile(
                     stage=stage,
                     source=site,
+                    origin=site.pk,
                     name=_free(site.name, taken),
                     **{f: copy.deepcopy(getattr(site, f)) for f in CONTENT if f != "name"},
                     links=kept,
@@ -155,6 +156,11 @@ class Migration(migrations.Migration):
                 related_name="copies",
                 to="rescue.rescuetiledesign",
             ),
+        ),
+        migrations.AddField(
+            model_name="rescuetiledesign",
+            name="origin",
+            field=models.PositiveIntegerField(blank=True, null=True),
         ),
         migrations.AddField(
             model_name="rescuetiledesign",

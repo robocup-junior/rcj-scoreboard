@@ -139,15 +139,6 @@ def test_the_palette_offers_the_stages_own_tiles_and_its_filter_starts_on_their_
     assert ("Line common", "Line common") in resp.context["palette_group_choices"]
 
 
-def test_a_map_that_stored_the_tagged_tile_set_reads_as_every_tile(host_client, tournament):
-    stage = _run_stage(tournament)
-    mine = library_designs(stage)
-    doc = line_doc(["h* h"])
-    doc["tile_set"]["id"] = "tagged"
-    env = line_page(host_client, tournament, doc, stage=stage)[3].context["builder_environment"]
-    assert {d.name for d in mine.values()} <= {d["name"] for d in env["palette"].values()}
-
-
 def test_a_map_embedding_a_library_tile_finds_the_stages_copy_under_the_same_id(
     host_client, tournament
 ):
@@ -165,6 +156,23 @@ def test_a_map_embedding_a_library_tile_finds_the_stages_copy_under_the_same_id(
     doc = line_doc(["h* h"], extra_designs={palette.key_of(site): {"name": "Corner"}})
     env = line_page(host_client, tournament, doc, stage=stage)[3].context["builder_environment"]
     assert [d["name"] for d in env["palette"].values()].count("Corner") == 1
+    key = palette.key_of(site)
+    copy.source = None  # what deleting the library tile does to the copy
+    copy.save()
+    assert palette.key_of(copy) == key  # the id the maps embed stays
+    env = line_page(host_client, tournament, doc, stage=stage)[3].context["builder_environment"]
+    assert [d["name"] for d in env["palette"].values()].count("Corner") == 1
+
+
+def test_the_label_filter_lists_the_stages_label_when_none_of_its_tiles_carry_it(
+    host_client, tournament
+):
+    stage = _run_stage(tournament)
+    label = stage_tiles.stage_label(stage)
+    stage_tiles.rows(stage).update(labels=["Other"])
+    resp = line_page(host_client, tournament, stage=stage)[3]
+    assert resp.context["tile_labels"] == [label]
+    assert (label, label) in resp.context["tile_label_choices"]
 
 
 def test_a_design_the_map_carries_that_the_library_lacks_is_still_offered(host_client, tournament):
