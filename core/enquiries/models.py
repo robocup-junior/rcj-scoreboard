@@ -97,7 +97,7 @@ class EnquiryMessage(models.Model):
     from_email = models.EmailField(blank=True)
     #: Plain text, always: what came by e-mail is never kept as HTML.
     body = models.TextField()
-    #: An inbound e-mail's Message-ID (so it is stored once); a reply's own, which is signed.
+    #: An inbound Message-ID or, if missing, a local IMAP UID key. A reply's own ID is signed.
     message_id = models.CharField(max_length=255, blank=True, db_index=True)
     #: How many attachments of an inbound e-mail were not kept.
     attachments_dropped = models.PositiveSmallIntegerField(default=0)

@@ -205,13 +205,20 @@ def test_the_staff_see_what_a_volunteer_answered(host_client, tournament):
 def test_the_privacy_step_follows_the_confirmation(client, volunteer, public_tournament):
     assert _privacy_step(client, public_tournament)["action"][0] == "tournament:volunteer_form"
 
-    _confirmed(public_tournament, volunteer)
-    assert _privacy_step(client, public_tournament)["state"] == "done"
+    public_tournament.timezone = "Asia/Tokyo"
+    public_tournament.save(update_fields=["timezone"])
+    person = _confirmed(public_tournament, volunteer)
+    person.privacy_notice_at = datetime.datetime(2026, 12, 16, 19, 30, tzinfo=datetime.UTC)
+    person.save(update_fields=["privacy_notice_at"])
+    step = _privacy_step(client, public_tournament)
+    assert step["state"] == "done"
+    assert "17 Dec 2026" in step["detail"]
 
     save_notice(public_tournament, NEW_WORDS, by=None)
     step = _privacy_step(client, public_tournament)
     assert (step["state"], step["action"][0]) == ("todo", "tournament:volunteer_data")
     assert "changed" in step["detail"]
+    assert "17 Dec 2026" in step["detail"]
 
     _save(client, public_tournament, **ticked(NEW_WORDS))
     assert _privacy_step(client, public_tournament)["state"] == "done"

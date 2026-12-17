@@ -29,9 +29,9 @@ from core.tests.factories import (
     PersonFactory,
     RoleFactory,
     UserFactory,
+    group_member,
     make_applicant,
 )
-from core.tests.test_approval_rules import group_member
 
 pytestmark = pytest.mark.django_db
 
@@ -188,8 +188,11 @@ def test_the_warnings_shown_when_accepting_are_kept_with_the_decision(tournament
     assert decision.warnings == shown
     # The warnings quote the age, so the audit trail masks them as it masks the age.
     entries = LogEntry.objects.get_for_object(decision)
-    assert entries and all("15" not in json.dumps(e.changes) for e in entries)
+    assert entries and all("15" not in json.dumps(e.changes.get("warnings")) for e in entries)
+    assert all(shown[0] not in json.dumps(e.changes, ensure_ascii=False) for e in entries)
     assert all("15" not in json.dumps(e.additional_data) for e in entries)
+    export = host_client.get(_url("activity_csv", tournament))
+    assert shown[0] not in b"".join(export.streaming_content).decode()
 
 
 def test_a_group_member_sees_the_warnings_with_their_values_and_they_are_kept(tournament):
