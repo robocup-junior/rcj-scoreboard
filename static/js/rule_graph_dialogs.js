@@ -350,6 +350,11 @@
       });
   }
 
+  document.querySelector("[data-rg-editor]").addEventListener("click", function (event) {
+    var button = event.target.closest("[data-rg-problems] [data-rg-remove-link]");
+    if (button) removeLink(button.dataset.rgRemoveLink, button);
+  });
+
   dialog.addEventListener("click", function (event) {
     var root = form();
     var button = event.target.closest("button");

@@ -194,6 +194,15 @@
         } else {
           item.textContent = problem.message;
         }
+        // A missing port leaves no wire on the canvas to select and remove.
+        if (problem.code === "port-missing") {
+          var remove = document.createElement("button");
+          remove.type = "button";
+          remove.className = "btn btn-sm btn-outline-danger ms-2";
+          remove.dataset.rgRemoveLink = problem.links[0];
+          remove.textContent = "Remove link";
+          item.appendChild(remove);
+        }
         list.appendChild(item);
       });
     }

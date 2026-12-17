@@ -34,6 +34,28 @@ def test_the_problem_list_follows_the_draft(host_page, smoke):
     assert not any(n["label"] == "Loose tick" for n in rule_set.definition["nodes"])
 
 
+def test_problems_can_remove_stored_links_with_missing_ports(host_page, smoke):
+    """Repair both ends through the initial Problems card and the live check after removal."""
+    page = host_page
+    rule_set = rg.open_editor(page, smoke)
+    original = rg.stripped(rule_set.definition)
+    links = rule_set.definition["links"]
+    for end in ("from", "to"):
+        links.append({**links[0], "id": f"old_{end}", end: {**links[0][end], "port": "gone"}})
+    rule_set.save()
+    page.reload()
+
+    remove = page.get_by_role("list", name="Problems").get_by_role("button", name="Remove link")
+    for remaining in (2, 1):
+        expect(remove).to_have_count(remaining)
+        remove.first.click()
+        page.locator(".rcj-dialog").get_by_role("button", name="Remove link").click()
+    expect(remove).to_have_count(0)
+    page.get_by_role("button", name="Save", exact=True).click()
+    rule_set.refresh_from_db()
+    assert rg.stripped(rule_set.definition) == original
+
+
 def test_a_node_is_added_from_the_palette_with_the_keyboard(host_page, smoke):
     page = host_page
     rg.open_editor(page, smoke)
