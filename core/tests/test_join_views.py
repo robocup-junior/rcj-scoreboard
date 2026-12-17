@@ -677,7 +677,7 @@ class TestAutoApproveLink:
             return lock(pk)
 
         monkeypatch.setattr(join_views, "lock_tournament", sent_meanwhile)
-        response = client.post(_join_url(code), {"first_name": "Grace", "last_name": "Hopper"})
+        response = client.post(_join_url(code), GRACE)
         assert response["Location"] == _join_url(code)
         assert Person.objects.get(user=joiner).status == status
         assert not Referee.objects.filter(person__user=joiner).exists()
