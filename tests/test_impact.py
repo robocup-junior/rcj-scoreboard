@@ -414,11 +414,26 @@ def test_shipped_rules_parse_and_cover_the_safety_files():
     assert rules.first("inspection/library/rcj-templates.json") is None  # no rule: runs everything
     catigoal = rules.first("soccer/tests/fixtures/catigoal/RCJI25.json")
     assert catigoal.code == ["soccer/tests/catigoal_fixtures.py"]
-    assert rules.first("docs/deploy.md").run == "none"
-    assert rules.first("scripts/browser-tests.sh").run == "none"
+    assert rules.first("docs/deploy.md").mentions
+    assert rules.first("scripts/browser-tests.sh").mentions
     assert rules.first("scripts/impact-run.sh").tests == ["tests/test_impact.py"]
     assert rules.first("core/views/team.py") is None
     assert rules.unmatched == "all"
+
+
+def test_a_doc_or_deploy_file_selects_the_tests_that_read_it(tmp_path):
+    rules = impact.Rules.load(Path(__file__).resolve().parent / "impact_rules.toml")
+    texts = {
+        "a/tests/test_glossary.py": 'GLOSSARY = ROOT / "docs" / "GLOSSARY.md"\n',
+        "a/tests/test_other.py": "def test_x():\n    pass\n",
+    }
+    sel, _ = decide(
+        tmp_path,
+        impact.FileChange("docs/GLOSSARY.md", new_source=""),
+        rules=rules,
+        test_files=texts,
+    )
+    assert (sel.full, sel.files) == (False, {"a/tests/test_glossary.py"})
 
 
 def test_catigoal_payload_change_selects_the_tests_that_loaded_payloads(tmp_path):

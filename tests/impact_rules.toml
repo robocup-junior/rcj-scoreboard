@@ -39,8 +39,8 @@ tests = ["tests/test_impact.py"]
 paths = ["tests/impact_plugin.py", "tests/impact_rules.toml", "scripts/impact-run.sh"]
 
 [[rule]]
-why = "documentation and deployment files"
-run = "none"
+why = "documentation and deployment files: only the tests that name them (some read or run them)"
+mentions = true
 paths = [
     "docs/**",
     "**/*.md",

@@ -8,8 +8,8 @@ test the map does not know. ``tests/impact_rules.toml`` says what to do with fil
 judge (settings, models, JS, data files).
 
 A selected run is a progress signal while you work, not a gate: it misses what coverage cannot
-see (code run at import time, behaviour reached by string, data files without a rule). The full
-suite in CI runs before anything reaches main.
+see (code run at import time, behaviour reached by string, data files without a rule). CI runs
+the full suite only at night on main, so run it yourself before a review.
 
 This module needs only the standard library, so ``python -m tests.impact select`` runs without
 Django. The pytest side lives in ``tests/impact_plugin.py``.
@@ -39,7 +39,7 @@ MODULE = "<module>"  # function key for code outside any function
 RUN_ALL_SHARE = 0.6  # select more than this share of the mapped tests and everything runs
 STALE_DAYS = 7
 STALE_FILES = 40
-GATE_NOTE = "A selected run is a progress signal only; the full suite in CI is the gate."
+GATE_NOTE = "A selected run is a progress signal only; run the full suite before a review."
 
 
 # -- reading Python source ----------------------------------------------------------------------

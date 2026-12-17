@@ -28,7 +28,7 @@ def pytest_addoption(parser):
         "--impact",
         action="store_true",
         help="run only the tests affected by changes since the map's commit (a progress signal; "
-        "the full suite in CI is the gate)",
+        "run the full suite before a review)",
     )
     group.addoption(
         "--impact-map",
