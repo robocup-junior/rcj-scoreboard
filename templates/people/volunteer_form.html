@@ -70,7 +70,7 @@
     {% if denied_request %}
       {% timezone tournament.timezone %}
       <div class="alert alert-warning" role="status">
-        Your application of {{ denied_request.applied_at|date:"Y-m-d" }} was not accepted, so you
+        Your application of {{ denied_request.applied_at|date:"j M Y" }} was not accepted, so you
         cannot send it again. Contact the organizers if you have questions.
       </div>
       {% endtimezone %}
@@ -119,7 +119,7 @@
         </div>
       {% endif %}
       {% if draft %}
-        <div class="alert alert-info py-2" data-draft-banner>This is a draft, saved on {{ draft.updated_at|date:"j M, H:i" }}. Nobody can read it until you send it.{% if tournament.volunteer_applications_close_on %} Applications close on {{ tournament.volunteer_applications_close_on|date:"j M Y" }}.{% endif %}</div>
+        <div class="alert alert-info py-2" data-draft-banner>This is a draft, saved on {{ draft.updated_at|date:"j M, H:i T" }}. Nobody can read it until you send it.{% if tournament.volunteer_applications_close_on %} Applications close on {{ tournament.volunteer_applications_close_on|date:"j M Y" }}.{% endif %}</div>
       {% endif %}
       <form method="post" novalidate>
         {% csrf_token %}
