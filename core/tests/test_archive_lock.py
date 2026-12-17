@@ -61,6 +61,7 @@ READ_ONLY = frozenset(
     {
         "tournament:qualifications",
         "tournament:badge_sample",
+        "tournament:show_display",
         "soccer:match_entry_row",
         "soccer:referee_plan_preview",
         "tournament:referee_detail",  # forwards to the person's page, or the read-only page
@@ -125,12 +126,15 @@ READ_ONLY = frozenset(
         "rescue:stage_ranking_print",
         "rescue:stage_map_check",
         "rescue:stage_map_export",
+        "rescue:stage_map_png",
+        "rescue:stage_map_targets_pdf",
         "rescue:stage_maps_pdf",
         "tournament:team_schedule",
         "tournament:team_import_template",
         "tournament:team_import_example",
         "tournament:referee_import_template",
         "tournament:roles",
+        "tournament:role_permissions",
         "tournament:applications",
         "tournament:applications_approved",
         "tournament:applications_declined",
@@ -177,6 +181,7 @@ READ_ONLY = frozenset(
 
 LOCKED = frozenset(
     {
+        "tournament:screen_ready_public",
         "tournament:screen_create",
         "tournament:screen_edit",
         "tournament:screen_delete",
@@ -337,12 +342,17 @@ LOCKED = frozenset(
         "rescue:rule_set_edit",
         "rescue:stage_rules",
         "rescue:stage_rescore",
+        "rescue:stage_element_types",
+        "rescue:stage_element_type_new",
+        "rescue:stage_element_type_edit",
         "rescue:stage_create",
         "rescue:stage_status",
         "rescue:stage_maps",
         "rescue:stage_map_editor",
         "rescue:stage_map_delete",
         "rescue:stage_map_import",
+        "rescue:stage_map_check_tick",
+        "rescue:stage_map_ready",
         "rescue:stage_map_save_as",
         "rescue:stage_runs",
         "rescue:stage_run",
@@ -360,6 +370,10 @@ LOCKED = frozenset(
         "rescue:ranking_documents",
         "soccer:ranking_interviews",
         "rescue:ranking_interviews",
+        "rescue:ranking_graph",
+        "soccer:ranking_graph",
+        "rescue:ranking_graph_edit",
+        "soccer:ranking_graph_edit",
         "interviews:assignments",
         "interviews:schedule",
         "interviews:templates",
@@ -496,6 +510,26 @@ ROOT = {
     "rescue_rules:library": R_NONE,  # the site Rescue rule set library, not tournament rows
     "rescue_rules:library_edit": R_NONE,
     "rescue_rules:library_copy": R_NONE,
+    "rescue_tiles:library": R_NONE,  # the site Line tile library, not tournament rows
+    "rescue_tiles:library_edit": R_NONE,
+    "rescue_tiles:library_copy": R_NONE,
+    "rescue_tiles:library_new": R_NONE,
+    "rescue_tiles:library_preview": R_NONE,
+    "rescue_tiles:library_pdf": R_NONE,
+    "rescue_elements:library": R_NONE,  # the site element type library, not tournament rows
+    "rescue_elements:library_new": R_NONE,
+    "rescue_elements:library_edit": R_NONE,
+    "rescue_elements:library_copy": R_NONE,
+    "rescue_public:home": R_NONE,  # the public map builders: no tournament, nothing stored
+    "rescue_public:line": R_NONE,
+    "rescue_public:maze": R_NONE,
+    "rescue_public:cards": R_NONE,
+    "rescue_public:check": R_NONE,
+    "rescue_public:png": R_NONE,
+    "rescue_public:targets_pdf": R_NONE,
+    "documents:scoring_library": R_NONE,  # the site scoring graph library, not tournament rows
+    "documents:scoring_library_edit": R_NONE,
+    "documents:scoring_library_copy": R_NONE,
     "interviews:library": R_NONE,  # the site interview template library, not tournament rows
     "interviews:library_new": R_NONE,
     "interviews:library_edit": R_NONE,

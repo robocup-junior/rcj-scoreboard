@@ -27,7 +27,7 @@ from django.utils import timezone
 from core.calendar.hours import day_label
 from core.models import Tournament
 from core.models.hours import tournament_tz
-from core.people.approval import Rejected
+from core.people.approval import Rejected, hold_roles, hold_steps
 from core.people.approval_models import ApplicationDecision, ApprovalMode
 from core.people.approvers import committee_decides, group_sides, may_move
 from core.people.availability import (
@@ -399,7 +399,7 @@ def decision_defaults(tournament, kind) -> list[Role]:
 def approval_accepts(person, tournament, kind) -> bool:
     """Whether an approval of ``kind`` accepts ``person`` in that step, and so gives the picked
     roles: a peer's always, an approver's in regular mode or on a held application. Any other
-    approval starts the hold, which gives no role."""
+    approval starts the hold: its picked roles are given if the hold runs out."""
     return (
         kind == PEER
         or person.status == Person.Status.HELD
@@ -414,17 +414,29 @@ def picked_roles(posted, roles) -> list[Role]:
     return [role for role in roles if role.pk in ids]
 
 
+def confirm_offer(roles, held) -> list[Role]:
+    """What a decider confirming a hold is offered: ``roles``, those they may give, and
+    ``held``, those the approval that started the hold picked
+    (:func:`core.people.approval.hold_roles`), which they may keep even when they could not give
+    them themselves."""
+    known = {role.pk for role in roles}
+    return in_role_order([*roles, *(role for role in held if role.pk not in known)])
+
+
 def add_role_picks(user, tournament, people, kinds) -> list[Person]:
     """Give each of ``people`` ``role_picks`` (``RoleTick`` rows keyed by role id, for the Accept
     dialog's pick list): the roles ``user`` may give (:func:`offered_roles`), pre-ticked by
-    :func:`prefilled_roles`; ``role_warnings``, what the pre-ticked roles ask that the person
-    falls short of (for the approvers: a fellow volunteer sees no age, English level or
-    qualification value); ``role_idp``, the ids' prefix; and ``accepts``
-    (:func:`approval_accepts`: the picker is shown only on a step that accepts). ``kinds`` maps
-    each person's pk to how ``user`` decides it; a peer's offer also depends on the person's
-    wished sports."""
+    :func:`prefilled_roles`; on a Held application the confirmer is offered the roles its hold
+    started with too, which are the ones pre-ticked (:func:`confirm_offer`); ``role_warnings``,
+    what the pre-ticked roles ask that the person falls short of (for the approvers: a fellow
+    volunteer sees no age, English level or qualification value); ``role_idp``, the ids'
+    prefix; and ``accepts`` (:func:`approval_accepts`: false when the approval starts a hold).
+    ``kinds`` maps each person's pk to how ``user`` decides it; a peer's offer also depends on
+    the person's wished sports."""
     offered, defaults = {}, {}
     prefetch_related_objects(list(people), "qualification_values")
+    held = hold_roles(tournament, hold_steps(people).values())
+    prefetch_requirements([role for roles in held.values() for role in roles])
     for person in people:
         kind = kinds[person.pk]
         key = (kind, frozenset(person.wished_sports())) if kind == PEER else kind
@@ -434,7 +446,11 @@ def add_role_picks(user, tournament, people, kinds) -> list[Person]:
         if kind not in defaults:
             defaults[kind] = decision_defaults(tournament, kind)
         roles = offered[key]
-        ticked = {role.pk for role in prefilled_roles(person, roles, defaults[kind])}
+        if picked := held.get(person.pk):
+            roles = confirm_offer(roles, picked)
+            ticked = {role.pk for role in picked}
+        else:
+            ticked = {role.pk for role in prefilled_roles(person, roles, defaults[kind])}
         person.role_picks = [
             RoleTick(
                 key=str(role.pk),
@@ -504,7 +520,8 @@ def record_application(
     not asked (``core.people.availability``). ``qualifications`` maps custom qualifications to
     their values (``core.forms.qualification_fields``), ``""`` where not given.
 
-    A declined person is back to ``applied`` with what they sent now. A held person stays held,
+    A declined (vetoed) person raises :class:`Rejected`: they apply again only once an approver
+    lifts the veto. A held person stays held,
     with its hold and approval (only its details and wishes change). An approved person stays
     approved, with name, decision, ``applied_at`` and roles unchanged: the application only adds
     to their wishes and replaces the details (with the note), referee answers, availability,

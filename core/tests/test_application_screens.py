@@ -3,9 +3,11 @@ tab, the order of the Rejected tab, the way from a veto to its e-mail text and b
 own acceptance text, the approver's panels on a person's page, and the warnings kept with a
 decision."""
 
+import json
 import re
 
 import pytest
+from auditlog.models import LogEntry
 from django.contrib.messages import get_messages
 from django.db import connection
 from django.test import Client
@@ -175,13 +177,19 @@ def test_the_warnings_shown_when_accepting_are_kept_with_the_decision(tournament
     person = record_application(
         tournament, UserFactory(), first_name="Ada", last_name="Young", wishes=[helper]
     )
+    person.age = 15
+    person.save(update_fields=["age"])
     [row] = host_client.get(_url("applications", tournament)).context["people"]
     shown = row.role_warnings
-    assert len(shown) == 1
+    assert len(shown) == 1 and "15" in shown[0]
 
     _decide(host_client, person, decision="approve", roles=[helper.pk], roles_shown="1")
     [decision] = person.application_decisions.all()
     assert decision.warnings == shown
+    # The warnings quote the age, so the audit trail masks them as it masks the age.
+    entries = LogEntry.objects.get_for_object(decision)
+    assert entries and all("15" not in json.dumps(e.changes) for e in entries)
+    assert all("15" not in json.dumps(e.additional_data) for e in entries)
 
 
 def test_a_group_member_sees_the_warnings_with_their_values_and_they_are_kept(tournament):
@@ -323,29 +331,39 @@ def test_a_group_action_naming_no_group_by_number_is_refused(tournament, host_cl
         assert host_client.post(groups, data).status_code == 400
 
 
-def test_an_approval_that_starts_a_hold_has_no_role_pick_and_gives_no_role(
+def test_an_approval_that_starts_a_hold_picks_the_roles_it_gives_if_the_hold_runs_out(
     tournament, host_client, client_for
 ):
     tournament.approval_mode = ApprovalMode.INTERNATIONAL
     tournament.save(update_fields=["approval_mode"])
     helper = RoleFactory(tournament=tournament, name="Helper")
-    inspector = permission_role(tournament, "soccer.inspector")
+    runner = RoleFactory(tournament=tournament, name="Runner")
     person = make_applicant(tournament=tournament)
     committee = client_for("soccer.committee")
-    # The list, the person's page and a committee's dashboard: one button and no role pick.
-    for page in (
-        host_client.get(_url("applications", tournament)),
-        host_client.get(_url("person_edit", tournament, pk=person.pk)),
-        committee.get(_url("dashboard", tournament)),
+    # The list and the person's page open the role dialog; a committee's dashboard folds it out.
+    for page, picker in (
+        (host_client.get(_url("applications", tournament)), "Roles if the hold runs out"),
+        (
+            host_client.get(_url("person_edit", tournament, pk=person.pk)),
+            "Roles if the hold runs out",
+        ),
+        (committee.get(_url("dashboard", tournament)), "Roles they get if the hold runs out"),
     ):
         html = page.content.decode()
-        assert "Approve and start hold" in html
-        assert f'id="accept-{person.pk}"' not in html and "Roles they get" not in html
+        assert "Approve and start hold" in html and picker in html
 
-    # A post that names a role all the same gives none: nobody is accepted yet.
-    _decide(committee, person, decision="approve", roles=[inspector.pk], roles_shown="1")
+    # A hold with no role ticked is refused: it could only run out into an acceptance without one.
+    refused = _decide(committee, person, decision="approve", roles_shown="1")
+    (message,) = get_messages(refused.wsgi_request)
+    assert "Tick at least one role" in str(message)
+    person.refresh_from_db()
+    assert person.status == Person.Status.APPLIED
+
+    # The ticked roles stay with the approval; nobody is accepted yet, so none is given.
+    _decide(committee, person, decision="approve", roles=[runner.pk], roles_shown="1")
     person.refresh_from_db()
     assert person.status == Person.Status.HELD
+    assert [step.roles for step in person.application_decisions.all()] == [[runner.pk]]
     assert not RoleAssignment.objects.filter(person=person).exists()
 
     # The step that accepts picks the roles: the other side confirms in the dialog.

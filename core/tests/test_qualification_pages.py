@@ -6,7 +6,7 @@ import pytest
 from core.models import PersonQualification, Qualification, RoleRequirement
 from core.tests.factories import PersonFactory, RoleFactory
 from core.tests.people_views_helpers import _url
-from core.tests.test_role_rules import _level_rows
+from core.tests.qualification_helpers import level_rows
 
 pytestmark = pytest.mark.django_db
 
@@ -14,7 +14,7 @@ Kind = Qualification.Kind
 
 
 def test_creating_a_qualification_with_levels_stores_them_in_their_order(host_client, tournament):
-    rows = _level_rows(("", "Bronze", 1), ("", "Gold", 3), ("", "Silver", 2), ("", "", ""))
+    rows = level_rows(("", "Bronze", 1), ("", "Gold", 3), ("", "Silver", 2), ("", "", ""))
 
     response = host_client.post(
         _url("qualification_create", tournament),
@@ -38,7 +38,7 @@ def test_creating_a_qualification_with_levels_stores_them_in_their_order(host_cl
     ],
 )
 def test_levels_that_do_not_fit_the_kind_are_refused(host_client, tournament, kind, names, error):
-    rows = _level_rows(*(("", name, index) for index, name in enumerate(names, 1)))
+    rows = level_rows(*(("", name, index) for index, name in enumerate(names, 1)))
 
     response = host_client.post(
         _url("qualification_create", tournament),

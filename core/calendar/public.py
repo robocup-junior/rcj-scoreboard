@@ -33,6 +33,7 @@ from core.team_events.feed import scope_of, segments
 from core.team_events.service import event_league_ids
 from core.teams.schedule import published_runs, team_matches
 from rescue.models import RescueRun
+from rescue.rules.service import time_limits
 from soccer.calendar.feed import group_label
 from soccer.models import Match
 from soccer.publish.snapshot import published_view
@@ -153,12 +154,12 @@ def _match_item(match, ctx, played) -> dict | None:
     }
 
 
-def _run_item(run, ctx) -> dict:
+def _run_item(run, ctx, limits) -> dict:
     start = ctx.local(run.start_time)
     return {
         "id": run.pk,
         "kind": "run",
-        "code": run.round.name if run.round_id else "Run",
+        "code": f"#{run.reference}" + (f" · {run.round.name}" if run.round_id else ""),
         "league": run.stage.league_id,
         "stage": run.stage_id,
         "group": f"{run.stage.league.abbrev} {run.stage.name}",
@@ -169,7 +170,7 @@ def _run_item(run, ctx) -> dict:
         "awayTeam": None,
         "day": start.date().isoformat(),
         "start": minutes(start),
-        "dur": int(run.length.total_seconds() // 60),
+        "dur": int(run.length_with(limits[run.stage_id]).total_seconds() // 60),
         "table": run.field_id,
         # Never the score: Rescue shows it only for rounds the committee published.
         "result": "",
@@ -211,7 +212,9 @@ def _build(tournament, matches, runs, events) -> dict:
     cats = {c.key: c for c in categories_of(tournament)}
     played = _played_pairs(matches)
     items = [i for i in (_match_item(m, ctx, played) for m in matches) if i is not None]
-    items += [_run_item(r, ctx) for r in runs]
+    runs = list(runs)
+    limits = time_limits({r.stage_id for r in runs})
+    items += [_run_item(r, ctx, limits) for r in runs]
     known = {d.isoformat() for d in days}
     shown = [_event_item(e, ctx, cats, known) for e in events]
     shown = [e for e in shown if e["segments"]]

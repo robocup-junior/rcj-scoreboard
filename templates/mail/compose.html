@@ -6,7 +6,7 @@
   <span class="cur">Send a message</span>
 {% endblock %}
 
-{% block tournament_heading %}{% if draft %}Draft &middot; saved {{ draft.updated_at|date:"D H:i" }}{% if draft_saved_by %} by {{ draft_saved_by }}{% endif %}{% else %}Send a message{% endif %}{% endblock %}
+{% block tournament_heading %}{% if draft %}Draft &middot; saved {{ draft.updated_at|date:"D H:i T" }}{% if draft_saved_by %} by {{ draft_saved_by }}{% endif %}{% else %}Send a message{% endif %}{% endblock %}
 
 {% block tournament_actions %}
   <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_outgoing' slug=tournament.slug %}">Outgoing messages</a>

@@ -48,6 +48,8 @@ class RequirementForm(forms.Form):
                 ],
                 widget=PickList(single=True, label=f"{name}: at least"),
             )
+        # Compare with what the editor saw, not the minimum loaded afresh on POST.
+        field.show_hidden_initial = True
         self.fields["minimum"] = field
 
     def minimum(self) -> str | None:
@@ -95,14 +97,19 @@ class RequirementFormSet:
         return self.is_bound and all([form.is_valid() for form in self.forms])
 
     def save(self, roles) -> None:
-        """Store each row on every role of ``roles`` (a create may make one per league).
+        """Store edited rows on every role of ``roles`` (a create may make one per league).
+        A row added since the page opened has neither a posted value nor a hidden initial
+        value, so it counts as unchanged too.
 
         The same diff-and-write loop as ``core.people.qualification_service.save_values``, but
         here ``""`` is a stored minimum (a required yes/no) and ``None`` means none; there,
         ``""`` means not given."""
+        changed = [form for form in self.forms if form.has_changed()]
+        if not changed:
+            return
         for role in roles:
             current = {r.qualification_id: r for r in role.requirements.all()}
-            for form in self.forms:
+            for form in changed:
                 minimum = form.minimum()
                 row = current.get(form.qualification.pk)
                 if minimum is None:

@@ -169,6 +169,10 @@ House style matches `rcj-slot-manager`.
   otherwise); `db` has a `pg_isready` healthcheck and `web` waits for
   it to be healthy.
 
+Some of the release notes below say a change lives in core `0001_initial` until the first production deploy.
+That was the old practice. Now a PR with model changes adds one new migration per app, and migrations on `main`
+stay as they are (AGENTS.md § Migrations).
+
 ## Notes for the backups release (#644)
 
 A tournament can set the date its five-minute backups start (`Tournament.goes_live_on`). Until the
@@ -281,12 +285,33 @@ The PDF is drawn on the server with ReportLab, in Source Sans Pro (from the
 `font-source-sans-pro` package) and the built-in CJK fonts; the image has no extra system
 packages to install.
 
+## Notes for the run numbers release (#651)
+
+Rescue runs take numbers from the same sequence as soccer matches (`RescueRun.number`) and get a
+code like `RL#1:05` (`RescueRun.code`: league code, stage order, the stage's next sequence from
+`RescueRunCounter`). A run carries its tournament (`rescue_rescuerun.tournament_id`, copied from
+its stage), and two unique constraints keep numbers and codes unique per tournament, as for
+soccer matches. A new code skips one that another run or match of the tournament already holds.
+A run keeps its code when its league is renamed, so a match code a run holds is refused: on a
+match save, on a league rename and on a CatiGoal import. Both identifiers work in Jump to.
+
+Migration rescue `0003_run_numbers` adds the columns, numbers the existing runs after the highest
+number their tournament has handed out, codes them per stage (both in creation order), and then
+makes the columns required. `migrate` at container start runs it; nothing to do by hand.
+
+To undo this change, roll forward as AGENTS.md § Migrations describes. Open a new PR that
+restores the old code and adds a rescue migration that removes `tournament_id`, `number` and
+`code` from `rescue_rescuerun` and drops the `RescueRunCounter` table. Keep `0003_run_numbers`
+on `main`; the deploy's forward `migrate` then applies the new migration with no manual step.
+Do not migrate rescue back by hand. The running app still reads and writes these columns, and
+the stack builds `main`, so it cannot be pointed at an older image.
+
 ## Notes for the Documents deadline bar (#650)
 
 The optional deadline for new documents lives on each league. Before the first production
 deploy we keep these columns in core `0001_initial`. On databases that already applied it,
 run this once before starting the new code. Existing documents keep their deadlines.
-Keep the blank zone default so the previous version can still create leagues after a rollback.
+Keep the blank zone default, so that code from before this change can still create leagues if a roll-forward revert leaves the column in place.
 
 ```sql
 ALTER TABLE core_league
@@ -334,6 +359,17 @@ the first production deploy the change lives in rescue `0001_initial`, not in a 
 Wipe it (`down -v`) and migrate fresh, or run
 `ALTER TABLE rescue_rescuerun DROP COLUMN external_ref;` once. Nothing is deployed yet.
 
+## Notes for the rescue map format (#666)
+
+`RescueMap.definition` holds the `rcj-rescue-map` document now; maps are not converted. A stored
+map in the old CMS shape is read as an empty map of its league and size (the Maps page still lists
+it, the editor opens blank): redraw it, or wipe the local demos. Map files import and export in the
+new format only; CMS exports are refused with a sentence. No data migration is involved for maps. The bundled
+library has the Maze rules as two sets, "Rescue Maze 2026" and "Rescue Maze 2027" (the same scoring
+graph, the 2027 victim markers). After this release is deployed, "Load the bundled rule sets" (Settings,
+Rescue rule sets) updates "Rescue Maze 2026" in place and adds "Rescue Maze 2027"; nothing else is
+needed, and tournament copies are untouched.
+
 ## Notes for the referee role release (#590)
 
 Availability moves from referees to people. Until the first production deploy the change lives in
@@ -344,6 +380,19 @@ the initial migrations, not in new ones: core `0001_initial` drops `Person.days_
 and the app then fails on the missing columns and table. Such a database (the Portainer test
 stack, local demos) is wiped (`down -v`) and migrated fresh; the days and referee availability
 entered in it before are not carried over.
+
+## Notes for the map builder release (#666)
+
+Rescue `0002_map_builder_tiles_element_types_layouts` drops `RescueMap.duration_seconds` (unused: a
+run's length comes from its round or its stage's rule set now) and adds `RescueMap.course_check`,
+`RescueRuleSet.layout` and `RescueRuleSetVersion.layout` (JSON, default empty: the judge-screen layout
+is generated from the rules until somebody stores one), the tile library (`RescueTileDesign`) and the
+element library (`RescueElementType`). The two layout columns have a database default (`{}`), so the
+release before this one, which knows no `layout`, can still create rule sets. `migrate` does all of it;
+there is no data step. The libraries start empty: the site admin presses "Load the bundled tiles" and
+"Load the bundled types". Reversing the migration removes the two tables and the three columns and
+re-adds `duration_seconds` at its default (480); the durations it held are not restored. Maps saved in
+map format v2 by this release look empty to the code before it: after a revert they are redrawn.
 
 ## Notes for the rounds-per-stage release (#582)
 
@@ -466,26 +515,19 @@ pytest once with `--create-db`.
   longer public after deploy: the committee ticks the rounds to publish on the Ranking page's
   Runs tab and publishes the Overall ranking on its Overall tab.
 
-## Notes for the volunteer to-dos release (#721, migration core 0009)
+## Notes for the volunteer applications release (migration core 0007)
 
-- **Deploy:** core `0009` adds the response times, the skip notes, the change times and the
-  enquiry assignment times. It dates the enquiries assigned before the deploy to the deploy, so
-  the timed work frees only those whose reply falls due after it.
-- **Revert:** keep this release's `templates/enquiries/detail.html` in the revert. The timed work
-  writes staff notes without an author, and the previous template fails on them with a server
-  error on the enquiry's page.
-- **Columns:** the previous version runs with the new columns in place (the skip note has a
-  database default). The timed work frees an overdue assigned enquiry; to give the enquiries
-  still free back to whom they were taken from, run this in `psql` before anything else below:
-
-  ```sql
-  UPDATE core_enquiry SET assignee_id = unassigned_from_id
-  WHERE assignee_id IS NULL AND unassigned_from_id IS NOT NULL;
-  ```
-
-  To drop the columns as well, run `docker exec <web> python manage.py migrate core
-  0008_volunteer_consent` on this release's image before the revert is deployed. That loses the
-  skip notes, the change times and the response times; the previous version reads none of them.
+- **Mail:** volunteers get mail when they apply, are accepted, are rejected or get a role,
+  and approvers get a daily digest. Going back does not recall mail already sent.
+- **Going back:** roll forward, as AGENTS.md § Migrations says. A revert PR restores the old
+  code and adds one core migration. `makemigrations` writes the drop of what `0007` added (the
+  approval groups, group members, comments, decisions and drafts tables, and the new columns on
+  person, role and tournament). Add by hand, as its first operation, a `RunPython` step that
+  moves every Held person back to Waiting (`held` to `applied`) and writes its audit entry.
+  Container-start `migrate` applies it. The revert loses what those tables and columns hold:
+  approval groups and their members, comments, decisions, drafts, the late flag on each person
+  and each tournament's approval settings. Mail templates with the new purposes and outbound
+  mail of kind `volunteer` stay in the database, with values the old code does not list.
 
 ## Prometheus metrics
 

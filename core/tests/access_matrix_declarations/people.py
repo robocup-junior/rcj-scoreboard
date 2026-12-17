@@ -135,6 +135,10 @@ EXCEPTIONS: dict[str, Rule] = {
         "every role; committees edit only their sport's); and the junior execs in international "
         "mode, which the world's tournament is not in (test_role_rules.py has that case)",
     ),
+    "tournament:role_permissions": Rule(
+        _manages_some_sport,
+        "volunteers.manage in some sport, like the Roles tab beside it",
+    ),
     "tournament:role_edit": Rule(
         _manages_role_sport,
         "volunteers.manage in the role's sport: an organizer, or that sport's committee; the "

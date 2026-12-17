@@ -1,6 +1,7 @@
 """The timed work of the volunteer application flow, for every live tournament:
 
-- accept each Held application whose hold ran out, and queue its accepted mail;
+- accept each Held application whose hold ran out into the approval that started it, give the
+  roles picked with that approval, and queue their mail;
 - queue the pending digest to the approvers, once per day of the tournament;
 - queue the reminder for each draft that is due;
 - unassign each enquiry whose reply is overdue (``core.enquiries.overdue``).
@@ -21,8 +22,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from core.archive import TournamentArchived, lock_tournament
-from core.enquiries.overdue import release_overdue_assignments
-from core.mail.volunteer_texts import Purpose, address, queue, volunteer_mail
+from core.mail.volunteer_texts import acceptance_mails, queue
 from core.models import Tournament
 from core.models.hours import tournament_tz
 from core.people.approval import expire_holds
@@ -34,20 +34,15 @@ logger = logging.getLogger(__name__)
 
 def run_timed_work(tournament, now) -> None:
     """One pass over ``tournament`` (locked by the caller) as of ``now``. Holds expire first, so
-    the digest no longer counts them."""
-    for decision in expire_holds(tournament, now):
-        queue(
-            volunteer_mail(
-                tournament,
-                Purpose.ACCEPTED,
-                to=address(decision.person),
-                applicant=decision.person,
-                dedupe_key=f"hold-expired:{decision.pk}",
-            )
-        )
+    the digest no longer counts them. The digest day is stamped only when a digest was queued,
+    so the activity log records only days one went out, and an application that arrives later
+    on a quiet day still gets one."""
+    for decision, roles in expire_holds(tournament, now):
+        for n, mail in enumerate(acceptance_mails(decision.person, roles)):
+            mail.dedupe_key = f"hold-expired:{decision.pk}:{n}"
+            queue(mail)
     today = timezone.localdate(now, timezone=tournament_tz(tournament))
-    if tournament.pending_digest_sent_on != today:
-        queue_pending_digest(tournament, now)
+    if tournament.pending_digest_sent_on != today and queue_pending_digest(tournament, now):
         tournament.pending_digest_sent_on = today
         tournament.save(update_fields=["pending_digest_sent_on"])
     remind_due_drafts(tournament, now)
