@@ -262,7 +262,13 @@ audit_register(
 audit_register(VolunteerEvent, tournament="tournament")
 audit_register(RoleAssignment, tournament="person__tournament", m2m_fields={"leagues"})
 audit_register(PersonAvailability, tournament="person__tournament")
-audit_register(ApplicationDecision, tournament="person__tournament")
+# A decision's warnings quote the person's values (an age, a level), masked like the values.
+audit_register(
+    ApplicationDecision,
+    tournament="person__tournament",
+    mask_fields=["warnings"],
+    mask_callable="core.activity.audit.redact_for_audit",
+)
 audit_register(PersonComment, tournament="person__tournament", exclude_fields=["body"])
 audit_register(ApprovalGroup, tournament="tournament")
 audit_register(ApprovalGroupMember, tournament="group__tournament")
