@@ -133,9 +133,7 @@ def case_rows(tournament, *, open_only: bool = False) -> list[CaseRow]:
     people = people.prefetch_related(
         Prefetch(
             "assignments",
-            queryset=RoleAssignment.objects.select_related("role__league").prefetch_related(
-                "leagues"
-            ),
+            queryset=RoleAssignment.objects.select_related("role__league"),
         )
     )
     return [CaseRow(person, case_of(person)) for person in people]
@@ -149,9 +147,6 @@ def leagues_and_sports(person) -> tuple[set[str], set[str]]:
         role = assignment.role
         if role.league_id:
             leagues.add(role.league.name)
-        if assignment.limited:
-            leagues.update(league.name for league in assignment.leagues.all())
-            sports.update(league.league_type for league in assignment.leagues.all())
         if role.decided_by_sport:
             sports.add(role.decided_by_sport)
     return leagues, sports
