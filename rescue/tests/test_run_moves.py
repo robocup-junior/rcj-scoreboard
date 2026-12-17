@@ -119,6 +119,14 @@ def test_a_field_busy_with_another_run_warns_then_saves_when_confirmed(host_clie
     assert (w.run.field, w.run.start_time) == (w.f2, at(w.t, 10, 5))
 
 
+def test_a_team_busy_with_its_other_run_names_that_run_and_field(host_client, w):
+    second = RescueRunFactory(stage=w.stage, team=w.ann, field=w.f2, start_time=at(w.t, 11))
+    r = move(host_client, w.run, w.f1, "11:05")
+    assert r.status_code == 409
+    expected = f"Ann already has run {second.reference} on Line 2."
+    assert any(line.endswith(expected) for line in r.json()["warnings"])
+
+
 def test_a_team_busy_in_a_calendar_item_warns(host_client, w):
     item = TeamEvent.objects.create(
         tournament=w.t,
@@ -141,7 +149,7 @@ def test_a_double_booked_judge_warns(host_client, w):
     r = move(host_client, w.run, w.f1, "10:00")
     assert r.status_code == 409
     assert r.json()["warnings"] == [
-        f"Run {w.run.pk}: Jo Judge is already on run {w.other.pk} then."
+        f"Run {w.run.reference}: Jo Judge is already on run {w.other.reference} (Bob) then."
     ]
 
 
@@ -308,8 +316,8 @@ def test_saving_an_item_warns_for_a_run_on_its_location_or_with_its_people(
     text = r.content.decode()
     assert "Bob has a Rescue run at 10:00" in text
     if warned:
-        assert warned.format(run=w.other.pk) in text
-    assert not_warned.format(run=w.other.pk) not in text
+        assert warned.format(run=w.other.reference) in text
+    assert not_warned.format(run=w.other.reference) not in text
     assert not TeamEvent.objects.exists()
     again = _add(
         host_client,
