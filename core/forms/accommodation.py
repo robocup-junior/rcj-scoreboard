@@ -1,6 +1,8 @@
 """Accommodation (Shape 4) forms: the tournament's beds and blocks, a volunteer's request with
 the proof of travel, and a confirmer's decision. The rules are in ``core.people.accommodation``."""
 
+import datetime
+
 from django import forms
 from django.forms import BaseModelFormSet, modelformset_factory
 
@@ -11,6 +13,7 @@ from core.people.accommodation import (
     MAX_FILE_MB,
     MAX_FILES,
     block_tree,
+    night_label,
     offered_nights,
 )
 from core.web.widgets import PickList
@@ -30,8 +33,48 @@ def _style(form):
 # --- the Blocks tab ---------------------------------------------------------------------------
 
 
-class AccommodationSettingsForm(forms.ModelForm):
-    """The switch and the total beds per night."""
+class NightBedsMixin:
+    """ "Nights differ" and a box for each offered night (``night_<date>``) with the beds of that
+    night. An empty box keeps the usual number; unticked, no night keeps a number of its own."""
+
+    def add_night_beds(self, nights, saved: dict, usual) -> None:
+        self.nights = nights
+        self.fields["nights_differ"] = forms.BooleanField(
+            required=False, label="Nights differ", initial=bool(saved)
+        )
+        # The renderer sets the class (core.web.forms_rendering); the CSS finds the box by this.
+        self.fields["nights_differ"].widget.attrs["data-nights-differ"] = True
+        for night in nights:
+            field = forms.IntegerField(
+                required=False, min_value=0, label=night.short, initial=saved.get(night.key)
+            )
+            field.widget.attrs.update(
+                {
+                    "placeholder": "" if usual is None else usual,
+                    "aria-label": f"Beds {night.label}",
+                    "data-night": night.key,
+                }
+            )
+            self.fields[f"night_{night.key}"] = field
+
+    @property
+    def night_fields(self) -> list:
+        return [self[f"night_{night.key}"] for night in self.nights]
+
+    def night_beds(self) -> dict[str, int]:
+        """The nights with a number of their own, as saved."""
+        data = self.cleaned_data
+        if not data.get("nights_differ"):
+            return {}
+        return {
+            night.key: data[f"night_{night.key}"]
+            for night in self.nights
+            if data.get(f"night_{night.key}") is not None
+        }
+
+
+class AccommodationSettingsForm(NightBedsMixin, forms.ModelForm):
+    """The switch and the total beds per night, with the nights that differ."""
 
     class Meta:
         model = Tournament
@@ -43,11 +86,22 @@ class AccommodationSettingsForm(forms.ModelForm):
         self.fields["accommodation_total_beds"].widget.attrs["class"] = (
             "form-control form-control-sm"
         )
+        self.add_night_beds(
+            offered_nights(self.instance),
+            self.instance.accommodation_night_beds,
+            self.instance.accommodation_total_beds,
+        )
+
+    def save(self, commit=True):
+        tournament = self.instance
+        tournament.accommodation_night_beds = self.night_beds()
+        tournament.save(update_fields=[*self.Meta.fields, "accommodation_night_beds"])
+        return tournament
 
 
-class BlockForm(forms.ModelForm):
-    """One block: its name, its beds per night, the block it is inside, whether it is the
-    default, and the roles whose volunteers sleep in it."""
+class BlockForm(NightBedsMixin, forms.ModelForm):
+    """One block: its name, its beds per night (and the nights that differ), the block it is
+    inside, whether it is the default, and the roles whose volunteers sleep in it."""
 
     roles = forms.ModelMultipleChoiceField(
         queryset=Role.objects.none(),
@@ -61,7 +115,7 @@ class BlockForm(forms.ModelForm):
         fields = ("name", "beds", "parent", "is_default")
         widgets = {"parent": PickList(single=True, label="Inside", empty="Top level")}
 
-    def __init__(self, *args, roles, blocks, **kwargs):
+    def __init__(self, *args, roles, blocks, nights, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["roles"].queryset = roles
         if self.instance.pk:
@@ -83,6 +137,17 @@ class BlockForm(forms.ModelForm):
         self.fields["is_default"].widget.attrs.update(
             {"class": "form-check-input", "aria-label": "Default"}
         )
+        self.add_night_beds(nights, self.instance.night_beds, self.instance.beds)
+
+    def clean(self):
+        data = super().clean()
+        self.instance.night_beds = self.night_beds()
+        return data
+
+    def beds_on(self, key) -> int | None:
+        """Its beds on the night ``key`` (None: the usual number)."""
+        beds = self.cleaned_data.get("beds")
+        return beds if key is None else self.night_beds().get(key, beds)
 
 
 class BaseBlockFormSet(BaseModelFormSet):
@@ -154,17 +219,28 @@ class BaseBlockFormSet(BaseModelFormSet):
             if pk is not None and pk in seen:
                 form.add_error("parent", "A block cannot be inside itself.")
                 continue
-            # The nearest block around it with beds of its own caps it.
-            pk = parent.pk
-            while pk in by_pk and by_pk[pk].cleaned_data.get("beds") is None:
-                pk = parent_of(pk)
-            cap = by_pk.get(pk)
-            beds = data.get("beds")
-            if cap is not None and beds is not None and beds > cap.cleaned_data["beds"]:
-                form.add_error(
-                    "beds",
-                    f"At most {cap.cleaned_data['beds']}: the beds of {cap.cleaned_data['name']}.",
-                )
+            # The nearest block around it with beds of its own caps it, night by night. A night
+            # is checked only where a number of its own makes it differ from the usual check.
+            usual = None
+            for key in [None, *(night.key for night in form.nights)]:
+                beds = form.beds_on(key)
+                pk = parent.pk
+                while pk in by_pk and by_pk[pk].beds_on(key) is None:
+                    pk = parent_of(pk)
+                cap = by_pk.get(pk)
+                check = (beds, pk, cap.beds_on(key) if cap else None)
+                if key is None:
+                    usual = check
+                elif check == usual:
+                    continue
+                if cap is not None and beds is not None and beds > cap.beds_on(key):
+                    own = key is not None and key in form.night_beds()
+                    form.add_error(
+                        f"night_{key}" if own else "beds",
+                        f"At most {cap.beds_on(key)}"
+                        f"{'' if key is None else f' on {night_label(key)}'}"
+                        f": the beds of {cap.cleaned_data['name']}.",
+                    )
 
     def save_blocks(self, tournament) -> None:
         """Save the blocks of ``tournament`` and point each role at the block that picked it
@@ -198,6 +274,11 @@ class BaseBlockFormSet(BaseModelFormSet):
             for request in AccommodationRequest.objects.filter(block=block):
                 request.block_id = target if target is not None else getattr(default, "pk", None)
                 request.save(update_fields=["block", "updated_at"])
+            for request in AccommodationRequest.objects.filter(change_block=block):
+                request.change_block_id = (
+                    target if target is not None else getattr(default, "pk", None)
+                )
+                request.save(update_fields=["change_block", "updated_at"])
             for person in block.people.all():
                 person.accommodation_block_id = target
                 person.save(update_fields=["accommodation_block"])
@@ -238,6 +319,7 @@ def block_formset(tournament, data=None, *, inside=None):
         form_kwargs={
             "roles": Role.objects.filter(tournament=tournament).select_related("league"),
             "blocks": blocks,
+            "nights": offered_nights(tournament),
         },
     )
     rank = {block.pk: index for index, block in enumerate(tree)}
@@ -256,6 +338,28 @@ def block_formset(tournament, data=None, *, inside=None):
         *formset.extra_forms,
     ]
     return formset
+
+
+# --- the nights picker ------------------------------------------------------------------------
+
+
+def night_days(field, marks=None) -> list[dict]:
+    """The days of the nights picker (``people/_nights_picker.html``) for the bound ``nights``
+    field: each offered night's first day with its checkbox (``choice``) and its ``mark``
+    (``marks`` by night key), then the morning after the last night. The offered nights follow
+    each other, so the boxes run day after day."""
+    marks = marks or {}
+    days = [
+        {
+            "date": datetime.date.fromisoformat(choice.data["value"]),
+            "choice": choice,
+            "mark": marks.get(choice.data["value"], ""),
+        }
+        for choice in field
+    ]
+    if days:
+        days.append({"date": days[-1]["date"] + datetime.timedelta(days=1), "choice": None})
+    return days
 
 
 # --- the volunteer's request ------------------------------------------------------------------

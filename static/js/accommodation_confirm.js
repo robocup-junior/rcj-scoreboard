@@ -22,7 +22,7 @@
   }
 
   function line(name, night, taken, beds) {
-    if (beds === null || taken + 1 <= beds) return [];
+    if (beds === null || beds === undefined || taken + 1 <= beds) return [];
     var excess = taken + 1 - beds;
     return [name + ", " + map.labels[night] + ": " + excess + " bed" + (excess === 1 ? "" : "s") +
       " over (" + (taken + 1) + " of " + beds + ")"];
@@ -46,12 +46,12 @@
     chain(pick.block).forEach(function (pk) {
       pick.nights.forEach(function (night) {
         if (heldIn.indexOf(pk) >= 0 && map.held.nights.indexOf(night) >= 0) return;
-        lines = lines.concat(line(map.blocks[pk].name, night, map.taken[pk + " " + night] || 0, map.blocks[pk].beds));
+        lines = lines.concat(line(map.blocks[pk].name, night, map.taken[pk + " " + night] || 0, map.blocks[pk].beds[night]));
       });
     });
     pick.nights.forEach(function (night) {
       if (map.held.nights.indexOf(night) < 0) {
-        lines = lines.concat(line("Total", night, map.total[night] || 0, map.totalBeds));
+        lines = lines.concat(line("Total", night, map.total[night] || 0, map.totalBeds[night]));
       }
     });
     return lines;

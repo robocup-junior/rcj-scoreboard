@@ -1,6 +1,6 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load ui %}
-{# A volunteer's request for a bed (core.views.accommodation.VolunteerAccommodationView): the nights, a note and times, and the proof of travel. Needs person, approved, bed, pill, confirmed (the confirmed nights when not those asked), files, proof and form (core.forms.accommodation.VolunteerAccommodationForm; None when they may not ask). #}
+{% load static ui %}
+{# A volunteer's request for a bed (core.views.accommodation.VolunteerAccommodationView): the nights, a note and times, and the proof of travel. Needs person, approved, bed, pill, confirmed (the confirmed nights when not those asked), days (for people/_nights_picker.html), files, proof and form (core.forms.accommodation.VolunteerAccommodationForm; None when they may not ask). #}
 
 {% block title %}Accommodation · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
@@ -26,9 +26,8 @@
     {% endwith %}
     <fieldset class="mb-2">
       <legend class="form-label fs-6">{{ form.nights.label }}</legend>
-      {% for choice in form.nights %}<div class="form-check">{{ choice.tag }}<label class="form-check-label" for="{{ choice.id_for_label }}">{{ choice.choice_label }}</label></div>{% endfor %}
-      <div class="form-text">Filled in from the days you said you can help: the night before them and the nights between them. Change them if you arrive earlier or leave later. Changing the nights of a confirmed bed asks for it again.</div>
-      {% include "people/_field_errors.html" with field=form.nights %}
+      <div class="form-text mt-0 mb-1">Each tick between two days is the night from the evening of the first to the morning of the second. Filled in from the days you said you can help: the night after each of them. Change them if you arrive earlier or leave later. Changing the nights of a confirmed bed asks for it again.</div>
+      {% include "people/_nights_picker.html" with field=form.nights days=days only %}
     </fieldset>
     <div class="row g-2 mb-2">
       {% for field in form %}{% if field.name == "arrival_at" or field.name == "departure_at" %}
@@ -72,6 +71,7 @@
   <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:volunteer_checklist' slug=tournament.slug %}">Cancel</a>
   <p class="small text-muted mt-2">Untick "I need a bed" and save to withdraw your request: its proof of travel is deleted with it.</p>
 </form>
+<script src="{% static 'js/nights_picker.js' %}" defer></script>
 {% endif %}
 </div>
 {% endblock %}
