@@ -51,14 +51,14 @@ class Step:
     applies: Callable = lambda tournament: True
 
 
-def _day(moment) -> str:
-    return date_format(moment, "j M Y") if moment else ""
+def _day(tournament, moment) -> str:
+    return date_format(moment.astimezone(tournament_tz(tournament)), "j M Y")
 
 
 def _application(tournament, user, person) -> State:
     form = ("tournament:volunteer_form", "Open the volunteer form")
     if person is not None:
-        sent = f"Sent on {_day(person.applied_at)}." if person.applied_at else "Sent."
+        sent = f"Sent on {_day(tournament, person.applied_at)}." if person.applied_at else "Sent."
         return State(DONE, sent, ("tournament:volunteer_form", "See your application"))
     if draft_for(tournament, user) is not None:
         return State(TODO, "You have a draft that is not sent yet.", form)
@@ -83,7 +83,7 @@ def _accepted(tournament, user, person) -> State:
     if person is None:
         return State(WAITING, "Send your application first.")
     if person.status == Person.Status.APPROVED:
-        on = f" on {_day(person.decided_at)}" if person.decided_at else ""
+        on = f" on {_day(tournament, person.decided_at)}" if person.decided_at else ""
         return State(DONE, f"Accepted{on}.")
     if person.status == Person.Status.DECLINED:
         return State(CLOSED, "Your application was not accepted.")

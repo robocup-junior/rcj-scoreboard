@@ -17,8 +17,15 @@ from core.people.approval import plan, record
 from core.people.approval_models import ApplicationDecision, ApprovalMode, Side
 from core.people.approvers import waiting_summary
 from core.people.models import Person
-from core.tests.factories import RoleFactory, TournamentFactory, UserFactory, make_applicant
-from core.tests.test_approval_rules import group_member
+from core.people.service import referee_role
+from core.tests.factories import (
+    MailTemplateFactory,
+    RoleFactory,
+    TournamentFactory,
+    UserFactory,
+    group_member,
+    make_applicant,
+)
 from tests.audit_guard import unlogged_writes
 from tests.helpers import make_caller
 
@@ -84,6 +91,18 @@ class TestHoldExpiry:
         assert mail.to_email == expired.email
         assert _mails(international, Purpose.ACCEPTED) == []
         assert not RoleAssignment.objects.filter(person=running).exists()
+
+    def test_expiry_sends_the_referee_briefing_to_an_applicant_who_offered(self, international):
+        role = referee_role(international)
+        role.acceptance_template = MailTemplateFactory(
+            tournament=international, subject="Referee briefing"
+        )
+        role.save(update_fields=["acceptance_template"])
+        person = _held(international, hours_left=-1, roles=[role])
+        _run()
+        (mail,) = OutboundEmail.objects.filter(tournament=international, to_email=person.email)
+        assert mail.subject == "Referee briefing"
+        assert Purpose.ROLE_ASSIGNED in mail.types
 
     def test_a_hold_nobody_decided_never_runs_out(self, international):
         undecided = make_applicant(

@@ -57,7 +57,7 @@
             {% if enquiry.unknown_sender %}<span class="pill mute">unknown sender</span>{% endif %}
           </div></td>
           <td data-label="Category"><div class="stack-cell">{{ enquiry.category_label }}</div></td>
-          <td data-label="Last message"><div class="stack-cell">{{ enquiry.last_message_at|date:"j M Y, H:i" }} <span class="muted small">{{ enquiry.get_source_display }}</span></div></td>
+          <td data-label="Last message"><div class="stack-cell">{{ enquiry.last_message_at|date:"j M Y, H:i T" }} <span class="muted small">{{ enquiry.get_source_display }}</span></div></td>
           <td data-label="Assigned to"><div class="stack-cell">{% if enquiry.assignee %}{{ enquiry.assignee.get_full_name|default:enquiry.assignee.email }}{% else %}<span class="muted">Nobody</span>{% endif %}</div></td>
           <td data-label="Actions" class="text-end"><div class="stack-cell"><a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:mail_enquiry_detail' slug=tournament.slug pk=enquiry.pk %}">Open<span class="visually-hidden">: {{ enquiry.subject }}</span></a></div></td>
         </tr>
