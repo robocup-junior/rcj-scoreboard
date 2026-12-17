@@ -8,6 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from core.people.approval_models import ApprovalMode
 from core.roles import Cap, Sport
 
 if TYPE_CHECKING:
@@ -52,6 +53,11 @@ class Rule:
 
 def holds(caller, cap, sport):
     return cap in caller.caps(sport)
+
+
+def junior_exec(caller, world):
+    """A junior execs group counts only in international mode (``core.people.role_edit``)."""
+    return caller.junior_exec and world.tournament.approval_mode == ApprovalMode.INTERNATIONAL
 
 
 # Root-mounted routes: name -> how they are gated.

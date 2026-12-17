@@ -15,12 +15,12 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='person',
             name='registration_support',
-            field=models.BooleanField(default=False, help_text='They asked for help with their RoboCup registration in Cvent (international tournaments only, core.people.registration).'),
+            field=models.BooleanField(db_default=False, default=False, help_text='They asked for help with their RoboCup registration in Cvent (international tournaments only, core.people.registration).'),
         ),
         migrations.AddField(
             model_name='person',
             name='symposium_attending',
-            field=models.BooleanField(default=False, help_text='They said they will attend the RoboCup Symposium (international tournaments).'),
+            field=models.BooleanField(db_default=False, default=False, help_text='They said they will attend the RoboCup Symposium (international tournaments).'),
         ),
         migrations.AlterField(
             model_name='mailtemplate',

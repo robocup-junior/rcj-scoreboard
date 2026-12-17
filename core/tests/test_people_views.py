@@ -708,6 +708,7 @@ def test_the_grid_lays_out_filtered_rows_against_the_roles_that_matter(
     assert response.context["layout_queries"] == {
         "table": "league_type=rescue",
         "grid": "league_type=rescue&view=grid",
+        "onsite": "league_type=rescue&view=onsite",
     }, "switching layout keeps the filters"
 
 

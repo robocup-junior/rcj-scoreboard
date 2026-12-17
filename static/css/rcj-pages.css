@@ -752,3 +752,9 @@ tr:not(:has([data-nights-differ]:checked)) + .night-beds-row { display: none; }
 .nights-bar.new .nights-mark { color: var(--accent); font-weight: 600; }
 .nights-bar.dropped .nights-mark { color: var(--danger); font-weight: 600; }
 .nights-said { color: var(--ink-2); }
+
+/* Everyone's On site layout (templates/people/_onsite.html): the count tiles and the arrived rows. */
+.onsite-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.onsite-tile .panel-body { padding: 10px 14px; }
+.onsite-n { font-size: 22px; font-weight: 600; line-height: 1.2; }
+.onsite-list tr.onsite-here > td { background: var(--ok-soft); }

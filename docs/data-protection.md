@@ -316,7 +316,8 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     audit log, blanked at the archive for those without "Retain my data", and deleted with the
     application.
   - The built-in privacy notice does not mention Cvent yet. The transfer happens only for
-    volunteers who ask, or whom the organizers add.
+    volunteers who ask, or whom the international side (the junior execs and the international
+    approvers) adds.
 
 - **Accommodation and proof of travel** (Shape 4, decided by the owner). While a tournament
   offers beds, an accepted volunteer asks for one on their accommodation page: the nights,
