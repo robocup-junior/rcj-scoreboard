@@ -21,6 +21,7 @@ Lives beside ``core.models`` (which imports it, so Django registers the model un
 ``core`` app label); FKs are declared as strings so this module never imports it back.
 """
 
+import datetime
 import hashlib
 
 from django.conf import settings
@@ -94,8 +95,10 @@ class PrivacyNotice(models.Model):
     def __str__(self) -> str:
         whose = self.tournament.name if self.tournament_id else "Site"
         kind = "built-in privacy notice" if self.built_in else "privacy notice"
-        saved = f" of {self.created_at:%Y-%m-%d %H:%M}" if self.created_at else ""
-        return f"{whose}: {kind}{saved}"
+        if not self.created_at:
+            return f"{whose}: {kind}"
+        saved = self.created_at.astimezone(datetime.UTC)
+        return f"{whose}: {kind} #{self.pk} of {saved.day} {saved:%b %Y, %H:%M %Z}"
 
 
 def _latest(tournament) -> PrivacyNotice | None:
@@ -182,7 +185,9 @@ def consent_record(person) -> dict:
     boxes = [(RETAIN_LABEL, person.retain_data_at), (OTHER_EVENTS_LABEL, person.other_events_at)]
     current = current_notice(person.tournament) if confirmed else None
     return {
-        "asked": confirmed is not None or any(since for _label, since in boxes),
+        "asked": person.answered_at is not None
+        or confirmed is not None
+        or any(since for _label, since in boxes),
         "notice": confirmed,
         "notice_at": person.privacy_notice_at,
         "newer": current is not None and not confirmed_current(person, current),
@@ -195,7 +200,8 @@ def record_answers(person, *, notice=None, retain=None, other_events=None) -> li
     confirmed none now), ``retain`` and ``other_events`` are the two boxes (None: not asked now).
 
     A box keeps its time while it stays ticked, gets one when it is ticked and loses it when it
-    is withdrawn; any change sets ``answered_at``. Returns the names of the changed fields
+    is withdrawn. The first answer counts even when both boxes are clear and there is no
+    notice. Only changes move ``answered_at`` after that. Returns the changed field names
     (already saved).
     """
     now = timezone.now()
@@ -212,7 +218,8 @@ def record_answers(person, *, notice=None, retain=None, other_events=None) -> li
             continue
         setattr(person, name, now if ticked else None)
         changed.append(name)
-    if changed:
+    first_answer = person.answered_at is None and (retain is not None or other_events is not None)
+    if changed or first_answer:
         person.answered_at = now
         changed.append("answered_at")
         person.save(update_fields=changed)
