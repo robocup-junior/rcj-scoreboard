@@ -45,7 +45,7 @@ _FIELDS = {
     "documents.ReviewQuestion": "review_block client_key title description scale_least scale_most required levels order",
     "documents.Submission": "team document enabled public deadline penalty_percent submitted_at late",
     "documents.SubmissionVersion": "submission saved_at late answers files",
-    "documents.SubmissionImage": "submission question_id file access_key",
+    "documents.SubmissionImage": "submission question_id file",
     "documents.Review": "submission reviewer scores comments submitted_at reviewed_version conflict_declared_at conflict_reason unassigned_at",
     "interviews.Interview": "league name description interviewers_per_team duration_minutes teams_per_interview mix_leagues buffer_before_minutes buffer_after_minutes counts_toward_ranking",
     "interviews.InterviewBlock": "interview client_key title weight order",
@@ -156,6 +156,7 @@ _LEFT_OUT = {
     "core.OrganizerRequest": "a user's request to create the tournament, with their message",
     "core.UserPreference": UI_STATE,
     "documents.DocumentType": TEMPLATE,
+    "documents.SubmissionImage.access_key": "live image credential; answers use ZIP paths",
     "documents.SubmissionImage.uploaded_at": BOOKKEEPING,
     "documents.SubmissionVersion.saved_by": ACCOUNT,
     "core.BadgeKind": SETUP,
@@ -250,35 +251,42 @@ def catalog():
     return fields_by_model, left_out, scopes
 
 
+# The portal stores relative image URLs in rich text. Never copy a live capability
+# into the ZIP, even when the answer points to another submission's image.
+_IMAGE_URL = re.compile(r"/t/[-\w]+/documents/images/([-\w]+)/")
+
+
 def _handed_in(tournament):
     """Filters by model label that keep only what was handed in and submitted, and the storage
     names of the files teams handed in. A team's live draft and a review not yet submitted stay
     out. Every version is a Submit; an inline image is in when a version's answer text shows it
     (its key is in the image's URL)."""
     path = "submission__team__league__tournament"
-    names, texts = set(), defaultdict(list)
+    names, referenced = set(), defaultdict(set)
     versions = SubmissionVersion.objects.filter(**{path: tournament})
     for submission_id, answers, files in versions.values_list(
         "submission_id", "answers", "files"
     ).iterator():
         names.update(file["name"] for file in files)
-        texts[submission_id].append(json.dumps(answers))
+        for answer in answers.values():
+            if isinstance(answer, str):
+                referenced[submission_id].update(_IMAGE_URL.findall(answer))
     images = SubmissionImage.objects.filter(**{path: tournament}).values_list(
         "pk", "submission_id", "access_key", "file"
     )
-    shown = {
-        pk: name
-        for pk, submission_id, key, name in images.iterator()
-        if any(key in text for text in texts.get(submission_id, ()))
-    }
-    names.update(shown.values())
+    shown, paths = [], {}
+    for pk, submission_id, key, name in images.iterator():
+        if key in referenced.get(submission_id, ()):
+            shown.append(pk)
+            paths[submission_id, key] = name
+            names.add(name)
     only = {
         "documents.Submission": Q(submitted_at__isnull=False),
         "documents.Review": Q(submitted_at__isnull=False),
-        "documents.SubmissionImage": Q(pk__in=list(shown)),
+        "documents.SubmissionImage": Q(pk__in=shown),
         "interviews.InterviewScore": Q(submitted_at__isnull=False),
     }
-    return only, sorted(names)
+    return only, sorted(names), paths
 
 
 def _added():
@@ -290,7 +298,16 @@ def _added():
     return {"interviews.InterviewScore": {"unassigned": ~Exists(assigned)}}
 
 
-def _records(tournament, only):
+def _localize_images(answers, submission_id, image_paths):
+    def local_path(match):
+        return image_paths.get((submission_id, match[1]), "")
+
+    for question, answer in answers.items():
+        if isinstance(answer, str) and "/documents/images/" in answer:
+            answers[question] = _IMAGE_URL.sub(local_path, answer)
+
+
+def _records(tournament, only, image_paths):
     added = _added()
     fields_by_model, _left_out, scopes = catalog()
     for label, fields in fields_by_model.items():
@@ -307,6 +324,8 @@ def _records(tournament, only):
         for row in rows.iterator():
             if label == "core.Tournament":
                 row["award_scoring"] = _without_reasons(row["award_scoring"])
+            elif label == "documents.SubmissionVersion":
+                _localize_images(row["answers"], row["submission"], image_paths)
             yield {"model": label, "pk": row.pop("id"), "fields": row}
 
 
@@ -425,7 +444,7 @@ def write_export(file, tournament):
     generated = timezone.now().astimezone(tz).isoformat(timespec="seconds")
     archived = tournament.archived_at
     teams = Team.objects.filter(league__tournament=tournament).order_by("league__order", "name")
-    only, handed_in_files = _handed_in(tournament)
+    only, handed_in_files, image_paths = _handed_in(tournament)
     reviews = Review.objects.filter(
         only["documents.Review"], submission__team__league__tournament=tournament
     )
@@ -466,7 +485,7 @@ def write_export(file, tournament):
             TextIOWrapper(member, encoding="utf-8") as stream,
         ):
             stream.write("[")
-            for index, record in enumerate(_records(tournament, only)):
+            for index, record in enumerate(_records(tournament, only, image_paths)):
                 if index:
                     stream.write(",")
                 stream.write("\n")

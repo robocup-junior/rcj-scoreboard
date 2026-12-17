@@ -134,7 +134,10 @@ def test_rescue_run_is_in_the_model_dump_and_internal_ranking(host_client, tourn
     records = json.loads(files["tournament.json"])
     (result,) = [row for row in records if row["model"] == "rescue.RescueRun"]
     assert result["pk"] == run.pk and result["fields"]["team"] == team.pk
-    assert rows(files, "runs.csv")[0]["score"] == "37"
+    assert result["fields"]["number"] == run.number
+    assert result["fields"]["code"] == run.code
+    (row,) = rows(files, "runs.csv")
+    assert (row["number"], row["code"], row["score"]) == (str(run.number), run.code, "37")
     assert team.name in files[f"standings/RL-stage-{stage.pk}.html"]
     assert team.name in files["standings/RL-overall.html"]
 
@@ -148,7 +151,8 @@ def test_only_what_a_team_handed_in_is_in_with_its_files(tournament, league, set
     shown = SubmissionImage.objects.create(
         submission=submission, question_id="q1", file=ContentFile(b"shown image", name="a.png")
     )
-    submission.answers = {"q1": f'<img src="/t/documents/images/{shown.access_key}/">'}
+    url = reverse("documents:answer_image", args=[tournament.slug, shown.access_key])
+    submission.answers = {"q1": f'<img src="{url}">'}
     submission.submitted_at = timezone.now()
     submission.save()
     version = submission.record_version()
@@ -168,7 +172,9 @@ def test_only_what_a_team_handed_in_is_in_with_its_files(tournament, league, set
     files = export(tournament)
     assert [r["pk"] for r in records(files, "documents.Submission")] == [submission.pk]
     (kept,) = records(files, "documents.SubmissionVersion")
-    assert kept["pk"] == version.pk and kept["fields"]["answers"] == version.answers
+    assert kept["pk"] == version.pk
+    assert kept["fields"]["answers"] == {"q1": f'<img src="{shown.file.name}">'}
+    assert shown.access_key not in files["tournament.json"]
     assert [r["pk"] for r in records(files, "documents.SubmissionImage")] == [shown.pk]
     assert files[handed_in.file.name] == "handed-in file"
     assert files[shown.file.name] == "shown image"

@@ -17,7 +17,7 @@ FIELDS = {
     "rescue.RescueLeagueConfig": "league subleague",
     "rescue.RescueRound": "stage name slot_minutes",
     "rescue.RescueMap": "stage name width length height",
-    "rescue.RescueRun": "stage round team field map start_time normalization_group score raw_score time_seconds status adjustment",
+    "rescue.RescueRun": "stage number code round team field map start_time normalization_group score raw_score time_seconds status adjustment",
     "rescue.RescueTechnicalChallengeScore": "stage team score",
     "rescue.RescueRankingConfig": "stage count_mode best_n",
     "rescue.RescuePublishing": "league score_display rerun_rule",
@@ -35,6 +35,8 @@ LEFT_OUT = {
     "rescue.RescueMap.course_check": "on-field check of the map, with who ticked each tile",
     "rescue.RescueMap.created_at": BOOKKEEPING,
     "rescue.RescueMap.updated_at": BOOKKEEPING,
+    "rescue.RescueRunCounter": "next run code allocation, not a competition result",
+    "rescue.RescueRun.tournament": "the stage already identifies the tournament",
     "rescue.RescueRun.comment": PRIVATE_NOTE,
     "rescue.RescueRun.judge_log": "raw judge app events behind the exported score and raw_score",
     "rescue.RescueRun.rule_version": RULES,
@@ -67,10 +69,12 @@ def csv_files(tournament, tz):
     )
     yield (
         "runs.csv",
-        "id league stage round start field team status score time_seconds",
+        "id number code league stage round start field team status score time_seconds",
         (
             (
                 r.pk,
+                r.number,
+                r.code,
                 r.stage.league.abbrev,
                 r.stage.name,
                 r.round.name if r.round else "",

@@ -27,9 +27,10 @@ so the ZIP does not hold them:
   maximum points and the result from 0 to 100.
 - documents/ holds the files and inline images teams handed in. Each
   submitted version in tournament.json lists its files by their path here.
+  Inline images in answers point to those files instead of the live site.
 - matches.csv lists soccer matches and their recorded scores.
 - referee-assignments.csv uses the same match numbers as matches.csv.
-- runs.csv lists runs and scores for tournaments with a Rescue league.
+- runs.csv lists run numbers, codes and scores for tournaments with a Rescue league.
 - audit.csv identifies each recorded action, actor ID and affected fields.
   It omits record descriptions and field values.
 - tournament.json contains selected competition records keyed by model

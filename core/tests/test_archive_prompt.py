@@ -40,6 +40,18 @@ def test_one_prompt_per_active_host_on_local_day_30(due, tournament, host, mailo
     assert not tournament.is_archived
 
 
+def test_postponing_replaces_an_unsent_prompt_only_once(due, tournament, host, mailoutbox):
+    plan_archive_prompts(due)
+    tournament.end_date += timedelta(days=1)
+    tournament.save()
+    assert run_pass(due).drain.dropped == 1
+    assert run_pass(due + timedelta(days=1)).drain.sent == 1
+    tournament.end_date += timedelta(days=1)
+    tournament.save()
+    assert run_pass(due + timedelta(days=2)).drain.sent == 0
+    assert [message.to for message in mailoutbox] == [[host.email]]
+
+
 def test_prompt_rechecks_host_membership_before_sending(due, tournament, host, mailoutbox):
     plan_archive_prompts(due)
     tournament.memberships.get(user=host).delete()

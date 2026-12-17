@@ -400,6 +400,9 @@ def _send_one(mail: OutboundEmail, connection, now, result: DrainResult) -> None
                     reminded_points__start=mail.payload["expires_at"],
                 ).update(reminded_for=None, reminded_points={})
                 fields["dedupe_key"] = None
+            if mail.kind == Kind.ARCHIVE_PROMPT and mail.sent_at is None:
+                # A changed end date or host can make a new prompt due later.
+                fields["dedupe_key"] = None
             _finish(mail, **fields)
         result.dropped += 1
         return
