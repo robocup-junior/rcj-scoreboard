@@ -105,6 +105,14 @@ VOLUNTEER_DEFAULTS = {
         "<strong>${tournament_name}</strong>.</p>"
         "<p>Your volunteer page: ${my_page_url}</p>",
     ),
+    MailTemplate.Purpose.ACCOMMODATION_CONFIRMED: (
+        "Accommodation confirmed",
+        "Your bed is confirmed - ${tournament_name}",
+        "<p>Hi ${first_name},</p>"
+        "<p>Your bed at <strong>${tournament_name}</strong> is confirmed.</p>"
+        "<p>Your nights and any note from the organizers are on your accommodation page: "
+        "${my_page_url}</p>",
+    ),
 }
 
 #: The reviewer reminder (not a saved text: it is the editor's starting point, written by

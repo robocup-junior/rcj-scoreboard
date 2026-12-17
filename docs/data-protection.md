@@ -318,6 +318,28 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   - The built-in privacy notice does not mention Cvent yet. The transfer happens only for
     volunteers who ask, or whom the organizers add.
 
+- **Accommodation and proof of travel** (Shape 4, decided by the owner). While a tournament
+  offers beds, an accepted volunteer asks for one on their accommodation page: the nights,
+  a free note, optional arrival and departure times, and a proof of travel (files, a link, or
+  both, with an optional note). Only those who ask give a proof; a missing one only warns.
+  - *Who sees it:* the volunteer, and those who confirm beds: whoever manages all volunteers
+    and, while the tournament offers beds, the members of an approver group
+    (`core.people.accommodation.confirm_side`). Nobody else, organizers without those rights
+    included. The files are served only by an access-checked view, never from a public media
+    URL.
+  - *Files:* at most 10 per request and 50 MB each, stored under `MEDIA_ROOT`. The volunteer
+    deletes any of them at any time.
+  - *Deleted:* the proof (files, link and its note) when the volunteer no longer needs a bed,
+    when the application is retracted or deleted, and at the archive for everyone, "Retain my
+    data" or not. The archive also blanks the free note and the times for those without
+    "Retain my data"; the nights and the decision stay as a record of the tournament.
+  - *Audit log:* the nights, notes, times, link and file names are masked: the entry says who
+    asked or decided, never which nights or which ticket.
+  - *Consent:* the page says who sees the proof and when it is deleted. It is a notice; there
+    is nothing to tick.
+  - *Backups:* the nightly backup holds the database only until the local media snapshot
+    (`feat/artwork-files`) lands; uploaded proof is not in a backup before that.
+
 ## Open
 
 - **Retention of team contact and mentor emails in the audit log.** Whether and when those

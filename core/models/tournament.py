@@ -173,6 +173,26 @@ class Tournament(models.Model):
         help_text="On: the volunteer form asks for them. Only the organizers and those who "
         "manage the volunteers see them; the caterer gets counts without names.",
     )
+    # Accommodation (Shape 4): off until the organizers turn it on under People > Accommodation >
+    # Blocks; the beds themselves are the tournament's ``accommodation_blocks``.
+    accommodation_enabled = models.BooleanField(
+        "Volunteers can ask for a bed",
+        default=False,
+        help_text="On: volunteers ask for a bed on the nights they need one, and the bed "
+        "confirmers confirm it.",
+    )
+    accommodation_general_beds = models.PositiveIntegerField(
+        "General: beds per night",
+        default=0,
+        help_text="The beds of the volunteers whose roles name no block.",
+    )
+    accommodation_total_beds = models.PositiveIntegerField(
+        "Total beds per night",
+        null=True,
+        blank=True,
+        help_text="The LOC cannot confirm more than this. It can be less than the sum of the "
+        "blocks. Empty: the sum of the blocks.",
+    )
     pending_digest_sent_on = models.DateField(null=True, blank=True)
     external_ref = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

@@ -57,6 +57,8 @@ __all__ = [
     "SOCCER_POINTS_WIN_DEFAULT",
     "TIEBREAK_CRITERIA",
     "TIEBREAK_ORDER_DEFAULT",
+    "AccommodationBlock",
+    "AccommodationRequest",
     "ApplicationMarker",
     "BadgeKind",
     "BadgeLayout",
@@ -89,6 +91,7 @@ __all__ = [
     "PersonQualification",
     "PlaceOverride",
     "PrivacyNotice",
+    "ProofFile",
     "Qualification",
     "QualifyOverride",
     "RegionAdmin",
@@ -183,6 +186,11 @@ from core.notifications.models import (  # noqa: E402
     NotifierStatus,
     ReminderRule,
     TeamFollow,
+)
+from core.people.accommodation_models import (  # noqa: E402
+    AccommodationBlock,
+    AccommodationRequest,
+    ProofFile,
 )
 from core.people.approval_models import (  # noqa: E402
     ApplicationDecision,
@@ -323,6 +331,30 @@ audit_register(Checkin, tournament="person__tournament")
 audit_register(VoucherIssue, tournament="person__tournament")
 # Cvent system registration: a tournament record of the person (who sent and registered them).
 audit_register(RegistrationCase, tournament="person__tournament")
+# Accommodation: a block is tournament setup. A request and its proof of travel are personal,
+# masked like a volunteer's other details: the entry says who decided, never which nights or
+# which ticket.
+audit_register(AccommodationBlock, tournament="tournament")
+audit_register(
+    AccommodationRequest,
+    tournament="person__tournament",
+    mask_fields=[
+        "nights",
+        "note",
+        "arrival_at",
+        "departure_at",
+        "proof_link",
+        "proof_note",
+        "decision_note",
+    ],
+    mask_callable="core.activity.audit.redact_for_audit",
+)
+audit_register(
+    ProofFile,
+    tournament="request__person__tournament",
+    mask_fields=["file", "original_name"],
+    mask_callable="core.activity.audit.redact_for_audit",
+)
 # The marker of a deleted application: its contact address and reason are masked like a
 # person's.
 audit_register(

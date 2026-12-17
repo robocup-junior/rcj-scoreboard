@@ -92,6 +92,7 @@ House style matches `rcj-slot-manager`.
      | `leagues/<abbrev>/documents/<pk>/files/` (Cabinet picker upload in the description editor) | 100 MB | `105m` |
      | `team/<pk>/documents/<pk>/answer-file/` (portal file answer, one file per request: the largest `max_file_mb` an organizer sets on a question; the shipped templates go up to 500 MB, the default is 20 MB) | the largest `max_file_mb` set on a question (500 MB in the shipped templates) | that size plus 20 MB headroom (`520m` for 500 MB) |
      | `team/<pk>/documents/<pk>/upload-image/` (answer images) | 5 MB | default |
+     | `volunteer/accommodation/` (a volunteer's proof of travel: up to 10 files of 50 MB in one request) | 50 MB, 500 MB per request | `520m` |
 
      Each cap is the largest file on that route plus headroom for the
      multipart encoding and the form's text fields. Django's own limits in
@@ -109,6 +110,10 @@ House style matches `rcj-slot-manager`.
      location ~ ^/t/[^/]+/team/\d+/documents/\d+/answer-file/$ {
          client_max_body_size 520m;
          proxy_pass http://127.0.0.1:8000;   # same proxy_* headers as below
+     }
+     location ~ ^/t/[^/]+/volunteer/accommodation/$ {
+         client_max_body_size 520m;       # proof of travel: 10 files of 50 MB
+         proxy_pass http://127.0.0.1:8000;
      }
      location ~ ^/t/[^/]+/cabinet/(everyone|sport/[^/]+|league/[^/]+|team/\d+)/$ {
          client_max_body_size 105m;
