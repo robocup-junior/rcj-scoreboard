@@ -1,6 +1,7 @@
 """Saved displays: the Displays pages, the screen a TV opens by its code and a visitor's Show."""
 
 import datetime
+import re
 
 import pytest
 from django.urls import reverse
@@ -333,11 +334,21 @@ def test_a_tv_may_be_created_with_no_display_and_says_it_has_nothing_to_show(
     assert "nothing to show yet" in _show(client, tv).content.decode()
 
 
-def _save_ready(client, t, shown, public):
+def _post_ready(client, t, shown, public):
     return client.post(
         reverse("tournament:screen_ready_public", args=[t.slug]),
         {"shown": shown, "public": public},
     )
+
+
+def _save_ready(client, t, unticked=()):
+    """Press step 3's Save as a browser does: post the page's own ``shown`` inputs and its
+    checked ``public`` boxes, minus the ``unticked`` keys."""
+    html = client.get(reverse("tournament:screens", args=[t.slug])).content.decode()
+    shown = re.findall(r'name="shown" value="([^"]+)"', html)
+    boxes = re.findall(r'<input type="checkbox"[^>]*name="public"[^>]*>', html)
+    public = [re.search(r'value="([^"]+)"', box).group(1) for box in boxes if " checked" in box]
+    return _post_ready(client, t, shown, [k for k in public if k not in unticked])
 
 
 def test_a_ready_made_display_is_public_until_save_takes_its_tick_off(
@@ -352,8 +363,8 @@ def test_a_ready_made_display_is_public_until_save_takes_its_tick_off(
         keys, True
     )
 
-    # One Save posts every row shown; an unticked one is off.
-    saved = _save_ready(host_client, t, keys, [f"next-{league.pk}"])
+    # Save posts every row shown and the ticked ones; an unticked row is off.
+    saved = _save_ready(host_client, t, unticked=["next", f"room-{room.pk}"])
     assert saved.url == page + "#step-ready"
     off = {r.key for r in host_client.get(page).context["ready"] if not r.public}
     assert off == {"next", f"room-{room.pk}"}
@@ -365,7 +376,9 @@ def test_a_ready_made_display_is_public_until_save_takes_its_tick_off(
         "soccer:league_next_matches", args=[t.slug, league.abbrev]
     )
 
-    _save_ready(host_client, t, keys, keys)
+    html = host_client.get(page).content.decode()
+    assert html.count(" checked") >= 1
+    _post_ready(host_client, t, keys, keys)
     assert not HiddenReadyDisplay.objects.exists()
     assert client.get(show, {"display": "next"}).url == reverse(
         "soccer:next_matches", args=[t.slug]
@@ -386,10 +399,10 @@ def test_save_changes_only_the_rows_it_was_shown_and_the_caller_may_tick(
     assert rows == {"next": True, league_key: True, room_key: False}
     # Its Save turns off what it was shown; the room door, posted anyway, and a row it was
     # not shown are left as they are.
-    _save_ready(committee, t, [league_key, room_key], [])
+    _post_ready(committee, t, [league_key, room_key], [])
     assert set(HiddenReadyDisplay.objects.values_list("key", flat=True)) == {league_key}
     # A host's Save with a row not shown leaves that row alone.
-    _save_ready(host_client, t, [room_key], [])
+    _post_ready(host_client, t, [room_key], [])
     assert set(HiddenReadyDisplay.objects.values_list("key", flat=True)) == {league_key, room_key}
 
 

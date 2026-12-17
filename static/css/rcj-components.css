@@ -660,6 +660,6 @@ fieldset:disabled .score-reset { display: none; }
 /* The TV groups fold inside the TVs card, closed until a TV group is made or saved. */
 .tv-fold { border-top: 1px solid var(--line); }
 .tv-fold > summary { padding: 10px 14px; font-size: 13px; font-weight: 500; color: var(--ink-2); }
-.tv-fold > summary .muted { font-weight: 400; }
+.tv-fold > summary .text-muted { font-weight: 400; }
 .tv-fold-body { padding: 0 14px 14px; }
 .tv-fold-body .table-wrap { border: 1px solid var(--line); border-radius: 8px; margin: 8px 0 10px; }

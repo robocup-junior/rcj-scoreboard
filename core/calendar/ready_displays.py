@@ -14,6 +14,8 @@ from django.urls import reverse
 from core.calendar.screen_setting import Setting
 from core.models import Field, HiddenReadyDisplay, League
 from core.numbering import natural_name_key
+from core.team_events.display import public_events
+from core.team_events.models import TeamEvent
 from core.web.widgets import PickGroup
 
 NEXT_MATCHES, ROOM_DOORS = "Next matches", "Room doors"
@@ -99,7 +101,9 @@ class PublicDisplay(NamedTuple):
 
 def public_displays(tournament) -> list[PublicDisplay]:
     """What a visitor may pick: the public saved displays, then the public ready-made ones. A
-    display whose leagues were all deleted shows nothing, so it is left out."""
+    display whose leagues were all deleted shows nothing, so it is left out. A room door is left
+    out while its room has no public interview: the door hides the room's name then, because the
+    room might only be known to staff (``core.calendar.screen.interview_door``)."""
     configs = tournament.screen_configs.filter(public=True).prefetch_related("leagues")
     shown = []
     for config in configs:
@@ -111,11 +115,22 @@ def public_displays(tournament) -> list[PublicDisplay]:
                     f"display-{config.pk}", "Displays", label, display_path(tournament.slug, config)
                 )
             )
-    shown += [
-        PublicDisplay(row.key, row.group, row.label, row.path)
-        for row in ready_displays(tournament)
-        if row.public
-    ]
+    # Rooms with a public interview, read only when a room door is public.
+    rooms: set[int] | None = None
+    for row in ready_displays(tournament):
+        if not row.public:
+            continue
+        if row.group == ROOM_DOORS:
+            if rooms is None:
+                rooms = {
+                    pk
+                    for event in public_events(tournament)
+                    if event.kind == TeamEvent.Kind.INTERVIEW
+                    for pk in event.field_ids
+                }
+            if int(row.key.removeprefix("room-")) not in rooms:
+                continue
+        shown.append(PublicDisplay(row.key, row.group, row.label, row.path))
     return shown
 
 

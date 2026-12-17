@@ -1,9 +1,12 @@
 """The tournament page for visitors and people below the committee, and their sidebar."""
 
+import datetime
+
 import pytest
 from django.urls import reverse
 
-from core.models import HiddenReadyDisplay, ScreenConfig
+from core.models import HiddenReadyDisplay, ScreenConfig, TeamEvent, tournament_tz
+from core.publish.state import set_published
 from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory
 from core.tests.sidebar_helpers import sidebar_html
 from tests.helpers import get_home, pick_rows
@@ -81,13 +84,25 @@ def test_the_displays_card_lists_the_public_displays_and_shows_one_in_the_same_t
 ):
     t = public_tournament
     soccer = LeagueFactory(tournament=t, abbrev="SV", name="Soccer Vision", league_type="soccer")
-    rescue = LeagueFactory(tournament=t, abbrev="RL", name="Rescue Line", league_type="rescue")
+    LeagueFactory(tournament=t, abbrev="RL", name="Rescue Line", league_type="rescue")
     hall = ScreenConfig.objects.create(tournament=t, name="Soccer hall")
     hall.leagues.set([soccer])
     ScreenConfig.objects.create(tournament=t, name="Staff only", public=False).leagues.set([soccer])
     HiddenReadyDisplay.objects.create(tournament=t, key="next")
-    HiddenReadyDisplay.objects.create(tournament=t, key=f"next-{rescue.pk}")
     room = FieldFactory(tournament=t, group="room", name="Room 1")
+    # A room with no public interview stays off the list: its door hides the room's name too.
+    FieldFactory(tournament=t, group="room", name="Staff room")
+    start = datetime.datetime.combine(t.start_date, datetime.time(10), tzinfo=tournament_tz(t))
+    talk = TeamEvent.objects.create(
+        tournament=t,
+        name="Interview",
+        kind="interview",
+        public=True,
+        starts_at=start,
+        ends_at=start + datetime.timedelta(minutes=15),
+    )
+    talk.fields.add(room)
+    set_published([talk], "publish")
     html = client.get(_url(t)).content.decode()
     assert [(row[0], row[1]) for row in pick_rows(html, "display")] == [
         (f"display-{hall.pk}", "Soccer hall · SV"),

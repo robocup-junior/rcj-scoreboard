@@ -561,9 +561,9 @@ NEEDS_HUB_SPORT = frozenset(
 # an EXCEPTIONS rule instead.
 ANY_OF_CAPS = frozenset({"inspection:hub", "tournament:person_edit"})
 
-# Saved-screen rows read by their id. The
-# world's display shows a soccer and a rescue league, so past the gate it is a 404 for a caller who
-# sets up screens in only one of those sports (core.views.screens.ScreenScope).
+# Saved-screen rows read by their id. The world's display shows a soccer and a rescue league, so
+# past the gate it is a 404 for a caller who sets up screens in only one of those sports
+# (core.views.screens.ScreenScope).
 SCREEN_ROWS = frozenset(
     {
         "tournament:screen_edit",

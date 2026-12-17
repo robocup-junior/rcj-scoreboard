@@ -94,7 +94,7 @@
     {% card_empty "No TV yet. You can create a TV now and give it a display once step 1 has one." %}
   {% endif %}
   <details class="tv-fold" id="tv-groups"{% if open_groups %} open{% endif %}>
-    <summary><span>Show the same on several TVs at once <span class="muted">· {{ groups|length }} TV group{{ groups|length|pluralize }}</span></span></summary>
+    <summary><span>Show the same on several TVs at once <span class="text-muted">· {{ groups|length }} TV group{{ groups|length|pluralize }}</span></span></summary>
     <div class="tv-fold-body">
       <p class="text-muted">The TVs of a TV group show the same page at the same moment, for a wall of TVs side by side. To put a TV in a group, edit the TV and pick the group under Shows.</p>
       {% if groups %}
@@ -131,8 +131,8 @@
 {% card id="step-ready" heading=2 title="3. Ready-made displays" count=ready|length flush=True %}
   {% if ready %}
   <p class="card-intro text-muted">
-    No setup needed: copy a link and open it on a TV at the venue. Tick Public to list a display for visitors on the tournament page{% if can_edit and ready_tickable %}, then press Save{% endif %}.
-    {% if ready_locked %}A row without a tick also shows leagues you do not set up; the organizers tick it.{% endif %}
+    No setup needed: copy a link and open it on a TV at the venue.{% if can_edit %} Tick Public to list a display for visitors on the tournament page{% if ready_tickable %}, then press Save{% endif %}.{% endif %}
+    {% if can_edit and ready_locked %}A row without a tick also shows leagues you do not set up; the organizers tick it.{% endif %}
   </p>
   <div class="table-wrap">
     <table class="table table-sm table-borderless stack" aria-label="Ready-made displays">
