@@ -301,13 +301,13 @@ open. Add an entry (with its date) whenever a decision is made or changed.
 - **Cvent system registration and the symposium** (Shape 7, decided by the owner). Only an
   international tournament asks, on the volunteer form: "Do you need help with your RoboCup
   registration?" and "Will you attend the RoboCup Symposium?". Both are off until ticked.
-  - *Who sees them:* those who manage all volunteers (`tournament.volunteers.manage`) on the
-    Cvent registration page. Who works the cases (the host's side, the international side, or
-    both) is still open; the capability is set in one place (`core.people.registration`).
+  - *Who sees them:* the international side on the Cvent registration page: the junior execs
+    and the members of an international approvers group (`core.people.registration`). The LOC,
+    organizers included, does not open it.
   - *What leaves the site:* the Cvent file, a CSV of the accepted volunteers who asked or were
     added and are not registered yet: last and first name, e-mail, the league or sport they
-    work in, country, when they applied, and the case's state. Someone who manages all
-    volunteers downloads it and uploads it to Cvent or sends it to the slot manager. The site
+    work in, country, when they applied, and the case's state. Someone on the international
+    side downloads it and uploads it to Cvent or sends it to the slot manager. The site
     sends it nowhere by itself. Volunteers who did not ask and were not added are never in it.
   - *The case:* requested, sent (when and by whom), registered (when and by whom). Marking
     someone registered sends them the text "Registered in Cvent" at once. The case is a record
