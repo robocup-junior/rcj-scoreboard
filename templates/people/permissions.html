@@ -1,0 +1,31 @@
+{% extends "people/_roles_base.html" %}
+
+{% block page_title %}Permissions · Roles · {% endblock %}
+
+{% block roles_tab %}
+<h3 class="h5 mt-4 mb-2">What each built-in role can do</h3>
+<p class="small text-muted">Generated from the roles defined in code. Organizers, region admins and site admins hold every permission. A referee holds none: they enter the result of their own matches only; results for every match and the teams' contact details belong to the Soccer league organizers.</p>
+<div class="table-wrap mb-4">
+<table class="table table-sm align-middle">
+  <thead>
+    <tr>
+      <th scope="col" rowspan="2">Permission</th>
+      {% for group in role_groups %}<th scope="colgroup" colspan="{{ group.roles|length }}" class="text-center">{{ group.sport }}</th>{% endfor %}
+      <th scope="col" rowspan="2" class="text-center">Organizers</th>
+    </tr>
+    <tr>
+      {% for group in role_groups %}{% for role in group.roles %}<th scope="col" class="text-center" title="{{ role.summary }}">{{ role.name }}</th>{% endfor %}{% endfor %}
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in capability_rows %}
+      <tr>
+        <th scope="row" class="fw-normal">{{ row.label }}</th>
+        {% for held in row.cells %}<td class="text-center">{% if held %}<span aria-label="Yes">&#10003;</span>{% else %}<span class="text-muted" aria-label="No">&ndash;</span>{% endif %}</td>{% endfor %}
+        <td class="text-center"><span aria-label="Yes">&#10003;</span></td>
+      </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

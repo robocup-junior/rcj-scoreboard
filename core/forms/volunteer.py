@@ -14,6 +14,7 @@ from django.contrib.auth import get_user_model
 
 from core.activity.audit import created_changes, log_bulk
 from core.forms.availability import DAYS_FIELD, AvailabilityFieldsMixin
+from core.forms.qualification_fields import QualificationFieldsMixin
 from core.forms.team import PinnedParentUniqueMixin
 from core.models import League, Person, Role, VolunteerEvent
 from core.people.applications import HOST_OR_COMMITTEE, offered_roles
@@ -28,6 +29,7 @@ from core.people.league_limits import (
     shown_limits,
 )
 from core.people.models import next_external_id
+from core.people.qualification_service import save_values
 from core.people.referee_loss import referee_loss_to_confirm
 from core.people.service import (
     BUILTIN_BY_LABEL,
@@ -101,9 +103,12 @@ class VolunteerRoleForm(_TournamentPinnedForm):
 
     class Meta:
         model = Role
-        fields = ["league", "sport", "name", "position"]
+        fields = ["league", "sport", "name", "position", "description"]
         help_texts = {"sport": SPORT_HELP}
-        widgets = {"sport": PickList(single=True, label="Sport")}
+        widgets = {
+            "sport": PickList(single=True, label="Sport"),
+            "description": forms.Textarea(attrs={"rows": 3}),
+        }
 
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, tournament=tournament, **kwargs)
@@ -135,6 +140,17 @@ class VolunteerRoleForm(_TournamentPinnedForm):
             except forms.ValidationError as exc:
                 self.add_error("name", exc)
         return cleaned
+
+
+class RoleRulesForm(_TournamentPinnedForm):
+    """What a committee member changes on a role of their sport: its description (its
+    requirements are the view's formset, ``core.forms.role_requirements``). Organizers use :class:`VolunteerRoleForm`, which also renames, moves and merges the role.
+    """
+
+    class Meta:
+        model = Role
+        fields = ["description"]
+        widgets = {"description": forms.Textarea(attrs={"rows": 3})}
 
 
 def _custom_name(name: str, tournament, *, exclude=None) -> str:
@@ -190,6 +206,11 @@ class VolunteerRoleCreateForm(forms.Form):
     sport = forms.ChoiceField(
         required=False, help_text=SPORT_HELP, widget=PickList(single=True, label="Sport")
     )
+    description = forms.CharField(
+        required=False,
+        widget=forms.Textarea(attrs={"rows": 3}),
+        help_text=Role._meta.get_field("description").help_text,
+    )
 
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, **kwargs)
@@ -227,6 +248,7 @@ class VolunteerRoleCreateForm(forms.Form):
                 sport=league.league_type if league else data.get("sport", ""),
                 name=data["name"],
                 position=data["position"],
+                description=data["description"],
             )
             for league in (list(data["leagues"]) or [None])
         )
@@ -241,7 +263,9 @@ class VolunteerEventForm(_TournamentPinnedForm):
         fields = ["name", "year"]
 
 
-class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinnedForm):
+class VolunteerForm(
+    QualificationFieldsMixin, ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinnedForm
+):
     disciplines = forms.MultipleChoiceField(
         required=False,
         label="Which of Soccer, Rescue and OnStage do they help with?",
@@ -363,6 +387,7 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
                 self.fields[name].choices = [("", "Not given"), *choices[1:]]
         self.fields["experience"].queryset = tournament.volunteer_events.all()
         self.add_availability_fields(tournament, self.instance)
+        self.add_qualification_fields(tournament, self.instance)
         self.fields[DAYS_FIELD].label = "Days they can help"
         self.fields[DAYS_FIELD].help_text = (
             "Tick the days they can help. Referee planning and the referee calendar read these. "
@@ -513,9 +538,10 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
             )
 
     def _clean_stale_details(self) -> None:
-        """The page was built from the personal details, days and review numbers stored then:
-        when they changed meanwhile (a re-sent application, staff, the referee calendar or
-        an import), saving this page would write the old ones
+        """The page was built from the personal details, qualification values, days and review
+        numbers stored then: when they changed meanwhile (a re-sent application, staff, a
+        qualification renamed or deleted on the Qualifications page, the referee calendar or an
+        import), saving this page would write the old ones
         back with no mark, so the save is refused. The page that comes back keeps this page's
         token (a reload would send the same post again), so it offers the way out: the person's
         page opened afresh, with ``stale_changes`` listing what this post would have changed."""
@@ -526,9 +552,10 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
             self.stale_details, self.stale_changes = True, self._differing_values()
             self.add_error(
                 None,
-                f"{self.instance.first_name}'s details, days or review numbers changed while "
-                "you had this page open. Nothing was saved: open the current details (the link "
-                "below) and enter your changes again.",
+                f"{self.instance.first_name}'s details, qualifications, days or review numbers "
+                "changed while you had this page open, or a qualification was renamed or "
+                "deleted. Nothing was saved: open the current details (the link below) and enter "
+                "your changes again.",
             )
 
     def _differing_values(self) -> list[tuple[str, str]]:
@@ -685,6 +712,7 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
             if self.unassign_match_ids:
                 self.unassigned = unassign_from(referee, self.unassign_match_ids)
         save_offers(volunteer, self.review_values(self.review_documents))
+        save_values(volunteer, self.qualification_values())
         newly_granted = assign_roles(
             volunteer, data["assigned_roles"], by=granted_by, shown=self._shown, scope=self._scope
         )

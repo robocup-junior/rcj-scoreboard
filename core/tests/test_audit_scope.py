@@ -472,6 +472,7 @@ def test_volunteer_personal_data_stays_masked(tournament):
     volunteer.referee_answers = {"conflict_note": "my aunt coaches Yak"}
     volunteer.languages = "Welsh"
     volunteer.age = 31
+    volunteer.english_proficiency = "native"
     volunteer.notes = ""
     volunteer.first_name = "Renamed"
     volunteer.save()
@@ -488,6 +489,7 @@ def test_volunteer_personal_data_stays_masked(tournament):
             "gender",
             "age",
             "country",
+            "english_proficiency",
             "notes",
             "preferences",
             "languages",

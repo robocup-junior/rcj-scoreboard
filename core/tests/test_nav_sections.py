@@ -54,6 +54,7 @@ pytestmark = pytest.mark.django_db
         ("tournament:field_type_delete", "fields"),
         # The People area: every page under /people/ is one section.
         ("tournament:role_delete", "people"),
+        ("tournament:qualification_edit", "people"),
         ("tournament:people_import", "people"),
         ("tournament:person_edit", "people"),
         ("tournament:applications_declined", "people"),
