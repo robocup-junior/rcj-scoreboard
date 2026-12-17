@@ -6,6 +6,11 @@ name: assign-linked-issues
 # closing references (including manual links in the PR sidebar) plus
 # "Closes #N" and friends or "Refs #N" in the body.
 #
+# GitHub blocks pull_request_target by default in public repositories.
+# Our Actions policy allows it only for this file. If you rename the file,
+# update the path in the policy:
+# https://github.com/robocup-junior/rcj-scoreboard/settings/actions/rules/34389
+#
 # pull_request_target runs this file from the base branch with a token that
 # can write issues, also for PRs from forks. It never checks out or runs PR
 # code, which is what keeps that safe. It also runs on a GitHub-hosted runner,
