@@ -30,7 +30,10 @@ def group_purposes() -> list[tuple[str, str]]:
     value), or junior execs."""
     return [
         *((side.value, f"Approves for the {side.label.lower()} side") for side in Side),
-        (ApprovalGroup.Kind.JUNIOR_EXECS.value, "Junior execs: edit role descriptions"),
+        (
+            ApprovalGroup.Kind.JUNIOR_EXECS.value,
+            "Junior execs: approve for the international side and edit role descriptions",
+        ),
     ]
 
 

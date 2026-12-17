@@ -132,6 +132,17 @@ class TournamentMembershipModelAdmin(admin.ModelAdmin):
     readonly_fields = ("created_at",)
 
 
+def _stays_in_tournament(what):
+    """A league or stage keeps its tournament, which numbers and codes its matches and Rescue
+    runs. The audit layer refuses the move on save with a server error; the form refuses it
+    first, with this message. A read-only field would not do: the unique checks on
+    (tournament, …) and (league, …) skip a field the form does not have."""
+    return (
+        f"A {what} stays in its tournament: its matches and Rescue runs are numbered and coded "
+        "there, and would collide with the other tournament's."
+    )
+
+
 class _LeagueAdminForm(forms.ModelForm):
     rescue_subleague = rescue_subleague_field()
     tiebreak_order = TiebreakOrderField(
@@ -155,6 +166,12 @@ class _LeagueAdminForm(forms.ModelForm):
             "tiebreak_order",
         )
 
+    def clean_tournament(self):
+        tournament = self.cleaned_data["tournament"]
+        if self.instance.pk and tournament.pk != self.instance.tournament_id:
+            raise forms.ValidationError(_stays_in_tournament("league"))
+        return tournament
+
     def clean(self):
         cleaned = super().clean()
         return clean_league_type_scoring(
@@ -162,6 +179,14 @@ class _LeagueAdminForm(forms.ModelForm):
             instance=self.instance,
             add_error=self.add_error,
         )
+
+
+class _StageAdminForm(forms.ModelForm):
+    def clean_league(self):
+        league = self.cleaned_data["league"]
+        if self.instance.pk and league.tournament_id != self.instance.league.tournament_id:
+            raise forms.ValidationError(_stays_in_tournament("stage"))
+        return league
 
 
 @admin.register(League)
@@ -232,6 +257,7 @@ class StageModelAdmin(admin.ModelAdmin):
     search_fields = ("name", "league__name", "league__tournament__name")
     autocomplete_fields = ("league",)
     readonly_fields = ("created_at",)
+    form = _StageAdminForm
 
 
 MESSAGING_CONTACT_FIELDS = frozenset({"discord_handle", "phone", "consent", "keep_after_archive"})

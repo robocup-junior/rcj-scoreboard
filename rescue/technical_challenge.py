@@ -25,7 +25,7 @@ stays ``(stage, team)``-scoped, mirroring ``RescueRun``, not folded into
 ``core.Team`` or a league-singleton config row. A league may have several
 such stages (the league page numbers them: "Technical Challenge 2"); each
 keeps its own score-entry table and is its own part of the Overall ranking
-(``rescue.ranking_overall``), with its own weight.
+(``documents.graphs.overall``), with its own weight in the Overall graph.
 
 Unlike the source, there is no auto-created ``score: 0`` row per team --
 a missing row is treated as raw score 0 for normalization purposes

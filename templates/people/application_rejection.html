@@ -7,7 +7,7 @@
 {% include "_back_link.html" %}
 <h2 class="h4 mb-3">Send the rejection e-mail</h2>
 {% card title=person.full_name %}
-  <p class="card-intro">{{ person.full_name }} was vetoed{% if notice.created_at %} on {{ notice.created_at|date:"j M, H:i" }}{% endif %} and has heard nothing yet.{% if notice.notice_state == "skipped" %} This e-mail was skipped before.{% endif %}</p>
+  <p class="card-intro">{{ person.full_name }} was vetoed{% if notice.created_at %} on {{ notice.created_at|date:"j M, H:i T" }}{% endif %} and has heard nothing yet.{% if notice.notice_state == "skipped" %} This e-mail was skipped before.{% endif %}</p>
   <form method="post" action="{% url 'tournament:application_rejection' slug=tournament.slug pk=person.pk %}" id="rejection-form">
     {% csrf_token %}
     <input type="hidden" name="next" value="{{ back }}">

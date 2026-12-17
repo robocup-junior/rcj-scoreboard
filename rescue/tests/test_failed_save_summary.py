@@ -20,11 +20,10 @@ from rescue.tests.factories import (
     RescueRunFactory,
 )
 from rescue.tests.judging_simulation_helpers import _judge_url
-from rescue.tests.maze_map_editor_helpers import _editor_post_data
+from rescue.tests.maze_map_editor_helpers import _document_post_data, maze_document
 from rescue.tests.views_helpers import (
-    _cms_map_definition,
-    _cms_maze_map_definition,
     _edit_version,
+    _line_map_document,
     _map_editor_url,
     _maps_url,
     _member,
@@ -56,18 +55,15 @@ def test_line_map_editor_save(client):
     stage = _run_stage(tournament)
     map_ = RescueMapFactory(stage=stage, width=4, length=4)
     _login(client, tournament)
-    definition = _cms_map_definition()
+    definition = _line_map_document()
     response = client.post(
         _map_editor_url(tournament, stage.league, stage, map_),
         {
             "action": "save",
             "name": "",
-            "width": definition["width"],
-            "length": definition["length"],
-            "height": definition["height"],
-            "duration_seconds": definition["duration"],
             "live_victims": 0,
             "dead_victims": 0,
+            "league_type": "standard",
             "definition_json": json.dumps(definition),
         },
     )
@@ -81,7 +77,7 @@ def test_maze_map_editor_save(client):
     _login(client, tournament)
     response = client.post(
         _map_editor_url(tournament, stage.league, stage, map_),
-        _editor_post_data(_cms_maze_map_definition(), name=""),
+        _document_post_data(maze_document(), name=""),
     )
     assert_not_saved(response, "id_name")
 

@@ -1,0 +1,62 @@
+{% load static %}{# The drawing area of the Line tile editor: static/js/rescue_tile_editor.js fills it. The shapes travel in the form's hidden "shapes" field, the role in "role". #}
+<link rel="stylesheet" href="{% static 'css/rescue_tile_editor.css' %}">
+<div class="tile-editor" data-tile-editor data-preview-url="{{ preview_url }}">
+  <div class="tile-editor-tools" role="toolbar" aria-label="Drawing tools">
+    <div class="btn-group" role="group" aria-label="Draw">
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-tool="select" aria-pressed="false" title="Select lines: click one or drag a box round several, then change their colour and width (C)">Select</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-tool="pen" aria-pressed="false" title="Pen: drag to draw freehand (P)">Pen</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-tool="polyline" aria-pressed="false" title="Polyline: click each corner, Enter or double click to finish; right click or Backspace takes the last point back (B)">Polyline</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-tool="line" aria-pressed="false" title="Straight line: click its two ends (L)">Line</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-tool="arc" aria-pressed="false" title="Arc: click its start, a point on it and its end; right click or Backspace takes the last point back (A)">Arc</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-tool="area" aria-pressed="false" title="Filled area: click each corner, Enter or double click to fill (F)">Filled area</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-tool="marker" aria-pressed="false" title="Green marker before an intersection: click beside the line (M)">Marker</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-tool="eraser" aria-pressed="false" title="Eraser: click or drag over a shape to remove it (E)">Eraser</button>
+    </div>
+    <div class="btn-group" role="group" aria-label="Colour">
+      {% for name, hex in colours.items %}<button type="button" class="btn btn-sm btn-outline-secondary tile-editor-swatch" data-colour="{{ hex }}" aria-pressed="false" title="{{ name|capfirst }}"><span class="tile-editor-chip" style="background:{{ hex }}"></span><span class="visually-hidden">{{ name|capfirst }}</span></button>{% endfor %}
+      <label class="btn btn-sm btn-outline-secondary tile-editor-swatch tile-editor-custom" title="Custom colour"><input type="color" data-colour-custom value="#7c3aed" aria-label="Custom colour"></label>
+    </div>
+    <span class="tile-editor-field" data-applies role="status" aria-live="polite" title="What the colour and width below change">New lines</span>
+    <label class="tile-editor-field">Width <input type="number" class="form-control form-control-sm" data-width value="15" min="1" max="60" step="1" aria-label="Width in mm"> mm</label>
+    <span class="tile-editor-field" role="group" aria-label="Snap"><label><input type="checkbox" data-snap checked> Snap to</label> <input type="number" class="form-control form-control-sm" data-snap-size value="10" min="1" max="50" step="1" aria-label="Snap size in mm" title="The snap grid in mm; kept in this browser"> mm</span>
+    <div class="btn-group" role="group" aria-label="Change the whole drawing">
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-action="mirror-x" title="Mirror left to right (H)">Mirror ↔</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-action="mirror-y" title="Mirror top to bottom (V)">Mirror ↕</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-action="rotate" title="Rotate a quarter turn clockwise (R)">Rotate 90°</button>
+    </div>
+    <div class="btn-group" role="group" aria-label="History">
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-action="undo" title="Undo (Ctrl+Z)">Undo</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-action="redo" title="Redo (Ctrl+Y)">Redo</button>
+      <button type="button" class="btn btn-sm btn-outline-danger" data-action="clear" title="Remove every shape (it can be undone)">Clear</button>
+    </div>
+  </div>
+  <div class="tile-editor-body">
+    <svg class="tile-editor-canvas" data-canvas viewBox="-12 -12 324 324" tabindex="0" role="application" aria-label="Tile drawing area, 300 millimetres square. Arrow keys move the cursor, Space places a point, Enter finishes a polyline or an area, Escape cancels."></svg>
+    <div class="tile-editor-side">
+      <div class="tile-editor-preview" data-preview aria-label="How a map shows this tile"></div>
+      <p class="tile-editor-joins" data-joins role="status" aria-live="polite">Joins no edges</p>
+      <p class="tile-editor-edges"><strong>Edge points:</strong> <span data-edges>none</span></p>
+      <div class="mb-3">
+        <span class="form-label d-block" id="tile-role-label">Role</span>
+        <div class="btn-group" role="group" aria-labelledby="tile-role-label">
+          {% for value, label in form.role.field.choices %}<button type="button" class="btn btn-sm btn-outline-secondary" data-role="{{ value }}" aria-pressed="false">{{ label }}</button>{% endfor %}
+        </div>
+        <div class="form-text">A start, end, entrance or exit tile has exactly one connection and looks different from a normal tile. The line of an entrance tile comes in by its connection (the evacuation zone lies behind it); an exit tile is where the line begins again, going on by its connection.</div>
+      </div>
+      <ul class="tile-editor-problems" data-problems aria-label="Problems with this tile"></ul>
+      <p class="tile-editor-status muted" data-status role="status" aria-live="polite"></p>
+    </div>
+  </div>
+  <details class="tile-editor-help">
+    <summary>Keys and what the drawing means</summary>
+    <ul>
+      <li>Pick a tool with its letter (C, P, B, L, A, F, M, E). The Select tool (C) picks drawn lines; the colour and width then change them. The colour is one of the swatches or any colour you pick; a marker is always green. Click on the tile, or move the cross with the arrow keys (Shift: five snap steps) and press Space.</li>
+      <li>The dots on the border are the edge points: where a line meets the tile's edge. A line near the edge snaps onto it. Neighbouring tiles must meet at the same point.</li>
+      <li>Lines that touch are one track; its edge points are joined. Three or four of them make an intersection. A gap is two lines that each stop inside the tile, facing each other.</li>
+      <li>A line may not end inside the tile unless it is a gap, or the tile is a start or end tile. A white line is only paint: it is not a line to follow; a line of any other colour is.</li>
+      <li>The marker tool shows where the marker will go: it snaps to the nearest line, on the side of the line the pointer is on, with its sides along the line (on a slanting line or a curve it is turned with the line's direction at that point). It faces the way the robot travels (towards the nearest intersection); that is stored with the marker and read by the route, so the marker needs no arrow. Away from every line it is grey and a click places nothing.</li>
+      <li>While you draw a polyline, arc or area, the next part follows the pointer in the colour and width you chose. Right click, or Backspace, takes the last point back (with nothing being drawn the right click is the browser's own menu). The Snap field sets the grid in mm for points and for the arrow keys (it is kept in this browser).</li>
+      <li>An intersection goes straight ahead unless a green marker lies beside the line just before it: on the robot's left it turns left, on its right it turns right, one on each side is a dead end (the robot turns round).</li>
+    </ul>
+  </details>
+</div>

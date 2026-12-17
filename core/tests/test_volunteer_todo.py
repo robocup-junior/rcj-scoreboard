@@ -439,7 +439,7 @@ def test_the_migration_dates_earlier_assignments_so_only_later_due_times_free_th
     for enquiry in (overdue, waiting):  # assigned before the migration: no assignment time
         enquiry.assignee = soccer
         enquiry.save(update_fields=["assignee"])
-    migration = importlib.import_module("core.migrations.0011_volunteer_todo")
+    migration = importlib.import_module("core.migrations.0012_volunteer_todo")
 
     migration.date_earlier_assignments(
         MigrationExecutor(connection).loader.project_state().apps, None

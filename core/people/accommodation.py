@@ -443,30 +443,49 @@ def total_beds(tournament, blocks, key) -> int:
 
 @dataclass(frozen=True)
 class Cell:
-    """One block's (or the total's) beds on a night: ``taken`` of ``beds`` (None: no limit of
-    its own), and ``asked`` nights there that no side confirmed yet."""
+    """One block's (or the total's) beds on a night: ``allocated`` (final) of ``beds`` (None:
+    no limit of its own), ``pending`` (asked for, not final yet) and ``taken`` (a side
+    confirmed them, which the checks count)."""
 
-    taken: int
+    allocated: int
     beds: int | None
-    asked: int = 0
+    pending: int
+    taken: int
 
     @property
     def over(self) -> bool:
         return self.beds is not None and self.taken > self.beds
 
     @property
-    def asked_over(self) -> int:
-        """How many beds the taken and the asked nights together go over (0: they fit)."""
-        if self.beds is None or not self.asked:
-            return 0
-        return max(0, self.taken + self.asked - self.beds)
+    def full(self) -> bool:
+        """The final beds alone go over the beds."""
+        return self.beds is not None and self.allocated > self.beds
+
+    @property
+    def free_after(self) -> int | None:
+        """The beds still free once every pending bed is confirmed (negative: over)."""
+        return None if self.beds is None else self.beds - self.allocated - self.pending
+
+    @property
+    def after_over(self) -> int:
+        """How many beds the allocated and the pending ones together go over (0: they fit)."""
+        free = self.free_after
+        return 0 if free is None else max(0, -free)
 
 
 class Ledger:
     """The beds of ``tournament`` and the requests that hold them, read once: for each block
-    (depth first; a block counts the beds of the blocks inside it) and in total, the beds a
-    side confirmed on each night (``taken``, ``total``) and the nights asked for that no side
-    confirmed yet (``asked``, ``asked_total``)."""
+    (depth first; a block counts the beds of the blocks inside it) and in total, on each night:
+
+    - ``taken`` / ``total``: the beds a side confirmed, a waiting change's from the moment the
+      LOC saved it (the checks against the beds count these);
+    - ``allocated`` / ``allocated_total``: the final beds, confirmed by all they need with no
+      change waiting;
+    - ``pending`` / ``pending_total``: the beds asked for that are not final yet: asked, one
+      side's confirmation, and a change waiting out its hold hours (its new nights and block).
+
+    So the beds minus the allocated and the pending ones are those free once all is confirmed.
+    """
 
     def __init__(self, tournament):
         self.tournament = tournament
@@ -495,15 +514,21 @@ class Ledger:
         }
         self.taken: Counter = Counter()
         self.total: Counter = Counter()
-        self.asked: Counter = Counter()
-        self.asked_total: Counter = Counter()
+        self.allocated: Counter = Counter()
+        self.allocated_total: Counter = Counter()
+        self.pending: Counter = Counter()
+        self.pending_total: Counter = Counter()
         for request in self.requests:
             taking = held(request)
             if taking is not None:
                 self._count(self.taken, self.total, *taking)
+            if request.state == State.CONFIRMED and request.changed_at is None:
+                self._count(self.allocated, self.allocated_total, *taking)
+            elif taking is not None:
+                self._count(self.pending, self.pending_total, *taking)
             elif request.state == State.ASKED:
                 block_id = self.block_of[request.pk]
-                self._count(self.asked, self.asked_total, block_id, request.nights)
+                self._count(self.pending, self.pending_total, block_id, request.nights)
 
     def chain(self, block_id) -> list[int]:
         """``block_id`` and every block around it, innermost first."""
@@ -566,9 +591,10 @@ class Ledger:
                 "default": block.is_default,
                 "cells": [
                     Cell(
-                        self.taken[block.pk, key],
+                        self.allocated[block.pk, key],
                         block_beds(block, key),
-                        self.asked[block.pk, key],
+                        self.pending[block.pk, key],
+                        self.taken[block.pk, key],
                     )
                     for key in keys
                 ],
@@ -580,7 +606,13 @@ class Ledger:
                 "name": "Total",
                 "total": True,
                 "cells": [
-                    Cell(self.total[key], self.total_on(key), self.asked_total[key]) for key in keys
+                    Cell(
+                        self.allocated_total[key],
+                        self.total_on(key),
+                        self.pending_total[key],
+                        self.total[key],
+                    )
+                    for key in keys
                 ],
             }
         )
@@ -701,10 +733,12 @@ _KEEP = object()
 @dataclass(frozen=True)
 class Confirmed:
     """What :func:`confirm` did: ``final`` when the bed is now confirmed by all it needs,
-    ``mailed`` whether the e-mail went out (None: none was due)."""
+    ``mailed`` whether the e-mail went out (None: none was due), ``moved`` when a change of
+    only the block moved the bed (no e-mail goes out for it)."""
 
     final: bool
     mailed: bool | None = None
+    moved: bool = False
 
 
 def _clear(request):
@@ -787,15 +821,23 @@ def confirm(
 
 def _change(request, ledger, *, by, nights, block_id, note) -> Confirmed:
     """The LOC changes a bed confirmed by all it needs. The same nights and block as now: any
-    change waiting is dropped. Else the change is final at once when the LOC confirms it alone,
-    and otherwise waits for the international side (``core.people.accommodation_change``),
-    taking the beds meanwhile. Saving it again unchanged (a new note) keeps its hold time."""
+    change waiting is dropped. The same nights in another block: final at once, with no
+    e-mail, as no night's yes or no changes (the LOC tells the volunteer itself). Else the
+    change is final at once when the LOC confirms it alone, and otherwise waits for the
+    international side (``core.people.accommodation_change``), taking the beds meanwhile.
+    Saving it again unchanged (a new note) keeps its hold time."""
     now = timezone.now()
     if (nights, block_id) == (request.confirmed_nights, request.block_id):
         _drop_change(request)
         request.decision_note, request.decided_by, request.decided_at = note, by, now
         request.save()
         return Confirmed(final=True)
+    if nights == request.confirmed_nights:
+        _drop_change(request)
+        request.block_id, request.decision_note = block_id, note
+        request.decided_by, request.decided_at = by, now
+        request.save()
+        return Confirmed(final=True, moved=True)
     again = request.changed_at is not None and (nights, block_id) == (
         request.change_nights,
         request.change_block_id,

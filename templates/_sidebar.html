@@ -1,5 +1,5 @@
 {# Context comes from core.web.context_processors.nav; `tournament` from the scoped view. #}
-{% load wizard_extras screen_tags %}
+{% load wizard_extras %}
 {% with view_name=request.resolver_match.view_name %}
 <div class="side-section">Workspace</div>
 <a class="side-item{% if view_name == 'core:home' %} active{% endif %}" href="{% url 'core:home' %}">
@@ -89,24 +89,6 @@
       {% endif %}
     </div>
   </div>
-
-  {% if nav_tournament_leagues and nav_is_staff and not nav_low_role %}
-    <div class="side-sep"></div>
-    <div class="side-section">Displays</div>
-    <div class="side-displays">
-      {% if "screens.manage" in nav_caps %}
-        {# The saved screens: one link per TV, groups and configurations (tournament:screens). #}
-        <p class="mb-1"><a href="{% url 'tournament:screens' slug=tournament.slug %}">Screens and their links</a></p>
-      {% endif %}
-      {% if tournament.is_public %}
-        {# The venue screen (tournament:venue_screen) for the ticked leagues, in a new tab. #}
-        {% screen_chooser nav_tournament_leagues "side-displays" %}
-      {% else %}
-        <p class="muted mb-1">The venue screen opens once the tournament is public.</p>
-      {% endif %}
-      {% include "calendar/_next_matches_menu.html" with leagues=nav_next_matches_leagues %}
-    </div>
-  {% endif %}
 
   {% if nav_sports and nav_is_staff and not nav_low_role %}
   <div data-nav-node="leagues"{% if nav_in_sport_tree %} data-nav-current{% endif %}>
@@ -205,6 +187,11 @@
         <span class="icon">▦</span><span>Fields &amp; rooms</span>
       </a>
       {% endif %}
+      {% if "screens.manage" in nav_caps %}
+        <a class="side-item{% if nav_section_key == 'displays' %} active{% endif %}" href="{% url 'tournament:screens' slug=tournament.slug %}">
+          <span class="icon">▭</span><span>Displays</span>
+        </a>
+      {% endif %}
 
       {% endif %}
 
@@ -275,8 +262,17 @@
   <a class="side-item{% if view_name == 'interviews:library' or view_name == 'interviews:library_edit' %} active{% endif %}" href="{% url 'interviews:library' %}">
     <span class="icon">🎤</span><span>Interview templates</span>
   </a>
+  <a class="side-item{% if view_name == 'documents:scoring_library' or view_name == 'documents:scoring_library_edit' %} active{% endif %}" href="{% url 'documents:scoring_library' %}">
+    <span class="icon">∑</span><span>Scoring graphs</span>
+  </a>
   <a class="side-item{% if view_name == 'rescue_rules:library' or view_name == 'rescue_rules:library_edit' %} active{% endif %}" href="{% url 'rescue_rules:library' %}">
     <span class="icon">△</span><span>Rescue rule sets</span>
+  </a>
+  <a class="side-item{% if view_name == 'rescue_tiles:library' or view_name == 'rescue_tiles:library_edit' or view_name == 'rescue_tiles:library_new' %} active{% endif %}" href="{% url 'rescue_tiles:library' %}">
+    <span class="icon">▦</span><span>Line tiles</span>
+  </a>
+  <a class="side-item{% if view_name == 'rescue_elements:library' or view_name == 'rescue_elements:library_edit' or view_name == 'rescue_elements:library_new' %} active{% endif %}" href="{% url 'rescue_elements:library' %}">
+    <span class="icon">◆</span><span>Element types</span>
   </a>
 {% endif %}
 {% endwith %}

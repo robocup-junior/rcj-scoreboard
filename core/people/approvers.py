@@ -3,7 +3,8 @@
 - Organizers approve any applicant, for the local side.
 - League organizers and committees approve the applicants of their sports
   (:func:`committee_decides`), for the international side.
-- Members of an approval group approve any applicant, for their group's side.
+- Members of an approval group approve any applicant, for their group's side. In international
+  mode the junior execs approve any applicant too, for the international side.
 
 Each of them may approve, veto, lift a veto and comment; in regular mode the side is ignored. A
 volunteer who only decides as a peer (``core.people.applications.peer_sports``) holds no side:
@@ -20,6 +21,7 @@ from dataclasses import dataclass
 from functools import cache, partial
 
 from django.contrib.auth import get_user_model
+from django.db.models import Q
 from django.template.defaultfilters import pluralize
 from django.utils import timezone
 
@@ -30,6 +32,7 @@ from core.people.approval import A, Move, Refused, held_by, hold_steps, plan
 from core.people.approval_models import (
     ApprovalGroup,
     ApprovalGroupMember,
+    ApprovalMode,
     Side,
 )
 from core.people.models import Person, share_leagues
@@ -64,13 +67,25 @@ def approves_any(staff, groups) -> bool:
 
 
 def group_sides(user, tournament) -> frozenset[str]:
-    """The sides of the approver groups ``user`` belongs to in ``tournament``."""
+    """The sides ``user`` approves for by their groups in ``tournament``: each approvers group's
+    side, and the international side for a junior execs group while the approval mode is
+    international (in regular mode that group grants nothing)."""
     if not user.is_authenticated:
         return frozenset()
+    rows = (
+        ApprovalGroupMember.objects.filter(group__tournament=tournament, user=user)
+        .filter(
+            Q(group__kind=ApprovalGroup.Kind.APPROVERS)
+            | Q(
+                group__kind=ApprovalGroup.Kind.JUNIOR_EXECS,
+                group__tournament__approval_mode=ApprovalMode.INTERNATIONAL,
+            )
+        )
+        .values_list("group__kind", "group__side")
+    )
     return frozenset(
-        ApprovalGroupMember.objects.filter(
-            group__tournament=tournament, group__kind=ApprovalGroup.Kind.APPROVERS, user=user
-        ).values_list("group__side", flat=True)
+        Side.INTERNATIONAL.value if kind == ApprovalGroup.Kind.JUNIOR_EXECS else side
+        for kind, side in rows
     )
 
 

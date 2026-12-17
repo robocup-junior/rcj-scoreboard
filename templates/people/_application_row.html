@@ -6,7 +6,7 @@
     {% if person.email %}<div><small class="text-muted">{{ person.email }}</small></div>{% endif %}
     {% if person.join_link %}<div><small class="text-muted">via {{ person.join_link.label }}</small></div>{% endif %}
     {% if person.applied_late %}<div data-late><span class="pill mute">late</span> <small class="text-muted">Sent {{ person.applied_at|date:"j M" }}.{% if tournament.volunteer_applications_close_on %} Applications closed on {{ tournament.volunteer_applications_close_on|date:"j M" }}.{% endif %}</small></div>{% endif %}
-    {% if person.status == "held" and tab != "held" %}<div data-held><span class="pill warn">Held</span> <small class="text-muted">until {{ person.hold_until|date:"j M, H:i" }}</small></div>{% endif %}
+    {% if person.status == "held" and tab != "held" %}<div data-held><span class="pill warn">Held</span> <small class="text-muted">until {{ person.hold_until|date:"j M, H:i T" }}</small></div>{% endif %}
     {% if person.retraction_requested_at %}<div data-retraction-request><span class="pill danger">Asked to retract</span> <small>{{ person.retraction_requested_at|date:"j M" }}{% if is_organizer and person.retraction_reason %}: {{ person.retraction_reason }}{% endif %}</small></div>{% endif %}
     {% for marker in person.application_markers %}<div data-application-marker><small class="text-muted">{{ marker.verb }} on {{ marker.created_at|date:"j M Y" }}{% if marker.reason %}: {{ marker.reason }}{% endif %}</small></div>{% endfor %}
   </td>
@@ -41,20 +41,14 @@
     {% else %}<span class="text-muted">—</span>{% endif %}
   </td>
   {% if tab == "held" %}
-    <td data-label="Approved by">{{ person.hold.side|default:"—" }}{% if person.hold.step %}<div><small class="text-muted">{% firstof person.hold.step.actor.email "—" %}, {{ person.hold.step.created_at|date:"j M, H:i" }}</small></div>{% endif %}</td>
-    <td data-label="Hold ends">{{ person.hold.until|date:"j M, H:i" }}<div><small class="text-muted">in {{ person.hold.until|timeuntil }}</small></div></td>
+    <td data-label="Approved by">{{ person.hold.side|default:"—" }}{% if person.hold.step %}<div><small class="text-muted">{% firstof person.hold.step.actor.email "—" %}, {{ person.hold.step.created_at|date:"j M, H:i T" }}</small></div>{% endif %}</td>
+    <td data-label="Hold ends">{{ person.hold.until|date:"j M, H:i T" }}<div><small class="text-muted">in {{ person.hold.until|timeuntil }}</small></div></td>
   {% endif %}
   <td class="text-end stack-actions" data-label="">
     {% if person.can_approve or person.can_veto %}
       <span class="row-actions">
-        {% if person.can_approve and person.accepts %}
-          <button type="button" class="btn btn-sm btn-primary" data-open-dialog="accept-{{ person.pk }}">{% if person.hold %}Confirm now{% else %}Approve{% endif %}</button>
-        {% elif person.can_approve %}
-          <form method="post" action="{{ decide_action }}" class="d-inline">
-            {% csrf_token %}
-            <input type="hidden" name="next" value="{{ request.get_full_path }}">
-            <button type="submit" name="decision" value="approve" class="btn btn-sm btn-primary">Approve and start hold</button>
-          </form>
+        {% if person.can_approve %}
+          <button type="button" class="btn btn-sm btn-primary" data-open-dialog="accept-{{ person.pk }}">{% if person.hold %}Confirm now{% elif person.accepts %}Approve{% else %}Approve and start hold{% endif %}</button>
         {% endif %}
         {% if person.can_veto %}
         <form method="post" action="{{ decide_action }}" class="d-inline"
@@ -65,7 +59,7 @@
         </form>
         {% endif %}
       </span>
-      {% if person.can_approve and person.accepts %}{% include "people/_accept_dialog.html" %}{% endif %}
+      {% if person.can_approve %}{% include "people/_accept_dialog.html" %}{% endif %}
     {% elif person.hold %}
       <small class="text-muted">Waits for {{ person.hold.waits_for }}</small>
     {% elif person.decided_at %}

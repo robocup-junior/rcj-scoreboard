@@ -8,9 +8,8 @@ from itertools import groupby
 from operator import attrgetter
 from urllib.parse import urlencode
 
-from django.contrib import messages
 from django.http import Http404, JsonResponse
-from django.shortcuts import redirect, render
+from django.shortcuts import render
 from django.utils import timezone
 from django.views.generic import View
 
@@ -21,7 +20,6 @@ from core.roles import Cap, Sport
 from core.scopes import leagues_for
 from core.setup.todo import TodoContext, league_todo, tournament_next_step
 from core.teams.reach import attach_reach
-from core.web.nav import safe_next_url
 from core.web.widgets import league_label
 from inspection.rules import block_message
 from inspection.service import (
@@ -123,34 +121,6 @@ def parse_match_filters(params, tz):
         "date": date,
     }
     return values, lookups
-
-
-class DashboardJumpToMatchView(CapabilityRequiredMixin, View):
-    """Match code -> its edit page; a miss goes back to ``next`` (else the grid) with a message.
-
-    POST from the grid's jump field, GET from the top-bar box so it works without JS.
-    """
-
-    required_caps = Cap.RESULTS_ENTER
-    capability_sport = Sport.SOCCER
-    allow_when_archived = True  # a lookup-and-redirect; writes nothing
-
-    def get(self, request, *args, **kwargs):
-        return self._jump(request, request.GET)
-
-    def post(self, request, *args, **kwargs):
-        return self._jump(request, request.POST)
-
-    def _jump(self, request, params):
-        ref = (params.get("number") or params.get("code") or "").strip()
-        match = find_match(self.tournament, ref) if ref else None
-        if not ref:
-            messages.error(request, "Enter a match number.")
-        elif match is None or match.number is None:
-            messages.error(request, f"There is no match {ref} in this tournament.")
-        else:
-            return redirect(self.url("soccer:match_edit", number=match.number))
-        return redirect(safe_next_url(request) or self.url("soccer:results_entry"))
 
 
 class MatchResultsEntryView(CapabilityRequiredMixin, View):

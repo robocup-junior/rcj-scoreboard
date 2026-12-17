@@ -18,15 +18,21 @@ ROOT = Path(__file__).resolve().parents[2]
 
 #: Data migrations that write no summary entry, each with its reason.
 EXEMPT_DATA_MIGRATIONS = {
+    "documents/migrations/0002_scoring_graph.py": (
+        "fills the new internal template id (``uid``), which no host or visitor sees"
+    ),
+    "interviews/migrations/0002_scoring_graph.py": (
+        "fills the new internal template id (``uid``), which no host or visitor sees"
+    ),
     "core/migrations/0003_system_mail_templates_and_log_indexes.py": (
         "seeds the site-wide system mail templates of a new database (tournament=None: no "
         "tournament to log against) and builds two indexes"
     ),
-    "core/migrations/0011_volunteer_todo.py": (
+    "core/migrations/0012_volunteer_todo.py": (
         "dates the enquiries assigned before it to the migration in the new assigned_at, which "
         "no page shows"
     ),
-    "core/migrations/0013_artwork_files.py": (
+    "core/migrations/0014_artwork_files.py": (
         "moves badge and standings artwork from database columns into files with the same bytes; "
         "what a host sees does not change"
     ),

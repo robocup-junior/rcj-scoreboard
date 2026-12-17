@@ -3,7 +3,7 @@
 // with "apply" and puts the answer into the draft through RuleGraph.update. In a node pop-up,
 // "Connect to…" wires an output port to a legal input (and the reverse) without a mouse, and each
 // wire can be opened or disconnected. The server decides every rule; this reads and shows.
-// Hooks it reads are documented in templates/rescue/_graph_node_form.html and _graph_field.html.
+// Hooks it reads are documented in templates/rule_graph/_graph_node_form.html and _graph_field.html.
 (function () {
   "use strict";
   var RG = window.RuleGraph;
@@ -45,6 +45,9 @@
       current = { kind: target.kind, id: target.id };
       shown = mine;
       body.innerHTML = html;
+      var slot = body.querySelector("[data-rg-help-slot]");
+      var tip = slot && RG.helpTip ? RG.helpTip(slot.dataset.rgHelpSlot) : null;
+      if (slot && tip) slot.replaceWith(tip);
       if (!dialog.open) dialog.showModal();
       initPicklists(body);
       applyVisibility();
@@ -211,12 +214,19 @@
         showErrors(root, result.errors || {});
         return;
       }
+      var gone = result.removed_links || [];
       RG.update(function (graph) {
         var list = isNode ? graph.nodes : graph.links;
         for (var i = 0; i < list.length; i += 1) {
           if (list[i].id === id) list[i] = result.item;
         }
+        if (gone.length) graph.links = graph.links.filter(function (l) { return gone.indexOf(l.id) === -1; });
       });
+      if (result.notes && result.notes.length) {
+        var text = result.notes.join(" ");
+        RG.say(text);
+        if (window.rcjToast) window.rcjToast(text, { level: "warning" });
+      }
       if (onScreen) closeDialog();
     }).catch(function (error) {
       showErrors(root, { "": error.message });

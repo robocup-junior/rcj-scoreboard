@@ -67,6 +67,7 @@ UNAUDITED = {
     "rescue.RescueRankingConfig": "waits for the Rescue people (NB-28): per-stage ranking settings",
     "rescue.RescueTechnicalChallengeScore": "waits for the Rescue people (NB-28): hand-entered scores",
     "documents.DocumentType": "the document templates: the site library has no tournament to log under",
+    "rescue.RescueTileDesign": "the Line tile library: a site library has no tournament to log under",
     "documents.SubmissionImage": "inline image upload; the answer change itself is logged",
     "documents.SubmissionVersion": "a copy of each hand-in save; the hand-in change itself is logged",
 }
@@ -110,6 +111,7 @@ UNAUDITED_KEYS = (
     "rescue.RescueRankingConfig",
     "rescue.RescueTechnicalChallengeScore",
     "documents.DocumentType",
+    "rescue.RescueTileDesign",
     "documents.SubmissionImage",
     "documents.SubmissionVersion",
 )
@@ -226,8 +228,8 @@ def test_cascade_delete_entries_are_scoped():
     league.delete()
 
     deletes = LogEntry.objects.filter(pk__gt=last_pk, action=LogEntry.Action.DELETE)
-    # The league, its stage, the match and the team.
-    assert deletes.count() == 4
+    # The league, its stage, the match, the team and the league's ranking settings (its graph).
+    assert deletes.count() == 5
     assert {e.additional_data["tournament_id"] for e in deletes} == {league.tournament_id}
 
 

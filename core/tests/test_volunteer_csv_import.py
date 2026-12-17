@@ -186,6 +186,13 @@ def test_builtin_labels_resolve_to_builtin_tokens_case_insensitively(tournament,
     assert parsed.summary["new_roles"] == 0, "built-in roles exist everywhere: never created"
 
 
+def test_the_old_committee_name_imports_as_the_league_organizer_role(tournament):
+    parsed, row = _roles_cell(tournament, "Soccer committee", email="a@example.org")
+    assert row.errors == {}
+    assert [spec["builtin"] for spec in row.data["assigned_role_specs"]] == ["soccer.committee"]
+    assert parsed.summary["new_roles"] == 0
+
+
 @pytest.mark.parametrize("email", ["a@example.org", ""], ids=["with email", "no email"])
 @pytest.mark.parametrize("name", ["REFEREE", "Soccer: Referee"])
 def test_referee_imports_as_the_referee_role_with_or_without_an_email(

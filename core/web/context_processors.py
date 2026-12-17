@@ -29,7 +29,7 @@ from core.people.approvers import group_sides
 from core.people.models import Person
 from core.people.registration import works_cases
 from core.people.role_edit import is_junior_exec, opens_roles_page
-from core.people.service import role_names
+from core.people.service import JUDGE, role_names
 from core.roles import Cap
 from core.scopes import (
     has_link_beyond_roles,
@@ -58,8 +58,6 @@ _EMPTY_NAV = {
     "display_name": None,
     "role_label": None,
     "nav_tournament_leagues": [],
-    # The sidebar Displays menu: the Soccer leagues, each with its "Next matches" screen.
-    "nav_next_matches_leagues": [],
     # The Leagues tree: one core.sports.NavSport per sport the tournament has.
     "nav_sports": [],
     # The current page sits in one of nav_sports' branches, which marks it there.
@@ -93,6 +91,7 @@ _EMPTY_NAV = {
     "nav_crumbs": [],
     # The soccer results desk in the topbar: never on a rescue page.
     "nav_show_results_desk": False,
+    "nav_jump_runs": False,
 }
 
 
@@ -236,7 +235,7 @@ def people_links(
     if Cap.TOURNAMENT_SETTINGS in caps and not slot_manager:
         items.append(("Join links", "join_links", ("join_link_", "join_warning_done"), ""))
     if opens_roles_page(snapshot) or junior_exec:
-        items.append(("Roles", "roles", ("role",), ""))
+        items.append(("Roles", "roles", ("role", "qualification"), ""))
     if accommodation or Cap.TOURNAMENT_VOLUNTEERS_MANAGE in caps:
         items.append(("Accommodation", "accommodation", ("accommodation_",), ""))
     on_site_item = on_site and Cap.TOURNAMENT_VOLUNTEERS_MANAGE in caps
@@ -358,7 +357,6 @@ def _tournament_context(user, slug, is_region_admin, request, match):
     )
     ctx = {
         "nav_tournament_leagues": leagues,
-        "nav_next_matches_leagues": [lg for lg in leagues if lg.league_type == League.Type.SOCCER],
         "nav_has_soccer": any(league.league_type == League.Type.SOCCER for league in leagues),
         "nav_sports": sport_tree(
             leagues,
@@ -401,6 +399,10 @@ def _tournament_context(user, slug, is_region_admin, request, match):
         # Sport-wide: a committee member has the results desk before the first soccer league
         # exists.
         "nav_soccer_caps": snapshot.caps(sport=League.Type.SOCCER),
+        "nav_jump_runs": (
+            JUDGE in snapshot.grants or Cap.RESULTS_ENTER in snapshot.caps(sport=League.Type.RESCUE)
+        )
+        and any(league.league_type == League.Type.RESCUE for league in leagues),
         "nav_my_matches_url": (
             reverse("tournament:my_matches", kwargs={"slug": slug}) if is_referee else None
         ),
@@ -474,6 +476,11 @@ def nav(request):
             Cap.RESULTS_ENTER in ctx["nav_soccer_caps"]
             and page_sport(league, ctx["nav_section_key"]) != League.Type.RESCUE
         )
+        ctx["nav_jump_target"] = "match"
+        if ctx["nav_jump_runs"]:
+            ctx["nav_jump_target"] = (
+                "match or run" if Cap.RESULTS_ENTER in ctx["nav_soccer_caps"] else "run"
+            )
     return ctx
 
 

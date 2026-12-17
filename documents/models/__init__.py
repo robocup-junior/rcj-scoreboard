@@ -8,7 +8,6 @@ from core.activity.audit import audit_register
 from documents.models.blocks import (
     DEFAULT_MAX_FILE_MB,
     DOCUMENT_QUESTION_TYPES,
-    MINIMUM_REVIEWER,
     QUESTION_ID_MAX_LENGTH,
     UPLOAD_PATH_QUESTION_ID_CHARS,
     validate_blocks_shape,
@@ -35,6 +34,7 @@ from documents.models.review import (
     reviewer_league_ids,
     sync_reviewer_rows,
 )
+from documents.models.scoring_graph import ScoringGraph
 from documents.models.submission import (
     Submission,
     SubmissionFile,
@@ -49,7 +49,6 @@ __all__ = [
     "DEFAULT_MAX_FILE_MB",
     "DOCUMENT_QUESTION_TYPES",
     "MAX_REVIEW_COUNT",
-    "MINIMUM_REVIEWER",
     "QUESTION_ID_MAX_LENGTH",
     "UPLOAD_PATH_QUESTION_ID_CHARS",
     "CabinetFile",
@@ -64,6 +63,7 @@ __all__ = [
     "ReviewOffer",
     "ReviewQuestion",
     "Reviewer",
+    "ScoringGraph",
     "Submission",
     "SubmissionFile",
     "SubmissionImage",
@@ -98,6 +98,8 @@ for _model, _path in (
     (RankingSettings, "league__tournament"),
 ):
     audit_register(_model, tournament=_path)
+# Tournament copies are logged; the site library rows (tournament NULL) belong to no tournament.
+audit_register(ScoringGraph, tournament="tournament", unscoped_rows=True)
 # The per-question revision stamps change on every autosave; the answers themselves are logged.
 audit_register(
     Submission, tournament="team__league__tournament", exclude_fields=["answer_revisions"]
