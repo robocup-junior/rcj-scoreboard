@@ -144,7 +144,7 @@ def test_delete_removes_a_selected_node_and_its_links(host_page, smoke):
 
 def _on_link(page, action: str, along: float = 0.5):
     """Click or double-click the first link, ``along`` its length (the middle by default; a selected link
-    has its × there): its path is a flat line, so Playwright finds no box to aim at."""
+    has its cross there): its path is a flat line, so Playwright finds no box to aim at."""
     x, y = page.evaluate(
         """(along) => {
             const p = document.querySelector(".rg-link-hit");
@@ -403,7 +403,7 @@ def test_a_double_click_opens_the_pop_up_of_a_node_and_of_a_link(host_page, smok
     expect(dialog.locator("[data-connections], [data-connect-block]")).to_have_count(0)
     page.keyboard.press("Escape")
     expect(dialog).to_be_hidden()
-    _on_link(page, "dblclick", 0.3)  # not the middle: that is where the selected link's × sits
+    _on_link(page, "dblclick", 0.3)  # not the middle: that is where the selected link's cross sits
     expect(dialog).to_be_visible()
 
 
