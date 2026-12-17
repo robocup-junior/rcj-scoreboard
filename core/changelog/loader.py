@@ -19,6 +19,7 @@ CHANGELOG_PATH = Path(settings.BASE_DIR) / "CHANGELOG.md"
 _MARKDOWN = MarkdownIt("commonmark", {"html": False, "linkify": False})
 _DATE_LINE = re.compile(r"^##\s+(\d{4}-\d{2}-\d{2})\s*$")
 _CATEGORY_LINE = re.compile(r"^###\s+(.+?)\s*$")
+_HEADING = re.compile(r"^#+(?:\s|$)")
 _ENTRY_LINE = re.compile(r"^-\s+(.+?)\s*$")
 _KINDS = frozenset({"added", "changed", "improved", "fixed", "removed"})
 
@@ -91,8 +92,6 @@ def parse_changelog(text: str) -> tuple[Release, ...]:
             current = releases[day]
             section = None
             continue
-        if line.startswith("## "):
-            raise ValueError(f"line {line_no}: expected '## YYYY-MM-DD', got {line!r}")
         if match := _CATEGORY_LINE.match(line):
             close_section(line_no)
             if current is None:
@@ -104,10 +103,8 @@ def parse_changelog(text: str) -> tuple[Release, ...]:
             section = {"title": title, "kind": kind, "entries": []}
             current.append(section)
             continue
-        if line.startswith("#") and not line.strip("#"):
-            raise ValueError(f"line {line_no}: empty heading")
-        if line.startswith("#### "):
-            raise ValueError(f"line {line_no}: headings deeper than ### are not supported")
+        if _HEADING.match(line):
+            raise ValueError(f"line {line_no}: invalid heading {line!r}")
         if match := _ENTRY_LINE.match(line):
             close_entry()
             if section is None:

@@ -67,6 +67,7 @@ def test_parse_changelog_joins_continuation_lines():
         "## 2026-12-15\n",
         "## 2026-12-15\n### Added\n### Fixed\n- item\n",
         "## 2026-12-15\n### Added\n- item\n### \n- more\n",
+        "## 2026-12-15\n### Added\n- item\n##### Details\n",
         "## 2026-12-15\n### Added\n- item\n- \n",
         "## 2026-12-15\n### Added\nplain text\n",
         "## 2026-12-15\n### Added\n- item\n## 2026-12-15\n### Fixed\n- item\n",
