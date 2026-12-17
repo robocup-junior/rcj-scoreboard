@@ -179,6 +179,22 @@ Archive reminders are sent as a new message kind (`OutboundEmail.kind` `archive_
 core migration `0004_outboundemail_archive_prompt_kind`. Choices are not stored in the database,
 so `migrate` records the migration without changing a table.
 
+Before removing reminder support, pause the notifier and wait for running passes to finish.
+Older workers cannot render `archive_prompt` messages. In `python manage.py shell`, check
+the count, then mark the pending reminders as dropped to keep their delivery history:
+
+```python
+from core.models import OutboundEmail
+
+pending = OutboundEmail.objects.filter(kind="archive_prompt", status__in=["queued", "sending"])
+print(pending.count())
+# After checking the count:
+pending.update(status="dropped", reason="Archive reminder rollback")
+```
+
+Keep migration `0004` on `main`. Deploy the change that disables reminders before restarting
+the notifier. You cannot recall delivered mail or ZIPs that hosts already downloaded.
+
 The tournament ZIP now holds judging: each submitted version of a team's document answers, the
 files and inline images it handed in (under `documents/`), each submitted review with its
 reviewer's name in `reviewers.csv`, and each submitted interview score with its interviewer's name

@@ -163,7 +163,10 @@ def tables(league):
                     (
                         "Knockout",
                         ["Place", "Team", "Decided by"],
-                        [(r.place, r.team.name, r.how) for r in ranking.rows],
+                        [
+                            (r.place, r.team.name, "Organizer override" if r.overridden else r.how)
+                            for r in ranking.rows
+                        ],
                     )
                 ],
             )

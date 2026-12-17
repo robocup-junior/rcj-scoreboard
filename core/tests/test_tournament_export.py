@@ -12,7 +12,7 @@ from django.core.files.base import ContentFile
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import TeamFollow, Tournament, tournament_tz
+from core.models import PlaceOverride, TeamFollow, Tournament, tournament_tz
 from core.setup.tournament_export import catalog, write_export
 from core.teams.contact_retention import archive_tournament
 from core.tests.factories import (
@@ -28,8 +28,10 @@ from documents.models import SubmissionImage
 from documents.tests.factories import ReviewFactory, SubmissionFactory, SubmissionFileFactory
 from interviews.models import InterviewAssignment
 from interviews.tests.factories import InterviewFactory, score_by_title
+from rescue.models import RescueTechnicalChallengeScore
 from rescue.tests.factories import RescueRunFactory
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, report_match
+from soccer.tests.ranking_helpers import knockout
 
 
 def unzip(data):
@@ -87,7 +89,8 @@ def test_archived_handoff_links_assignments_results_and_audit(host_client, tourn
         "audit.csv",
         "tournament.json",
     }
-    assert tournament.archived_at.astimezone(kickoff.tzinfo).isoformat() in files["README.md"]
+    archived = tournament.archived_at.astimezone(kickoff.tzinfo)
+    assert archived.strftime("%d %b %Y %H:%M:%S %Z") in files["README.md"]
     assert "=Falcons &lt;A&gt;" in files[table]
     (result,) = rows(files, "matches.csv")
     (assigned,) = rows(files, "referee-assignments.csv")
@@ -98,9 +101,7 @@ def test_archived_handoff_links_assignments_results_and_audit(host_client, tourn
     assert any("is_archived" in r["changed_fields"] for r in rows(files, "audit.csv"))
 
 
-def test_only_this_tournaments_competition_fields_leave_the_server(
-    host_client, host, tournament, league
-):
+def test_only_this_tournaments_competition_fields_leave_the_server(host, tournament, league):
     team = TeamFactory(
         league=league, mentor_email="private@example.test", members="Private players"
     )
@@ -108,7 +109,8 @@ def test_only_this_tournaments_competition_fields_leave_the_server(
     contact = _contact(team, discord_handle="private_handle")
     other = TeamFactory(name="Another tournament")
     archive_tournament(tournament.pk, actor=host)
-    files = download(host_client, tournament)
+    tournament.refresh_from_db()
+    files = export(tournament)
     data = json.loads(files["tournament.json"])
     assert [r["pk"] for r in data if r["model"] == "core.Team"] == [team.pk]
     assert [r["name"] for r in rows(files, "teams.csv")] == [team.name]
@@ -125,12 +127,35 @@ def test_only_this_tournaments_competition_fields_leave_the_server(
         assert private not in full
 
 
-def test_rescue_run_is_in_the_model_dump_and_internal_ranking(host_client, tournament):
+@pytest.mark.django_db
+def test_knockout_override_replaces_the_computed_explanation():
+    bracket = knockout(4)
+    bracket.play()
+    stage = bracket.stage
+    PlaceOverride.objects.create(stage=stage, team=bracket.team[2], place=1, reason="Private note")
+    files = export(stage.league.tournament)
+    table = files[f"standings/{stage.league.abbrev}-stage-{stage.pk}.html"]
+    assert "Organizer override" in table
+    assert "Lost the final" not in table and "Private note" not in table
+
+
+def test_challenge_table_distinguishes_zero_from_missing(tournament):
+    league = LeagueFactory(tournament=tournament, league_type="rescue", abbrev="RL")
+    stage = StageFactory(league=league, league_app="rescue", stage_type="technical_challenge")
+    TeamFactory(league=league, name="Missing")
+    team = TeamFactory(league=league, name="Scored")
+    RescueTechnicalChallengeScore.objects.create(stage=stage, team=team, score=0)
+    table = export(tournament)[f"standings/RL-stage-{stage.pk}.html"]
+    assert "<td>Missing</td><td>—</td>" in table
+    assert "<td>Scored</td><td>0.00</td>" in table
+
+
+def test_rescue_run_is_in_the_model_dump_and_internal_ranking(tournament):
     league = LeagueFactory(tournament=tournament, league_type="rescue", abbrev="RL")
     stage = StageFactory(league=league, league_app="rescue", stage_type="line")
     team = TeamFactory(league=league)
     run = RescueRunFactory(stage=stage, team=team, score=37, status="scored")
-    files = download(host_client, tournament)
+    files = export(tournament)
     records = json.loads(files["tournament.json"])
     (result,) = [row for row in records if row["model"] == "rescue.RescueRun"]
     assert result["pk"] == run.pk and result["fields"]["team"] == team.pk
@@ -295,14 +320,14 @@ def tournament_models():
     return {model._meta.label for model in found}
 
 
-def test_award_override_reasons_stay_out(host_client, tournament, league):
+def test_award_override_reasons_stay_out(tournament, league):
     team = TeamFactory(league=league)
     tournament.award_scoring = {
         "overrides": {str(team.pk): {"total": 50, "reason": "Private total note"}},
         "gameplay_overrides": {str(team.pk): {"points": 9, "reason": "Private gameplay note"}},
     }
     tournament.save()
-    files = download(host_client, tournament)
+    files = export(tournament)
     assert "Private" not in "".join(files.values())
     (record,) = [r for r in json.loads(files["tournament.json"]) if r["model"] == "core.Tournament"]
     assert record["fields"]["award_scoring"] == {
@@ -345,9 +370,9 @@ def test_every_field_of_an_exported_model_is_exported_or_left_out():
     assert not left_out_fields & exported, "a field is both exported and left out"
 
 
-def test_imported_abbreviation_cannot_create_a_path(host_client, tournament):
+def test_imported_abbreviation_cannot_create_a_path(tournament):
     league = LeagueFactory(tournament=tournament, abbrev="../IR")
-    files = download(host_client, tournament)
+    files = export(tournament)
     assert [name for name in files if name.endswith(".html")] == [
         f"standings/league-{league.pk}-overall.html"
     ]

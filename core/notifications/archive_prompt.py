@@ -9,6 +9,10 @@ from core.models import OutboundEmail, TournamentMembership, tournament_tz
 DELAY = timedelta(days=30)
 
 
+def prompt_due(tournament, now):
+    return now.astimezone(tournament_tz(tournament)).date() == tournament.end_date + DELAY
+
+
 def preview_archive_prompts(now):
     # Local dates can be a day either side of UTC. Skip old tournaments on rollout.
     target = now.date() - DELAY
@@ -25,7 +29,7 @@ def preview_archive_prompts(now):
     prompts = []
     for host in hosts:
         tournament = host.tournament
-        if now.astimezone(tournament_tz(tournament)).date() != tournament.end_date + DELAY:
+        if not prompt_due(tournament, now):
             continue
         prompts.append(
             OutboundEmail(

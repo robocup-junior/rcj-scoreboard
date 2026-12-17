@@ -11,7 +11,6 @@ from rescue.models import (
 from rescue.ranking import compute_ranking
 from rescue.ranking_overall import compute_overall
 from rescue.ranking_stages import stages_of
-from rescue.technical_challenge import compute_technical_challenge_scores
 
 FIELDS = {
     "rescue.RescueLeagueConfig": "league subleague",
@@ -118,14 +117,14 @@ def tables(league):
                 ],
             )
         else:
-            scores = compute_technical_challenge_scores(stage)
+            scores = dict(stage.rescue_technical_challenge_scores.values_list("team_id", "score"))
             yield (
                 stage,
                 [
                     (
                         "Technical Challenge",
                         ["Team", "Score"],
-                        [(t.name, scores[t.pk]["raw"]) for t in league.teams.order_by("name")],
+                        [(t.name, scores.get(t.pk)) for t in league.teams.order_by("name")],
                     )
                 ],
             )

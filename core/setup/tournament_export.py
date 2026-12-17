@@ -441,7 +441,8 @@ def _standings(archive, tournament, generated):
 
 def write_export(file, tournament):
     tz = tournament_tz(tournament)
-    generated = timezone.now().astimezone(tz).isoformat(timespec="seconds")
+    stamp = "%d %b %Y %H:%M:%S %Z"
+    generated = timezone.now().astimezone(tz).strftime(stamp)
     archived = tournament.archived_at
     teams = Team.objects.filter(league__tournament=tournament).order_by("league__order", "name")
     only, handed_in_files, image_paths = _handed_in(tournament)
@@ -501,7 +502,7 @@ def write_export(file, tournament):
                 {
                     "tournament": tournament,
                     "generated": generated,
-                    "archived": archived.astimezone(tz).isoformat() if archived else None,
+                    "archived": archived.astimezone(tz).strftime(stamp) if archived else None,
                     "missing": missing,
                 },
             ),
