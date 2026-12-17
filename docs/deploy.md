@@ -3,7 +3,7 @@
 The production stack (issue #37, design spec §15) is
 `docker-compose.portainer.yml`: a `web` container (gunicorn, non-root,
 WhiteNoise-compressed static files) and a `db` container (Postgres 16),
-with named volumes for the database and for uploaded files (robot photos,
+with named volumes for database backups, the database and uploaded files (robot photos,
 Cabinet and document uploads).
 House style matches `rcj-slot-manager`.
 
@@ -23,7 +23,9 @@ House style matches `rcj-slot-manager`.
    of the gunicorn worker (120 s timeout) being killed mid-batch. Keep
    `MAIL_BATCH_SECONDS + EMAIL_TIMEOUT` below 120.
    The settings module refuses to boot with `DEBUG=False` and dev-ish
-   values (dev SECRET_KEY, loopback/`*` ALLOWED_HOSTS) — see the
+   values (dev SECRET_KEY, a `change-me` placeholder left in
+   `DJANGO_SECRET_KEY`, the `DATABASE_URL` password or
+   `EMAIL_HOST_PASSWORD`, loopback/`*` ALLOWED_HOSTS) — see the
    production-safety tripwires at the bottom of
    `rcj_scoreboard/settings.py`. Rate-limit counters (sign-in, referee API)
    live in the stack's Postgres via `CACHE_URL` (default
@@ -37,9 +39,27 @@ House style matches `rcj-slot-manager`.
    burst of clients; a `?timeout=` or `?max_entries=` in `CACHE_URL`
    overrides them.
 3. **Enable the stack webhook.** Stack → *Webhooks* → enable, copy the
-   URL into this repo's GitHub Actions secret `PORTAINER_WEBHOOK_URL`.
-   The `deploy` job in `.github/workflows/ci.yml` POSTs to it after
-   every green build of `main`; Portainer then pulls and redeploys.
+   URL into the secret `PORTAINER_WEBHOOK_URL` of this repo's `production`
+   environment (*Settings → Environments*), which only `main` may deploy to.
+   `.github/workflows/deploy.yml` POSTs to it on every push to `main`;
+   Portainer then pulls and redeploys.
+   The repository is public, and the self-hosted runner only runs code on
+   `main`: the deploy on each push, and the nightly `ci.yml` and `sweeps.yml`
+   runs. No workflow has a "Run workflow" button, and none runs on that
+   runner for a pull request; the only pull request workflow,
+   `assign-linked-issues.yml`, runs on a GitHub-hosted runner and never
+   checks out PR code.
+   - Only the `rcj-scoreboard-maintainers` team can update `main`, through a
+     pull request with one approving review (the repository's rulesets).
+   - The self-hosted jobs run in the organization's `rcj-scoreboard-runners`
+     runner group (`runner-5` and `runner-6` of the
+     robocup-junior/portainer-github-runner stack). Only this repository can
+     use it, and under *Workflow access* only its `ci.yml`, `sweeps.yml` and
+     `deploy.yml` on `refs/heads/main`, so a workflow file pushed on another
+     branch never gets a runner. A new workflow that needs the runner has to
+     be added there after it reaches `main`.
+   - `PORTAINER_WEBHOOK_URL` is a secret of the `production` environment,
+     which only `main` may deploy to.
 4. **Front with a TLS-terminating reverse proxy** (nginx/traefik/Caddy):
    - Forward to the stack's `APP_PORT` (default 8000).
    - Set `X-Forwarded-Proto` (and strip it from inbound requests). The
@@ -136,8 +156,9 @@ House style matches `rcj-slot-manager`.
 
 ## What happens on each deploy
 
-- CI (`lint-and-test`) must pass first; the `deploy` job only runs on
-  `push` to `main`.
+- Every push to `main` deploys; the tests do not run first. They run
+  nightly on `main` (`ci.yml`), so check the next morning's run after a
+  merge.
 - Portainer pulls the repo, rebuilds the image (dependency install and
   `collectstatic` happen at build time, off the startup critical path)
   and recreates the containers.
@@ -147,6 +168,18 @@ House style matches `rcj-slot-manager`.
 - Health: Docker probes `/healthz/` (200 = DB reachable, 503
   otherwise); `db` has a `pg_isready` healthcheck and `web` waits for
   it to be healthy.
+
+Some of the release notes below say a change lives in core `0001_initial` until the first production deploy.
+That was the old practice. Now a PR with model changes adds one new migration per app, and migrations on `main`
+stay as they are (AGENTS.md § Migrations).
+
+## Notes for the backups release (#644)
+
+A tournament can set the date its five-minute backups start (`Tournament.goes_live_on`). Until the
+first production deploy the change lives in core `0001_initial`, not in a new migration, so
+`migrate` does nothing on a database that already has core `0001` applied, and the app then fails
+on the missing `core_tournament.goes_live_on` column. Wipe it (`down -v`) and migrate fresh, or run
+`ALTER TABLE core_tournament ADD COLUMN goes_live_on date NULL;` once. Nothing is deployed yet.
 
 ## Notes for the standings template release (#639)
 
@@ -252,6 +285,19 @@ The PDF is drawn on the server with ReportLab, in Source Sans Pro (from the
 `font-source-sans-pro` package) and the built-in CJK fonts; the image has no extra system
 packages to install.
 
+## Notes for the Documents deadline bar (#650)
+
+The optional deadline for new documents lives on each league. Before the first production
+deploy we keep these columns in core `0001_initial`. On databases that already applied it,
+run this once before starting the new code. Existing documents keep their deadlines.
+Keep the blank zone default, so that code from before this change can still create leagues if a roll-forward revert leaves the column in place.
+
+```sql
+ALTER TABLE core_league
+    ADD COLUMN document_deadline timestamp with time zone,
+    ADD COLUMN document_deadline_zone varchar(64) NOT NULL DEFAULT '';
+```
+
 ## Notes for the round-robin legs release
 
 A round robin can have 1 to 10 legs (a triple round robin is 3). Until the first production deploy
@@ -292,6 +338,17 @@ the first production deploy the change lives in rescue `0001_initial`, not in a 
 Wipe it (`down -v`) and migrate fresh, or run
 `ALTER TABLE rescue_rescuerun DROP COLUMN external_ref;` once. Nothing is deployed yet.
 
+## Notes for the rescue map format (#666)
+
+`RescueMap.definition` holds the `rcj-rescue-map` document now; maps are not converted. A stored
+map in the old CMS shape is read as an empty map of its league and size (the Maps page still lists
+it, the editor opens blank): redraw it, or wipe the local demos. Map files import and export in the
+new format only; CMS exports are refused with a sentence. No data migration is involved for maps. The bundled
+library has the Maze rules as two sets, "Rescue Maze 2026" and "Rescue Maze 2027" (the same scoring
+graph, the 2027 victim markers). After this release is deployed, "Load the bundled rule sets" (Settings,
+Rescue rule sets) updates "Rescue Maze 2026" in place and adds "Rescue Maze 2027"; nothing else is
+needed, and tournament copies are untouched.
+
 ## Notes for the referee role release (#590)
 
 Availability moves from referees to people. Until the first production deploy the change lives in
@@ -302,6 +359,19 @@ the initial migrations, not in new ones: core `0001_initial` drops `Person.days_
 and the app then fails on the missing columns and table. Such a database (the Portainer test
 stack, local demos) is wiped (`down -v`) and migrated fresh; the days and referee availability
 entered in it before are not carried over.
+
+## Notes for the map builder release (#666)
+
+Rescue `0002_map_builder_tiles_element_types_layouts` drops `RescueMap.duration_seconds` (unused: a
+run's length comes from its round or its stage's rule set now) and adds `RescueMap.course_check`,
+`RescueRuleSet.layout` and `RescueRuleSetVersion.layout` (JSON, default empty: the judge-screen layout
+is generated from the rules until somebody stores one), the tile library (`RescueTileDesign`) and the
+element library (`RescueElementType`). The two layout columns have a database default (`{}`), so the
+release before this one, which knows no `layout`, can still create rule sets. `migrate` does all of it;
+there is no data step. The libraries start empty: the site admin presses "Load the bundled tiles" and
+"Load the bundled types". Reversing the migration removes the two tables and the three columns and
+re-adds `duration_seconds` at its default (480); the durations it held are not restored. Maps saved in
+map format v2 by this release look empty to the code before it: after a revert they are redrawn.
 
 ## Notes for the rounds-per-stage release (#582)
 
@@ -510,9 +580,11 @@ In addition to Django request counts and latencies, use these PromQL queries.
   omitted. Delivery is at-least-once: a crash between the SMTP send and the status update
   can resend one message. Notification mail is tracked (sent, opened, link clicked) like
   composed mail, and the mail says so; see `docs/data-protection.md`.
-- **Database** lives in the `postgres_data` volume. Backups (nightly
-  `pg_dump` + tournament-window hourly) are tracked separately in
-  issue #39 and are not part of this stack yet.
+- **Database** lives in the `postgres_data` volume. Install the [backup cron
+  schedule](runbook-restore.md) on the Docker host for nightly dumps and optional
+  five-minute copies during tournaments. The stack mounts `backup_data` at `/backups`.
+  The encrypted rclone job copies dumps and uploads together to Google Drive or Nextcloud.
+  Direct S3 uploads cover only dumps. Test a restore every quarter.
 - **Scaling**: `GUNICORN_WORKERS` (default 2) is plenty for a
   single-tournament host; raise it on bigger machines.
 - **Deviation from issue #37**: the web service runs plain gunicorn

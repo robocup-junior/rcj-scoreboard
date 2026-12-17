@@ -54,36 +54,53 @@
     return label;
   }
 
+  // Rows are built from DOM nodes: text goes in with textContent and values with .value or setAttribute,
+  // never through innerHTML, so nothing from the map, the rule set or the saved log is read as markup.
+  // el(tag, attrs, ...children): a child is a node or text.
+  function el(tag, attrs, ...children) {
+    const node = document.createElement(tag);
+    for (const [name, value] of Object.entries(attrs || {})) {
+      if (value === false || value === null || value === undefined) continue;
+      node.setAttribute(name, value === true ? "" : String(value));
+    }
+    node.append(...children);
+    return node;
+  }
+  // A saved count as a whole number of at least 0 (the log is judge input).
+  const count = (value) => Math.max(0, parseInt(value, 10) || 0);
+
   // --- Render the path table: one row per path index. ---
   const tbody = root.querySelector("[data-tiles-body]");
   pathTiles.forEach((entry) => {
-    const row = document.createElement("tr");
     const scored = savedScored(entry.index);
     const isCheckpoint = entry.items.some((it) => it.item === "checkpoint");
 
-    const cells = entry.items
-      .map((it) => {
-        const checked = scored.has(it.item) ? "checked" : "";
-        return `<label class="form-check form-check-inline">
-          <input type="checkbox" class="form-check-input" data-tile-item data-path-index="${entry.index}" data-item="${it.item}" ${checked}>
-          <span class="form-check-label">${itemLabel(it)}</span>
-        </label>`;
-      })
-      .join(" ");
+    const cells = entry.items.map((it) => {
+      const box = el("input", { type: "checkbox", class: "form-check-input", "data-tile-item": true, "data-path-index": entry.index, "data-item": it.item });
+      box.checked = scored.has(it.item);
+      return el("label", { class: "form-check form-check-inline" }, box, el("span", { class: "form-check-label" }, itemLabel(it)));
+    });
 
-    row.innerHTML = `<td>${entry.index + 1}</td><td>${isCheckpoint ? "\u{1F3C1} " : ""}${entry.key || "&mdash;"}</td><td>${cells || '<span class="muted">&mdash;</span>'}</td>`;
-    tbody.appendChild(row);
+    tbody.appendChild(
+      el(
+        "tr",
+        {},
+        el("td", {}, String(entry.index + 1)),
+        el("td", {}, (isCheckpoint ? "\u{1F3C1} " : "") + (entry.key || "\u2014")),
+        el("td", {}, ...(cells.length ? cells : [el("span", { class: "muted" }, "\u2014")])),
+      ),
+    );
   });
 
   // --- LoPs row: one number input per checkpoint segment. ---
   const lopsRow = root.querySelector("[data-lops-row]");
   const savedLops = Array.isArray(savedLog.LoPs) ? savedLog.LoPs : [];
   for (let i = 0; i <= checkpointCount; i++) {
-    const wrap = document.createElement("div");
-    wrap.className = "d-flex flex-column align-items-center";
-    wrap.innerHTML = `<label class="form-label mb-0" style="font-size:.75rem">Seg. ${i + 1}</label>
-      <input type="number" min="0" class="form-control form-control-sm" style="width:4.5rem" data-lop-input value="${savedLops[i] || 0}">`;
-    lopsRow.appendChild(wrap);
+    const input = el("input", { type: "number", min: 0, class: "form-control form-control-sm", style: "width:4.5rem", "data-lop-input": true });
+    input.value = count(savedLops[i]);
+    lopsRow.appendChild(
+      el("div", { class: "d-flex flex-column align-items-center" }, el("label", { class: "form-label mb-0", style: "font-size:.75rem" }, `Seg. ${i + 1}`), input),
+    );
   }
 
   // --- exitBonus / showedUp toggles, resumed from saved log. ---
@@ -93,20 +110,26 @@
   // --- Victim evacuation order builder (capped at the map's victim counts,
   // same as the server and the source UI's addVictim). ---
   const rescueOrderList = root.querySelector("[data-rescue-order-list]");
-  let rescueOrder = Array.isArray(savedLog.rescueOrder) ? savedLog.rescueOrder.slice() : [];
+  const VICTIM_TYPES = ["LIVE", "DEAD"], ZONE_TYPES = ["RED", "GREEN"];
+  let rescueOrder = (Array.isArray(savedLog.rescueOrder) ? savedLog.rescueOrder : []).filter(
+    (entry) => entry && VICTIM_TYPES.includes(entry.victimType) && ZONE_TYPES.includes(entry.zoneType),
+  );
 
   function countVictims(victimType) {
     return rescueOrder.filter((entry) => entry.victimType === victimType).length;
   }
 
   function renderRescueOrder() {
-    rescueOrderList.innerHTML = "";
+    rescueOrderList.replaceChildren();
     rescueOrder.forEach((entry, i) => {
-      const li = document.createElement("li");
-      li.className = "d-flex justify-content-between align-items-center mb-1";
-      li.innerHTML = `<span>${entry.victimType} &middot; ${entry.zoneType} zone</span>
-        <button type="button" class="btn btn-sm btn-outline-danger" data-remove-rescue="${i}">Remove</button>`;
-      rescueOrderList.appendChild(li);
+      rescueOrderList.appendChild(
+        el(
+          "li",
+          { class: "d-flex justify-content-between align-items-center mb-1" },
+          el("span", {}, `${entry.victimType} \u00b7 ${entry.zoneType} zone`),
+          el("button", { type: "button", class: "btn btn-sm btn-outline-danger", "data-remove-rescue": i }, "Remove"),
+        ),
+      );
     });
   }
   renderRescueOrder();

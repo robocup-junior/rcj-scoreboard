@@ -1,0 +1,4 @@
+{# A radio field as a button group (no drop-down). Needs field (a bound radio field) and label (its accessible name). #}
+<div class="btn-group btn-group-sm flex-wrap" role="radiogroup" aria-label="{{ label }}">
+  {% for radio in field %}<input type="radio" class="btn-check" name="{{ radio.data.name }}" id="{{ radio.id_for_label }}" value="{{ radio.data.value }}"{% if radio.data.selected %} checked{% endif %}><label class="btn btn-outline-secondary" for="{{ radio.id_for_label }}">{{ radio.choice_label }}</label>{% endfor %}
+</div>

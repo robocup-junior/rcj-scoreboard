@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 
 from django.core import signing
 
+from core.calendar.busy import holding_matches
 from soccer.models import Match
 from soccer.schedule import problems as kinds
 from soccer.schedule import warnings as registry
@@ -126,11 +127,12 @@ def _overlap(a_start, a_end, b_start, b_end) -> bool:
 
 def _others(tournament, moving):
     return list(
-        Match.objects.filter(
-            stage__league__tournament=tournament, scheduled_start__isnull=False, is_bye=False
+        holding_matches(
+            Match.objects.filter(
+                stage__league__tournament=tournament, scheduled_start__isnull=False, is_bye=False
+            )
         )
         .exclude(pk__in=moving)
-        .exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
         .select_related(
             "stage__league__tournament__schedule_template", "stage__league__schedule_overrides"
         )

@@ -7,7 +7,7 @@ from functools import cached_property
 from auditlog.models import LogEntry
 from django.contrib import messages
 from django.db import transaction
-from django.http import Http404
+from django.http import Http404, JsonResponse
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.views import View
@@ -43,6 +43,28 @@ class _StageOrderMixin:
 
     def order_siblings(self):
         return self.league.stages.all()
+
+    def reorder_refusal(self, moved):
+        """A stage with matches keeps its place: their codes (``IR#2:07``) carry it (#710).
+
+        Moving it would leave its codes on the old position, and a stage moved into that
+        position would hand out the same codes again.
+        """
+        fixed = list(
+            Stage.objects.filter(pk__in=[s.pk for s in moved], matches__isnull=False)
+            .distinct()
+            .order_by("order")
+            .values_list("name", flat=True)
+        )
+        if not fixed:
+            return None
+        messages.error(
+            self.request,
+            "A stage with matches keeps its place, because match codes contain the stage's "
+            f"position ({self.league.abbrev}#2:07 is match 7 of stage 2). To move it, unlock "
+            f"its team list first, which deletes its matches. Not moved: {', '.join(fixed)}.",
+        )
+        return JsonResponse({"error": "stage_has_matches", "detail": {"stages": fixed}}, status=400)
 
 
 def _league_url(view) -> str:

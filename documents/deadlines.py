@@ -141,10 +141,10 @@ def deadline_shortcuts(tournament) -> list[dict]:
     """The deadline buttons of an item: ``[{"key", "label", "value", "zone", "past"}]``. Both give
     23:59 "Anywhere on Earth" (UTC-12) on the day: ``value`` is that wall time as a
     ``datetime-local`` string and ``zone`` is ``"aoe"``, so a hand-in made any time on the day is
-    on time for every team. "First day of the tournament" is its first day, "Two weeks before"
-    the day 14 days earlier. ``past``: that moment has already gone by."""
+    on time for every team. "First day of the tournament" is its first day, "Three weeks before"
+    the day 21 days earlier. ``past``: that moment has already gone by."""
     first_day = tournament.start_date
-    two_weeks_before = first_day - timedelta(days=14)
+    three_weeks_before = first_day - timedelta(weeks=3)
     now = datetime.now(UTC)
 
     def past(day):
@@ -159,11 +159,11 @@ def deadline_shortcuts(tournament) -> list[dict]:
             "past": past(first_day),
         },
         {
-            "key": "two_weeks_before",
-            "label": "Two weeks before",
-            "value": f"{two_weeks_before:%Y-%m-%d}T23:59",
+            "key": "three_weeks_before",
+            "label": "Three weeks before",
+            "value": f"{three_weeks_before:%Y-%m-%d}T23:59",
             "zone": "aoe",
-            "past": past(two_weeks_before),
+            "past": past(three_weeks_before),
         },
     ]
 
