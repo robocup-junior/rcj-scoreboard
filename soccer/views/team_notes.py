@@ -76,35 +76,70 @@ class MatchNoteReviewView(TournamentLockedPostMixin, MatchMixin, CapabilityRequi
         match = self.get_match()
         if data is not None:
             match.refresh_from_db()
-        if not (
-            match.is_reopenable and match.comment.strip() and match.home_team and match.away_team
-        ):
+        reviewable = (
+            match.is_reopenable
+            and match.comment.strip()
+            and match.home_team_id
+            and match.away_team_id
+        )
+        if not reviewable and data is None:
             return self.dashboard("There is no result comment to review for this match.")
 
         teams = (match.home_team, match.away_team)
-        setup = getattr(match.stage.league, "inspection_setup", None)
-        conditions = next_conditions(teams) if setup else {}
         reviews = {
             r.team_id: r for r in match.note_reviews.select_related("reviewed_by", "condition")
         }
         # Reviewing a comment leaves the score's version alone. Check both team
         # decisions under the tournament lock because the form replaces both.
         revision = "|".join(
-            reviews[team.pk].reviewed_at.isoformat() for team in teams if team.pk in reviews
+            reviews[team.pk].reviewed_at.isoformat()
+            for team in teams
+            if team and team.pk in reviews
         )
-        conflict = data is not None and (
-            parse_version(data) != match.version or data.get("review_revision", "") != revision
-        )
+        if data is not None and (
+            not reviewable
+            or parse_version(data) != match.version
+            or data.get("review_revision", "") != revision
+        ):
+            # A team may have left the draw. Keep its draft without looking up
+            # arbitrary team or condition IDs supplied by the browser.
+            drafts = []
+            for key in data:
+                prefix, _, field = key.partition("-")
+                if field != "decision" and not (
+                    field == "note" and data[key] and f"{prefix}-decision" not in data
+                ):
+                    continue
+                team = next((t for t in teams if t and str(t.pk) == prefix), None)
+                drafts.append(
+                    {
+                        "team": team,
+                        "decision": data.get(f"{prefix}-decision"),
+                        "note": data.get(f"{prefix}-note"),
+                        "saved": reviews.get(team.pk) if team else None,
+                    }
+                )
+            return render(
+                request,
+                "soccer/match_note_review.html",
+                self.get_context_data(
+                    match=match, conflict=True, drafts=drafts, reviewable=reviewable
+                ),
+                status=409,
+            )
+
+        setup = getattr(match.stage.league, "inspection_setup", None)
+        conditions = next_conditions(teams) if setup else {}
         forms = [
             TeamDecision(
-                None if conflict else data,
+                data,
                 team=team,
                 conditions=conditions.get(team.pk, []),
                 review=reviews.get(team.pk),
             )
             for team in teams
         ]
-        if data is not None and not conflict and all([form.is_valid() for form in forms]):
+        if data is not None and all([form.is_valid() for form in forms]):
             for form in forms:
                 form.save(match, request.user)
             messages.success(request, f"Review confirmed for {match.label}.")
@@ -117,8 +152,6 @@ class MatchNoteReviewView(TournamentLockedPostMixin, MatchMixin, CapabilityRequi
                 match=match,
                 decisions=forms,
                 inspection_setup=setup,
-                conflict=conflict,
                 review_revision=revision,
             ),
-            status=409 if conflict else 200,
         )

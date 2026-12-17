@@ -12,9 +12,29 @@
   {% include "soccer/_match_edit_meta.html" %}
   {% if conflict %}
     <div class="alert alert-danger" role="alert">
-      The match or its review changed. Check the latest comment and decisions before confirming again.
+      The match or its review changed. We didn’t save your decisions.
+      {% if reviewable %}
+        <a href="{{ request.path }}" target="_blank" rel="noopener">Open the latest review in a new tab</a> to compare and copy any notes you still need.
+      {% else %}
+        This match is no longer open for review.
+        <a href="{% url 'soccer:match_edit' slug=tournament.slug number=match.number %}">Open the match</a>
+      {% endif %}
     </div>
-  {% endif %}
+    <h2 class="h4">Your unsaved decisions</h2>
+    {% for draft in drafts %}
+      <section class="panel mb-3">
+        <div class="panel-head"><h3 class="panel-title">{{ draft.team.name|default:"Former participant" }}</h3></div>
+        <div class="panel-body text-break">
+          {% if draft.decision == "none" %}Nothing from this match
+          {% elif draft.decision == "note" %}Show a note to referees
+          {% elif draft.decision %}Inspection condition #{{ draft.decision }}
+          {% else %}No decision selected{% endif %}
+          {% if draft.note %}<p>{{ draft.note|linebreaksbr }}</p>{% endif %}
+          {% if draft.saved.note %}<p>Last saved note: {{ draft.saved.note|linebreaksbr }}</p>{% endif %}
+        </div>
+      </section>
+    {% endfor %}
+  {% else %}
   <section class="panel mb-3">
     <div class="panel-head"><h2 class="panel-title">Match comment</h2></div>
     <div class="panel-body text-break">{{ match.comment|linebreaksbr }}</div>
@@ -48,7 +68,7 @@
                 <p class="small text-muted">
                   {% if form.review.reviewed_comment != match.comment %}Comment changed since review.{% endif %}
                   Last reviewed {% if form.review.reviewed_by %}by {{ form.review.reviewed_by }}{% endif %}
-                  {% timezone tournament.timezone %}{{ form.review.reviewed_at|date:"Y-m-d H:i" }}{% endtimezone %}
+                  {% timezone tournament.timezone %}{{ form.review.reviewed_at|date:"j M Y H:i T" }}{% endtimezone %}
                   {% if form.review.condition %}<br>Linked condition · {{ form.review.condition.text }}{% endif %}
                 </p>
               {% endif %}
@@ -74,6 +94,7 @@
       <a class="btn" href="{% url 'soccer:match_edit' slug=tournament.slug number=match.number %}">Cancel</a>
     </div>
   </form>
+  {% endif %}
 </div>
 <script src="{% static 'js/reveal_when.js' %}" defer></script>
 {% endblock %}

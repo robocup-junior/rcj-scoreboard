@@ -86,10 +86,34 @@ def test_stale_review_cannot_clear_another_managers_warning(host_client, result)
 
     response = host_client.post(url, stale)
     assert response.status_code == 409
-    home, away = response.context["decisions"]
-    assert home["note"].value() == "Check bumper"
-    assert away["decision"].value() == "none"
+    page = response.content.decode()
+    assert "Check wheels" in page and "Check bumper" in page
+    assert f'href="{url}"' in page
+    assert 'name="review_revision"' not in page
     assert result.note_reviews.get(team=result.home_team).note == "Check bumper"
+
+
+def test_committee_can_turn_a_dashboard_task_into_a_team_note(
+    scorer_client, result, tournament, stage
+):
+    upcoming = MatchFactory(stage=stage, away_team=result.home_team)
+    dashboard = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+    url = match_url("match_note_review", result)
+    assert f'href="{url}"' in scorer_client.get(dashboard).content.decode()
+    scorer_client.post(url, decision(result, "note", "Check bumper"))
+    assert referee_notes(upcoming).get().note == "Check bumper"
+    assert f'href="{url}"' not in scorer_client.get(dashboard).content.decode()
+
+
+def test_removed_comment_keeps_the_unsaved_draft(host_client, result):
+    url = match_url("match_note_review", result)
+    stale = decision(result, "note", "Check bumper")
+    result.comment = ""
+    result.save()
+    response = host_client.post(url, stale)
+    assert response.status_code == 409
+    assert "Check bumper" in response.content.decode()
+    assert not result.note_reviews.exists()
 
 
 def test_corrected_comment_needs_review_again(host_client, result, tournament, stage):
