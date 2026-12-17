@@ -4,11 +4,14 @@ calendar shows the item in the new room's column; with the item's tab gone the p
 and links back."""
 
 import datetime
+import re
 import zoneinfo
 
+import pytest
 from django.urls import reverse
 from playwright.sync_api import expect
 
+from core.fields.locations import room
 from core.models import Field, TeamEvent
 
 
@@ -45,6 +48,64 @@ def test_a_new_room_set_up_in_another_tab_is_ticked_on_the_item(host_page, smoke
     expect(page.locator(f'[data-loc-pick] input[value="{room.pk}"]')).to_be_checked()
     expect(page.locator("[data-loc-added]")).to_have_text("Room B added and ticked.")
     expect(page.locator("[data-loc-missing]")).to_be_hidden()
+
+
+@pytest.mark.console_errors_ok("two rooms need confirmation (400), and one plan is aborted")
+@pytest.mark.parametrize("placement", ["pending", "failed"])
+def test_save_keeps_both_rooms_without_a_new_placement(host_page, smoke, context, placement):
+    """Open and save a second tab, then submit the item while its new plan is unavailable."""
+    page = host_page
+    t = smoke.tournament
+    first = room(t, "Room A")
+    page.goto(
+        f"/t/{t.slug}/team-events/new/?name=Quiz&kind=lunch"
+        f"&tables={first.pk}&leagues={smoke.league.pk}"
+    )
+    expect(page.locator(".cal2-mini .cal2-prop")).to_be_visible()
+    tab = set_up(page, context, "Room B")
+
+    plan = "**/calendar/events/plan/"
+    held = []
+    page.route(plan, lambda route: route.abort() if placement == "failed" else held.append(route))
+    with page.expect_request(plan):
+        save(tab)
+    if placement == "failed":
+        expect(page.locator("[data-check-error]")).to_be_visible()
+
+    page.get_by_role("button", name="Add calendar items").click()
+    if held:
+        held[0].continue_()
+    # Holding two rooms needs confirmation. A stale single-room plan would skip it.
+    page.get_by_role("button", name="Add anyway").click()
+    page.wait_for_url(re.compile(r"/calendar/"))
+    item = TeamEvent.objects.get(tournament=t, name="Quiz")
+    assert set(item.fields.values_list("name", flat=True)) == {"Room A", "Room B"}
+
+
+@pytest.mark.console_errors_ok("the first attempt to assign the new room is aborted")
+def test_team_slots_need_a_new_assignment_after_adding_a_room(host_page, smoke, context):
+    """Use a second tab and retry placement after the first request fails."""
+    page = host_page
+    t = smoke.tournament
+    first = room(t, "Room A")
+    page.goto(
+        f"/t/{t.slug}/team-events/new/?name=Quiz&kind=briefing&when=per_team"
+        f"&tables={first.pk}&leagues={smoke.league.pk}"
+    )
+    expect(page.locator(".cal2-mini .cal2-prop").first).to_be_visible()
+    page.route("**/calendar/events/plan/", lambda route: route.abort(), times=1)
+    save(set_up(page, context, "Room B"))
+    expect(page.locator("[data-check-error]")).to_be_visible()
+
+    add = page.get_by_role("button", name="Add calendar items")
+    add.click()
+    assert not TeamEvent.objects.filter(tournament=t).exists()
+    page.get_by_role("button", name="Schedule the calendar items").click()
+    expect(page.locator("[data-check-error]")).to_be_hidden()
+    add.click()
+    page.wait_for_url(re.compile(r"/calendar/"))
+    items = TeamEvent.objects.filter(tournament=t)
+    assert set(items.values_list("fields__name", flat=True)) == {"Room A", "Room B"}
 
 
 def test_with_the_items_tab_gone_the_saved_page_links_back(host_page, smoke):

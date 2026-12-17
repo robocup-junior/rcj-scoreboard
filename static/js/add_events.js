@@ -168,15 +168,29 @@
   form.addEventListener('change', (e) => { if (e.target && e.target.name === 'categories') { syncMode(); schedule(); } });
   $$('[name="when"]').forEach((e) => e.addEventListener('change', () => { useDrag = false; syncMode(); schedule(); }));
   $$('[name="scheduling"]').forEach((e) => e.addEventListener('change', () => { syncMode(); schedule(); }));
-  // A location ticked, unticked or cleared ("Clear" in the pick list fires picklist:change only).
-  function tablesChanged() {
-    if (edit && cal()) mini().show(cal().proposed().map((p) => ({ ...p, tables: checked('tables').map(Number) })));
-    schedule();
-  }
-  form.addEventListener('change', (e) => { if (e.target && e.target.name === 'tables') tablesChanged(); });
   const locList = $('[data-loc-pick] [data-picklist]');
   let locSync = false; // the pick list follows a drag: the dragged items stay, nothing is placed again
-  if (locList) locList.addEventListener('picklist:change', (e) => { if (!locSync && (!e.detail || e.detail.name === 'tables')) tablesChanged(); });
+  // A tick, Clear or a room added in another tab must reach Save before the next placement.
+  if (locList) locList.addEventListener('picklist:change', (e) => {
+    if (locSync || (e.detail && e.detail.name !== 'tables')) return;
+    ++seq; // an older placement or check must not restore the previous locations
+    if (mode() === 'per_team') {
+      // Only the planner can assign a room to each team. Don't submit the old assignments.
+      show([]);
+    } else if (out.value && out.value !== '[]') {
+      const tables = checked('tables').map(Number);
+      // Keep the original timestamps: the small calendar clips an overnight item at midnight.
+      const items = JSON.parse(out.value);
+      for (const item of items) item.tables = tables;
+      out.value = JSON.stringify(items);
+      if (cal()) {
+        const shown = cal().proposed();
+        for (const item of shown) item.tables = tables;
+        mini().show(shown);
+      }
+    }
+    schedule();
+  });
   const tree = $('[data-audience-tree]');
   if (tree) for (const ev of ['change', 'picklist:change']) tree.addEventListener(ev, schedule);
   const placeBtn = $('[data-place]'); if (placeBtn) placeBtn.addEventListener('click', () => { useDrag = false; place(); });
