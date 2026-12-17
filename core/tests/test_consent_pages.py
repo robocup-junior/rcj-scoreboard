@@ -63,6 +63,7 @@ class TestYourData:
     def test_a_changed_notice_is_offered_and_confirming_it_is_recorded(
         self, client, volunteer, public_tournament
     ):
+        save_notice(public_tournament, "Original <terms>", by=None)
         person = _confirmed(public_tournament, volunteer)
         first = person.privacy_notice
         save_notice(public_tournament, NEW_WORDS, by=None)
@@ -70,6 +71,8 @@ class TestYourData:
         page = _data(client, public_tournament)
         html = page.content.decode()
         assert NEW_WORDS in html
+        assert "Original &lt;terms&gt;" in html
+        assert f"#{first.pk}" in html
         assert "data-notice-changed" in html
         assert page.context["consent"]["newer"]
 
@@ -126,6 +129,18 @@ class TestYourData:
         person.refresh_from_db()
         assert person.retain_data_at >= before  # ticked again: since now
         assert person.other_events_at == since
+
+    def test_disabled_boxes_are_not_answers(self, client, volunteer, public_tournament):
+        person = make_applicant(tournament=public_tournament, user=volunteer)
+        set_archived(public_tournament, True)
+        assert not _save(client, public_tournament).context["consent"]["asked"]
+        set_archived(public_tournament, False)
+        assert _save(client, public_tournament).context["consent"]["asked"]
+        person.refresh_from_db()
+        answered = person.answered_at
+        _save(client, public_tournament)
+        person.refresh_from_db()
+        assert person.answered_at == answered
 
     def test_an_archived_tournament_takes_a_withdrawal_and_nothing_new(
         self, client, volunteer, public_tournament
