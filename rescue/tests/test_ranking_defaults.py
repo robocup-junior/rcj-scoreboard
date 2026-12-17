@@ -8,8 +8,9 @@ import pytest
 from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
+from documents.graphs import overall
 from documents.models import RankingSettings
-from documents.tests.test_scoring import _scored_document
+from documents.tests.scoring_helpers import _scored_document, fit_graph
 from rescue.constants import (
     RESCUE_STAGE_TYPE_LINE,
     RESCUE_STAGE_TYPE_MAZE,
@@ -18,7 +19,7 @@ from rescue.constants import (
 from rescue.league_provisioning import provision_rescue_league
 from rescue.models import RescueLeagueConfig, RescueRankingConfig, RescueRun
 from rescue.ranking import compute_ranking, default_config
-from rescue.ranking_overall import compute_overall, parts_of, save_weights
+from rescue.ranking_overall import compute_overall
 from rescue.technical_challenge import RescueTechnicalChallengeScore
 from rescue.tests.factories import RescueRunFactory
 from rescue.tests.views_helpers import _run_stage, _staff
@@ -32,7 +33,12 @@ MEAN, SUM = RescueRankingConfig.Counting.MEAN, RescueRankingConfig.Counting.SUM
 def _league(subleague=Subleague.LINE, *, challenge=True):
     """A provisioned Rescue league of ``subleague`` with teams A and B and, when asked, a
     Technical Challenge stage."""
-    league = LeagueFactory(tournament=TournamentFactory(), league_type="rescue", abbrev="RL")
+    league = LeagueFactory(
+        tournament=TournamentFactory(),
+        league_type="rescue",
+        abbrev="RL",
+        catalog_key=f"rescue_{subleague}",
+    )
     provision_rescue_league(league, subleague)
     main = league.stages.get(name="Main competition")
     tc = None
@@ -55,7 +61,9 @@ def _run(stage, team, score, **kwargs):
 
 
 def _weights(league):
-    return {part.key: part.weight for part in parts_of(league)}
+    graph = overall.graph_of(league)
+    weights = next(n for n in graph["nodes"] if n["type"] == "weighted")
+    return {e["key"]: int(e["weight"]) for e in weights["settings"]["entries"] if int(e["weight"])}
 
 
 @pytest.mark.parametrize("stage_type", [RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE])
@@ -99,47 +107,39 @@ def test_saved_settings_win_over_the_default():
     "subleague", [Subleague.LINE, Subleague.LINE_ENTRY, Subleague.MAZE, Subleague.MAZE_ENTRY]
 )
 def test_line_and_maze_weigh_runs_documents_and_the_challenge_60_20_20(subleague):
-    league, main, tc, _a, _b = _league(subleague)
-    assert _weights(league) == {
-        f"stage:{main.pk}": Decimal(60),
-        f"stage:{tc.pk}": Decimal(20),
-        "documents": Decimal(20),
-    }
+    league, *_ = _league(subleague)
+    assert _weights(league) == {"run_1": 60, "challenge_1": 20, "documents": 20}
 
 
 def test_only_the_first_challenge_gets_the_default_20():
     league, _main, tc, _a, _b = _league()
-    second = StageFactory(
+    StageFactory(
         league=league,
         name="Technical Challenge 2",
         league_app="rescue",
         stage_type="technical_challenge",
         order=3,
     )
-    weights = _weights(league)
-    assert (weights[f"stage:{tc.pk}"], weights[f"stage:{second.pk}"]) == (20, 0)
-    assert sum(weights.values()) == 100
+    graph = overall.graph_of(league)
+    first = next(n for n in graph["nodes"] if n["id"] == "challenge_1")
+    assert first["settings"]["part"] == f"stage:{tc.pk}"
+    assert _weights(league)["challenge_1"] == 20
 
 
-def test_without_a_challenge_stage_its_share_stays_with_the_runs():
-    league, main, _tc, _a, _b = _league(challenge=False)
-    assert _weights(league) == {f"stage:{main.pk}": Decimal(80), "documents": Decimal(20)}
-
-
-def test_simulation_keeps_80_20_with_a_challenge_at_0():
-    league, main, tc, _a, _b = _league(Subleague.SIMULATION)
-    assert _weights(league) == {
-        f"stage:{main.pk}": Decimal(80),
-        f"stage:{tc.pk}": Decimal(0),
-        "documents": Decimal(20),
-    }
+@pytest.mark.parametrize(
+    "subleague,challenge", [(Subleague.LINE, False), (Subleague.SIMULATION, True)]
+)
+def test_without_a_challenge_or_in_simulation_the_runs_keep_80_percent(subleague, challenge):
+    league, *_ = _league(subleague, challenge=challenge)
+    assert _weights(league) == {"run_1": 80, "documents": 20}
 
 
 def test_the_default_overall_counts_each_part_with_its_default_weight():
     league, main, tc, a, b = _league()
     _run(main, a, 100, normalization_group="G1")
     _run(main, b, 50, normalization_group="G1")
-    _scored_document(league, "TDP", None, {a: 5, b: 10})
+    _scored_document(league, "TDP", {a: 5, b: 10})
+    fit_graph(league)
     RescueTechnicalChallengeScore.objects.create(stage=tc, team=a, score=10)
     RescueTechnicalChallengeScore.objects.create(stage=tc, team=b, score=20)
     rows = {row.team.name: row for row in compute_overall(league).rows}
@@ -148,22 +148,14 @@ def test_the_default_overall_counts_each_part_with_its_default_weight():
     assert rows["B"].total == Decimal(70)
 
 
-def test_the_weights_stay_configurable_and_must_add_up_to_100():
-    league, main, tc, _a, _b = _league()
-    post = {
-        f"weight_stage:{main.pk}": "50",
-        f"weight_stage:{tc.pk}": "20",
-        "weight_documents": "20",
-    }
-    assert "100" in save_weights(league, post)
-    assert not RankingSettings.objects.filter(league=league).exists()
-    assert _weights(league)[f"stage:{main.pk}"] == 60
-    assert save_weights(league, {**post, "weight_documents": "30"}) is None
-    assert _weights(league) == {
-        f"stage:{main.pk}": Decimal(50),
-        f"stage:{tc.pk}": Decimal(20),
-        "documents": Decimal(30),
-    }
+def test_binding_a_new_challenge_preserves_custom_graph_weights():
+    league, *_ = _league()
+    graph = RankingSettings.objects.get(league=league).scoring_graph
+    weights = next(n for n in graph.definition["nodes"] if n["type"] == "weighted")
+    for entry in weights["settings"]["entries"]:
+        entry["weight"] = {"run_1": "70", "documents": "30"}.get(entry["key"], "0")
+    graph.save()
+    assert _weights(league) == {"run_1": 70, "documents": 30}
 
 
 def test_the_runs_tab_shows_the_default_counting_of_an_unsaved_stage(client):

@@ -25,7 +25,7 @@ from rescue.publishing import (
     set_overall_published,
     stage_rounds,
 )
-from rescue.ranking import compute_ranking
+from rescue.ranking import compute_ranking, ranking_config
 from rescue.ranking_overall import compute_overall
 from rescue.ranking_stages import stage_key, stages_of
 
@@ -61,6 +61,7 @@ class OverallView(_RescueRanking):
         cards = []
         for league in self.filtered(ctx):
             ranking = compute_overall(league)
+            place_overrides.apply(ranking.rows, place_overrides.overall_overrides(league))
             cards.append(
                 {
                     "league": league,

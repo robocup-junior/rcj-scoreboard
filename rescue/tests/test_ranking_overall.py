@@ -86,8 +86,9 @@ def _weigh(league, weights):
     RankingSettings.objects.update_or_create(league=league, defaults={"scoring_graph": row})
 
 
-def test_main_and_documents_are_weighted_80_20_by_default(world):
-    _t, league, main, _challenge, a, b = world
+def test_main_and_documents_are_weighted_80_20_without_a_challenge(world):
+    _t, league, main, challenge, a, b = world
+    challenge.delete()
     _run(main, a, 100)
     _run(main, b, 50)
     _scored_document(league, "TDP", {a: 10, b: 5})
@@ -157,7 +158,7 @@ def test_a_part_without_weight_never_makes_a_team_incomplete(world):
     _t, league, main, challenge, a, _b = world
     _run(main, a, 100)
     _scored_document(league, "TDP", {a: 10})
-    fit_graph(league)
+    _weigh(league, {f"stage:{main.pk}": 80, f"stage:{challenge.pk}": 0, "documents": 20})
     # B has no runs, no document; the challenge weighs 0.
     assert _rows(league)["B"].incomplete == ["no runs in Main competition", "no scored document"]
     assert "no Technical Challenge score" not in _rows(league)["B"].incomplete

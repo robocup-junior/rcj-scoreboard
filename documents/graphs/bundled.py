@@ -379,6 +379,32 @@ def _library() -> list[dict]:
 
 LIBRARY = _library()
 
+# A league gets its graph before its stages exist. Only an untouched bundled graph
+# may pick up the challenge weight later, when the two stage roles bind.
+_RESCUE_DEFAULTS = {
+    row["name"]: row["definition"] for row in LIBRARY if row["league_kind"].startswith("rescue_")
+}
+_RESCUE_DEFAULTS["Rescue ranking"] = {
+    **next(iter(_RESCUE_DEFAULTS.values())),
+    "name": "Rescue ranking",
+}
+
+
+def bind_challenge_weights(graph, main_stage) -> None:
+    """Give the first challenge its share of a stock Line or Maze graph."""
+    from rescue.ranking import MEAN_DEFAULT_STAGE_TYPES
+
+    if main_stage.stage_type not in MEAN_DEFAULT_STAGE_TYPES:
+        return
+    if graph != _RESCUE_DEFAULTS.get(str(graph.get("name"))):
+        return
+    weights = next(n for n in graph["nodes"] if n["type"] == "weighted")
+    for entry in weights["settings"]["entries"]:
+        if entry["key"] == "run_1":
+            entry["weight"] = "60"
+        elif entry["key"] == "challenge_1":
+            entry["weight"] = "20"
+
 
 def empty_graph(name: str) -> dict:
     """A graph with only the Score node, nothing wired: what a league gets when the site library

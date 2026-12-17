@@ -704,6 +704,7 @@ for _model, _path, _options in (
     (RescueRuleSet, "tournament", {"unscoped_rows": True}),
     (RescueRuleSetVersion, "rule_set__tournament", {"unscoped_rows": True}),
     (RescueStageRules, "stage__league__tournament", {}),
+    (RescueOverallOverride, "league__tournament", {}),
     # NULL tournament: the site element library, which is not audited (as the rule set library).
     (RescueElementType, "tournament", {"unscoped_rows": True}),
 ):

@@ -10,7 +10,7 @@
   {% if "tournament.settings" in nav_caps %}{% card_actions %}
     <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:overall_standings_pdf' slug=tournament.slug abbrev=card.league.abbrev %}?next={{ request.get_full_path|urlencode }}">Export PDF</a>
   {% endcard_actions %}{% endif %}
-  {% if forloop.first %}<p class="card-intro">A team with no runs, score, scored document or interview score in a part that counts gets 0 for it and is marked incomplete.</p>{% endif %}
+  {% if forloop.first %}<p class="card-intro">A team with no runs, score, scored document or interview score in a part that counts gets 0 for it and is marked incomplete. <strong>Override place</strong> changes the place staff see here and in the staff PDF. Totals and published places stay as computed.</p>{% endif %}
   {% include "ranking/_overall_summary.html" with summary=card.summary %}
   <form method="post" class="d-flex flex-wrap gap-2 align-items-center mb-3" aria-label="Publish the overall ranking of {{ card.league.abbrev }}">{% csrf_token %}
     <input type="hidden" name="action" value="{% if card.published %}unpublish_overall{% else %}publish_overall{% endif %}">
@@ -32,7 +32,7 @@
       <tbody>
       {% for row in overall.rows %}
         <tr>
-          <td class="text-end" data-sort-value="{{ row.rank|default_if_none:'' }}">{{ row.rank|default_if_none:"&mdash;" }}</td>
+          <td class="text-end" data-sort-value="{{ row.rank|default_if_none:'' }}">{{ row.rank|default_if_none:"&mdash;" }}{% include "rescue/ranking_page/_place_override.html" with league=card.league %}</td>
           <th scope="row">{{ row.team.name }}</th>
           {% for part_key, value in row.values.items %}<td class="text-end" data-sort-value="{{ value|floatformat:'4u' }}">{{ value|floatformat:2 }}</td>{% endfor %}
           <td class="text-end" data-sort-value="{{ row.total|floatformat:'4u' }}"><strong>{% if row.total is None %}&mdash;{% else %}{{ row.total|floatformat:2 }}{% endif %}</strong>{% if row.incomplete %} <span class="pill warn" title="{{ row.incomplete|join:', '|capfirst }}">incomplete</span>{% endif %}</td>
