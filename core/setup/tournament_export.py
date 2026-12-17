@@ -179,6 +179,7 @@ _LEFT_OUT = {
     "core.Screen": TOKEN,
     "core.ScreenConfig": SETUP,
     "core.ScreenGroup": SETUP,
+    "core.HiddenReadyDisplay": SETUP,
     "core.StandingsTemplate": UPLOAD,
     "core.TeamContact": "team contact record (e-mail, phone, Discord)",
     "core.TeamEventReferee": "staff rota, not a competition record",

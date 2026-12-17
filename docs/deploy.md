@@ -176,7 +176,7 @@ stay as they are (AGENTS.md § Migrations).
 ## Notes for the tournament export release (#646)
 
 Archive reminders are sent as a new message kind (`OutboundEmail.kind` `archive_prompt`), added by
-core migration `0004_outboundemail_archive_prompt_kind`. Choices are not stored in the database,
+core migration `0005_outboundemail_archive_prompt_kind`. Choices are not stored in the database,
 so `migrate` records the migration without changing a table.
 
 Before removing reminder support, pause the notifier and wait for running passes to finish.
@@ -192,7 +192,7 @@ print(pending.count())
 pending.update(status="dropped", reason="Archive reminder rollback")
 ```
 
-Keep migration `0004` on `main`. Deploy the change that disables reminders before restarting
+Keep migration `0005` on `main`. Deploy the change that disables reminders before restarting
 the notifier. You cannot recall delivered mail or ZIPs that hosts already downloaded.
 
 The tournament ZIP now holds judging: each submitted version of a team's document answers, the
