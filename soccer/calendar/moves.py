@@ -67,7 +67,6 @@ STRONG_KINDS = frozenset(
 )
 #: The one thing still not confirmable: two matches on one table at one time is a swap.
 SWAP_HINT = " Drop the match on the other one to swap their places."
-TERMINAL = (Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT)
 
 AMBER, RED, SWAP = "amber", "red", "swap"
 
@@ -191,17 +190,9 @@ def move_marks(match, days, *, movable_other, minutes_from=480, minutes_to=1080)
     prefetch_related_objects([pitch for pitch, _ in state.eligible_fields], "leagues")
     duration = effective_match_duration(match)
     assignments = [(row.referee, row.role) for row in match.match_referees.all()]
+    # The matches holding a table (core.calendar.busy's rule, read once by the preload).
     occupants: dict[int, list] = {}
-    for other in (
-        Match.objects.filter(
-            stage__league__tournament=tournament, scheduled_start__isnull=False, is_bye=False
-        )
-        .exclude(pk=match.pk)
-        .exclude(status__in=TERMINAL)
-        .select_related(
-            "stage__league__tournament__schedule_template", "stage__league__schedule_overrides"
-        )
-    ):
+    for other in state.fixed_matches:
         if other.field_id is not None:
             occupants.setdefault(other.field_id, []).append(other)
     marks = []
