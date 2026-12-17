@@ -1,4 +1,4 @@
-"""Rooms are locations: the free-text place of a calendar item becomes a room column."""
+"""Rooms are locations: a room set up for a calendar item is a column like any other."""
 
 import json
 
@@ -40,24 +40,24 @@ def _column(client, tournament, location_id):
     return column, held
 
 
-def test_a_new_room_typed_on_the_form_becomes_a_column_under_rooms(host_client, tournament):
-    assert _add(host_client, tournament, new_room="  Room B ").status_code == 302
+def test_a_room_set_up_from_a_calendar_item_is_a_column_under_rooms(host_client, tournament):
+    response = host_client.post(
+        _url("locations_add", tournament),
+        {"from": "item", "group": "room", "prefix": "  Room   B ", "count": "1"},
+    )
+    assert response.status_code == 200
     room = Field.objects.get(tournament=tournament, name="Room B")
     assert room.group == Field.Group.ROOM
+    assert _add(host_client, tournament, tables=[room.pk]).status_code == 302
     column, held = _column(host_client, tournament, room.pk)
     assert column["groupLabel"] == "Rooms" and held == ["Interview"]
 
-    # The same name again, in other case, at the same time: the same room, so it is taken.
-    taken = _add(host_client, tournament, new_room="room b")
-    assert taken.status_code == 400 and "Room B" in taken.content.decode()
-    assert TeamEvent.objects.count() == 1
-    confirmed = _add(host_client, tournament, new_room="room b", confirm_overlaps="1")
-    assert confirmed.status_code == 302
-    assert Field.objects.filter(tournament=tournament, name__iexact="room b").count() == 1
-    assert list(TeamEvent.objects.filter(fields=room).values_list("name", flat=True)) == [
-        "Interview",
-        "Interview",
-    ]
+
+def test_a_calendar_item_never_creates_a_location(host_client, tournament):
+    # The old free-text "new room" field is gone: a name posted with the item adds nothing.
+    assert _add(host_client, tournament, new_room="Room Q").status_code == 302
+    assert not Field.objects.filter(tournament=tournament).exists()
+    assert TeamEvent.objects.get().field_ids == set()
 
 
 @pytest.mark.parametrize("kind", ["soccer", "rescue"])
@@ -73,12 +73,6 @@ def test_an_existing_location_picked_on_the_form_holds_the_item(host_client, tou
     assert held == ["Interview"]
 
 
-def test_a_refused_batch_leaves_no_room_behind(host_client, tournament):
-    response = _add(host_client, tournament, new_room="Room Q", items_json="[]")
-    assert response.status_code == 400
-    assert not Field.objects.filter(name="Room Q").exists()
-
-
 # --- Venue-wide items keep their location; bands follow the location groups ----------------
 
 
@@ -89,9 +83,11 @@ def _event(client, tournament, name):
 
 def test_a_lunch_keeps_its_room_and_is_still_a_band_over_every_column(host_client, tournament):
     pitch = FieldFactory(tournament=tournament, name="Pitch")
-    response = _add(host_client, tournament, name="Lunch", kind="lunch", new_room="Cafeteria")
+    cafeteria = FieldFactory(
+        tournament=tournament, group="room", name="Cafeteria", short_name="Cafeteria"
+    )
+    response = _add(host_client, tournament, name="Lunch", kind="lunch", tables=[cafeteria.pk])
     assert response.status_code == 302
-    cafeteria = Field.objects.get(tournament=tournament, name="Cafeteria")
     assert TeamEvent.objects.get().field_ids == {cafeteria.pk}
     lunch = _event(host_client, tournament, "Lunch")
     assert lunch["venue"] is True and lunch["locations"] == [cafeteria.pk]
