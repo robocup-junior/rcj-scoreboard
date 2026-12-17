@@ -105,20 +105,12 @@ def _digest(person, part: str, value) -> str:
 
 def _details(person) -> dict:
     """What an application saves at once on an approved person and the page posts back: the
-    details it sends (the note aside), their custom qualification values, days and review
-    numbers. The values are read afresh, keyed by qualification id."""
+    details it sends, their days and review numbers."""
     from core.people.availability import day_picks
     from documents.review_offers import offer_counts
 
     return {
-        "fields": [
-            getattr(person, name)
-            for name in ("gender", "age", "english_proficiency", "tshirt_size", "languages")
-        ],
-        "qualifications": {
-            str(pk): value
-            for pk, value in person.qualification_values.values_list("qualification_id", "value")
-        },
+        "fields": [getattr(person, name) for name in ("gender", "age", "tshirt_size", "languages")],
         "days": {
             day.isoformat(): pick and [t.isoformat() for t in pick]
             for day, pick in day_picks(person).items()
@@ -128,10 +120,8 @@ def _details(person) -> dict:
 
 
 def shown_details(person) -> str:
-    """The token of the details the page shows (personal details, qualification values, days and
-    review numbers): a save whose posted token no longer matches is refused (``VolunteerForm``).
-    Renaming or removing a level, or deleting a qualification, changes stored values, so it
-    refuses the person pages open at the time too."""
+    """The token of the details the page shows (personal details, days and review numbers): a
+    save whose posted token no longer matches is refused (``VolunteerForm``)."""
     return _digest(person, "details", _details(person))
 
 

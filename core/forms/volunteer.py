@@ -583,10 +583,9 @@ class VolunteerForm(
             )
 
     def _clean_stale_details(self) -> None:
-        """The page was built from the personal details, qualification values, days and review
-        numbers stored then: when they changed meanwhile (a re-sent application, staff, a
-        qualification renamed or deleted on the Qualifications page, the referee calendar or an
-        import), saving this page would write the old ones
+        """The page was built from the personal details, days and review numbers stored then:
+        when they changed meanwhile (a re-sent application, staff, the referee calendar or
+        an import), saving this page would write the old ones
         back with no mark, so the save is refused. The page that comes back keeps this page's
         token (a reload would send the same post again), so it offers the way out: the person's
         page opened afresh, with ``stale_changes`` listing what this post would have changed."""
@@ -597,10 +596,9 @@ class VolunteerForm(
             self.stale_details, self.stale_changes = True, self._differing_values()
             self.add_error(
                 None,
-                f"{self.instance.first_name}'s details, qualifications, days or review numbers "
-                "changed while you had this page open, or a qualification was renamed or "
-                "deleted. Nothing was saved: open the current details (the link below) and enter "
-                "your changes again.",
+                f"{self.instance.first_name}'s details, days or review numbers changed while "
+                "you had this page open. Nothing was saved: open the current details (the link "
+                "below) and enter your changes again.",
             )
 
     def _differing_values(self) -> list[tuple[str, str]]:
