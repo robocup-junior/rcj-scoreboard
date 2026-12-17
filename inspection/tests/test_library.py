@@ -40,7 +40,7 @@ def test_only_the_2v2_leagues_ask_for_the_communication_module(key):
 
 
 def test_the_pending_review_mark_follows_the_library_into_copies_and_their_editor(
-    host_client, tournament
+    host_client, tournament, monkeypatch
 ):
     import_bundled()
     row = site_rows().get(template_key="vision")
@@ -48,7 +48,12 @@ def test_the_pending_review_mark_follows_the_library_into_copies_and_their_edito
     edit = reverse("inspection:checklist_edit", kwargs={"slug": tournament.slug, "pk": copy.pk})
     page = host_client.get(edit).content.decode()
     assert page.count("data-pending-review") == row.items.count()
-    row.items.update(pending_review=False)  # the defaults were reviewed
+    # The defaults were reviewed: the next bundled file ships without the mark.
+    reviewed = [
+        {**t, "items": [{**i, "pending_review": False} for i in t["items"]]} for t in bundled()
+    ]
+    monkeypatch.setattr("inspection.library.bundled", lambda: reviewed)
+    import_bundled()
     update_from_library(copy)
     assert "data-pending-review" not in host_client.get(edit).content.decode()
 
