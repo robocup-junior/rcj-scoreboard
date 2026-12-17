@@ -105,7 +105,7 @@ def _describe(decision) -> str:
 def person_panels(view, person) -> dict:
     """The approver's panels of ``person``'s page: ``approval`` with the decision log, the
     comments the viewer may read, the visibilities they may post as and the steps open to them;
-    an approval that accepts also sets the role picker on ``person``
+    an approval also sets the role picker on ``person``
     (``core.people.applications.add_role_picks``). Empty for someone who does not approve this
     application, and for a person who never applied."""
     user, tournament, staff = view.request.user, view.tournament, view.staff

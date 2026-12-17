@@ -10,7 +10,7 @@
   <div class="alert alert-info py-2">International mode. An approval starts a hold of {{ tournament.approval_hold_hours }} hours. In that time the other side can confirm or veto.</div>
 {% endif %}
 {% if tab == "held" %}
-  <p class="small mb-2">One side approved these people. Each one is accepted when the hold ends, unless the other side vetoes.</p>
+  <p class="small mb-2">One side approved these people. Each one is accepted with the roles ticked on that approval when the hold ends, unless the other side confirms or vetoes first.</p>
 {% endif %}
 {% if tab == "waiting" and changed_count %}
   <p class="small mb-2">{{ changed_count }} accepted {{ changed_count|pluralize:"person,people" }} updated their application: <a href="{% url 'tournament:applications_approved' slug=tournament.slug %}">see Accepted</a>.</p>
@@ -46,7 +46,7 @@
   </table>
 </div>
 {% if tab == "waiting" or tab == "held" %}
-  <p class="form-text">Approve and Veto are about the person. The step that accepts someone also picks their roles: only the roles you leave ticked are given. An approval that starts a hold gives no role. A warning never blocks a decision.</p>
+  <p class="form-text">Approve and Veto are about the person. The step that accepts someone also picks their roles: only the roles you leave ticked are given. An approval that starts a hold picks them too, at least one: they are given if the hold runs out. A warning never blocks a decision.</p>
 {% endif %}
 {% elif state.values %}
   <p class="text-muted">No application matches this filter.</p>

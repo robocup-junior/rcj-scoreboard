@@ -14,14 +14,16 @@ class Side(models.TextChoices):
 
 class ApprovalMode(models.TextChoices):
     """Regular: one approval accepts. International: an approval holds until the other side
-    confirms, or the hold runs out."""
+    confirms or vetoes, or the hold runs out into that approval."""
 
     REGULAR = "regular", "Regular"
     INTERNATIONAL = "international", "International"
 
 
 class ApplicationDecision(models.Model):
-    """One step of an application's approval: who did what, and the roles' warnings then."""
+    """One step of an application's approval: who did what, and the roles' warnings then.
+    ``roles``: the ids of the roles picked with an approval that starts a hold, given if the
+    hold runs out (``core.people.approval.expire_holds``); empty on every other step."""
 
     class Action(models.TextChoices):
         APPROVE = "approve", "Approved"
@@ -47,6 +49,7 @@ class ApplicationDecision(models.Model):
     side = models.CharField(max_length=13, blank=True, default="", choices=Side.choices)
     created_at = models.DateTimeField(auto_now_add=True)
     warnings = models.JSONField(default=list, blank=True)
+    roles = models.JSONField(default=list, blank=True)
     notice_state = models.CharField(
         max_length=9, blank=True, default="", choices=NoticeState.choices
     )

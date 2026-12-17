@@ -47,14 +47,8 @@
   <td class="text-end stack-actions" data-label="">
     {% if person.can_approve or person.can_veto %}
       <span class="row-actions">
-        {% if person.can_approve and person.accepts %}
-          <button type="button" class="btn btn-sm btn-primary" data-open-dialog="accept-{{ person.pk }}">{% if person.hold %}Confirm now{% else %}Approve{% endif %}</button>
-        {% elif person.can_approve %}
-          <form method="post" action="{{ decide_action }}" class="d-inline">
-            {% csrf_token %}
-            <input type="hidden" name="next" value="{{ request.get_full_path }}">
-            <button type="submit" name="decision" value="approve" class="btn btn-sm btn-primary">Approve and start hold</button>
-          </form>
+        {% if person.can_approve %}
+          <button type="button" class="btn btn-sm btn-primary" data-open-dialog="accept-{{ person.pk }}">{% if person.hold %}Confirm now{% elif person.accepts %}Approve{% else %}Approve and start hold{% endif %}</button>
         {% endif %}
         {% if person.can_veto %}
         <form method="post" action="{{ decide_action }}" class="d-inline"
@@ -65,7 +59,7 @@
         </form>
         {% endif %}
       </span>
-      {% if person.can_approve and person.accepts %}{% include "people/_accept_dialog.html" %}{% endif %}
+      {% if person.can_approve %}{% include "people/_accept_dialog.html" %}{% endif %}
     {% elif person.hold %}
       <small class="text-muted">Waits for {{ person.hold.waits_for }}</small>
     {% elif person.decided_at %}

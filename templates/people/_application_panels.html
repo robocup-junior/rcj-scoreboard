@@ -1,4 +1,4 @@
-{% load static ui %}{# The approver's panels on a person's page (core.views.application_panels.person_panels): the hold and its steps, the decision log and the comments. Needs approval, person, tournament. Forms post to their own views, so this sits outside the page's form. An approval that accepts (approval.accepts) opens the role dialog; one that starts a hold posts at once and gives no role. #}
+{% load static ui %}{# The approver's panels on a person's page (core.views.application_panels.person_panels): the hold and its steps, the decision log and the comments. Needs approval, person, tournament. Forms post to their own views, so this sits outside the page's form. An approval opens the role dialog: one that accepts (approval.accepts) gives the ticked roles, one that starts a hold keeps them for when it runs out. #}
 {% url 'tournament:application_decide' slug=tournament.slug pk=person.pk as decide_action %}
 {% if approval.hold or approval.can_approve or approval.can_veto or approval.can_lift or approval.open_notice %}
   <div class="alert alert-info py-2" data-application-steps>
@@ -7,14 +7,8 @@
     {% elif approval.open_notice %}Vetoed. The rejection e-mail is not sent yet.
     {% elif approval.can_lift %}Vetoed. They cannot apply again unless the veto is lifted.{% endif %}
     <span class="row-actions ms-2">
-      {% if approval.can_approve and approval.accepts %}
-        <button type="button" class="btn btn-sm btn-primary" data-open-dialog="accept-{{ person.pk }}">{% if approval.hold %}Confirm now{% else %}Approve{% endif %}</button>
-      {% elif approval.can_approve %}
-        <form method="post" action="{{ decide_action }}" class="d-inline">
-          {% csrf_token %}
-          <input type="hidden" name="next" value="{{ request.get_full_path }}">
-          <button type="submit" name="decision" value="approve" class="btn btn-sm btn-primary">Approve and start hold</button>
-        </form>
+      {% if approval.can_approve %}
+        <button type="button" class="btn btn-sm btn-primary" data-open-dialog="accept-{{ person.pk }}">{% if approval.hold %}Confirm now{% elif approval.accepts %}Approve{% else %}Approve and start hold{% endif %}</button>
       {% endif %}
       {% if approval.can_veto %}
         <form method="post" action="{{ decide_action }}" class="d-inline"
@@ -36,7 +30,7 @@
       {% endif %}
     </span>
   </div>
-  {% if approval.can_approve and approval.accepts %}
+  {% if approval.can_approve %}
     {% include "people/_accept_dialog.html" %}
     <script src="{% static 'js/dialogs.js' %}"></script>
   {% endif %}

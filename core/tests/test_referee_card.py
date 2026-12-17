@@ -392,7 +392,7 @@ def referee_state(referee) -> dict:
 def test_a_new_application_never_changes_an_existing_referee(
     host_client, public_tournament, setup, reapplied
 ):
-    from core.views.volunteer_form import make_referee
+    from core.people.approval import make_referee
 
     referee, _match = reapplied
     person = referee.person

@@ -4,7 +4,8 @@
   summary). Context: decidable_requests, liftable_vetoes (core.people.applications.liftable_vetoes),
   peer_rows, peer_columns. Shown to committees and to volunteers who may decide requests; a host only gets the
   count (the staff dashboard's applications notice) and decides on the Volunteer applications page.
-  The roles are picked on the approval that accepts (req.accepts); one that starts a hold gives none.
+  The roles are picked on every approval: one that accepts (req.accepts) gives them, one that
+  starts a hold keeps them for when it runs out.
   core.views.application_panels.mark_rows sets can_approve, can_veto, hold and the comments: an
   approval group member opens no other page that shows them.
 {% endcomment %}
@@ -19,12 +20,8 @@
         </div>
         {% if req.can_approve %}
         <form method="post" action="{{ decide_action }}" class="dash-request-approve">{% csrf_token %}
-          {% if req.accepts %}
-            <details><summary>Roles they get</summary>{% include "_role_ticks.html" with ticks=req.role_picks name="roles" shown_name="roles_shown" idp=req.role_idp legend="Roles they get when approved" %}{% include "people/_role_warnings.html" with warnings=req.role_warnings %}</details>
-            <button type="submit" name="decision" value="approve" class="btn btn-sm btn-primary">{% if req.hold %}Confirm now{% else %}Approve{% endif %}</button>
-          {% else %}
-            <button type="submit" name="decision" value="approve" class="btn btn-sm btn-primary">Approve and start hold</button>
-          {% endif %}
+          <details><summary>Roles they get</summary>{% include "_role_ticks.html" with ticks=req.role_picks name="roles" shown_name="roles_shown" idp=req.role_idp legend=req.accepts|yesno:"Roles they get when approved,Roles they get if the hold runs out" %}{% include "people/_role_warnings.html" with warnings=req.role_warnings %}</details>
+          <button type="submit" name="decision" value="approve" class="btn btn-sm btn-primary">{% if req.hold %}Confirm now{% elif req.accepts %}Approve{% else %}Approve and start hold{% endif %}</button>
         </form>
         {% elif req.hold %}<small class="text-muted">Waits for {{ req.hold.waits_for }}</small>{% endif %}
         {% if req.can_veto %}<form method="post" action="{{ decide_action }}" data-confirm-label="Veto the application" data-confirm="Veto the application from {{ req.full_name }}? They cannot apply again unless the veto is lifted. Nothing is sent yet: an approver sends or skips the rejection e-mail.">{% csrf_token %}<button type="submit" name="decision" value="decline" class="btn btn-sm btn-outline-danger">Veto</button></form>{% endif %}
