@@ -103,8 +103,9 @@
   }
 
   // A link that comes out of a column carries one value per row: the Rows kind, whatever the value is.
-  function carriesRows(nodeId) {
-    return RG.state.rowNodes.indexOf(nodeId) !== -1;
+  function carriesRows(end) {
+    return RG.state.rowNodes.indexOf(end.node) !== -1 ||
+      (RG.state.ports[end.node] || []).some(function (p) { return p.id === end.port && p.shape === "row"; });
   }
 
   var LABEL_CHARS = 20;
@@ -145,7 +146,7 @@
     button.dataset.port = port.id;
     button.dataset.dir = port.dir;
     button.dataset.type = port.type;
-    var rows = port.dir === "out" && (port.shape === "row" || carriesRows(node.id));
+    var rows = port.dir === "out" && carriesRows({ node: node.id, port: port.id });
     button.style.setProperty("--c", linkInfo(rows ? "rows" : port.type).color);
     var count = used[(port.dir === "out" ? ">" : "") + node.id + "\n" + port.id] || 0;
     var room = port.dir === "out" || port.max == null || count < port.max;
@@ -232,7 +233,7 @@
     var ports = RG.state.ports[node.id] || [];
     var found = flags(node.id);
     var line = RG.state.summaries[node.id] || "";
-    var sign = JSON.stringify([node.label, node.type, node.open === true, carriesRows(node.id), line, (RG.state.typeLines || {})[node.id], ports, found, ports.map(function (p) {
+    var sign = JSON.stringify([node.label, node.type, node.open === true, RG.state.rowNodes.indexOf(node.id) !== -1, line, (RG.state.typeLines || {})[node.id], ports, found, ports.map(function (p) {
       return (used[node.id + "\n" + p.id] || 0) + "/" + (used[">" + node.id + "\n" + p.id] || 0);
     })]);
     if (el._sign !== sign) {
@@ -294,8 +295,10 @@
       var key = link.to.node + "\n" + link.to.port;
       (order[key] = order[key] || []).push({ id: link.id, y: at.y, x: at.x });
     });
+    var place = {}; // link id -> its place in the slot it enters
     Object.keys(order).forEach(function (key) {
       order[key].sort(function (p, q) { return p.y - q.y || p.x - q.x; });
+      order[key].forEach(function (e, i) { place[e.id] = i; });
     });
     graph.links.forEach(function (link) {
       var from = nodeEls[link.from.node];
@@ -322,10 +325,9 @@
       // A slot with room takes every link at one point, next to its stem; a full one spreads them along it.
       var slot = b.parentNode.classList;
       if (queue.length > 1 && slot.contains("is-many") && !slot.contains("has-room")) {
-        var i = queue.map(function (e) { return e.id; }).indexOf(link.id);
-        end.y += (i - (queue.length - 1) / 2) * Math.min(6, 14 / (queue.length - 1));
+        end.y += (place[link.id] - (queue.length - 1) / 2) * Math.min(6, 14 / (queue.length - 1));
       }
-      var rows = carriesRows(link.from.node);
+      var rows = carriesRows(link.from);
       var d = curve(dotCenter(a, base), end);
       g.firstChild.setAttribute("d", d);
       g.lastChild.setAttribute("d", d);
