@@ -56,11 +56,37 @@ def test_with_the_items_tab_gone_the_saved_page_links_back(host_page, smoke):
 
     expect(page.get_by_role("heading", name="Room B is added")).to_be_visible()
     link = page.locator("[data-loc-back]")
-    expect(link).to_have_text("Back to Add calendar items")
+    expect(link).to_have_text("Back to the calendar item")
     expect(link).to_have_attribute("href", back)
     assert Field.objects.filter(tournament=smoke.tournament, name="Room B").exists()
     link.click()
     expect(page).to_have_url(f"{page.url.split('/t/')[0]}{back}")
+
+
+def test_with_the_item_page_loaded_again_the_setup_tab_stays_on_saved(host_page, smoke, context):
+    page = host_page
+    page.goto(f"/t/{smoke.tournament.slug}/team-events/new/")
+    tab = set_up(page, context, "Room B")
+    page.reload()
+    tab.locator("[data-loc-save]").click()
+
+    expect(tab.get_by_role("heading", name="Room B is added")).to_be_visible()
+    expect(tab.locator("[data-loc-back]")).to_be_visible()
+    page.wait_for_timeout(300)  # time enough for an answer that must not close it
+    assert not tab.is_closed()
+    assert Field.objects.filter(tournament=smoke.tournament, name="Room B").exists()
+
+
+def test_the_search_finds_a_stored_name_with_more_spaces(host_page, smoke):
+    Field.objects.create(
+        tournament=smoke.tournament, group=Field.Group.ROOM, name="Room  B", short_name="RB"
+    )
+    page = host_page
+    page.goto(f"/t/{smoke.tournament.slug}/team-events/new/")
+    page.locator("[data-loc-chips]").get_by_role("button", name="+ add location").click()
+    page.locator("[data-loc-pick] .pl-search").fill("Room B")
+    expect(page.locator("[data-loc-pick] [data-pl-row]").filter(has_text="Room B")).to_be_visible()
+    expect(page.locator("[data-loc-missing]")).to_be_hidden()
 
 
 def test_a_room_saved_in_an_earlier_setup_tab_is_ticked_too(host_page, smoke, context):

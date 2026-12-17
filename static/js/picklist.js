@@ -150,15 +150,16 @@
       // Rows a page added since (a new template in Mail) are searched and counted too.
       rows = Array.prototype.slice.call(root.querySelectorAll("[data-pl-row]")).filter(boxOf);
       groups = Array.prototype.slice.call(root.querySelectorAll("[data-pl-group]"));
-      var query = search ? search.value.trim().toLowerCase() : "";
+      // Runs of spaces count as one, on both sides ("Room  B" is found by "Room B").
+      var query = search ? search.value.trim().replace(/\s+/g, " ").toLowerCase() : "";
       rows.forEach(function (r) {
-        var text = (r.textContent || "").toLowerCase();
+        var text = (r.textContent || "").replace(/\s+/g, " ").toLowerCase();
         r.hidden = query !== "" && text.indexOf(query) === -1;
       });
       // A group whose rows are all hidden is hidden, headings included. Deepest first.
       groups.slice().reverse().forEach(function (g) {
         var mine = rowsOf(g);
-        var headText = ((g.querySelector(":scope > [data-pl-head] .pl-title") || {}).textContent || "").toLowerCase();
+        var headText = ((g.querySelector(":scope > [data-pl-head] .pl-title") || {}).textContent || "").replace(/\s+/g, " ").toLowerCase();
         var headHit = query !== "" && headText.indexOf(query) !== -1;
         if (headHit) mine.forEach(function (r) { r.hidden = false; });
         g.hidden = query !== "" && !mine.some(isShown);

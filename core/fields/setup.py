@@ -67,9 +67,16 @@ def add_fields(
         short = Field.free_short_name(tournament.pk, name) if exact else derive_short_name(name)
         _check(name, short, group)
         # Names differ by more than case, as on a rename ("field 1" and "Field 1" are one place).
-        if tournament.fields.filter(name__iexact=name).exists():
+        # A room set up from a calendar item also by more than spacing: an import keeps a name
+        # like "Room  B" as it came. The error names the location stored.
+        taken = (
+            _same_name(tournament, name)
+            if exact
+            else (name if tournament.fields.filter(name__iexact=name).exists() else None)
+        )
+        if taken is not None:
             hint = "name" if exact else "name start"
-            raise NamesError(f"{name!r} is already in use; pick another {hint}.")
+            raise NamesError(f"{taken!r} is already in use; pick another {hint}.")
         field = Field.objects.create(
             tournament=tournament,
             group=group,
@@ -83,6 +90,13 @@ def add_fields(
             field.leagues.set(leagues)
         made.append(field)
     return made
+
+
+def _same_name(tournament, name: str) -> str | None:
+    """The location name of ``tournament`` that is ``name`` but for case and runs of spaces."""
+    key = " ".join(name.split()).casefold()
+    names = tournament.fields.values_list("name", flat=True)
+    return next((n for n in names if " ".join(n.split()).casefold() == key), None)
 
 
 def _check(name: str, short_name: str, group) -> None:

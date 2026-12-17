@@ -162,18 +162,34 @@ def test_the_saved_page_hands_the_room_back_and_links_to_the_item(host_client, t
     html = response.content.decode()
     assert "Room B is added" in html
     assert f'href="{back.replace("&", "&amp;")}" data-loc-back' in html
-    assert "Back to Add calendar items" in html
+    assert "Back to the calendar item" in html
 
 
 def test_a_room_from_a_calendar_item_must_be_one_with_a_new_name(host_client, tournament):
     FieldFactory(tournament=tournament, group="room", name="Room B", short_name="RB")
     taken = _item_add(host_client, tournament, prefix=" room   b ")
     assert taken.status_code == 400
-    assert "'room b' is already in use; pick another name." in taken.context["error"]
+    assert "'Room B' is already in use; pick another name." in taken.context["error"]
     several = _item_add(host_client, tournament, prefix="Hall", count="2")
     assert several.status_code == 400
     assert "Only one location" in several.context["error"]
     assert tournament.fields.count() == 1
+
+
+def test_a_stored_name_with_more_spaces_is_the_same_name(host_client, tournament):
+    # An import keeps a name as it came.
+    FieldFactory(tournament=tournament, group="room", name="Room  B", short_name="RB")
+    taken = _item_add(host_client, tournament, prefix="room B")
+    assert taken.status_code == 400
+    assert "'Room  B' is already in use; pick another name." in taken.context["error"]
+    assert list(tournament.fields.values_list("name", flat=True)) == ["Room  B"]
+
+
+def test_a_room_from_a_calendar_item_asks_for_a_name(host_client, tournament):
+    empty = _item_add(host_client, tournament, prefix=" ")
+    assert empty.status_code == 400
+    assert empty.context["error"] == "Enter a name."
+    assert not tournament.fields.exists()
 
 
 def test_only_who_may_add_rooms_sets_one_up_from_a_calendar_item(client_for, tournament):

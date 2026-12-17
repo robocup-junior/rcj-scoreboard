@@ -258,9 +258,11 @@
   /* A location the search does not find: a warning, and (for who may add rooms) "Set up “X”…",
      which opens the room page in a new tab with the name as typed (FieldsAddView, from=item). Its
      Save posts the new room back here ("rcj:location-added"): it is added to the list and ticked,
-     and the tab closes itself. Nothing on this page is left; the small calendar's locations are
-     fetched again, so the item shows in the new room's column. Every tab set up from this page
-     counts, not only the last one opened. */
+     and the answer ("rcj:location-taken") closes the tab. The item page loaded again meanwhile
+     does not know that tab and does not answer: the tab stays on Saved, with its link back.
+     Nothing on this page is left; the small calendar's locations are fetched again, so the item
+     shows in the new room's column. Every tab set up from this page counts, not only the last
+     one opened. */
   const missing = $('[data-loc-missing]');
   const roomTabs = new Set();
   // The small calendar knew only the locations the page came with: fetch them again and redraw
@@ -298,8 +300,9 @@
     window.addEventListener('message', (e) => {
       const d = e.data || {};
       if (e.origin !== location.origin || !roomTabs.has(e.source) || d.type !== 'rcj:location-added') return;
-      roomTabs.delete(e.source); // its Save closes it
+      roomTabs.delete(e.source);
       locList.picklist.add(String(d.id), String(d.label), missing.dataset.heading || '');
+      e.source.postMessage({ type: 'rcj:location-taken', id: d.id }, location.origin); // it closes
       drawMissing();
       newLocations();
       const note = $('[data-loc-added]') || document.createElement('div');

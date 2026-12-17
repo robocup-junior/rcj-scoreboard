@@ -1,5 +1,5 @@
-"""Locations by name (the rooms calendar items name in free text) and the calendar item's
-Location pick list: its order and headings."""
+"""Locations by name (``room``: the room of a name, made when there is none) and the calendar
+item's Location pick list: its order and headings."""
 
 from django.db import models
 

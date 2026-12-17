@@ -519,7 +519,8 @@ class FieldsAddView(LocationsView):
             except NamesError as exc:
                 error = str(exc)
             except IntegrityError:
-                error = "A name is already in use in this tournament. Try another name start."
+                hint = "name" if self.from_item() else "name start"
+                error = f"A name is already in use in this tournament. Try another {hint}."
         if error:
             response = self.render_to_response(self.get_context_data(values=state, error=error))
             response.status_code = 400
@@ -555,6 +556,8 @@ class FieldsAddView(LocationsView):
         if group not in groups:
             return "Choose what to add: a soccer field, a rescue field or a room.", []
         if not state["prefix"]:
+            if self.from_item():
+                return "Enter a name.", []
             return "Enter a name start, like “Field”.", []
         try:
             count = int(state["count"])
