@@ -30,6 +30,7 @@ from core.tests.factories import (
     VolunteerEventFactory,
     make_applicant,
 )
+from core.tests.test_approval_rules import group_member
 from core.tests.volunteer_form_helpers import TICK, sent
 from documents.models import Reviewer
 from soccer.models import Referee
@@ -149,6 +150,32 @@ def test_link_roles_are_preticked_whatever_the_wishes_which_only_add(host_client
         str(inspector.pk),
         str(helper.pk),
     }
+
+
+def test_an_approval_group_is_offered_every_wish_ticked_but_no_committee_or_permission_tick(
+    tournament,
+):
+    desk = RoleFactory(tournament=tournament, name="Registration desk")
+    runner = RoleFactory(tournament=tournament, name="Runner")
+    judge = permission_role(tournament, "rescue.judge")
+    committee = permission_role(tournament, "soccer.committee")
+    person = make_applicant(tournament=tournament, referee=False)
+    person.preferred_roles = [
+        {"rank": rank, "role_name": role.name, "league": None}
+        for rank, role in enumerate((runner, desk, judge, committee), start=1)
+    ]
+    person.save(update_fields=["preferred_roles"])
+    tournament.default_roles.clear()  # a default role starts ticked whatever was wished
+    member = group_member(tournament, "international")
+
+    [row] = applications.add_role_picks(
+        member, tournament, [person], {person.pk: applications.GROUP}
+    )
+
+    picks = {int(tick.key): tick.checked for tick in row.role_picks}
+    # Every wish is offered and ticked to untick; a permission is offered unticked (Ruling AO),
+    # a committee role not at all.
+    assert picks == {runner.pk: True, desk.pk: True, judge.pk: False}
 
 
 def _apply(tournament, last_name, *roles, user=None):

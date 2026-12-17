@@ -20,7 +20,7 @@
         {% if req.can_approve %}
         <form method="post" action="{{ decide_action }}" class="dash-request-approve">{% csrf_token %}
           {% if req.accepts %}
-            <details><summary>Roles they get</summary>{% include "_role_ticks.html" with ticks=req.role_picks name="roles" shown_name="roles_shown" idp=req.role_idp legend="Roles they get when approved" %}{% include "people/_role_warnings.html" with warnings=req.role_warnings %}{% if req.block_picks %}{% include "people/_block_pick.html" with picks=req.block_picks idp=req.role_idp|add:"-block" %}{% endif %}</details>
+            <details><summary>Roles they get</summary>{% include "_role_ticks.html" with ticks=req.role_picks name="roles" shown_name="roles_shown" idp=req.role_idp legend="Roles they get when approved" none="They asked for no role you can give. The LOC gives roles on the People pages." %}{% include "people/_role_warnings.html" with warnings=req.role_warnings %}{% if req.block_picks %}{% include "people/_block_pick.html" with picks=req.block_picks idp=req.role_idp|add:"-block" %}{% endif %}</details>
             <button type="submit" name="decision" value="approve" class="btn btn-sm btn-primary">{% if req.hold %}Confirm now{% else %}Approve{% endif %}</button>
           {% else %}
             <button type="submit" name="decision" value="approve" class="btn btn-sm btn-primary">Approve and start hold</button>

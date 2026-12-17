@@ -154,6 +154,9 @@ class TodoContext:
     #: False: stage steps only (Progress's Next), so the setup rows are not even read.
     setup: bool = True
     data: dict[str, object] = field(default_factory=dict)
+    #: The viewer's account: the volunteer items (``core.people.todo``) are the applications,
+    #: enquiries and notices it may act on. None: no volunteer items.
+    user: object = None
 
     @classmethod
     def load(
@@ -164,6 +167,7 @@ class TodoContext:
         now=None,
         leagues: Iterable[League] | None = None,
         setup: bool = True,
+        user=None,
     ):
         now = now or timezone.now()
         leagues = list(
@@ -199,6 +203,7 @@ class TodoContext:
             ),
             tz=_zone(tournament),
             setup=setup,
+            user=user,
         )
         for league_type in {league.league_type for league in leagues}:
             sport = sport_for(league_type)
@@ -258,10 +263,10 @@ def league_todo(league: League, *, ctx: TodoContext) -> list[TodoItem]:
 
 
 def tournament_todo(
-    tournament, *, staff, now=None, ctx: TodoContext | None = None
+    tournament, *, staff, user=None, now=None, ctx: TodoContext | None = None
 ) -> dict[League | None, list[TodoItem]]:
     """``{league: items}`` for the dashboard; ``None`` holds the items no single league owns."""
-    ctx = ctx or TodoContext.load(tournament, staff=staff, now=now)
+    ctx = ctx or TodoContext.load(tournament, staff=staff, now=now, user=user)
     grouped: dict[League | None, list[TodoItem]] = {}
     shared: dict[str, TodoItem] = {}
     from core.setup import wizard
@@ -281,6 +286,10 @@ def tournament_todo(
         from core.setup import wizard
 
         for item in wizard.todo_items(ctx):
+            shared.setdefault(item.key, item)
+        from core.people import todo as volunteer_todo
+
+        for item in volunteer_todo.items(ctx):
             shared.setdefault(item.key, item)
     if shared:
         grouped = {None: sorted(shared.values(), key=lambda item: item.phase), **grouped}
@@ -456,6 +465,20 @@ def _due_text(item: TodoItem, now: datetime) -> str:
     return f"due {local:%a} {local.day} {local:%b %H:%M}"
 
 
+def _group_order(items: list[TodoItem]) -> list[TodoItem]:
+    """One urgency group's order: needed before optional (a stable sort, so the order otherwise
+    stays); then the volunteer items, in the places they hold, by due time, soonest first. The
+    setup items keep their order."""
+    from core.people.todo import is_volunteer_item  # the people app builds on this module
+
+    items = sorted(items, key=lambda i: not i.required)
+    places = [n for n, item in enumerate(items) if is_volunteer_item(item)]
+    by_due = sorted((items[n] for n in places), key=lambda i: (i.due is None, i.due))
+    for n, item in zip(places, by_due, strict=True):
+        items[n] = item
+    return items
+
+
 def build_panel(
     items: Iterable[TodoItem],
     *,
@@ -483,12 +506,7 @@ def build_panel(
             held[item.waits_for].append(item)
     listed = [item for item in parts[State.OPEN] if item.ready]
     groups = [
-        # Needed before optional inside a group (the sort is stable: the order otherwise stays).
-        (
-            urgency,
-            URGENCY_LABELS[urgency],
-            [row(i) for i in sorted(rows, key=lambda i: not i.required)],
-        )
+        (urgency, URGENCY_LABELS[urgency], [row(i) for i in _group_order(rows)])
         for urgency, rows in group_by_urgency(listed, now)
     ]
     return TodoPanel(

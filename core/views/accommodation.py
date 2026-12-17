@@ -25,6 +25,7 @@ from core.people.accommodation import (
     NeedsConfirm,
     Refused,
     State,
+    beds_astray,
     confirm,
     confirm_side,
     current_nights,
@@ -235,7 +236,7 @@ class AccommodationConfirmView(TournamentLockedPostMixin, BedConfirmersGate, Tem
             confirmed=night_words(bed.confirmed_nights)
             if bed.state in CONFIRMED_STATES and bed.confirmed_nights != bed.nights
             else "",
-            block=ledger.names.get(block_id, ""),
+            block_name=ledger.names.get(block_id, ""),
             full=[]
             if bed.state == State.CONFIRMED
             else ledger.over(bed, block_id, current_nights(bed)),
@@ -247,6 +248,10 @@ class AccommodationConfirmView(TournamentLockedPostMixin, BedConfirmersGate, Tem
             proof=has_proof(bed),
             pill=STATE_PILLS[bed.state],
             frozen=bed.state in CONFIRMED_STATES,
+            astray=next(
+                (names for _bed, _block, names in beds_astray(self.tournament, [bed.person])),
+                None,
+            ),
         )
         return super().get_context_data(**kwargs)
 

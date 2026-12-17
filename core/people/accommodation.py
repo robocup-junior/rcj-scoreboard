@@ -257,6 +257,89 @@ def set_block(person, value) -> None:
         person.save(update_fields=["accommodation_block"])
 
 
+def _chain(parent, block_id) -> list[int]:
+    """``block_id`` and every block around it, innermost first (``parent``: pk → parent pk)."""
+    chain = []
+    while block_id is not None and block_id in parent:
+        chain.append(block_id)
+        block_id = parent[block_id]
+    return chain
+
+
+def astray(tournament, picks) -> dict[int, list[str]]:
+    """Person pk → the names of the blocks their roles name (none: the default block), for each
+    of ``picks`` (person pk → the block picked for them by hand) whose block matches none of
+    them: it is none of them, and lies inside none and around none."""
+    picks = {person: block for person, block in picks.items() if block is not None}
+    if not picks:
+        return {}
+    blocks = AccommodationBlock.objects.filter(tournament=tournament)
+    parent, names, default = {}, {}, None
+    for pk, parent_id, name, is_default in blocks.values_list(
+        "pk", "parent_id", "name", "is_default"
+    ):
+        parent[pk], names[pk] = parent_id, name
+        default = pk if is_default else default
+    named: dict[int, set[int]] = {}
+    for person_id, block_id in RoleAssignment.objects.filter(
+        person_id__in=picks, role__accommodation_block__isnull=False
+    ).values_list("person_id", "role__accommodation_block_id"):
+        named.setdefault(person_id, set()).add(block_id)
+    found = {}
+    for person_id, block_id in picks.items():
+        theirs = named.get(person_id) or ({default} if default else set())
+        around = set(_chain(parent, block_id))
+        if theirs and not any(pk in around or block_id in _chain(parent, pk) for pk in theirs):
+            found[person_id] = sorted(names[pk] for pk in theirs)
+    return found
+
+
+#: The states of a bed the LOC has yet to confirm or decline: its block can still move.
+LOC_OPEN = (State.ASKED, State.REWORK, State.CONFIRMED_INTERNATIONAL)
+
+
+def beds_astray(tournament, people=None) -> list[tuple]:
+    """``(request, block, role block names)`` for each bed the LOC has yet to decide
+    (:data:`LOC_OPEN`) whose block was picked by hand when its volunteer was accepted (or by the
+    international side's confirmation) and is :func:`astray`. A role change made by someone who
+    does not handle beds leaves such a block where it was; the LOC checks it
+    (``core.people.todo``). ``people``: only theirs. Empty while the tournament offers no
+    beds."""
+    if not tournament.accommodation_enabled:
+        return []
+    beds = AccommodationRequest.objects.filter(
+        person__tournament=tournament,
+        person__status=Person.Status.APPROVED,
+        person__accommodation_block__isnull=False,
+        state__in=LOC_OPEN,
+    ).select_related("person__accommodation_block", "block")
+    if people is not None:
+        beds = beds.filter(person__in=people)
+    beds = list(beds.order_by("pk"))
+    blocks = {
+        bed.pk: bed.block if bed.state in CONFIRMED_STATES else bed.person.accommodation_block
+        for bed in beds
+    }
+    found = astray(tournament, {bed.person_id: getattr(blocks[bed.pk], "pk", None) for bed in beds})
+    return [(bed, blocks[bed.pk], found[bed.person_id]) for bed in beds if bed.person_id in found]
+
+
+def astray_pks(tournament, people) -> set[int]:
+    """The pks of ``people`` whose bed is astray now (:func:`beds_astray`)."""
+    return {bed.person_id for bed, _block, _names in beds_astray(tournament, people)}
+
+
+def astray_warnings(tournament, people, before) -> list[str]:
+    """A sentence for each of ``people`` whose bed a role change just left astray
+    (:func:`beds_astray`): ``before`` holds the person pks astray before it (:func:`astray_pks`)."""
+    return [
+        f"{bed.person.full_name}'s bed is in {block.name}, a block picked by hand, but their "
+        f"roles now name {' and '.join(names)}. The LOC gets a to-do to check it."
+        for bed, block, names in beds_astray(tournament, people)
+        if bed.person_id not in before
+    ]
+
+
 def total_beds(tournament, blocks) -> int:
     """The most beds anyone may confirm on one night: the tournament's total, else the beds of
     the top-level ``blocks`` together."""
@@ -316,11 +399,7 @@ class Ledger:
 
     def chain(self, block_id) -> list[int]:
         """``block_id`` and every block around it, innermost first."""
-        chain = []
-        while block_id is not None and block_id in self.parent:
-            chain.append(block_id)
-            block_id = self.parent[block_id]
-        return chain
+        return _chain(self.parent, block_id)
 
     def _count(self, block_id, nights, step):
         chain = self.chain(block_id)

@@ -1,0 +1,6 @@
+{# The category filter of the dashboard's to-dos, inside templates/_saved_filter_bar.html. Needs todo_filter (core.views.tournament.TournamentDashboardView._todo_groups). #}
+{% load picklist_tags %}
+<div>
+  <label>Show</label>
+  {% picklist "todo" todo_filter.choices selected=todo_filter.value single=True popover="Show" label="Show" id="todo-filter" %}
+</div>
