@@ -7,10 +7,10 @@ sections. The payload checks that the Line judge view used to do live here, with
 
 from __future__ import annotations
 
+from core.rule_graph.units import whole
 from rescue.forms import normalize_line_map_definition
 from rescue.rules.adapters.binds import LINE_ITEMS
 from rescue.rules.adapters.common import map_count
-from rescue.rules.graph.units import whole
 from rescue.run_writes import InvalidJudgeLog
 
 

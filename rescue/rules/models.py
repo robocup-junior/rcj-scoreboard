@@ -4,21 +4,10 @@
 stage links to (:class:`RescueStageRules`). Runs keep the exact version they were scored with.
 """
 
-import hashlib
-import json
-
 from django.db import IntegrityError, models, transaction
 from django.db.models import Max, Q
 
-from rescue.rules.graph import model as graph_model
-
-
-def content_hash(definition) -> str:
-    """Hash of the rules; a graph's node positions do not count, so moving a node is no change."""
-    if graph_model.is_graph(definition):
-        definition = graph_model.canonical(definition)
-    canonical = json.dumps(definition, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return hashlib.sha256(canonical.encode()).hexdigest()
+from core.rule_graph.model import content_hash
 
 
 class RescueRuleSet(models.Model):

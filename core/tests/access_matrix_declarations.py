@@ -380,6 +380,10 @@ CAPABILITIES = {
     "soccer:ranking_matches": CapabilityRule(Cap.LEAGUE_CONFIGURE, SOCCER),
     "soccer:ranking_documents": CapabilityRule(Cap.LEAGUE_CONFIGURE, SOCCER),
     "rescue:ranking_overall": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
+    "rescue:ranking_graph": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
+    "soccer:ranking_graph": CapabilityRule(Cap.LEAGUE_CONFIGURE, SOCCER),
+    "rescue:ranking_graph_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
+    "soccer:ranking_graph_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, SOCCER),
     "rescue:ranking_runs": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:ranking_documents": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:stage_create": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
@@ -848,6 +852,9 @@ GLOBAL = {
     "rescue_rules:library": G_SITE_ADMIN,  # the site Rescue rule set library
     "rescue_rules:library_edit": G_SITE_ADMIN,
     "rescue_rules:library_copy": G_SITE_ADMIN,
+    "documents:scoring_library": G_SITE_ADMIN,  # the site scoring graph library
+    "documents:scoring_library_edit": G_SITE_ADMIN,
+    "documents:scoring_library_copy": G_SITE_ADMIN,
     "interviews:library_new": G_SITE_ADMIN,
     "interviews:library_edit": G_SITE_ADMIN,
     "interviews:library_delete": G_SITE_ADMIN,

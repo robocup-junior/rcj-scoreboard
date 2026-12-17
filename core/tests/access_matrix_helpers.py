@@ -29,6 +29,7 @@ from core.models import (
     TeamEvent,
 )
 from core.roles import REVIEWER_ROLES, ROLES, Cap, Sport
+from core.rule_graph.model import empty_graph
 from core.team_events.categories import add_category
 from core.teams.contact_kinds import add_kind
 from core.tests.access_matrix_declarations import (
@@ -74,7 +75,7 @@ from core.tests.factories import (
     VolunteerEventFactory,
     make_applicant,
 )
-from documents.models import SubmissionImage
+from documents.models import ScoringGraph, SubmissionImage
 from documents.tests.factories import (
     CabinetFileFactory,
     DocumentFactory,
@@ -340,6 +341,7 @@ class World:
     screen_config: object
     rule_set: object  # the line stage's Rescue rule set (the tournament's copy)
     site_rule_set: object  # the site library rule set that copy was made from
+    site_scoring_graph: object  # a library scoring graph
 
 
 def _team_event(tournament, league, team):
@@ -416,6 +418,12 @@ def build_world(public: bool) -> World:
         stored.submission.record_version()  # the submitted version holds the file reviewers get
 
     line_rules = RescueStageRules.objects.get(stage=line).rule_set
+    site_graph = ScoringGraph.objects.create(
+        league_kind="soccer_infrared",
+        year=2026,
+        name="Library graph",
+        definition=empty_graph("ranking", "x"),
+    )
 
     return World(
         tournament=tournament,
@@ -491,6 +499,7 @@ def build_world(public: bool) -> World:
         **_screens(tournament, [so, rl]),
         rule_set=line_rules,
         site_rule_set=line_rules.source,
+        site_scoring_graph=site_graph,
         answer_image=SubmissionImage.objects.create(
             submission=review_file[RESCUE].submission,
             question_id="q",
@@ -598,6 +607,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
         "draft_pk": world.referee_plan_draft.pk,
         "run_pk": world.run[stage_kind].pk if stage_kind in world.run else None,
         "map_pk": world.map.get(stage_kind, world.map[RESCUE_STAGE_TYPE_LINE]).pk,
+        "league": world.league[sport].pk,
         "number": world.match.number if "/matches/" in path else world.robot.number,
         "rule_set": world.rule_set.pk,
         "module_pk": world.module.pk,

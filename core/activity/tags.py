@@ -344,6 +344,9 @@ TAGS: dict[str, Tags] = {
     "documents.CabinetFile": Tags(SETUP, leagues=("league_id",), teams=("team_id",)),
     "documents.DocumentSettings": _none(SETUP, "a tournament-wide setting"),
     "documents.RankingSettings": Tags(SETUP, leagues=("league_id",)),
+    "documents.ScoringGraph": _none(
+        SETUP, "a graph is shared by the documents, interviews and leagues that score with it"
+    ),
     "interviews.InterviewTemplate": _none(
         SETUP, "a template is offered to every league of its sport, or is the site library"
     ),
