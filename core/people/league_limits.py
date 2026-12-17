@@ -170,16 +170,13 @@ def set_league_limit(assignment: RoleAssignment, leagues, *, limited: bool, by=N
         drop_lost_interview_assignments(assignment.person)
 
 
-def save_league_limits(person, data, *, shown=None, by=None) -> None:
+def save_league_limits(person, data, *, shown: str, by=None) -> None:
     """Apply the limits picked in the form (``data``: its cleaned data, checked by
     :func:`limit_errors`) to ``person``'s committee roles: limited unless No limit is ticked.
-    Fields the form did not show (a non-organizer's) are left alone, and so is a limit the page
-    posts back as it showed it (``shown``: :func:`shown_limits` when the page was opened; None:
-    as stored now), so a page opened before another organizer changed it does not undo that."""
-    if shown is None:
-        before = {key: set(ids) for key, ids in _limited(person).items()}
-    else:
-        before = _read_shown(shown)
+    A limit the page posts back as it showed it (``shown``: :func:`shown_limits` when the page
+    was opened) is left alone, so a page opened before another organizer changed it does not
+    undo that."""
+    before = _read_shown(shown)
     assignments = (
         RoleAssignment.objects.filter(person=person, role__permission__in=_committee_keys())
         .select_related("role", "person__tournament")

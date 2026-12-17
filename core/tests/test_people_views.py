@@ -1510,6 +1510,11 @@ def test_an_organizer_renames_a_built_in_role_but_not_what_it_carries(
     assert (
         host_client.post(url, {"name": "Soccer: Robot inspector", "position": 0}).status_code == 302
     )
+    # The league organizer role may keep or take back the name it had before the rename.
+    committee = permission_role(tournament, "soccer.committee")
+    committee_url = _url("role_edit", tournament, pk=committee.pk)
+    response = host_client.post(committee_url, {"name": "Soccer committee", "position": 0})
+    assert response.status_code == 302
 
     _committee(client, tournament, "soccer")
     assert client.post(url, {"name": "Mine", "position": 0}).status_code == 403
