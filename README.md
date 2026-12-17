@@ -215,8 +215,8 @@ The tests use the Postgres in `DATABASE_URL`, with one `test_*` database
 per xdist worker, kept between runs by `--reuse-db`. New
 migrations apply on their own; add `--create-db` after editing or
 rolling back a migration, or when a flushed database misses
-data-migration rows. A test database kept from before the migration reset (#556) fails with
-"duplicate column name"; run once with `--create-db`.
+data-migration rows. A test database kept from before the migration reset (#556) fails
+on a migration it already applied; run once with `--create-db`.
 
 ### Browser smoke tests
 
