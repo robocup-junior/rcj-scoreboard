@@ -8,6 +8,7 @@
 - If you forget to claim one, `.github/workflows/assign-linked-issues.yml` assigns a PR's linked issues to its author (see the file for when it runs). It never unassigns anyone.
 - CI does not run on pull requests, so before asking for a review, run what the nightly CI would run: the checks in CONTRIBUTING.md § Run the checks yourself. Prehistoriq (prehistoriq.com) shows each pull request with a set of answers called stones; the Proof stone shows what ran and what passed. Save your check run there (CONTRIBUTING.md § Record your check run on Prehistoriq).
 - If you do not use Prehistoriq, comment on the pull request which checks you ran and the commit they ran on. After you push more commits, run the checks again and post a new comment.
+- Effects that cannot be taken back by nature (emails sent, files downloaded) are always marked as accepted on the Undo stone. They do not block a PR from going ahead.
 
 ## Filters and tables
 
