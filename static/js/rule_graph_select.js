@@ -13,7 +13,7 @@
 // screen designer; until then the check gives it the no-binds note), 40 graph px down and right,
 // with the links between them re-pointed to the copies; links to other nodes are not copied. The Final
 // score is never copied. The copies become the selection. It only edits the draft. The toolbar's Connect button
-// ([data-rg-connect-selected], enabled once a node was selected) opens the Connect pop-up of the node last selected; C on a focused node does the same.
+// ([data-rg-connect-selected], enabled while a node is selected) opens the Connect pop-up of the last selected node; C on a focused node does the same.
 (function () {
   "use strict";
   var RG = window.RuleGraph;
@@ -184,19 +184,21 @@
     sync();
   }
 
-  // The toolbar's Connect: the Connect pop-up of the selected node. Tabbing to the toolbar can leave a link
-  // selected, so it keeps the node last selected.
+  // The toolbar's Connect: the Connect pop-up of the selected node (the last one, when several are selected).
   var connectButton = document.querySelector("[data-rg-connect-selected]");
   if (connectButton) {
+    var chosen = function () { // the last node of the selection
+      var nodes = selectedIds();
+      return nodes.length ? nodes[nodes.length - 1] : "";
+    };
     var syncConnect = function () {
-      var node = findNode(RG.state.graph, RG.state.lastNode);
-      if (!node) RG.state.lastNode = "";
+      var node = findNode(RG.state.graph, chosen());
       connectButton.disabled = !node;
       var name = node ? node.label || ((RG.palette.types || {})[node.type] || {}).label || node.type : "";
       connectButton.title = node ? "Wire \u201c" + name + "\u201d to others without a mouse" : "Select a node to wire";
       connectButton.setAttribute("aria-label", node ? "Connect \u201c" + name + "\u201d" : "Connect");
     };
-    connectButton.addEventListener("click", function () { RG.open("node", RG.state.lastNode, "", "connect"); });
+    connectButton.addEventListener("click", function () { RG.open("node", chosen(), "", "connect"); });
     RG.on("select", syncConnect);
     RG.on("change", syncConnect);
     syncConnect();

@@ -266,7 +266,6 @@
 
   // A link runs straight for its first and last STRAIGHT px, longer than a stem (11 px): next to a node it is
   // level with its port and never crosses the stem below it.
-  var DOUBLE_CLICK = 500; // ms a click on a link's × waits for a second click
   var STRAIGHT = 18;
   function curve(a, b) {
     var a2 = { x: a.x + STRAIGHT, y: a.y };
@@ -379,7 +378,9 @@
     placeCrosses();
   }
 
-  // A small × in the middle of each selected link removes it (Delete does too).
+  // A small × on each selected link removes it (Delete does too). It sits CROSS_AT px past the middle, so a
+  // double-click on the middle (which opens the link) never lands on it.
+  var CROSS_AT = 22;
   var crosses = {};
   function placeCrosses() {
     Object.keys(crosses).forEach(function (id) {
@@ -399,23 +400,18 @@
         b.title = "Remove this link";
         b.setAttribute("aria-label", "Remove this link");
         b.addEventListener("pointerdown", function (ev) { ev.stopPropagation(); });
-        var pending = null;
         b.addEventListener("click", function (ev) {
           ev.stopPropagation();
-          // A double-click on the middle of a selected link opens it and never deletes: a lone click waits to see.
-          clearTimeout(pending);
-          if (ev.detail > 1) RG.open("link", s.id);
-          else pending = setTimeout(function () {
-            if (isSelected("link", s.id)) remove([{ kind: "link", id: s.id }]); // not if the selection moved on meanwhile
-          }, DOUBLE_CLICK);
+          remove([{ kind: "link", id: s.id }]);
         });
         inner.appendChild(b);
         crosses[s.id] = b;
       }
       var path = linkEls[s.id].lastChild;
-      var mid = path.getPointAtLength(path.getTotalLength() / 2);
-      b.style.left = mid.x + "px";
-      b.style.top = mid.y + "px";
+      var length = path.getTotalLength();
+      var at = path.getPointAtLength(Math.min(length / 2 + CROSS_AT, length - 10));
+      b.style.left = at.x + "px";
+      b.style.top = at.y + "px";
     });
   }
 
@@ -801,15 +797,15 @@
   });
 
   // Tab walks the canvas item by item and selects each. Shift+Tab out of the canvas (to the toolbar, which
-  // comes first) passes the nodes before the one it started from, so leaving puts the selection, and with it
-  // the toolbar's Connect, back on that node.
-  var run = null; // {node, back}: the node a Tab run started at (or the last one selected), and its direction
+  // comes first) passes the items before the one it started from, so leaving puts the selection, and with it
+  // the toolbar's Connect, back as it was when the walk started.
+  var run = null; // {selected, back}: the selection when a Tab walk started, and its direction
   canvas.addEventListener("keydown", function (ev) {
     if (ev.key !== "Tab") { if (ev.key.length > 1 && /^(Shift|Control|Alt|Meta)$/.test(ev.key)) return; run = null; return; } // a modifier alone is part of Shift+Tab
     if (run && run.back === ev.shiftKey) return;
     var item = itemOf(ev.target);
     if (!item) { if (ev.target !== canvas) run = null; return; } // the canvas itself is a stop on the way out
-    run = { node: item.dataset.rgKind === "node" ? item.dataset.rgId : RG.state.lastNode, back: ev.shiftKey };
+    run = { selected: RG.state.selected.slice(), back: ev.shiftKey };
   }, true);
   document.addEventListener("pointerdown", function () { run = null; }, true); // a click anywhere ends the walk
   canvas.addEventListener("focusout", function (ev) {
@@ -817,7 +813,8 @@
     var started = run;
     run = null;
     if (!started || !started.back || !ev.relatedTarget) return;
-    if (started.node && findNode(RG.state.graph, started.node)) RG.select("node", started.node, false, "nofocus");
+    var back = started.selected.filter(function (s) { return s.kind === "link" ? !!linkEls[s.id] : !!findNode(RG.state.graph, s.id); });
+    RG.setSelection(back, "nofocus"); // also when nothing was selected: the walk must leave nothing selected
   });
 
   canvas.addEventListener("focusin", function (ev) {

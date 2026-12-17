@@ -2,14 +2,15 @@
 // the server: this keeps the draft graph in the hidden field, asks the server to check it after each
 // change, and draws the problem list. Later scripts (canvas, pop-ups) build on window.RuleGraph:
 //   RuleGraph.state            {graph, selection: {kind, id}, selected: [{kind, id}], problems, ports, rowNodes, summaries, typeLines}
-//                              (selection is the last of selected: the item Enter opens; lastNode: the node last selected)
+//                              (selection is the last of selected: the item Enter opens)
 //   RuleGraph.update(fn)       fn(graph) edits state.graph in place (or returns a new graph)
 //   RuleGraph.on(name, fn)     events: "change" (graph), "problems" (state), "select" (selection),
 //                              "open" ({kind, id, field, mode}: open the pop-up of that node or link; mode "connect": a node's Connect pop-up)
 //   RuleGraph.select(kind, id, add, mode)  select a node or link (kind null clears), focus its element and pan it
 //                              into view; add true toggles it in the selection instead of replacing it
 //   RuleGraph.setSelection(items, mode)  select exactly these [{kind, id}] and focus the last. mode "quiet" leaves
-//                              the view where it is, "page" also scrolls the page to the canvas
+//                              the view where it is, "page" also scrolls the page to the canvas, "nofocus" moves
+//                              neither the focus nor the view
 //   RuleGraph.open(kind, id, field, mode)  select it, then emit "open" (the pop-up opens on that event)
 //   RuleGraph.post(action, data)  POST to the editor URL; resolves with the JSON or the HTML text
 //   RuleGraph.findNode(graph, id)  the node with that id, or null;  RuleGraph.plural(n, word)  "3 nodes";  RuleGraph.DRAG_AFTER
@@ -43,7 +44,6 @@
       graph: parse(field.value),
       selection: { kind: null, id: "" },
       selected: [],
-      lastNode: "", // the node last selected
       problems: data.problems || [],
       ports: data.ports || {},
       rowNodes: data.rowNodes || [], // the nodes whose output is a value per row: their links are Rows
@@ -225,7 +225,6 @@
   RG.setSelection = function (items, mode) {
     RG.state.selected = items;
     var last = items[items.length - 1];
-    if (last && last.kind === "node") RG.state.lastNode = last.id; // what the toolbar's Connect wires
     RG.state.selection = last ? { kind: last.kind, id: last.id } : { kind: null, id: "" };
     emit("select", RG.state.selection);
     if (!last) return;

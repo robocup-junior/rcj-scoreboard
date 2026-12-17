@@ -273,7 +273,7 @@ def _targets(node: dict, graph: dict) -> Targets:
 
 
 def _state(port, count: int) -> str:
-    """How full a port is, for its Connect pick list: "values, 1 of 3, can take 2 more"."""
+    """How full a port is, for its Connect pick list: "terms, 1 linked, no limit"."""
     if port.dir == "out":
         return f"{port.label}, output, {count} link{'' if count == 1 else 's'}"
     if port.max is None:

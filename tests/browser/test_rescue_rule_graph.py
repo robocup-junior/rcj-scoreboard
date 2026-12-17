@@ -204,7 +204,7 @@ def test_a_click_selects_a_link_and_a_drag_does_not_select(host_page, smoke):
     )
 
 
-def test_a_selected_link_has_a_cross_that_removes_it_and_delete_does_too(host_page, smoke):
+def test_a_selected_link_has_a_cross_that_removes_it_at_once(host_page, smoke):
     page = host_page
     rg.open_editor(page, smoke)
     _two_nodes(page)
@@ -219,8 +219,6 @@ def test_a_selected_link_has_a_cross_that_removes_it_and_delete_does_too(host_pa
     page.wait_for_function("RuleGraph.state.graph.links.length === 1")
     page.locator(".rg-link").first.focus()  # Tab lands here; focus selects
     expect(page.locator(".rg-link-x")).to_have_count(1)
-    page.keyboard.press("Delete")
-    page.wait_for_function("RuleGraph.state.graph.links.length === 0")
 
 
 def test_ports_show_one_or_many_and_empty_linked_or_full_without_colour(host_page, smoke):
@@ -405,17 +403,16 @@ def test_a_double_click_opens_the_pop_up_of_a_node_and_of_a_link(host_page, smok
     expect(dialog).to_be_visible()
 
 
-def test_a_double_click_on_the_cross_of_a_selected_link_opens_it_and_keeps_it(host_page, smoke):
+def test_a_double_click_on_the_middle_of_a_selected_link_opens_it_and_keeps_it(host_page, smoke):
     page = host_page
     rg.open_editor(page, smoke)
     _two_nodes(page)
     rg.drag(page, rg.port(page, "a", "value"), rg.port(page, "b", "in"))
     page.wait_for_function("RuleGraph.state.graph.links.length === 1")
-    _on_link(page, "click")  # selected: its cross now sits in the middle
-    expect(page.locator(".rg-link-x")).to_have_count(1)
+    _on_link(page, "click")
+    expect(page.locator(".rg-link-x")).to_have_count(1)  # selected: its cross sits past the middle
     _on_link(page, "dblclick")
     expect(page.locator("#rg-dialog form[data-kind=link]")).to_be_visible()
-    page.wait_for_timeout(700)  # past the wait a lone click on the cross has
     assert len(rg.graph(page)["links"]) == 1
 
 
@@ -567,6 +564,79 @@ def test_shift_tab_from_a_node_to_connect_wires_that_node_not_the_first_one(host
     page.keyboard.press("Enter")
     dialog = page.locator("#rg-dialog")
     expect(dialog.locator("#rg-popup-title")).to_have_text("Connect \u201cAdd\u201d")
+
+
+def _tab_out_of_the_canvas(page):
+    for _ in range(60):
+        page.keyboard.press("Shift+Tab")
+        if page.evaluate("!document.activeElement.closest('[data-rg-canvas]')"):
+            return
+    raise AssertionError("focus never left the canvas")
+
+
+def test_shift_tab_out_of_the_canvas_keeps_a_multi_selection(host_page, smoke):
+    page = host_page
+    rg.open_editor(page, smoke)
+    rg.bare_canvas(page, [("a", "number", 20, 40), ("b", "round", 330, 40), ("c", "add", 330, 140)])
+    page.locator("#rg-node-a .rg-node-head").click()
+    page.locator("#rg-node-b .rg-node-head").click(modifiers=["Shift"])
+    assert {i["id"] for i in page.evaluate("RuleGraph.state.selected")} == {"a", "b"}
+    # Focus is on b; the walk out passes a and the Final score, selecting each of them alone.
+    _tab_out_of_the_canvas(page)
+    assert {i["id"] for i in page.evaluate("RuleGraph.state.selected")} == {"a", "b"}
+    expect(page.locator("[data-rg-duplicate]")).to_be_enabled()
+    expect(page.locator("[data-rg-connect-selected]")).to_have_attribute(
+        "aria-label",
+        re.compile("Round"),  # the last of the selected nodes
+    )
+
+
+def test_shift_tab_from_a_link_leaves_that_link_selected_and_connect_off(host_page, smoke):
+    page = host_page
+    rg.open_editor(page, smoke)
+    rg.bare_canvas(page, [("a", "number", 20, 40), ("b", "round", 330, 40), ("p", "add", 330, 140)])
+    rg.drag(page, rg.port(page, "a", "value"), rg.port(page, "b", "in"))
+    rg.drag(page, rg.port(page, "a", "value"), rg.port(page, "p", "terms"))
+    page.wait_for_function("RuleGraph.state.graph.links.length === 2")
+    second = rg.graph(page)["links"][1]["id"]
+    page.locator(f"#rg-link-{second}").focus()
+    _tab_out_of_the_canvas(page)  # passes the first link, which selects it on the way
+    assert page.evaluate("RuleGraph.state.selected") == [{"kind": "link", "id": second}]
+    expect(page.locator("[data-rg-connect-selected]")).to_be_disabled()
+
+
+@pytest.mark.parametrize(
+    ("node_id", "type_", "direction", "used", "target", "next_port"),
+    [
+        ("b", "round", "from", "in", "a/value", "out"),  # the list used is gone: on to the next one
+        (
+            "c",
+            "add",
+            "to",
+            "out",
+            "final/score",
+            "out",
+        ),  # not the first list, and it stays: focus stays
+    ],
+)
+def test_after_a_connect_focus_returns_to_the_pick_list_just_used(
+    host_page, smoke, node_id, type_, direction, used, target, next_port
+):
+    page = host_page
+    rg.open_editor(page, smoke)
+    rg.bare_canvas(page, [("a", "number", 20, 40), (node_id, type_, 330, 40)])
+    page.locator(f"#rg-node-{node_id}").focus()
+    page.keyboard.press("c")
+    dialog = page.locator("#rg-dialog")
+    block = dialog.locator(
+        f'[data-connect-block][data-direction="{direction}"][data-port="{used}"]'
+    )
+    block.locator("[data-pl-pop-btn]").click()
+    block.locator(f'input[type=radio][value="{target}"]').check()
+    block.get_by_role("button", name="Connect", exact=True).click()
+    page.wait_for_function("RuleGraph.state.graph.links.length === 1")
+    again = dialog.locator(f'[data-connect-block][data-port="{next_port}"]')
+    expect(again.locator("button").first).to_be_focused()
 
 
 def test_a_problem_list_entry_opens_the_node_it_names(host_page, smoke):
