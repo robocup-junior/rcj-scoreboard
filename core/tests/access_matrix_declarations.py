@@ -298,7 +298,6 @@ CAPABILITIES = {
     "soccer:match_entry_row": CapabilityRule(Cap.RESULTS_ENTER, "league"),
     "soccer:match_reopen": CapabilityRule(Cap.RESULTS_CORRECT, "league"),
     "soccer:match_reopen_confirm": CapabilityRule(Cap.RESULTS_CORRECT, "league"),
-    "soccer:dashboard_jump_to_match": CapabilityRule(Cap.RESULTS_ENTER, SOCCER),
     "inspection:checklists": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
     "inspection:checklist_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
     # The team page and its photos are shared by both sports; the capability is read in the team's league.
@@ -684,6 +683,14 @@ _INSPECTION_HUB = Rule(
     "league.configure or inspection.record in a league of a sport with inspection (not OnStage)",
 )
 EXCEPTIONS: dict[str, Rule] = {
+    "soccer:dashboard_jump_to_match": Rule(
+        lambda c, w: (
+            _holds(c, Cap.RESULTS_ENTER, SOCCER)
+            or _holds(c, Cap.RESULTS_ENTER, RESCUE)
+            or "rescue.judge" in c.roles
+        ),
+        "Soccer or Rescue results staff, or a judge looking up their assigned run",
+    ),
     "inspection:hub": _INSPECTION_HUB,
     "soccer:match_edit": _MATCH_EDIT,
     "soccer:match_referee_app": _MATCH_EDIT,

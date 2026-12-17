@@ -319,6 +319,7 @@ TAGS: dict[str, Tags] = {
     ),
     "rescue.RescueStageRules": Tags(SETUP, leagues=("stage__league_id",)),
     "rescue.RescueMap": Tags(SETUP, leagues=("stage__league_id",)),
+    "rescue.RescueRunCounter": Tags(GAMEPLAY, leagues=("stage__league_id",)),
     "rescue.RescueRun": Tags(GAMEPLAY, leagues=("stage__league_id",), teams=("team_id",)),
     "rescue.RunPerson": Tags(
         GAMEPLAY,

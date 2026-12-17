@@ -18,7 +18,7 @@ import datetime
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
-from django.db import models
+from django.db import models, transaction
 
 from core.activity.audit import audit_register
 from rescue.constants import (
@@ -179,6 +179,16 @@ class RescueMap(models.Model):
             _validate_map_stage(self.stage)
 
 
+class RescueRunCounter(models.Model):
+    """Keep printed codes retired even if the whole schedule is deleted and rebuilt."""
+
+    stage = models.OneToOneField("core.Stage", on_delete=models.CASCADE, primary_key=True)
+    last_sequence = models.PositiveIntegerField(default=0)
+
+    def __str__(self):
+        return f"{self.stage}: {self.last_sequence}"
+
+
 class RescueRun(models.Model):
     """One scheduled/scored Rescue Line, Maze, or Simulation run. ``map``
     is required for Line/Maze and always null for Simulation (source:
@@ -194,6 +204,19 @@ class RescueRun(models.Model):
         NO_SHOW = "no_show", "No show"
 
     stage = models.ForeignKey("core.Stage", on_delete=models.CASCADE, related_name="rescue_runs")
+    # The stage's tournament, set with the number and code (``assign_references``), so the
+    # database holds both unique per tournament, as it does for soccer matches. Not indexed on
+    # its own: the two unique constraints below start with it.
+    tournament = models.ForeignKey(
+        "core.Tournament",
+        on_delete=models.CASCADE,
+        related_name="+",
+        editable=False,
+        db_index=False,
+    )
+    # The number is tournament-wide, the code follows the stage.
+    number = models.PositiveIntegerField(editable=False, blank=True, db_index=True)
+    code = models.CharField(max_length=40, editable=False, blank=True, db_index=True)
     round = models.ForeignKey(
         RescueRound,
         on_delete=models.PROTECT,
@@ -256,17 +279,67 @@ class RescueRun(models.Model):
             models.Index(fields=["stage", "status"], name="rescue_run_stage_status_idx"),
             models.Index(fields=["stage", "start_time"], name="rescue_run_stage_start_idx"),
         ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tournament", "code"], name="rescue_run_tournament_code_uniq"
+            ),
+            models.UniqueConstraint(
+                fields=["tournament", "number"], name="rescue_run_tournament_number_uniq"
+            ),
+        ]
 
     def __str__(self):
         team = self.team.name if self.team_id else "Unassigned"
         return f"{self.stage}: {team}"
 
     def save(self, *args, **kwargs):
-        if self.pk is not None:
+        if self._state.adding:
+            self.assign_references(self.stage, [self])
+        else:
             self.version = (self.version or 0) + 1
             if kwargs.get("update_fields") is not None:
                 kwargs["update_fields"] = list({*kwargs["update_fields"], "version", "updated_at"})
         super().save(*args, **kwargs)
+
+    @property
+    def reference(self):
+        return f"{self.number} · {self.code}"
+
+    @staticmethod
+    @transaction.atomic
+    def assign_references(stage, runs):
+        """Reserve both sequences once for a single run or a batch in creation order.
+
+        Numbers and codes are unique in the tournament, as soccer's are: the tournament lock
+        taken by ``reserve_numbers`` serialises writers, and the database refuses a repeat.
+        """
+        from soccer.match_numbers import reserve_numbers
+        from soccer.models.match import Match, match_code
+
+        tournament_id = stage.league.tournament_id
+        # reserve_numbers holds the tournament's counter lock until this transaction ends.
+        first = reserve_numbers(tournament_id, len(runs))
+        counter, _ = RescueRunCounter.objects.get_or_create(stage=stage)
+        # The code follows the stage's order, which a reorder can change, and the league's code,
+        # which the admin can change: skip a code another stage or a soccer match already
+        # holds, so a code names one run or match in the tournament.
+        prefix = match_code(stage.league.abbrev, stage.order, 0)[:-2]
+        taken = {
+            code
+            for model in (RescueRun, Match)
+            for code in model._base_manager.filter(
+                stage__league__tournament_id=tournament_id, code__startswith=prefix
+            ).values_list("code", flat=True)
+        }
+        for offset, run in enumerate(runs):
+            code = None
+            while code is None or code in taken:
+                counter.last_sequence += 1
+                code = match_code(stage.league.abbrev, stage.order, counter.last_sequence)
+            run.tournament_id = tournament_id
+            run.number = first + offset
+            run.code = code
+        counter.save(update_fields=["last_sequence"])
 
     @property
     def time_display(self):
@@ -588,6 +661,8 @@ for _model, _path, _options in (
     (RescueMap, "stage__league__tournament", {}),
     # ``version`` is the optimistic-lock counter bumped on every save; logging it is noise.
     (RescueRun, "stage__league__tournament", {"exclude_fields": ["version"]}),
+    # Each assigned code is already logged on the run.
+    (RescueRunCounter, "stage__league__tournament", {"exclude_fields": ["last_sequence"]}),
     (RunPerson, "run__stage__league__tournament", {}),
     (RescuePublishing, "league__tournament", {}),
     (RescuePublishedRound, "stage__league__tournament", {}),
