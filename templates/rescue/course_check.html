@@ -13,47 +13,52 @@
   <a class="btn" href="{% url 'rescue:stage_maps' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Back to maps</a>
 {% endblock %}
 {% block tournament_content %}
-<section class="panel course-check" data-course-check="{{ user.pk }}:{{ map.pk }}:{{ map.updated_at.isoformat }}"
-         {% if maze %}data-maze-editor{% else %}data-map-editor data-tile-base-url="{% static 'images/rescue/line/tiles/' %}"{% endif %}>
+<section class="panel course-check" data-map-check data-tick-url="{{ tick_url }}" data-ready="{{ map.is_finished|yesno:'1,0' }}">
   <div class="panel-head flex-wrap gap-2">
     <div>
-      <div class="panel-title">{{ stage.name }} · {% if maze %}Maze{% else %}Line{% endif %}{% if not map.is_finished %} <span class="pill mute">Draft</span>{% endif %}</div>
+      <div class="panel-title">{{ stage.name }} · {% if maze %}Maze{% else %}Line{% endif %} {% if map.is_finished %}<span class="pill ok">Ready</span>{% else %}<span class="pill mute">Draft</span>{% endif %}</div>
       <div role="status" data-check-count></div>
     </div>
-    <button class="btn btn-sm" type="button" data-check-reset disabled>Reset check</button>
+    <div class="d-flex flex-wrap gap-2">
+      {% if map.is_finished %}
+        <form method="post" action="{{ ready_url }}">{% csrf_token %}<input type="hidden" name="action" value="draft"><button class="btn btn-sm" type="submit">Back to draft</button></form>
+      {% else %}
+        <form method="post" action="{{ ready_url }}" data-mark-ready hidden>{% csrf_token %}<input type="hidden" name="action" value="ready"><button class="btn btn-primary" type="submit">Mark ready</button></form>
+      {% endif %}
+      <button class="btn btn-sm" type="button" data-check-reset disabled>Reset check</button>
+    </div>
   </div>
+  {% if must_fix %}
+    <div class="panel-body">
+      <strong>Must fix before this map can be ready</strong>
+      <ul class="mb-1">{% for problem in must_fix %}<li>{{ problem.message }}</li>{% endfor %}</ul>
+      <a href="{{ editor_url }}">Open the builder</a>
+    </div>
+  {% endif %}
   <noscript><div class="panel-body">Turn on JavaScript to check the course.</div></noscript>
   <div data-check-controls hidden>
-    <progress class="w-100" aria-label="Verified tiles"></progress>
+    <progress class="w-100" aria-label="Ticked tiles"></progress>
     <div class="panel-body">
+      <p class="mb-1">Compare each tile{% if maze %} and its walls{% endif %} with the course. Tap a tile to tick it, tap again to untick.
+        Everyone checking this map sees the same ticks.</p>
       <div class="d-flex flex-wrap justify-content-between gap-2">
-        <div class="d-flex gap-2" role="group" aria-label="Mark tiles">
-          <button type="button" class="btn" data-action="verified" aria-pressed="true">Verify</button>
-          <button type="button" class="btn" data-action="flagged" aria-pressed="false">Flag</button>
-        </div>
+        <div role="status" data-tick-info>Select a tile to see who ticked it.</div>
         <div class="d-flex flex-wrap gap-1" data-check-floors></div>
       </div>
-      <p class="mt-2 mb-0">Compare each tile{% if maze %} and its walls{% endif %} with the course.
-        Tap to mark it. Tap again in the same mode to clear.</p>
     </div>
     <div class="course-grid">
-      {% if maze %}
-        <div class="maze-editor-grid" data-maze-grid></div>
-        {{ map_definition|json_script:"maze-definition-data" }}
-      {% else %}
-        <div class="map-editor-grid" data-map-grid></div>
-        {{ map_definition|json_script:"map-definition-data" }}
-      {% endif %}
+      <div class="maze-editor-grid" data-maze-grid></div>
+      {{ map_document|json_script:"map-document" }}
+      {{ builder_environment|json_script:"map-environment" }}
+      {{ check_state|json_script:"check-state" }}
     </div>
-    <div class="d-flex flex-wrap gap-2 align-items-center" data-check-flags></div>
   </div>
-  <div class="panel-body small" data-check-scope>Marks stay in this tab for this version of the map. They never affect the map or scores.</div>
+  <div class="panel-body small" data-check-scope>Saving the map in the builder makes it Draft again and clears the ticks.</div>
 </section>
 <script src="{% static 'js/rescue_course_check.js' %}"></script>
-{% if maze %}
-  <script src="{% static 'js/rescue_maze_map_editor.js' %}"></script>
-{% else %}
-  <script src="{% static 'js/rescue_map_tiles.js' %}"></script>
-  <script src="{% static 'js/rescue_map_editor.js' %}"></script>
-{% endif %}
+<script src="{% static 'js/rescue_cognitive_rings.js' %}"></script>
+<script src="{% static 'js/rescue_editor_doc.js' %}"></script>
+<script src="{% static 'js/rescue_editor_place.js' %}"></script>
+<script src="{% static 'js/rescue_editor_draw.js' %}"></script>
+<script src="{% static 'js/rescue_course_grid.js' %}"></script>
 {% endblock %}

@@ -20,8 +20,8 @@ from __future__ import annotations
 from django.contrib import messages
 
 from rescue.constants import RESCUE_STAGE_TYPE_MAZE
-from rescue.forms import normalize_maze_map_definition
 from rescue.judging_views import JudgeRunViewBase
+from rescue.maps.legacy_editor import editor_definition
 from rescue.rules.adapters.maze import ordered_scoring_tiles
 
 
@@ -41,7 +41,7 @@ class RescueRunJudgeMazeView(JudgeRunViewBase):
         return self._score_with_rules(request, stage, run, payload)
 
     def _context(self, stage, run):
-        definition = normalize_maze_map_definition(run.map.definition or {}, instance=run.map)
+        definition = editor_definition(run.map)
         ordered_cells = ordered_scoring_tiles(definition)
         saved_log = run.judge_log or {}
         return self._run_context(

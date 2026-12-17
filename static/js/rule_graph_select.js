@@ -127,7 +127,7 @@
   document.addEventListener("keydown", function (ev) {
     if (!(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.shiftKey || ev.key.toLowerCase() !== "z") return;
     var t = ev.target;
-    if (!(t === document.body || (t.closest && t.closest(".rg-workspace")))) return;
+    if (!(t === document.body || (t.closest && t.closest("#rg-canvas-card")))) return;
     if (t.closest && t.closest("input, textarea, select, dialog, [contenteditable]")) return;
     ev.preventDefault();
     RG.history.undo();
@@ -142,7 +142,7 @@
     var graph = RG.state.graph;
     var chosen = selectedIds();
     if (!chosen.length) { RG.say("Select a node to duplicate first.", true); return []; }
-    var originals = graph.nodes.filter(function (n) { return chosen.indexOf(n.id) !== -1 && n.type !== "final"; });
+    var originals = graph.nodes.filter(function (n) { return chosen.indexOf(n.id) !== -1 && ((RG.palette.types[n.type] || {}).kind !== "final"); });
     var skipped = chosen.length > originals.length;
     if (!originals.length) { RG.say("The final score node cannot be duplicated", true); return []; }
     var ids = {};

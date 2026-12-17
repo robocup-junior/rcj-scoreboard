@@ -63,6 +63,11 @@ class RescueRankingPrintView(CapabilityRequiredMixin, StageScopedMixin, Template
         return render(request, self.template_name, ctx)
 
 
+def _total(total) -> str:
+    """A total as the exports show it: two decimals, a dash while the score is undefined."""
+    return "—" if total is None else floatformat(total, 2)
+
+
 def _league_tables(league):
     """All standings uses only published scores and totals, even for an organizer."""
     rows = public_overall(league)
@@ -70,7 +75,7 @@ def _league_tables(league):
         yield Table(
             f"{league.name} · Overall ranking",
             ["Rank", "Team", "Total"],
-            [[str(row.rank or "—"), row.team.name, floatformat(row.total, 2)] for row in rows],
+            [[str(row.rank or "—"), row.team.name, _total(row.total)] for row in rows],
         )
     for card in round_tables(league):
         units = "Normalized scores" if card.normalized else "Points"
@@ -92,7 +97,7 @@ def _internal_overall(league):
         [
             "Rank",
             "Team",
-            *(f"{p.label} ({floatformat(p.weight, -2)}%)" for p in ranking.parts),
+            *(p.label for p in ranking.parts),  # the weights live in the league's scoring graph
             "Total",
         ],
         [
@@ -100,7 +105,7 @@ def _internal_overall(league):
                 str(row.rank or "—"),
                 row.team.name,
                 *(floatformat(row.values[p.key], 2) for p in ranking.parts),
-                floatformat(row.total, 2) + (" (incomplete)" if row.incomplete else ""),
+                _total(row.total) + (" (incomplete)" if row.incomplete else ""),
             ]
             for row in ranking.rows
         ],
