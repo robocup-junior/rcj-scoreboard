@@ -235,7 +235,7 @@ class AccommodationConfirmView(TournamentLockedPostMixin, BedConfirmersGate, Tem
             confirmed=night_words(bed.confirmed_nights)
             if bed.state in CONFIRMED_STATES and bed.confirmed_nights != bed.nights
             else "",
-            block=ledger.names.get(block_id, ""),
+            block_name=ledger.names.get(block_id, ""),
             full=[]
             if bed.state == State.CONFIRMED
             else ledger.over(bed, block_id, current_nights(bed)),

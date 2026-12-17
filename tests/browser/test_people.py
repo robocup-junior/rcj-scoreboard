@@ -448,6 +448,58 @@ def test_ck_vol_53_request_button_hidden_for_permissions(host_page, smoke):
     expect(host_page.get_by_role("link", name="Request to volunteer", exact=True)).to_have_count(0)
 
 
+@pytest.mark.parametrize("width", [1600, 390])
+def test_a_held_card_opened_on_the_dashboard_keeps_confirm_now_beside_the_name(
+    page, context, live_server, smoke, width
+):
+    """An approval group member opens "Roles they get" on a held application: the card says no
+    role is theirs to give, the block picker stays, and "Confirm now" stays in its row."""
+    from core.people.accommodation_models import AccommodationBlock
+    from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, ApprovalMode
+
+    tournament = smoke.tournament
+    tournament.approval_mode = ApprovalMode.INTERNATIONAL
+    tournament.accommodation_enabled = True
+    tournament.save(update_fields=["approval_mode", "accommodation_enabled"])
+    AccommodationBlock.objects.create(
+        tournament=tournament, name="Everyone else", beds=3, is_default=True
+    )
+    person = make_applicant(tournament=tournament, first_name="Clara", last_name="Jensen")
+    host = Client()
+    host.force_login(smoke.host)
+    host.post(_url("application_decide", tournament, pk=person.pk), {"decision": "approve"})
+    person.refresh_from_db()
+    assert person.status == Person.Status.HELD
+    approver = UserFactory()
+    group = ApprovalGroup.objects.create(
+        tournament=tournament,
+        name="RCJ International",
+        kind=ApprovalGroup.Kind.APPROVERS,
+        side="international",
+    )
+    ApprovalGroupMember.objects.create(group=group, user=approver)
+    # The tournament is private: the approver reaches it as one of its people.
+    PersonFactory(tournament=tournament, status=Person.Status.APPROVED, user=approver)
+    _sign_in(context, live_server, approver)
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(_url("dashboard", tournament))
+
+    card = page.locator(".dash-request").filter(has_text="Clara Jensen")
+    card.get_by_text("Roles they get", exact=True).click()
+    none = "None you may give: the LOC gives roles on the People pages."
+    expect(card.get_by_text(none)).to_be_visible()
+    expect(card.locator(".form-label", has_text="Accommodation block")).to_be_visible()
+    who = card.locator(".dash-request-who").bounding_box()
+    confirm = card.get_by_role("button", name="Confirm now", exact=True).bounding_box()
+    panel = card.locator(".dash-request-approve details").bounding_box()
+    # Beside the name on a wide screen (wrapped under it on a phone), and above the opened roles.
+    if width > 760:
+        assert (
+            confirm["y"] < who["y"] + who["height"] and who["y"] < confirm["y"] + confirm["height"]
+        )
+    assert confirm["y"] + confirm["height"] <= panel["y"] + 0.5, (confirm, panel)
+
+
 @pytest.mark.parametrize("width", [1600, 1000, 390])
 def test_the_new_wish_pill_sits_inside_its_line_and_clear_of_the_text_below(
     host_page, smoke, width

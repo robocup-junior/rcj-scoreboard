@@ -362,6 +362,16 @@ def test_the_loc_is_asked_before_going_over_the_beds_and_an_unconfirmed_post_sav
     assert (bed.state, len(mail.outbox)) == (State.CONFIRMED, 2)
 
 
+def test_the_confirm_page_names_the_block_the_bed_counts_in(tour, host_client, everyone):
+    bed = _bed(_accepted(tour))
+
+    response = host_client.get(_url(tour, "accommodation_confirm", pk=bed.person.pk))
+
+    text = response.content.decode()
+    assert "Block: Everyone else." in text
+    assert "Block Node" not in text
+
+
 def test_the_loc_confirms_other_nights_than_asked_and_only_those_hold_beds(tour, everyone):
     person = _accepted(tour)
     asked = _keys(tour)[:2]
