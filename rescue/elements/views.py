@@ -442,4 +442,5 @@ class StageElementTypeEditView(StageElementMixin, TypeEditMixin, TemplateView):
         return super().get_context_data(**kwargs, **self.frame(), **self.type_context(form))
 
     def locked_post(self, request, *args, **kwargs):
+        self._map()  # a map of another stage is a 404 before anything is written
         return self.type_post(request)

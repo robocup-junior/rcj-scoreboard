@@ -45,8 +45,13 @@ def to_stages(apps, schema_editor):
         tournament_id = stage.league.tournament_id
         sources = old.get((tournament_id, stage.stage_type)) or library[stage.stage_type]
         new = []
+        copied = set()  # a second copy of one library type (made with Copy) is a type of its own
         for row in sources:
             site = row if row.tournament_id is None else row.source
+            if site is not None and site.pk in copied:
+                site = None
+            elif site is not None:
+                copied.add(site.pk)
             same = site is not None and row.document == {**site.document, "id": row.document["id"]}
             new.append(
                 Type(
