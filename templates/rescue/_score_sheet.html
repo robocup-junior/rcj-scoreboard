@@ -6,7 +6,7 @@
     <div><dt>Team</dt><dd>{{ run.team.name|default:"No team" }}</dd></div>
     <div><dt>Round</dt><dd>{{ run.round.name|default:"—" }}</dd></div>
     <div><dt>Field</dt><dd>{{ run.field.name }}</dd></div>
-    <div><dt>Scheduled start</dt><dd>{% if run.start_time %}{{ run.start_time|date:"Y-m-d H:i" }} · {{ tournament.timezone }}{% else %}No time yet{% endif %}</dd></div>
+    <div><dt>Scheduled start</dt><dd>{% if run.start_time %}{{ run.start_time|date:"D j M H:i T" }}{% else %}No time yet{% endif %}</dd></div>
     {% if run.map %}<div><dt>Map</dt><dd>{{ run.map.name }}</dd></div>{% endif %}
     <div><dt>Status</dt><dd>{{ run.get_status_display }}</dd></div>
   </dl>
