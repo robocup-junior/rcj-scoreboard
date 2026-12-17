@@ -58,7 +58,7 @@
             {% csrf_token %}
             <input type="hidden" name="person" value="{{ row.person.pk }}">
             <input type="hidden" name="next" value="{{ request.get_full_path }}">
-            {% if row.state != "registered" %}<button class="btn btn-sm btn-primary" type="submit" name="action" value="registered">Mark registered</button>{% endif %}
+            <button class="btn btn-sm btn-primary" type="submit" name="action" value="registered">Mark registered</button>
             {% if row.removable %}<button class="btn btn-sm btn-outline-secondary" type="submit" name="action" value="remove">Take off</button>{% endif %}
           </form>
           {% endif %}

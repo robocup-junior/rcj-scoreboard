@@ -10,6 +10,7 @@ from django.contrib.messages import get_messages
 from django.core import mail
 from django.urls import reverse
 
+from core.forms.join import REGISTRATION_FIELDS
 from core.mail.models import MailTemplate
 from core.mail.volunteer_texts import ensure_volunteer_texts
 from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, ApprovalMode, Side
@@ -25,6 +26,7 @@ from core.tests.factories import (
     UserFactory,
     make_applicant,
 )
+from core.tests.join_link_discipline_boundary_helpers import setup_link
 from core.tests.retract_helpers import signed_in
 from core.tests.volunteer_form_helpers import TICK, volunteer_url, wishes
 from core.tests.volunteer_form_helpers import clear_cache as clear_cache
@@ -338,3 +340,30 @@ def test_the_form_asks_only_an_international_tournaments_volunteers(client, volu
     person = Person.objects.get(user=volunteer)
     asked = mode == ApprovalMode.INTERNATIONAL
     assert (person.registration_support, person.symposium_attending) == (asked, asked)
+
+
+@pytest.mark.parametrize("auto", [True, False])
+def test_a_join_link_keeps_an_accepted_volunteers_answers(client, auto):
+    # An accepted volunteer who follows another sport's link sends the boxes as the page shows
+    # them: an untouched box must keep its answer, or they drop off the Cvent list.
+    tournament, _, _, link, user = setup_link(client, "rescue", auto)
+    tournament.approval_mode = ApprovalMode.INTERNATIONAL
+    tournament.save(update_fields=["approval_mode"])
+    person = _accepted(
+        tournament,
+        user=user,
+        email=user.email,
+        first_name="Ava",
+        last_name="Helper",
+        registration_support=True,
+        symposium_attending=True,
+    )
+    url = reverse("core:join_code", args=[link.code])
+
+    form = client.get(url).context["form"]
+    shown = {name: "on" for name in REGISTRATION_FIELDS if form[name].value()}
+    sent = client.post(url, {"first_name": "Ava", "last_name": "Helper", **TICK, **shown})
+
+    assert sent.status_code == 302
+    person.refresh_from_db()
+    assert (person.registration_support, person.symposium_attending) == (True, True)
