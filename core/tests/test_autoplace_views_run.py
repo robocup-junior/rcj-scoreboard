@@ -147,8 +147,10 @@ class TestPost:
         body = host_client.get(resp.url).content.decode()
         assert "Schedule automatically:" in body and "1 match scheduled" in body
         assert "Importance" in body and "Round-robin match" in body
-        assert placed["time_label"] in body  # e.g. "Fri 1 May 09:00", in the tournament's zone
-        assert placed["time_label"].endswith("09:00")
+        assert placed["time_label"] in body  # e.g. "Fri 1 May 09:00 BST", in the tournament's zone
+        tz = zoneinfo.ZoneInfo(ready_stage.league.tournament.timezone)
+        local = match.scheduled_start.astimezone(tz)
+        assert placed["time_label"].endswith(f"09:00 {local:%Z}")
         assert referee.person.full_name in body
         tournament = ready_stage.league.tournament
         assert reverse("soccer:results_entry", kwargs={"slug": tournament.slug}) in body

@@ -33,7 +33,7 @@
     </p>
     {% if object.retraction_requested_at %}
       <div class="alert alert-danger py-2" role="status" data-retraction-request>
-        <div>Asked on {{ object.retraction_requested_at|date:"j M, H:i" }} to retract their application{% if is_organizer and not object.retraction_reason %}, with no reason given{% endif %}.</div>
+        <div>Asked on {{ object.retraction_requested_at|date:"j M, H:i T" }} to retract their application{% if is_organizer and not object.retraction_reason %}, with no reason given{% endif %}.</div>
         {% if is_organizer and object.retraction_reason %}<div data-retraction-reason>Their reason: &ldquo;{{ object.retraction_reason }}&rdquo;</div>{% endif %}
         <div>{% if delete_application_url %}Only organizers delete it: <a href="{{ delete_application_url }}">Delete application</a>.{% else %}The organizers delete it.{% endif %}</div>
       </div>
@@ -54,7 +54,7 @@
     {% endif %}
     {% if updated %}
       <div class="alert alert-warning py-2" role="status" id="updates">
-        Updated their application{% if object.wishes_changed_at %} on {{ object.wishes_changed_at|date:"j M, H:i" }}{% endif %}.
+        Updated their application{% if object.wishes_changed_at %} on {{ object.wishes_changed_at|date:"j M, H:i T" }}{% endif %}.
         {% if update_count %}{{ update_count }} field{{ update_count|pluralize }} below show{{ update_count|pluralize:"s," }} what changed.
           <a href="#{% if first_update %}{{ first_update.dom_id }}{% else %}note-update{% endif %}" class="alert-link">Go to the first</a>{% endif %}
       </div>
@@ -80,7 +80,7 @@
   {% csrf_token %}
   {% include "_next_field.html" %}
   {% if object.pk %}<input type="hidden" name="shown_wishes" value="{{ shown.wishes }}"><input type="hidden" name="shown_answers" value="{{ shown.answers }}"><input type="hidden" name="shown_note" value="{{ shown.note }}"><input type="hidden" name="shown_details" value="{{ shown.details }}">{% endif %}
-  <input type="hidden" name="shown_roles" value="">{% for token in form.shown_roles %}<input type="hidden" name="shown_roles" value="{{ token }}">{% endfor %}
+  <input type="hidden" name="shown_roles" value="">{% for token in form.shown_roles %}<input type="hidden" name="shown_roles" value="{{ token }}">{% endfor %}{% if form.shown_limits is not None %}<input type="hidden" name="shown_limits" value="{{ form.shown_limits }}">{% endif %}
 
   {% card title="Roles" id="roles" %}
     <div class="person-grid">

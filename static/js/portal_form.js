@@ -69,7 +69,8 @@
   }
 
   function clockTime(iso) {
-    return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const when = new Date(iso);
+    return root.RCJLocalTime.clock(when) + " " + root.RCJLocalTime.zone(when);
   }
 
   /**

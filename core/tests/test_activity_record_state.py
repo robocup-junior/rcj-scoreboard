@@ -95,7 +95,7 @@ def test_match_lifecycle_before_and_after(lifecycle):
     before, after, changed, rebuilt = states(scheduled)
     assert changed == {"scheduled start", "field"}
     assert (before["field"], after["field"]) == ("—", "Field 3")
-    start = dateformat.format(match.scheduled_start, "D j M H:i")
+    start = dateformat.format(match.scheduled_start, "D j M H:i T")
     assert (before["scheduled start"], after["scheduled start"]) == ("—", start)
     assert before["home team"] == after["home team"] == home
     assert before["status"] == after["status"] == "Scheduled"

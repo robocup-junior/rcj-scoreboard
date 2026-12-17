@@ -1,8 +1,8 @@
 import logging
 
-from rescue.rules.graph import dryrun
-from rescue.rules.graph.dryrun import problems
-from rescue.rules.graph.nodes import NODE_FUNCS, RuleError
+from core.rule_graph import dryrun
+from core.rule_graph.dryrun import problems
+from core.rule_graph.nodes import NODE_FUNCS, RuleError
 from rescue.tests.graph_builder import GraphBuilder
 from rescue.tests.rules_helpers import small_rules
 
@@ -128,7 +128,7 @@ def _node_fault(monkeypatch, error):
 def test_an_engine_fault_in_the_dry_run_is_logged_with_its_traceback(monkeypatch, caplog):
     graph = small_rules()
     _node_fault(monkeypatch, AttributeError("oops"))
-    with caplog.at_level(logging.ERROR, logger="rescue.rules.graph.dryrun"):
+    with caplog.at_level(logging.ERROR, logger="core.rule_graph.dryrun"):
         found = problems(graph)
     assert any("AttributeError: oops" in p.message for p in found)
     assert caplog.records and all(r.exc_info for r in caplog.records)
@@ -137,7 +137,7 @@ def test_an_engine_fault_in_the_dry_run_is_logged_with_its_traceback(monkeypatch
 def test_a_rule_error_in_the_dry_run_is_not_logged_as_a_fault(monkeypatch, caplog):
     graph = small_rules()
     _node_fault(monkeypatch, RuleError("gives nothing"))
-    with caplog.at_level(logging.ERROR, logger="rescue.rules.graph.dryrun"):
+    with caplog.at_level(logging.ERROR, logger="core.rule_graph.dryrun"):
         found = problems(graph)
     assert any("gives nothing" in p.message for p in found)
     assert caplog.records == []

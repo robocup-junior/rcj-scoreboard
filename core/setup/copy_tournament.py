@@ -4,8 +4,7 @@ What is copied is the *setup*, never the people or the results: leagues (with th
 scoring and daily hours), the schedule template and each league's overrides, soccer stages with
 their configs and seed links, tables with their leagues and availability windows, event blocks,
 the inspection profile and checklist amendments, the saved mail texts (the document
-reminder), and the Rescue rounds, fields and run-counting settings, and the rule sets of the Rescue run stages (a copy of each, linked to the new stage), and each league's Ranking
-settings (the Overall parts, how documents count, the soccer Table 1 conversion), the
+reminder), and the Rescue rounds, fields and run-counting settings, and the rule sets of the Rescue run stages (a copy of each, linked to the new stage), the
 interview templates and each league's interview (settings and rubric), the role
 list (names, descriptions, sports, leagues, permission sets, the referee mark, which roles are
 defaults), and the qualifications with what each role asks for (never anyone's values).
@@ -17,7 +16,9 @@ requests, who holds which role, memberships, matches, runs, maps, submissions, s
 documents' uploaded content, interview assignments, scores and comments, and anything else
 personal or recorded during the event. Rescue maps stay behind: they belong to a year's field
 layout (a separate "Save maps as" exists for them). Documents are not copied either (their
-deadlines need shifting by the start date).
+deadlines need shifting by the start date). A league's scoring graph is not copied: its parts
+(stages, documents, interviews) are new rows, so a copied league starts from the library graph of
+its kind (``documents.graphs.library``) when the league is created.
 
 Every row is saved one at a time, so each reaches the audit log; the caller holds the target's
 lock (``core.archive.lock_tournament``) inside its transaction.
@@ -42,7 +43,6 @@ from core.models import (
 )
 from core.people.qualification_service import ensure_builtin_qualifications
 from core.team_events.models import VENUE_KINDS
-from documents.models import RankingSettings
 from inspection.checklists import copy_checklist
 from inspection.models import (
     ChecklistTemplate,
@@ -266,36 +266,6 @@ def _copy_rescue(source, target, leagues, report) -> None:
                 rerun_rule=publishing.rerun_rule,
             )
     copy_rescue_stage_rules(rule_pairs)
-    _copy_ranking_settings(source, target, leagues)
-
-
-def _copy_ranking_settings(source, target, leagues) -> None:
-    """Each league's Ranking page settings (documents mode, normalize, Overall parts) and the
-    soccer Table 1 conversion. A rescue Overall part keyed ``stage:<pk>`` follows the stage to
-    its same-named twin in the copy; a part whose stage has no twin is dropped."""
-    for row in RankingSettings.objects.filter(league__in=list(leagues)).select_related("league"):
-        copy = leagues[row.league_id]
-        twins = {
-            f"stage:{stage.pk}": f"stage:{twin.pk}"
-            for stage in row.league.stages.filter(league_app="rescue")
-            if (twin := copy.stages.filter(name=stage.name).first()) is not None
-        }
-        overall = {}
-        for key, value in row.overall.items():
-            if not key.startswith("stage:"):
-                overall[key] = value
-            elif key in twins:
-                overall[twins[key]] = value
-        RankingSettings.objects.create(
-            league=copy,
-            documents_mode=row.documents_mode,
-            normalize_to_best=row.normalize_to_best,
-            overall=overall,
-        )
-    scoring = {k: v for k, v in (source.award_scoring or {}).items() if k in ("top_points", "base")}
-    if scoring:
-        target.award_scoring = scoring
-        target.save(update_fields=["award_scoring", "updated_at"])
 
 
 def _copy_tables(source, target, leagues, shift, report) -> dict:

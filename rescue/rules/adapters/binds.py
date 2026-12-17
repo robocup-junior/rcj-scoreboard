@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from core.rule_graph import model as graph_model
+
 LINE_ITEMS = ("gap", "speedbump", "intersection", "ramp", "obstacle", "seesaw")
 MAZE_ITEMS = ("checkpoint", "speedbump", "ramp", "steps")
 
@@ -37,3 +39,6 @@ def inputs_by_binds(graph: dict, values: dict[str, object]) -> dict[str, object]
         for n in graph["nodes"]
         if n.get("binds") in league and n["binds"] in values
     }
+
+
+graph_model.BINDS.update(BINDS)  # the shared graph check and editor read them from there

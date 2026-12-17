@@ -312,7 +312,7 @@
     canvas.addEventListener(name, function (ev) { if (ev.touches.length !== 2) touches = null; });
   });
 
-  // ---- resizing the canvas (the handle, Full width, the window): keep what is in the middle in the middle
+  // ---- resizing the canvas (the handle, the window): keep what is in the middle in the middle
   var size = null; // the first callback is the canvas as the page finished loading (resize.js may have sized it)
   if (window.ResizeObserver) {
     new ResizeObserver(function () {
