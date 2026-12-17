@@ -85,6 +85,8 @@ How to write a Banned cell:
 | TV group | TVs that show the same displays at the same moment, for a wall of TVs side by side (code: `ScreenGroup`). Kept in a closed fold on the Displays page's TVs step, "Show the same on several TVs at once". Never "screen group". | `screen group`, `screen groups` | Shape 28 (must-haves 2, 8) |
 | Displays | The sidebar item and page where displays, TVs, TV groups and ready-made displays are set up, in three steps: 1. What a display shows, 2. Which TVs show it, 3. Ready-made displays. Replaces the sidebar's "Screens and their links" link, its venue screen chooser and its Next matches menu. On the tournament overview, the "Displays" card is where a visitor picks a public display and presses Show; it opens in the same tab. | `Screens and their links` | Shape 28 (must-haves 1, 3, 6, 7) |
 | venue screen | The unsaved screen at `/t/<slug>/screen/?…`: every league from the dashboard, one league from its page. The address holds what it shows, so nothing is stored. It stays for those two buttons, for room doors and for a display's preview and its link for visitors; to pick leagues and panels, create a display. The chooser that built one from a form of about 11 choices is gone. | - | Shape 28 (must-have 11) |
+| Qualified | A team that moves on to the next stage or knockout round. | - | user ruling 2026-12-17 |
+| Eliminated | A team that is out and plays no further knockout matches. | - | user ruling 2026-12-17 |
 
 ## Naming conflicts still open
 - "Cabinet" and "Shared files": the same thing has an organizer-facing and a team-facing name (MAT-6); the rename to Documents is a separate change.

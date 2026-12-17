@@ -589,6 +589,24 @@ No icon library is loaded. Use unicode characters for semantic icons:
   templates use; don't paraphrase.
 - Ellipsis (`…`) on actions that open a confirmation or secondary
   dialog (`Unlock the team list…`).
+- Write dates with month names (`Fri 7 Nov`, `23 Oct 2026`), not ISO
+  dates (`2026-11-07`), and times on a 24-hour clock (`14:20`). ISO
+  stays in form values and `datetime=` attributes.
+- Show times in the tournament's zone. Pages that extend
+  `tournament/_base_tournament.html` already do (`{% tournament_timezone %}`).
+  Elsewhere, use `{% timezone tournament.timezone %}` in templates and
+  `core.models.tournament_tz(tournament)` in Python.
+- Every time names its zone, in the same cell (`|date:"D j M H:i T"`,
+  `%Z` in Python) or once in the panel note (`All times Europe/Berlin`).
+  `core.notifications.planner.fmt_when(value, tz)` prints
+  `Sat 14 Mar 14:20 CET`, and a bare `{{ value }}` prints
+  `23 Oct 2026 14:20 CET`. For browser-local times, use
+  `RCJLocalTime.stamp(date)` plus `RCJLocalTime.zone(date)`.
+- Show a hand-in deadline in the zone the host set it in, which may be
+  AoE (Anywhere on Earth, UTC-12). Use `{% deadline_label %}`
+  (`documents.deadlines.deadline_html`): it names the zone, explains
+  AoE in a tooltip, and `static/js/deadline_local.js` adds the
+  viewer's own time.
 - Geist Mono for any identifier (slug, code, timezone, ISO date,
   ordering, kbd).
 

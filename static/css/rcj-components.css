@@ -583,7 +583,7 @@ fieldset:disabled .score-reset { display: none; }
 .team-finder-go svg { display: block; flex: none; }
 @media (max-width: 480px) { .team-finder-row { flex-direction: column; align-items: stretch; } .team-finder-go { width: 100%; } }
 /* The pick list's panel sits in the panel's flow, so the panel's overflow never clips it. */
-.team-finder, 
+.team-finder,
 /* The public Displays card: a pick list and Show, as in Find your team. */
 .panel:has(.show-go) { overflow: visible; }
 .show-go { flex: none; min-height: 42px; padding-left: 18px; padding-right: 18px; display: inline-flex; align-items: center; justify-content: center; }
@@ -672,3 +672,7 @@ fieldset:disabled .score-reset { display: none; }
   .screen-form--preview { grid-template-columns: minmax(0, 760px) minmax(0, 1fr); align-items: start; }
   .screen-form-aside { position: sticky; top: calc(var(--head-h) + 12px); }
 }
+
+/* A deadline whose tooltip explains its zone (AoE) and gives the reader's own time
+   (documents/deadlines.py, static/js/deadline_local.js). */
+.deadline[title] { text-decoration: underline dotted; text-underline-offset: 2px; cursor: help; }

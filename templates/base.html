@@ -15,6 +15,7 @@
     <link rel="stylesheet" href="{% static 'css/rcj-map-editors.css' %}">
     <link rel="stylesheet" href="{% static 'css/rcj-components.css' %}">
     <link rel="stylesheet" href="{% static 'css/public.css' %}">
+    <script src="{% static 'js/local_time.js' %}" defer></script>
   </head>
   <body>
     <div class="app{% block app_class %}{% if not request.user.is_authenticated or nav_hide_sidebar %} nosidebar{% endif %}{% endblock %}">
