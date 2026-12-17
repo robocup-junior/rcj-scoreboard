@@ -1,5 +1,6 @@
 """On site (Shape 6, ``core.people.onsite``): check-in at a point once or each day, a warning
-outside the stated times, one food voucher a day, "Did not show up" offered from the second day,
+outside the stated times, one food voucher a day once checked in at the registration desk, the
+desk as Everyone's On site layout, "Did not show up" offered from the second day,
 the caterer's counts without names, dietary requirements for organizers only, and the default
 check-in points a tournament copies."""
 
@@ -52,6 +53,10 @@ def _day(tour, index):
     return tour.start_date + datetime.timedelta(days=index)
 
 
+def _everyone(tour):
+    return reverse("tournament:people", kwargs={"slug": tour.slug})
+
+
 def _desk(client, tour, **data):
     url = reverse("tournament:onsite", kwargs={"slug": tour.slug})
     response = client.post(url, data)
@@ -94,17 +99,58 @@ def test_a_voucher_is_given_once_a_day(tour, volunteer, host):
 
 
 def test_at_a_point_with_its_own_day_the_voucher_is_of_the_picked_day(tour, volunteer, host):
+    desk = CheckinPoint.objects.create(tournament=tour, name="Arrival")
     training = CheckinPoint.objects.create(tournament=tour, name="Training", day=_day(tour, 0))
     picked = _day(tour, 1).isoformat()
-    url = reverse("tournament:onsite", kwargs={"slug": tour.slug})
 
-    shown = host.get(url, {"point": training.pk, "day": picked})
+    shown = host.get(_everyone(tour), {"view": "onsite", "day": picked})
     assert shown.context["day_value"] == picked  # the voucher buttons post the picked day
+    assert shown.context["points"] == [desk]  # training checks in on its own day only
+    _desk(host, tour, action="checkin", person=volunteer.pk, point=desk.pk, day=picked)
     _desk(host, tour, action="voucher", person=volunteer.pk, day=picked)
     _desk(host, tour, action="checkin", person=volunteer.pk, point=training.pk, day=picked)
 
     assert VoucherIssue.objects.get(person=volunteer).day == _day(tour, 1)
-    assert Checkin.objects.get(person=volunteer).day == _day(tour, 0)  # the point's own day
+    assert Checkin.objects.get(point=training).day == _day(tour, 0)  # the point's own day
+
+
+def test_the_voucher_comes_after_the_registration_desk(tour, volunteer, host):
+    desk = CheckinPoint.objects.create(tournament=tour, name="Arrival", daily=True)
+    lunch = CheckinPoint.objects.create(tournament=tour, name="Lunch", daily=True)
+    day = _day(tour, 0).isoformat()
+
+    _desk(host, tour, action="checkin", person=volunteer.pk, point=lunch.pk, day=day)
+    assert "not checked in at Arrival" in _desk(
+        host, tour, action="voucher", person=volunteer.pk, day=day
+    )
+    assert not VoucherIssue.objects.exists()
+    _desk(host, tour, action="checkin", person=volunteer.pk, point=desk.pk, day=day)
+    [row] = desk_rows(tour, [desk, lunch], _day(tour, 0))
+    assert row.voucher_offered and not desk_rows(tour, [desk], _day(tour, 1))[0].voucher_offered
+    _desk(host, tour, action="voucher", person=volunteer.pk, day=day)
+    assert VoucherIssue.objects.get(person=volunteer).day == _day(tour, 0)
+
+
+def test_on_site_is_a_layout_of_everyone_with_a_column_per_point(tour, volunteer, host):
+    CheckinPoint.objects.create(tournament=tour, name="Arrival")
+    lunch = CheckinPoint.objects.create(tournament=tour, name="Lunch", daily=True)
+    other = make_volunteer(tour)
+    Checkin.objects.create(point=lunch, person=other, day=_day(tour, 0))
+
+    opened = host.get(reverse("tournament:onsite", kwargs={"slug": tour.slug}))
+    assert opened.url == _everyone(tour) + "?view=onsite"
+    shown = host.get(_everyone(tour), {"view": "onsite", "day": _day(tour, 0).isoformat()})
+    assert shown.context["layout"] == "onsite"
+    cells = {
+        row.person.pk: [checkin is not None for _, checkin in row.cells]
+        for row in shown.context["rows"]
+    }
+    assert cells == {volunteer.pk: [False, False], other.pk: [False, True]}
+    [on_site] = [item for item in shown.context["nav_people"] if item["label"] == "On site"]
+    assert on_site["active"] and on_site["url"].endswith("?view=onsite")
+
+    picked = host.get(_everyone(tour), {"view": "onsite", "person": str(other.pk)})
+    assert [row.person for row in picked.context["rows"]] == [other]
 
 
 def test_who_never_arrived_is_offered_as_no_show_from_the_second_day(tour, volunteer):
@@ -117,7 +163,7 @@ def test_who_never_arrived_is_offered_as_no_show_from_the_second_day(tour, volun
 
     def offered(day):
         now = datetime.datetime.combine(day, datetime.time(12), tzinfo=tz)
-        return {row.person.pk for row in desk_rows(tour, point, day, now=now) if row.no_show}
+        return {row.person.pk for row in desk_rows(tour, [point], day, now=now) if row.no_show}
 
     assert offered(_day(tour, 0)) == set()
     assert offered(_day(tour, 1)) == {volunteer.pk}

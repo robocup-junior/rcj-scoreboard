@@ -822,3 +822,11 @@ def _validate_person_experience_invariant(sender, instance, action, pk_set, reve
 def in_discipline(queryset, sport: str):
     """People who help with ``sport`` (their primary ``league_type`` or any listed one)."""
     return queryset.filter(models.Q(league_type=sport) | models.Q(disciplines__contains=sport))
+
+
+def in_leagues(queryset, leagues):
+    """A league's people: who holds one of its roles, and its referees."""
+    return queryset.filter(
+        models.Q(assignments__role__league__in=leagues)
+        | models.Q(referee__league_eligibilities__league__in=leagues)
+    )

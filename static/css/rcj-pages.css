@@ -684,3 +684,9 @@
 .sport-league-stages { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .sport-league-stages a.pill { text-decoration: none; }
 .sport-league-stages a.pill:hover { border-color: var(--accent); color: var(--accent); }
+
+/* Everyone's On site layout (templates/people/_onsite.html): the count tiles and the arrived rows. */
+.onsite-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.onsite-tile .panel-body { padding: 10px 14px; }
+.onsite-n { font-size: 22px; font-weight: 600; line-height: 1.2; }
+.onsite-list tr.onsite-here > td { background: var(--ok-soft); }
