@@ -6,12 +6,17 @@
 - When picking what to work on, look at unassigned issues first (`gh issue list --search "no:assignee"`). Leave issues assigned to someone else alone, unless you were told to take that issue; then add yourself as well.
 - When you open a PR (draft or not), link every issue it covers with `Closes #N` (fully done) or `Refs #N` (partly done), one keyword per issue: `Refs #1` and `Refs #2`, not `Refs #1, #2`. Mention issues you are not working on without a keyword (`see #N`), or they get assigned to you too.
 - If you forget to claim one, `.github/workflows/assign-linked-issues.yml` assigns a PR's linked issues to its author (see the file for when it runs). It never unassigns anyone.
-- CI does not run on pull requests, so before asking for a review, run the checks in CONTRIBUTING.md § Run the checks yourself. Prehistoriq (prehistoriq.com) shows each pull request with a set of answers called stones; the Proof stone shows what ran and what passed. Save your check run there (CONTRIBUTING.md § Record your check run on Prehistoriq).
-- Comment on the pull request which checks you ran and the commit they ran on. After you push more commits, run the checks again and post a new comment.
+- CI does not run on pull requests, so before asking for a review, run what the nightly CI would run: the checks in CONTRIBUTING.md § Run the checks yourself. Prehistoriq (prehistoriq.com) shows each pull request with a set of answers called stones; the Proof stone shows what ran and what passed. Save your check run there (CONTRIBUTING.md § Record your check run on Prehistoriq).
+- If you do not use Prehistoriq, comment on the pull request which checks you ran and the commit they ran on. After you push more commits, run the checks again and post a new comment.
+- Effects that cannot be taken back by nature (emails sent, files downloaded) are always marked as accepted on the Undo stone. They do not block a PR from going ahead.
 
 ## Filters and tables
 
 - New filters and tables must follow docs/DESIGN.md § Filters and tables.
+
+## Dates and times
+
+- Dates and times must follow docs/DESIGN.md § Writing style: month names, the tournament's zone, and the zone named with every time.
 
 ## Code layout
 
@@ -21,16 +26,18 @@
 ## Migrations
 
 - Every merge to `main` redeploys production, and `scripts/start-web.sh` runs `migrate` when the container starts, so a model change gets a new migration (`uv run python manage.py makemigrations`). Never edit, fold or delete a migration that is on `main`, and do not put a model change into `0001_initial` instead of a new migration.
-- Do not squash migrations or reset the migration history. Production has already applied the migrations on `main`, and each merge deploys without anyone watching, so `migrate` has to succeed on that database with no manual step. The last reset (#556) needed a hand edit of `django_migrations` (docs/deploy.md § Notes for the migration reset release).
-- Before a PR with a migration is merged, rebase it on `main` and rerun `uv run python manage.py makemigrations --check --dry-run`. If `main` gained a migration in the same app, renumber yours and point its `dependencies` at the latest migration on `main` (yours is not on `main` yet, so you may edit it). Do not add a merge migration. Two migrations with the same parent stop `migrate` at container start, and the container restarts in a loop.
-- A migration has to apply to a database that already has rows. Give a new non-null column a default, or add it nullable, fill it, and make it non-null in a later migration. A `RunPython` has to work with existing rows and with none. If you added or changed a migration, run `uv run pytest -m sweep`, which includes the migration tests.
-- Drop or rename a column in two merges: the first stops the code from using it, the second changes the column. Then the previous release still runs if a deploy is rolled back.
-- Until a maintainer deletes this bullet, a migration may be irreversible (no reverse operation, or `RunPython` without `reverse_code`), because production has no real tournament data yet. Before you merge or review a PR with an irreversible migration, check that this bullet is still in AGENTS.md on `main` (`git fetch origin && git show origin/main:AGENTS.md`). Once the bullet is gone, irreversible migrations are no longer allowed.
+- A PR without a model change adds no migration. A PR with model changes adds at most one migration per app it changes (Django keeps migrations per app, so a PR that changes two apps has two files, one in each).
+- A PR's own migrations are not on production until it merges, so edit or squash them while the PR is open: every later model change in the PR goes into that one file per app.
+- Do not squash migrations on `main` or reset the migration history. Production has already applied the migrations on `main`, and each merge deploys without anyone watching, so `migrate` has to succeed on that database with no manual step. The last reset (#556) needed a hand edit of `django_migrations` (docs/deploy.md § Notes for the migration reset release).
+- Before a PR with a migration is merged, merge `main` into the branch and run `uv run python manage.py makemigrations --check --dry-run`. If `main` gained a migration in the same app, renumber yours and point its `dependencies` at the latest migration on `main` (yours is not on `main` yet, so you may edit it). Do not add a merge migration. Two migrations with the same parent stop `migrate` at container start, and the container restarts in a loop.
+- A migration has to apply to a database that already has rows. Give a new non-null column a default, or add it nullable, fill it, and make it non-null in that same migration, not in a later one. On Postgres, doing all three in one migration fails only when the fill queues deferred foreign key checks on the same table, for example when it changes a foreign key column. A `RunPython` has to work with existing rows and with none. If you added or changed a migration, run `uv run pytest core/tests/test_audit_migrations.py`: it fails when a data migration does not write its audit entry (`core.activity.migration_audit.summary`).
+- Revert a PR with a migration by rolling forward, never with `git revert` or GitHub's Revert button. Those delete a migration that is on `main` and leave the database ahead of the code, because `migrate` at container start only runs forward. Open a new PR that restores the old code and adds a migration undoing the schema change (re-add a dropped column with a default or as nullable, rename it back, drop an added table). The reverted migration stays on `main`, and the deploy's forward `migrate` gives the old code its schema with no manual step. This is the only way back: the stack builds `main` (`build: .` in `docker-compose.portainer.yml`, no image tag), so never point it at an older commit. So a PR may drop or rename a column in the same merge that stops using it. This revert does not restore the values of a dropped column. That is acceptable while production holds no results of record, the condition of the next bullet; a maintainer revisits this bullet when that one changes.
+- A migration may be irreversible (no reverse operation, or `RunPython` without `reverse_code`), because production has no data that has to be preserved. That stays true until we run tournaments whose results are of record; a maintainer then changes this bullet by hand, and from then on every migration needs a reverse.
 
 ## Text that agents post to GitHub or Prehistoriq
 
-- As an agent, run every text you post to GitHub or Prehistoriq through the writing skill that `p9q writing` names, and follow its instructions. `p9q` is the Prehistoriq command-line tool (CONTRIBUTING.md § Record your check run on Prehistoriq). The rule covers pull request and issue titles and bodies, comments, review comments, replies, the commit messages you push (they end up in the squash commit on `main`), and Prehistoriq reports, shapes and stone answers. No exceptions, not for a one-line reply or an edit of text already posted.
-- If the writing check cannot run, do not post the text, even where `p9q` allows posting it marked `unavailable`. Fix the setup that `p9q` suggests, or tell the person who gave you the task.
+- As an agent, run every text you post to GitHub or Prehistoriq through the writing skill that `p9q writing` names, and follow its instructions. `p9q` is the Prehistoriq command-line tool (CONTRIBUTING.md § Record your check run on Prehistoriq). The rule covers pull request and issue titles and bodies, comments, review comments, replies, the commit messages you push (they end up on `main`), and Prehistoriq reports, shapes and stone answers. No exceptions, not for a one-line reply or an edit of text already posted.
+- If the writing check cannot run, post nothing, even where `p9q` allows posting the text marked `unavailable`. Stop and tell the person who gave you the task, with the setup fix that `p9q` suggests. Unchecked text does not go where people are expected to read it.
 
 ## Tests in a feature PR
 

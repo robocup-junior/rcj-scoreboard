@@ -17,7 +17,7 @@ pytestmark = pytest.mark.django_db
 
 SLUG = "RCJI25"
 #: Trimmed feed rows these tests need besides the stage samples: interviews (216 is the sample)
-#: from two leagues (222 is a jury-only slot, no team), friendly matches, an AIR match and an empty bracket slot.
+#: from two leagues (222 is a jury-only slot, no team), friendly matches, a TEAM002 match and an empty bracket slot.
 KEEP = (216, 217, 218, 222, 230, 250, 182, 183, 263, 111, 154)
 
 
@@ -58,7 +58,7 @@ def test_the_planner_lists_interview_entries_as_events_and_no_matches():
     jury_only = next(e for e in plan.events if e.number == 222)
     assert (jury_only.name, jury_only.team_cids) == ("Interview 3", ())
     sample = next(e for e in plan.events if e.number == 216)
-    assert sample.name == "Interview 1: > AIR <" and sample.place == "Interview"
+    assert sample.name == "Interview 1: > TEAM002 <" and sample.place == "Interview"
     assert plan.summary()["events"]["create"] == len(numbers)
     # A friendly match is not an event, and a dropped bracket placeholder never becomes one.
     friendly = [
@@ -81,7 +81,7 @@ def test_import_creates_team_less_or_linked_drafts_in_a_room_and_no_notice():
     assert result.created["events"] == len(interview_numbers()) == events.count()
     assert all(e.is_draft for e in events)
     sample = events.get(external_ref__catigoal__number=216)
-    assert sample.place_label == "Interview" and sample.name == "Interview 1: > AIR <"
+    assert sample.place_label == "Interview" and sample.name == "Interview 1: > TEAM002 <"
     jury_only = events.get(external_ref__catigoal__number=222)
     assert jury_only.name == "Interview 3" and not jury_only.teams.exists()
     # The interview "league" is not a competitive league: no league; its pitch is a room.
@@ -94,7 +94,7 @@ def test_import_creates_team_less_or_linked_drafts_in_a_room_and_no_notice():
     assert Team.objects.exists()
     # Each interview names the real team in its competitive league, not a copy in the pseudo-league.
     sample_team = sample.teams.get()
-    assert sample_team.name == "AIR" and sample_team.league.name == "Lightweight"
+    assert sample_team.name == "TEAM002" and sample_team.league.name == "Lightweight"
     assert sample_team.external_ref["catigoal"]["id"] == 2134
     attached = [(e, t) for e in events for t in e.teams.all()]
     assert len({t.league_id for _e, t in attached}) > 1 or len(attached) > 1
@@ -118,14 +118,14 @@ def test_reimport_changes_nothing_and_duplicates_nothing():
 def test_a_republished_entry_updates_an_unchanged_event_and_keeps_attached_teams():
     run()
     event = TeamEvent.objects.get(external_ref__catigoal__number=216)
-    team = Team.objects.exclude(name="AIR").first()
+    team = Team.objects.exclude(name="TEAM002").first()
     event.teams.add(team)
     pitch = FieldFactory(tournament=event.tournament, name="Room 9")  # an existing location
     result = run(edit_matches=republish(216, pitch="Room 9"))
     assert result.updated["events"] == 1
     event.refresh_from_db()
     assert list(event.fields.all()) == [pitch]
-    assert {t.name for t in event.teams.all()} == {team.name, "AIR"}
+    assert {t.name for t in event.teams.all()} == {team.name, "TEAM002"}
 
 
 def test_a_hand_edited_event_is_never_overwritten_and_is_listed():

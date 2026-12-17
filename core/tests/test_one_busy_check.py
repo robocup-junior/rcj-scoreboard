@@ -13,7 +13,6 @@ from core.tests.factories import TeamFactory, UserFactory
 from rescue.models import RescueRun, RunPerson
 from rescue.tests.factories import (
     RescueFieldFactory,
-    RescueMapFactory,
     RescueRoundFactory,
     RescueRunFactory,
 )
@@ -97,7 +96,7 @@ def assert_warns(response, text):
 
 
 def test_a_referee_who_judges_and_staffs_is_busy_in_every_drag_path(host_client, w):
-    run = f"run {w.run.pk} (Ann)"
+    run = f"run {w.run.reference} (Ann)"
     # The match onto her run, then onto her calendar item.
     assert_warns(move_match(host_client, w, w.match, "11:05", w.table), f"runs {run}")
     assert_warns(move_match(host_client, w, w.match, "13:10", w.table), "runs Briefing")
@@ -147,18 +146,32 @@ def test_holds_end_a_match_where_effective_match_duration_does(w, own, override)
 
 
 @pytest.mark.parametrize(
-    "slot, seconds",
-    [(12, 480), (None, 900), (None, 480), (None, 0)],
-    ids=["round slot", "map above MIN_LENGTH", "map below MIN_LENGTH", "map duration 0"],
+    "slot, limit",
+    [(12, None), (None, 900), (None, 300), (None, None)],
+    ids=["round slot", "limit above MIN_LENGTH", "limit below MIN_LENGTH", "no limit"],
 )
-def test_holds_end_a_run_where_its_length_does(w, slot, seconds):
-    """The query finds a hold by its end, so it must compute the same end as ``length``."""
-    w.run.map = RescueMapFactory(stage=w.run.stage, duration_seconds=seconds)
+def test_holds_end_a_run_where_its_length_does(w, slot, limit):
+    """A hold ends where ``length`` does: the round's slot, else the stage rules' time limit."""
+    for node in w.run.stage.rescue_rules.rule_set.definition["nodes"]:
+        if node["type"] == "time":
+            node["settings"]["limit"] = limit
+    w.run.stage.rescue_rules.rule_set.save()
     w.run.round = slot and RescueRoundFactory(stage=w.run.stage, slot_minutes=slot)
     w.run.save()
-    run = RescueRun.objects.select_related("round", "map").get(pk=w.run.pk)
+    run = RescueRun.objects.select_related("round").get(pk=w.run.pk)
     held = {hold.kind: hold for hold in holds(w.t, location_ids=[w.line.pk])}
     assert held["run"].end == run.start_time + run.length
+
+
+@pytest.mark.parametrize("slot", [12, None], ids=["round slot", "no round"])
+def test_a_run_that_ended_before_the_window_holds_nothing_in_it(w, slot):
+    w.run.round = slot and RescueRoundFactory(stage=w.run.stage, slot_minutes=slot)
+    w.run.save()
+    run = RescueRun.objects.select_related("round").get(pk=w.run.pk)
+    end = run.start_time + run.length
+    kinds = lambda start: {h.kind for h in holds(w.t, start, location_ids=[w.line.pk])}  # noqa: E731
+    assert "run" in kinds(end - datetime.timedelta(minutes=1))
+    assert "run" not in kinds(end)
 
 
 @pytest.mark.parametrize(

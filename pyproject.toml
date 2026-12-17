@@ -2,6 +2,8 @@
 name = "rcj-scoreboard"
 version = "0.1.0"
 description = "Django web app for running RoboCupJunior competitions"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE", "licenses/*"]
 requires-python = ">=3.14,<3.15"
 dependencies = [
     "django~=6.0",
@@ -35,7 +37,7 @@ backups = [
 [dependency-groups]
 dev = [
     "ruff",
-    "pre-commit",
+    "prek",
     "pytest",
     "pytest-django",
     "factory-boy",
