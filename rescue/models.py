@@ -18,7 +18,7 @@ import datetime
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
-from django.db import models
+from django.db import models, transaction
 
 from core.activity.audit import audit_register
 from rescue.constants import (
@@ -129,11 +129,9 @@ class RescueMap(models.Model):
     Simulation stages have no map concept (see ``MAP_STAGE_TYPES``) and
     never own ``RescueMap`` rows.
 
-    ``definition`` holds the CMS-compatible Rescue Line editor payload:
-    ``{"height": int, "width": int, "length": int, "tiles": {"<x>,<y>,<z>": ...}}``.
-    Legacy ``cells`` exports are accepted by the form/import layer and normalized
-    into ``tiles`` on save. The UI never needs SQL to address a single cell, so
-    it stays JSON per the migration plan's JSON-vs-column rule.
+    ``definition`` holds the ``rcj-rescue-map`` document (``rescue.maps.format``, version 2).
+    The UI never needs SQL to address a single tile, so it stays JSON per the migration plan's
+    JSON-vs-column rule. A map has no time: the limit is a rule (the rule graph's Time input).
     """
 
     stage = models.ForeignKey("core.Stage", on_delete=models.CASCADE, related_name="rescue_maps")
@@ -141,11 +139,13 @@ class RescueMap(models.Model):
     width = models.PositiveSmallIntegerField(default=4, validators=[MinValueValidator(1)])
     length = models.PositiveSmallIntegerField(default=4, validators=[MinValueValidator(1)])
     height = models.PositiveSmallIntegerField(default=1, validators=[MinValueValidator(1)])
-    duration_seconds = models.PositiveIntegerField(default=480, validators=[MinValueValidator(1)])
     is_finished = models.BooleanField(default=False)
     live_victims = models.PositiveSmallIntegerField(default=2, validators=[MinValueValidator(0)])
     dead_victims = models.PositiveSmallIntegerField(default=1, validators=[MinValueValidator(0)])
     definition = models.JSONField(default=dict, blank=True)
+    #: The on-field check (D95): ``{"x,y,z": {"by": {"id", "name"}, "at": iso time}}`` for each tile
+    #: someone has ticked. A map is ready (``is_finished``) only through a complete check.
+    course_check = models.JSONField(default=dict, db_default={}, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -158,10 +158,35 @@ class RescueMap(models.Model):
     def __str__(self):
         return f"{self.stage}: {self.name}"
 
+    def save(self, *args, **kwargs):
+        """A changed ``definition`` makes the map a Draft again and clears its check (D95): the one
+        place every edit passes through. The check page's own writes name their ``update_fields``."""
+        if (
+            self.pk
+            and kwargs.get("update_fields") is None
+            and (self.is_finished or self.course_check)
+        ):
+            stored = (
+                type(self).objects.filter(pk=self.pk).values_list("definition", flat=True).first()
+            )
+            if stored != self.definition:
+                self.is_finished, self.course_check = False, {}
+        super().save(*args, **kwargs)
+
     def clean(self):
         super().clean()
         if self.stage_id:
             _validate_map_stage(self.stage)
+
+
+class RescueRunCounter(models.Model):
+    """Keep printed codes retired even if the whole schedule is deleted and rebuilt."""
+
+    stage = models.OneToOneField("core.Stage", on_delete=models.CASCADE, primary_key=True)
+    last_sequence = models.PositiveIntegerField(default=0)
+
+    def __str__(self):
+        return f"{self.stage}: {self.last_sequence}"
 
 
 class RescueRun(models.Model):
@@ -179,6 +204,19 @@ class RescueRun(models.Model):
         NO_SHOW = "no_show", "No show"
 
     stage = models.ForeignKey("core.Stage", on_delete=models.CASCADE, related_name="rescue_runs")
+    # The stage's tournament, set with the number and code (``assign_references``), so the
+    # database holds both unique per tournament, as it does for soccer matches. Not indexed on
+    # its own: the two unique constraints below start with it.
+    tournament = models.ForeignKey(
+        "core.Tournament",
+        on_delete=models.CASCADE,
+        related_name="+",
+        editable=False,
+        db_index=False,
+    )
+    # The number is tournament-wide, the code follows the stage.
+    number = models.PositiveIntegerField(editable=False, blank=True, db_index=True)
+    code = models.CharField(max_length=40, editable=False, blank=True, db_index=True)
     round = models.ForeignKey(
         RescueRound,
         on_delete=models.PROTECT,
@@ -241,17 +279,67 @@ class RescueRun(models.Model):
             models.Index(fields=["stage", "status"], name="rescue_run_stage_status_idx"),
             models.Index(fields=["stage", "start_time"], name="rescue_run_stage_start_idx"),
         ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tournament", "code"], name="rescue_run_tournament_code_uniq"
+            ),
+            models.UniqueConstraint(
+                fields=["tournament", "number"], name="rescue_run_tournament_number_uniq"
+            ),
+        ]
 
     def __str__(self):
         team = self.team.name if self.team_id else "Unassigned"
         return f"{self.stage}: {team}"
 
     def save(self, *args, **kwargs):
-        if self.pk is not None:
+        if self._state.adding:
+            self.assign_references(self.stage, [self])
+        else:
             self.version = (self.version or 0) + 1
             if kwargs.get("update_fields") is not None:
                 kwargs["update_fields"] = list({*kwargs["update_fields"], "version", "updated_at"})
         super().save(*args, **kwargs)
+
+    @property
+    def reference(self):
+        return f"{self.number} · {self.code}"
+
+    @staticmethod
+    @transaction.atomic
+    def assign_references(stage, runs):
+        """Reserve both sequences once for a single run or a batch in creation order.
+
+        Numbers and codes are unique in the tournament, as soccer's are: the tournament lock
+        taken by ``reserve_numbers`` serialises writers, and the database refuses a repeat.
+        """
+        from soccer.match_numbers import reserve_numbers
+        from soccer.models.match import Match, match_code
+
+        tournament_id = stage.league.tournament_id
+        # reserve_numbers holds the tournament's counter lock until this transaction ends.
+        first = reserve_numbers(tournament_id, len(runs))
+        counter, _ = RescueRunCounter.objects.get_or_create(stage=stage)
+        # The code follows the stage's order, which a reorder can change, and the league's code,
+        # which the admin can change: skip a code another stage or a soccer match already
+        # holds, so a code names one run or match in the tournament.
+        prefix = match_code(stage.league.abbrev, stage.order, 0)[:-2]
+        taken = {
+            code
+            for model in (RescueRun, Match)
+            for code in model._base_manager.filter(
+                stage__league__tournament_id=tournament_id, code__startswith=prefix
+            ).values_list("code", flat=True)
+        }
+        for offset, run in enumerate(runs):
+            code = None
+            while code is None or code in taken:
+                counter.last_sequence += 1
+                code = match_code(stage.league.abbrev, stage.order, counter.last_sequence)
+            run.tournament_id = tournament_id
+            run.number = first + offset
+            run.code = code
+        counter.save(update_fields=["last_sequence"])
 
     @property
     def time_display(self):
@@ -265,14 +353,23 @@ class RescueRun(models.Model):
     @property
     def length(self) -> datetime.timedelta:
         """How long the run holds its field, team and judge: its round's slot ("Run length" on
-        the round form); with no round, its map's duration (at least ``MIN_LENGTH``). The one
-        rule for the calendar card, the move checks, clashes with calendar items and the team
-        schedule. Select ``round`` and ``map`` with the run."""
+        the round form); with no round, the time limit of its stage's rules (the rule graph's
+        Time input, else ``DEFAULT_LENGTH``), at least ``MIN_LENGTH``. The one rule for the
+        calendar card, the move checks, clashes with calendar items and the team schedule. Select
+        ``round`` with the run; a run with no round asks for its stage's rule set (one query)."""
+        if self.round_id is not None:
+            return self.length_with(None)
+        from rescue.rules.service import time_limit
+
+        return self.length_with(time_limit(self.stage_id) if self.stage_id else None)
+
+    def length_with(self, limit: int | None) -> datetime.timedelta:
+        """``length`` given the stage's time limit in seconds (``None``: it sets none), so a caller
+        with many runs of a stage reads the rule set once."""
         if self.round_id is not None:
             return datetime.timedelta(minutes=self.round.slot_minutes)
-        seconds = self.map.duration_seconds if self.map_id else None
         return max(
-            self.MIN_LENGTH, datetime.timedelta(seconds=seconds) if seconds else self.DEFAULT_LENGTH
+            self.MIN_LENGTH, datetime.timedelta(seconds=limit) if limit else self.DEFAULT_LENGTH
         )
 
     #: Statuses of a run that has not been played; such runs are not ranked.
@@ -341,8 +438,8 @@ class RunPerson(models.Model):
 class RescueRankingConfig(models.Model):
     """Per-stage run counting, set on the Ranking page's Runs tab: how many of a team's best
     runs count (``best_n``) and whether they are added up or averaged after normalizing per
-    normalization group (``count_mode``). The stage's weight in the league's Overall ranking is
-    in ``documents.RankingSettings``.
+    normalization group (``count_mode``). How the stage counts in the league's Overall ranking is
+    in the league's Overall graph (``documents.graphs.overall``).
     """
 
     class Counting(models.TextChoices):
@@ -410,6 +507,144 @@ class RescuePublishedRound(models.Model):
         return f"{self.stage}: {self.round.name}"
 
 
+class RescueTileDesign(models.Model):
+    """A Line tile in the site library: a shipped picture or a drawing of shapes, its role (normal,
+    start, end; D89, D101), the per-tile ``links`` to rule set inputs
+    (``[{"input", "count"}]``) and the library rule sets it belongs to. Site level, not audited: it has
+    no tournament to log under (as the document types).
+
+    A tile that ships with the app has a ``bundled_id`` (the shipped file's stable id, never reused; the
+    name is editable and nothing looks a tile up by it), the ``bundled_version`` it was loaded at and the
+    ``bundled_hash`` of the content it was loaded with: a row whose content no longer hashes to it was
+    edited by an admin and a later load leaves it alone (D91; :mod:`rescue.maps.tile_library.library`).
+
+    ``shapes`` are the drawing (coloured lines and areas, in tile millimetres); ``edges`` the points
+    where its line meets the tile's edges, derived from them whenever the design is saved. A picture
+    has no shapes; its ``paths`` (``{"left": "right", ...}``, the committee's) say how its track joins
+    its sides and its ``edges`` are the middles of those sides. Rules: :mod:`rescue.maps.tile_library`.
+    """
+
+    class Kind(models.TextChoices):
+        PICTURE = "picture", "Picture"
+        DRAWING = "drawing", "Drawing"
+
+    class Role(models.TextChoices):
+        NORMAL = "normal", "Normal"
+        START = "start", "Start"
+        END = "end", "End"
+
+    name = models.CharField(max_length=120, unique=True)
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    role = models.CharField(max_length=16, choices=Role.choices, default=Role.NORMAL)
+    image = models.CharField(
+        max_length=80,
+        blank=True,
+        help_text="File name under static/images/rescue/line/tiles/ (a picture design).",
+    )
+    shapes = models.JSONField(default=list, blank=True)
+    edges = models.JSONField(default=list, blank=True)
+    links = models.JSONField(default=list, blank=True)
+    paths = models.JSONField(default=dict, blank=True)
+    rule_sets = models.ManyToManyField(
+        "rescue.RescueRuleSet",
+        blank=True,
+        related_name="tile_designs",
+        limit_choices_to={"tournament__isnull": True, "archived": False},
+    )
+    bundled_id = models.CharField(max_length=40, blank=True)
+    bundled_version = models.PositiveIntegerField(default=0)
+    bundled_hash = models.CharField(max_length=64, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["bundled_id"],
+                condition=~models.Q(bundled_id=""),
+                name="rescue_tiledesign_bundled_id_uniq",
+            )
+        ]
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def builtin(self) -> bool:
+        """Whether the tile ships with the app (it cannot be deleted)."""
+        return bool(self.bundled_id)
+
+    def clean(self):
+        super().clean()
+        from rescue.maps.tile_library import library
+
+        library.check(self)
+
+
+class RescueElementType(models.Model):
+    """An element type of the element library (spec D60 to D64, schema :mod:`rescue.elements`).
+
+    ``tournament`` NULL is the site library (read by every tournament, edited by site admins, not
+    audited); otherwise the row is the tournament's own copy of a site row (``source``, cleared when
+    that row is deleted, as for rule sets), edited by whoever may configure the league. A map embeds
+    the types it uses (R8-2): editing a row here never changes a map.
+
+    ``document`` is the type in the schema (:func:`rescue.elements.schema.validate_type`); ``league``,
+    ``group`` and ``name`` are columns copied from it by :meth:`set_document`, for the lists and the
+    unique name. ``floor_change`` is built in (:data:`rescue.elements.schema.BUILTIN_TYPES`) and has
+    no row.
+    """
+
+    class League(models.TextChoices):
+        LINE = "line", "Rescue Line"
+        MAZE = "maze", "Rescue Maze"
+
+    tournament = models.ForeignKey(
+        "core.Tournament",
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="rescue_element_types",
+    )
+    source = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="copies"
+    )
+    league = models.CharField(max_length=4, choices=League.choices)
+    group = models.CharField(max_length=120, blank=True)
+    name = models.CharField(max_length=120)
+    document = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["league", "group", "name", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tournament", "league", "group", "name"],
+                condition=models.Q(tournament__isnull=False),
+                name="rescue_elementtype_tournament_name_uniq",
+            ),
+            models.UniqueConstraint(
+                fields=["league", "group", "name"],
+                condition=models.Q(tournament__isnull=True),
+                name="rescue_elementtype_library_name_uniq",
+            ),
+        ]
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def is_library(self) -> bool:
+        return self.tournament_id is None
+
+    def set_document(self, document: dict) -> None:
+        """Take ``document`` (already valid) and the columns that mirror it; the caller saves."""
+        self.document = document
+        self.league, self.group, self.name = document["league"], document["group"], document["name"]
+
+
 from rescue.rules.models import (  # noqa: E402
     RescueRuleSet,
     RescueRuleSetVersion,
@@ -426,6 +661,8 @@ for _model, _path, _options in (
     (RescueMap, "stage__league__tournament", {}),
     # ``version`` is the optimistic-lock counter bumped on every save; logging it is noise.
     (RescueRun, "stage__league__tournament", {"exclude_fields": ["version"]}),
+    # Each assigned code is already logged on the run.
+    (RescueRunCounter, "stage__league__tournament", {"exclude_fields": ["last_sequence"]}),
     (RunPerson, "run__stage__league__tournament", {}),
     (RescuePublishing, "league__tournament", {}),
     (RescuePublishedRound, "stage__league__tournament", {}),
@@ -433,5 +670,7 @@ for _model, _path, _options in (
     (RescueRuleSet, "tournament", {"unscoped_rows": True}),
     (RescueRuleSetVersion, "rule_set__tournament", {"unscoped_rows": True}),
     (RescueStageRules, "stage__league__tournament", {}),
+    # NULL tournament: the site element library, which is not audited (as the rule set library).
+    (RescueElementType, "tournament", {"unscoped_rows": True}),
 ):
     audit_register(_model, tournament=_path, **_options)

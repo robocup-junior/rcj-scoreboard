@@ -249,7 +249,7 @@ class TestRecording:
         with unlogged_writes("test data: a fixed edit time"):
             Inspection.objects.filter(pk=inspection.pk).update(updated_at=stamp)
         page = html(inspector_client.get(robot_url(team, inspection=inspection.pk)))
-        assert "last updated 2026-06-28 08:30" in page
+        assert "last updated 28 Jun 2026 08:30 JST" in page
 
     def test_save_adopts_todays_untagged_photos_with_audit(
         self, inspector_client, profile, team, media_root

@@ -1,31 +1,14 @@
 """A document's question tree (``blocks``): its question types, id limits and shape check."""
 
+import re
+
 #: The question types of the team-facing form; a ``run`` question is review-only and rejected by
 #: ``validate_blocks_shape`` like any other unknown type.
 
-DOCUMENT_QUESTION_TYPES = frozenset(
-    {
-        "explanationOnly",
-        "input",
-        "select",
-        "choice",
-        "scale",
-        "picture",
-        "movie",
-        "pdf",
-        "zip",
-        "file",
-        "url",
-    }
-)
-#: ``file`` takes the formats and size the document allows (soccer documents);
-#: the others keep their fixed per-type rules.
-DOCUMENT_FILE_QUESTION_TYPES = frozenset({"picture", "movie", "pdf", "zip", "file"})
+DOCUMENT_QUESTION_TYPES = frozenset({"explanationOnly", "input", "choice", "scale", "file", "url"})
 
-#: Below this many reviewers who scored a given question, compute_document_scores
-#: falls back to a plain average; at or above it, the single highest and single
-#: lowest raw score are dropped before averaging (an "Olympic trim").
-MINIMUM_REVIEWER = 5
+#: A ``file`` question without ``max_file_mb`` accepts files up to this many megabytes.
+DEFAULT_MAX_FILE_MB = 20
 
 #: ``question_id`` is stored in ``CharField(max_length=64)`` columns
 #: (``SubmissionFile``/``SubmissionImage``) -- longer ids would pass on SQLite
@@ -64,9 +47,34 @@ def _choice_shape_errors(qprefix, question):
             errors.append(f"{qprefix}, option {k + 1}: 'team_id' must be a whole number.")
     if "import" in question and not isinstance(question["import"], dict):
         errors.append(f"{qprefix}: 'import' must be an object.")
+    if not isinstance(question.get("teams_as_options", False), bool):
+        errors.append(f"{qprefix}: 'teams_as_options' must be true or false.")
     max_choices = question.get("max_choices", 1)
     if isinstance(max_choices, bool) or not isinstance(max_choices, int) or max_choices < 1:
         errors.append(f"{qprefix}: 'max_choices' must be a whole number of at least 1.")
+    return errors
+
+
+def _file_shape_errors(qprefix, question):
+    """The shape errors of a ``file`` question: the extensions it accepts (at least one, typed
+    by the organizer), an optional size limit in MB and the most files a team may add."""
+    errors = []
+    formats = question.get("formats")
+    if (
+        not isinstance(formats, list)
+        or not formats
+        or not all(isinstance(f, str) and re.fullmatch(r"[a-z0-9]+", f) for f in formats)
+    ):
+        errors.append(
+            f"{qprefix}: 'file' questions require 'formats', a list of the allowed "
+            "extensions in lower case without a dot (for example ['pdf', 'png'])."
+        )
+    for key, minimum in (("max_file_mb", 1), ("max_files", 1)):
+        value = question.get(key)
+        if value is not None and (
+            isinstance(value, bool) or not isinstance(value, int) or value < minimum
+        ):
+            errors.append(f"{qprefix}: '{key}' must be a whole number of at least {minimum}.")
     return errors
 
 
@@ -78,7 +86,7 @@ def validate_blocks_shape(blocks):
     ``title`` + a ``questions`` array; every question needs a unique string
     ``question_id`` + a ``type`` in ``DOCUMENT_QUESTION_TYPES`` + ``title``,
     plus type-specific shape (``scale`` needs ``scale.least < scale.most``,
-    ``select`` needs a non-empty ``options`` array of ``{key, label}``).
+    ``file`` needs ``formats``, ``choice`` an ``options`` array of ``{key, label}``).
 
     Block/question ids are minted by whoever authors the JSON; any non-empty string of at most
     ``QUESTION_ID_MAX_LENGTH`` characters works.
@@ -154,25 +162,15 @@ def validate_blocks_shape(blocks):
                         "{'least': int, 'most': int} with least < most."
                     )
 
-            if qtype == "select":
-                options = question.get("options")
-                if not isinstance(options, list) or not options:
-                    errors.append(
-                        f"{qprefix}: 'select' questions require a non-empty 'options' array."
-                    )
-                else:
-                    for k, option in enumerate(options):
-                        if (
-                            not isinstance(option, dict)
-                            or not option.get("key")
-                            or not option.get("label")
-                        ):
-                            errors.append(
-                                f"{qprefix}, option {k + 1}: requires non-empty 'key' and 'label'."
-                            )
+            if qtype == "file":
+                errors += _file_shape_errors(qprefix, question)
 
             if qtype == "choice":
                 errors += _choice_shape_errors(qprefix, question)
+
+            hint = question.get("hint")
+            if hint is not None and not isinstance(hint, str):
+                errors.append(f"{qprefix}: 'hint' must be text.")
 
             max_length = question.get("max_length")
             if max_length is not None and (not isinstance(max_length, int) or max_length <= 0):

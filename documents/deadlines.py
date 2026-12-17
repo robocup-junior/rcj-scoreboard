@@ -22,6 +22,11 @@ AOE_LABEL = "AoE"
 AOE_VALUE = "aoe"
 #: The AoE entry of every zone list: ``(value, label)``.
 AOE_CHOICE = (AOE_VALUE, "Anywhere on Earth (UTC-12)")
+#: The tooltip of an AoE deadline; the page script adds the viewer's own reading to it.
+AOE_HELP = (
+    "AoE is Anywhere on Earth (UTC-12): the deadline passes once every place on Earth has "
+    "reached that date and time."
+)
 
 
 @cache
@@ -118,14 +123,16 @@ def deadline_text(deadline, zone, tournament) -> str:
 
 
 def deadline_html(deadline, zone, tournament):
-    """The deadline as a span the page script extends with the viewer's local reading."""
+    """The deadline as a span the page script extends with the viewer's local reading; an AoE
+    deadline explains AoE in its tooltip."""
     if not deadline:
         return ""
     offset = dj_timezone.localtime(deadline, zone_tz(zone, tournament)).utcoffset()
     return format_html(
-        '<span class="deadline" data-deadline="{}" data-zone-offset="{}">{}</span>',
+        '<span class="deadline" data-deadline="{}" data-zone-offset="{}"{}>{}</span>',
         deadline.isoformat(),
         int(offset.total_seconds() // 60),
+        format_html(' title="{}"', AOE_HELP) if zone == AOE_VALUE else "",
         deadline_text(deadline, zone, tournament),
     )
 
@@ -134,10 +141,10 @@ def deadline_shortcuts(tournament) -> list[dict]:
     """The deadline buttons of an item: ``[{"key", "label", "value", "zone", "past"}]``. Both give
     23:59 "Anywhere on Earth" (UTC-12) on the day: ``value`` is that wall time as a
     ``datetime-local`` string and ``zone`` is ``"aoe"``, so a hand-in made any time on the day is
-    on time for every team. "First day of the tournament" is its first day, "Two weeks before"
-    the day 14 days earlier. ``past``: that moment has already gone by."""
+    on time for every team. "First day of the tournament" is its first day, "Three weeks before"
+    the day 21 days earlier. ``past``: that moment has already gone by."""
     first_day = tournament.start_date
-    two_weeks_before = first_day - timedelta(days=14)
+    three_weeks_before = first_day - timedelta(weeks=3)
     now = datetime.now(UTC)
 
     def past(day):
@@ -152,11 +159,11 @@ def deadline_shortcuts(tournament) -> list[dict]:
             "past": past(first_day),
         },
         {
-            "key": "two_weeks_before",
-            "label": "Two weeks before",
-            "value": f"{two_weeks_before:%Y-%m-%d}T23:59",
+            "key": "three_weeks_before",
+            "label": "Three weeks before",
+            "value": f"{three_weeks_before:%Y-%m-%d}T23:59",
             "zone": "aoe",
-            "past": past(two_weeks_before),
+            "past": past(three_weeks_before),
         },
     ]
 

@@ -4,11 +4,14 @@ View as team, then see it on the status page and the Open view."""
 import json
 import re
 
+import pytest
 from playwright.sync_api import expect
 
 from core.tests.factories import TeamFactory
-from documents.models import Document, Submission
-from documents.tests.factories import document_of, seed_standard, tournament_type
+from documents.library import import_bundled
+from documents.models import Document, DocumentType, Submission
+from documents.tests.factories import add_document, document_of, seed_standard, tournament_type
+from documents.types import copy_to_tournament, type_differences
 from tests.browser.conftest import assert_no_console_errors
 from tests.browser.picklist import pick
 
@@ -57,15 +60,88 @@ def test_add_from_template_hand_in_as_team_and_review_page(host_page, smoke):
     assert_no_console_errors(page)
 
 
+def _no_two_overlap(boxes):
+    for i, (name_a, a) in enumerate(boxes):
+        for name_b, b in boxes[i + 1 :]:
+            apart = (
+                a["x"] + a["width"] <= b["x"] + 0.5
+                or b["x"] + b["width"] <= a["x"] + 0.5
+                or a["y"] + a["height"] <= b["y"] + 0.5
+                or b["y"] + b["height"] <= a["y"] + 0.5
+            )
+            assert apart, (name_a, a, name_b, b)
+
+
+@pytest.mark.parametrize("width", [1024, 768, 375])
+def test_the_question_row_of_the_block_builder_never_overlaps(host_page, smoke, width):
+    """Type button, title field, Required checkbox and label, and the move and remove buttons are
+    pairwise apart at every width (a view test cannot see layout)."""
+    import_bundled()
+    site = DocumentType.objects.get(tournament__isnull=True, name="Bill of materials (PDF upload)")
+    document = add_document(smoke.league, copy_to_tournament([site], smoke.tournament)[0])
+    page = host_page
+    page.set_viewport_size({"width": width, "height": 800})
+    page.goto(f"/t/{smoke.tournament.slug}/leagues/SMK/documents/{document.pk}/?tab=blocks")
+    card = page.locator(".document-question-card").first
+    parts = {
+        "type": card.locator("[data-question-type] button").first,
+        "title": card.locator("[data-question-title]"),
+        "required box": card.locator("[data-question-required]"),
+        "required label": card.locator("[data-question-required-wrap] label"),
+        "up": card.locator("[data-move-question='-1']"),
+        "down": card.locator("[data-move-question='1']"),
+        "remove": card.locator("[data-remove-question]"),
+    }
+    _no_two_overlap([(name, part.bounding_box()) for name, part in parts.items()])
+
+
+@pytest.mark.parametrize(
+    ("name", "explicit_weight"),
+    [
+        ("Bill of materials (PDF upload)", False),
+        ("Team description paper", False),
+        ("Bill of materials (PDF upload)", True),
+    ],
+)
+def test_a_plain_save_leaves_a_document_equal_to_its_shipped_template(
+    host_page, smoke, name, explicit_weight
+):
+    """Saving the editor without touching a block must not turn the document into a changed one:
+    the builder adds no key the template lacks (a saved ``max_files`` of 1 and a default block
+    ``weight`` once did), and a template that states the default weight still matches."""
+    import_bundled()
+    site = DocumentType.objects.get(tournament__isnull=True, name=name)
+    copy = copy_to_tournament([site], smoke.tournament)[0]
+    if explicit_weight:
+        for block in copy.blocks:
+            block["weight"] = 1
+        copy.save()
+    document = add_document(smoke.league, copy)
+    assert type_differences(document) == []
+
+    page = host_page
+    page.goto(f"/t/{smoke.tournament.slug}/leagues/SMK/documents/{document.pk}/?tab=blocks")
+    page.get_by_role("button", name="Save", exact=True).click()
+    page.wait_for_url(re.compile(rf"/t/{smoke.tournament.slug}/documents/(\?.*)?(#.*)?$"))
+    document.refresh_from_db()
+    assert type_differences(document) == []
+    assert_no_console_errors(page)
+
+
 def test_the_deadline_bar_counts_the_ticks_and_the_shortcut_fills_it(host_page, smoke):
     page = host_page
     seed_standard(smoke.league)
     page.goto(f"/t/{smoke.tournament.slug}/documents/")
-    apply = page.get_by_role("button", name=re.compile("Set on the ticked rows"))
+    apply = page.get_by_role("button", name=re.compile("Set deadline"))
     expect(apply).to_be_disabled()
+    defaults = page.get_by_label("Use the deadline above for new documents in SMK")
+    defaults.check()
+    expect(apply).to_have_text("Set deadline (1)")
+    expect(apply).to_be_enabled()
+    defaults.uncheck()
     page.get_by_label("Tick every document of SMK").check()
-    expect(apply).to_have_text("Set on the ticked rows (3)")
-    page.get_by_role("button", name="Two weeks before").click()
+    expect(apply).to_have_text("Set deadline (3)")
+    page.get_by_role("button", name="Three weeks before").click()
     expect(page.locator("#bar-time")).to_have_value("23:59")
     apply.click()
     page.wait_for_url("**/documents/")

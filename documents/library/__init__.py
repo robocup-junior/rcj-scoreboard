@@ -2,17 +2,21 @@
 
 The file is ``{"version": 1, "templates": [{...}]}``; each template carries the ``DocumentType``
 fields in ``FIELDS``. An import is all or nothing: every problem in the file is reported and
-nothing is written. Templates are matched by (name, year, audience); a match is updated, anything
-else is added. Tournament copies and documents are never touched.
+nothing is written. A template carries its ``uid`` (the stable identity scoring graphs and tournament
+copies follow). Templates are matched by ``uid`` first, then by (name, year, audience); a match is
+updated and keeps its own ``uid``, anything else is added. Tournament copies and documents are
+never touched.
 """
 
 import json
+import uuid
 from pathlib import Path
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
 
 from core.richtext import sanitize_host_html
+from documents.library.legacy import SETTING_FIELDS, upgrade_blocks
 from documents.models import DocumentType
 from documents.rubric import validate_review_blocks_payload
 
@@ -25,9 +29,6 @@ FIELDS = {
     "year": int,
     "audience": str,
     "description": str,
-    "hand_in": str,
-    "formats": list,
-    "max_file_mb": int,
     "max_length": int,
     "requirement": str,
     "counts_toward_ranking": bool,
@@ -39,7 +40,9 @@ FIELDS = {
     "rubric": list,
     "scoring": dict,
 }
-NULLABLE = {"year", "max_file_mb", "max_length"}
+NULLABLE = {"year", "max_length"}
+#: Besides ``FIELDS``: the template's identity, optional in a file (a new template then gets one).
+UID = "uid"
 MAX_BYTES = 2 * 1024 * 1024
 
 
@@ -56,7 +59,10 @@ def export_library() -> dict:
     rows = DocumentType.objects.filter(tournament__isnull=True).order_by("year", "audience", "name")
     return {
         "version": VERSION,
-        "templates": [{field: getattr(row, field) for field in FIELDS} for row in rows.iterator()],
+        "templates": [
+            {UID: str(row.uid), **{field: getattr(row, field) for field in FIELDS}}
+            for row in rows.iterator()
+        ],
     }
 
 
@@ -81,7 +87,17 @@ def _check(index, entry) -> tuple[DocumentType | None, list[str]]:
     name = entry.get("name")
     if isinstance(name, str) and name.strip():
         label = f"Template {index} ({name.strip()})"
-    errors = [f"{label}: unknown field {key!r}." for key in entry if key not in FIELDS]
+    if any(field in entry for field in SETTING_FIELDS):
+        # A file from before upload settings moved into the question.
+        formats, size = entry.get("formats"), entry.get("max_file_mb")
+        entry = {key: value for key, value in entry.items() if key not in SETTING_FIELDS}
+        if "blocks" in entry:
+            entry["blocks"] = upgrade_blocks(
+                entry["blocks"],
+                formats if isinstance(formats, list) else None,
+                size if isinstance(size, int) else None,
+            )
+    errors = [f"{label}: unknown field {key!r}." for key in entry if key not in FIELDS | {UID: str}]
     errors += [
         f"{label}: {field!r} has the wrong type."
         for field in FIELDS
@@ -89,9 +105,13 @@ def _check(index, entry) -> tuple[DocumentType | None, list[str]]:
     ]
     if not isinstance(name, str) or not name.strip():
         errors.append(f"{label}: a name is required.")
+    try:
+        uid = uuid.UUID(entry[UID]) if UID in entry else uuid.uuid4()
+    except ValueError, TypeError, AttributeError:
+        errors.append(f"{label}: {UID!r} is not a valid id.")
     if errors:
         return None, errors
-    row = DocumentType(**{key: value for key, value in entry.items() if key in FIELDS})
+    row = DocumentType(uid=uid, **{key: value for key, value in entry.items() if key in FIELDS})
     row.name = row.name.strip()
     # Hosts' pages show these as markup: a file is sanitized like the editor's own input.
     row.description = sanitize_host_html(row.description)
@@ -100,7 +120,7 @@ def _check(index, entry) -> tuple[DocumentType | None, list[str]]:
             if isinstance(question, dict) and isinstance(question.get("description"), str):
                 question["description"] = sanitize_host_html(question["description"])
     try:
-        row.full_clean(exclude=["tournament", "source"])
+        row.full_clean(exclude=["tournament", "source", UID])
     except ValidationError as error:
         for field, messages in error.message_dict.items():
             errors += [f"{label}: {field}: {message}" for message in messages]
@@ -121,7 +141,7 @@ def parse(raw: bytes | str) -> list[DocumentType]:
     entries = data.get("templates")
     if not isinstance(entries, list) or not entries:
         raise LibraryFileError(["The file has no templates."])
-    rows, errors, seen = [], [], set()
+    rows, errors, seen, uids = [], [], set(), set()
     for index, entry in enumerate(entries, start=1):
         row, problems = _check(index, entry)
         errors += problems
@@ -131,7 +151,10 @@ def parse(raw: bytes | str) -> list[DocumentType]:
                 errors.append(
                     f"Template {index} ({row.name}): the same name, year and audience appear twice."
                 )
+            if row.uid in uids:
+                errors.append(f"Template {index} ({row.name}): the same id appears twice.")
             seen.add(key)
+            uids.add(row.uid)
             rows.append(row)
     if errors:
         raise LibraryFileError(errors)
@@ -142,14 +165,21 @@ def parse(raw: bytes | str) -> list[DocumentType]:
 def import_library(raw: bytes | str) -> tuple[int, int]:
     """Add or update the site templates of a file; ``(added, updated)``."""
     added = updated = 0
-    for row in parse(raw):
-        existing = (
-            DocumentType.objects.filter(
-                tournament__isnull=True, name=row.name, year=row.year, audience=row.audience
+    site = DocumentType.objects.filter(tournament__isnull=True).order_by("id")
+    rows = parse(raw)
+    # Every uid match first, so a row that matches by name never takes a template a later row
+    # matches by uid (a site template takes exactly one file row).
+    by_uid = {t.uid: t for t in site.filter(uid__in=[r.uid for r in rows])}
+    taken = {t.pk for t in by_uid.values()}
+    for row in rows:
+        existing = by_uid.get(row.uid)
+        if existing is None:
+            existing = (
+                site.exclude(pk__in=taken)
+                .filter(name=row.name, year=row.year, audience=row.audience)
+                .first()
             )
-            .order_by("id")
-            .first()
-        )
+            taken |= {existing.pk} if existing else set()
         if existing is None:
             row.save()
             added += 1

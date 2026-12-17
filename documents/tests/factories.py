@@ -153,8 +153,8 @@ def _rubric(title, key, questions, levels, binary=()):
 
 
 class DocumentTypeFactory(factory.django.DjangoModelFactory):
-    """A site template (no tournament) of one kind: a form (the default), ``hand_in="file"`` or
-    ``"link"``. The kinds below are the ones the feature tests need."""
+    """A site template (no tournament): a one-question form by default. The kinds below are the
+    ones the feature tests need."""
 
     class Meta:
         model = "documents.DocumentType"
@@ -162,7 +162,6 @@ class DocumentTypeFactory(factory.django.DjangoModelFactory):
     name = factory.Sequence(lambda n: f"Template {n}")
     year = 2026
     audience = "soccer"
-    hand_in = "form"
     requirement = "optional"
     blocks = factory.LazyAttribute(
         lambda t: [
@@ -199,9 +198,6 @@ class PosterTypeFactory(DocumentTypeFactory):
     """Optional PDF upload (20 MB), ranked."""
 
     name = "Poster (PDF upload)"
-    hand_in = "file"
-    formats = ["pdf"]
-    max_file_mb = 20
     counts_toward_ranking = True
     blocks = [
         {
@@ -210,6 +206,8 @@ class PosterTypeFactory(DocumentTypeFactory):
             "questions": [
                 {
                     "type": "file",
+                    "formats": ["pdf"],
+                    "max_file_mb": 20,
                     "title": "Poster as a PDF",
                     "required": True,
                     "question_id": "file",
@@ -232,7 +230,6 @@ class VideoTypeFactory(DocumentTypeFactory):
     """Optional link, ranked, graded 0 or 1."""
 
     name = "Short-form video"
-    hand_in = "link"
     counts_toward_ranking = True
     blocks = [
         {
@@ -286,8 +283,6 @@ SITE_KINDS = {
     "video": VideoTypeFactory,
     "community_award": CommunityAwardTypeFactory,
 }
-#: What a standard document used to be worth in points; seed_standard turns them into weights.
-STANDARD_POINTS = {"tdp": 7, "poster": 5, "video": 1}
 
 
 def site_type(key):
@@ -357,35 +352,9 @@ def seed_item(league, key, tournament=None, deadline=None):
 
 
 def seed_standard(league):
-    """The standard soccer documents (TDP, poster upload, video) in ``league``, with the
-    weights of their points share. Returns how many were created."""
-    from decimal import ROUND_HALF_UP, Decimal
-
-    from documents.models import Document
-
-    created = sum(seed_item(league, key)[1] for key in ("tdp", "poster", "video"))
-    counting = [
-        d
-        for d in Document.objects.filter(league=league, counts_toward_ranking=True).order_by(
-            "order", "id"
-        )
-        if not d.is_unscored
-    ]
-    points = {d.pk: STANDARD_POINTS[key_of(d)] for d in counting}
-    total = sum(points.values())
-    given = Decimal(0)
-    for index, d in enumerate(counting):
-        last = index == len(counting) - 1
-        d.ranking_weight = (
-            Decimal(100) - given
-            if last
-            else (Decimal(points[d.pk]) / total * 100).quantize(
-                Decimal("0.01"), rounding=ROUND_HALF_UP
-            )
-        )
-        given += d.ranking_weight
-        d.save(update_fields=["ranking_weight"])
-    return created
+    """The standard soccer documents (TDP, poster upload, video) in ``league``. Returns how many
+    were created."""
+    return sum(seed_item(league, key)[1] for key in ("tdp", "poster", "video"))
 
 
 def key_of(document):
@@ -416,14 +385,15 @@ SCALE_QUESTION = {
 }
 SELECT_QUESTION = {
     "question_id": "q_select",
-    "type": "select",
+    "type": "choice",
     "title": "Team category",
     "required": True,
     "options": [{"key": "junior", "label": "Junior"}, {"key": "senior", "label": "Senior"}],
 }
 PDF_QUESTION = {
     "question_id": "q_pdf",
-    "type": "pdf",
+    "type": "file",
+    "formats": ["pdf"],
     "title": "Team description PDF",
     "required": True,
 }

@@ -2,15 +2,11 @@
   "version": 1,
   "templates": [
     {
+      "uid": "36fffb9d-974e-56da-a576-b4c757564eee",
       "name": "Bill of materials (PDF upload)",
       "year": 2026,
       "audience": "",
       "description": "<p>The bill of materials every team submits listing the major components and materials of its robot: component name or part number, supplier or source (including PCBs and machined parts), status (new or reused), kit or custom-built, and price; software tools, libraries and AI models with their authors. The organisers' Excel template (Rescue 2026) has a hardware and a software sheet with the same columns. It has no rubric.</p><p>The simpler variant for organisers who only want the filled-in sheet exported as a PDF.</p><p>Source: https://robocup-junior.github.io/general-rules/main/general-rules.html (2026)</p><p>Guide: https://rescue.rcj.cloud/events/2026/Rules/BOM_Template.xlsx</p>",
-      "hand_in": "file",
-      "formats": [
-        "pdf"
-      ],
-      "max_file_mb": 20,
       "max_length": null,
       "requirement": "optional",
       "counts_toward_ranking": false,
@@ -25,10 +21,14 @@
           "block_id": "main",
           "questions": [
             {
-              "type": "pdf",
+              "type": "file",
               "title": "Bill of materials (PDF)",
               "required": true,
-              "question_id": "file"
+              "question_id": "file",
+              "formats": [
+                "pdf"
+              ],
+              "max_file_mb": 20
             }
           ]
         }
@@ -37,13 +37,11 @@
       "scoring": {}
     },
     {
+      "uid": "0db338a2-1ad3-554d-b3ad-a3bc6f4a9b3d",
       "name": "Technical demonstration video",
       "year": 2026,
       "audience": "onstage",
       "description": "<p>The OnStage Technical Demonstration Video: a recorded demonstration of at most 6 minutes (longer videos are cut), in English, showing the robots without costumes and the four chosen features. It is a technical video, not a performance video. Worth 15% of the total score. OnStage scoresheets carry a mark range per category with examples of how high marks may be achieved, not point bands, so each rubric question here is a plain mark from 0 to the category maximum.</p><p>Source: https://drive.google.com/file/d/1jvwE1jxAhvRmbydkWktdPckta_eg8yQ-/view?usp=sharing (2026)</p><p>Guide: https://robocup-junior.github.io/onstage-rules/main/onstage_rules.html (section 7.1) and https://robocup-junior.github.io/onstage/resources/teams/rules_supplementary.html</p>",
-      "hand_in": "form",
-      "formats": [],
-      "max_file_mb": null,
       "max_length": null,
       "requirement": "required",
       "counts_toward_ranking": true,
@@ -57,10 +55,14 @@
           "block_id": "video",
           "questions": [
             {
-              "type": "movie",
+              "type": "file",
               "title": "Technical demonstration video (.mp4, at most 6 minutes, in English, robots shown without costumes)",
               "required": true,
-              "question_id": "video_file"
+              "question_id": "video_file",
+              "formats": [
+                "mp4"
+              ],
+              "max_file_mb": 500
             }
           ]
         },
@@ -139,15 +141,11 @@
       "scoring": {}
     },
     {
+      "uid": "bc02fdba-f7bd-5b0d-92d2-83f5ec5aeb38",
       "name": "Technical demonstration video (video upload)",
       "year": 2026,
       "audience": "onstage",
       "description": "<p>The OnStage Technical Demonstration Video: a recorded demonstration of at most 6 minutes (longer videos are cut), in English, showing the robots without costumes and the four chosen features. It is a technical video, not a performance video. Worth 15% of the total score. OnStage scoresheets carry a mark range per category with examples of how high marks may be achieved, not point bands, so each rubric question here is a plain mark from 0 to the category maximum.</p><p>The simpler variant for organisers who only want the video file: one file upload, the same rubric.</p><p>Source: https://drive.google.com/file/d/1jvwE1jxAhvRmbydkWktdPckta_eg8yQ-/view?usp=sharing (2026)</p><p>Guide: https://robocup-junior.github.io/onstage-rules/main/onstage_rules.html (section 7.1) and https://robocup-junior.github.io/onstage/resources/teams/rules_supplementary.html</p>",
-      "hand_in": "file",
-      "formats": [
-        "mp4"
-      ],
-      "max_file_mb": 500,
       "max_length": null,
       "requirement": "optional",
       "counts_toward_ranking": true,
@@ -164,7 +162,11 @@
               "type": "file",
               "title": "Technical demonstration video (video file)",
               "required": true,
-              "question_id": "file"
+              "question_id": "file",
+              "formats": [
+                "mp4"
+              ],
+              "max_file_mb": 500
             }
           ]
         }
@@ -213,13 +215,11 @@
       "scoring": {}
     },
     {
+      "uid": "e416ef1b-bac2-5a67-acde-803c7886ca64",
       "name": "Technical description poster",
       "year": 2026,
       "audience": "onstage",
       "description": "<p>The OnStage Technical Description Poster (digital copy as a PDF of 10 MB or less, in English; also printed at A1): it explains the technology used, the four chosen features and the robots' software and hardware. Worth 15% of the total score. OnStage scoresheets carry a mark range per category with examples of how high marks may be achieved, not point bands, so each rubric question here is a plain mark from 0 to the category maximum.</p><p>Source: https://drive.google.com/file/d/1jvwE1jxAhvRmbydkWktdPckta_eg8yQ-/view?usp=sharing (2026)</p><p>Guide: https://robocup-junior.github.io/onstage-rules/main/onstage_rules.html (section 7.2)</p>",
-      "hand_in": "form",
-      "formats": [],
-      "max_file_mb": null,
       "max_length": null,
       "requirement": "required",
       "counts_toward_ranking": true,
@@ -251,10 +251,19 @@
               "question_id": "performance"
             },
             {
-              "type": "picture",
+              "type": "file",
               "title": "Performance storyboard or annotated pictures",
               "required": false,
-              "question_id": "storyboard"
+              "question_id": "storyboard",
+              "formats": [
+                "png",
+                "jpg",
+                "jpeg",
+                "gif",
+                "webp",
+                "bmp"
+              ],
+              "max_file_mb": 5
             }
           ]
         },
@@ -299,22 +308,49 @@
               "question_id": "technology"
             },
             {
-              "type": "picture",
+              "type": "file",
               "title": "System diagram of the systems and robot(s) under development at various stages",
               "required": false,
-              "question_id": "system_diagram"
+              "question_id": "system_diagram",
+              "formats": [
+                "png",
+                "jpg",
+                "jpeg",
+                "gif",
+                "webp",
+                "bmp"
+              ],
+              "max_file_mb": 5
             },
             {
-              "type": "picture",
+              "type": "file",
               "title": "Interconnection of robots (network connection diagram, exploded views, ...)",
               "required": false,
-              "question_id": "interconnection"
+              "question_id": "interconnection",
+              "formats": [
+                "png",
+                "jpg",
+                "jpeg",
+                "gif",
+                "webp",
+                "bmp"
+              ],
+              "max_file_mb": 5
             },
             {
-              "type": "picture",
+              "type": "file",
               "title": "Flowchart of the performance (Robot A triggers Robot B, ...)",
               "required": false,
-              "question_id": "flowchart"
+              "question_id": "flowchart",
+              "formats": [
+                "png",
+                "jpg",
+                "jpeg",
+                "gif",
+                "webp",
+                "bmp"
+              ],
+              "max_file_mb": 5
             },
             {
               "type": "input",
@@ -347,10 +383,14 @@
               "question_id": "links"
             },
             {
-              "type": "pdf",
+              "type": "file",
               "title": "Poster (PDF, 10 MB or less), in English",
               "required": true,
-              "question_id": "poster_file"
+              "question_id": "poster_file",
+              "formats": [
+                "pdf"
+              ],
+              "max_file_mb": 20
             }
           ]
         }
@@ -391,13 +431,11 @@
       "scoring": {}
     },
     {
+      "uid": "a77a4d86-de65-5f54-81af-d46ce941036d",
       "name": "Technical description poster (Entry)",
       "year": 2026,
       "audience": "onstage",
       "description": "<p>The OnStage Entry poster (regional events only; there is no Entry league at the international event): a PDF of 10 MB or less, also printed at A1, describing the two chosen features. Worth 10 of the 100 Entry points. OnStage scoresheets carry a mark range per category with examples of how high marks may be achieved, not point bands, so each rubric question here is a plain mark from 0 to the category maximum.</p><p>Source: https://drive.google.com/file/d/1z-9gh19NHSSi0e6KRTbU8wYU489_zlHw/view?usp=sharing (2026)</p><p>Guide: https://robocup-junior.github.io/onstage-rules/main/onstage_entry_rules.html (section 5)</p>",
-      "hand_in": "form",
-      "formats": [],
-      "max_file_mb": null,
       "max_length": null,
       "requirement": "required",
       "counts_toward_ranking": true,
@@ -459,16 +497,34 @@
           "block_id": "development",
           "questions": [
             {
-              "type": "picture",
+              "type": "file",
               "title": "Annotated picture of the development process",
               "required": false,
-              "question_id": "dev_picture1"
+              "question_id": "dev_picture1",
+              "formats": [
+                "png",
+                "jpg",
+                "jpeg",
+                "gif",
+                "webp",
+                "bmp"
+              ],
+              "max_file_mb": 5
             },
             {
-              "type": "picture",
+              "type": "file",
               "title": "Second annotated picture of the development process",
               "required": false,
-              "question_id": "dev_picture2"
+              "question_id": "dev_picture2",
+              "formats": [
+                "png",
+                "jpg",
+                "jpeg",
+                "gif",
+                "webp",
+                "bmp"
+              ],
+              "max_file_mb": 5
             }
           ]
         },
@@ -477,10 +533,14 @@
           "block_id": "poster",
           "questions": [
             {
-              "type": "pdf",
+              "type": "file",
               "title": "Poster (PDF, 10 MB or less)",
               "required": true,
-              "question_id": "poster_file"
+              "question_id": "poster_file",
+              "formats": [
+                "pdf"
+              ],
+              "max_file_mb": 20
             }
           ]
         }
@@ -521,15 +581,11 @@
       "scoring": {}
     },
     {
+      "uid": "0ba9934d-3c9a-562e-8493-486e8061f541",
       "name": "Technical description poster (Entry) (PDF upload)",
       "year": 2026,
       "audience": "onstage",
       "description": "<p>The OnStage Entry poster (regional events only; there is no Entry league at the international event): a PDF of 10 MB or less, also printed at A1, describing the two chosen features. Worth 10 of the 100 Entry points. OnStage scoresheets carry a mark range per category with examples of how high marks may be achieved, not point bands, so each rubric question here is a plain mark from 0 to the category maximum.</p><p>The simpler variant for organisers who only want the poster as a PDF: one file upload, the same rubric.</p><p>Source: https://drive.google.com/file/d/1z-9gh19NHSSi0e6KRTbU8wYU489_zlHw/view?usp=sharing (2026)</p><p>Guide: https://robocup-junior.github.io/onstage-rules/main/onstage_entry_rules.html (section 5)</p>",
-      "hand_in": "file",
-      "formats": [
-        "pdf"
-      ],
-      "max_file_mb": 10,
       "max_length": null,
       "requirement": "optional",
       "counts_toward_ranking": true,
@@ -546,7 +602,11 @@
               "type": "file",
               "title": "Technical description poster (Entry) (poster as a PDF)",
               "required": true,
-              "question_id": "file"
+              "question_id": "file",
+              "formats": [
+                "pdf"
+              ],
+              "max_file_mb": 10
             }
           ]
         }
@@ -587,15 +647,11 @@
       "scoring": {}
     },
     {
+      "uid": "2c96a690-eb0d-59dd-8e6a-97c8cf7bcb43",
       "name": "Technical description poster (PDF upload)",
       "year": 2026,
       "audience": "onstage",
       "description": "<p>The OnStage Technical Description Poster (digital copy as a PDF of 10 MB or less, in English; also printed at A1): it explains the technology used, the four chosen features and the robots' software and hardware. Worth 15% of the total score. OnStage scoresheets carry a mark range per category with examples of how high marks may be achieved, not point bands, so each rubric question here is a plain mark from 0 to the category maximum.</p><p>The simpler variant for organisers who only want the poster as a PDF: one file upload, the same rubric.</p><p>Source: https://drive.google.com/file/d/1jvwE1jxAhvRmbydkWktdPckta_eg8yQ-/view?usp=sharing (2026)</p><p>Guide: https://robocup-junior.github.io/onstage-rules/main/onstage_rules.html (section 7.2)</p>",
-      "hand_in": "file",
-      "formats": [
-        "pdf"
-      ],
-      "max_file_mb": 10,
       "max_length": null,
       "requirement": "optional",
       "counts_toward_ranking": true,
@@ -612,7 +668,11 @@
               "type": "file",
               "title": "Technical description poster (poster as a PDF)",
               "required": true,
-              "question_id": "file"
+              "question_id": "file",
+              "formats": [
+                "pdf"
+              ],
+              "max_file_mb": 10
             }
           ]
         }
@@ -653,20 +713,11 @@
       "scoring": {}
     },
     {
+      "uid": "df9c7000-2d4b-5ff0-b66b-15b2e2a4c532",
       "name": "Poster (Line & Maze)",
       "year": 2026,
       "audience": "rescue",
       "description": "<p>The team poster of Rescue Line and Rescue Maze (one shared set), at most A1 (60 x 84 cm), graded 0-6 on each key element. It counts 20% of the rubrics score. Teams submit a poster file before the competition and bring a physical poster. Rescue rules 2026, section 6.1: the rubrics score is 0.6 x TDP + 0.2 x video + 0.2 x poster, each divided by the best team's.</p><p>Source: https://rescue.rcj.cloud/events/2026/Rules/Line&amp;Maze_Poster_Rubrics_RCJ_Rescue_2026.pdf (2026)</p><p>Guide: https://rescue.rcj.cloud/events/2026/Rules/RCJRescueLine2026-final.pdf, section 7.3</p>",
-      "hand_in": "form",
-      "formats": [
-        "pdf",
-        "png",
-        "jpg",
-        "webp",
-        "mp4",
-        "zip"
-      ],
-      "max_file_mb": 10,
       "max_length": null,
       "requirement": "required",
       "counts_toward_ranking": true,
@@ -681,10 +732,14 @@
           "block_id": "poster",
           "questions": [
             {
-              "type": "pdf",
+              "type": "file",
               "title": "Poster (PDF), at most A1 (60 x 84 cm)",
               "required": true,
-              "question_id": "poster_file"
+              "question_id": "poster_file",
+              "formats": [
+                "pdf"
+              ],
+              "max_file_mb": 20
             }
           ]
         }
@@ -803,20 +858,11 @@
       }
     },
     {
+      "uid": "dbfde8da-23be-588c-bf7e-a2f56058218e",
       "name": "Poster (Simulation)",
       "year": 2026,
       "audience": "rescue",
       "description": "<p>The team poster of Rescue Simulation, at most A1 (60 x 84 cm), graded 0-6 on each key element. It counts 20% of the rubrics score. Teams submit a poster file before the competition and bring a physical poster. Rescue rules 2026, section 6.1: the rubrics score is 0.6 x TDP + 0.2 x video + 0.2 x poster, each divided by the best team's.</p><p>Source: https://rescue.rcj.cloud/events/2026/Rules/Simulation_Poster_Rubrics_RCJ_Rescue_2026.pdf (2026)</p><p>Guide: https://rescue.rcj.cloud/events/2026/Rules/RCJRescueSimulation2026-final.pdf, section 7.3</p>",
-      "hand_in": "form",
-      "formats": [
-        "pdf",
-        "png",
-        "jpg",
-        "webp",
-        "mp4",
-        "zip"
-      ],
-      "max_file_mb": 10,
       "max_length": null,
       "requirement": "required",
       "counts_toward_ranking": true,
@@ -831,10 +877,14 @@
           "block_id": "poster",
           "questions": [
             {
-              "type": "pdf",
+              "type": "file",
               "title": "Poster (PDF), at most A1 (60 x 84 cm)",
               "required": true,
-              "question_id": "poster_file"
+              "question_id": "poster_file",
+              "formats": [
+                "pdf"
+              ],
+              "max_file_mb": 20
             }
           ]
         }
@@ -957,15 +1007,11 @@
       }
     },
     {
+      "uid": "5de7455e-a844-5c20-a477-f9ae5708574c",
       "name": "Presentation video",
       "year": 2026,
       "audience": "rescue",
       "description": "<p>The presentation video of Rescue Line, Maze and Simulation (one shared rubric): 5 to 7 minutes, in English, .mp4 up to 500 MB (only the first 7 minutes count). It counts 20% of the rubrics score. Rescue rules 2026, section 6.1: the rubrics score is 0.6 x TDP + 0.2 x video + 0.2 x poster, each divided by the best team's.</p><p>Source: https://rescue.rcj.cloud/events/2026/Rules/Presentation_Video_Rubrics_RCJ_Rescue_2026.pdf (2026)</p><p>Guide: https://rescue.rcj.cloud/events/2026/Rules/Presentation_Video_Guideline_RCJ_Rescue_2026.pdf</p>",
-      "hand_in": "form",
-      "formats": [
-        "mp4"
-      ],
-      "max_file_mb": 500,
       "max_length": null,
       "requirement": "required",
       "counts_toward_ranking": true,
@@ -980,10 +1026,14 @@
           "block_id": "video",
           "questions": [
             {
-              "type": "movie",
+              "type": "file",
               "title": "Presentation video (.mp4, up to 500 MB, 5 to 7 minutes, in English)",
               "required": true,
-              "question_id": "video_file"
+              "question_id": "video_file",
+              "formats": [
+                "mp4"
+              ],
+              "max_file_mb": 500
             }
           ]
         }
@@ -1142,15 +1192,11 @@
       }
     },
     {
+      "uid": "940c557f-90a4-59b3-a9a0-f34518cae748",
       "name": "Technical description paper (Line & Maze)",
       "year": 2026,
       "audience": "rescue",
       "description": "<p>The technical description paper of Rescue Line and Rescue Maze (one shared set), graded 0-6 on each key element. It counts 60% of the rubrics score. Teams fill in the organiser's web form or follow the PDF template (maximum 10 pages from abstract to conclusion); a paper that does not follow it scores 0. Rescue rules 2026, section 6.1: the rubrics score is 0.6 x TDP + 0.2 x video + 0.2 x poster, each divided by the best team's.</p><p>Source: https://rescue.rcj.cloud/events/2026/Rules/Line&amp;Maze_TDP_Rubrics_RCJ_Rescue_2026.pdf (2026)</p><p>Guide: https://rescue.rcj.cloud/events/2026/Rules/TDP_Template_Line_Maze.docx</p>",
-      "hand_in": "form",
-      "formats": [
-        "pdf"
-      ],
-      "max_file_mb": 50,
       "max_length": null,
       "requirement": "required",
       "counts_toward_ranking": true,
@@ -1901,15 +1947,11 @@
       }
     },
     {
+      "uid": "8de42656-ba10-5c2b-952a-e8107bed57a4",
       "name": "Technical description paper (Simulation)",
       "year": 2026,
       "audience": "rescue",
       "description": "<p>The technical description paper of Rescue Simulation, graded 0-6 on each key element. It counts 60% of the rubrics score. Teams fill in the organiser's web form or follow the PDF template (maximum 10 pages from abstract to conclusion); a paper that does not follow it scores 0. Rescue rules 2026, section 6.1: the rubrics score is 0.6 x TDP + 0.2 x video + 0.2 x poster, each divided by the best team's.</p><p>Source: https://rescue.rcj.cloud/events/2026/Rules/Simulation_TDP_Rubrics_RCJ_Rescue_2026.pdf (2026)</p><p>Guide: https://rescue.rcj.cloud/events/2026/Rules/TDP_Template_Sim.docx</p>",
-      "hand_in": "form",
-      "formats": [
-        "pdf"
-      ],
-      "max_file_mb": null,
       "max_length": null,
       "requirement": "required",
       "counts_toward_ranking": true,
@@ -2674,13 +2716,11 @@
       }
     },
     {
+      "uid": "2042da8b-82ba-5423-8b0b-e0480a405951",
       "name": "Poster",
       "year": 2026,
       "audience": "soccer",
       "description": "<p>The Soccer team poster (at most A1, 70.7 cm high x 100 cm wide, landscape, all text in English), graded Developing 0, Satisfactory 1, Proficient 3, Excellent 5. Teams also present it at the poster session; the Presentation item is judged there.</p><p>Source: https://robocup-junior.github.io/soccer-rules/master/scoring.html (2026)</p><p>Guide: https://github.com/robocup-junior/awesome-rcj-soccer (past posters)</p>",
-      "hand_in": "form",
-      "formats": [],
-      "max_file_mb": null,
       "max_length": null,
       "requirement": "required",
       "counts_toward_ranking": true,
@@ -2742,10 +2782,19 @@
               "question_id": "results"
             },
             {
-              "type": "picture",
+              "type": "file",
               "title": "Graph or table of test results",
               "required": false,
-              "question_id": "results_fig"
+              "question_id": "results_fig",
+              "formats": [
+                "png",
+                "jpg",
+                "jpeg",
+                "gif",
+                "webp",
+                "bmp"
+              ],
+              "max_file_mb": 5
             }
           ]
         },
@@ -2754,16 +2803,34 @@
           "block_id": "photos",
           "questions": [
             {
-              "type": "picture",
+              "type": "file",
               "title": "Original or properly licensed photo or image (labeled and cited)",
               "required": false,
-              "question_id": "photo1"
+              "question_id": "photo1",
+              "formats": [
+                "png",
+                "jpg",
+                "jpeg",
+                "gif",
+                "webp",
+                "bmp"
+              ],
+              "max_file_mb": 5
             },
             {
-              "type": "picture",
+              "type": "file",
               "title": "Second photo or image (labeled and cited)",
               "required": false,
-              "question_id": "photo2"
+              "question_id": "photo2",
+              "formats": [
+                "png",
+                "jpg",
+                "jpeg",
+                "gif",
+                "webp",
+                "bmp"
+              ],
+              "max_file_mb": 5
             },
             {
               "type": "input",
@@ -2778,10 +2845,14 @@
           "block_id": "poster",
           "questions": [
             {
-              "type": "pdf",
+              "type": "file",
               "title": "Poster (PDF), at most A1 (70.7 cm high x 100 cm wide, landscape), all information in English",
               "required": true,
-              "question_id": "poster_file"
+              "question_id": "poster_file",
+              "formats": [
+                "pdf"
+              ],
+              "max_file_mb": 20
             }
           ]
         }
@@ -2985,13 +3056,11 @@
       }
     },
     {
+      "uid": "dffeec4e-7e51-574c-aa0e-a52f71596982",
       "name": "Short-form video",
       "year": 2026,
       "audience": "soccer",
       "description": "<p>A video shorter than 3 minutes about the feature the team is most proud of, scored 1 if it is easy to follow and a fellow competitor can understand how the feature was made and why it can be impactful in the robot, else 0.</p><p>Source: https://robocup-junior.github.io/soccer-rules/master/scoring.html (2026)</p>",
-      "hand_in": "link",
-      "formats": [],
-      "max_file_mb": null,
       "max_length": null,
       "requirement": "optional",
       "counts_toward_ranking": true,
@@ -3056,15 +3125,11 @@
       }
     },
     {
+      "uid": "828be2de-5653-53d3-a380-5329f1ca187a",
       "name": "Short-form video (video upload)",
       "year": 2026,
       "audience": "soccer",
       "description": "<p>A video shorter than 3 minutes about the feature the team is most proud of, scored 1 if it is easy to follow and a fellow competitor can understand how the feature was made and why it can be impactful in the robot, else 0.</p><p>The simpler variant for organisers who only want the video file: one file upload, the same rubric.</p><p>Source: https://robocup-junior.github.io/soccer-rules/master/scoring.html (2026)</p>",
-      "hand_in": "file",
-      "formats": [
-        "mp4"
-      ],
-      "max_file_mb": 500,
       "max_length": null,
       "requirement": "optional",
       "counts_toward_ranking": true,
@@ -3081,7 +3146,11 @@
               "type": "file",
               "title": "Short-form video (video file)",
               "required": true,
-              "question_id": "file"
+              "question_id": "file",
+              "formats": [
+                "mp4"
+              ],
+              "max_file_mb": 500
             }
           ]
         }
@@ -3123,13 +3192,11 @@
       }
     },
     {
+      "uid": "41b5c88f-e2db-53ce-ac8a-1c8db418a86f",
       "name": "Team description paper",
       "year": 2026,
       "audience": "soccer",
       "description": "<p>The Soccer technical description paper, filled in as the official online questionnaire before the competition: team, robot photos, mechanical, electrical and software design, cost and sharing. Graded Developing 0, Satisfactory 1, Proficient 3, Excellent 5, plus 1 bonus point each for open-sourcing the CAD, PCB and schematic files and the software repositories. The answers are compiled into a published document.</p><p>Source: https://robocup-junior.github.io/soccer-rules/master/scoring.html (2026)</p><p>Guide: https://github.com/robocup-junior/rcj-soccer-tdp-2026</p>",
-      "hand_in": "form",
-      "formats": [],
-      "max_file_mb": null,
       "max_length": null,
       "requirement": "required",
       "counts_toward_ranking": true,
@@ -3155,10 +3222,19 @@
               "question_id": "social"
             },
             {
-              "type": "picture",
+              "type": "file",
               "title": "A photo of your whole team with your mentor and robots (not mandatory; published with your TDP)",
               "required": false,
-              "question_id": "team_photo"
+              "question_id": "team_photo",
+              "formats": [
+                "png",
+                "jpg",
+                "jpeg",
+                "gif",
+                "webp",
+                "bmp"
+              ],
+              "max_file_mb": 5
             },
             {
               "type": "input",
@@ -3215,46 +3291,109 @@
           "block_id": "robot1",
           "questions": [
             {
-              "type": "picture",
+              "type": "file",
               "title": "Robot 1: overall view",
               "required": false,
-              "question_id": "r1_overall"
+              "question_id": "r1_overall",
+              "formats": [
+                "png",
+                "jpg",
+                "jpeg",
+                "gif",
+                "webp",
+                "bmp"
+              ],
+              "max_file_mb": 5
             },
             {
-              "type": "picture",
+              "type": "file",
               "title": "Robot 1: front view",
               "required": false,
-              "question_id": "r1_front"
+              "question_id": "r1_front",
+              "formats": [
+                "png",
+                "jpg",
+                "jpeg",
+                "gif",
+                "webp",
+                "bmp"
+              ],
+              "max_file_mb": 5
             },
             {
-              "type": "picture",
+              "type": "file",
               "title": "Robot 1: back view",
               "required": false,
-              "question_id": "r1_back"
+              "question_id": "r1_back",
+              "formats": [
+                "png",
+                "jpg",
+                "jpeg",
+                "gif",
+                "webp",
+                "bmp"
+              ],
+              "max_file_mb": 5
             },
             {
-              "type": "picture",
+              "type": "file",
               "title": "Robot 1: top view",
               "required": false,
-              "question_id": "r1_top"
+              "question_id": "r1_top",
+              "formats": [
+                "png",
+                "jpg",
+                "jpeg",
+                "gif",
+                "webp",
+                "bmp"
+              ],
+              "max_file_mb": 5
             },
             {
-              "type": "picture",
+              "type": "file",
               "title": "Robot 1: bottom view",
               "required": false,
-              "question_id": "r1_bottom"
+              "question_id": "r1_bottom",
+              "formats": [
+                "png",
+                "jpg",
+                "jpeg",
+                "gif",
+                "webp",
+                "bmp"
+              ],
+              "max_file_mb": 5
             },
             {
-              "type": "picture",
+              "type": "file",
               "title": "Robot 1: right view",
               "required": false,
-              "question_id": "r1_right"
+              "question_id": "r1_right",
+              "formats": [
+                "png",
+                "jpg",
+                "jpeg",
+                "gif",
+                "webp",
+                "bmp"
+              ],
+              "max_file_mb": 5
             },
             {
-              "type": "picture",
+              "type": "file",
               "title": "Robot 1: left view",
               "required": false,
-              "question_id": "r1_left"
+              "question_id": "r1_left",
+              "formats": [
+                "png",
+                "jpg",
+                "jpeg",
+                "gif",
+                "webp",
+                "bmp"
+              ],
+              "max_file_mb": 5
             }
           ]
         },
@@ -3263,46 +3402,109 @@
           "block_id": "robot2",
           "questions": [
             {
-              "type": "picture",
+              "type": "file",
               "title": "Robot 2: overall view",
               "required": false,
-              "question_id": "r2_overall"
+              "question_id": "r2_overall",
+              "formats": [
+                "png",
+                "jpg",
+                "jpeg",
+                "gif",
+                "webp",
+                "bmp"
+              ],
+              "max_file_mb": 5
             },
             {
-              "type": "picture",
+              "type": "file",
               "title": "Robot 2: front view",
               "required": false,
-              "question_id": "r2_front"
+              "question_id": "r2_front",
+              "formats": [
+                "png",
+                "jpg",
+                "jpeg",
+                "gif",
+                "webp",
+                "bmp"
+              ],
+              "max_file_mb": 5
             },
             {
-              "type": "picture",
+              "type": "file",
               "title": "Robot 2: back view",
               "required": false,
-              "question_id": "r2_back"
+              "question_id": "r2_back",
+              "formats": [
+                "png",
+                "jpg",
+                "jpeg",
+                "gif",
+                "webp",
+                "bmp"
+              ],
+              "max_file_mb": 5
             },
             {
-              "type": "picture",
+              "type": "file",
               "title": "Robot 2: top view",
               "required": false,
-              "question_id": "r2_top"
+              "question_id": "r2_top",
+              "formats": [
+                "png",
+                "jpg",
+                "jpeg",
+                "gif",
+                "webp",
+                "bmp"
+              ],
+              "max_file_mb": 5
             },
             {
-              "type": "picture",
+              "type": "file",
               "title": "Robot 2: bottom view",
               "required": false,
-              "question_id": "r2_bottom"
+              "question_id": "r2_bottom",
+              "formats": [
+                "png",
+                "jpg",
+                "jpeg",
+                "gif",
+                "webp",
+                "bmp"
+              ],
+              "max_file_mb": 5
             },
             {
-              "type": "picture",
+              "type": "file",
               "title": "Robot 2: right view",
               "required": false,
-              "question_id": "r2_right"
+              "question_id": "r2_right",
+              "formats": [
+                "png",
+                "jpg",
+                "jpeg",
+                "gif",
+                "webp",
+                "bmp"
+              ],
+              "max_file_mb": 5
             },
             {
-              "type": "picture",
+              "type": "file",
               "title": "Robot 2: left view",
               "required": false,
-              "question_id": "r2_left"
+              "question_id": "r2_left",
+              "formats": [
+                "png",
+                "jpg",
+                "jpeg",
+                "gif",
+                "webp",
+                "bmp"
+              ],
+              "max_file_mb": 5
             }
           ]
         },
@@ -3353,16 +3555,34 @@
               "question_id": "mech_innovation"
             },
             {
-              "type": "picture",
+              "type": "file",
               "title": "Photo of a mechanical design highlight",
               "required": false,
-              "question_id": "mech_photo1"
+              "question_id": "mech_photo1",
+              "formats": [
+                "png",
+                "jpg",
+                "jpeg",
+                "gif",
+                "webp",
+                "bmp"
+              ],
+              "max_file_mb": 5
             },
             {
-              "type": "picture",
+              "type": "file",
               "title": "Second photo of a mechanical design highlight",
               "required": false,
-              "question_id": "mech_photo2"
+              "question_id": "mech_photo2",
+              "formats": [
+                "png",
+                "jpg",
+                "jpeg",
+                "gif",
+                "webp",
+                "bmp"
+              ],
+              "max_file_mb": 5
             }
           ]
         },
@@ -3371,10 +3591,19 @@
           "block_id": "electrical",
           "questions": [
             {
-              "type": "picture",
+              "type": "file",
               "title": "A block diagram of your robot's electronics",
               "required": false,
-              "question_id": "elec_block_diagram"
+              "question_id": "elec_block_diagram",
+              "formats": [
+                "png",
+                "jpg",
+                "jpeg",
+                "gif",
+                "webp",
+                "bmp"
+              ],
+              "max_file_mb": 5
             },
             {
               "type": "input",
@@ -3431,16 +3660,34 @@
               "question_id": "elec_dribbler"
             },
             {
-              "type": "picture",
+              "type": "file",
               "title": "Schematics of your robot",
               "required": false,
-              "question_id": "elec_schematics"
+              "question_id": "elec_schematics",
+              "formats": [
+                "png",
+                "jpg",
+                "jpeg",
+                "gif",
+                "webp",
+                "bmp"
+              ],
+              "max_file_mb": 5
             },
             {
-              "type": "picture",
+              "type": "file",
               "title": "PCB of your robot",
               "required": false,
-              "question_id": "elec_pcb"
+              "question_id": "elec_pcb",
+              "formats": [
+                "png",
+                "jpg",
+                "jpeg",
+                "gif",
+                "webp",
+                "bmp"
+              ],
+              "max_file_mb": 5
             },
             {
               "type": "input",
@@ -3449,10 +3696,19 @@
               "question_id": "elec_innovation"
             },
             {
-              "type": "picture",
+              "type": "file",
               "title": "Photo of a circuit board highlight",
               "required": false,
-              "question_id": "elec_photo"
+              "question_id": "elec_photo",
+              "formats": [
+                "png",
+                "jpg",
+                "jpeg",
+                "gif",
+                "webp",
+                "bmp"
+              ],
+              "max_file_mb": 5
             }
           ]
         },
@@ -3545,7 +3801,7 @@
               "question_id": "affordability"
             },
             {
-              "type": "select",
+              "type": "choice",
               "title": "Publication consent: we publish TDPs and posters during or after the competition",
               "options": [
                 {
@@ -3554,7 +3810,8 @@
                 }
               ],
               "required": true,
-              "question_id": "consent"
+              "question_id": "consent",
+              "max_choices": 1
             }
           ]
         }
@@ -3736,15 +3993,11 @@
       }
     },
     {
+      "uid": "4120ab8a-5ad3-5ff6-9637-23c7c330a2f2",
       "name": "Team description paper (PDF upload)",
       "year": 2026,
       "audience": "soccer",
       "description": "<p>The Soccer technical description paper, filled in as the official online questionnaire before the competition: team, robot photos, mechanical, electrical and software design, cost and sharing. Graded Developing 0, Satisfactory 1, Proficient 3, Excellent 5, plus 1 bonus point each for open-sourcing the CAD, PCB and schematic files and the software repositories. The answers are compiled into a published document.</p><p>The simpler variant for organisers who only want the TDP as a PDF: one file upload, the same rubric.</p><p>Source: https://robocup-junior.github.io/soccer-rules/master/scoring.html (2026)</p><p>Guide: https://github.com/robocup-junior/rcj-soccer-tdp-2026</p>",
-      "hand_in": "file",
-      "formats": [
-        "pdf"
-      ],
-      "max_file_mb": 20,
       "max_length": null,
       "requirement": "optional",
       "counts_toward_ranking": true,
@@ -3761,7 +4014,11 @@
               "type": "file",
               "title": "Team description paper (TDP as a PDF)",
               "required": true,
-              "question_id": "file"
+              "question_id": "file",
+              "formats": [
+                "pdf"
+              ],
+              "max_file_mb": 20
             }
           ]
         }

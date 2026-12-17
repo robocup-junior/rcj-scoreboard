@@ -298,7 +298,6 @@ CAPABILITIES = {
     "soccer:match_entry_row": CapabilityRule(Cap.RESULTS_ENTER, "league"),
     "soccer:match_reopen": CapabilityRule(Cap.RESULTS_CORRECT, "league"),
     "soccer:match_reopen_confirm": CapabilityRule(Cap.RESULTS_CORRECT, "league"),
-    "soccer:dashboard_jump_to_match": CapabilityRule(Cap.RESULTS_ENTER, SOCCER),
     "inspection:checklists": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
     "inspection:checklist_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
     # The team page and its photos are shared by both sports; the capability is read in the team's league.
@@ -349,6 +348,9 @@ CAPABILITIES = {
     "rescue:rule_set_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_rules": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_rescore": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:stage_element_types": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:stage_element_type_new": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:stage_element_type_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "cabinet:browse": CapabilityRule(Cap.TEAM_RESOURCES, None),
     "cabinet:everyone": CapabilityRule(Cap.TEAM_RESOURCES, None),
     "cabinet:sport": CapabilityRule(Cap.TEAM_RESOURCES, None),
@@ -380,6 +382,10 @@ CAPABILITIES = {
     "soccer:ranking_matches": CapabilityRule(Cap.LEAGUE_CONFIGURE, SOCCER),
     "soccer:ranking_documents": CapabilityRule(Cap.LEAGUE_CONFIGURE, SOCCER),
     "rescue:ranking_overall": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
+    "rescue:ranking_graph": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
+    "soccer:ranking_graph": CapabilityRule(Cap.LEAGUE_CONFIGURE, SOCCER),
+    "rescue:ranking_graph_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
+    "soccer:ranking_graph_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, SOCCER),
     "rescue:ranking_runs": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:ranking_documents": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:stage_create": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
@@ -388,7 +394,11 @@ CAPABILITIES = {
     "rescue:stage_map_editor": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_map_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_map_check": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:stage_map_check_tick": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:stage_map_ready": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_map_export": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:stage_map_png": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:stage_map_targets_pdf": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_map_import": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_runs": CapabilityRule(Cap.SCHEDULE_VIEW, "league", post=Cap.SCHEDULE_EDIT),
     "rescue:stage_run": CapabilityRule(Cap.SCHEDULE_VIEW, "league", post=Cap.SCHEDULE_EDIT),
@@ -673,6 +683,14 @@ _INSPECTION_HUB = Rule(
     "league.configure or inspection.record in a league of a sport with inspection (not OnStage)",
 )
 EXCEPTIONS: dict[str, Rule] = {
+    "soccer:dashboard_jump_to_match": Rule(
+        lambda c, w: (
+            _holds(c, Cap.RESULTS_ENTER, SOCCER)
+            or _holds(c, Cap.RESULTS_ENTER, RESCUE)
+            or "rescue.judge" in c.roles
+        ),
+        "Soccer or Rescue results staff, or a judge looking up their assigned run",
+    ),
     "inspection:hub": _INSPECTION_HUB,
     "soccer:match_edit": _MATCH_EDIT,
     "soccer:match_referee_app": _MATCH_EDIT,
@@ -849,6 +867,27 @@ GLOBAL = {
     "rescue_rules:library": G_SITE_ADMIN,  # the site Rescue rule set library
     "rescue_rules:library_edit": G_SITE_ADMIN,
     "rescue_rules:library_copy": G_SITE_ADMIN,
+    "rescue_tiles:library": G_SITE_ADMIN,  # the site Line tile library
+    "rescue_tiles:library_edit": G_SITE_ADMIN,
+    "rescue_tiles:library_copy": G_SITE_ADMIN,
+    "rescue_tiles:library_new": G_SITE_ADMIN,
+    "rescue_tiles:library_preview": G_SITE_ADMIN,
+    "rescue_tiles:library_pdf": G_SITE_ADMIN,
+    "rescue_elements:library": G_SITE_ADMIN,  # the site element type library
+    "rescue_elements:library_new": G_SITE_ADMIN,
+    "rescue_elements:library_edit": G_SITE_ADMIN,
+    "rescue_elements:library_copy": G_SITE_ADMIN,
+    # The public map builders: anyone; the POSTs only answer for the map they are given, nothing is stored.
+    "rescue_public:home": G_PUBLIC,
+    "rescue_public:line": G_PUBLIC,
+    "rescue_public:maze": G_PUBLIC,
+    "rescue_public:cards": G_PUBLIC,
+    "rescue_public:check": G_PUBLIC,
+    "rescue_public:png": G_PUBLIC,
+    "rescue_public:targets_pdf": G_PUBLIC,
+    "documents:scoring_library": G_SITE_ADMIN,  # the site scoring graph library
+    "documents:scoring_library_edit": G_SITE_ADMIN,
+    "documents:scoring_library_copy": G_SITE_ADMIN,
     "interviews:library_new": G_SITE_ADMIN,
     "interviews:library_edit": G_SITE_ADMIN,
     "interviews:library_delete": G_SITE_ADMIN,

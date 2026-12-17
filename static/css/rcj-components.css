@@ -244,9 +244,10 @@ main .table:has(.pl-pop-panel:not([hidden]):not([popover])) { overflow: visible;
 .builder-weight { width: 5.5rem; }
 .builder-weight-label { white-space: nowrap; }
 .builder-weight-text { font-size: .8rem; }
-.builder-option-label { max-width: 16rem; }
 .builder-max-length { max-width: 10rem; }
 .builder-choice-max { width: 5rem; }
+.builder-question-type { flex: 0 0 13rem; max-width: 100%; }
+.builder-question-title { flex: 1 1 16rem; min-width: 0; }
 
 /* ═══ Components (docs/DESIGN.md "Page layout components"):
    page header -> {% page_tabs %} -> filter bar -> {% card %}s ═══ */
@@ -394,6 +395,7 @@ details.card-block:not([open]) > summary { border-bottom: 0; }
 .review-file-viewer { display: block; width: 100%; border: 1px solid var(--line); border-radius: 6px; margin-bottom: 4px; }
 object.review-file-viewer { height: 70vh; }
 video.review-file-viewer { max-height: 70vh; background: #000; }
+.review-file-image { display: block; max-width: 100%; max-height: 70vh; border: 1px solid var(--line); border-radius: 6px; margin-bottom: 4px; }
 .review-pane .is-uncounted { opacity: .55; text-decoration: line-through; text-decoration-thickness: 1px; }
 .review-pane li.is-uncounted, .review-pane div.is-uncounted { text-decoration: none; }
 .review-bar { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 0; margin-top: 8px; background: var(--bg, #fff); border-top: 1px solid var(--line); }
@@ -652,3 +654,7 @@ fieldset:disabled .score-reset { display: none; }
 /* The clash notices above a scheduling page ({% clash_notices %}): the box stays for the refresh
    after a calendar write, and takes no room while it is empty. */
 .clash-notices:empty { display: none; }
+
+/* A deadline whose tooltip explains its zone (AoE) and gives the reader's own time
+   (documents/deadlines.py, static/js/deadline_local.js). */
+.deadline[title] { text-decoration: underline dotted; text-underline-offset: 2px; cursor: help; }

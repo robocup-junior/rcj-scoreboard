@@ -3,7 +3,6 @@
 import datetime
 import json
 import zoneinfo
-from decimal import Decimal
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -24,7 +23,6 @@ from documents.tests.factories import (
     seed_item,
     seed_standard,
 )
-from documents.types import default_blocks
 
 pytestmark = pytest.mark.django_db
 
@@ -50,23 +48,15 @@ def test_site_types_are_valid():
     for site in _site_types().values():
         assert validate_review_blocks_payload(site.rubric) == []
         assert validate_blocks_shape(site.blocks) == []
-        for hand_in in ("file", "link", "form"):
-            assert validate_blocks_shape(default_blocks(hand_in, site.name)) == []
 
 
 def test_defaults_follow_the_decisions(league):
     assert seed_standard(league) == 3
     assert seed_standard(league) == 0  # idempotent
     configs = {key_of(c): c for c in Document.objects.filter(league=league)}
-    assert configs["tdp"].requirement == "required" and configs["tdp"].hand_in == "form"
-    assert configs["poster"].requirement == "optional" and configs["poster"].hand_in == "file"
-    assert configs["video"].requirement == "optional" and configs["video"].hand_in == "link"
-    # The weights are the old points' share (7, 5 and 1 of 13), the last taking the rounding.
-    assert [configs[k].ranking_weight for k in ("tdp", "poster", "video")] == [
-        Decimal("53.85"),
-        Decimal("38.46"),
-        Decimal("7.69"),
-    ]
+    assert configs["tdp"].requirement == "required"
+    assert configs["poster"].requirement == "optional"
+    assert configs["video"].requirement == "optional"
     for config in configs.values():
         assert config.late_policy == "accept_late"
     tdp = configs["tdp"]
@@ -121,8 +111,6 @@ def test_any_document_can_be_switched_off_including_video(client, host, league):
     data = {
         "name": config.name,
         "requirement": "off",
-        "hand_in": "link",
-        "formats": "",
         "late_policy": "closed",
         "late_penalty_percent": "0",
         "blocks_json": json.dumps(config.blocks),
@@ -138,54 +126,6 @@ def test_any_document_can_be_switched_off_including_video(client, host, league):
     assert config.late_policy == "closed"
 
 
-def test_changing_the_hand_in_swaps_the_questions(client, host, league):
-    config, _ = seed_item(league, "poster")
-    data = {
-        "name": config.name,
-        "requirement": "required",
-        "hand_in": "link",
-        "formats": "",
-        "late_policy": "accept_late",
-        "late_penalty_percent": "10",
-        "blocks_json": json.dumps(config.blocks),
-        "blocks_editor": "json",
-        "counts_toward_ranking": "on",
-        "ranking_points": "5",
-        "scoring_max_points": "5",
-        "scoring_bonus_points": "0",
-    }
-    assert client.post(_config_url(league, "poster"), data).status_code == 302
-    config.refresh_from_db()
-    assert config.hand_in == "link" and config.late_penalty_percent == 10
-    assert config.blocks[0]["questions"][0]["type"] == "url"
-
-
-def test_switching_the_hand_in_swaps_the_questions_after_a_visual_save(client, host, league):
-    """The builder serialises extra keys (weight, description, ...): that is not an edit."""
-    config, _ = seed_item(league, "poster")
-    visual = [
-        {
-            "block_id": block["block_id"],
-            "title": block["title"],
-            "weight": 1,
-            "questions": [
-                {**q, "description": "", "max_length": None, "teamvote_leagues": []}
-                for q in block["questions"]
-            ],
-        }
-        for block in config.blocks
-    ]
-    data = _form_data(client, _config_url(league, "poster")) | {
-        "hand_in": "link",
-        "formats": "",
-        "blocks_json": json.dumps(visual),
-    }
-    del data["blocks_editor"]
-    assert client.post(_config_url(league, "poster"), data).status_code == 302
-    config.refresh_from_db()
-    assert config.blocks[0]["questions"][0]["type"] == "url"
-
-
 def test_config_page_rejects_unknown_kind_and_rescue_leagues(client, host, tournament, league):
     seed_item(league, "tdp")
     assert client.get(_config_url(league, 999999)).status_code == 404
@@ -197,24 +137,77 @@ def test_config_page_rejects_unknown_kind_and_rescue_leagues(client, host, tourn
     assert client.get(url).status_code == 404
 
 
-def test_file_hand_in_follows_the_configured_formats_and_size(league):
-    config, _ = seed_item(league, "poster")
+@pytest.mark.parametrize(
+    ("name", "size", "question", "ok"),
+    [
+        ("a.pdf", 10, {"formats": ["pdf", "jpg"]}, True),
+        ("a.jpeg", 10, {"formats": ["pdf", "jpg"]}, True),  # jpg and jpeg are one format
+        ("a.jpg", 10, {"formats": ["jpeg"]}, True),
+        ("a.gif", 10, {"formats": ["pdf", "jpg"]}, False),
+        ("a.pdf", 2 * 1024 * 1024, {"formats": ["pdf"], "max_file_mb": 1}, False),
+        ("a.pdf", 2 * 1024 * 1024, {"formats": ["pdf"], "max_file_mb": 3}, True),
+        ("a.pdf", 21 * 1024 * 1024, {"formats": ["pdf"]}, False),  # default 20 MB
+        ("a.pdf", 19 * 1024 * 1024, {"formats": ["pdf"]}, True),
+    ],
+)
+def test_the_file_upload_follows_the_question_settings(name, size, question, ok):
+    """Only extension and size count (the content type is ignored); 20 MB is big enough to be slow-ish."""
+    upload = SimpleUploadedFile(name, b"x" * size, content_type="text/plain")
+    form = DocumentFileUploadForm(files={"file": upload}, question={"type": "file", **question})
+    assert form.is_valid() is ok
 
-    def check(name, content_type, size=10, **kwargs):
-        upload = SimpleUploadedFile(name, b"x" * size, content_type=content_type)
-        form = DocumentFileUploadForm(files={"file": upload}, question_type="file", **kwargs)
-        return form.is_valid()
 
-    kwargs = {"formats": ["pdf", "png", "jpg"], "max_mb": config.max_file_mb}
-    assert check("poster.pdf", "application/pdf", **kwargs)
-    assert check("poster.png", "image/png", **kwargs)
-    assert check("poster.jpeg", "image/jpeg", **kwargs)
-    assert not check("poster.gif", "image/gif", **kwargs)
-    assert not check("poster.pdf", "image/png", **kwargs)  # extension and type must agree
-    assert not check(
-        "poster.pdf", "application/pdf", size=2 * 1024 * 1024, formats=["pdf"], max_mb=1
-    )
-    assert not check("poster.png", "image/png", formats=["pdf"], max_mb=None)
+@pytest.mark.parametrize(
+    ("question", "message"),
+    [
+        ({"type": "file"}, "formats"),
+        ({"type": "file", "formats": []}, "formats"),
+        ({"type": "file", "formats": [".pdf"]}, "formats"),
+        ({"type": "file", "formats": ["PDF"]}, "formats"),
+        ({"type": "file", "formats": "pdf"}, "formats"),
+        ({"type": "file", "formats": ["pdf"], "max_file_mb": 0}, "max_file_mb"),
+        ({"type": "file", "formats": ["pdf"], "max_file_mb": True}, "max_file_mb"),
+        ({"type": "file", "formats": ["pdf"], "max_file_mb": "3"}, "max_file_mb"),
+        ({"type": "file", "formats": ["pdf"], "max_files": 0}, "max_files"),
+        ({"type": "file", "formats": ["pdf"], "max_files": True}, "max_files"),
+        ({"type": "file", "formats": ["pdf"], "max_files": "2"}, "max_files"),
+        ({"type": "choice", "options": [], "teams_as_options": "yes"}, "teams_as_options"),
+        ({"type": "input", "hint": 5}, "hint"),
+        ({"type": "url", "hint": ["x"]}, "hint"),
+        *(({"type": t}, "type") for t in ("picture", "movie", "pdf", "zip", "select")),
+    ],
+)
+def test_a_malformed_question_is_rejected(question, message):
+    blocks = [
+        {
+            "block_id": "b",
+            "title": "B",
+            "questions": [{"question_id": "q", "title": "Q", **question}],
+        }
+    ]
+    errors = validate_blocks_shape(blocks)
+    assert message in " ".join(errors)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        {"type": "file", "formats": ["pdf", "png"], "max_file_mb": 5, "max_files": 3},
+        {"type": "file", "formats": ["pdf"]},
+        {"type": "choice", "options": [], "teams_as_options": True},
+        {"type": "input", "hint": "Your idea"},
+        {"type": "url", "hint": "https://youtu.be/..."},
+    ],
+)
+def test_a_wellformed_new_question_is_accepted(question):
+    blocks = [
+        {
+            "block_id": "b",
+            "title": "B",
+            "questions": [{"question_id": "q", "title": "Q", **question}],
+        }
+    ]
+    assert validate_blocks_shape(blocks) == []
 
 
 def test_saving_an_item_keeps_one_row_and_renames_it(client, host, tournament, league):
@@ -225,8 +218,6 @@ def test_saving_an_item_keeps_one_row_and_renames_it(client, host, tournament, l
     data = {
         "name": "Paper",
         "requirement": "required",
-        "hand_in": "form",
-        "formats": "",
         "late_policy": "accept_late",
         "late_penalty_percent": "0",
         "blocks_json": json.dumps(config.blocks),
@@ -256,22 +247,3 @@ def test_max_length_is_edited_on_a_document(client, host, league):
     assert client.post(url, data).status_code == 302
     config.refresh_from_db()
     assert config.max_length == 300
-
-
-def test_an_unknown_file_format_is_refused_on_a_document(client, host, league):
-    seed_item(league, "poster")
-    url = _config_url(league, "poster")
-    response = client.post(url, _form_data(client, url) | {"formats": "pdf, exe"})
-    assert response.status_code == 400 and "formats" in response.context["form"].errors
-
-
-def test_a_file_hand_in_needs_a_named_format(client, host, league):
-    config, _ = seed_item(league, "poster")
-    url = _config_url(league, "poster")
-    data = _form_data(client, url) | {"hand_in": "file"}
-    response = client.post(url, data | {"formats": " , "})
-    assert response.status_code == 400
-    assert "at least one file format" in response.content.decode()
-    assert client.post(url, data | {"formats": "pdf, png"}).status_code == 302
-    config.refresh_from_db()
-    assert config.file_formats == ["pdf", "png"]

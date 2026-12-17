@@ -552,7 +552,7 @@ class MailComposeView(_MailScopeMixin, View):
 
             if when is not None:
                 local = when.astimezone(tournament_tz_of(self.tournament))
-                where = f"{local:%a} {local.day} {local:%b %H:%M}"
+                where = f"{local:%a} {local.day} {local:%b %H:%M %Z}"
                 text = (
                     f"Queued for {where}: {describe(rule, self.tournament)}. The list is worked out again at that time."
                     if action == "send_rule"
@@ -579,7 +579,7 @@ class MailComposeView(_MailScopeMixin, View):
             local = when.astimezone(tournament_tz_of(self.tournament))
             messages.success(
                 request,
-                f"Queued for {local:%a} {local.day} {local:%b %H:%M}. See Outgoing messages.",
+                f"Queued for {local:%a} {local.day} {local:%b %H:%M %Z}. See Outgoing messages.",
             )
             return redirect("tournament:mail_outgoing", slug=self.tournament.slug)
         mailing.send_at = None
