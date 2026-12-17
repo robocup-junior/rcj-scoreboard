@@ -23,6 +23,7 @@ from django.db import transaction
 from django.http import HttpResponseBadRequest, JsonResponse
 from django.shortcuts import redirect, render
 
+from core.concurrency import token_matches
 from core.rule_graph import changes as graph_changes
 from core.rule_graph import editor_forms
 from core.rule_graph import model as graph_model
@@ -47,10 +48,6 @@ MAX_LINKS = 1200
 MAX_DEPTH = 16  # a graph is about eight levels deep; deeper is junk
 SUMMARY_LINES = 25
 CHANGE_LINES = 12
-STALE = (
-    "Someone else changed this rule set since you opened it. Copy your changes elsewhere, "
-    "reload the page and make them again."
-)
 ACTIONS = ("check", "node_form", "link_form", "apply", "connect", "save", "try")
 
 
@@ -264,6 +261,7 @@ class EditorMixin:
             summary_lines=lines[:SUMMARY_LINES],
             summary_more=max(0, len(lines) - SUMMARY_LINES),
             page_errors=list(page_errors),
+            stale=status == 409,
             can_try=self.can_try,
             try_choices=self.try_choices(rule_set) if self.can_try else [],
             try_run=try_run,
@@ -359,17 +357,16 @@ class EditorMixin:
             # The library editor has no tournament lock: two Saves at the same moment must not both
             # pass the check against the row they read, so the row is locked and read again here.
             current = type(rule_set).objects.select_for_update().get(pk=rule_set.pk)
-            if posted != content_hash(current.definition):
-                refusal = {"page_errors": [STALE], "base_hash": posted}
-            else:
+            stale = not token_matches(content_hash(current.definition), posted)
+            if not stale:
                 graph_model.normalize_binds(graph)
-                found = self.problems_of(rule_set, graph)
-                refusal = {"found": found} if errors(found) else None
-            if refusal is None:
-                self.store(request, current, graph)
-        if refusal is not None:
-            return self.page(current, graph=graph, status=400, **refusal)
-        return redirect(request.get_full_path())
+                found = self.problems_of(current, graph)
+                if not errors(found):
+                    self.store(request, current, graph)
+                    return redirect(request.get_full_path())
+        if stale:
+            return self.page(current, graph=graph, status=409, base_hash=posted)
+        return self.page(current, graph=graph, status=400, found=found, base_hash=posted)
 
     def store(self, request, rule_set, graph) -> None:
         stored = self.stored_graph(rule_set)

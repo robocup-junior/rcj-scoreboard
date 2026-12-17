@@ -6,6 +6,7 @@ import pytest
 from django.urls import reverse
 
 from core.setup import wizard
+from core.tests.notification_settings_helpers import post_reminders
 from core.tests.tournament_views_helpers import _update_payload
 from core.tests.wizard_navigation_save_helpers import Forms
 
@@ -19,18 +20,13 @@ def test_real_reminder_scope_save_then_continue_and_finish_retains_rule(
 
     wizard.enable(tournament)
     wizard.go(tournament, wizard.Position("remind"))
-    response = host_client.post(
-        reverse("tournament:setup_reminders", kwargs={"slug": tournament.slug}),
-        json.dumps(
-            {
-                "category": "match",
-                "level": f"l:teams:{league.pk}",
-                "verb": "replace",
-                "rows": [{"before": 23}],
-                "preview": False,
-            }
-        ),
-        content_type="application/json",
+    response = post_reminders(
+        host_client,
+        tournament,
+        category="match",
+        level=f"l:teams:{league.pk}",
+        verb="replace",
+        rows=[{"before": 23}],
     )
     assert response.status_code == 200
     assert ReminderRule.objects.get(

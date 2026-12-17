@@ -352,6 +352,23 @@ def test_a_file_that_is_not_a_map_of_this_stage_is_refused_with_the_first_proble
     assert (map_.name, map_.definition) == ("Old Map", before)
 
 
+def test_a_stale_import_does_not_replace_an_edited_map(host_client, tournament):
+    stage = _run_stage(tournament)
+    map_ = RescueMapFactory(stage=stage)
+    url = _map_editor_url(tournament, stage.league, stage, map_)
+    token = host_client.get(url).context["import_form"]["token"].value()
+    map_.name = "Edited elsewhere"
+    map_.save()
+    response = host_client.post(
+        _map_import_url(tournament, stage.league, stage, map_),
+        {"token": token, "file": _upload(_line_map_document())},
+    )
+    assert response.status_code == 409
+    assert response.context["latest_url"] == url
+    map_.refresh_from_db()
+    assert map_.name == "Edited elsewhere"
+
+
 def test_map_import_deduplicates_name_colliding_with_another_map(client):
     """Importing a file whose ``name`` collides with a *different* map in the same stage must not
     crash with an IntegrityError -- it renames the imported map instead (as "Duplicate" does)."""

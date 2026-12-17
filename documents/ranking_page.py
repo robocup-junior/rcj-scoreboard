@@ -8,7 +8,7 @@ archived tournament is read-only (``core.archive.locks_tournament``).
 
 from django.contrib import messages
 from django.http import Http404, JsonResponse
-from django.shortcuts import redirect
+from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.functional import cached_property
 
@@ -165,10 +165,21 @@ class RankingPageMixin(CapabilityRequiredMixin):
         action = request.POST.get("action") or ""
         league = self.league_of(request) if request.POST.get("league") else None
         error, text = self.act(request, action, league)
-        if "application/json" in request.headers.get("Accept", ""):
+        wants_json = "application/json" in request.headers.get("Accept", "")
+        form = getattr(self, "stale_form", None)
+        scores = getattr(self, "stale_scores", None)
+        if form or scores:
+            if wants_json:
+                return JsonResponse({"error": error, "stale": True}, status=409)
+            context = {"form": form} if form else {"error": error, "settings": scores}
+            return render(request, "crud/conflict.html", context, status=409)
+        if wants_json:
             if error:
                 return JsonResponse({"error": error}, status=400)
-            return JsonResponse({"message": text or "Saved", "text": text})
+            # Each key is the name of the hidden field the next autosave will submit.
+            return JsonResponse(
+                {"message": text or "Saved", "tokens": getattr(self, "saved_tokens", {})}
+            )
         if error:
             messages.error(request, f"{error} Nothing was saved.")
         else:

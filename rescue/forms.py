@@ -179,15 +179,16 @@ class RescueMapCreateForm(ModelForm):
         return super().save(commit=commit)
 
 
-class _MapEditorForm(forms.ModelForm):
+class _MapEditorForm(ModelForm):
     """Save what a map builder posts: ``definition_json``, the ``rcj-rescue-map`` document the
     builder holds, with the size and name of the form's own fields on top."""
+
+    token_extra_fields = ("definition", "course_check", "is_finished")
 
     def _document(self, cleaned) -> dict:
         """What the builder posted as a map document; a post with none keeps the stored map."""
         return cleaned["definition_json"] or map_model.load(self.instance)
 
-    token_extra_fields = ("definition",)
     definition_json = forms.CharField(
         required=False, widget=forms.HiddenInput(attrs={"data-map-definition-input": "true"})
     )
@@ -306,15 +307,23 @@ def read_map_upload(upload) -> dict:
         raise forms.ValidationError(str(exc)) from exc
 
 
-class RescueMapImportForm(forms.Form):
+class RescueMapImportForm(TokenFormMixin, forms.Form):
     """Import a map file (``rcj-rescue-map``, the format the Export button writes) into a map of
     the same league."""
 
+    token_required = False
+    use_version = False
+    token_extra_fields = (
+        *_MapEditorForm.token_extra_fields,
+        "name",
+        "live_victims",
+        "dead_victims",
+    )
     file = forms.FileField()
 
     def __init__(self, *args, instance=None, **kwargs):
-        super().__init__(*args, **kwargs)
         self.instance = instance
+        super().__init__(*args, **kwargs)
 
     def clean_file(self):
         doc = read_map_upload(self.cleaned_data["file"])

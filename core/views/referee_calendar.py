@@ -12,11 +12,11 @@ from django.http import Http404, JsonResponse
 from django.shortcuts import redirect
 from django.views import View
 
-from core.archive import lock_tournament
+from core.archive import locks_tournament
 from core.calendar.availability import AVAILABLE, UNAVAILABLE
 from core.concurrency import token_matches
 from core.forms.calendar import RESTORE, CalendarPaintForm
-from core.mixins import CapabilityRequiredMixin, archived_response
+from core.mixins import CapabilityRequiredMixin
 from core.referees import calendar as rc
 from core.roles import Cap, Sport
 
@@ -55,11 +55,10 @@ class RefereePaintView(CapabilityRequiredMixin, View):
     required_caps = Cap.REFEREES_MANAGE
     capability_sport = Sport.SOCCER
 
+    @locks_tournament
     def post(self, request, *args, **kwargs):
         from soccer.models import MatchReferee, Referee
 
-        if self.tournament.is_archived:
-            return archived_response(request, self.tournament)
         form = CalendarPaintForm(request.POST, tournament=self.tournament)
         if not form.is_valid():
             errors = [f"{n}: {e}" for n, errs in form.errors.items() for e in errs]
@@ -69,7 +68,7 @@ class RefereePaintView(CapabilityRequiredMixin, View):
         referees = self._referees(data["fields"])
         if len(referees) != len(set(data["fields"])):
             raise Http404
-        # Checked here so a stale page is not asked about shifts, and again under the lock.
+        # Read both the hours and any shifts to unassign under the same tournament lock.
         refused = self._refuse_stale(referees, data["digests"])
         if refused:
             return refused
@@ -100,29 +99,20 @@ class RefereePaintView(CapabilityRequiredMixin, View):
                     },
                     status=409,
                 )
-        from django.db import transaction
-
-        with transaction.atomic():
-            lock_tournament(self.tournament.pk)
-            # Another paint from this page may have committed while this one waited.
-            referees = self._referees(data["fields"])
-            refused = self._refuse_stale(referees, data["digests"])
-            if refused:
-                return refused
-            before = {r.pk: self._by_day(r, tz) for r in referees}
-            if mode == RESTORE:
-                for r in referees:
-                    for day, spans in data["snapshot"].get(str(r.pk), {}).items():
-                        rc.write_day(r, day, [(_minutes(a), _minutes(b)) for a, b in spans], tz)
-                message = "Put the earlier hours back."
-            else:
-                for r in referees:
-                    for day in data["dates"]:
-                        current = rc.day_windows(r.person.availability.all(), day, tz)
-                        rc.write_day(r, day, rc.paint_day(current, start, end, mode), tz)
-                message = self._message(referees, data, mode)
-            if request.POST.get("unassign") and clashes:
-                MatchReferee.objects.filter(pk__in=[c["pk"] for c in clashes]).delete()
+        before = {r.pk: self._by_day(r, tz) for r in referees}
+        if mode == RESTORE:
+            for r in referees:
+                for day, spans in data["snapshot"].get(str(r.pk), {}).items():
+                    rc.write_day(r, day, [(_minutes(a), _minutes(b)) for a, b in spans], tz)
+            message = "Put the earlier hours back."
+        else:
+            for r in referees:
+                for day in data["dates"]:
+                    current = rc.day_windows(r.person.availability.all(), day, tz)
+                    rc.write_day(r, day, rc.paint_day(current, start, end, mode), tz)
+            message = self._message(referees, data, mode)
+        if request.POST.get("unassign") and clashes:
+            MatchReferee.objects.filter(pk__in=[c["pk"] for c in clashes]).delete()
         fresh = {
             r.pk: r
             for r in Referee.objects.filter(pk__in=[r.pk for r in referees])

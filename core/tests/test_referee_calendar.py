@@ -248,6 +248,27 @@ def test_a_second_paint_from_the_same_page_waits_and_is_refused(host_client, tou
     assert second.status_code == 409 and second.json()["stale"] is True
 
 
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
+def test_unassign_keeps_a_shift_moved_out_of_the_painted_hours(host_client, tournament, refs):
+    """Wait for a competing write to move a match while the paint is blocked."""
+    from core.archive import lock_tournament
+
+    match = MatchFactory(
+        stage=StageFactory(league=refs["league"]), scheduled_start=local(tournament, 10, 20)
+    )
+    shift = MatchReferee.objects.create(match=match, referee=refs["anna"])
+
+    def move():
+        lock_tournament(tournament.pk)
+        match.scheduled_start = local(tournament, 14)
+        match.save()
+
+    result = race_writes(move, lambda: paint(host_client, tournament, [refs["anna"]], unassign="1"))
+    assert result.status_code == 200
+    assert MatchReferee.objects.filter(pk=shift.pk).exists()
+
+
 def test_a_stale_page_and_a_foreign_referee_are_refused(host_client, tournament, refs):
     stale = host_client.post(
         reverse("tournament:calendar_referees_paint", kwargs={"slug": tournament.slug}),

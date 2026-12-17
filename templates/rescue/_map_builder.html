@@ -11,7 +11,7 @@
   </div>
 
   <form method="post" data-builder-form novalidate{% if public %} action="{% url 'rescue_public:cards' %}"{% endif %}>
-    {% csrf_token %}
+    {% csrf_token %}{{ form.token }}
     <div class="builder-shell">
       <div class="map-editor-topbar">
         <div class="map-editor-title-fields"{% if locked %} inert{% endif %}>
@@ -163,7 +163,7 @@
   <div class="panel-head"><div class="panel-title">Import JSON</div></div>
   <form method="post" action="{% url 'rescue:stage_map_import' slug=tournament.slug abbrev=league.abbrev pk=stage.pk map_pk=map.pk %}" enctype="multipart/form-data" class="panel-body d-flex gap-2 align-items-end" novalidate>
     {% csrf_token %}
-    {{ import_form.file }}
+    {{ import_form.token }}{{ import_form.file }}
     <button type="submit" class="btn">Import &amp; overwrite</button>
   </form>
 </div>

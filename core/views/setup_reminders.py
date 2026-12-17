@@ -19,7 +19,7 @@ from django.db import transaction
 from core.archive import lock_tournament
 from core.archive_views import archived_response
 from core.calendar.api_replies import BadRequest, json_reply
-from core.concurrency import posted_token_matches, snapshot_token
+from core.concurrency import snapshot_token, token_matches
 from core.notifications import reminders
 from core.notifications import reminders_describe as rd
 from core.roles import Cap
@@ -72,16 +72,14 @@ class SetupRemindersView(_Api):
             with transaction.atomic():
                 lock_tournament(self.tournament.pk)
                 current = _shown(self.tournament, level, panel["category"])
-                if not posted_token_matches(current["token"], body):
-                    return json_reply(
-                        {"stale": True, "error": STALE, "errors": [STALE], **current}, 409
-                    )
+                if not token_matches(current["token"], body.get("token")):
+                    return json_reply({"stale": True, "error": STALE, "errors": [STALE]}, 409)
                 # Saving a level also saves the suggested rest, so nothing stays "unsaved".
                 reminders.seed(self.tournament)
                 rd.apply(self.tournament, level, sel, verb, minutes, user=request.user, at=at)
+                after = _shown(self.tournament, level, panel["category"])
         except rd.PanelError as exc:
             raise BadRequest(str(exc)) from exc
-        after = _shown(self.tournament, level, panel["category"])
         return json_reply(
             {
                 "ok": True,
