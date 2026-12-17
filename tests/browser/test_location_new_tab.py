@@ -1,35 +1,50 @@
 """A location the calendar item's search does not find is set up in a new tab (#714): Save
-there ticks it on the item and closes the tab; with the item's tab gone the page says Saved
+there ticks it on the item and closes the tab, from any tab set up from the item, and the small
+calendar shows the item in the new room's column; with the item's tab gone the page says Saved
 and links back."""
 
+import datetime
+import zoneinfo
+
+from django.urls import reverse
 from playwright.sync_api import expect
 
-from core.models import Field
+from core.models import Field, TeamEvent
+
+
+def set_up(page, context, name):
+    """Search the item's locations for ``name`` and press "Set up"; returns the new tab."""
+    search = page.locator("[data-loc-pick] .pl-search")
+    if not search.is_visible():
+        page.locator("[data-loc-chips]").get_by_role("button", name="+ add location").click()
+    search.fill(name)
+    missing = page.locator("[data-loc-missing]")
+    expect(missing).to_contain_text(f"No location called “{name}”.")
+    with context.expect_page() as opened:
+        missing.locator("[data-loc-setup]").click()
+    tab = opened.value
+    tab.wait_for_load_state()
+    expect(tab.locator("[data-loc-prefix]")).to_have_value(name)
+    return tab
+
+
+def save(tab):
+    with tab.expect_event("close"):
+        tab.locator("[data-loc-save]").click()
 
 
 def test_a_new_room_set_up_in_another_tab_is_ticked_on_the_item(host_page, smoke, context):
     page = host_page
     page.goto(f"/t/{smoke.tournament.slug}/team-events/new/")
-    pick = page.locator("[data-loc-pick]")
-    page.locator("[data-loc-chips]").get_by_role("button", name="+ add location").click()
-    pick.locator(".pl-search").fill("Room B")
-    missing = page.locator("[data-loc-missing]")
-    expect(missing).to_contain_text("No location called “Room B”.")
-
-    with context.expect_page() as opened:
-        missing.locator("[data-loc-setup]").click()
-    tab = opened.value
-    tab.wait_for_load_state()
+    tab = set_up(page, context, "Room B")
     expect(tab.locator("[data-loc-from-item]")).to_be_visible()
-    expect(tab.locator("[data-loc-prefix]")).to_have_value("Room B")
-    with tab.expect_event("close"):
-        tab.locator("[data-loc-save]").click()
+    save(tab)
 
     room = Field.objects.get(tournament=smoke.tournament, name="Room B")
     assert room.group == Field.Group.ROOM
-    expect(pick.locator(f'input[value="{room.pk}"]')).to_be_checked()
+    expect(page.locator(f'[data-loc-pick] input[value="{room.pk}"]')).to_be_checked()
     expect(page.locator("[data-loc-added]")).to_have_text("Room B added and ticked.")
-    expect(missing).to_be_hidden()
+    expect(page.locator("[data-loc-missing]")).to_be_hidden()
 
 
 def test_with_the_items_tab_gone_the_saved_page_links_back(host_page, smoke):
@@ -46,3 +61,46 @@ def test_with_the_items_tab_gone_the_saved_page_links_back(host_page, smoke):
     assert Field.objects.filter(tournament=smoke.tournament, name="Room B").exists()
     link.click()
     expect(page).to_have_url(f"{page.url.split('/t/')[0]}{back}")
+
+
+def test_a_room_saved_in_an_earlier_setup_tab_is_ticked_too(host_page, smoke, context):
+    page = host_page
+    page.goto(f"/t/{smoke.tournament.slug}/team-events/new/")
+    first = set_up(page, context, "Room B")
+    page.bring_to_front()
+    second = set_up(page, context, "Room C")
+    pick = page.locator("[data-loc-pick]")
+
+    save(first)
+    room_b = Field.objects.get(tournament=smoke.tournament, name="Room B")
+    expect(pick.locator(f'input[value="{room_b.pk}"]')).to_be_checked()
+    expect(page.locator("[data-loc-added]")).to_have_text("Room B added and ticked.")
+
+    save(second)
+    room_c = Field.objects.get(tournament=smoke.tournament, name="Room C")
+    expect(pick.locator(f'input[value="{room_c.pk}"]')).to_be_checked()
+    expect(pick.locator(f'input[value="{room_b.pk}"]')).to_be_checked()
+
+
+def test_the_small_calendar_shows_the_item_in_the_new_rooms_column(host_page, smoke, context):
+    t = smoke.tournament
+    tz = zoneinfo.ZoneInfo(t.timezone)
+    start = datetime.datetime.combine(t.start_date, datetime.time(10), tzinfo=tz)
+    item = TeamEvent.objects.create(
+        tournament=t,
+        name="Referee briefing",
+        starts_at=start,
+        ends_at=start + datetime.timedelta(minutes=30),
+    )
+    item.leagues.set([smoke.league])
+    page = host_page
+    page.goto(reverse("tournament:team_event_edit", kwargs={"slug": t.slug, "pk": item.pk}))
+    mini = page.locator(".cal2-mini")
+    expect(mini.locator(".cal2-lh.lane")).to_have_text("Calendar items")
+    expect(page.locator("[data-edit-line]")).to_contain_text("no location")
+
+    save(set_up(page, context, "Room B"))
+
+    expect(mini.locator(".cal2-lh").filter(has_text="Room B")).to_be_visible()
+    expect(mini.locator(".cal2-lh.lane")).to_have_count(0)
+    expect(page.locator("[data-edit-line]")).to_contain_text("Room B")

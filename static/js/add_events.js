@@ -74,10 +74,10 @@
     if (items.length === 1) fillWhen(items[0]);
   }
   const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  function editLine(i) {
+  function editLine(i) { // i: a placed item (s, e) or a proposed one (start, end)
     const d = new Date(i.day + 'T12:00:00'), names = cal() ? cal().data().tables : [];
     const where = (i.tables || []).map((t) => (names.find((x) => x.id === +t) || {}).name).filter(Boolean);
-    return WEEKDAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + hh(i.s) + '–' + hh(i.e)
+    return WEEKDAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + hh(i.s ?? i.start) + '–' + hh(i.e ?? i.end)
       + ' · ' + (where.length ? where.join(', ') : 'no location') + ' · or drag or resize it in the small calendar';
   }
   function fromCalendar() { // the user dragged or resized something
@@ -258,9 +258,20 @@
   /* A location the search does not find: a warning, and (for who may add rooms) "Set up “X”…",
      which opens the room page in a new tab with the name as typed (FieldsAddView, from=item). Its
      Save posts the new room back here ("rcj:location-added"): it is added to the list and ticked,
-     and the tab closes itself. Nothing on this page is left or reloaded. */
+     and the tab closes itself. Nothing on this page is left; the small calendar's locations are
+     fetched again, so the item shows in the new room's column. Every tab set up from this page
+     counts, not only the last one opened. */
   const missing = $('[data-loc-missing]');
-  let roomTab = null;
+  const roomTabs = new Set();
+  // The small calendar knew only the locations the page came with: fetch them again and redraw
+  // what is shown now (a placement or a drag made meanwhile stays as it is).
+  async function newLocations() {
+    if (!cal() || !mini() || !(await cal().reload())) return;
+    const shown = cal().proposed();
+    mini().show(shown);
+    const line = $('[data-edit-line]');
+    if (line && shown[0]) line.textContent = editLine(shown[0]);
+  }
   function drawMissing() {
     if (!missing || !locList || !locList.picklist) return;
     const q = locList.picklist.query();
@@ -281,13 +292,16 @@
       const url = new URL(missing.dataset.setupUrl, location.href);
       url.searchParams.set('name', locList.picklist.query());
       url.searchParams.set('next', location.pathname + location.search);
-      roomTab = window.open(url.toString(), '_blank');
+      const tab = window.open(url.toString(), '_blank');
+      if (tab) roomTabs.add(tab);
     });
     window.addEventListener('message', (e) => {
       const d = e.data || {};
-      if (e.origin !== location.origin || !roomTab || e.source !== roomTab || d.type !== 'rcj:location-added') return;
+      if (e.origin !== location.origin || !roomTabs.has(e.source) || d.type !== 'rcj:location-added') return;
+      roomTabs.delete(e.source); // its Save closes it
       locList.picklist.add(String(d.id), String(d.label), missing.dataset.heading || '');
       drawMissing();
+      newLocations();
       const note = $('[data-loc-added]') || document.createElement('div');
       note.className = 'form-text'; note.setAttribute('data-loc-added', ''); note.setAttribute('role', 'status');
       note.textContent = d.label + ' added and ticked.';
