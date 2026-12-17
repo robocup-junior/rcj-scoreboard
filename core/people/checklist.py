@@ -101,8 +101,8 @@ def _cvent(tournament, user, person) -> State:
     if person.status != Person.Status.APPROVED:
         return State(WAITING, "Once you are accepted, the organizers register you in Cvent.")
     if state_of(person) == RegistrationCase.State.REGISTERED:
-        on = _day(person.registration.registered_at)
-        return State(DONE, f"Registered on {on}." if on else "Registered.")
+        at = person.registration.registered_at
+        return State(DONE, f"Registered on {_day(tournament, at)}." if at else "Registered.")
     return State(WAITING, "The organizers register you in Cvent.")
 
 
