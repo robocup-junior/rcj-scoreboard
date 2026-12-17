@@ -20,6 +20,7 @@ set -euo pipefail
 #        RESET_VENV=1 scripts/dev-demo.sh     also delete .venv
 #        BROWSER_CMD=firefox scripts/dev-demo.sh   force a browser (default: Windows
 #                                             Firefox under WSL if installed, else firefox)
+# Needs Docker: the database is the `db` service of compose.yml (Postgres 16 on port 5432).
 # Stop with: press q in the Guide pane, or: tmux kill-session -t rcj-scoreboard
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -106,19 +107,23 @@ else:
   say "This guide sets everything up and tells you what to do. Press q at any time to stop and close."
   say "Browser: ${browser}"
 
-  if [ "${KEEP_DB:-0}" = "1" ] && [ -f db.sqlite3 ]; then
+  : > "$SETUP_LOG"
+  # The database is the Postgres of compose.yml (.env.example points at it); SQLite cannot run
+  # the migrations.
+  quiet docker compose up -d --wait db
+  if [ "${KEEP_DB:-0}" = "1" ] && [ -f .env ]; then
     step "1/4  Keeping the existing database (KEEP_DB=1)"
-    : > "$SETUP_LOG"
     kept=1
-    ok "Left .env, db.sqlite3 and media alone"
+    ok "Left .env, the database and media alone"
   else
     step "1/4  Resetting local state"
-    : > "$SETUP_LOG"
-    rm -f .env db.sqlite3 db.sqlite3-journal "$LOG"
+    rm -f .env "$LOG"
     rm -rf media staticfiles
     if [ "${RESET_VENV:-0}" = "1" ]; then rm -rf .venv; fi
+    quiet docker compose exec -T db psql -U rcj -d postgres \
+      -c 'DROP DATABASE IF EXISTS rcj WITH (FORCE)' -c 'CREATE DATABASE rcj'
     cp .env.example .env
-    ok "Removed the old .env, database and media; wrote a fresh .env from .env.example"
+    ok "Emptied the compose Postgres, removed media; wrote a fresh .env from .env.example"
   fi
 
   step "2/4  Installing dependencies (first run can take a minute)"
@@ -127,7 +132,7 @@ else:
 
   step "3/4  Preparing the database"
   quiet uv run python manage.py migrate --noinput
-  ok "Migrations applied (SQLite)"
+  ok "Migrations applied (Postgres)"
   if [ "$kept" = 1 ]; then
     if [ -f core/management/commands/seed_demo.py ]; then seeded=1; fi
     ok "Kept the existing data"
