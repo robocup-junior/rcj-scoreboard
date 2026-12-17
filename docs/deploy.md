@@ -469,9 +469,12 @@ pytest once with `--create-db`.
 ## Notes for the volunteer to-dos release (#721, migration core 0009)
 
 - **Deploy:** core `0009` adds the response times, the skip notes, the change times and the
-  enquiry assignment times, and dates the enquiries already assigned to the deploy, so the first
-  run of the timed work frees only those whose reply falls due later.
-- **Revert:** the previous version runs with the new columns in place (the skip note has a
+  enquiry assignment times. It dates the enquiries assigned before the deploy to the deploy, so
+  the timed work frees only those whose reply falls due after it.
+- **Revert:** keep this release's `templates/enquiries/detail.html` in the revert. The timed work
+  writes staff notes without an author, and the previous template fails on them with a server
+  error on the enquiry's page.
+- **Columns:** the previous version runs with the new columns in place (the skip note has a
   database default). The timed work frees an overdue assigned enquiry; to give the enquiries
   still free back to whom they were taken from, run this in `psql` before anything else below:
 
