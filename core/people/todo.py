@@ -1,19 +1,28 @@
 """The volunteer to-dos of the tournament's list (Shape 9): one item for each application that
-waits for the viewer's decision, each enquiry that waits for a reply, and each rejection notice
-nobody has sent, oldest first.
+waits for the viewer's decision, each enquiry that waits for a reply, each rejection notice
+nobody has sent, each request to retract an application, and each accepted volunteer whose
+changed application nobody has looked at.
 
 An item is made only for a viewer who may act on it, by the rules of the page that acts on it:
 
 - applications: the Waiting ones they may approve, and the Held ones they may confirm
   (``core.people.approvers.awaiting_approval``, as the approvers' daily digest counts them);
 - enquiries: those they see on the Enquiries page (``core.enquiries.access``) that wait for an
-  answer;
-- rejection notices: those of applicants they approve for (``approver_sides``), who handle them.
+  answer, marked with whom they are assigned to;
+- rejection notices: those of applicants they approve for (``approver_sides``), who handle them;
+- requests to retract: for those who may delete the application (the organizers);
+- changed applications: those of accepted volunteers they decide on, as approvers
+  (``decidable_applications``), who settle the change on the Accepted tab.
 
-A dismissal is stored per viewer (``TodoItem.covers``): an organizer's dismissal hides nothing from
-a committee. A dismissed enquiry comes back when the asker writes again.
-``core.setup.todo.tournament_todo`` adds the items to the tournament-wide group; the dashboard's
-``?todo=`` filter picks one of :data:`CATEGORIES`.
+Each item is due by the tournament's response time for its kind (``core.people.response_times``);
+a held application is due when its hold ends. A dismissal is stored per viewer
+(``TodoItem.covers``): an organizer's dismissal hides nothing from a committee. A dismissed
+enquiry comes back when the asker writes again. ``core.setup.todo.tournament_todo`` adds the
+items to the tournament-wide group; the dashboard's ``?todo=`` filter picks one of
+:data:`CATEGORIES`.
+
+A new kind of item is a source function in :data:`_SOURCES`, an entry in :data:`CATEGORIES`, and
+its response time (``core.people.response_times.KINDS``).
 """
 
 from __future__ import annotations
@@ -21,12 +30,16 @@ from __future__ import annotations
 from datetime import datetime
 from functools import cache, partial
 
-from django.db.models import Max, Q
+from django.db.models import Max, Q, Value
+from django.db.models.fields.json import KT
+from django.db.models.functions import Coalesce
 from django.urls import reverse
 
 from core.enquiries import access
 from core.enquiries.models import EnquiryMessage
 from core.mail.volunteer_texts import open_rejection_notices
+from core.people import response_times
+from core.people.applications import decidable_applications
 from core.people.approvers import (
     approver_sides,
     approves_any,
@@ -49,6 +62,8 @@ CATEGORIES = (
     ("held", "Held applications"),
     ("enquiries", "Enquiries"),
     ("notices", "Rejection notices"),
+    ("retractions", "Requests to retract"),
+    ("changes", "Changed applications"),
 )
 
 
@@ -69,32 +84,49 @@ def items(ctx: TodoContext) -> list[TodoItem]:
     user = ctx.user
     if ctx.staff is None or user is None or not user.is_authenticated:
         return []
-    url = _Urls(ctx)
-    groups = cache(partial(group_sides, user, ctx.tournament))
-    # Most staff (scorers, referees) approve nothing: skip loading the applications for them.
-    approver = approves_any(ctx.staff, groups)
-    found = [
-        *(_applications(ctx, user, url) if approver else ()),
-        *_enquiries(ctx, url),
-        *(_notices(ctx, user, url, groups) if approver else ()),
-    ]
+    viewer = _Viewer(ctx)
+    found = [dated for source in _SOURCES for dated in source(ctx, viewer)]
     # An application without applied_at (added before it was recorded) goes last.
     found.sort(key=lambda dated: (dated[0] is None, dated[0] or ctx.now))
     return [item for _since, item in found]
 
 
-class _Urls:
+def open_count(tournament, staff, user) -> int:
+    """How many volunteer items ``user`` has open (not dismissed): the number next to the
+    dashboard link on the Volunteer applications page."""
+    ctx = TodoContext.load(tournament, staff=staff, leagues=[], setup=False, user=user)
+    return sum(1 for item in items(ctx) if not item.dismissed)
+
+
+class _Viewer:
+    """What the sources ask about the viewer, worked out once per list."""
+
     def __init__(self, ctx: TodoContext):
+        self.user = ctx.user
         self.slug = ctx.tournament.slug
         #: The Volunteer applications pages need ``staff.grant``; an approval group member
         #: decides on the dashboard instead.
         self.lists = Cap.STAFF_GRANT in ctx.staff.caps()
+        self.groups = cache(partial(group_sides, ctx.user, ctx.tournament))
+        # Most staff (scorers, referees) approve nothing: the approvers' sources load nothing
+        # for them.
+        self.approver = approves_any(ctx.staff, self.groups)
 
-    def __call__(self, name: str, **kwargs) -> str:
+    def url(self, name: str, **kwargs) -> str:
         return reverse(f"tournament:{name}", kwargs={"slug": self.slug, **kwargs})
 
 
-def _item(ctx: TodoContext, category: str, pk: int, *, title: str, hint: str, url: str, cover=""):
+def _item(
+    ctx: TodoContext,
+    category: str,
+    pk: int,
+    *,
+    title: str,
+    hint: str,
+    url: str,
+    due: datetime | None,
+    cover="",
+):
     # The viewer's id in the key a dismissal stores: an organizer's dismissal hides nothing from
     # a committee that sees the same item.
     return ctx.item(
@@ -107,11 +139,17 @@ def _item(ctx: TodoContext, category: str, pk: int, *, title: str, hint: str, ur
         url=url,
         cap=None,
         required=True,
-        due=None,
+        due=due,
         done=False,
         step=f"volunteer_{category}",
         covers=(f"{_PREFIX}u{ctx.user.pk}:{category}:{pk}{cover}",),
+        # Due on a tournament day: "During the event" rather than "Before the event".
+        during_event=due is not None and due.astimezone(ctx.tz).date() >= ctx.tournament.start_date,
     )
+
+
+def _due(ctx: TodoContext, kind: str, since: datetime | None) -> datetime | None:
+    return response_times.due(ctx.tournament, kind, since, ctx.tz)
 
 
 def _day(ctx: TodoContext, when: datetime) -> str:
@@ -119,9 +157,21 @@ def _day(ctx: TodoContext, when: datetime) -> str:
     return f"{local:%a} {local.day} {local:%b}"
 
 
-def _applications(ctx: TodoContext, user, url: _Urls):
+#: The user fields :func:`_name` reads.
+_USER = ("first_name", "last_name", "email")
+
+
+def _name(user) -> str:
+    return user.get_full_name() or user.email
+
+
+def _applications(ctx: TodoContext, viewer: _Viewer):
+    if not viewer.approver:
+        return
     waiting, holders = waiting_applications(ctx.tournament)
-    for person in awaiting_approval(user, ctx.tournament, ctx.staff, waiting, holders, ctx.now):
+    for person in awaiting_approval(
+        viewer.user, ctx.tournament, ctx.staff, waiting, holders, ctx.now
+    ):
         held = person.status == Person.Status.HELD
         tab = "applications_held" if held else "applications"
         applied = f"Applied {_day(ctx, person.applied_at)}. " if person.applied_at else ""
@@ -138,26 +188,40 @@ def _applications(ctx: TodoContext, user, url: _Urls):
                 ),
                 hint=applied + ("Confirm or veto it." if held else "Approve or veto it."),
                 url=(
-                    f"{url(tab)}#person-{person.pk}" if url.lists else url("dashboard") + "#decide"
+                    f"{viewer.url(tab)}#person-{person.pk}"
+                    if viewer.lists
+                    else viewer.url("dashboard") + "#decide"
                 ),
+                # A held application is accepted when its hold ends: that is its due time.
+                due=person.hold_until if held else _due(ctx, "applications", person.applied_at),
             ),
         )
 
 
-def _enquiries(ctx: TodoContext, url: _Urls):
+def _enquiries(ctx: TodoContext, viewer: _Viewer):
     if Cap.VOLUNTEERS_MANAGE not in ctx.staff.caps():
         return  # the Enquiries page's gate
-    inbound = Q(messages__kind=EnquiryMessage.Kind.INBOUND)
     waiting = (
-        access.awaiting_reply(access.visible(ctx.tournament, ctx.staff))
-        .annotate(
-            last_in=Max("messages__pk", filter=inbound),
-            asked_at=Max("messages__created_at", filter=inbound),
+        access.with_waiting_since(access.awaiting_reply(access.visible(ctx.tournament, ctx.staff)))
+        .annotate(last_in=Max("messages__pk", filter=Q(messages__kind=EnquiryMessage.Kind.INBOUND)))
+        .select_related("assignee", "unassigned_from")
+        .only(
+            "subject",
+            "from_name",
+            "from_email",
+            "created_at",
+            "assignee",
+            "unassigned_from",
+            *(f"{fk}__{part}" for fk in ("assignee", "unassigned_from") for part in _USER),
         )
-        .only("subject", "from_name", "from_email", "created_at")
     )
     for enquiry in waiting:
-        since = enquiry.asked_at or enquiry.created_at
+        since = enquiry.waiting_since
+        hint = f"Waiting since {_day(ctx, since)}."
+        if enquiry.assignee is not None:
+            hint += f" Assigned to {_name(enquiry.assignee)}."
+        elif enquiry.unassigned_from is not None:
+            hint += f" No longer assigned to {_name(enquiry.unassigned_from)}: it was overdue."
         yield (
             since,
             _item(
@@ -168,23 +232,28 @@ def _enquiries(ctx: TodoContext, url: _Urls):
                     f"Question from {enquiry.from_name or enquiry.from_email} waits for a reply: "
                     f"{enquiry.subject}"
                 ),
-                hint=f"Waiting since {_day(ctx, since)}.",
-                url=url("mail_enquiry_detail", pk=enquiry.pk),
+                hint=hint,
+                url=viewer.url("mail_enquiry_detail", pk=enquiry.pk),
+                due=_due(ctx, "enquiries", since),
                 # Covers the asker's last message: writing again brings a dismissed item back.
                 cover=f":{enquiry.last_in}",
             ),
         )
 
 
-def _notices(ctx: TodoContext, user, url: _Urls, groups):
+def _notices(ctx: TodoContext, viewer: _Viewer):
+    if not viewer.approver:
+        return
     notices = list(
         open_rejection_notices(ctx.tournament)
-        .select_related("person__join_link")
+        .select_related("person__join_link", "skipped_by", "skip_asked")
         .prefetch_related("person__join_link__roles")
     )
     share_leagues((notice.person for notice in notices), ctx.tournament)
     for notice in notices:
-        if not approver_sides(user, ctx.tournament, ctx.staff, notice.person, groups=groups):
+        if not approver_sides(
+            viewer.user, ctx.tournament, ctx.staff, notice.person, groups=viewer.groups
+        ):
             continue
         yield (
             notice.created_at,
@@ -193,11 +262,100 @@ def _notices(ctx: TodoContext, user, url: _Urls, groups):
                 "notices",
                 notice.pk,
                 title=f"Rejection notice to {notice.person.full_name} not sent",
-                # The skip view keeps a skipped notice open: it stays here until it is sent.
-                hint=(
-                    f"Vetoed {_day(ctx, notice.created_at)}. "
-                    "A skipped notice stays here until it is sent."
-                ),
-                url=url("application_rejection", pk=notice.person_id),
+                hint=_notice_hint(ctx, viewer, notice),
+                url=viewer.url("application_rejection", pk=notice.person_id),
+                # A skipped notice keeps its due time: skipping is no answer to the applicant.
+                due=_due(ctx, "notices", notice.created_at),
             ),
         )
+
+
+def _notice_hint(ctx: TodoContext, viewer: _Viewer, notice) -> str:
+    vetoed = f"Vetoed {_day(ctx, notice.created_at)}."
+    if notice.notice_state != notice.NoticeState.SKIPPED:
+        return vetoed
+    who = f" by {_name(notice.skipped_by)}" if notice.skipped_by is not None else ""
+    note = notice.skip_note.strip()
+    if note and note[-1] not in ".!?":
+        note += "."
+    parts = [vetoed, f"Skipped{who}: {note}" if note else f"Skipped{who}."]
+    if notice.skip_asked is not None:
+        asked = "you" if notice.skip_asked_id == viewer.user.pk else _name(notice.skip_asked)
+        parts.append(f"Asked {asked} to look.")
+    return " ".join(parts)
+
+
+def _retractions(ctx: TodoContext, viewer: _Viewer):
+    if Cap.TOURNAMENT_VOLUNTEERS_MANAGE not in ctx.staff.caps():
+        return  # who may delete an application
+    requests = (
+        ctx.tournament.people.filter(retraction_requested_at__isnull=False)
+        .exclude(user=viewer.user)
+        .only("first_name", "last_name", "retraction_requested_at")
+    )
+    for person in requests:
+        since = person.retraction_requested_at
+        yield (
+            since,
+            _item(
+                ctx,
+                "retractions",
+                person.pk,
+                title=f"{person.full_name} asks to retract their application",
+                hint=f"Asked {_day(ctx, since)}. Delete the application or talk to them.",
+                url=viewer.url("application_delete", pk=person.pk),
+                due=_due(ctx, "retractions", since),
+            ),
+        )
+
+
+def _changes(ctx: TodoContext, viewer: _Viewer):
+    if not (viewer.approver and viewer.lists):
+        return  # the Accepted tab settles a change
+    # A cheap superset of the changed ones; decidable_applications tells them for sure.
+    unread_note = ~Q(application_note=Coalesce(KT("application_decided__note"), Value("")))
+    changed = (
+        ctx.tournament.people.filter(status=Person.Status.APPROVED)
+        .filter(Q(wishes_changed_at__isnull=False) | unread_note)
+        .exclude(user=viewer.user)
+        .order_by("pk")
+    )
+    for person in decidable_applications(viewer.user, ctx.tournament, ctx.staff, changed):
+        # The approvers settle a change; a fellow volunteer (who never vetoes) is not asked to.
+        if not (person.updated and person.may_veto):
+            continue
+        what = [
+            label
+            for label, shown in (
+                ("wishes", person.wishes_changed),
+                ("referee answers", person.referee_updated),
+                ("note", person.note_unread),
+            )
+            if shown
+        ]
+        times = [
+            when
+            for when, shown in (
+                (person.wishes_changed_at, person.wishes_changed or person.referee_updated),
+                (person.note_changed_at, person.note_unread),
+            )
+            if shown and when is not None
+        ]
+        since = min(times, default=None) or person.decided_at or person.applied_at
+        on = f" on {_day(ctx, since)}" if since else ""
+        yield (
+            since,
+            _item(
+                ctx,
+                "changes",
+                person.pk,
+                title=f"{person.full_name} changed their application after it was accepted",
+                hint=f"Changed their {' and '.join(what)}{on}. Look at it on the Accepted tab.",
+                url=f"{viewer.url('applications_approved')}#person-{person.pk}",
+                due=_due(ctx, "changes", since),
+            ),
+        )
+
+
+#: Where the items come from, each a generator of ``(since, item)``.
+_SOURCES = (_applications, _enquiries, _notices, _retractions, _changes)

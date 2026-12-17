@@ -51,6 +51,14 @@ class ApplicationDecision(models.Model):
         max_length=9, blank=True, default="", choices=NoticeState.choices
     )
     notice_sent_at = models.DateTimeField(null=True, blank=True)
+    # Why the notice was skipped and whom the skipper asked to look; the to-do shows both.
+    skip_note = models.TextField(blank=True, default="", max_length=500)
+    skip_asked = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    skipped_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
 
     class Meta:
         ordering = ["created_at", "id"]

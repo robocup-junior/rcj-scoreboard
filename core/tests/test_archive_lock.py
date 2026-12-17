@@ -259,6 +259,7 @@ LOCKED = frozenset(
         "tournament:application_comment",
         "tournament:application_rejection",
         "tournament:applications_rules",
+        "tournament:applications_response_times",
         "tournament:applications_groups",
         "tournament:applications_remind_drafts",
         "tournament:league_create",

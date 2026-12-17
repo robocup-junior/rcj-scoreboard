@@ -4,7 +4,10 @@
 
 {% block tournament_content %}
 {% include "_back_link.html" %}
-<h2 class="h4 mb-3">Volunteer applications</h2>
+<div class="d-flex flex-wrap align-items-baseline column-gap-3 mb-3">
+  <h2 class="h4 mb-0">Volunteer applications</h2>
+  <a class="small" href="{% url 'tournament:dashboard' slug=tournament.slug %}?todo=volunteers#todo-dashboard" id="volunteer-todo-link">Your volunteer to-dos: {{ todo_count }} open</a>
+</div>
 {% page_tabs tabs label="Volunteer applications" %}
 {% if international %}
   <div class="alert alert-info py-2">International mode. An approval starts a hold of {{ tournament.approval_hold_hours }} hours. In that time the other side can confirm or veto.</div>

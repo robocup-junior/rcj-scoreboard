@@ -465,6 +465,20 @@ def _due_text(item: TodoItem, now: datetime) -> str:
     return f"due {local:%a} {local.day} {local:%b %H:%M}"
 
 
+def _group_order(items: list[TodoItem]) -> list[TodoItem]:
+    """One urgency group's order: needed before optional (a stable sort, so the order otherwise
+    stays); then the volunteer items, in the places they hold, by due time, soonest first. The
+    setup items keep their order."""
+    from core.people.todo import is_volunteer_item  # the people app builds on this module
+
+    items = sorted(items, key=lambda i: not i.required)
+    places = [n for n, item in enumerate(items) if is_volunteer_item(item)]
+    by_due = sorted((items[n] for n in places), key=lambda i: (i.due is None, i.due))
+    for n, item in zip(places, by_due, strict=True):
+        items[n] = item
+    return items
+
+
 def build_panel(
     items: Iterable[TodoItem],
     *,
@@ -492,12 +506,7 @@ def build_panel(
             held[item.waits_for].append(item)
     listed = [item for item in parts[State.OPEN] if item.ready]
     groups = [
-        # Needed before optional inside a group (the sort is stable: the order otherwise stays).
-        (
-            urgency,
-            URGENCY_LABELS[urgency],
-            [row(i) for i in sorted(rows, key=lambda i: not i.required)],
-        )
+        (urgency, URGENCY_LABELS[urgency], [row(i) for i in _group_order(rows)])
         for urgency, rows in group_by_urgency(listed, now)
     ]
     return TodoPanel(

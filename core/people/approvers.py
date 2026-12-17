@@ -152,6 +152,16 @@ def candidate_users(tournament) -> list:
     return list(get_user_model().objects.filter(pk__in=ids, is_active=True).order_by("pk"))
 
 
+def notice_handlers(tournament, person) -> list:
+    """The accounts that may send or skip ``person``'s rejection notice: those who approve for
+    them (:func:`approver_sides`), as the rejection page allows."""
+    return [
+        user
+        for user in candidate_users(tournament)
+        if approver_sides(user, tournament, staff_snapshot(user, tournament), person)
+    ]
+
+
 def notify_hold(person, decision) -> int:
     """Queue ``approval_waiting`` to each approver of the side that has to confirm ``person``'s
     held application, but not to the one whose approval (``decision``) holds it, who cannot

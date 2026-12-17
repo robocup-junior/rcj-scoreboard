@@ -2,19 +2,28 @@
 application, enquiry and rejection notice the viewer may act on, oldest first; a dismissal is the
 viewer's own, and the dashboard's category filter keeps one category."""
 
-from datetime import timedelta
+from datetime import UTC, date, datetime, timedelta
+from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 import pytest
+from auditlog.models import LogEntry
 from django.urls import reverse
 from django.utils import timezone
 
 from core.enquiries import service
-from core.enquiries.models import Enquiry
+from core.enquiries.models import Enquiry, EnquiryMessage
+from core.enquiries.overdue import REASON
+from core.management.commands.generate_regular_notifications import run_timed_work
+from core.people import response_times
 from core.people.approval_models import ApprovalMode, Side
 from core.people.models import Person
-from core.scopes import staff_snapshot
-from core.setup.todo import tournament_todo
+from core.scopes import StaffSnapshot, staff_snapshot
+from core.setup.todo import TodoItem, Urgency, build_panel, tournament_todo
 from core.tests.factories import LeagueFactory, make_applicant
+from core.tests.person_updates_helpers import _apply
+from core.tests.person_updates_helpers import tour as tour
+from core.tests.person_updates_helpers import volunteer as volunteer
 from core.tests.test_approval_rules import group_member
 from tests.helpers import make_caller
 
@@ -112,27 +121,58 @@ def test_a_held_application_waits_only_for_the_side_that_confirms_it(tournament,
     assert items[_key("held", held)].url == (
         _url("applications_held", tournament) + f"#person-{held.pk}"
     )
+    # Its hold ends when the other side has not answered: that is when it is due.
+    assert items[_key("held", held)].due == held.hold_until
 
 
-def test_items_come_oldest_first_whatever_their_category(tournament, host, host_client):
+def test_volunteer_items_sort_by_due_time_inside_their_urgency_group(tournament, host, host_client):
+    tournament.todo_notices_days, tournament.todo_applications_days = 1, 7
+    tournament.save(update_fields=["todo_notices_days", "todo_applications_days"])
     now = timezone.now()
-    vetoed = make_applicant(tournament=tournament, applied_at=now - timedelta(days=9))
+    vetoed = make_applicant(tournament=tournament, applied_at=now - timedelta(days=20))
     _decide(host_client, tournament, vetoed, "decline")
     notice = vetoed.application_decisions.get(notice_state="pending")
-    notice.created_at = now - timedelta(days=1)
+    notice.created_at = now - timedelta(days=3)  # due two days ago
     notice.save(update_fields=["created_at"])
-    newer = make_applicant(tournament=tournament, applied_at=now - timedelta(days=2))
+    older = make_applicant(tournament=tournament, applied_at=now - timedelta(days=8))  # due -1 day
+    later = make_applicant(tournament=tournament, applied_at=now - timedelta(days=2))  # due +5
     question = _question(tournament)
     message = question.messages.get()
-    message.created_at = now - timedelta(days=3)
+    message.created_at = now - timedelta(days=1)  # due in a day
     message.save(update_fields=["created_at"])
-    older = make_applicant(tournament=tournament, applied_at=now - timedelta(days=4))
 
+    # Oldest first would put the application before the notice and ``later`` before the
+    # question: inside Overdue and Before the event, the sooner due time comes first.
     assert _dashboard_keys(host_client, tournament, todo="volunteers") == [
+        _key("notices", notice),
         _key("applications", older),
         _key("enquiries", question),
-        _key("applications", newer),
-        _key("notices", notice),
+        _key("applications", later),
+    ]
+
+
+def test_setup_items_keep_their_order_between_the_volunteer_items():
+    now = datetime(2026, 11, 5, 12, tzinfo=UTC)
+
+    def item(key, days):
+        return TodoItem(
+            key=key, league=None, stage=None, phase=0, title=key, hint="", url=None, cap=None,
+            required=True, due=now + timedelta(days=days), done=False,
+        )  # fmt: skip
+
+    listed = [
+        item("setup:b", 9),
+        item("volunteers:applications:1", 8),
+        item("setup:a", 7),
+        item("volunteers:enquiries:2", 6),
+    ]
+    panel = build_panel(listed, staff=StaffSnapshot(everything=True), now=now)
+    [(_, _, rows)] = panel.groups
+    assert [row.item.key for row in rows] == [
+        "setup:b",
+        "volunteers:enquiries:2",
+        "setup:a",
+        "volunteers:applications:1",
     ]
 
 
@@ -217,7 +257,191 @@ def test_the_category_filter_keeps_only_that_category(tournament, host_client):
     everything = _dashboard_keys(host_client, tournament)
     assert {application, question} <= set(everything)
     assert any(not key.startswith("volunteers:") for key in everything)
-    assert _dashboard_keys(host_client, tournament, todo="volunteers") == [application, question]
+    # The question is due in two days, the application in three.
+    assert _dashboard_keys(host_client, tournament, todo="volunteers") == [question, application]
     assert _dashboard_keys(host_client, tournament, todo="applications") == [application]
     assert _dashboard_keys(host_client, tournament, todo="enquiries") == [question]
     assert _dashboard_keys(host_client, tournament, todo="nonsense") == everything
+
+
+def _name(user):
+    return user.get_full_name() or user.email
+
+
+def test_the_due_time_is_the_sooner_of_the_days_and_the_date():
+    tz = ZoneInfo("Europe/London")
+    sent = datetime(2026, 11, 2, 15, 30, tzinfo=UTC)
+
+    def due(days=None, by=None, since=sent):
+        tournament = SimpleNamespace(
+            start_date=date(2026, 11, 20),
+            end_date=date(2026, 11, 22),
+            todo_applications_days=days,
+            todo_applications_by=by,
+        )
+        return response_times.due(tournament, "applications", since, tz)
+
+    assert due() is None
+    assert due(days=3) == sent + timedelta(days=3)
+    assert due(by=date(2026, 11, 4)) == datetime(2026, 11, 4, tzinfo=tz)
+    assert due(days=3, by=date(2026, 11, 4)) == datetime(2026, 11, 4, tzinfo=tz)
+    assert due(days=1, by=date(2026, 11, 4)) == sent + timedelta(days=1)
+    assert due(days=3, since=None) is None
+    # A wait that starts on a day of the tournament is due at once, if the kind has a due time.
+    during = datetime(2026, 11, 21, 9, tzinfo=UTC)
+    assert due(days=3, since=during) == during
+    assert due(since=during) is None
+
+
+def test_an_application_sent_on_a_tournament_day_is_overdue_at_once(tournament, host):
+    tournament.start_date = timezone.localdate(timezone=ZoneInfo(tournament.timezone))
+    tournament.end_date = tournament.start_date + timedelta(days=2)
+    tournament.save(update_fields=["start_date", "end_date"])
+    person = make_applicant(tournament=tournament)
+
+    item = _volunteer_items(tournament, host)[_key("applications", person)]
+
+    assert item.due == person.applied_at
+    assert item.urgency(timezone.now()) == Urgency.OVERDUE
+
+
+def test_the_organizers_set_the_response_times_on_the_settings_tab(tournament, host_client):
+    blank = {name: "" for kind in response_times.KINDS for name in (kind.days_field, kind.by_field)}
+    host_client.post(
+        _url("applications_response_times", tournament),
+        blank | {"todo_applications_days": "5", "todo_applications_by": "2026-12-01"},
+    )
+
+    tournament.refresh_from_db()
+    assert (tournament.todo_applications_days, tournament.todo_applications_by) == (
+        5,
+        date(2026, 12, 1),
+    )
+    assert (tournament.todo_notices_days, tournament.todo_notices_by) == (None, None)
+    page = host_client.get(_url("applications_settings", tournament)).content.decode()
+    assert all(f'data-response-time="{kind.key}"' in page for kind in response_times.KINDS)
+
+
+def test_a_skipped_notice_stays_due_and_says_why_and_whom_it_asks(tournament, host, host_client):
+    soccer = make_caller("soccer.committee", tournament)
+    rescue = make_caller("rescue.committee", tournament)
+    vetoed = make_applicant(tournament=tournament)
+    _decide(host_client, tournament, vetoed, "decline")
+    notice = vetoed.application_decisions.get(notice_state="pending")
+    notice.created_at = timezone.now() - timedelta(days=3)
+    notice.save(update_fields=["created_at"])
+    due = _volunteer_items(tournament, host)[_key("notices", notice)].due
+    editor = _url("application_rejection", tournament, pk=vetoed.pk)
+
+    # The Rescue committee handles no notice to a Soccer referee: it can't be asked.
+    host_client.post(editor, {"action": "skip", "skip_note": "Wait", "skip_asked": rescue.pk})
+    notice.refresh_from_db()
+    assert notice.notice_state == "pending"
+
+    host_client.post(
+        editor, {"action": "skip", "skip_note": "Ask the venue first", "skip_asked": soccer.pk}
+    )
+
+    notice.refresh_from_db()
+    assert notice.notice_state == "skipped"
+    mine = _volunteer_items(tournament, host)[_key("notices", notice)]
+    theirs = _volunteer_items(tournament, soccer)[_key("notices", notice)]
+    assert mine.due == theirs.due == due
+    assert mine.urgency(timezone.now()) == Urgency.OVERDUE
+    assert mine.hint.endswith(
+        f"Skipped by {_name(host)}: Ask the venue first. Asked {_name(soccer)} to look."
+    )
+    assert theirs.hint.endswith("Asked you to look.")
+
+
+def test_the_timed_job_frees_an_enquiry_whose_assignee_let_it_go_overdue(
+    tournament, host, host_client
+):
+    soccer = make_caller("soccer.committee", tournament)
+    now = timezone.now()
+    overdue, kept = _question(tournament, subject="Parking"), _question(tournament, subject="Lunch")
+    for enquiry in (overdue, kept):
+        message = enquiry.messages.get()
+        message.created_at = now - timedelta(days=3)  # the reply was due a day ago
+        message.save(update_fields=["created_at"])
+    overdue.assignee, overdue.assigned_at = soccer, now - timedelta(days=3)
+    overdue.save(update_fields=["assignee", "assigned_at"])
+    kept.assignee, kept.assigned_at = soccer, now  # taken on when it was overdue already
+    kept.save(update_fields=["assignee", "assigned_at"])
+    assigned = f"Assigned to {_name(soccer)}."
+    assert _volunteer_items(tournament, host)[_key("enquiries", overdue)].hint.endswith(assigned)
+
+    run_timed_work(tournament, now)
+    run_timed_work(tournament, now)  # once is enough
+
+    overdue.refresh_from_db()
+    kept.refresh_from_db()
+    assert (overdue.assignee, overdue.unassigned_from) == (None, soccer)
+    assert kept.assignee == soccer
+    [note] = overdue.messages.filter(kind=EnquiryMessage.Kind.NOTE)
+    assert note.body.startswith(f"No longer assigned to {_name(soccer)}: the reply was due ")
+    [entry] = [
+        entry
+        for entry in LogEntry.objects.get_for_object(overdue)
+        if (entry.additional_data or {}).get("reason") == REASON
+    ]
+    assert "assignee" in entry.changes_dict
+    released = f"No longer assigned to {_name(soccer)}: it was overdue."
+    for viewer in (host, soccer):
+        item = _volunteer_items(tournament, viewer)[_key("enquiries", overdue)]
+        assert item.hint.endswith(released)
+    # The note has no author: the enquiry's page shows it from "Staff".
+    detail = _url("mail_enquiry_detail", tournament, pk=overdue.pk)
+    assert note.body in host_client.get(detail).content.decode()
+
+    host_client.post(
+        detail, {"action": "update", "status": "open", "assignee": host.pk, "category": "general"}
+    )
+
+    overdue.refresh_from_db()
+    assert (overdue.assignee, overdue.unassigned_from) == (host, None)
+
+
+def test_a_request_to_retract_is_an_item_for_those_who_may_delete_the_application(tournament, host):
+    soccer = make_caller("soccer.committee", tournament)
+    person = make_applicant(tournament=tournament, status=Person.Status.APPROVED, last_name="Byron")
+    person.retraction_requested_at = timezone.now() - timedelta(days=1)
+    person.save(update_fields=["retraction_requested_at"])
+
+    item = _volunteer_items(tournament, host)[_key("retractions", person)]
+
+    assert item.title == "Ada Byron asks to retract their application"
+    assert item.url == _url("application_delete", tournament, pk=person.pk)
+    assert item.due == person.retraction_requested_at + timedelta(days=7)
+    assert _key("retractions", person) not in _volunteer_items(tournament, soccer)
+
+
+def test_an_accepted_volunteer_who_changes_their_note_is_an_item_for_the_approvers(
+    tour, host, volunteer
+):
+    member = group_member(tour, Side.LOCAL.value)
+    assert not _volunteer_items(tour, host)
+
+    _apply(volunteer, details={"application_note": "Second note"})
+
+    volunteer.refresh_from_db()
+    assert volunteer.note_changed_at is not None and volunteer.wishes_changed_at is None
+    item = _volunteer_items(tour, host)[_key("changes", volunteer)]
+    assert item.title == f"{volunteer.full_name} changed their application after it was accepted"
+    assert item.hint.startswith("Changed their note on ")
+    assert item.due == volunteer.note_changed_at + timedelta(days=7)
+    assert item.url == _url("applications_approved", tour) + f"#person-{volunteer.pk}"
+    # A group member decides on the dashboard: the Accepted tab, which settles a change, is not
+    # theirs.
+    assert not _volunteer_items(tour, member)
+
+
+def test_the_applications_page_links_to_the_viewers_volunteer_items(tournament, host_client):
+    make_applicant(tournament=tournament)
+    _question(tournament)
+
+    page = host_client.get(_url("applications", tournament))
+
+    assert page.context["todo_count"] == 2
+    link = f'href="{_url("dashboard", tournament)}?todo=volunteers#todo-dashboard"'
+    assert link in page.content.decode()

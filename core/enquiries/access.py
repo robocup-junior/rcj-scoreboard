@@ -8,9 +8,10 @@
 - Every other enquiry goes to everyone who manages volunteers.
 """
 
-from django.db.models import Q
+from django.db.models import F, Max, Q
+from django.db.models.functions import Coalesce
 
-from core.enquiries.models import Enquiry
+from core.enquiries.models import Enquiry, EnquiryMessage
 from core.roles import Cap, Sport
 
 #: What the settings page says about it, one line per category.
@@ -78,6 +79,15 @@ def awaiting_reply(enquiries):
     resolved or closed."""
     return enquiries.filter(
         awaits_staff=True, status__in=(Enquiry.Status.OPEN, Enquiry.Status.IN_PROGRESS)
+    )
+
+
+def with_waiting_since(enquiries):
+    """``enquiries`` with ``waiting_since``: when the asker last wrote, or when the enquiry was
+    opened if no message of theirs is kept. The reply's due time counts from it."""
+    inbound = Q(messages__kind=EnquiryMessage.Kind.INBOUND)
+    return enquiries.annotate(
+        waiting_since=Coalesce(Max("messages__created_at", filter=inbound), F("created_at"))
     )
 
 

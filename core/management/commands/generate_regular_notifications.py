@@ -2,7 +2,8 @@
 
 - accept each Held application whose hold ran out, and queue its accepted mail;
 - queue the pending digest to the approvers, once per day of the tournament;
-- queue the reminder for each draft that is due.
+- queue the reminder for each draft that is due;
+- unassign each enquiry whose reply is overdue (``core.enquiries.overdue``).
 
 It sends nothing: ``send_due_notifications`` sends what it queues, so schedule both, each as its
 own job: a failure here never holds back the sending. A tournament whose pass fails is logged
@@ -20,6 +21,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from core.archive import TournamentArchived, lock_tournament
+from core.enquiries.overdue import release_overdue_assignments
 from core.mail.volunteer_texts import Purpose, address, queue, volunteer_mail
 from core.models import Tournament
 from core.models.hours import tournament_tz
@@ -49,10 +51,14 @@ def run_timed_work(tournament, now) -> None:
         tournament.pending_digest_sent_on = today
         tournament.save(update_fields=["pending_digest_sent_on"])
     remind_due_drafts(tournament, now)
+    release_overdue_assignments(tournament, now)
 
 
 class Command(BaseCommand):
-    help = "Expire application holds and queue the timed volunteer mail (idempotent)."
+    help = (
+        "Expire application holds, queue the timed volunteer mail and unassign overdue "
+        "enquiries (idempotent)."
+    )
 
     def handle(self, *args, **options):
         now = timezone.now()

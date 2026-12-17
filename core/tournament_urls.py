@@ -333,6 +333,11 @@ people_patterns = [
         name="applications_rules",
     ),
     path(
+        "applications/response-times/",
+        application_settings.ResponseTimesView.as_view(),
+        name="applications_response_times",
+    ),
+    path(
         "applications/groups/",
         application_settings.ApplicationGroupsView.as_view(),
         name="applications_groups",
