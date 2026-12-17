@@ -119,7 +119,9 @@ def test_a_control_rule_that_changes_scores_goes_to_the_rule_set_and_asks_for_a_
     design = opened(client, stage)
     version = rules.current_version()
     body = save_body(design)
-    reached(body)["when"][1]["do"][0]["n"] = 2  # No adds 2 lack of progress, not 1
+    reached(body)["when"][1]["do"][0]["value"] = (
+        4  # No sets the stretch's lack of progress to 4, not 3
+    )
     resp = post_json(client, stage, body).json()
     assert resp["scores_changed"] is True
     assert {s["name"] for s in resp["rescore"]} == {
@@ -127,7 +129,7 @@ def test_a_control_rule_that_changes_scores_goes_to_the_rule_set_and_asks_for_a_
     }
     assert all("/rules/rescore/" in s["url"] for s in resp["rescore"])
     rules.refresh_from_db()
-    assert rules.layout["controls"]["reached"]["when"][1]["do"][0]["n"] == 2
+    assert rules.layout["controls"]["reached"]["when"][1]["do"][0]["value"] == 4
     assert rules.current_version() != version
 
 
@@ -197,7 +199,7 @@ def test_a_save_over_a_newer_one_is_refused(client):
             "not in the rules",
         ),
         (
-            lambda b: reached(b)["when"][1]["do"][0].update(n="many"),
+            lambda b: reached(b)["when"][1]["do"][0].update(value="many"),
             "whole number",
         ),
         (lambda b: b["controls"].pop("ended"), "needed by the rules"),

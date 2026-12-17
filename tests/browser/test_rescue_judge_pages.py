@@ -84,18 +84,35 @@ def test_a_tap_per_passage_direction_is_undone_and_a_reload_keeps_the_entries(pa
     )
 
 
-def test_checkpoint_not_reached_changes_the_servers_number_and_reached_takes_it_back(page, judged):
+def server_number(judged, **inputs):
+    """What the server says for a log that holds ``inputs`` (the rules decide, not the page)."""
+    log = {**FRESH, "inputs": inputs}
+    return str(judged.post("preview", {"log": log}).json()["score"])
+
+
+def test_checkpoint_not_reached_shows_the_set_lack_of_progress_and_reached_takes_it_back(
+    page, judged
+):
     judged.started(FRESH)
     open_page(page, judged, "scoring")
     before = settled(page)
+    assert before == server_number(judged)
+    stepper = page.locator(".rj-section .rj-stepper").first
+    expect(stepper.get_by_role("button", name="One more")).to_be_enabled()
 
     page.get_by_role("button", name="✕ No").click()
     expect(page.get_by_text("Robot moved on to the next checkpoint")).to_be_visible()
-    expect(score(page)).not_to_have_text(before)
-    after = settled(page)
-    assert after != before  # the lack of progress is the server's rule: the page only asks for it
+    # the starter's rule sets the stretch's lack of progress to 3: shown, locked, with the reason
+    expect(stepper.locator(".rj-n")).to_have_text("3")
+    expect(stepper.get_by_role("button", name="One more")).to_be_disabled()
+    expect(page.get_by_text("Set to 3 because the checkpoint was not reached")).to_be_visible()
+    expect(score(page)).to_have_text(server_number(judged, in_stretches={"cp:1": {"lop": 3}}))
+    assert score(page).inner_text() != before
 
     page.get_by_role("button", name="✓ Yes").first.click()
+    expect(stepper.locator(".rj-n")).to_have_text("0")  # Yes moved on to stretch 2; it is open
+    page.get_by_role("button", name="Stretch 1").click()
+    expect(page.locator(".rj-section .rj-stepper .rj-n").first).to_have_text("0")
     expect(score(page)).to_have_text(before)
 
 

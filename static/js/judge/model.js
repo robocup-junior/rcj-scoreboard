@@ -60,6 +60,36 @@
       (rule) => rule.is === value && (rule.do || []).some((a) => a.op === "advance"),
     );
 
+  // What the answers of the round controls do to a counter that fills a field of the round's list
+  // (display only; the server derives the number from the log): { set, add, by } or null.
+  function controlEffect(b, s, el, r) {
+    const link = el.link || {};
+    if (!link.field || !r || !r.input || !isRoundInput(b, link.input)) return null;
+    let found = null;
+    Object.keys(b.controls).forEach((id) => {
+      const c = b.controls[id];
+      const v = c.per === "round" ? controlValue(s, id, r.id) : undefined;
+      if (v == null) return;
+      (c.when || []).forEach((rule) => {
+        if (rule.is !== v) return;
+        (rule.do || []).forEach((a) => {
+          if (a.input !== r.input || a.field !== link.field || (a.op !== "set" && a.op !== "add")) return;
+          found = found || { set: null, add: 0, by: id };
+          if (a.op === "set") found.set = a.value;
+          else found.add += a.n;
+        });
+      });
+    });
+    return found;
+  }
+
+  // Takes the answer of a round control back (Undo-able like any change).
+  function clearAnswer(b, s, id, r) {
+    const path = ["controls", id, controlRow(b, id, r)];
+    if (get(s, path) == null) return null;
+    return { label: `${control(b, id).label} (stretch ${roundNumber(b, r)}): answer cleared`, edits: [{ path, to: null }] };
+  }
+
   // --- elements -----------------------------------------------------------------------------------
 
   // The path of the number or flag an element fills for round `r`, or null (Not linked).
@@ -167,7 +197,7 @@
 
   function yesnoEdit(b, s, el, r, path, op, name, where) {
     const now = get(s, path);
-    const next = op === "yes" ? true : op === "no" ? false : now === true ? null : true;
+    const next = op === "yes" ? true : op === "no" ? false : op === "clear" ? null : now === true ? null : true;
     if (next === (now === undefined ? null : now)) return null;
     const words = next === true ? "Yes" : next === false ? "No" : "not answered";
     const edits = [{ path, to: next }];
@@ -302,7 +332,7 @@
 
   J.Model = {
     get, set, copy, rounds, round, isLastRound, sectionShown, input, label, control, controlRow,
-    controlValue, closesLater, advances, elementPath, elementValue, elementEdit, endedEdit, bounds,
+    controlValue, controlEffect, clearAnswer, closesLater, advances, elementPath, elementValue, elementEdit, endedEdit, bounds,
     listChoice, countOf, optionLabel, roundNumber, rowFields, rowEntry, rowState, rowToggle, rowStep,
     chipRows, chipLabel, rowName, perfectChange, correctedPaths, isRoundInput,
   };

@@ -153,6 +153,7 @@
         const room = Math.min(scroll.clientWidth - 16, (root.innerHeight - 300) * ar);
         const dots = room / cols < min && !rootEl.querySelector(".rj-design");
         scroll.classList.toggle("rj-dotmode", dots);
+        map.style.setProperty("--pitch", `${Math.floor(room / cols)}px`);
         map.style.minWidth = dots ? `${cols * 56}px` : "";
       };
       apply();

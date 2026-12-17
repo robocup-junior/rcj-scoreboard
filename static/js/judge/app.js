@@ -322,6 +322,9 @@
         }
         return;
       }
+      case "clear-answer":
+        if (scoringOpen()) commit(M.clearAnswer(b, state, a.id, roundOf(a.round)));
+        return;
       case "ended":
         if (scoringOpen()) commit(M.endedEdit(b, state, roundOf(a.round), a.how));
         return;

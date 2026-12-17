@@ -35,7 +35,11 @@
     if (!el.link) return "Not linked";
     const v = M.elementValue(b, s, el, r);
     switch (el.kind) {
-      case "counter": return String(v);
+      case "counter": {
+        const fx = M.controlEffect(b, s, el, r);
+        if (fx && fx.set != null) return `${fx.set} (set by the checkpoint answer)`;
+        return fx && fx.add ? `${v} + ${fx.add} (from the checkpoint answer)` : String(v);
+      }
       case "checkbox": return v === true ? "✓ Yes" : "✕ No";
       case "yesno": {
         if (v === undefined) return "Not answered";

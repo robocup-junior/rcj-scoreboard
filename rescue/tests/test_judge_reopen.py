@@ -115,10 +115,10 @@ def test_disputed_is_read_from_the_captains_row_for_the_run_page_and_the_runs_li
 
 
 def test_a_simulation_run_cannot_be_reopened(client):
-    from rescue.tests.views_helpers import _simulation_run, _simulation_stage
+    from rescue.tests.views_helpers import _run_stage, _simulation_run
 
     world = submitted(client)
-    stage = _simulation_stage(world.tournament)
+    stage = _run_stage(world.tournament, stage_type="simulation", league=world.stage.league)
     run = _simulation_run(stage, status=RescueRun.Status.SCORED)
     client.force_login(_member(world.tournament, TournamentMembership.Role.HOST))
     url = reverse(

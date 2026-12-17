@@ -184,7 +184,14 @@
         return `<p class="rj-text">${esc(el.label)}</p>`;
       case "counter": {
         const n = value(ctx, el, r);
-        return `<div class="rj-label">${esc(el.label)}</div>${stepper(ctx, el, r, n, ctx.design ? { min: 0, max: null } : M.bounds(b, el, r), linked)}`;
+        const fx = ctx.design ? null : M.controlEffect(b, ctx.s, el, r);
+        const bounds = ctx.design ? { min: 0, max: null } : M.bounds(b, el, r);
+        if (fx && fx.set != null) {
+          const clear = btn(ctx, "Clear the answer", { a: "clear-answer", id: fx.by, round: r.id }, "rj-link");
+          return `<div class="rj-label">${esc(el.label)}</div>${stepper(ctx, el, r, fx.set, bounds, false)}<div class="rj-note">Set to ${fx.set} because the checkpoint was not reached. Switch back to Yes or clear it to change. ${clear}</div>`;
+        }
+        const plus = fx && fx.add ? `<div class="rj-note">+${fx.add} from the checkpoint answer</div>` : "";
+        return `<div class="rj-label">${esc(el.label)}</div>${stepper(ctx, el, r, n, bounds, linked)}${plus}`;
       }
       case "checkbox": {
         const path = ctx.design ? null : M.elementPath(b, el, r);
