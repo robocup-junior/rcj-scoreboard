@@ -418,7 +418,7 @@ def test_a_join_link_keeps_an_accepted_volunteers_answers(client, auto):
 
 @pytest.mark.django_db(transaction=True)
 def test_the_roll_forward_revert_lets_the_old_code_delete_a_person_with_a_case(tour):
-    """The way back is a migration that drops what ``0010_registration`` added (docs/deploy.md),
+    """The way back is a migration that drops what ``0011_registration`` added (docs/deploy.md),
     the same schema change as unapplying it. Before it, the old code, which does not know about
     cases, cannot delete a person who has one: Django cascades in Python, and the foreign key in
     the database has no ``ON DELETE``. After it, the delete goes through.
@@ -428,7 +428,7 @@ def test_the_roll_forward_revert_lets_the_old_code_delete_a_person_with_a_case(t
     person = _accepted(tour)
     RegistrationCase.objects.create(person=person)
     latest = MigrationExecutor(connection).loader.graph.leaf_nodes("core")
-    before = [("core", "0009_onsite")]
+    before = [("core", "0010_onsite")]
 
     def old_person():
         apps = MigrationExecutor(connection).loader.project_state(before).apps

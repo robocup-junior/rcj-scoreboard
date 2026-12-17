@@ -2,7 +2,7 @@
 {% url 'tournament:application_decide' slug=tournament.slug pk=person.pk as decide_action %}
 {% if approval.hold or approval.can_approve or approval.can_veto or approval.can_lift or approval.open_notice %}
   <div class="alert alert-info py-2" data-application-steps>
-    {% if approval.hold %}Held until {{ approval.hold.until|date:"j M, H:i" }}. {% if approval.hold.side %}{{ approval.hold.side }} approved. {% endif %}{% if approval.can_approve %}You can confirm now or veto.{% else %}It waits for {{ approval.hold.waits_for }}.{% endif %}
+    {% if approval.hold %}Held until {{ approval.hold.until|date:"j M, H:i T" }}. {% if approval.hold.side %}{{ approval.hold.side }} approved. {% endif %}{% if approval.can_approve %}You can confirm now or veto.{% else %}It waits for {{ approval.hold.waits_for }}.{% endif %}
     {% elif approval.can_approve %}This application waits for approval.
     {% elif approval.open_notice %}Vetoed. The rejection e-mail is not sent yet.
     {% elif approval.can_lift %}Vetoed. They cannot apply again unless the veto is lifted.{% endif %}
@@ -46,7 +46,7 @@
       <tbody>
         {% for decision in approval.decisions %}
           <tr data-decision="{{ decision.action }}">
-            <td class="stack-title">{{ decision.created_at|date:"j M Y, H:i" }}</td>
+            <td class="stack-title">{{ decision.created_at|date:"j M Y, H:i T" }}</td>
             <td data-label="Who">{% firstof decision.actor.email "—" %}</td>
             <td data-label="Side">{{ decision.side_name|default:"—" }}</td>
             <td data-label="What">{{ decision.what }}</td>

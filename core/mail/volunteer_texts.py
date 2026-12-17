@@ -163,9 +163,13 @@ def volunteer_mail(
 
 def send_now(row: OutboundEmail) -> bool:
     """Save ``row`` and send it at once, from the request that caused it. False when it has
-    nobody to go to or the send failed; a failed send leaves its error on the saved row."""
+    nobody to go to or the send failed; a failed send leaves its error on the saved row. The row
+    is saved claimed, as the notifier claims what it sends, so a notifier pass during the send
+    leaves it alone; should this process die mid-send, the notifier sends it once the claim is
+    stale."""
     if not row.to_email:
         return False
+    row.status, row.claimed_at, row.attempts = OutboundEmail.Status.SENDING, timezone.now(), 1
     row.save()
     row.record_event("queued")
     send_outbound_email(row)

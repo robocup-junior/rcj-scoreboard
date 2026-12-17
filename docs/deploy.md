@@ -177,7 +177,7 @@ stay as they are (AGENTS.md § Migrations).
 
 This release tracks where an accepted volunteer of an international tournament stands with their
 RoboCup registration in Cvent, one registration case per volunteer. Migration core
-`0010_registration` adds the `core_registrationcase` table and two columns on `core_person`
+`0011_registration` adds the `core_registrationcase` table and two columns on `core_person`
 (`registration_support`, `symposium_attending`). Both columns default to false in the database,
 so code that does not know them can still add people.
 
@@ -532,6 +532,20 @@ pytest once with `--create-db`.
   per-league publishing settings and published rounds. A stage ranking that was disclosed is no
   longer public after deploy: the committee ticks the rounds to publish on the Ranking page's
   Runs tab and publishes the Overall ranking on its Overall tab.
+
+## Notes for the volunteer applications release (migration core 0007)
+
+- **Mail:** volunteers get mail when they apply, are accepted, are rejected or get a role,
+  and approvers get a daily digest. Going back does not recall mail already sent.
+- **Going back:** roll forward, as AGENTS.md § Migrations says. A revert PR restores the old
+  code and adds one core migration. `makemigrations` writes the drop of what `0007` added (the
+  approval groups, group members, comments, decisions and drafts tables, and the new columns on
+  person, role and tournament). Add by hand, as its first operation, a `RunPython` step that
+  moves every Held person back to Waiting (`held` to `applied`) and writes its audit entry.
+  Container-start `migrate` applies it. The revert loses what those tables and columns hold:
+  approval groups and their members, comments, decisions, drafts, the late flag on each person
+  and each tournament's approval settings. Mail templates with the new purposes and outbound
+  mail of kind `volunteer` stay in the database, with values the old code does not list.
 
 ## Prometheus metrics
 
