@@ -287,7 +287,7 @@
   }
 
   // Swap in the server's connections section after the draft changed, keeping what is typed above it.
-  function refreshConnections() {
+  function refreshConnections(used) {
     var root = form();
     if (!root || root.dataset.kind !== "node") return Promise.resolve();
     var mine = ticket;
@@ -296,9 +296,16 @@
       var fresh = new DOMParser().parseFromString(html, "text/html").querySelector("[data-connections]");
       var old = root.querySelector("[data-connections]");
       if (!fresh || !old) return;
+      var key = function (block) { return block.dataset.direction + "/" + block.dataset.port; };
+      var order = Array.prototype.map.call(old.querySelectorAll("[data-connect-block]"), key);
       old.replaceWith(fresh);
       initPicklists(fresh);
-      (fresh.querySelector("[data-connect-block] button") || root.querySelector("[data-rg-close]")).focus();
+      // Focus goes back to the pick list just used, or to the next one still there.
+      var later = order.slice(Math.max(0, order.indexOf(used)));
+      var again = Array.prototype.filter.call(fresh.querySelectorAll("[data-connect-block]"), function (block) {
+        return later.indexOf(key(block)) !== -1;
+      })[0] || fresh.querySelector("[data-connect-block]");
+      (again ? again.querySelector("button") : root.querySelector("[data-rg-close]")).focus();
     });
   }
 
@@ -337,7 +344,7 @@
           });
         });
         say("Connected.");
-        return refreshConnections();
+        return refreshConnections(button.dataset.rgConnect + "/" + button.dataset.port);
       }).catch(function (error) {
         message.textContent = error.message;
       });

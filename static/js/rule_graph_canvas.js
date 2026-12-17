@@ -266,7 +266,7 @@
 
   // A link runs straight for its first and last STRAIGHT px, longer than a stem (11 px): next to a node it is
   // level with its port and never crosses the stem below it.
-  var DOUBLE_CLICK = 350; // ms a click on a link's × waits for a second click
+  var DOUBLE_CLICK = 500; // ms a click on a link's × waits for a second click
   var STRAIGHT = 18;
   function curve(a, b) {
     var a2 = { x: a.x + STRAIGHT, y: a.y };
@@ -304,9 +304,8 @@
         linkEls[link.id] = g;
         linkLayer.appendChild(g);
       }
-      var end = dotCenter(b, base);
       var rows = carriesRows(link.from);
-      var d = curve(dotCenter(a, base), end);
+      var d = curve(dotCenter(a, base), dotCenter(b, base));
       g.firstChild.setAttribute("d", d);
       g.lastChild.setAttribute("d", d);
       g.lastChild.setAttribute("stroke", linkInfo(rows ? "rows" : link.type).color);
@@ -799,6 +798,26 @@
   // Adding ends when focus leaves the canvas (Tab between its items keeps it).
   canvas.addEventListener("focusout", function (ev) {
     if (!ev.relatedTarget || !canvas.contains(ev.relatedTarget)) adding = false;
+  });
+
+  // Tab walks the canvas item by item and selects each. Shift+Tab out of the canvas (to the toolbar, which
+  // comes first) passes the nodes before the one it started from, so leaving puts the selection, and with it
+  // the toolbar's Connect, back on that node.
+  var run = null; // {node, back}: the node a Tab run started at (or the last one selected), and its direction
+  canvas.addEventListener("keydown", function (ev) {
+    if (ev.key !== "Tab") { if (ev.key.length > 1 && /^(Shift|Control|Alt|Meta)$/.test(ev.key)) return; run = null; return; } // a modifier alone is part of Shift+Tab
+    if (run && run.back === ev.shiftKey) return;
+    var item = itemOf(ev.target);
+    if (!item) { if (ev.target !== canvas) run = null; return; } // the canvas itself is a stop on the way out
+    run = { node: item.dataset.rgKind === "node" ? item.dataset.rgId : RG.state.lastNode, back: ev.shiftKey };
+  }, true);
+  document.addEventListener("pointerdown", function () { run = null; }, true); // a click anywhere ends the walk
+  canvas.addEventListener("focusout", function (ev) {
+    if (ev.relatedTarget && canvas.contains(ev.relatedTarget)) return; // still walking inside the canvas
+    var started = run;
+    run = null;
+    if (!started || !started.back || !ev.relatedTarget) return;
+    if (started.node && findNode(RG.state.graph, started.node)) RG.select("node", started.node, false, "nofocus");
   });
 
   canvas.addEventListener("focusin", function (ev) {

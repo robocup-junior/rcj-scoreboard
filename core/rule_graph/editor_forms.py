@@ -1,5 +1,5 @@
 """What a node's or a link's pop-up shows: its fields with their current values, the problems that
-belong under each field, and the wires a node may still be given (its Connect pop-up).
+belong under each field (``_graph_node_form.html``), and the wires a node may still be given (its Connect pop-up, ``_graph_connect_form.html``).
 
 The templates (``_graph_node_form.html``, ``_graph_link_form.html``) only draw what is built here.
 """
@@ -208,7 +208,7 @@ def _candidates(
     return to_in, from_out
 
 
-def _targets(node: dict, graph: dict, index: PortIndex | None = None) -> Targets:
+def _targets(node: dict, graph: dict) -> Targets:
     """The wires this node may still be given, one pick list per port that has any.
 
     The same answer ``can_connect`` gives for every pair of ports, worked out once: the nodes that
@@ -216,7 +216,7 @@ def _targets(node: dict, graph: dict, index: PortIndex | None = None) -> Targets
     ports. A huge List stays bounded: at most ``MAX_BLOCKS`` ports get a pick list, each with at most
     ``MAX_CHOICES`` entries (the rest is counted, and dragging on the canvas still reaches it).
     """
-    index = index or PortIndex()
+    index = PortIndex()
     node_id = node["id"]
     upstream, downstream = _closure(graph, node_id, False), _closure(graph, node_id, True)
     to_in, from_out = _candidates(graph, node_id, index, upstream, downstream)
@@ -226,12 +226,11 @@ def _targets(node: dict, graph: dict, index: PortIndex | None = None) -> Targets
         "in": Counter(k["to"]["port"] for k in graph["links"] if k["to"]["node"] == node_id),
         "out": Counter(k["from"]["port"] for k in graph["links"] if k["from"]["node"] == node_id),
     }  # fmt: skip
-    mine_taken = taken["in"]
     blocks = Targets()
     for port in index.ports(node):
         out = port.dir == "out"
         entries = (to_in if out else from_out).get(port.type, ())
-        if not out and port.max is not None and mine_taken[port.id] >= port.max:
+        if not out and port.max is not None and taken["in"][port.id] >= port.max:
             continue
         if not entries:
             continue
@@ -259,13 +258,13 @@ def _targets(node: dict, graph: dict, index: PortIndex | None = None) -> Targets
                 more += 1
         if not choices:
             continue
+        state = _state(port, taken[port.dir][port.id])
         blocks.append(
             {
                 "port": port,
                 "direction": "to" if out else "from",
                 "name": f"connect-{port.dir}-{port.id}",
-                "label": f"Connect {port.label} to…" if out else f"Connect to {port.label} from…",
-                "state": _state(port, taken[port.dir][port.id]),
+                "state": state,
                 "choices": choices,
                 "more": more,
             }

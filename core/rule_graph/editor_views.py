@@ -33,7 +33,7 @@ from core.rule_graph.catalogue import (
     drop_vanished_links,
     ports_of,
 )
-from core.rule_graph.check import Problem, errors, row_nodes
+from core.rule_graph.check import Problem, analyse, errors
 from core.rule_graph.dryrun import graph_analysis
 from core.rule_graph.fields import read_settings
 from core.rule_graph.model import content_hash
@@ -171,7 +171,7 @@ class EditorMixin:
     def rows_of(self, graph) -> list[str]:
         """The row nodes of ``graph``, from the last ``problems_of`` of this very graph in this request."""
         done = getattr(self, "_rows", None)
-        return done[1] if done and done[0] is graph else row_nodes(graph)
+        return done[1] if done and done[0] is graph else analyse(graph)[1]
 
     def field_choices(self, rule_set, node, graph) -> dict | None:
         """``{field key: grouped select choices}`` for ``node``'s pop-up (read from the DRAFT ``graph``):

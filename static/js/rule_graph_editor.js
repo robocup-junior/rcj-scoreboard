@@ -2,7 +2,7 @@
 // the server: this keeps the draft graph in the hidden field, asks the server to check it after each
 // change, and draws the problem list. Later scripts (canvas, pop-ups) build on window.RuleGraph:
 //   RuleGraph.state            {graph, selection: {kind, id}, selected: [{kind, id}], problems, ports, rowNodes, summaries, typeLines}
-//                              (selection is the last of selected: the item Enter opens)
+//                              (selection is the last of selected: the item Enter opens; lastNode: the node last selected)
 //   RuleGraph.update(fn)       fn(graph) edits state.graph in place (or returns a new graph)
 //   RuleGraph.on(name, fn)     events: "change" (graph), "problems" (state), "select" (selection),
 //                              "open" ({kind, id, field, mode}: open the pop-up of that node or link; mode "connect": a node's Connect pop-up)
@@ -43,6 +43,7 @@
       graph: parse(field.value),
       selection: { kind: null, id: "" },
       selected: [],
+      lastNode: "", // the node last selected
       problems: data.problems || [],
       ports: data.ports || {},
       rowNodes: data.rowNodes || [], // the nodes whose output is a value per row: their links are Rows
@@ -224,11 +225,13 @@
   RG.setSelection = function (items, mode) {
     RG.state.selected = items;
     var last = items[items.length - 1];
+    if (last && last.kind === "node") RG.state.lastNode = last.id; // what the toolbar's Connect wires
     RG.state.selection = last ? { kind: last.kind, id: last.id } : { kind: null, id: "" };
     emit("select", RG.state.selection);
     if (!last) return;
     var element = document.getElementById("rg-" + last.kind + "-" + last.id);
     if (!element) return;
+    if (mode === "nofocus") return; // focus is on its way elsewhere
     element.focus({ preventScroll: true }); // the canvas never scrolls: the view pans instead
     if (mode !== "quiet" && RG.view) RG.view.reveal(element, mode === "page");
   };

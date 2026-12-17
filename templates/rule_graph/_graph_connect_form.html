@@ -6,9 +6,9 @@
     <h3 class="visually-hidden" id="rg-connections-title">Ports that can take a link</h3>
     {% for b in targets %}
     <div class="mb-2" data-connect-block data-direction="{{ b.direction }}" data-port="{{ b.port.id }}">
-      <span class="form-label d-block">{{ b.state }}</span>
+      <span class="form-label d-block" aria-hidden="true">{{ b.state }}</span>
       <div class="d-flex flex-wrap gap-2 align-items-end">
-        {% picklist b.name b.choices single=True label=b.label submit=False empty="Choose" id=b.name %}
+        {% picklist b.name b.choices single=True label=b.state submit=False empty="Choose" id=b.name %}
         <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-connect="{{ b.direction }}" data-port="{{ b.port.id }}">Connect</button>
       </div>
       {% if b.more %}<div class="muted">and {{ b.more }} more not listed here; drag from the port on the canvas.</div>{% endif %}

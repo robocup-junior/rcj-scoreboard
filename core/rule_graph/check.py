@@ -102,10 +102,6 @@ def check(graph: object) -> list[Problem]:
     return analyse(graph)[0]
 
 
-def row_nodes(graph: object) -> list[str]:
-    return analyse(graph)[1]
-
-
 def analyse(graph: object) -> tuple[list[Problem], list[str]]:
     """The problems of ``graph`` and its row nodes: the nodes whose output is one value per row of a list
     (a column), which the editor draws as Rows links. One walk gives both."""

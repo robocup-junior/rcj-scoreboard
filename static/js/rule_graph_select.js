@@ -188,13 +188,15 @@
   // selected, so it keeps the node last selected.
   var connectButton = document.querySelector("[data-rg-connect-selected]");
   if (connectButton) {
-    var lastNode = "";
     var syncConnect = function () {
-      if (RG.state.selection.kind === "node") lastNode = RG.state.selection.id;
-      if (lastNode && !findNode(RG.state.graph, lastNode)) lastNode = "";
-      connectButton.disabled = !lastNode;
+      var node = findNode(RG.state.graph, RG.state.lastNode);
+      if (!node) RG.state.lastNode = "";
+      connectButton.disabled = !node;
+      var name = node ? node.label || ((RG.palette.types || {})[node.type] || {}).label || node.type : "";
+      connectButton.title = node ? "Wire \u201c" + name + "\u201d to others without a mouse" : "Select a node to wire";
+      connectButton.setAttribute("aria-label", node ? "Connect \u201c" + name + "\u201d" : "Connect");
     };
-    connectButton.addEventListener("click", function () { RG.open("node", lastNode, "", "connect"); });
+    connectButton.addEventListener("click", function () { RG.open("node", RG.state.lastNode, "", "connect"); });
     RG.on("select", syncConnect);
     RG.on("change", syncConnect);
     syncConnect();

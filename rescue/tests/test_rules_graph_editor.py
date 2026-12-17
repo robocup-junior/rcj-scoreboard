@@ -438,7 +438,7 @@ def _huge_list(fields, options):
 
 
 @pytest.mark.parametrize(("fields", "options"), [(20, 1000)])
-def test_the_node_popup_builds_each_nodes_ports_once_and_lists_a_bounded_number_of_targets(
+def test_the_connect_popup_builds_each_nodes_ports_once_and_lists_a_bounded_number_of_targets(
     fields, options
 ):
     graph = _huge_list(fields, options)

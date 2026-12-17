@@ -401,10 +401,22 @@ def test_a_double_click_opens_the_pop_up_of_a_node_and_of_a_link(host_page, smok
     expect(dialog.locator("[data-connections], [data-connect-block]")).to_have_count(0)
     page.keyboard.press("Escape")
     expect(dialog).to_be_hidden()
-    _on_link(
-        page, "dblclick"
-    )  # the middle, where the selected link's cross sits, still opens the link
+    _on_link(page, "dblclick", 0.3)
     expect(dialog).to_be_visible()
+
+
+def test_a_double_click_on_the_cross_of_a_selected_link_opens_it_and_keeps_it(host_page, smoke):
+    page = host_page
+    rg.open_editor(page, smoke)
+    _two_nodes(page)
+    rg.drag(page, rg.port(page, "a", "value"), rg.port(page, "b", "in"))
+    page.wait_for_function("RuleGraph.state.graph.links.length === 1")
+    _on_link(page, "click")  # selected: its cross now sits in the middle
+    expect(page.locator(".rg-link-x")).to_have_count(1)
+    _on_link(page, "dblclick")
+    expect(page.locator("#rg-dialog form[data-kind=link]")).to_be_visible()
+    page.wait_for_timeout(700)  # past the wait a lone click on the cross has
+    assert len(rg.graph(page)["links"]) == 1
 
 
 def test_the_canvas_height_is_kept_across_reloads_and_resets(host_page, smoke):
@@ -509,11 +521,10 @@ def test_connect_wires_a_focused_node_with_the_keyboard_alone(host_page, smoke):
     page = host_page
     rg.open_editor(page, smoke)
     rg.bare_canvas(page, [("a", "number", 20, 40), ("b", "round", 330, 40)])
-    button = page.get_by_role("button", name="Connect", exact=True)
+    button = page.locator("[data-rg-connect-selected]")
     expect(button).to_be_disabled()
     page.locator("#rg-node-a").focus()  # Tab lands here and selects it
     expect(button).to_be_enabled()
-    page.locator("#rg-node-a").focus()
     page.keyboard.press("c")  # C on the focused node
     dialog = page.locator("#rg-dialog")
     block = dialog.locator('[data-connect-block][data-direction="to"][data-port="value"]')
@@ -537,6 +548,25 @@ def test_connect_wires_a_focused_node_with_the_keyboard_alone(host_page, smoke):
     assert link["from"] == {"node": "a", "port": "value"}
     assert link["to"] == {"node": "b", "port": "in"}
     assert link["type"] == "number"
+
+
+def test_shift_tab_from_a_node_to_connect_wires_that_node_not_the_first_one(host_page, smoke):
+    page = host_page
+    rg.open_editor(page, smoke)
+    rg.bare_canvas(page, [("a", "number", 20, 40), ("b", "round", 330, 40), ("c", "add", 330, 140)])
+    page.locator("#rg-node-c").focus()  # Tab lands on a node and selects it
+    button = page.locator("[data-rg-connect-selected]")
+    for _ in range(40):
+        page.keyboard.press("Shift+Tab")
+        if page.evaluate("document.activeElement.hasAttribute('data-rg-connect-selected')"):
+            break
+    expect(button).to_be_focused()
+    expect(button).to_have_attribute("aria-label", "Connect \u201cAdd\u201d")
+    expect(page.locator("#rg-node-c")).to_have_attribute("aria-current", "true")
+    expect(page.locator("#rg-node-a")).not_to_have_attribute("aria-current", "true")
+    page.keyboard.press("Enter")
+    dialog = page.locator("#rg-dialog")
+    expect(dialog.locator("#rg-popup-title")).to_have_text("Connect \u201cAdd\u201d")
 
 
 def test_a_problem_list_entry_opens_the_node_it_names(host_page, smoke):
