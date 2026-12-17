@@ -539,3 +539,14 @@ def test_ticking_no_map_leaves_its_types_alone_and_scores_the_run_on_the_stored_
     assert (
         map_format.read(map_.definition)["types"][-1]["effects"]["ends_stretch"] is False
     )  # in memory only
+
+
+def test_the_site_page_keeps_working_with_its_league_filter_set_and_restores_it(admin_client):
+    page = reverse("rescue_elements:library")
+    admin_client.post(page, {"action": "load"})
+    for query in ({"league": "maze"}, {}):  # the plain second visit restores the saved filter
+        response = admin_client.get(page, query)
+        assert response.status_code == 200
+        assert response.context["entries"]
+        assert {e["row"].league for e in response.context["entries"]} == {"maze"}
+        assert "Rescue Maze" in str(response.context["chips"])
