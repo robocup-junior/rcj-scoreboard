@@ -346,16 +346,18 @@ def _changes(ctx: TodoContext, viewer: _Viewer):
             )
             if shown
         ]
+        # A change made before its time was kept (migration 0009) counts from the decision.
+        fallback = person.decided_at or person.applied_at
         times = [
-            when
+            when or fallback
             for when, shown in (
                 (person.wishes_changed_at, person.wishes_changed),
                 (person.referee_answers_changed_at, person.referee_updated),
                 (person.note_changed_at, person.note_unread),
             )
-            if shown and when is not None
+            if shown
         ]
-        since = min(times, default=None) or person.decided_at or person.applied_at
+        since = min((when for when in times if when is not None), default=None)
         on = f" on {_day(ctx, since)}" if since else ""
         yield (
             since,

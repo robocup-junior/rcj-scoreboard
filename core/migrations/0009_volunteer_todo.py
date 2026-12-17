@@ -3,6 +3,17 @@
 import django.db.models.deletion
 from django.conf import settings
 from django.db import migrations, models
+from django.utils import timezone
+
+
+def date_earlier_assignments(apps, schema_editor):
+    """An enquiry assigned before this migration counts as assigned now: its assignee took it on
+    before the timed release existed. So the release spares one already overdue and frees one at
+    a due time still to come. No page shows ``assigned_at``, so no change-log entry."""
+    Enquiry = apps.get_model("core", "Enquiry")
+    Enquiry.objects.filter(assignee__isnull=False, assigned_at__isnull=True).update(
+        assigned_at=timezone.now()
+    )
 
 
 class Migration(migrations.Migration):
@@ -122,4 +133,5 @@ class Migration(migrations.Migration):
             name="todo_retractions_days",
             field=models.PositiveSmallIntegerField(blank=True, default=7, null=True),
         ),
+        migrations.RunPython(date_earlier_assignments, migrations.RunPython.noop),
     ]

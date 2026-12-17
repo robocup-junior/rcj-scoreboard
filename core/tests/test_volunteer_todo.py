@@ -2,18 +2,21 @@
 application, enquiry and rejection notice the viewer may act on, oldest first; a dismissal is the
 viewer's own, and the dashboard's category filter keeps one category."""
 
+import importlib
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
 from auditlog.models import LogEntry
+from django.db import connection
+from django.db.migrations.executor import MigrationExecutor
 from django.urls import reverse
 from django.utils import timezone
 
 from core.enquiries import service
 from core.enquiries.models import Enquiry, EnquiryMessage
-from core.enquiries.overdue import REASON
+from core.enquiries.overdue import REASON, release_overdue_assignments
 from core.management.commands.generate_regular_notifications import run_timed_work
 from core.people import response_times
 from core.people.approval_models import ApprovalMode, Side
@@ -423,6 +426,34 @@ def test_the_timed_job_frees_an_enquiry_whose_assignee_let_it_go_overdue(
     assert (overdue.assignee, overdue.unassigned_from) == (host, None)
 
 
+def test_the_migration_dates_earlier_assignments_so_only_later_due_times_free_them(tournament):
+    soccer = make_caller("soccer.committee", tournament)
+    now = timezone.now()
+    overdue, waiting = (
+        _question(tournament, subject="Parking"),
+        _question(tournament, subject="Lunch"),
+    )
+    message = overdue.messages.get()
+    message.created_at = now - timedelta(days=3)  # the reply was due a day ago
+    message.save(update_fields=["created_at"])
+    for enquiry in (overdue, waiting):  # assigned before the migration: no assignment time
+        enquiry.assignee = soccer
+        enquiry.save(update_fields=["assignee"])
+    migration = importlib.import_module("core.migrations.0009_volunteer_todo")
+
+    migration.date_earlier_assignments(
+        MigrationExecutor(connection).loader.project_state().apps, None
+    )
+    run_timed_work(tournament, now)
+
+    overdue.refresh_from_db()
+    waiting.refresh_from_db()
+    assert overdue.assignee == waiting.assignee == soccer
+    assert release_overdue_assignments(tournament, now + timedelta(days=3)) == 1
+    waiting.refresh_from_db()
+    assert (waiting.assignee, waiting.unassigned_from) == (None, soccer)
+
+
 def test_the_timed_job_keeps_the_assignee_of_an_enquiry_answered_meanwhile(tournament, monkeypatch):
     soccer = make_caller("soccer.committee", tournament)
     now = timezone.now()
@@ -509,10 +540,14 @@ def test_changed_referee_answers_stay_an_item_after_another_committee_saves_the_
     item = _volunteer_items(tour, host)[_key("changes", person)]
     assert item.hint.startswith("Changed their referee answers on ")
     assert item.due == person.referee_answers_changed_at + timedelta(days=7)
-    # Answers changed before their change time was kept still have their item.
+    # Answers changed before their change time was kept still have their item, due from the
+    # decision, also when a later note waits too.
     person.referee_answers_changed_at = None
-    person.save(update_fields=["referee_answers_changed_at"])
-    assert _key("changes", person) in _volunteer_items(tour, host)
+    person.application_note, person.note_changed_at = "Later note", timezone.now()
+    person.save(update_fields=["referee_answers_changed_at", "application_note", "note_changed_at"])
+    item = _volunteer_items(tour, host)[_key("changes", person)]
+    assert item.hint.startswith("Changed their referee answers and note on ")
+    assert item.due == person.decided_at + timedelta(days=7)
 
 
 def test_the_applications_page_links_to_the_viewers_volunteer_items(tournament, host_client):
