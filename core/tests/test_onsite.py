@@ -8,11 +8,8 @@ import zoneinfo
 
 import pytest
 from django.urls import reverse
-from django.utils import timezone
 
-from core.models import PrivacyNotice
 from core.people import onsite
-from core.people.consent import BUILT_IN_NOTICE, consent_record, site_notice
 from core.people.models import Person
 from core.people.onsite import (
     DAY_NOT_STATED,
@@ -220,12 +217,3 @@ def test_the_copied_setup_has_the_points_but_nobody_checked_in(tour, volunteer):
     [copied] = target.checkin_points.all()
     assert (copied.name, copied.day) == ("Training", None)  # its day is not in the target
     assert not copied.checkins.exists()
-
-
-def test_a_kept_built_in_notice_of_earlier_words_is_offered_again(tour, volunteer):
-    old = PrivacyNotice.objects.create(body="Earlier built-in words.", built_in=True)
-    volunteer.privacy_notice, volunteer.privacy_notice_at = old, timezone.now()
-    volunteer.save(update_fields=["privacy_notice", "privacy_notice_at"])
-
-    assert site_notice().body == BUILT_IN_NOTICE
-    assert consent_record(volunteer)["newer"]

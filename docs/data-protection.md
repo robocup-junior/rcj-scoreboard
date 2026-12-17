@@ -246,10 +246,10 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   - *Minors:* no guardian step; the organizers review each application. The age field allows
     10 to 120, a rule from before #692.
   - *Who writes the notice:* a site admin sets the site's text in the Django admin; until then
-    a built-in draft is shown. The first confirmation keeps that draft as a row. When the
-    draft's words in the code change (Shape 6 added the dietary sentence), the kept row of the
-    old words stops being the site's text: the new words are, a newer text those who confirmed
-    the old one are offered and need not confirm (see "A changed notice").
+    a built-in draft is shown. The first confirmation keeps that draft as the site's text, so a
+    later change of the draft in the code reaches the site only when an admin saves it there.
+    Decided again 2026-12-17 (Shape 6): the dietary sentence added to the draft reaches a site
+    that kept the earlier draft only when its admin saves the notice.
     A text an admin saves always replaces the kept draft, even when a volunteer confirms the
     draft at the same moment. The admin counts a line break once, as the Settings page does,
     and refuses the text the site already shows, so the same words never get a second row.
@@ -294,7 +294,8 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     edit form; no other page lists them with a name. The On site catering page gives the counts
     per choice and the free-text notes, without names, for the caterer. They are masked in the
     audit log, blanked at the archive for those without "Retain my data", and deleted with the
-    application. The built-in privacy notice says who sees them.
+    application. The built-in privacy notice says who sees them; a site that kept the earlier
+    draft shows that sentence once its admin saves the notice (see "Who writes the notice").
 
 ## Open
 
