@@ -44,9 +44,6 @@
         {{ marker.verb }} on {{ marker.created_at|date:"j M Y" }}.{% if marker.reason %} Reason: &ldquo;{{ marker.reason }}&rdquo;{% endif %}
       </div>
     {% endfor %}
-    {% for role_name in empty_limits %}
-      <div class="alert alert-warning py-2" role="status" data-empty-limit>{{ role_name }}: every league of its limit was deleted, so this role gives them no rights. An organizer can pick leagues for it, or tick its No limit, under Roles.</div>
-    {% endfor %}
     {% if object.status == "applied" or object.status == "held" %}
       <div class="alert alert-info py-2" role="status">Waiting for approval: decide on <a href="{% url 'tournament:applications' slug=tournament.slug %}#person-{{ object.pk }}">Volunteer applications</a>.</div>
     {% endif %}
@@ -81,7 +78,7 @@
   {% csrf_token %}
   {% include "_next_field.html" %}
   {% if object.pk %}<input type="hidden" name="shown_wishes" value="{{ shown.wishes }}"><input type="hidden" name="shown_answers" value="{{ shown.answers }}"><input type="hidden" name="shown_note" value="{{ shown.note }}"><input type="hidden" name="shown_details" value="{{ shown.details }}">{% endif %}
-  <input type="hidden" name="shown_roles" value="">{% for token in form.shown_roles %}<input type="hidden" name="shown_roles" value="{{ token }}">{% endfor %}{% if form.shown_limits is not None %}<input type="hidden" name="shown_limits" value="{{ form.shown_limits }}">{% endif %}
+  <input type="hidden" name="shown_roles" value="">{% for token in form.shown_roles %}<input type="hidden" name="shown_roles" value="{{ token }}">{% endfor %}
 
   {% card title="Roles" id="roles" %}
     <div class="person-grid">
@@ -99,7 +96,6 @@
       {% endif %}
       <div>
         {% include "tournament/_form_field.html" with field=form.assigned_roles %}
-        {% for no_limit, leagues in form.league_limit_fields %}{% include "people/_check.html" with field=no_limit %}{% include "tournament/_form_field.html" with field=leagues %}{% endfor %}
         {% if form.confirm_referee.errors or form.confirm_referee.value %}{% include "tournament/_form_field.html" with field=form.confirm_referee %}{% endif %}
         {% if "disciplines" in form.fields %}{% include "tournament/_form_field.html" with field=form.disciplines %}{% endif %}
       </div>
