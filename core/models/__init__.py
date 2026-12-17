@@ -31,7 +31,7 @@ from core.models.league import (
     default_tiebreak_order,
     validate_tiebreak_order,
 )
-from core.models.screens import Screen, ScreenConfig, ScreenGroup
+from core.models.screens import HiddenReadyDisplay, Screen, ScreenConfig, ScreenGroup
 from core.models.stage import PlaceOverride, QualifyOverride, Stage, StageEntry, StageRound
 from core.models.team import (
     ContactKind,
@@ -66,6 +66,7 @@ __all__ = [
     "EventCategory",
     "Field",
     "FieldType",
+    "HiddenReadyDisplay",
     "JoinLink",
     "League",
     "LeagueScoring",
@@ -146,6 +147,7 @@ audit_register(Field, tournament="tournament", m2m_fields={"leagues"})
 audit_register(ScreenConfig, tournament="tournament", m2m_fields={"leagues"})
 audit_register(ScreenGroup, tournament="tournament", m2m_fields={"configs"})
 audit_register(Screen, tournament="tournament", m2m_fields={"configs"})
+audit_register(HiddenReadyDisplay, tournament="tournament")
 # The code is a credential, so it never reaches the log.
 audit_register(JoinLink, tournament="tournament", exclude_fields=["code"], m2m_fields={"roles"})
 audit_register(Tournament, tournament="self", m2m_fields={"default_roles"})

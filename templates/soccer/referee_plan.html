@@ -40,7 +40,7 @@
   <h3 class="h5">Recent plans</h3>
   <ul>
     {% for draft in drafts %}
-      <li><a href="{% url 'soccer:referee_plan_preview' slug=tournament.slug draft_pk=draft.pk %}">{% timezone tournament.timezone %}{{ draft.created_at|date:"j M H:i" }}{% endtimezone %} · {{ draft.get_mode_display }}</a></li>
+      <li><a href="{% url 'soccer:referee_plan_preview' slug=tournament.slug draft_pk=draft.pk %}">{% timezone tournament.timezone %}{{ draft.created_at|date:"j M H:i T" }}{% endtimezone %} · {{ draft.get_mode_display }}</a></li>
     {% endfor %}
   </ul>
 {% endif %}

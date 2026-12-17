@@ -171,20 +171,36 @@ def _points_table(title, rows, qualifying=None):
     return Table(title, headers, body)
 
 
+def _award_value(row, key):
+    """What a criterion adds: the hand-entered score, else (interview) the computed points."""
+    saved = row.hand_saved[key]
+    if saved is None and key == AwardScore.Criterion.INTERVIEW:
+        saved = row.computed_interview
+    return saved or 0
+
+
 def _award_table(league):
     """The scores that count toward the Overall total, including computed interview points."""
     ranking = award_ranking(league)
     return Table(
         f"{league.name} · Overall ranking · Internal",
-        ["Rank", "Team", "Gameplay", "Documents", *AwardScore.Criterion.labels, "Total"],
+        [
+            "Rank",
+            "Team",
+            "Gameplay",
+            "Documents",
+            *(AwardScore.Criterion(key).label for key in ranking.criteria),
+            "Total",
+        ],
         [
             [
                 str(row.rank or "—"),
                 row.team.name,
-                floatformat(row.gameplay, -2),
-                floatformat(row.document_points, -2),
-                *(floatformat(row.hand_entered[key], -2) for key in ranking.criteria),
-                floatformat(row.total, -2) + (" (incomplete)" if row.incomplete else ""),
+                "—" if row.gameplay is None else floatformat(row.gameplay, -2),
+                "—" if row.document_points is None else floatformat(row.document_points, -2),
+                *(floatformat(_award_value(row, key), -2) for key in ranking.criteria),
+                ("—" if row.total is None else floatformat(row.total, -2))
+                + (" (incomplete)" if row.incomplete else ""),
             ]
             for row in ranking.rows
         ],

@@ -2,6 +2,7 @@
 
 import datetime
 import json
+import zoneinfo
 
 import pytest
 from django.urls import reverse
@@ -220,6 +221,9 @@ def test_a_committee_cannot_set_the_tournament_level(client_for, tournament, wor
 
 def test_an_at_row_saves_on_every_level_and_the_bullets_name_it(host_client, tournament, world):
     sel = keys(world)[:2]
+    at = datetime.datetime.combine(
+        tournament.start_date, datetime.time(7, 30), zoneinfo.ZoneInfo(tournament.timezone)
+    )
     for level in ({"type": "items"}, {"type": "league", "league": world["league"].pk}):
         preview = post(
             host_client,
@@ -230,7 +234,7 @@ def test_an_at_row_saves_on_every_level_and_the_bullets_name_it(host_client, tou
             rows=[15, {"at": f"{tournament.start_date.isoformat()}T07:30"}],
             preview=True,
         ).json()
-        assert any("a reminder at " in b and "07:30" in b for b in preview["bullets"])
+        assert any(f"a reminder at {at:%a %H:%M %Z}" in b for b in preview["bullets"])
         saved = post(
             host_client,
             tournament,

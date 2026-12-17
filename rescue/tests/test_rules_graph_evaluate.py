@@ -3,12 +3,12 @@ from fractions import Fraction
 
 import pytest
 
-from rescue.rules.graph import model
-from rescue.rules.graph.check import check
-from rescue.rules.graph.evaluate import NodeError, evaluate, from_json, to_json
-from rescue.rules.graph.fields import read_settings
-from rescue.rules.graph.nodes import NODE_FUNCS
-from rescue.rules.graph.units import INT_MAX
+from core.rule_graph import model
+from core.rule_graph.check import check
+from core.rule_graph.evaluate import NodeError, evaluate, from_json, to_json
+from core.rule_graph.fields import read_settings
+from core.rule_graph.nodes import NODE_FUNCS
+from core.rule_graph.units import INT_MAX
 from rescue.tests.graph_builder import GraphBuilder, one_list, set_node
 
 
@@ -522,7 +522,7 @@ def test_a_time_limit_of_zero_is_a_limit():
 
 
 def test_an_empty_lowest_on_a_count_is_no_lowest():
-    from rescue.rules.graph.evaluate import evaluate
+    from core.rule_graph.evaluate import evaluate
 
     b = GraphBuilder("line", "Count")
     b.add("n", "count", "N", min=None, max=None)

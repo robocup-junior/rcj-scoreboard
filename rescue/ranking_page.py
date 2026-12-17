@@ -1,7 +1,7 @@
 """The Rescue Ranking page: Overall, Runs, Documents and Interviews, per league.
 
-Committee and host only (``league.configure``). Overall weighs the run stages, the Technical
-Challenge, documents and interviews (``rescue.ranking_overall``) and publishes the result;
+Committee and host only (``league.configure``). Overall orders the teams by the league's Overall graph
+(``rescue.ranking_overall``) and publishes the result;
 Runs sets how many runs count, how to aggregate them, and which rounds are public
 (``rescue.publishing``). Documents and Interviews are shared tabs. Overall and Runs set a team's
 place by hand, with a reason, or reset it to the computed one (``rescue.place_overrides``).
@@ -12,6 +12,7 @@ from django.views.generic import TemplateView
 
 from core.models import League
 from core.roles import Sport
+from documents.graphs.tab import ScoringGraphEditMixin, ScoringGraphListMixin
 from documents.ranking_page import DocumentsTabMixin, RankingPageMixin
 from interviews.ranking_page import InterviewsTabMixin
 from rescue import place_overrides
@@ -24,14 +25,16 @@ from rescue.publishing import (
     set_overall_published,
     stage_rounds,
 )
-from rescue.ranking import compute_ranking, ranking_config
-from rescue.ranking_overall import compute_overall, parts_of, save_weights, stage_key, stages_of
+from rescue.ranking import compute_ranking
+from rescue.ranking_overall import compute_overall
+from rescue.ranking_stages import stage_key, stages_of
 
 TABS = (
     ("overall", "Overall", "rescue:ranking_overall"),
     ("runs", "Runs", "rescue:ranking_runs"),
     ("documents", "Documents", "rescue:ranking_documents"),
     ("interviews", "Interviews", "rescue:ranking_interviews"),
+    ("graph", "Scoring graph", "rescue:ranking_graph"),
 )
 
 
@@ -39,6 +42,14 @@ class _RescueRanking(RankingPageMixin, TemplateView):
     sport = League.Type.RESCUE
     capability_sport = Sport.RESCUE
     tabs = TABS
+
+
+class GraphView(ScoringGraphListMixin, _RescueRanking):
+    """The Scoring graph tab: the leagues and where their graphs come from."""
+
+
+class GraphEditView(ScoringGraphEditMixin, _RescueRanking):
+    """The editor of one league's scoring graph."""
 
 
 class OverallView(_RescueRanking):
@@ -49,14 +60,12 @@ class OverallView(_RescueRanking):
         ctx = super().get_context_data(**kwargs)
         cards = []
         for league in self.filtered(ctx):
-            overall = compute_overall(league)
-            place_overrides.apply(overall.rows, place_overrides.overall_overrides(league))
-            total = sum((part.weight for part in overall.parts), start=0)
+            ranking = compute_overall(league)
             cards.append(
                 {
                     "league": league,
-                    "overall": overall,
-                    "total": total,
+                    "overall": ranking,
+                    "summary": self.overall_summary(league, ranking.error),
                     "published": overall_published(league),
                 }
             )
@@ -73,11 +82,7 @@ class OverallView(_RescueRanking):
                 None,
                 "Overall ranking published." if published else "Overall ranking unpublished.",
             )
-        if action != "save_overall" or league is None:
-            raise Http404
-        error = save_weights(league, request.POST)
-        weights = sum(part.weight for part in parts_of(league))
-        return error, f"Weights: {weights.normalize():f}% \u2713"
+        raise Http404
 
 
 def _publishing_prefix(league) -> str:

@@ -1,5 +1,5 @@
 {% extends "ranking/base.html" %}
-{% load ui %}{# The Overall tab of the Rescue Ranking page: per league the part weights and the ranking. #}
+{% load ui %}{# The Overall tab of the Rescue Ranking page: per league how the score is made and the ranking. #}
 
 {% block ranking_title %}Overall{% endblock %}
 
@@ -10,23 +10,8 @@
   {% if "tournament.settings" in nav_caps %}{% card_actions %}
     <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:overall_standings_pdf' slug=tournament.slug abbrev=card.league.abbrev %}?next={{ request.get_full_path|urlencode }}">Export PDF</a>
   {% endcard_actions %}{% endif %}
-  {% if forloop.first %}<p class="card-intro">Each part counts with its weight in percent; the weights add up to 100%. When the league's interview counts toward the ranking, the interviews are a part too (0% unless set); when it stops counting while it still has a weight, it shows as not counting and gives every team 0 until you move its weight. A team with no runs, score, scored document or interview score gets 0 for that part and is marked incomplete. <strong>Override place</strong> sets a team's place by hand, with a reason; the totals stay as computed. Only the staff see the place you set, here and in the PDF export; the published ranking keeps the computed places for now.</p>{% endif %}
-  <form method="post" id="rank-overall-form-{{ pk }}" class="rank-settings mb-3" data-rank-form aria-label="Overall weights of {{ card.league.abbrev }}">{% csrf_token %}
-    <input type="hidden" name="action" value="save_overall">
-    <input type="hidden" name="league" value="{{ card.league.pk }}">
-    <fieldset class="border-0 p-0 m-0"{% if tournament.is_archived %} disabled{% endif %}>
-      <div class="d-flex flex-wrap gap-3 align-items-end">
-        {% for part in overall.parts %}
-        <div>
-          <label class="form-label" for="rank-weight-{{ pk }}-{{ forloop.counter }}">{{ part.label }} (%){% if not part.counting %} <span class="pill warn">not counting</span>{% endif %}</label>
-          <input class="form-control form-control-sm doc-weight rank-weight" id="rank-weight-{{ pk }}-{{ forloop.counter }}" type="number" step="0.01" min="0" max="100" name="weight_{{ part.key }}" value="{{ part.weight|floatformat:'2u' }}">
-        </div>
-        {% endfor %}
-        <span class="pill {% if card.total == 100 %}ok{% else %}warn{% endif %}" data-weights-sum role="status">{% if card.total == 100 %}Weights: 100% &#10003;{% else %}Weights add up to {{ card.total|floatformat:"-2" }}%, must be 100%.{% endif %}</span>
-      </div>
-      {% if not tournament.is_archived %}<noscript><button type="submit" class="btn btn-sm btn-outline-secondary mt-2">Save</button></noscript>{% endif %}
-    </fieldset>
-  </form>
+  {% if forloop.first %}<p class="card-intro">A team with no runs, score, scored document or interview score in a part that counts gets 0 for it and is marked incomplete.</p>{% endif %}
+  {% include "ranking/_overall_summary.html" with summary=card.summary %}
   <form method="post" class="d-flex flex-wrap gap-2 align-items-center mb-3" aria-label="Publish the overall ranking of {{ card.league.abbrev }}">{% csrf_token %}
     <input type="hidden" name="action" value="{% if card.published %}unpublish_overall{% else %}publish_overall{% endif %}">
     <input type="hidden" name="league" value="{{ card.league.pk }}">
@@ -34,28 +19,29 @@
     {% if card.published %}<span class="pill ok">Public</span>{% else %}<span class="pill mute">Not public</span>{% endif %}
     <span class="muted small">The public sees rank, team and total of the Overall ranking on the league's standings page{% if card.published %}.{% else %}, once published.{% endif %}</span>
   </form>
+  {% if not overall.defined %}{% include "ranking/_undefined_note.html" with league=card.league graph_url=card.summary.graph_url error=overall.error %}{% endif %}
   {% if overall.rows %}
   <div class="table-responsive">
     <table class="table table-sm" data-sortable id="rank-overall-{{ card.league.abbrev|slugify }}" aria-label="Overall ranking of {{ card.league.abbrev }}">
       <thead><tr>
         <th scope="col" class="text-end">#</th>
         <th scope="col" data-sort-type="text">Team</th>
-        {% for part in overall.parts %}<th scope="col" class="text-end">{{ part.label }}{% if part.weight %} <span class="muted">{{ part.weight|floatformat:"-2" }}%</span>{% endif %}{% if not part.counting %} <span class="pill warn">not counting</span>{% endif %}</th>{% endfor %}
+        {% for part in overall.parts %}<th scope="col" class="text-end">{{ part.label }}</th>{% endfor %}
         <th scope="col" class="text-end">Total</th>
       </tr></thead>
       <tbody>
       {% for row in overall.rows %}
         <tr>
-          <td class="text-end" data-sort-value="{{ row.rank|default_if_none:'' }}">{{ row.rank|default_if_none:"&mdash;" }}{% include "rescue/ranking_page/_place_override.html" with league=card.league %}</td>
+          <td class="text-end" data-sort-value="{{ row.rank|default_if_none:'' }}">{{ row.rank|default_if_none:"&mdash;" }}</td>
           <th scope="row">{{ row.team.name }}</th>
           {% for part_key, value in row.values.items %}<td class="text-end" data-sort-value="{{ value|floatformat:'4u' }}">{{ value|floatformat:2 }}</td>{% endfor %}
-          <td class="text-end" data-sort-value="{{ row.total|floatformat:'4u' }}"><strong>{{ row.total|floatformat:2 }}</strong>{% if row.incomplete %} <span class="pill warn" title="{{ row.incomplete|join:', '|capfirst }}">incomplete</span>{% endif %}</td>
+          <td class="text-end" data-sort-value="{{ row.total|floatformat:'4u' }}"><strong>{% if row.total is None %}&mdash;{% else %}{{ row.total|floatformat:2 }}{% endif %}</strong>{% if row.incomplete %} <span class="pill warn" title="{{ row.incomplete|join:', '|capfirst }}">incomplete</span>{% endif %}</td>
         </tr>
       {% endfor %}
       </tbody>
     </table>
   </div>
-  <p class="muted small mb-0" data-tie-rule>Ties: higher run score, then less run time. A team that is incomplete or has a total of 0 has no rank.</p>
+  <p class="muted small mb-0" data-tie-rule>Ties: higher run score, then less run time. A team that is incomplete or has a total of 0 has no rank. While no score is worked out (the scoring graph's Score node has nothing wired in), no team has a total or a rank.</p>
   {% else %}
     {% card_empty "This league has no teams." %}
   {% endif %}

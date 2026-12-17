@@ -1,0 +1,54 @@
+{% extends "rule_graph/editor.html" %}
+{% load ui picklist_tags %}
+{# The editor of one league's scoring graph (documents/graphs/tab.py), opened from the Scoring graph list of a Ranking page: the tab bar, the library card (its own forms, so they sit before the editor's form), then the editor with the Add the missing parts button and the Try these changes card. #}
+{% block page_title %}Scoring graph · {{ graph_league.name }} · Ranking · {% endblock %}
+{% block tournament_heading %}Scoring graph · {{ graph_league.name }}{% endblock %}
+{% block topbar_crumbs_extra %}<span class="sep">/</span><a href="{{ back_url }}">Scoring graph</a><span class="sep">/</span><span class="cur">{{ graph_league.name }}</span>{% endblock %}
+
+{% block editor_intro %}
+{% page_tabs tabs label="Ranking" %}
+{% if score_error %}<div class="alert alert-danger" role="alert">{{ score_error }}</div>{% endif %}
+<p class="muted">One graph turns every score source of {{ graph_league.name }} into its ranking score; saving changes scores from now on.</p>
+{% card title="Library graph" id="rg-library-card" %}
+  <p class="mb-2">{% if source %}Based on <strong>{{ source.name }}</strong> ({{ source.year }}). Editing this graph never changes the library, and the library changing never changes this graph.{% else %}Not made from a library graph: the site library had none for this kind of league when {{ graph_league.abbrev }} was added, so it started with only the Score node. Wire the parts into it, or start from a library graph.{% endif %}</p>
+  {% if writable %}
+  <div class="d-flex flex-wrap gap-4 align-items-end">
+    {% if source %}
+    <form method="post" action="{{ request.get_full_path }}" data-confirm="Replace the whole graph of {{ graph_league.abbrev }} with {{ source.name }} as the library has it now? Changes you made here are lost. Scores follow the new graph straight away." data-confirm-label="Update from library">{% csrf_token %}
+      <input type="hidden" name="action" value="update_library">
+      <button type="submit" class="btn btn-sm btn-outline-secondary">Update from library</button>
+    </form>
+    {% endif %}
+    {% if other_rows %}
+    <form method="post" action="{{ request.get_full_path }}" class="d-flex flex-wrap gap-2 align-items-end" data-confirm="Replace the whole graph of {{ graph_league.abbrev }} with the chosen library graph? Changes you made here are lost. Scores follow the new graph straight away." data-confirm-label="Start from it">{% csrf_token %}
+      <input type="hidden" name="action" value="start_from">
+      <div><span class="form-label d-block">Library graph</span>{% picklist "graph" other_rows single=True label="Library graph" submit=False id="start-from-graph" %}</div>
+      <button type="submit" class="btn btn-sm btn-outline-secondary">Start from another library graph</button>
+    </form>
+    {% endif %}
+  </div>
+  {% endif %}
+{% endcard %}
+{% endblock %}
+
+{% block canvas_inputs %}Inputs on the left are what the reviewers, interviewers and the league give; they flow through calculations into the score.{% endblock %}
+
+{% block editor_extra %}
+{% if writable %}<p class="mb-3"><button type="submit" name="action" value="sync_parts" class="btn btn-sm btn-outline-secondary">Add the missing parts</button>
+  <span class="muted small">{% if missing_parts %}Adds: {{ missing_parts|join:", " }}.{% else %}Nothing is missing.{% endif %}</span></p>{% endif %}
+{% if can_preview %}
+{% card title="Try these changes" id="rg-try-card" %}
+  <p class="muted">Score {{ graph_league.abbrev }}'s teams with the changes on this page, before you save them. Nothing is stored.</p>
+  <button type="submit" name="action" value="try" class="btn btn-outline-secondary">Try these changes</button>
+  {% if tried %}
+    {% if tried.error %}<p class="mt-3 mb-0">{{ tried.error }}</p>{% else %}
+    {% if tried.rows.0.error %}<p class="mt-3 mb-0">{{ tried.rows.0.error }}</p>{% endif %}
+    <div class="table-wrap mt-3"><table class="table table-sm table-borderless mb-0" aria-label="Score by team">
+      <thead><tr><th>Team</th><th class="text-end">With these changes</th><th class="text-end">Saved graph</th></tr></thead>
+      <tbody>{% for r in tried.rows %}<tr{% if r.changed %} class="rg-changed"{% endif %}><td>{{ r.team }}{% if r.changed %} <span class="pill warn">changed</span>{% endif %}</td><td class="text-end mono">{{ r.now|floatformat:"-2"|default:"–" }}</td><td class="text-end mono">{{ r.saved|floatformat:"-2"|default:"–" }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    {% endif %}
+  {% endif %}
+{% endcard %}
+{% endif %}
+{% endblock %}

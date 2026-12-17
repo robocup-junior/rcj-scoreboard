@@ -1,0 +1,157 @@
+{% extends base_template %}
+{% load ui static %}
+{# One form for a site library type and a tournament's copy (D61 to D64, D102, D103): three cards, one Save bar. #}
+{% block page_title %}{{ row.name|default:"New type" }} · {% endblock %}
+{% block topbar_crumbs_extra %}{% if row.tournament_id %}<span class="sep">/</span><a href="{{ rules_url }}">Rules</a><span class="sep">/</span><a href="{{ back_url }}">Element types</a><span class="sep">/</span><span class="cur">{{ row.name|default:"New type" }}</span>{% endif %}{% endblock %}
+
+{% block tournament_head %}
+<div class="main-head">
+  <div>
+    <div class="eyebrow">{{ league_label }}</div>
+    <h1>{{ row.name|default:"New type" }}</h1>
+  </div>
+  <div class="main-head-actions">
+    {% if can_delete %}
+    <form method="post" data-confirm="Delete {{ row.name }}?{% if not row.tournament_id %} Tournament copies stay as they are.{% endif %} Maps keep the types they embed." data-confirm-label="Delete the type" data-confirm-danger>{% csrf_token %}
+      <input type="hidden" name="action" value="delete">
+      <button type="submit" class="btn btn-outline-danger">Delete</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block tournament_content %}
+<link rel="stylesheet" href="{% static 'css/rescue_element_form.css' %}">
+<form method="post" data-element-form enctype="multipart/form-data" aria-label="{{ row.name|default:'New type' }}" novalidate>{% csrf_token %}
+  {% for err in form.non_field_errors %}<div class="alert alert-danger" role="alert">{{ err }}</div>{% endfor %}
+
+  {% card title="Type" %}
+  <div class="row g-3">
+    <div class="col-md-6"><label class="form-label" for="{{ form.name.id_for_label }}">Name</label>{{ form.name }}
+      {% for err in form.name.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}</div>
+    <div class="col-md-6"><span class="form-label d-block">Group</span>{{ form.group }}
+      <div class="mt-2" data-group-new><label class="visually-hidden" for="{{ form.group_new.id_for_label }}">Name of the new group</label>{{ form.group_new }}</div>
+      <div class="form-text">{{ form.group.help_text }}</div>
+      {% for err in form.group.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}
+      {% for err in form.group_new.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}</div>
+  </div>
+  {% endcard %}
+
+  {% card title="On the map" %}
+  <div class="row g-4">
+    <div class="col-md-8">
+      <div class="mb-3" data-icon-field><span class="form-label d-block">Icon</span>
+        <div class="d-flex flex-wrap gap-2 align-items-center" role="radiogroup" aria-label="Icon">
+          {% for value, label, svg, data in icon_buttons %}
+          <input type="radio" class="btn-check" name="icon" id="icon-{{ value|default:'none' }}" value="{{ value }}"{% if data %} data-icon="{{ data }}"{% endif %}{% if value == "text" or value == "upload" %} hidden{% endif %}{% if form.icon.value == value %} checked{% endif %}>
+          {% if value == "" %}<label class="btn btn-outline-secondary btn-sm" for="icon-none">No icon</label>
+          {% elif svg %}<label class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center" for="icon-{{ value }}" title="{{ label }}"><span class="d-inline-flex" style="width:1.25rem;height:1.25rem" aria-hidden="true">{{ svg }}</span><span class="visually-hidden">{{ label }}</span></label>{% endif %}
+          {% endfor %}
+        </div>
+        <div class="d-flex flex-wrap gap-3 align-items-center mt-2">
+          <label class="d-flex align-items-center gap-2 mb-0">Characters {{ form.icon_text }}</label>
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-icon-upload>Upload SVG or PNG...</button>
+          <span class="form-text mt-0" data-icon-file-name></span>
+          <input type="file" class="d-none" name="icon_file" id="{{ form.icon_file.id_for_label }}" accept=".svg,.png,image/svg+xml,image/png" tabindex="-1" aria-label="Icon file">
+        </div>
+        <div class="form-text">Optional. Your own file: SVG or PNG, at most 64 KB (PNG at most 256 x 256 px).</div>
+        {% for err in form.icon.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}
+        {% for err in form.icon_text.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}
+        {% for err in form.icon_file.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}
+      </div>
+
+      <div class="mb-3"><span class="form-label d-block">Colour</span>
+        <div class="d-flex flex-wrap gap-2 align-items-center" role="radiogroup" aria-label="Colour">
+          {% for hex, name in form.swatches %}
+          <input type="radio" class="btn-check" name="colour" id="colour-{{ forloop.counter }}" value="{{ hex }}"{% if form.colour.value|lower == hex %} checked{% endif %}>
+          <label class="swatch" for="colour-{{ forloop.counter }}" title="{{ name }}" style="background:{{ hex }}"><span class="visually-hidden">{{ name }}</span></label>
+          {% endfor %}
+          <input type="radio" class="btn-check" name="colour" id="colour-custom" value="custom" hidden{% if form.colour.value == "custom" %} checked{% endif %}>
+          <span class="swatch swatch-custom"><input type="color" name="colour_custom" id="{{ form.colour_custom.id_for_label }}" value="{{ form.custom_colour }}" aria-label="Other colour"></span>
+        </div>
+        {% for err in form.colour.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}
+      </div>
+
+      <div class="mb-1"><span class="form-label d-block">Placement</span>
+        {% include "rescue/_element_radios.html" with field=form.placement label="Placement" %}
+        {% for err in form.placement.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}
+      </div>
+    </div>
+    <div class="col-md-4">
+      <figure class="element-preview mb-0" data-colour-preview>
+        {# The type on an example tile, in the chosen colour, drawn by rescue_element_form.js after its placement: the icon or its initials in the middle, a fill, a marker on the north wall, a marker in the north-east corner. #}
+        <svg class="d-block border rounded bg-white" viewBox="0 0 100 100" width="144" height="144" role="img" aria-label="The type on an example tile">
+          <rect x="0.5" y="0.5" width="99" height="99" fill="#f1f5f9" stroke="#cbd5e1"/>
+          <rect data-preview="fill" x="1" y="1" width="98" height="98" opacity=".55" style="display:none"/>
+          <rect data-preview="wall" x="0" y="0" width="100" height="6" fill="#334155" style="display:none"/>
+          <g data-preview="glyph">
+            <circle data-preview="disc" r="15" fill="#fff" stroke-width="2.2"/>
+            <image data-preview="image" preserveAspectRatio="xMidYMid meet"/>
+            <text data-preview="text" text-anchor="middle" dominant-baseline="central" font-weight="700"></text>
+          </g>
+        </svg>
+        <figcaption class="form-text mt-1">On an example tile</figcaption>
+      </figure>
+    </div>
+  </div>
+  {% endcard %}
+
+  {% card title="In the rules" %}
+  <div class="mb-3"><span class="form-label d-block">Link to the rules</span>{{ form.link_input }}
+    <div class="form-text">{{ form.link_input.help_text }}</div>
+    {% for err in form.link_input.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}
+    {% for g in link_groups %}
+    <div class="mt-2 ms-3 ps-3 border-start" data-link-values="{{ g.input }}"{% if form.link_input.value != g.input %} hidden{% endif %}>
+      {% for f in g.fields %}
+      <div class="mb-2"><span class="form-label d-block">{{ f.label }}</span>
+        {% include "rescue/_element_radios.html" with field=f label=f.label %}
+        {% for err in f.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}</div>
+      {% endfor %}
+    </div>
+    {% endfor %}
+    {% if form.cognitive_rings %}
+    <div class="mt-2 ms-3 ps-3 border-start" data-link-rings hidden>
+      <div class="form-check"><input class="form-check-input" type="checkbox" name="cognitive_rings" id="{{ form.cognitive_rings.id_for_label }}"{% if form.cognitive_rings.value %} checked{% endif %}><label class="form-check-label" for="{{ form.cognitive_rings.id_for_label }}">{{ form.cognitive_rings.label }}</label></div>
+      <div class="form-text mt-0">The state is read from five coloured rings.</div>
+    </div>
+    {% endif %}
+  </div>
+
+  {% if form.role %}
+  <div class="mb-3"><span class="form-label d-block">Role</span>
+    <div class="btn-group btn-group-sm flex-wrap" role="radiogroup" aria-label="Role">
+      {% for o in form.role_options %}<input type="radio" class="btn-check" name="role" id="{{ o.id }}" value="{{ o.value }}"{% if o.placements %} data-placements="{{ o.placements }}"{% endif %}{% if o.checked %} checked{% endif %}><label class="btn btn-outline-secondary" for="{{ o.id }}">{{ o.label }}</label>{% endfor %}
+    </div>
+    <div class="form-text">{{ form.role.help_text }}</div>
+    {% for o in form.role_options %}{% if o.reason %}<div class="form-text" data-reason-of="{{ o.id }}" hidden>{{ o.label }}: {{ o.reason|lower }}</div>{% endif %}{% endfor %}
+    {% for err in form.role.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}
+  </div>
+  {% endif %}
+
+  {% if form.effect_fields %}
+  <div class="mb-3"><span class="form-label d-block">What it does</span>
+    {% for e in form.effect_fields %}
+    <div class="form-check mb-1"><input class="form-check-input" type="checkbox" name="{{ e.field.html_name }}" id="{{ e.field.id_for_label }}"{% if e.field.value %} checked{% endif %}{% if e.placements %} data-placements="{{ e.placements }}"{% endif %}><label class="form-check-label" for="{{ e.field.id_for_label }}">{{ e.label }}</label>
+      <div class="form-text mt-0">{{ e.hint }}</div>
+      {% if e.reason %}<div class="form-text mt-0" data-reason-of="{{ e.field.id_for_label }}" hidden>{{ e.reason }}</div>{% endif %}</div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <div class="mb-1"><span class="form-label d-block">Hand fields</span>
+    {{ form.fields_json }}
+    <button type="button" class="btn btn-sm btn-outline-secondary mb-2" data-add-field>Add a field</button>
+    <div data-fields-editor></div>
+    <div class="form-text">Extra values each placement holds, such as a name or a number. They never score.</div>
+    {% for err in form.fields_json.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}
+  </div>
+  {% endcard %}
+
+  <div class="d-flex flex-wrap gap-2">
+    <button type="submit" class="btn btn-primary btn-field">Save</button>
+    <a class="btn btn-outline-secondary btn-field" href="{{ back_url }}">Cancel</a>
+  </div>
+</form>
+<script src="{% static 'js/rescue_element_form.js' %}"></script>
+{% endblock %}

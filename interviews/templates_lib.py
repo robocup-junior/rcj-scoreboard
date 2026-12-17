@@ -26,8 +26,8 @@ def _take_from(copy: InterviewTemplate, site: InterviewTemplate) -> None:
 
 @transaction.atomic
 def copy_to_tournament(tournament, site_templates) -> list[InterviewTemplate]:
-    """Editable copies of ``site_templates`` for ``tournament``, linked to their source. A
-    library template the tournament already has a copy of is skipped."""
+    """Editable copies of ``site_templates`` for ``tournament``, linked to their source and carrying
+    its ``uid``. A library template the tournament already has a copy of is skipped."""
     done = set(
         InterviewTemplate.objects.filter(tournament=tournament, source__isnull=False).values_list(
             "source_id", flat=True
@@ -37,7 +37,7 @@ def copy_to_tournament(tournament, site_templates) -> list[InterviewTemplate]:
     for site in site_templates:
         if site.pk in done:
             continue
-        copy = InterviewTemplate(tournament=tournament, source=site)
+        copy = InterviewTemplate(tournament=tournament, source=site, uid=site.uid)
         _take_from(copy, site)
         copy.save()
         copies.append(copy)

@@ -304,7 +304,7 @@ def _standings(leagues, top) -> dict:
                     {
                         "place": "" if row.rank is None else row.rank,
                         "team": row.team.name,
-                        "score": floatformat(row.total, 2),
+                        "score": "—" if row.total is None else floatformat(row.total, 2),
                     }
                     for row in rows[:top]
                 ],

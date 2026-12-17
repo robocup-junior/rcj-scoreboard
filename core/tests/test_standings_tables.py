@@ -56,6 +56,19 @@ def test_soccer_overall_includes_the_award_breakdown(league, stage):
     assert table.rows[0] == ["1", "Alpha", "30", "0", "3", "0", "0", "33"]
 
 
+def test_soccer_overall_shows_computed_interview_points(league):
+    from interviews.tests.factories import InterviewFactory, interviewer_user, score_by_title
+
+    team = TeamFactory(league=league, name="Alpha")
+    interview = InterviewFactory(league=league)
+    # 11 of 22 rubric points: half of the default interview maximum of 5, nothing typed in.
+    person = interviewer_user(league.tournament)
+    score_by_title(interview, team, person, {"Design": 6, "Code": 5, "Teamwork": 0})
+    (table,) = standings_tables(league, None, HOST, overall=True)
+    assert table.headers[4] == "Interview"
+    assert table.rows[0][4] == "2.50"
+
+
 @pytest.fixture
 def rescue_league(tournament):
     return LeagueFactory(tournament=tournament, league_type="rescue")
@@ -80,12 +93,35 @@ def test_only_the_stage_ranking_includes_unpublished_rounds(rescue_league):
 
 
 def test_rescue_league_overall_omits_internal_breakdown(rescue_league):
+    StageFactory(league=rescue_league, league_app="rescue", stage_type="line")
     TeamFactory(league=rescue_league, name="Alpha")
     set_overall_published(rescue_league, True)
     (public,) = standings_tables(rescue_league, None, HOST)
     (internal,) = standings_tables(rescue_league, None, HOST, overall=True)
     assert public.rows == [["—", "Alpha", "0.00"]]
-    assert internal.rows == [["—", "Alpha", "0.00", "0.00"]]
+    assert internal.rows == [["—", "Alpha", "0.00", "0.00 (incomplete)"]]
+
+
+def test_an_undefined_score_exports_dashes_not_zeros(league, rescue_league):
+    from documents.tests.scoring_helpers import give_empty_graph
+
+    give_empty_graph(rescue_league)
+    StageFactory(league=rescue_league, league_app="rescue", stage_type="line")
+    TeamFactory(league=rescue_league, name="Alpha")
+    set_overall_published(rescue_league, True)
+    (public,) = standings_tables(rescue_league, None, HOST)
+    (internal,) = standings_tables(rescue_league, None, HOST, overall=True)
+    assert public.rows == [["—", "Alpha", "—"]]
+    assert internal.rows == [["—", "Alpha", "0.00", "—"]]
+
+    give_empty_graph(league)
+    TeamFactory(league=league, name="Alpha")
+    TeamFactory(league=league, name="Beta")
+    (soccer,) = standings_tables(league, None, HOST, overall=True)
+    assert [(row[0], row[1], row[-1]) for row in soccer.rows] == [
+        ("—", "Alpha", "—"),
+        ("—", "Beta", "—"),
+    ]
 
 
 def test_challenge_exports_the_raw_score_for_this_stage(rescue_league):

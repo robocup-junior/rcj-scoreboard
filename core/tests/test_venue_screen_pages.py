@@ -122,16 +122,18 @@ def _big_venue(t):
             league=league, league_app="rescue", stage_type="line", status=Stage.Status.OPEN
         )
         rnd = RescueRoundFactory(stage=stage, slot_minutes=10)
-        for slot in range(48):
-            runs.append(
-                RescueRun(
-                    stage=stage,
-                    round=rnd,
-                    team=teams[league][slot % len(teams[league])],
-                    field=arena,
-                    start_time=_at(t, 9) + datetime.timedelta(minutes=10 * slot),
-                )
+        stage_runs = [
+            RescueRun(
+                stage=stage,
+                round=rnd,
+                team=teams[league][slot % len(teams[league])],
+                field=arena,
+                start_time=_at(t, 9) + datetime.timedelta(minutes=10 * slot),
             )
+            for slot in range(48)
+        ]
+        RescueRun.assign_references(stage, stage_runs)
+        runs.extend(stage_runs)
     RescueRun.objects.bulk_create(runs)
 
     shown = []
