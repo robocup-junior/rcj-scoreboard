@@ -255,17 +255,14 @@ def _plan_sentence(plan: copies.Plan, picked) -> str:
     if plan.refresh:
         n = len(plan.refresh)
         parts.append(f"bring {n} unchanged cop{'ies' if n != 1 else 'y'} up to date")
-    if not parts:
-        text = f"This stage matches the site library for {_picked(picked)}."
-    else:
-        text = f"For {_picked(picked)} it will {' and '.join(parts)}."
+    text = f"For {_picked(picked)} it will {' and '.join(parts)}." if parts else ""
     if plan.kept:
         names = ", ".join(r.name for r in plan.kept)
-        text += (
-            f" {names} {'were' if len(plan.kept) > 1 else 'was'} changed here"
+        text += (" " if text else "") + (
+            f"{names} {'were' if len(plan.kept) > 1 else 'was'} changed here"
             f" and keep{'' if len(plan.kept) > 1 else 's'} the edits."
         )
-    return text
+    return text or f"This stage matches the site library for {_picked(picked)}."
 
 
 class StageElementMixin(TournamentLockedPostMixin, CapabilityRequiredMixin, StageScopedMixin):

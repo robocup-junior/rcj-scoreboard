@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 
 import django.db.models.deletion
 from django.db import migrations, models
@@ -63,7 +64,15 @@ def to_stages(apps, schema_editor):
                 site = None
             elif site is not None:
                 copied.add(site.pk)
-            same = site is not None and row.document == {**site.document, "id": row.document["id"]}
+            # a copy keeps its own id, and takes "<name> (2)" when its group had the name
+            made_free = site is not None and re.fullmatch(
+                re.escape(site.name) + r" \(\d+\)", row.name
+            )
+            same = site is not None and row.document == {
+                **site.document,
+                "id": row.document["id"],
+                "name": row.name if made_free else site.name,
+            }
             new.append(
                 Type(
                     stage=stage,

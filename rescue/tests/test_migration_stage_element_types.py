@@ -68,6 +68,10 @@ def test_each_stage_gets_its_own_copies_maps_follow_and_it_goes_back():
         mine(ramp, id="ramp-2", name="Ramp (2)")  # a second copy of one library type
         own = mine(ramp, id="own", name="Own", group="Mine")
         Type.objects.filter(pk=own.pk).update(source_id=None)  # made here
+        bump = site["Speed bump"]
+        mine(bump, id="bump-own", name="Speed bump", group=bump.group)  # the host's own
+        Type.objects.filter(name="Speed bump", tournament_id=one.pk).update(source_id=None)
+        mine(bump, name="Speed bump (2)")  # a copy that was given a free name
         maze = next(iter(Type.objects.filter(tournament=None, league="maze")))
         mine(maze)  # a league the tournament has no stage for
         for m, row in zip(maps, (kept_ramp, kept_ramp), strict=True):
@@ -80,12 +84,15 @@ def test_each_stage_gets_its_own_copies_maps_follow_and_it_goes_back():
         Map = new.get_model("rescue", "RescueMap")
         for stage in (first, second):
             got = {r.name: r for r in Type.objects.filter(stage_id=stage.pk)}
-            assert set(got) == {"Ramp", "Seesaw", "Ramp (2)", "Own"}
+            assert set(got) == {"Ramp", "Seesaw", "Ramp (2)", "Own", "Speed bump", "Speed bump (2)"}
             assert got["Ramp"].source_id == ramp.pk and not got["Ramp"].edited
             assert got["Ramp"].source_hash == frozen(ramp.document)
             assert got["Seesaw"].source_id == seesaw.pk and got["Seesaw"].edited
             assert got["Seesaw"].source_hash == ""  # older than its row, so the row reads as newer
             assert got["Ramp (2)"].source_id is None and got["Own"].source_id is None
+            renamed = got["Speed bump (2)"]  # a name made free is no edit
+            assert renamed.source_id == bump.pk and not renamed.edited
+            assert renamed.source_hash == frozen(bump.document)
         assert not Type.objects.filter(league="maze", stage__isnull=False).exists()
         for m, stage in zip(maps, (first, second), strict=True):
             copy = Type.objects.get(stage_id=stage.pk, name="Ramp")
@@ -111,6 +118,8 @@ def test_each_stage_gets_its_own_copies_maps_follow_and_it_goes_back():
             "Ramp",
             "Ramp (2)",
             "Seesaw",
+            "Speed bump",
+            "Speed bump (2)",
         ]  # one set, the two stages merged
         pointed = {Map.objects.get(pk=m.pk).definition["types"][0]["source"] for m in maps}
         (only,) = pointed

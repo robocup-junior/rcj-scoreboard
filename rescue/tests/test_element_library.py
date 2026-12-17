@@ -486,6 +486,11 @@ def test_a_host_copies_edits_updates_and_deletes_a_stages_types_and_other_stages
     untouched = list(mine(other).values_list("name", "document"))
     response = client.get(page)
     assert response.status_code == 200 and response.context["builder_tabs"][2]["active"]
+    assert [t["label"] for t in response.context["builder_tabs"]] == [
+        "Map",
+        "Tile set",
+        "Element types",
+    ]
     changed(copy.source, colour="#123456")
     client.post(page, {"action": "update", "type": copy.pk})
     copy.refresh_from_db()
@@ -516,6 +521,22 @@ def test_a_host_copies_edits_updates_and_deletes_a_stages_types_and_other_stages
         "rescue:stage_map_element_type_edit", other, map_pk=other_map.pk, element=copy.pk
     )
     assert client.get(foreign).status_code == 404  # a type of another stage is not this stage's
+    before = list(mine(stage).values_list("pk", "document"))
+    edit_here = stage_url(
+        "rescue:stage_map_element_type_edit",
+        stage,
+        map_pk=other_map.pk,
+        element=mine(stage).first().pk,
+    )
+    assert client.post(edit_here, {**form, "colour": "#999999"}).status_code == 404
+    assert (
+        client.post(
+            stage_url("rescue:stage_map_element_type_new", stage, map_pk=other_map.pk),
+            {**form, "name": "Sneaky", "group": "Mine"},
+        ).status_code
+        == 404
+    )  # a map of another stage: nothing is written
+    assert list(mine(stage).values_list("pk", "document")) == before
 
 
 def test_the_sync_posted_for_a_group_adds_and_refreshes_there_and_the_page_says_so_first(client):
@@ -537,6 +558,23 @@ def test_the_sync_posted_for_a_group_adds_and_refreshes_there_and_the_page_says_
     client.post(page, {"action": "sync", "group": "Line common"})
     assert mine(stage).get(name="Ramp").document["colour"] == "#222222"
     assert "matches the site library" in client.get(page, {"group": "Mine"}).context["plan_text"]
+    # only a copy changed here differs: nothing to do, and the page does not say it matches
+    ramp = mine(stage).get(name="Ramp")
+    changed(ramp, colour="#333333")
+    ramp.edited = True
+    ramp.save()
+    changed(ramp.source, colour="#444444")
+    text = client.get(page, {"group": "Line common"}).context["plan_text"]
+    assert text == "Ramp was changed here and keeps the edits."
+
+
+def test_a_maze_builder_has_a_map_and_an_element_types_tab_only(client):
+    stage = _run_stage(stage_type=RESCUE_STAGE_TYPE_MAZE)
+    host_client(client, stage.league.tournament)
+    map_ = RescueMapFactory(stage=stage)
+    for name in ("rescue:stage_map_element_types", "rescue:stage_map_editor"):
+        tabs = client.get(stage_url(name, stage, map_pk=map_.pk)).context["builder_tabs"]
+        assert [t["label"] for t in tabs] == ["Map", "Element types"]
 
 
 # --- re-scoring a locked map's types ----------------------------------------------------------
