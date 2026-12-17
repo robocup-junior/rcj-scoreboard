@@ -30,6 +30,8 @@ set -euo pipefail
 
 own=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd) # the checkout this script comes from
 cache=${IMPACT_CACHE:-$HOME/.cache/rcj-impact}
+mkdir -p "$cache"
+cache=$(cd "$cache" && pwd) # recording runs in a different worktree
 base_ref=origin/main
 if [ $# -gt 0 ] && [ "${1#-}" = "$1" ]; then
   base_ref=$1
@@ -40,7 +42,7 @@ root=$(git rev-parse --show-toplevel)
 cd "$root"
 base=$(git merge-base "$base_ref" HEAD)
 map=$cache/maps/$base.json.gz
-state=$cache/state/$(printf %s "$root" | md5sum | cut -c1-12)
+state=$cache/state/$(printf %s "$root" | git hash-object --stdin | cut -c1-12)
 tool=$cache/tool
 mkdir -p "$cache/maps" "$state" "$tool"
 
@@ -55,17 +57,22 @@ common=(--dist loadgroup -q -p no:cacheprovider --create-db)
 # `pgrep -f pytest` would also match any process that merely mentions pytest in an argument
 # (an agent's prompt), so look at the first arguments.
 pytest_running() {
-  local cmdline args arg
-  for cmdline in /proc/[0-9]*/cmdline; do
-    mapfile -d '' -t args <"$cmdline" 2>/dev/null || continue
-    for arg in "${args[@]:0:6}"; do
-      case $arg in pytest | */pytest | py.test) return 0 ;; esac
-    done
-  done
-  return 1
+  ps -Aww -o args= | awk '
+    { for (i = 1; i <= 6 && i <= NF; i++) if ($i ~ /(^|\/)(pytest|py\.test)$/) busy = 1 }
+    END { exit !busy }
+  '
 }
+# Keep the locked descriptor open in this shell across both pytest runs. macOS does
+# not ship the flock command, but Python exposes the same system call.
 exec 9>"$cache/pytest.lock"
-flock 9
+python3 -c '
+import fcntl, sys
+try:
+    fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    print("impact-run: waiting for the cache lock", file=sys.stderr)
+    fcntl.flock(9, fcntl.LOCK_EX)
+'
 while [ "${IMPACT_WAIT:-1}" != 0 ] && pytest_running; do
   echo "impact-run: another pytest is running; waiting" >&2
   sleep 20
@@ -94,7 +101,8 @@ if [ "$rc" = 3 ]; then
   (
     cd "$rec/tree"
     uv run -q python -m pytest "${plugin[@]}" --impact-record \
-      --impact-commit="$base" --impact-map="$map.tmp" -n auto "${common[@]}" >"$rec/log" 2>&1
+      --impact-commit="$base" --impact-map="$map.tmp" -n "${IMPACT_WORKERS:-auto}" \
+      "${common[@]}" >"$rec/log" 2>&1
   ) || rc=$?
   echo "impact-run: recorded in $((SECONDS - start)) s; log $cache/maps/$base.log" >&2
   cp "$rec/log" "$cache/maps/$base.log" 2>/dev/null || true
@@ -125,7 +133,8 @@ if [ -z "$workers" ]; then
   else
     workers=$(( (count + 149) / 150 ))
     [ "$workers" -lt 2 ] && workers=2
-    [ "$workers" -gt "$(nproc)" ] && workers=$(nproc)
+    cpus=$(getconf _NPROCESSORS_ONLN)
+    [ "$workers" -gt "$cpus" ] && workers=$cpus
   fi
 fi
 exec uv run -q python -m pytest "${plugin[@]}" --impact-selection="$sel" -n "$workers" \

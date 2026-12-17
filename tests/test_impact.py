@@ -469,7 +469,13 @@ def test_parse_diff_reads_old_and_new_lines():
         new file mode 100644
         """
     )
-    assert impact.parse_diff(text) == {"x.py": ({3, 4}, {3, 10, 11}), "new.html": (set(), set())}
+    raw = ":100644 100644 a b M\0x.py\0:000000 100644 0 c A\0new.html\0\0"
+    assert impact.parse_diff(raw + text) == {
+        "x.py": ({3, 4}, {3, 10, 11}),
+        "new.html": (set(), set()),
+    }
+    with pytest.raises(ValueError):
+        impact.parse_diff(raw + text.split("diff --git a/new.html")[0])
 
 
 def test_template_names_and_test_files():
@@ -530,7 +536,8 @@ def git(root, *args):
 
 
 @pytest.fixture
-def repo(tmp_path):
+def repo(tmp_path, monkeypatch):
+    monkeypatch.delenv("IMPACT_DIR", raising=False)
     git(tmp_path, "init", "-q")
     (tmp_path / "a").mkdir()
     (tmp_path / "a" / "logic.py").write_text(LOGIC_OLD)
@@ -539,7 +546,24 @@ def repo(tmp_path):
     return tmp_path
 
 
+def test_changes_use_git_paths_even_with_quotes_and_custom_prefixes(repo):
+    name = 'a/á "notice"\t b/logic.py'
+    path = repo / name
+    path.parent.mkdir()
+    path.write_text(LOGIC_OLD)
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "add quoted path")
+    path.write_text(LOGIC_OLD.replace("return 2", "return 5"))
+    new = "a/test_súbor.py"
+    (repo / new).write_text("def test_one(): pass\n")
+    changes = {c.path: c for c in impact.collect_changes(repo, "HEAD")}
+    assert set(changes) == {name, new}
+    assert changes[name].new_lines == changes[name].old_lines
+    assert len(changes[name].new_lines) == 1
+
+
 def test_select_compares_the_working_tree_with_the_map_commit(repo):
+    git(repo, "config", "diff.noprefix", "true")
     commit = impact.head_commit(repo)
     make_map(repo / ".impact", commit=commit)
     (repo / "a" / "logic.py").write_text(LOGIC_OLD.replace("return 2", "return 5"))
@@ -621,11 +645,14 @@ def test_recording_credits_a_module_scoped_fixture_to_every_test_that_uses_it(tm
     loaded = record(
         tmp_path,
         """\
+        from types import SimpleNamespace
         import pytest
+        from django.test.signals import template_rendered
         import helper
 
         @pytest.fixture(scope="module")
         def loaded():
+            template_rendered.send(sender=None, template=SimpleNamespace(name="notice.html"))
             return helper.load()
 
         def test_one(loaded):
@@ -638,7 +665,9 @@ def test_recording_credits_a_module_scoped_fixture_to_every_test_that_uses_it(tm
             assert True
         """,
     )
-    assert loaded.tests_for_key("helper.py::load") == {"test_m.py::test_one", "test_m.py::test_two"}
+    users = {"test_m.py::test_one", "test_m.py::test_two"}
+    assert loaded.tests_for_key("helper.py::load") == users
+    assert loaded.tests_for_template("notice.html") == users
 
 
 def test_test_skipped_while_recording_stays_unknown_and_runs(tmp_path):
@@ -732,7 +761,7 @@ def script_repo(tmp_path, base_files, uv=None):
     env = {k: v for k, v in os.environ.items() if k not in ("DJANGO_SETTINGS_MODULE", "PYTHONPATH")}
     env |= {
         "PATH": f"{bin_dir}{os.pathsep}{env['PATH']}",
-        "IMPACT_CACHE": str(tmp_path / "cache"),
+        "IMPACT_CACHE": "../cache",
         "IMPACT_WORKERS": "1",
         "IMPACT_WAIT": "0",  # the pytest running this test is one
         "IMPACT_TEST": str(tmp_path),  # for the fake uv
@@ -756,27 +785,20 @@ def wait_for(condition, timeout=30):
         time.sleep(0.05)
 
 
-def has_child(pid, name):
-    """Whether process ``pid`` has a child process called ``name`` (Linux /proc)."""
-    for stat in Path("/proc").glob("[0-9]*/stat"):
-        try:
-            text = stat.read_text()
-        except OSError:
-            continue
-        comm, rest = text[text.index("(") + 1 : text.rindex(")")], text[text.rindex(")") + 2 :]
-        if comm == name and int(rest.split()[1]) == pid:
-            return True
-    return False
-
-
 TEST_X = {"test_x.py": "def test_x():\n    pass\n"}
 
 
 def test_script_records_a_base_that_predates_the_plugin(tmp_path):
     # The checkout has the plugin (in conftest.py), the base it records at does not: the
     # recording needs `-p impact_plugin` all the same.
-    done, base = run_script(tmp_path, TEST_X)
+    done, base = run_script(
+        tmp_path,
+        {
+            "test_x.py": "import os\ndef test_x():\n    assert os.getenv('PYTEST_XDIST_WORKER_COUNT') == '1'\n"
+        },
+    )
     assert done.returncode == 0, done.stdout[-800:] + done.stderr[-800:]
+    assert "1 passed" in (tmp_path / "cache" / "maps" / f"{base}.log").read_text()
     recorded = impact.ImpactMap.load(tmp_path / "cache" / "maps" / f"{base}.json.gz")
     assert recorded.tests == ["test_x.py::test_x"]
     assert "1 passed" in done.stdout
@@ -862,8 +884,14 @@ def test_script_waiting_for_the_lock_leaves_the_running_tool_files_alone(tmp_pat
     runs = [subprocess.Popen(["bash", str(SCRIPT), base], **quiet)]
     try:
         wait_for((tmp_path / "started").exists)  # the first run holds the lock, recording
-        runs.append(subprocess.Popen(["bash", other / "scripts" / "impact-run.sh", base], **quiet))
-        wait_for(lambda: has_child(runs[1].pid, "flock"))
+        log = tmp_path / "second.log"
+        with log.open("w") as err:
+            runs.append(
+                subprocess.Popen(
+                    ["bash", other / "scripts" / "impact-run.sh", base], **(quiet | {"stderr": err})
+                )
+            )
+            wait_for(lambda: "waiting for the cache lock" in log.read_text())
         for name in TOOL_FILES:
             copied = (tmp_path / "cache" / "tool" / name).read_text()
             assert copied == (REAL / "tests" / name).read_text(), name

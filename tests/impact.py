@@ -30,7 +30,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 
-MAP_VERSION = 1
+MAP_VERSION = 2
 DEFAULT_MAP = ".impact/map.json.gz"
 EXTRA_FILE = ".impact/extra.txt"
 RULES_FILE = "tests/impact_rules.toml"
@@ -640,20 +640,32 @@ HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
 def parse_diff(text):
-    """``git diff -U0 --no-renames`` -> {path: (old_lines, new_lines)}."""
+    """Pair Git's NUL-delimited raw paths with its patches, in the same diff order.
+
+    With renames disabled each raw entry has one path. Patch headers are for display:
+    Git can quote the path, change the prefixes or omit them completely.
+    """
+    if not text:
+        return {}
+    raw, _, patch = text.partition("\0\0")
+    fields = raw.split("\0")
+    paths = iter(fields[1::2])
     files = {}
     current = None
-    for line in text.splitlines():
+    for line in patch.split("\n"):
         if line.startswith("diff --git "):
-            current = line.split(" b/", 1)[1] if " b/" in line else None
-            if current is not None:
-                files[current] = (set(), set())
+            current = next(paths, None)
+            if current is None:
+                raise ValueError("Git returned a patch without a path")
+            files[current] = (set(), set())
         elif current is not None and (m := HUNK.match(line)):
             a, b, c, d = m.groups()
             old_count = 1 if b is None else int(b)
             new_count = 1 if d is None else int(d)
             files[current][0].update(range(int(a), int(a) + old_count))
             files[current][1].update(range(int(c), int(c) + new_count))
+    if len(files) * 2 != len(fields):
+        raise ValueError("Git returned a path without a matching patch")
     return files
 
 
@@ -688,11 +700,24 @@ def _read(path):
 def collect_changes(root, base):
     """Everything in the working tree that differs from ``base``: commits, edits, new files."""
     root = Path(root)
-    diff = git(root, "diff", "-U0", "--no-renames", "--no-color", "--no-ext-diff", base, "--")
+    diff = git(
+        root,
+        "diff",
+        "--raw",
+        "-z",
+        "-U0",
+        "--patch",
+        "--no-renames",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        base,
+        "--",
+    )
     lines = parse_diff(diff.stdout)
-    untracked = git(root, "ls-files", "--others", "--exclude-standard").stdout.splitlines()
+    untracked = git(root, "ls-files", "-z", "--others", "--exclude-standard").stdout.split("\0")
     changes = []
-    for path in sorted(set(lines) | set(untracked)):
+    for path in sorted(set(lines) | set(filter(None, untracked))):
         if path.startswith(".impact/"):
             continue  # the selector's own files
         old_lines, new_lines = lines.get(path, (set(), set()))
@@ -711,8 +736,8 @@ def collect_changes(root, base):
 
 def _texts(root, wanted):
     """Path -> text of the tracked and untracked files ``wanted`` accepts."""
-    listed = git(root, "ls-files", "--cached", "--others", "--exclude-standard").stdout
-    return {p: _read(Path(root) / p) or "" for p in listed.splitlines() if wanted(p)}
+    listed = git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard").stdout
+    return {p: _read(Path(root) / p) or "" for p in listed.split("\0") if p and wanted(p)}
 
 
 # -- the whole selection ------------------------------------------------------------------------
@@ -751,7 +776,10 @@ def select(root, map_path=None, *, base=None, also=(), also_k=()):
             f"commit {base[:12]} is not in this clone (git fetch, then retry)", no_map=False
         )
 
-    changes = collect_changes(root, base)
+    try:
+        changes = collect_changes(root, base)
+    except ValueError as exc:
+        return everything(f"cannot read Git changes: {exc}", no_map=False)
 
     @functools.cache
     def test_files():

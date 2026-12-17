@@ -214,9 +214,12 @@ class Recorder:
         if self.cov is None or fixturedef.scope == "function":
             yield
             return
-        self.cov.switch_context(_fixture_context(fixturedef))
+        previous = self.current
+        self.current = _fixture_context(fixturedef)
+        self.cov.switch_context(self.current)
         yield
-        self.cov.switch_context(self.current or "")
+        self.current = previous
+        self.cov.switch_context(previous or "")
 
     def pytest_runtest_logreport(self, report):
         if report.failed:
@@ -247,7 +250,9 @@ class Recorder:
                     used[context].add(key_ids[key])
         for test, fixtures in self.uses.items():
             for fixture in fixtures:
-                used[test] |= used.get(fixture, set())
+                used[test].update(used.get(fixture, ()))
+                if fixture in self.templates:
+                    self.templates[test].update(self.templates[fixture])
         tests = {t: sorted(used.get(t, ())) for t in self.ran if t not in self.skipped}
         return {
             "keys": keys,
