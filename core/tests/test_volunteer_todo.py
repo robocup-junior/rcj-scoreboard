@@ -79,12 +79,44 @@ def _row(name, tournament, person):
 def _dashboard_keys(client, tournament, **query):
     """The keys of the open to-dos the dashboard shows, in their order."""
     response = client.get(_url("dashboard", tournament), query)
-    return [
-        row.item.key
-        for group in response.context["todo_groups"]
-        for _, _, rows in group["panel"].groups
-        for row in rows
-    ]
+    panel = response.context["todo_panel"]
+    return [row.item.key for _, _, rows in panel.groups for row in rows] if panel else []
+
+
+def test_a_volunteer_item_is_tagged_with_the_leagues_it_counts_for(tournament, host):
+    """A wished league tags the item; a wish of a sport only, every league of that sport at once."""
+    first = LeagueFactory(
+        tournament=tournament, abbrev="S1", name="First", league_type="soccer", order=1
+    )
+    LeagueFactory(tournament=tournament, abbrev="S2", name="Second", league_type="soccer", order=2)
+    named = make_applicant(tournament=tournament, leagues=[first], last_name="Named")
+    anywhere = make_applicant(tournament=tournament, last_name="Anywhere")  # Referee, no league
+    question = _question(tournament)
+
+    items = _volunteer_items(tournament, host)
+
+    assert items[_key("applications", named)].tags == [("S1", "First")]
+    sport = items[_key("applications", anywhere)]
+    assert sport.tags == [("Soccer", "Every Soccer league")]
+    assert {league.abbrev for league in sport.leagues} == {"S1", "S2"}
+    assert not sport.tournament_wide
+    general = items[_key("enquiries", question)]
+    assert general.tournament_wide and general.tags == [("Whole tournament", "")]
+
+
+def test_a_changed_application_counts_for_its_decided_and_its_new_leagues(tour, host, volunteer):
+    line = LeagueFactory(tournament=tour, abbrev="RL", name="Line", league_type="rescue", order=1)
+    maze = LeagueFactory(tournament=tour, abbrev="RM", name="Maze", league_type="rescue", order=2)
+    decided = {"role_name": "Judge", "league": "Line", "rank": 1}
+    volunteer.application_decided = {**volunteer.application_decided, "wishes": [decided]}
+    volunteer.preferred_roles = [{"role_name": "Judge", "league": "Maze", "rank": 1}]
+    volunteer.wishes_changed_at = timezone.now()
+    volunteer.save()
+
+    item = _volunteer_items(tour, host)[_key("changes", volunteer)]
+
+    assert item.leagues == (line, maze)
+    assert item.tags == [("RL", "Line"), ("RM", "Maze")]
 
 
 def test_each_application_is_an_item_for_those_who_decide_it(tournament, host):

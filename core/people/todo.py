@@ -18,8 +18,14 @@ Each item is due by the tournament's response time for its kind (``core.people.r
 a held application is due when its hold ends. A dismissal is stored per viewer
 (``TodoItem.covers``): an organizer's dismissal hides nothing from a committee. A dismissed
 enquiry comes back when the asker writes again. ``core.setup.todo.tournament_todo`` adds the
-items to the tournament-wide group; the dashboard's ``?todo=`` filter picks one of
+items to those no single league owns; the dashboard's ``?todo=`` filter picks one of
 :data:`CATEGORIES`.
+
+Each item counts for the leagues of its application (``TodoItem.leagues``, the dashboard's tags
+and League filter): those the wishes name and every league of a sport they name without one of
+its leagues (a Referee wish: Soccer). A changed application also counts for the leagues wished
+for when it was accepted. An enquiry about a league counts for that sport's leagues; any other
+counts for the whole tournament.
 
 A new kind of item is a source function in :data:`_SOURCES`, an entry in :data:`CATEGORIES`, and
 its response time (``core.people.response_times.KINDS``).
@@ -28,7 +34,7 @@ its response time (``core.people.response_times.KINDS``).
 from __future__ import annotations
 
 from datetime import datetime
-from functools import cache, partial
+from functools import cache, cached_property, partial
 
 from django.db.models import F, Max, Q, Value
 from django.db.models.fields.json import KT
@@ -36,8 +42,9 @@ from django.db.models.functions import Coalesce
 from django.urls import reverse
 
 from core.enquiries import access
-from core.enquiries.models import EnquiryMessage
+from core.enquiries.models import Enquiry, EnquiryMessage
 from core.mail.volunteer_texts import open_rejection_notices
+from core.models import League
 from core.people import response_times
 from core.people.applications import decidable_applications
 from core.people.approvers import (
@@ -112,9 +119,40 @@ class _Viewer:
         # Most staff (scorers, referees) approve nothing: the approvers' sources load nothing
         # for them.
         self.approver = approves_any(ctx.staff, self.groups)
+        self.tournament = ctx.tournament
 
     def url(self, name: str, **kwargs) -> str:
         return reverse(f"tournament:{name}", kwargs={"slug": self.slug, **kwargs})
+
+    @cached_property
+    def leagues(self) -> list[League]:
+        """The tournament's leagues in their order, read when an item first needs them."""
+        return list(self.tournament.leagues.order_by("order", "name"))
+
+    def counts_for(self, leagues, sports) -> dict:
+        """``leagues`` and ``sports`` of an item (``TodoItem``) about ``leagues`` and ``sports``:
+        a sport one of ``leagues`` belongs to is no sport of its own; the others add their
+        leagues. In the tournament's league order."""
+        ids = {league.pk for league in leagues}
+        sports = set(sports) - {league.league_type for league in leagues}
+        return {
+            "leagues": tuple(
+                league
+                for league in self.leagues
+                if league.pk in ids or league.league_type in sports
+            ),
+            "sports": tuple(value for value, _ in League.Type.ordered_choices() if value in sports),
+        }
+
+    def wished(self, person, *also) -> dict:
+        """The ``leagues`` and ``sports`` of an item about ``person``'s application: what their
+        wishes and join link name (``Person.wish_leagues``, ``wished_sports``), and what each
+        list of wishes in ``also`` names (the copy taken when they were accepted)."""
+        leagues, sports = [], set()
+        for wishes in (None, *also):
+            leagues += person.wish_leagues(wishes=wishes)
+            sports |= person.wished_sports(wishes=wishes)
+        return self.counts_for(leagues, sports)
 
 
 def _row_url(viewer: _Viewer, tab: str, person) -> str:
@@ -133,6 +171,8 @@ def _item(
     url: str,
     due: datetime | None,
     cover="",
+    leagues: tuple[League, ...] = (),
+    sports: tuple[str, ...] = (),
 ):
     # The viewer's id in the key a dismissal stores: an organizer's dismissal hides nothing from
     # a committee that sees the same item.
@@ -150,6 +190,8 @@ def _item(
         done=False,
         step=f"volunteer_{category}",
         covers=(f"{_PREFIX}u{ctx.user.pk}:{category}:{pk}{cover}",),
+        leagues=leagues,
+        sports=sports,
         # Due on a tournament day: "During the event" rather than "Before the event".
         during_event=due is not None and due.astimezone(ctx.tz).date() >= ctx.tournament.start_date,
     )
@@ -201,6 +243,7 @@ def _applications(ctx: TodoContext, viewer: _Viewer):
                 ),
                 # A held application is accepted when its hold ends: that is its due time.
                 due=person.hold_until if held else _due(ctx, "applications", person.applied_at),
+                **viewer.wished(person),
             ),
         )
 
@@ -216,6 +259,8 @@ def _enquiries(ctx: TodoContext, viewer: _Viewer):
             "subject",
             "from_name",
             "from_email",
+            "category",
+            "sport",
             "created_at",
             "assignee",
             "unassigned_from",
@@ -244,6 +289,12 @@ def _enquiries(ctx: TodoContext, viewer: _Viewer):
                 due=_due(ctx, "enquiries", since),
                 # Covers the asker's last message: writing again brings a dismissed item back.
                 cover=f":{enquiry.last_in}",
+                **viewer.counts_for(
+                    (),
+                    {enquiry.sport}
+                    if enquiry.category == Enquiry.Category.LEAGUE and enquiry.sport
+                    else (),
+                ),
             ),
         )
 
@@ -273,6 +324,7 @@ def _notices(ctx: TodoContext, viewer: _Viewer):
                 url=viewer.url("application_rejection", pk=notice.person_id),
                 # A skipped notice keeps its due time: skipping is no answer to the applicant.
                 due=_due(ctx, "notices", notice.created_at),
+                **viewer.wished(notice.person),
             ),
         )
 
@@ -295,10 +347,12 @@ def _notice_hint(ctx: TodoContext, viewer: _Viewer, notice) -> str:
 def _retractions(ctx: TodoContext, viewer: _Viewer):
     if Cap.TOURNAMENT_VOLUNTEERS_MANAGE not in ctx.staff.caps():
         return  # who may delete an application
-    requests = (
+    requests = share_leagues(
         ctx.tournament.people.filter(retraction_requested_at__isnull=False)
         .exclude(user=viewer.user)
-        .only("first_name", "last_name", "retraction_requested_at")
+        .prefetch_related("join_link__roles")
+        .only("first_name", "last_name", "retraction_requested_at", "preferred_roles", "join_link"),
+        ctx.tournament,
     )
     for person in requests:
         since = person.retraction_requested_at
@@ -312,6 +366,7 @@ def _retractions(ctx: TodoContext, viewer: _Viewer):
                 hint=f"Asked {_day(ctx, since)}. Delete the application or talk to them.",
                 url=viewer.url("application_delete", pk=person.pk),
                 due=_due(ctx, "retractions", since),
+                **viewer.wished(person),
             ),
         )
 
@@ -369,6 +424,8 @@ def _changes(ctx: TodoContext, viewer: _Viewer):
                 hint=f"Changed their {' and '.join(what)}{on}. Look at it on the Accepted tab.",
                 url=_row_url(viewer, "applications_approved", person),
                 due=_due(ctx, "changes", since),
+                # The leagues wished for when accepted count too: those committees settle it.
+                **viewer.wished(person, (person.application_decided or {}).get("wishes", [])),
             ),
         )
 
