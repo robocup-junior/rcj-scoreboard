@@ -10,6 +10,7 @@ from django.utils import timezone
 from core.models import Stage, StageEntry, StageRound
 from core.visibility import Visibility
 from rescue.models import RescueRun
+from rescue.rules.service import time_limits
 from soccer.models import Match
 from soccer.publish.snapshot import published_view
 
@@ -89,9 +90,12 @@ def team_schedule(team, *, public=False):
     rows.extend(_event_rows(team, public=public))
     rows.extend(_planned_rounds(team, public=public))
     # Teams and the public alike never see the runs of a draft stage (one rule, one place).
-    runs = published_runs(
-        RescueRun.objects.filter(team=team, stage__league=team.league)
-    ).select_related("field", "round", "map", "stage")
+    runs = list(
+        published_runs(
+            RescueRun.objects.filter(team=team, stage__league=team.league)
+        ).select_related("field", "round", "map", "stage")
+    )
+    limits = time_limits({run.stage_id for run in runs})
     for run in runs:
         finished = run.status in RescueRun.FINISHED_STATUSES
         if public:
@@ -104,7 +108,7 @@ def team_schedule(team, *, public=False):
                 stage=run.stage.name,
                 round=run.round.name if run.round else "",
                 finished=finished,
-                ends=_run_end(run),
+                ends=run.start_time and run.start_time + run.length_with(limits[run.stage_id]),
                 key=f"run-{run.pk}",
             )
         )
@@ -127,12 +131,6 @@ def _match_end(match):
         return match.scheduled_start + effective_match_duration(match)
     except ObjectDoesNotExist:
         return None
-
-
-def _run_end(run):
-    if run.start_time is None:
-        return None
-    return run.start_time + run.length
 
 
 def _event_rows(team, *, public):

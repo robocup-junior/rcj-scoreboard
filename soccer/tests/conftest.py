@@ -52,3 +52,33 @@ def advanceable(tournament, league):
         return target
 
     return make
+
+
+@pytest.fixture
+def places(monkeypatch):
+    """Set the gameplay places the scoring graph reads: ``places({team.pk: place})``."""
+    from soccer.results import gameplay
+
+    def set_places(by_team):
+        monkeypatch.setattr(gameplay, "gameplay_places", lambda league: dict(by_team))
+
+    return set_places
+
+
+@pytest.fixture
+def edit_graph():
+    """Change the league's own scoring graph (made now from the bundled one, so make its documents
+    and interviews first): ``edit_graph(league, hand={"interview": 10}, places=("10, 5", "20"))``
+    sets the typed-in scores' maxima and Table 1's listed points and base."""
+    from documents.graphs.library import ensure_graph
+
+    def edit(league, *, hand=None, places=None):
+        row = ensure_graph(league)
+        for node in row.definition["nodes"]:
+            if node["type"] == "hand" and node["settings"]["key"] in (hand or {}):
+                node["settings"]["max"] = str(hand[node["settings"]["key"]])
+            if node["type"] == "places" and places:
+                node["settings"]["top"], node["settings"]["base"] = places
+        row.save()
+
+    return edit

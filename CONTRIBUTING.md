@@ -16,8 +16,9 @@ Fork the repository, create a branch, and follow the setup in the
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): where code lives;
 - [docs/DESIGN.md](docs/DESIGN.md): the UI conventions, including filters and tables;
-- [AGENTS.md](AGENTS.md): the rules for tests and pull requests. They apply to people as
-  much as to coding agents.
+- [AGENTS.md](AGENTS.md): the rules for migrations, tests and pull requests. They apply to
+  people as much as to coding agents, except § Text that agents post to GitHub or
+  Prehistoriq.
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/)
 (`feat:`, `fix:`, `chore:`, …).
@@ -26,7 +27,7 @@ Commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 
 CI does not run on pull requests. The full suite runs once a night on `main`, after a
 change has already been merged and deployed, so the checks on your pull request are the
-ones you run. Run all of them on your branch:
+ones you run. Run what the nightly CI (`.github/workflows/ci.yml`) would run, on your branch:
 
 ```sh
 uv run ruff check .
@@ -60,6 +61,9 @@ without running it again. Prehistoriq shows a pull request at the same path as G
    agent saves the result on your pull request.
 3. After you push more commits, run it again, so the Proof stone matches the code that
    will be merged.
+
+If you do not use Prehistoriq, comment on the pull request which checks you ran and the
+commit they ran on, and post a new comment after you push more commits.
 
 ## Review and merge
 
