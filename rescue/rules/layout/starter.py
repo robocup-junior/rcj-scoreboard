@@ -64,6 +64,46 @@ def _unbound_rows(node: dict, graph: dict) -> str:
     return "added"
 
 
+def _round_controls(graph: dict, inputs: dict) -> dict:
+    """The Line judge's two round controls (spec D18, D36): *Checkpoint reached* (Yes goes on; No
+    adds one lack of progress to the round, or fills the graph's own *reached* field) and *The run
+    ended here* (what the judge says when the checkpoint was not reached and the robot stopped:
+    later stretches earn nothing). Only for a graph with Line stretches."""
+    rounds = [i for i, e in inputs.items() if e.get("rows") in ("stretches", "last_stretch")]
+    if not rounds:
+        return {}
+    nodes = {n["id"]: n for n in graph["nodes"]}
+    fills = next(
+        ({"input": i, "field": "reached"} for i in rounds if "reached" in _field_keys(nodes[i])),
+        None,
+    )
+    adds = [
+        {"op": "add", "input": i, "field": "lop", "n": 1}
+        for i in rounds
+        if "lop" in _field_keys(nodes[i])
+    ]
+    return {
+        "reached": {
+            "label": "Checkpoint reached",
+            "kind": "yesno",
+            "per": "round",
+            "fills": fills,
+            "when": [
+                {"is": True, "do": [{"op": "advance"}]},
+                {"is": False, "do": [] if fills else adds},
+            ],
+        },
+        "ended": {
+            "label": "The run ended here",
+            "kind": "yesno",
+            "per": "round",
+            "closes_later": True,
+            "fills": None,
+            "when": [],
+        },
+    }
+
+
 def starter(graph: dict) -> dict:
     """The layout of ``graph`` as a deep, valid document. Never reads anything stored."""
     inputs: dict[str, dict] = {}
@@ -99,8 +139,7 @@ def starter(graph: dict) -> dict:
             "format": model.FORMAT,
             "version": model.VERSION,
             "graph_hash": model.graph_hash(graph),
-            "controls": {},
+            "controls": _round_controls(graph, inputs),
             "inputs": inputs,
-            "pages": {},
         }
     )

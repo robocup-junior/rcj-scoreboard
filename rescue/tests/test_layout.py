@@ -139,10 +139,10 @@ def test_only_the_score_affecting_part_of_a_stored_layout_makes_a_new_rule_versi
     assert stored != first  # a stored layout is part of the version from now on
 
     renamed = copy.deepcopy(rule_set.layout)
-    renamed["pages"] = {"scoring": {"labels": {"lop": "Lack"}}}
+    renamed["graph_hash"] = "changed"
     rule_set.layout = renamed
     rule_set.save()
-    assert rule_set.current_version() == stored  # a label is cosmetic
+    assert rule_set.current_version() == stored  # what is not read by the evaluator is cosmetic
 
     renamed["inputs"]["in_blue"]["weights"] = True  # how an input is entered changes scores
     rule_set.layout = renamed

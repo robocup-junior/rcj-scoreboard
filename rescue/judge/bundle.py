@@ -1,0 +1,206 @@
+"""What the judge pages and the designer's preview get as JSON: the stage's judge screen with its links
+filled, the rules' side of every input (how it is entered, its fields and limits), the controls, the run
+limit and, for a Line or Maze stage with a map, what the map holds as chips.
+
+``build(stage, run)`` is the one function: ``run`` None draws the designer's preview (the map of the
+stage with the most elements, if it has one). Shape::
+
+    {"league": "line" | "maze", "entry": bool, "limit": seconds | None,
+     "screen": <rescue.judge.screen layout, linked>,
+     "inputs": {input id: {"label", "type", "enter", "rows", "fields": {key: {"label", "kind", "side",
+                "min", "max", "options": [{"key", "label"}]}}, "min", "max", "limit": {field: {option: n}}}},
+     "controls": {control id: {"label", "kind", "per", "closes_later", "fills", "when"}},
+     "flow": [input ids Advance sets to yes],
+     "perfect": {"inputs": ..., "controls": ...} | None,          # Tick everything (D59)
+     "map": None | {"id", "name", "width", "length", "floors",
+                    "rounds": [{"id", "input", "tiles": [tile keys]}],        # Line: the stretches
+                    "chips": {chip id: [{"id", "input", "tile", "wall", "type", "name", "round",
+                                         "values", "state", "weight"}]}}}
+
+A row's ``id`` is the key the judge's entry uses (``inputs[input][id]``); ``tile`` is ``"x,y,z"``;
+``wall`` the edge a Maze victim sits on; ``round`` the Line stretch (``cp:<n>`` or ``last``) the tile
+belongs to (None off the route).
+"""
+
+from __future__ import annotations
+
+from core.rule_graph.catalogue import list_fields
+from rescue.judge import screen
+from rescue.judge.perfect import MaximumScoreError, perfect_inputs
+from rescue.judge.rows import Placed, line_stretches
+from rescue.maps import model as map_model
+from rescue.rules.service import rule_set_for, time_limit, wanted_variant
+
+
+def _fields(node: dict, entry: dict) -> dict:
+    sides = entry.get("fields") or {}
+    out = {}
+    for f in list_fields(node):
+        out[f["key"]] = {
+            "label": f.get("label") or f["key"],
+            "kind": f["kind"],
+            "side": sides.get(f["key"], "judge"),
+            "min": f.get("min"),
+            "max": f.get("max"),
+            "options": [
+                {"key": o["key"], "label": o.get("label") or o["key"]}
+                for o in f.get("options") or []
+            ],
+        }
+    return out
+
+
+def inputs_part(targets: screen.Targets, doc: dict | None) -> dict:
+    """The rules' side of every input a judge may enter (not the clock, a derived count, the flow's
+    tick), with the numbers of a ``limit`` worked out from the map."""
+    from rescue.judge.values import map_count
+
+    out = {}
+    for ident, node in targets.nodes.items():
+        entry = targets.inputs.get(ident)
+        if not entry or entry.get("enter") in screen.NOT_TAPPED:
+            continue
+        settings = node.get("settings") or {}
+        limit = (
+            {
+                key: {opt: map_count(doc, counted) for opt, counted in options.items()}
+                for key, options in (entry.get("limit") or {}).items()
+            }
+            if doc
+            else {}
+        )
+        out[ident] = {
+            "label": node.get("label") or ident,
+            "type": node["type"],
+            "enter": entry.get("enter"),
+            "rows": entry.get("rows"),
+            "fields": _fields(node, entry) if node["type"] == "list" else {},
+            "min": settings.get("min"),
+            "max": settings.get("max"),
+            "limit": limit,
+        }
+    return out
+
+
+def _rounds(doc: dict, entry: bool) -> list[dict]:
+    """The stretches of a Line map with the tiles of each, in route order."""
+    path = map_model.line_path(doc, entry=entry)
+    rounds, start = [], 0
+    for position, step in enumerate(path):
+        if any(item["item"] == map_model.CHECKPOINT for item in step["items"]):
+            rounds.append((f"cp:{len(rounds) + 1}", [s["key"] for s in path[start : position + 1]]))
+            start = position
+    rounds.append(("last", [s["key"] for s in path[start:]]))
+    return rounds
+
+
+def _map_part(
+    targets: screen.Targets, layout: dict, doc: dict, league: str, entry: bool, map_id: int
+) -> dict:
+    placed = Placed(league, doc, {i: e for i, e in targets.inputs.items()}, entry=entry)
+    rounds, round_of = [], {}
+    if league == "line":
+        stretches = {r["id"]: r for r in line_stretches(doc, entry=entry)}
+        by_input = {}
+        for ident in targets.rounds():
+            by_input[targets.inputs[ident]["rows"]] = ident
+        for rid, tiles in _rounds(doc, entry):
+            source = "last_stretch" if rid == "last" else "stretches"
+            rounds.append(
+                {
+                    "id": rid,
+                    "input": by_input.get(source),
+                    "tiles": tiles,
+                    "count": stretches[rid]["tiles"],
+                }
+            )
+            for tile in tiles:
+                round_of.setdefault(tile, rid)
+    elements = {e["id"]: e for e in doc["elements"]}
+    chips = {c["id"]: c for c in layout["chips"] if c["link"]}
+    feeds = {}  # input -> chip that claims the rows no element type names (tile graphics)
+    for chip in chips.values():
+        link = chip["link"]
+        fed = (
+            link["input"]
+            if "input" in link
+            else (targets.types[link["element_type"]].get("link") or {}).get("input")
+        )
+        if fed and (fed not in feeds or "input" in link):
+            feeds[fed] = chip["id"]
+    shown: dict[str, list[dict]] = {}
+    for chip in chips.values():
+        link = chip["link"]
+        if "input" in link:
+            ident, kind = link["input"], None
+        else:
+            kind = link["element_type"]
+            ident = (targets.types[kind].get("link") or {}).get("input")
+        rows = []
+        for r in placed.of_input(ident) if ident else []:
+            if r["type"] == kind or (r["type"] is None and feeds.get(ident) == chip["id"]):
+                element = elements.get(r["id"]) or {}
+                rows.append(
+                    {
+                        "id": r["id"],
+                        "input": ident,
+                        "tile": r["tile"],
+                        "wall": element.get("wall") or element.get("corner"),
+                        "type": r["type"],
+                        "name": (targets.types.get(r["type"] or "") or {}).get("name")
+                        or chip["label"],
+                        "round": round_of.get(r["tile"]),
+                        "values": r["values"],
+                        "state": r["values"].get("state") or r["facts"].get("state"),
+                        "weight": r["weight"],
+                    }
+                )
+        shown[chip["id"]] = rows
+    width, length, floors = map_model.size(doc)
+    return {
+        "id": map_id,
+        "name": doc.get("name", ""),
+        "width": width,
+        "length": length,
+        "floors": floors,
+        "rounds": rounds,
+        "chips": shown,
+    }
+
+
+def _design_map(stage):
+    """The stage's map the designer draws its preview on: the one holding the most elements."""
+    maps = list(stage.rescue_maps.all())
+    best = max(maps, key=lambda m: len((m.definition or {}).get("elements") or []), default=None)
+    return best
+
+
+def build(stage, run=None) -> dict:
+    """The JSON of ``stage``'s judge screen for ``run`` (None: the designer's preview). Raises
+    :class:`rescue.rules.service.NoRuleSet` for a stage without usable rules."""
+    rule_set = rule_set_for(stage)
+    row = screen.for_stage(stage)
+    targets = screen.targets_for(stage)
+    layout = screen.resolved(row, targets)
+    league, entry = stage.stage_type, wanted_variant(stage) == "entry"
+    map_row = run.map if run is not None else _design_map(stage)
+    doc = map_model.load(map_row) if map_row is not None else None
+    rule_layout = rule_set.effective_layout()
+    perfect = None
+    if doc is not None:
+        try:
+            log = perfect_inputs(rule_layout, rule_set.definition, doc, entry=entry)
+            perfect = {"inputs": log["inputs"], "controls": log["controls"]}
+        except MaximumScoreError:
+            perfect = None
+    return {
+        "league": league,
+        "entry": entry,
+        "limit": time_limit(stage.pk),
+        "screen": layout,
+        "inputs": inputs_part(targets, doc),
+        "controls": targets.controls,
+        "flow": [i for i, e in targets.inputs.items() if e.get("enter") == "flow"],
+        "perfect": perfect,
+        "map": _map_part(targets, layout, doc, league, entry, map_row.pk) if doc else None,
+    }

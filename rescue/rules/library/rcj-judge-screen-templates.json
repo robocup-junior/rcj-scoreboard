@@ -1,0 +1,374 @@
+{
+  "templates": [
+    {
+      "name": "Rescue Line 2026",
+      "league_type": "line",
+      "year": 2026,
+      "variant": "",
+      "notes": "Hazards on the map, Lack of progress and Checkpoint reached on every stretch, the victims and the exit bonus on the last one.",
+      "layout": {
+        "format": "rcj-judge-screen",
+        "version": 1,
+        "pages": {
+          "start": {
+            "sections": [
+              {
+                "id": "st_extra",
+                "name": "Extra checks",
+                "show": "always"
+              }
+            ]
+          },
+          "scoring": {
+            "sections": [
+              {
+                "id": "sc_stretch",
+                "name": "Every stretch",
+                "show": "always"
+              },
+              {
+                "id": "sc_last",
+                "name": "Last stretch and evacuation zone",
+                "show": "last_round"
+              }
+            ]
+          },
+          "review": {
+            "sections": []
+          }
+        },
+        "chips": [
+          {
+            "id": "in_gap",
+            "label": "Gap"
+          },
+          {
+            "id": "speedbump",
+            "label": "Speed bump"
+          },
+          {
+            "id": "in_intersection",
+            "label": "Intersection"
+          },
+          {
+            "id": "ramp",
+            "label": "Ramp"
+          },
+          {
+            "id": "obstacle",
+            "label": "Obstacle"
+          },
+          {
+            "id": "seesaw",
+            "label": "Seesaw"
+          }
+        ],
+        "elements": [
+          {
+            "id": "in_stretches.lop",
+            "page": "scoring",
+            "section": "sc_stretch",
+            "kind": "counter",
+            "label": "Lack of progress",
+            "show_points": true
+          },
+          {
+            "id": "reached",
+            "page": "scoring",
+            "section": "sc_stretch",
+            "kind": "yesno",
+            "label": "Checkpoint reached"
+          },
+          {
+            "id": "in_order",
+            "page": "scoring",
+            "section": "sc_last",
+            "kind": "list",
+            "label": "Victims in the order rescued"
+          },
+          {
+            "id": "in_exit",
+            "page": "scoring",
+            "section": "sc_last",
+            "kind": "checkbox",
+            "label": "Exit bonus reached"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Rescue Line Entry 2026",
+      "league_type": "line",
+      "year": 2026,
+      "variant": "entry",
+      "notes": "As Line 2026; Checkpoint reached fills the rules' own field.",
+      "layout": {
+        "format": "rcj-judge-screen",
+        "version": 1,
+        "pages": {
+          "start": {
+            "sections": [
+              {
+                "id": "st_extra",
+                "name": "Extra checks",
+                "show": "always"
+              }
+            ]
+          },
+          "scoring": {
+            "sections": [
+              {
+                "id": "sc_stretch",
+                "name": "Every stretch",
+                "show": "always"
+              },
+              {
+                "id": "sc_last",
+                "name": "Last stretch and evacuation zone",
+                "show": "last_round"
+              }
+            ]
+          },
+          "review": {
+            "sections": []
+          }
+        },
+        "chips": [
+          {
+            "id": "in_gap",
+            "label": "Gap"
+          },
+          {
+            "id": "speedbump",
+            "label": "Speed bump"
+          },
+          {
+            "id": "in_intersection",
+            "label": "Intersection"
+          },
+          {
+            "id": "ramp",
+            "label": "Ramp"
+          },
+          {
+            "id": "obstacle",
+            "label": "Obstacle"
+          },
+          {
+            "id": "seesaw",
+            "label": "Seesaw"
+          }
+        ],
+        "elements": [
+          {
+            "id": "in_stretches.lop",
+            "page": "scoring",
+            "section": "sc_stretch",
+            "kind": "counter",
+            "label": "Lack of progress",
+            "show_points": true
+          },
+          {
+            "id": "reached",
+            "page": "scoring",
+            "section": "sc_stretch",
+            "kind": "yesno",
+            "label": "Checkpoint reached"
+          },
+          {
+            "id": "in_order",
+            "page": "scoring",
+            "section": "sc_last",
+            "kind": "list",
+            "label": "Victims in the order rescued"
+          },
+          {
+            "id": "in_exit",
+            "page": "scoring",
+            "section": "sc_last",
+            "kind": "checkbox",
+            "label": "Exit bonus reached"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Rescue Maze 2026",
+      "league_type": "maze",
+      "year": 2026,
+      "variant": "",
+      "notes": "Checkpoints, ramps, stairs, blue tiles and the letter victims on the map; Lack of progress, misidentified victims and the exit bonus in the panel.",
+      "layout": {
+        "format": "rcj-judge-screen",
+        "version": 1,
+        "pages": {
+          "start": {
+            "sections": [
+              {
+                "id": "st_extra",
+                "name": "Extra checks",
+                "show": "always"
+              }
+            ]
+          },
+          "scoring": {
+            "sections": [
+              {
+                "id": "sc_panel",
+                "name": "Not on the map",
+                "show": "always"
+              }
+            ]
+          },
+          "review": {
+            "sections": []
+          }
+        },
+        "chips": [
+          {
+            "id": "checkpoint",
+            "label": "Checkpoint"
+          },
+          {
+            "id": "speedbump",
+            "label": "Speed bump"
+          },
+          {
+            "id": "ramp",
+            "label": "Ramp"
+          },
+          {
+            "id": "stair",
+            "label": "Stair"
+          },
+          {
+            "id": "blue",
+            "label": "Blue tile"
+          },
+          {
+            "id": "phi",
+            "label": "PHI victim"
+          },
+          {
+            "id": "psi",
+            "label": "PSI victim"
+          },
+          {
+            "id": "omega",
+            "label": "OMEGA victim"
+          }
+        ],
+        "elements": [
+          {
+            "id": "in_lop",
+            "page": "scoring",
+            "section": "sc_panel",
+            "kind": "counter",
+            "label": "Lack of progress"
+          },
+          {
+            "id": "in_misid",
+            "page": "scoring",
+            "section": "sc_panel",
+            "kind": "counter",
+            "label": "Misidentified victims"
+          },
+          {
+            "id": "in_exit",
+            "page": "scoring",
+            "section": "sc_panel",
+            "kind": "checkbox",
+            "label": "Exit bonus reached"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Rescue Maze 2027",
+      "league_type": "maze",
+      "year": 2027,
+      "variant": "",
+      "notes": "As Maze 2026 with the smiley and cognitive victims.",
+      "layout": {
+        "format": "rcj-judge-screen",
+        "version": 1,
+        "pages": {
+          "start": {
+            "sections": [
+              {
+                "id": "st_extra",
+                "name": "Extra checks",
+                "show": "always"
+              }
+            ]
+          },
+          "scoring": {
+            "sections": [
+              {
+                "id": "sc_panel",
+                "name": "Not on the map",
+                "show": "always"
+              }
+            ]
+          },
+          "review": {
+            "sections": []
+          }
+        },
+        "chips": [
+          {
+            "id": "checkpoint",
+            "label": "Checkpoint"
+          },
+          {
+            "id": "speedbump",
+            "label": "Speed bump"
+          },
+          {
+            "id": "ramp",
+            "label": "Ramp"
+          },
+          {
+            "id": "stair",
+            "label": "Stair"
+          },
+          {
+            "id": "blue",
+            "label": "Blue tile"
+          },
+          {
+            "id": "smiley",
+            "label": "Smiley victim"
+          },
+          {
+            "id": "cognitive",
+            "label": "Cognitive target"
+          }
+        ],
+        "elements": [
+          {
+            "id": "in_lop",
+            "page": "scoring",
+            "section": "sc_panel",
+            "kind": "counter",
+            "label": "Lack of progress"
+          },
+          {
+            "id": "in_misid",
+            "page": "scoring",
+            "section": "sc_panel",
+            "kind": "counter",
+            "label": "Misidentified victims"
+          },
+          {
+            "id": "in_exit",
+            "page": "scoring",
+            "section": "sc_panel",
+            "kind": "checkbox",
+            "label": "Exit bonus reached"
+          }
+        ]
+      }
+    }
+  ]
+}

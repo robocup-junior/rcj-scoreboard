@@ -1,4 +1,4 @@
-"""The stored judge-screen layout of a rule set: how each input is entered, controls, pages.
+"""The stored layout of a rule set: how each input is entered, and the controls with their rules.
 
 The score-affecting part (:func:`scoring_part`: how each input is entered and the rules of controls)
 belongs to the rule-set version; the rest is cosmetic. Element types are not part of a layout (spec
@@ -54,7 +54,8 @@ def canonical(layout: dict) -> dict:
     out.setdefault("format", FORMAT)
     out.setdefault("version", VERSION)
     out.setdefault("graph_hash", "")
-    for key in ("inputs", "controls", "pages"):
+    out.pop("pages", None)  # the presentation lives in each stage's judge screen (spec D108)
+    for key in ("inputs", "controls"):
         out[key] = dict(out.get(key) or {})
     return out
 
@@ -64,6 +65,7 @@ def scoring_part(layout: dict) -> dict:
     controls = {
         cid: {
             "fills": c.get("fills"),  # a fill sets an input from the control: it changes scores
+            "closes_later": bool(c.get("closes_later")),
             "when": [
                 {
                     "is": rule.get("is"),

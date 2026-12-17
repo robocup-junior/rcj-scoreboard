@@ -99,7 +99,6 @@ def perfect_inputs(layout: dict, graph: dict, doc: dict | None, *, entry: bool =
         "inputs": inputs,
         "controls": {},
         "events": [],
-        "signatures": {},
     }
 
 

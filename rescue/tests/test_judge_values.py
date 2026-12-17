@@ -317,6 +317,19 @@ def test_a_control_that_fills_a_tick_field_sets_it_from_its_value():
     assert [r["reached"] for r in values["in_stretches"]] == [True, False]
 
 
+def test_the_run_ending_in_a_stretch_closes_the_stretches_after_it():
+    layout = layout_of(LINE)
+    layout["controls"] = {"ended": {"label": "Ended", "closes_later": True, "when": []}}
+
+    def tiles(controls):
+        values = build_values(layout, LINE, line_map(), {}, controls=controls)
+        return [r["tiles"] for r in values["in_stretches"]]
+
+    whole_run, closed = tiles({}), tiles({"ended": {"cp:1": True}})
+    assert whole_run[1] > 0
+    assert closed == [whole_run[0], 0]
+
+
 def test_a_control_the_layout_does_not_have_is_refused():
     with pytest.raises(InvalidJudgeLog):
         build_values(layout_of(LINE), LINE, line_map(), {}, controls={"nope": {"cp:1": True}})

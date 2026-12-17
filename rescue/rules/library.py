@@ -16,6 +16,7 @@ from core.web.library_copy import library_copy_name
 from rescue.rules.models import RescueRuleSet
 
 BUNDLED = Path(__file__).with_name("library") / "rcj-rule-sets.json"
+BUNDLED_TEMPLATES = Path(__file__).with_name("library") / "rcj-judge-screen-templates.json"
 COPY_FIELDS = ("league_type", "kind", "year", "variant", "notes", "definition", "layout")
 
 
@@ -145,3 +146,63 @@ def used_by(rule_set: RescueRuleSet) -> list[str]:
     """Names of the stages that score with ``rule_set`` (empty: free to delete)."""
     links = rule_set.stage_links.select_related("stage__league")
     return [f"{link.stage.league.abbrev}: {link.stage.name}" for link in links]
+
+
+# --- judge screen templates (the site library of D109, beside the rule sets) ---------------------
+
+
+def bundled_template_names() -> list[str]:
+    """The names the bundled file gives its judge screen templates: a template a site admin makes
+    must not take one."""
+    data = json.loads(BUNDLED_TEMPLATES.read_text(encoding="utf-8"))
+    return [e["name"] for e in data["templates"]]
+
+
+@transaction.atomic
+def load_bundled_templates(only: str = "") -> int:
+    """Add or update the bundled judge screen templates in the site library (matched by name; a row
+    a site admin made under another name is never touched). Returns how many rows were written
+    (``only``: just the one named so). A stage's copy keeps what it has until its page offers
+    "Update available"."""
+    from rescue.judge import screen
+    from rescue.judge.models import RescueJudgeScreenTemplate
+
+    data = json.loads(BUNDLED_TEMPLATES.read_text(encoding="utf-8"))
+    written = 0
+    for entry in data["templates"]:
+        if only and entry["name"] != only:
+            continue
+        layout = screen.read(entry["layout"])
+        fields = {
+            "league_type": entry["league_type"],
+            "year": entry["year"],
+            "variant": entry.get("variant", ""),
+            "notes": entry.get("notes", ""),
+            "layout": layout,
+            "source_hash": screen.layout_hash(layout),
+        }
+        row = RescueJudgeScreenTemplate.objects.filter(name=entry["name"]).first()
+        if row is None:
+            RescueJudgeScreenTemplate.objects.create(name=entry["name"], **fields)
+            written += 1
+        elif any(getattr(row, f) != v for f, v in fields.items()):
+            for f, v in fields.items():
+                setattr(row, f, v)
+            row.save()
+            written += 1
+    return written
+
+
+def template_for(rule_set: RescueRuleSet):
+    """The judge screen template that matches ``rule_set`` (league type, year, variant), loading the
+    bundled templates when none does yet; None when no template matches."""
+    from rescue.judge.models import RescueJudgeScreenTemplate
+
+    def find():
+        return RescueJudgeScreenTemplate.objects.filter(
+            league_type=rule_set.league_type, year=rule_set.year, variant=rule_set.variant
+        ).first()
+
+    if rule_set.kind != RescueRuleSet.Kind.STANDARD:
+        return None
+    return find() or (load_bundled_templates() and find()) or None

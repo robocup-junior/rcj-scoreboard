@@ -214,7 +214,8 @@ def compute_from_inputs(run, log: dict) -> dict:
         controls=cleaned["controls"],
         entry=wanted_variant(run.stage) == "entry",
     )
-    return {**_scored(run, version.definition, values, cleaned), "rule_version": version}
+    log_to_store = {**cleaned, **judge_log.server_part(run.judge_log)}
+    return {**_scored(run, version.definition, values, log_to_store), "rule_version": version}
 
 
 def _normalized_map(run) -> dict | None:

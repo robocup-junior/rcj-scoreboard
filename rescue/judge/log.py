@@ -1,11 +1,15 @@
 """The judge log, version 2: what a judge entered, never what it scores.
 
-``{"v": 2, "start", "clock", "inputs", "controls", "events", "signatures"}`` (plain dicts and a list;
-the sections are the spec's "Data model"). ``inputs`` holds the entries by graph input id (the shape
+``{"v": 2, "start", "clock", "inputs", "controls", "events"}`` (plain dicts and a list; the sections
+are the spec's "Data model"; the signatures are rows of their own, ``RunSignature``). ``inputs`` holds the entries by graph input id (the shape
 of each follows the layout's entry for it: :mod:`rescue.judge.values`), ``controls`` the values of
 the judge-screen controls by row, ``clock.seconds`` the time of the run. The effect of a control and
 the score are derived, so a re-score gets the same number from the same log; ``breakdown`` and
 ``earned`` are written next to them by the scorer.
+
+What only the server decides sits in sections the browser never writes (:data:`SERVER_SECTIONS`:
+``submitted`` ``{by, at}`` and ``reopened`` ``[{by, at, reason}]``): :func:`clean` drops them from a
+browser's log and :func:`server_part` carries the stored ones over.
 """
 
 from __future__ import annotations
@@ -13,7 +17,17 @@ from __future__ import annotations
 from core.rule_graph.units import whole
 from rescue.run_writes import InvalidJudgeLog
 
-__all__ = ["VERSION", "InvalidJudgeLog", "bounds", "clean", "field_bounds", "is_v2", "number"]
+__all__ = [
+    "SERVER_SECTIONS",
+    "VERSION",
+    "InvalidJudgeLog",
+    "bounds",
+    "clean",
+    "field_bounds",
+    "is_v2",
+    "number",
+    "server_part",
+]
 
 VERSION = 2
 SECTIONS = {
@@ -22,12 +36,20 @@ SECTIONS = {
     "inputs": dict,
     "controls": dict,
     "events": list,
-    "signatures": dict,
 }
+#: Written by the server's views and never read from a browser's log.
+SERVER_SECTIONS = ("submitted", "reopened")
 
 
 def is_v2(log) -> bool:
     return isinstance(log, dict) and log.get("v") == VERSION
+
+
+def server_part(stored) -> dict:
+    """The server-only sections of a run's stored judge log (to carry over a browser's log)."""
+    if not isinstance(stored, dict):
+        return {}
+    return {key: stored[key] for key in SERVER_SECTIONS if key in stored}
 
 
 def clean(raw) -> dict:

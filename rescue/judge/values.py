@@ -51,6 +51,7 @@ class _Reader:
         self.nodes = {n["id"]: n for n in graph["nodes"] if n.get("type") in INPUT_TYPES}
         self.inputs = inputs
         self.effects = controls_module.derive(layout, controls or {})
+        self.controls = controls or {}
         self.entry = entry
         self.placed = Placed(
             graph.get("league", ""), self.definition, layout.get("inputs") or {}, entry=entry
@@ -63,6 +64,20 @@ class _Reader:
         if self._stretches is None:
             self._stretches = line_stretches(self.definition, entry=self.entry)
         return self._stretches
+
+    def closed(self) -> set[str]:
+        """The stretch rows after the one a ``closes_later`` control (*The run ended here*) is set
+        on: the robot never got there, so their tiles earn nothing."""
+        ended = [
+            row
+            for cid, control in (self.layout.get("controls") or {}).items()
+            if control.get("closes_later")
+            for row, value in (self.controls.get(cid) or {}).items()
+            if value is True
+        ]
+        ids = [r["id"] for r in self.stretches]
+        first = min((ids.index(r) for r in ended if r in ids), default=None)
+        return set(ids[first + 1 :]) if first is not None else set()
 
     # ticks -----------------------------------------------------------------------------------
 
@@ -105,8 +120,14 @@ class _Reader:
     def _base_rows(self, node_id, source):
         if source in ("stretches", "last_stretch"):
             last = source == "last_stretch"
+            closed = self.closed()
             return [
-                {**r, "tile": None, "values": {}, "facts": {"tiles": r["tiles"]}}
+                {
+                    **r,
+                    "tile": None,
+                    "values": {},
+                    "facts": {"tiles": 0 if r["id"] in closed else r["tiles"]},
+                }
                 for r in self.stretches
                 if (r["id"] == "last") == last
             ]

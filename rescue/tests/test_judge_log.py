@@ -15,8 +15,15 @@ def test_a_log_is_cleaned_to_its_sections_with_the_missing_ones_empty():
         "inputs": {"in_exit": True},
         "controls": {},
         "events": [],
-        "signatures": {},
     }
+
+
+def test_the_sections_only_the_server_writes_are_dropped_from_a_browsers_log_and_carried_over():
+    sent = {"v": 2, "submitted": {"by": "me"}, "reopened": [], "signatures": {"judge": "x"}}
+    assert set(log.clean(sent)) == {"v", "start", "clock", "inputs", "controls", "events"}
+    stored = {"v": 2, "submitted": {"by": 7}, "reopened": [{"reason": "r"}], "inputs": {}}
+    assert log.server_part(stored) == {"submitted": {"by": 7}, "reopened": [{"reason": "r"}]}
+    assert log.server_part({"LoPs": []}) == {}
 
 
 @pytest.mark.parametrize(

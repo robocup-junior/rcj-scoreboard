@@ -645,6 +645,11 @@ class RescueElementType(models.Model):
         self.league, self.group, self.name = document["league"], document["group"], document["name"]
 
 
+from rescue.judge.models import (  # noqa: E402
+    RescueJudgeScreen,
+    RescueJudgeScreenTemplate,
+    RunSignature,
+)
 from rescue.rules.models import (  # noqa: E402
     RescueRuleSet,
     RescueRuleSetVersion,
@@ -670,6 +675,12 @@ for _model, _path, _options in (
     (RescueRuleSet, "tournament", {"unscoped_rows": True}),
     (RescueRuleSetVersion, "rule_set__tournament", {"unscoped_rows": True}),
     (RescueStageRules, "stage__league__tournament", {}),
+    (RescueJudgeScreen, "stage__league__tournament", {}),
+    # The drawn signature is a binary image: the entry says who signed, not the bytes.
+    (RunSignature, "run__stage__league__tournament", {"exclude_fields": ["image"]}),
+    # NULL tournament: the site library of judge screen templates, which is not audited (as the
+    # rule set library).
+    (RescueJudgeScreenTemplate, "tournament", {"unscoped_rows": True}),
     # NULL tournament: the site element library, which is not audited (as the rule set library).
     (RescueElementType, "tournament", {"unscoped_rows": True}),
 ):
