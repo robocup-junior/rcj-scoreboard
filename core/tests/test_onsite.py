@@ -153,6 +153,20 @@ def test_on_site_is_a_layout_of_everyone_with_a_column_per_point(tour, volunteer
     assert [row.person for row in picked.context["rows"]] == [other]
 
 
+def test_a_day_without_points_lists_volunteers_and_filter_links_keep_the_day(tour, volunteer, host):
+    tour.vouchers_enabled = False
+    tour.save()
+    CheckinPoint.objects.create(tournament=tour, name="Training", day=_day(tour, 0))
+    day = _day(tour, 1).isoformat()
+
+    shown = host.get(_everyone(tour), {"view": "onsite", "day": day, "show": "not_arrived"})
+    assert [row.person for row in shown.context["rows"]] == [volunteer]
+    assert f"day={day}" in shown.context["state"].clear_url
+    [chip] = shown.context["chips"]
+    assert f"day={day}" in chip["remove_url"]
+    assert host.get(_everyone(tour) + chip["remove_url"]).context["day_value"] == day
+
+
 def test_who_never_arrived_is_offered_as_no_show_from_the_second_day(tour, volunteer):
     point = CheckinPoint.objects.create(tournament=tour, name="Arrival")
     here = make_volunteer(tour)

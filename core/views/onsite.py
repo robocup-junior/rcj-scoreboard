@@ -77,12 +77,13 @@ def onsite_context(view) -> dict:
     one row per accepted volunteer with a cell per check-in point of the day and the day's food
     voucher (offered once they are checked in at the registration desk). ``day`` picks the day
     (today while the tournament runs; never saved); ``person`` (the Volunteer pick list),
-    ``league`` and ``show`` (:data:`SHOW`) are the saved filter."""
+    ``league`` and ``show`` (:data:`SHOW`) are the saved filter; the chips and Clear filters keep
+    the day."""
     tournament, request = view.tournament, view.request
     day = pick_day(tournament, request.GET.get("day"))
     points = points_of_day(tournament, day)
     rows = []
-    if points or tournament.vouchers_enabled:
+    if tournament.checkin_enabled or tournament.vouchers_enabled:
         rows = desk_rows(tournament, points, day)
     names = {  # the e-mail tells two of the same name apart
         str(row.person.pk): f"{row.person.full_name} ({row.person.email})" for row in rows
@@ -95,7 +96,7 @@ def onsite_context(view) -> dict:
             "show": lambda raw: raw if raw in SHOW and raw != "all" else None,
         },
         multi=frozenset({"person", "league"}),
-        carry=("view",),
+        carry=("view", "day"),
     )
     state = resolve_filters(request, tournament, spec)
     values = state.values
@@ -115,6 +116,15 @@ def onsite_context(view) -> dict:
     show_texts = {key: label for key, (label, _) in SHOW.items()}
     leagues = tournament.leagues.order_by("order", "abbrev")
     desk = registration_desk(tournament)
+    bar = filter_bar_context(
+        spec,
+        state,
+        shown=len(shown),
+        total=len(rows),
+        noun="volunteer",
+        choices=(("person", "Volunteer", names), ("show", "Show", show_texts)),
+    )
+    state.carry.pop("day", None)  # the form's Day pick list sends it; no hidden copy
     return {
         "day": day,
         "day_value": day.isoformat(),
@@ -125,14 +135,7 @@ def onsite_context(view) -> dict:
         "show_choices": list(show_texts.items()),
         "person_choices": list(names.items()),
         "leagues": leagues,
-        **filter_bar_context(
-            spec,
-            state,
-            shown=len(shown),
-            total=len(rows),
-            noun="volunteer",
-            choices=(("person", "Volunteer", names), ("show", "Show", show_texts)),
-        ),
+        **bar,
         "rows": shown,
         "total": len(rows),
         "arrived": sum(row.arrived for row in rows),
