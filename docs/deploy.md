@@ -471,9 +471,9 @@ pytest once with `--create-db`.
   longer public after deploy: the committee ticks the rounds to publish on the Ranking page's
   Runs tab and publishes the Overall ranking on its Overall tab.
 
-## Notes for the volunteer to-dos release (#721, migration core 0009)
+## Notes for the volunteer to-dos release (#721, migration core 0011)
 
-- **Deploy:** core `0009` adds the response times, the skip notes, the change times and the
+- **Deploy:** core `0011` adds the response times, the skip notes, the change times and the
   enquiry assignment times. It dates the enquiries assigned before the deploy to the deploy, so
   the timed work frees only those whose reply falls due after it.
 - **Revert:** keep this release's `templates/enquiries/detail.html` in the revert. The timed work
@@ -489,7 +489,7 @@ pytest once with `--create-db`.
   ```
 
   To drop the columns as well, run `docker exec <web> python manage.py migrate core
-  0008_volunteer_consent` on this release's image before the revert is deployed. That loses the
+  0010_registration` on this release's image before the revert is deployed. That loses the
   skip notes, the change times and the response times; the previous version reads none of them.
 
 ## Prometheus metrics

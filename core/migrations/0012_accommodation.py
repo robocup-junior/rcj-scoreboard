@@ -10,7 +10,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0010_registration'),
+        ('core', '0011_volunteer_todo'),
     ]
 
     operations = [
