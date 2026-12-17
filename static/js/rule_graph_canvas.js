@@ -424,7 +424,8 @@
         b.addEventListener("pointerdown", function (ev) { ev.stopPropagation(); });
         b.addEventListener("click", function (ev) {
           ev.stopPropagation();
-          remove([{ kind: "link", id: s.id }]);
+          if (ev.detail > 1) RG.open("link", s.id); // the second click of a double-click on the middle of the link
+          else remove([{ kind: "link", id: s.id }]);
         });
         inner.appendChild(b);
         crosses[s.id] = b;
