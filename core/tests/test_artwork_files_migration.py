@@ -11,7 +11,7 @@ from core.artwork_files import owned, read
 from core.models import BadgeKind, StandingsTemplate
 from core.tests.factories import TournamentFactory
 
-BEFORE = [("core", "0012_merge_0009_volunteer_todo_0011_accommodation")]
+BEFORE = [("core", "0012_accommodation")]
 AFTER = [("core", "0013_artwork_files")]
 
 
