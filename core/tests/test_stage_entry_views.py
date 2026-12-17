@@ -278,7 +278,8 @@ def test_bulk_update_reports_a_concurrent_edit_and_writes_nothing(host_client, s
     assert forms[b.pk].conflict
     assert body.count("table-warning") == 1
     assert 'aria-describedby="id_form-1-seed_errors"' in body
-    assert "data-stale-reload" in body
+    [link] = re.findall(r'href="([^"]+)" target="_blank" rel="noopener" data-stale-reload', body)
+    assert link == _url("entry_list", stage)
     assert re.search(r'<details class="panel teams-collapsed" id="fx-groups"[^>]* open>', body)
     # Its token is now the stored row's, so saving again is an explicit overwrite.
     assert forms[b.pk]["token"].value() == stage_entry_tokens([b])[b]

@@ -55,7 +55,11 @@ def runs_page(host_page, smoke):
     return host_page, config
 
 
-def test_runs_keep_an_edit_typed_while_saving(runs_page):
+@pytest.mark.parametrize(
+    "first",
+    ["4", pytest.param("0", marks=pytest.mark.console_errors_ok("The first value is invalid."))],
+)
+def test_runs_keep_an_edit_typed_while_saving(runs_page, first):
     """Wait for the 500 ms autosave after releasing the first settings response."""
     page, config = runs_page
     # Hold the first reply until the host has typed a second value.
@@ -73,10 +77,11 @@ def test_runs_keep_an_edit_typed_while_saving(runs_page):
     def saving(response):
         return response.request.method == "POST" and response.url == page.url
 
-    best.fill("4")
+    best.fill(first)
     with page.expect_response(saving):
         best.blur()
     best.fill("5")
+    best.blur()
     with page.expect_response(saving) as saved:
         page.evaluate("window.release()")
     assert saved.value.ok

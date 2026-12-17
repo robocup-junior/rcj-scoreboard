@@ -109,6 +109,7 @@ class RunsView(_RescueRanking):
                         "stage": stage,
                         "form": RescueRankingConfigForm(
                             instance=config or RescueRankingConfig(stage=stage),
+                            published=published,
                             prefix=stage_key(stage).replace(":", "-"),
                         ),
                         "rounds": [(r, r.pk in published) for r in stage_rounds(stage)],
@@ -160,12 +161,17 @@ class RunsView(_RescueRanking):
         form = RescueRankingConfigForm(
             request.POST, instance=config, prefix=stage_key(stage).replace(":", "-")
         )
+        rounds = request.POST.getlist("published_rounds")
         if not form.is_valid():
             if form.stale:
                 self.stale_form = form
+                names = {str(r.pk): r.name for r in stage_rounds(stage)}
+                self.stale_scores = {
+                    "Published rounds": ", ".join(names.get(pk, pk) for pk in rounds) or "None"
+                }
             return "; ".join(msg for errors in form.errors.values() for msg in errors), ""
         form.save()
-        save_published_rounds(stage, request.POST.getlist("published_rounds"))
+        save_published_rounds(stage, rounds)
         self.saved_tokens = {form.add_prefix("token"): form.initial_token()}
         return None, "Saved"
 

@@ -321,7 +321,13 @@ def panel(tournament, keys, *, published_only=False) -> dict:
             _tz(tournament),
         )
     )
-    return {"selected": len(sel), "categories": by_cat, "levels": levels, "cannot": []}
+    return {
+        "selected": len(sel),
+        "categories": by_cat,
+        "levels": levels,
+        "cannot": [],
+        "reminder_token": reminders.edit_token(tournament, rules),
+    }
 
 
 def _now_for_items(rules, sel, labels, tz=None) -> str:

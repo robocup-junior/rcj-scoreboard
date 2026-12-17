@@ -65,12 +65,14 @@
       saving.delete(form);
     }
     if (!root.isConnected) return;
+    var edited = serialize(new FormData(form)) !== key;
     if (!response.ok) {
       if (data.stale) conflict(form, data.error);
-      else window.rcj.toast(data.error || "Could not save.", { level: "error" });
+      else if (response.status === 400 && edited) {
+        if (!timers.has(form)) save(form);
+      } else window.rcj.toast(data.error || "Could not save.", { level: "error" });
       return;
     }
-    var edited = serialize(new FormData(form)) !== key;
     Object.entries(data.tokens || {}).forEach(function (pair) {
       form.elements[pair[0]].value = pair[1];
       body.set(pair[0], pair[1]);

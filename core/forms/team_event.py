@@ -353,6 +353,9 @@ class EditEventForm(TokenFormMixin, _EventFields):
         self._setup_people(event)
 
     def clean(self):
+        # Keep the draft rows even if the event version check refuses the whole edit.
+        if "reminders_present" in self.data:
+            self._read_reminders()
         cleaned = super().clean()
         kind = _set_categories(self, cleaned)
         _check_scope_for(self, cleaned)
@@ -393,19 +396,20 @@ class EditEventForm(TokenFormMixin, _EventFields):
             self.add_error("custom_start", "Enter the time the grid restarts.")
         elif ends and cleaned["custom_start"] < ends:
             self.add_error("custom_start", "The grid cannot restart before the block ends.")
-        if "reminders_present" in self.data:
-            from core.notifications import reminders, reminders_describe
-
-            try:
-                befores = reminders.parse_rows(self.data, "evrem")
-                at = reminders_describe.parse_at(
-                    [{"at": v} for v in self.data.getlist("evrem_at")], self.tz
-                )
-            except (reminders.ReminderError, reminders_describe.PanelError) as exc:
-                self.add_error(None, str(exc))
-            else:
-                self.reminder_rows = (befores, at)
         return cleaned
+
+    def _read_reminders(self):
+        from core.notifications import reminders, reminders_describe
+
+        try:
+            befores = reminders.parse_rows(self.data, "evrem")
+            at = reminders_describe.parse_at(
+                [{"at": v} for v in self.data.getlist("evrem_at")], self.tz
+            )
+        except (reminders.ReminderError, reminders_describe.PanelError) as exc:
+            self.add_error(None, str(exc))
+        else:
+            self.reminder_rows = (befores, at)
 
     def service_data(self) -> dict:
         data = {k: v for k, v in self.cleaned_data.items() if k not in ("items_json", "tables")}

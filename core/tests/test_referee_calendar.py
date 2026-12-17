@@ -229,7 +229,14 @@ def test_painting_over_a_shift_asks_then_unassigns_or_keeps(host_client, tournam
     assert MatchReferee.objects.filter(referee=refs["anna"]).exists()
     # Back to available, then paint again and unassign.
     paint(host_client, tournament, [refs["anna"]], mode="available", start="08:00", end="13:00")
-    gone = paint(host_client, tournament, [refs["anna"]], unassign="1")
+    second = MatchFactory(stage=stage, scheduled_start=local(tournament, 10, 40))
+    MatchReferee.objects.create(match=second, referee=refs["anna"])
+    again = paint(
+        host_client, tournament, [refs["anna"]], unassign=asked.json()["assignment_token"]
+    )
+    assert again.status_code == 409 and len(again.json()["assigned"]) == 2
+    assert MatchReferee.objects.filter(referee=refs["anna"]).count() == 2
+    gone = paint(host_client, tournament, [refs["anna"]], unassign=again.json()["assignment_token"])
     assert (
         gone.status_code == 200 and not MatchReferee.objects.filter(referee=refs["anna"]).exists()
     )

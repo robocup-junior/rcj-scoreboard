@@ -17,7 +17,7 @@
   {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
   {% if leagues_confirmed %}<input type="hidden" name="confirm_leagues" value="1">{% endif %}
   <input type="hidden" name="public_present" value="1">
-  {% if edit %}<input type="hidden" name="reminders_present" value="1">{% endif %}
+  {% if edit %}<input type="hidden" name="reminders_present" value="1"><input type="hidden" name="reminder_token" value="{{ reminder_token }}">{% endif %}
   {{ form.items_json }}{{ form.token }}
 
   <div class="item-main">

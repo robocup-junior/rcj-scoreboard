@@ -20,7 +20,6 @@ from core.models import League, Person, Role, VolunteerEvent
 from core.people.applications import HOST_OR_COMMITTEE, offered_roles
 from core.people.availability import (
     availability_problems,
-    day_picks,
     save_days,
     uncovered_assignments,
 )
@@ -493,18 +492,22 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
             )
 
     def token_values(self, obj):
-        # Role grants and unread application changes are settled independently.
+        # Grants protected by shown_roles are merged independently.
         values = super().token_values(obj)
+        if self.is_bound:
+            roles = assigned_tokens([obj])[obj.pk]
+            if self._scope is not None:
+                roles &= self._scope
+        else:
+            roles = set(self.fields["assigned_roles"].initial)
+        values["assigned_roles"] = sorted(roles - guarded_tokens(self.options))
         if "disciplines" in self.fields:
             values["disciplines"] = obj.discipline_list
         if "link_account" in self.fields:
             values["account"] = obj.user_id
         return {
             **values,
-            "days": {
-                day.isoformat(): pick and [t.isoformat() for t in pick]
-                for day, pick in day_picks(obj).items()
-            },
+            "days": sorted((row.starts_at, row.ends_at) for row in obj.availability.all()),
             "reviews": sorted(offer_counts(obj).items()),
         }
 

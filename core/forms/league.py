@@ -469,6 +469,9 @@ class LeagueForm(ModelForm):
             **super().token_values(obj),
             "match_duration": settings and settings.match_duration,
             "grid_anchor": settings and settings.grid_anchor,
+            "inherited_duration": self.inherited_minutes,
+            "inherited_anchor": self.inherited_anchor,
+            "inherited_window": self.tournament_window,
         }
 
     def save_schedule_overrides(self, league):

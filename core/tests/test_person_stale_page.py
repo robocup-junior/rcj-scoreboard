@@ -70,6 +70,32 @@ def test_a_refused_stale_save_offers_the_current_details_and_saving_from_there_w
     assert day in day_picks(volunteer)  # the volunteer's day survives
 
 
+def test_a_person_edit_does_not_remove_a_new_custom_role(host_client, tour, volunteer):
+    from core.tests.factories import RoleFactory
+
+    page = opened_page(host_client, tour, volunteer, first_name="My draft")
+    role = RoleFactory(tournament=tour, permission="", is_referee=False)
+    give_role(volunteer, role)
+    assert host_client.post(person_url(tour, volunteer), page).status_code == 409
+    assert volunteer.assignments.filter(role=role).exists()
+
+
+def test_a_break_inside_a_day_counts_as_a_change(host_client, tour, volunteer):
+    import datetime
+
+    from core.models import PersonAvailability
+
+    page = opened_page(host_client, tour, volunteer)
+    row = volunteer.availability.get()
+    end = row.ends_at
+    row.ends_at = end - datetime.timedelta(hours=1)
+    row.save()
+    PersonAvailability.objects.create(
+        person=volunteer, starts_at=end - datetime.timedelta(minutes=30), ends_at=end
+    )
+    assert host_client.post(person_url(tour, volunteer), page).status_code == 409
+
+
 def test_the_page_shown_again_after_an_error_keeps_a_referee_role_given_meanwhile(
     host_client, tour, volunteer
 ):

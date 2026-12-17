@@ -171,7 +171,9 @@ class RankingPageMixin(CapabilityRequiredMixin):
         if form or scores:
             if wants_json:
                 return JsonResponse({"error": error, "stale": True}, status=409)
-            context = {"form": form} if form else {"error": error, "settings": scores}
+            context = (
+                {"form": form, "settings": scores} if form else {"error": error, "settings": scores}
+            )
             return render(request, "crud/conflict.html", context, status=409)
         if wants_json:
             if error:

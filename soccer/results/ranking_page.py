@@ -27,7 +27,7 @@ from documents.graphs.tab import ScoringGraphEditMixin, ScoringGraphListMixin
 from documents.ranking_page import DocumentsTabMixin, RankingPageMixin
 from interviews.ranking_page import InterviewsTabMixin
 from soccer.models import AwardScore
-from soccer.results.award_ranking import award_ranking, maxima_of
+from soccer.results.award_ranking import award_ranking, maxima_of, override_token
 
 TABS = (
     ("overall", "Overall", "soccer:ranking_overall"),
@@ -94,6 +94,7 @@ class OverallView(_SoccerRanking):
             rows = [
                 {
                     "row": row,
+                    "override_token": override_token(row.team, league.tournament, "overrides"),
                     "conflict": conflicts.get(row.team.pk),
                     "blocked": row.team.pk in conflicts and not self.staff.everything,
                     "cells": [
@@ -217,9 +218,14 @@ class MatchesView(_SoccerRanking):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["cards"] = [
-            {"league": league, "ranking": award_ranking(league)} for league in self.filtered(ctx)
-        ]
+        ctx["cards"] = []
+        for league in self.filtered(ctx):
+            ranking = award_ranking(league)
+            for row in ranking.rows:
+                row.gameplay_token = override_token(
+                    row.team, league.tournament, "gameplay_overrides"
+                )
+            ctx["cards"].append({"league": league, "ranking": ranking})
         return ctx
 
 

@@ -313,15 +313,23 @@ def test_json_unresolved_placeholder_is_422(scorer_client, match):
     assert response.json()["errors"] == {"__all__": ["match has unresolved placeholders"]}
 
 
-def test_json_single_elim_tie_fails_shadow_validation(scorer_client, league):
+@pytest.mark.parametrize(
+    ("stale", "status", "reason"), [(False, 422, "invalid"), (True, 409, "conflict")]
+)
+def test_json_single_elim_tie_is_checked_only_for_the_current_version(
+    scorer_client, league, stale, status, reason
+):
     stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
     SoccerStageConfigFactory(stage=stage)
     match = MatchFactory(stage=stage)
 
-    response = _post(scorer_client, match, _score(match, 2, 2))
+    score = _score(match, 2, 2)
+    if stale:
+        _update(match, version=match.version + 1)
+    response = _post(scorer_client, match, score)
 
-    assert response.status_code == 422
-    assert response.json()["reason"] == "invalid"
+    assert response.status_code == status
+    assert response.json()["reason"] == reason
     match.refresh_from_db()
     assert match.status == Match.Status.SCHEDULED
 

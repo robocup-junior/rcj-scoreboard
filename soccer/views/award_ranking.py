@@ -8,14 +8,17 @@ from decimal import Decimal, InvalidOperation
 
 from django.contrib import messages
 from django.http import Http404
-from django.shortcuts import redirect
+from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.views.generic import View
 
 from core.activity.audit import audit_context
 from core.archive import locks_tournament
+from core.concurrency import FORM_STALE, posted_token_matches
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
 from core.models import League
 from core.roles import Cap
+from soccer.results.award_ranking import override_token
 
 #: The largest value a ranking point setting may take (a typo guard, far above any real use).
 MAX_POINTS = 1000
@@ -49,6 +52,27 @@ class AwardOverrideView(CapabilityRequiredMixin, LeagueScopedMixin, View):
         except ValueError, self.league.teams.model.DoesNotExist:
             messages.error(request, "Choose a team of this league.")
             return self._back()
+        if not posted_token_matches(
+            override_token(team, self.tournament, self.store_key), request.POST
+        ):
+            draft = {"Team": team.name, "Reason": request.POST.get("reason", "")}
+            draft[self.value_word.capitalize()] = (
+                "Reset"
+                if request.POST.get("action") == "reset"
+                else request.POST.get(self.value_field)
+            )
+            return render(
+                request,
+                "crud/conflict.html",
+                {
+                    "error": FORM_STALE,
+                    "settings": draft,
+                    "latest_url": reverse(
+                        self.back_url_name, kwargs={"slug": self.tournament.slug}
+                    ),
+                },
+                status=409,
+            )
         stored = dict(self.tournament.award_scoring or {})
         overrides = dict(stored.get(self.store_key) or {})
         if request.POST.get("action") == "reset":

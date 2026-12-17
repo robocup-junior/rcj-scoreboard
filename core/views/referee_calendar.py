@@ -14,7 +14,7 @@ from django.views import View
 
 from core.archive import locks_tournament
 from core.calendar.availability import AVAILABLE, UNAVAILABLE
-from core.concurrency import token_matches
+from core.concurrency import snapshot_token, token_matches
 from core.forms.calendar import RESTORE, CalendarPaintForm
 from core.mixins import CapabilityRequiredMixin
 from core.referees import calendar as rc
@@ -80,10 +80,18 @@ class RefereePaintView(CapabilityRequiredMixin, View):
         clashes = []
         if mode == UNAVAILABLE:
             clashes = self._assigned(referees, data["dates"], start, end, tz)
-            if clashes and not (request.POST.get("unassign") or request.POST.get("keep")):
+            assignments = snapshot_token(
+                self.tournament, sorted((c["pk"], c["referee"].pk, c["start"]) for c in clashes)
+            )
+            if (
+                clashes
+                and not request.POST.get("keep")
+                and not token_matches(assignments, request.POST.get("unassign"))
+            ):
                 return JsonResponse(
                     {
                         "ok": False,
+                        "assignment_token": assignments,
                         "assigned": [
                             {
                                 "referee": rc.rname(c["referee"]),
@@ -111,7 +119,7 @@ class RefereePaintView(CapabilityRequiredMixin, View):
                     current = rc.day_windows(r.person.availability.all(), day, tz)
                     rc.write_day(r, day, rc.paint_day(current, start, end, mode), tz)
             message = self._message(referees, data, mode)
-        if request.POST.get("unassign") and clashes:
+        if clashes and not request.POST.get("keep"):
             MatchReferee.objects.filter(pk__in=[c["pk"] for c in clashes]).delete()
         fresh = {
             r.pk: r
@@ -202,7 +210,13 @@ class RefereePaintView(CapabilityRequiredMixin, View):
             e = s + int(effective_match_duration(m).total_seconds() // 60)
             if s < end and start < e:
                 out.append(
-                    {"pk": row.pk, "referee": row.referee, "code": m.code, "when": f"{local:%H:%M}"}
+                    {
+                        "pk": row.pk,
+                        "referee": row.referee,
+                        "code": m.code,
+                        "when": f"{local:%H:%M}",
+                        "start": local,
+                    }
                 )
         return out
 

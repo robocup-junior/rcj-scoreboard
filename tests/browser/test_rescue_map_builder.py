@@ -477,18 +477,26 @@ def test_the_outline_of_what_a_click_acts_on_follows_the_pointer(host_page, smok
     expect(page.locator(".med-layer-interaction .med-hover")).to_have_count(1)
 
 
+@pytest.mark.console_errors_ok("The restored map draft is older than the saved map.")
 def test_an_unsaved_map_warns_before_leaving_and_the_draft_comes_back(host_page, smoke):
-    page, _ = maze(host_page, smoke)
+    """Wait for the builder's delayed local draft to be written before reloading."""
+    page, map_ = maze(host_page, smoke)
     tool(page, "wall")
     drag(page, (1, 1), (2, 1))
     page.wait_for_timeout(900)  # the draft is written a moment after the change
     kinds = []
+    map_.name = "Edited while I was away"
+    map_.save()
     page.once("dialog", lambda d: (kinds.append(d.type), d.accept()))
     page.reload()
     assert kinds == ["beforeunload"]
     expect(page.locator("[data-draft-banner]")).to_be_visible()
     page.locator("[data-draft-restore]").click()
     assert walls(page) == [(1, 1, 0, "north")]
+    with page.expect_navigation() as saved:
+        page.get_by_role("button", name="Save map").click()
+    assert saved.value.status == 409
+    assert not saved_document(map_)["walls"]
 
 
 def test_saving_posts_the_document_and_the_page_comes_back_with_it(host_page, smoke):

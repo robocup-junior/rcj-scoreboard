@@ -26,7 +26,7 @@ from core import audience as audience_module
 from core import audience_readers
 from core.archive import TournamentArchived
 from core.archive_views import TournamentLockedPostMixin
-from core.concurrency import token_for
+from core.concurrency import FORM_STALE, posted_token_matches, token_for
 from core.forms.team_event import AddEventsForm, EditEventForm
 from core.mixins import CapabilityRequiredMixin, archived_response, role_denied_message
 from core.roles import Cap
@@ -422,9 +422,13 @@ class TeamEventUpdateView(
         sel = reminders_describe.selection(self.tournament, [f"event:{self.event.pk}"])
         rules = reminders.load_rules(self.tournament)
         eff = reminders.effective_with_source(rules, sel[0].target) if sel else None
+        token = reminders.edit_token(
+            self.tournament, (r for r in rules if sel and reminders.matches(r, sel[0].target))
+        )
         if eff is None:
-            return {"text": "none", "rows": [], "at": []}
+            return {"text": "none", "rows": [], "at": [], "token": token}
         return {
+            "token": token,
             "text": f"{reminders_describe._words(eff.befores, eff.fixed_times, tz)} · from "
             f"{reminders_describe._source(eff)}",
             "rows": reminders.rows(eff.befores),
@@ -484,6 +488,7 @@ class TeamEventUpdateView(
             status_line=self.status_line(),
             item_box=self.item_box(),
             reminder_now=now["text"],
+            reminder_token=form.data.get("reminder_token", "") if form.is_bound else now["token"],
             reminder_own=now.get("own", False),
             reminder_rows=rows,
             reminder_at=at,
@@ -515,6 +520,13 @@ class TeamEventUpdateView(
         form = self.get_form()
         if not form.is_valid():
             return self.render(form, status=form.invalid_status)
+        if form.reminder_rows is not None and not posted_token_matches(
+            self.reminders_now()["token"], request.POST, "reminder_token"
+        ):
+            from django.core.exceptions import ValidationError
+
+            form.add_error(None, ValidationError(FORM_STALE, code="stale"))
+            return self.render(form, status=409)
         confirm = request.POST.get("confirm_overlaps") == "1"
         data = form.service_data()
         # C-CAL-1: touching leagues the caller may not schedule asks for a confirmation first,

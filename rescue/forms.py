@@ -470,17 +470,19 @@ class RescueRankingConfigForm(ModelForm):
     """How a stage counts a team's runs (best N, sum or normalized mean): the Ranking page's
     Runs tab. See ``rescue.models.RescueRankingConfig``."""
 
+    def __init__(self, *args, published=None, **kwargs):
+        self.published = published
+        super().__init__(*args, **kwargs)
+
     def token_values(self, obj):
         from rescue.models import RescuePublishedRound
 
-        return {
-            **super().token_values(obj),
-            "published_rounds": sorted(
-                RescuePublishedRound.objects.filter(stage=obj.stage).values_list(
-                    "round_id", flat=True
-                )
-            ),
-        }
+        published = self.published
+        if published is None:
+            published = RescuePublishedRound.objects.filter(stage=obj.stage).values_list(
+                "round_id", flat=True
+            )
+        return {**super().token_values(obj), "published_rounds": sorted(published)}
 
     class Meta:
         model = RescueRankingConfig

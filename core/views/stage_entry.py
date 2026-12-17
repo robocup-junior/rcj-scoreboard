@@ -170,6 +170,8 @@ class _FixturesPageMixin:
             ctx["bulk_formset"] = formset
             ctx["bulk_errors"] = list(bulk_errors)
             ctx["bulk_stale"] = bulk_stale
+            if bulk_stale:
+                ctx["latest_url"] = self.list_url()
         return ctx
 
 
