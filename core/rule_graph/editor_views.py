@@ -33,7 +33,7 @@ from core.rule_graph.catalogue import (
     drop_vanished_links,
     ports_of,
 )
-from core.rule_graph.check import Problem, errors
+from core.rule_graph.check import Problem, errors, row_nodes
 from core.rule_graph.dryrun import graph_problems
 from core.rule_graph.fields import read_settings
 from core.rule_graph.model import content_hash
@@ -255,6 +255,7 @@ class EditorMixin:
                 "palette": describe(self.scope_of(rule_set)),
                 "problems": [p.as_json() for p in found],
                 "ports": ports_json(graph),
+                "rowNodes": row_nodes(graph),
                 "summaries": summaries_json(graph),
                 "typeLines": type_lines_json(graph),
             },
@@ -286,6 +287,7 @@ class EditorMixin:
             {
                 "problems": [p.as_json() for p in self.problems_of(rule_set, graph)],
                 "ports": ports_json(graph),
+                "row_nodes": row_nodes(graph),
                 "summaries": summaries_json(graph),
                 "type_lines": type_lines_json(graph),
                 "changes": graph_changes.sentences(stored, graph),
@@ -296,6 +298,12 @@ class EditorMixin:
         node = graph_model.node(graph, request.POST.get("node"))
         if node is None:
             return JsonResponse({"error": "That node is not in the graph."}, status=400)
+        if request.POST.get("mode") == "connect":
+            return render(
+                request,
+                "rule_graph/_graph_connect_form.html",
+                editor_forms.connect_popup(node, graph),
+            )
         popup = editor_forms.node_popup(
             node,
             graph,

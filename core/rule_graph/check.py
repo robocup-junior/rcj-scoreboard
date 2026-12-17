@@ -99,10 +99,20 @@ def _str_end(end) -> bool:
 
 
 def check(graph: object) -> list[Problem]:
+    return _analyse(graph)[0]
+
+
+def row_nodes(graph: object) -> list[str]:
+    """The nodes whose output is one value per row of a list (a column), for the editor's Rows links."""
+    return [i for i, s in _analyse(graph)[1].items() if s is not None]
+
+
+def _analyse(graph: object) -> tuple[list[Problem], dict]:
+    """The problems of ``graph`` and the shape of each node (see ``_check_shapes``)."""
     try:
         graph = model.read(graph)
     except model.GraphFormatError as exc:
-        return [Problem("error", "format", str(exc))]
+        return [Problem("error", "format", str(exc))], {}
     out: list[Problem] = []
     scoring = graph.get("league") in model.SCORING_SCOPES
 
@@ -276,13 +286,13 @@ def check(graph: object) -> list[Problem]:
 
     _check_setting_types(known, problem)
     _check_settings(known, problem)
-    _check_shapes(known, port_map, finals, into, feeders, outgoing, problem)
+    shape = _check_shapes(known, port_map, finals, into, feeders, outgoing, problem)
     _check_divisors(known, into, problem)
     _check_weighted_wiring(known, into, problem)
     _check_part_scores(known, feeders, problem)
     if not scoring:
         _check_binds(graph, known, problem)
-    return out
+    return out, shape
 
 
 def _find_cycle(known: dict, outgoing: dict) -> list[str]:
@@ -621,7 +631,8 @@ def _decimals(value) -> bool:
 def _check_shapes(known, port_map, finals, into, feeders, outgoing, problem):
     """Walk the wiring from the inputs: is each value one number or one per row (of which list), and may it
     be a fraction? Reports mixed lists, reducers fed one value, a column or a fraction at Final, and a
-    fractional exponent. Nodes inside a loop are never reached (the cycle is reported on its own)."""
+    fractional exponent. Nodes inside a loop are never reached (the cycle is reported on its own).
+    Returns the shape of each node reached."""
     waiting = {i: len(feeders.get(i, ())) for i in known}
     order = [i for i, d in waiting.items() if d == 0]
     shape: dict[str, object] = {}  # None: one value; else the id of the list the column belongs to
@@ -692,6 +703,7 @@ def _check_shapes(known, port_map, finals, into, feeders, outgoing, problem):
             waiting[target] -= 1
             if waiting[target] == 0:
                 order.append(target)
+    return shape
 
 
 _SCALAR_ONLY = ("normalize", "places", "weighted", "mean", "part_score", "hand")

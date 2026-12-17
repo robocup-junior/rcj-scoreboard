@@ -4,7 +4,7 @@ from unittest import mock
 import pytest
 
 from core.rule_graph import model
-from core.rule_graph.check import check, errors
+from core.rule_graph.check import check, errors, row_nodes
 from core.rule_graph.units import INT_MAX, MAX_ROWS
 from rescue.tests.graph_builder import GraphBuilder, one_list
 
@@ -390,6 +390,19 @@ def test_a_column_at_final_is_refused_and_a_sum_fixes_it():
     b2.link("l.q", "s.in")
     b2.link("s.out", "final.score")
     assert errors(check(b2.graph)) == []
+
+
+def test_row_nodes_are_the_nodes_whose_output_is_a_value_per_row():
+    b = _rows()
+    b.add("plus", "add")
+    b.add("s", "sum")
+    b.add("five", "number", value="5")
+    b.link("l.q", "plus.terms")
+    b.link("plus.out", "s.in")
+    b.link("s.out", "final.score")
+    # a column stays a column through a calculation; a Sum makes it one value again
+    assert set(row_nodes(b.graph)) == {"l", "plus"}
+    assert row_nodes("not a graph") == []
 
 
 def _scaled(*, rounding, value="1.5"):

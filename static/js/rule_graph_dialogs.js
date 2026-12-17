@@ -1,9 +1,10 @@
 // The rule graph editor's pop-ups (templates/rescue/rule_set_editor.html). Opens the server's form
 // fragment (node_form / link_form) in #rg-dialog when RuleGraph emits "open", posts the typed values
-// with "apply" and puts the answer into the draft through RuleGraph.update. In a node pop-up,
-// "Connect to…" wires an output port to a legal input (and the reverse) without a mouse, and each
-// wire can be opened or disconnected. The server decides every rule; this reads and shows.
-// Hooks it reads are documented in templates/rule_graph/_graph_node_form.html and _graph_field.html.
+// with "apply" and puts the answer into the draft through RuleGraph.update. A node's pop-up holds its settings
+// only. Its Connect pop-up (RuleGraph.open(..., "connect"), the toolbar's Connect button) wires an output port
+// to a legal input (and the reverse) without a mouse. The server decides every rule; this reads and shows.
+// Hooks it reads are documented in templates/rule_graph/_graph_node_form.html, _graph_connect_form.html and
+// _graph_field.html.
 (function () {
   "use strict";
   var RG = window.RuleGraph;
@@ -39,7 +40,7 @@
     if (target.kind !== "node" && target.kind !== "link") return;
     var mine = ++ticket;
     opened[target.kind + ":" + target.id] = mine;
-    var values = target.kind === "node" ? { node: target.id } : { link: target.id };
+    var values = target.kind === "node" ? { node: target.id, mode: target.mode || "" } : { link: target.id };
     RG.post(target.kind + "_form", values).then(function (html) {
       if (mine !== ticket) return;
       current = { kind: target.kind, id: target.id };
@@ -290,7 +291,7 @@
     var root = form();
     if (!root || root.dataset.kind !== "node") return Promise.resolve();
     var mine = ticket;
-    return RG.post("node_form", { node: root.dataset.node }).then(function (html) {
+    return RG.post("node_form", { node: root.dataset.node, mode: "connect" }).then(function (html) {
       if (mine !== ticket) return;
       var fresh = new DOMParser().parseFromString(html, "text/html").querySelector("[data-connections]");
       var old = root.querySelector("[data-connections]");
@@ -355,17 +356,7 @@
     else if ("rgRemoveNode" in d) removeNode(d.rgRemoveNode, button);
     else if ("rgRemoveLink" in d) removeLink(d.rgRemoveLink, button);
     else if ("rgConnect" in d) connect(button, root);
-    else if ("rgUnlink" in d) {
-      RG.update(function (graph) {
-        graph.links = graph.links.filter(function (l) { return l.id !== d.rgUnlink; });
-      });
-      say("Disconnected.");
-      refreshConnections(true);
-    } else if ("rgOpenLink" in d) {
-      var id = d.rgOpenLink;
-      closeDialog(false); // focus and selection go to the link, not back to the node
-      RG.open("link", id);
-    } else if ("rowsAdd" in d) addRow(button);
+    else if ("rowsAdd" in d) addRow(button);
     else if ("rowsRemove" in d) {
       var row = button.closest("[data-row]");
       var rows = row.parentElement;

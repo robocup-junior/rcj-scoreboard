@@ -12,7 +12,8 @@
 // nodes with their settings and label but not their bind (a copy is wired later, in the map builder or judge
 // screen designer; until then the check gives it the no-binds note), 40 graph px down and right,
 // with the links between them re-pointed to the copies; links to other nodes are not copied. The Final
-// score is never copied. The copies become the selection. It only edits the draft.
+// score is never copied. The copies become the selection. It only edits the draft. The toolbar's Connect button
+// ([data-rg-connect-selected], enabled while exactly one node is selected) opens that node's Connect pop-up.
 (function () {
   "use strict";
   var RG = window.RuleGraph;
@@ -181,6 +182,15 @@
     button.addEventListener("click", function () { RG.duplicate(); });
     RG.on("select", sync);
     sync();
+  }
+
+  // The toolbar's Connect: the Connect pop-up of the one selected node (the keyboard's way to wire).
+  var connectButton = document.querySelector("[data-rg-connect-selected]");
+  if (connectButton) {
+    var syncConnect = function () { connectButton.disabled = selectedIds().length !== 1; };
+    connectButton.addEventListener("click", function () { RG.open("node", selectedIds()[0], "", "connect"); });
+    RG.on("select", syncConnect);
+    syncConnect();
   }
 
   // ---- rubber band: Shift+drag on the empty canvas -------------------------------------------------

@@ -97,6 +97,7 @@ def test_moving_a_node_only_changes_its_position(host_page, smoke):
     before = rg.graph(page)
     head = page.locator("#rg-node-final .rg-node-head")
     rg.show(page, "final")
+    head.scroll_into_view_if_needed()  # the legend under the palette pushes the canvas down
     box = head.bounding_box()
     page.mouse.move(box["x"] + 20, box["y"] + 10)
     page.mouse.down()
@@ -141,15 +142,16 @@ def test_delete_removes_a_selected_node_and_its_links(host_page, smoke):
     expect(page.locator(".rg-link")).to_have_count(0)
 
 
-def _on_link(page, action: str):
-    """Click or double-click the middle of the first link: its path is a flat line, so Playwright
-    finds no box to aim at."""
+def _on_link(page, action: str, along: float = 0.5):
+    """Click or double-click the first link, ``along`` its length (the middle by default; a selected link
+    has its × there): its path is a flat line, so Playwright finds no box to aim at."""
     x, y = page.evaluate(
-        """() => {
+        """(along) => {
             const p = document.querySelector(".rg-link-hit");
-            const pt = p.getPointAtLength(p.getTotalLength() / 2).matrixTransform(p.getScreenCTM());
+            const pt = p.getPointAtLength(p.getTotalLength() * along).matrixTransform(p.getScreenCTM());
             return [pt.x, pt.y];
-        }"""
+        }""",
+        along,
     )
     getattr(page.mouse, action)(x, y)
 
@@ -200,6 +202,47 @@ def test_a_click_selects_a_link_and_a_drag_does_not_select(host_page, smoke):
     assert page.evaluate("RuleGraph.state.selected.map((i) => i.kind + i.id).join()").startswith(
         "link"
     )
+
+
+def test_a_selected_link_has_a_cross_that_removes_it_and_delete_does_too(host_page, smoke):
+    page = host_page
+    rg.open_editor(page, smoke)
+    _two_nodes(page)
+    rg.drag(page, rg.port(page, "a", "value"), rg.port(page, "b", "in"))
+    page.wait_for_function("RuleGraph.state.graph.links.length === 1")
+    expect(page.locator(".rg-link-x")).to_have_count(0)
+    _on_link(page, "click")
+    page.locator(".rg-link-x").click()
+    page.wait_for_function("RuleGraph.state.graph.links.length === 0")
+    expect(page.locator(".rg-link-x")).to_have_count(0)
+    rg.drag(page, rg.port(page, "a", "value"), rg.port(page, "b", "in"))
+    page.wait_for_function("RuleGraph.state.graph.links.length === 1")
+    page.locator(".rg-link").first.focus()  # Tab lands here; focus selects
+    expect(page.locator(".rg-link-x")).to_have_count(1)
+    page.keyboard.press("Delete")
+    page.wait_for_function("RuleGraph.state.graph.links.length === 0")
+
+
+def test_ports_show_one_or_many_and_empty_linked_or_full_without_colour(host_page, smoke):
+    """The shape of a port says how many links it takes (dot: one, slot: several), its fill whether
+    anything is linked, and the stem whether it has room: a JS-only drawing rule."""
+    page = host_page
+    rg.open_editor(page, smoke)
+    rg.bare_canvas(page, [("a", "number", 20, 40), ("b", "round", 330, 40), ("p", "add", 330, 140)])
+    a_out, b_in, p_in = (
+        page.locator(f'#rg-node-{n} .rg-port[data-port="{q}"]')
+        for n, q in (("a", "value"), ("b", "in"), ("p", "terms"))
+    )
+    for port, kind in ((a_out, "is-many"), (b_in, "is-one"), (p_in, "is-many")):
+        expect(port).to_have_class(re.compile(rf"\b{kind}\b"))
+        expect(port.locator(".rg-stem")).to_have_count(1)  # nothing linked: room, stem on the dot
+    rg.drag(page, rg.port(page, "a", "value"), rg.port(page, "b", "in"))
+    rg.drag(page, rg.port(page, "a", "value"), rg.port(page, "p", "terms"))
+    for port, room in ((b_in, 0), (p_in, 1), (a_out, 1)):
+        expect(port).to_have_class(re.compile(r"\bis-linked\b"))
+        expect(port.locator(".rg-stem")).to_have_count(room)  # a full port has no pin
+    legend = page.locator(".rg-legend li")
+    expect(legend).to_have_text(["Number", "Yes / no", "Rows (a value per row)"])
 
 
 def test_shift_click_adds_to_the_selection_and_delete_removes_both(host_page, smoke):
@@ -357,9 +400,10 @@ def test_a_double_click_opens_the_pop_up_of_a_node_and_of_a_link(host_page, smok
     expect(dialog.locator("#rg-popup-title")).to_have_text(
         page.evaluate("RuleGraph.palette.types.number.label")
     )
+    expect(dialog.locator("[data-connections], [data-connect-block]")).to_have_count(0)
     page.keyboard.press("Escape")
     expect(dialog).to_be_hidden()
-    _on_link(page, "dblclick")
+    _on_link(page, "dblclick", 0.3)  # not the middle: that is where the selected link's × sits
     expect(dialog).to_be_visible()
 
 
@@ -461,15 +505,20 @@ def test_a_node_pop_up_edits_its_values_and_shows_a_problem_under_its_field(host
     expect(page.get_by_role("list", name="Problems").get_by_text("needs a number")).to_have_count(0)
 
 
-def test_connect_to_wires_two_nodes_without_a_mouse(host_page, smoke):
+def test_the_connect_button_wires_the_selected_node_without_a_mouse(host_page, smoke):
     page = host_page
     rg.open_editor(page, smoke)
     rg.bare_canvas(page, [("a", "number", 20, 40), ("b", "round", 330, 40)])
-    page.locator("#rg-node-a").focus()
+    button = page.get_by_role("button", name="Connect", exact=True)
+    expect(button).to_be_disabled()
+    page.locator("#rg-node-a .rg-node-head").click()
+    expect(button).to_be_enabled()
+    button.focus()
     page.keyboard.press("Enter")
     dialog = page.locator("#rg-dialog")
-    expect(dialog).to_be_visible()
+    expect(dialog.locator("#rg-popup-title")).to_have_text("Connect \u201cNumber\u201d")
     block = dialog.locator('[data-connect-block][data-direction="to"][data-port="value"]')
+    expect(block).to_contain_text("output, 0 links")
 
     def picked():
         return block.evaluate(
@@ -490,11 +539,7 @@ def test_connect_to_wires_two_nodes_without_a_mouse(host_page, smoke):
     assert link["from"] == {"node": "a", "port": "value"}
     assert link["to"] == {"node": "b", "port": "in"}
     assert link["type"] == "number"
-    expect(dialog.locator(f'[data-wire="{link["id"]}"]')).to_be_visible()
-    # The wire can be taken back from the same pop-up, with the keyboard.
-    dialog.locator("[data-rg-unlink]").focus()
-    page.keyboard.press("Enter")
-    page.wait_for_function("RuleGraph.state.graph.links.length === 0")
+    expect(block).to_contain_text("output, 1 link")
 
 
 def test_a_problem_list_entry_opens_the_node_it_names(host_page, smoke):
@@ -548,25 +593,6 @@ def test_a_pop_up_opened_right_after_escape_is_not_emptied_by_the_late_close_eve
     page.keyboard.press("Escape")
     expect(dialog).to_be_hidden()
     expect(page.locator("#rg-node-b")).to_be_focused()
-
-
-def test_open_link_in_a_node_pop_up_opens_the_link_and_selects_it(host_page, smoke):
-    page = host_page
-    rg.open_editor(page, smoke)
-    _two_nodes(page)
-    rg.drag(page, rg.port(page, "a", "value"), rg.port(page, "b", "in"))
-    page.wait_for_function("RuleGraph.state.graph.links.length === 1")
-    link_id = rg.graph(page)["links"][0]["id"]
-    dialog = rg.open_pop_up(page, "a")
-    dialog.get_by_role("button", name="Open link").click()
-    expect(dialog.locator(f'form[data-link="{link_id}"]')).to_be_visible()
-    page.wait_for_timeout(300)  # past the late close event
-    expect(dialog.locator(f'form[data-link="{link_id}"]')).to_be_visible()
-    assert page.evaluate("RuleGraph.state.selected") == [{"kind": "link", "id": link_id}]
-    page.keyboard.press("Escape")
-    expect(dialog).to_be_hidden()
-    expect(page.locator(f"#rg-link-{link_id}")).to_be_focused()
-    assert page.evaluate("RuleGraph.state.selected") == [{"kind": "link", "id": link_id}]
 
 
 def test_a_late_apply_answer_updates_the_draft_but_leaves_a_newer_pop_up_open(host_page, smoke):

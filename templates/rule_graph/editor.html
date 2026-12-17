@@ -43,6 +43,7 @@
     <div class="rg-toolbar" data-rg-toolbar>
       <div class="rg-toolbar-left">
         <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-duplicate title="Copy the selected nodes (Ctrl+D)" disabled>Duplicate</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-connect-selected title="Wire the selected node to others without a mouse" disabled>Connect</button>
         <span class="d-inline-flex gap-1" role="group" aria-label="View">
           <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-zoom-out aria-label="Zoom out" title="Zoom out (-)">&minus;</button>
           <button type="button" class="btn btn-sm btn-outline-secondary rg-zoom-pct" data-rg-zoom-pct title="Reset to 100% (0)">100%</button>
@@ -57,9 +58,7 @@
           <summary aria-label="About the editor" title="About the editor">i</summary>
           <div class="info-tip-body rg-info">
             <strong>Mouse and keyboard</strong>
-            <p class="mb-2">Click a node or a link to select it, double-click (or press Enter) to change it, and Delete removes the selection. The wheel zooms and a drag on empty space moves the view; Shift-drag selects several nodes, Shift+Space adds the focused item to the selection or takes it out, Ctrl+D duplicates them and Ctrl+Z undoes a move or a duplicate. Add a node from the buttons above (click it, or drag it onto the canvas), then wire it to the others. Drag the canvas's bottom-right corner to make it taller.</p>
-            <strong>Links</strong>
-            <ul class="rg-legend list-unstyled" aria-label="Link types" data-rg-legend></ul>
+            <p class="mb-2">Click a node or a link to select it, double-click (or press Enter) to change it, and Delete removes the selection. The wheel zooms and a drag on empty space moves the view; Shift-drag selects several nodes, Shift+Space adds the focused item to the selection or takes it out, Ctrl+D duplicates them and Ctrl+Z undoes a move or a duplicate. Add a node from the buttons above (click it, or drag it onto the canvas), then wire it to the others: drag from a port, or select the node and press Connect. A selected link has a × in its middle; Delete removes it too. Drag the canvas's bottom-right corner to make it taller.</p>
           </div>
         </details>
         {% if problem_card %}

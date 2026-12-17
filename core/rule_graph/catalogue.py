@@ -55,10 +55,13 @@ class NodeType:
     scopes: tuple = JUDGING_SCOPES  # the graph kinds (``graph["league"]``) that may hold this type
 
 
+ROWS = "rows"
 LINK_TYPES = {
     "number": LinkType("Number", "#f26223"),
     "yesno": LinkType("Yes / no", "#15803d"),
     "scores": LinkType("Judges' scores", "#a8740a"),
+    # Not a port type: a link out of a column carries one value per row, whatever its value is.
+    ROWS: LinkType("Rows (a value per row)", "#7c3aed"),
 }
 
 
@@ -478,6 +481,7 @@ def describe(scope=None) -> dict:
         if scope is None or scope in t.scopes
     }
     wires = {p["type"] for t in types.values() for p in t["ports"]}
+    wires.add(ROWS)  # any graph can wire a column
     return {
         "types": types,
         "groups": [g for g in GROUPS if any(t["group"] == g for t in types.values())],

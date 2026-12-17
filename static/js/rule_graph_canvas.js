@@ -20,7 +20,8 @@
 //   .rg-node#rg-node-<id>     role=group, tabindex=0, data-rg-kind=node, data-rg-id; aria-current when
 //                             selected; head .rg-node-head
 //   .rg-port[data-node][data-port][data-dir][data-type]   button inside the node, with a .rg-dot
-//   g.rg-link#rg-link-<id>    role=button, tabindex=0, aria-pressed=selected, data-rg-kind=link, data-rg-id
+//   g.rg-link#rg-link-<id>    role=button, tabindex=0, aria-pressed=selected, data-rg-kind=link, data-rg-id; a selected
+//                             link has a button.rg-link-x (×) in its middle
 //   #rg-hint                  the live region beside the canvas: why a wire was refused
 (function () {
   "use strict";
@@ -40,7 +41,7 @@
   var plural = RG.plural;
   var SPREAD = 14; // how many 30 px steps away from the wanted spot a free one is looked for
   var KEPT = "The final score node cannot be removed";
-  var HINT = "Drag from an output port (right of a node) to an input port (left of another) to wire them. " +
+  var HINT = "Drag from an output port (right of a node) to an input port (left of another) to wire them, or select a node and press Connect. " +
     "Click selects (Shift-click adds), double-click or Enter changes, Delete removes. Wheel zooms, drag on empty space pans, Shift-drag selects several.";
   var types = (RG.palette && RG.palette.types) || {};
   var linkTypes = (RG.palette && RG.palette.linkTypes) || {};
@@ -101,12 +102,9 @@
     return linkTypes[type] || { label: type, color: "#6b6361" };
   }
 
-  // What an input says about how many wires it takes: nothing when exactly one is needed.
-  function cardinality(port) {
-    var words = [];
-    if (port.min === 0) words.push("optional");
-    if (port.max == null) words.push("several");
-    return words.join(", ");
+  // A link that comes out of a column carries one value per row: the Rows kind, whatever the value is.
+  function carriesRows(nodeId) {
+    return RG.state.rowNodes.indexOf(nodeId) !== -1;
   }
 
   var LABEL_CHARS = 20;
@@ -136,34 +134,44 @@
     return used;
   }
 
+  // A round dot takes one link, a tall slot several (outputs too); hollow is empty, solid is linked; a plain
+  // stem marks room for another link. An input that still needs a link also shows a warning sign.
   function portButton(el, node, port, used) {
     var button = document.createElement("button");
     button.type = "button";
     button.className = "rg-port rg-port-" + port.dir;
-    button.tabIndex = -1; // wiring is a mouse path; the keyboard connects from the pop-up
+    button.tabIndex = -1; // wiring is a mouse path; the keyboard has the toolbar's Connect button
     button.dataset.node = node.id;
     button.dataset.port = port.id;
     button.dataset.dir = port.dir;
     button.dataset.type = port.type;
-    button.style.setProperty("--c", linkInfo(port.type).color);
-    var unmet = port.dir === "in" && (used[node.id + "\n" + port.id] || 0) < port.min;
-    var count = port.dir === "in" ? cardinality(port) : "";
+    var rows = port.dir === "out" && (port.shape === "row" || carriesRows(node.id));
+    button.style.setProperty("--c", linkInfo(rows ? "rows" : port.type).color);
+    var count = used[(port.dir === "out" ? ">" : "") + node.id + "\n" + port.id] || 0;
+    var room = port.dir === "out" || port.max == null || count < port.max;
+    var unmet = port.dir === "in" && count < port.min;
+    button.classList.add(port.max === 1 ? "is-one" : "is-many");
+    button.classList.toggle("is-linked", count > 0);
+    button.classList.toggle("has-room", room);
     button.setAttribute("aria-label", port.label + ", " + (port.dir === "in" ? "input" : "output") + ", " +
-      linkInfo(port.type).label.toLowerCase() + (count ? ", " + count : ""));
+      linkInfo(rows ? "rows" : port.type).label.toLowerCase() + (port.dir === "in" ? ", " + count +
+      (port.max == null ? "" : " of " + port.max) + " linked" + (room ? "" : ", full") + (unmet ? ", needs more" : "") : ""));
     button.title = port.label + (port.hint ? ": " + port.hint : "");
     var dot = span("rg-dot", "");
-    var label = span("rg-port-label", shortLabel(port.label));
-    var card = span("rg-card" + (unmet ? " is-unmet" : ""), count);
-    card.setAttribute("aria-hidden", "true");
     button.appendChild(dot);
-    button.appendChild(label);
+    button.appendChild(span("rg-port-label", shortLabel(port.label)));
     if (port.shape === "row") {
-      var rows = span("rg-rowmark", "per row");
-      rows.title = "One value for each row of the list";
-      button.appendChild(rows);
+      var mark = span("rg-rowmark", "per row");
+      mark.title = "One value for each row of the list";
+      button.appendChild(mark);
       button.setAttribute("aria-label", button.getAttribute("aria-label") + ", per row");
     }
-    button.appendChild(card);
+    if (unmet) {
+      var need = span("rg-need", "\u26A0\uFE0E");
+      need.title = "Needs " + plural(port.min, "link") + " at least";
+      button.appendChild(need);
+    }
+    if (room) button.appendChild(span("rg-stem", ""));
     el._dots[port.id] = dot;
     return button;
   }
@@ -224,7 +232,7 @@
     var ports = RG.state.ports[node.id] || [];
     var found = flags(node.id);
     var line = RG.state.summaries[node.id] || "";
-    var sign = JSON.stringify([node.label, node.type, node.open === true, line, (RG.state.typeLines || {})[node.id], ports, found, ports.map(function (p) {
+    var sign = JSON.stringify([node.label, node.type, node.open === true, carriesRows(node.id), line, (RG.state.typeLines || {})[node.id], ports, found, ports.map(function (p) {
       return (used[node.id + "\n" + p.id] || 0) + "/" + (used[">" + node.id + "\n" + p.id] || 0);
     })]);
     if (el._sign !== sign) {
@@ -256,9 +264,15 @@
     return { x: (r.left + r.width / 2 - base.left) / k, y: (r.top + r.height / 2 - base.top) / k };
   }
 
+  // A link runs straight for its first and last STRAIGHT px, longer than a stem (11 px): next to a node it is
+  // level with its port and never crosses the stem below it.
+  var STRAIGHT = 18;
   function curve(a, b) {
-    var dx = Math.max(40, Math.abs(b.x - a.x) / 2);
-    return "M" + a.x + "," + a.y + " C" + (a.x + dx) + "," + a.y + " " + (b.x - dx) + "," + b.y + " " + b.x + "," + b.y;
+    var a2 = { x: a.x + STRAIGHT, y: a.y };
+    var b2 = { x: b.x - STRAIGHT, y: b.y };
+    var dx = Math.max(30, Math.abs(b2.x - a2.x) / 2);
+    return "M" + a.x + "," + a.y + " L" + a2.x + "," + a2.y + " C" + (a2.x + dx) + "," + a2.y + " " + (b2.x - dx) + "," + b2.y +
+      " " + b2.x + "," + b2.y + " L" + b.x + "," + b.y;
   }
 
   function drawLinks() {
@@ -269,6 +283,20 @@
       if (p.level === "error") (p.links || []).forEach(function (id) { bad[id] = true; });
     });
     var seen = {};
+    // The links into a slot take its places in the order of their sources, top to bottom, so they do not cross
+    // on the way in. Worked out on every draw, so a moved node reorders them.
+    var order = {};
+    graph.links.forEach(function (link) {
+      var from = nodeEls[link.from.node];
+      var a = from && from._dots[link.from.port];
+      if (!a) return;
+      var at = dotCenter(a, base);
+      var key = link.to.node + "\n" + link.to.port;
+      (order[key] = order[key] || []).push({ id: link.id, y: at.y, x: at.x });
+    });
+    Object.keys(order).forEach(function (key) {
+      order[key].sort(function (p, q) { return p.y - q.y || p.x - q.x; });
+    });
     graph.links.forEach(function (link) {
       var from = nodeEls[link.from.node];
       var to = nodeEls[link.to.node];
@@ -289,11 +317,20 @@
         linkEls[link.id] = g;
         linkLayer.appendChild(g);
       }
-      var d = curve(dotCenter(a, base), dotCenter(b, base));
+      var end = dotCenter(b, base);
+      var queue = order[link.to.node + "\n" + link.to.port];
+      // A slot with room takes every link at one point, next to its stem; a full one spreads them along it.
+      var slot = b.parentNode.classList;
+      if (queue.length > 1 && slot.contains("is-many") && !slot.contains("has-room")) {
+        var i = queue.map(function (e) { return e.id; }).indexOf(link.id);
+        end.y += (i - (queue.length - 1) / 2) * Math.min(6, 14 / (queue.length - 1));
+      }
+      var rows = carriesRows(link.from.node);
+      var d = curve(dotCenter(a, base), end);
       g.firstChild.setAttribute("d", d);
       g.lastChild.setAttribute("d", d);
-      g.lastChild.setAttribute("stroke", linkInfo(link.type).color);
-      g.setAttribute("class", "rg-link" + (bad[link.id] ? " is-invalid" : "") + (columnPort(link.from) ? " is-column" : ""));
+      g.lastChild.setAttribute("stroke", linkInfo(rows ? "rows" : link.type).color);
+      g.setAttribute("class", "rg-link" + (bad[link.id] ? " is-invalid" : "") + (rows ? " is-rows" : ""));
       g.setAttribute("aria-label", "Link from " + nodeName(link.from.node) + " to " + nodeName(link.to.node));
     });
     Object.keys(linkEls).forEach(function (id) {
@@ -302,11 +339,6 @@
       delete linkEls[id];
     });
     applySelection();
-  }
-
-  // A wire out of a List's column carries one value per row: drawn dotted.
-  function columnPort(end) {
-    return (RG.state.ports[end.node] || []).some(function (p) { return p.id === end.port && p.shape === "row"; });
   }
 
   function nodeName(id) {
@@ -364,6 +396,41 @@
       var on = isSelected("link", id);
       linkEls[id].classList.toggle("is-selected", on);
       linkEls[id].setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    placeCrosses();
+  }
+
+  // A small × in the middle of each selected link removes it (Delete does too).
+  var crosses = {};
+  function placeCrosses() {
+    Object.keys(crosses).forEach(function (id) {
+      if (isSelected("link", id) && linkEls[id]) return;
+      crosses[id].remove();
+      delete crosses[id];
+    });
+    RG.state.selected.forEach(function (s) {
+      if (s.kind !== "link" || !linkEls[s.id]) return;
+      var b = crosses[s.id];
+      if (!b) {
+        b = document.createElement("button");
+        b.type = "button";
+        b.className = "rg-link-x";
+        b.textContent = "\u00D7";
+        b.tabIndex = -1; // the keyboard has Delete
+        b.title = "Remove this link";
+        b.setAttribute("aria-label", "Remove this link");
+        b.addEventListener("pointerdown", function (ev) { ev.stopPropagation(); });
+        b.addEventListener("click", function (ev) {
+          ev.stopPropagation();
+          remove([{ kind: "link", id: s.id }]);
+        });
+        inner.appendChild(b);
+        crosses[s.id] = b;
+      }
+      var path = linkEls[s.id].lastChild;
+      var mid = path.getPointAtLength(path.getTotalLength() / 2);
+      b.style.left = mid.x + "px";
+      b.style.top = mid.y + "px";
     });
   }
 
@@ -513,7 +580,8 @@
   function dim(src) {
     Array.prototype.forEach.call(inner.querySelectorAll(".rg-port"), function (button) {
       if (button === src.el) return;
-      var ok = button.dataset.dir !== src.dir && button.dataset.type === src.type && button.dataset.node !== src.node;
+      var ok = button.dataset.dir !== src.dir && button.dataset.type === src.type && button.dataset.node !== src.node &&
+        button.classList.contains("has-room"); // a full port fades
       button.classList.toggle("is-ok", ok);
       button.classList.toggle("is-dim", !ok);
     });
@@ -579,7 +647,7 @@
       var a = dotCenter(drag.src.el.querySelector(".rg-dot"), base);
       var b = relative(ev);
       temp.setAttribute("d", drag.src.dir === "out" ? curve(a, b) : curve(b, a));
-      temp.setAttribute("stroke", linkInfo(drag.src.type).color);
+      temp.setAttribute("stroke", drag.src.el.style.getPropertyValue("--c"));
     }
   });
 
