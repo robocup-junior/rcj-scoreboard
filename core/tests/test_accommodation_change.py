@@ -10,7 +10,8 @@ import pytest
 from django.core import mail
 from django.utils import timezone
 
-from core.mail.models import OutboundEmail
+from core.audience import to_values
+from core.mail.models import Mailing, OutboundEmail
 from core.people.accommodation import Ledger, NeedsConfirm, Refused, confirm
 from core.people.accommodation_change import confirm_change, settle_changes
 from core.people.accommodation_models import AccommodationBlock, AccommodationRequest
@@ -210,6 +211,54 @@ def test_a_change_of_only_the_block_is_final_at_once_and_opens_a_message_to_the_
         {"kind": "volunteers", "discipline": None, "all": False, "people": [bed.person.pk]}
     ]
     assert "was in Everyone else and is now in Judges" in initial["html_body"]
+
+
+def _to_volunteers(*people) -> dict:
+    """The compose form sent now to ``people``, ticked one by one in the volunteers section."""
+    section = {"kind": "volunteers", "discipline": None, "all": False, "people": list(people)}
+    return {
+        "subject": "Your bed",
+        "html_body": "<p>Hi</p>",
+        "audience": to_values({"sections": [section]}),
+        "handin": "any",
+        "action": "send_now",
+        "confirm_recipients": "1",
+    }
+
+
+def test_the_loc_without_mail_rights_writes_to_the_volunteer_whose_bed_moved(tour):
+    everyone = AccommodationBlock.objects.get(tournament=tour)
+    judges = AccommodationBlock.objects.create(tournament=tour, name="Judges", beds=2)
+    bed = _confirmed(tour, [THU])
+    loc = signed_in(_in_group(tour, Side.LOCAL))
+    post = {"decision": "change", "block": str(judges.pk), "nights": [THU]}
+
+    response = loc.post(_url(tour, "accommodation_confirm", pk=bed.person.pk), post)
+
+    assert response.url == f"{_url(tour, 'mail_compose')}?bed_moved={bed.pk}&was={everyone.pk}"
+    page = loc.get(response.url)
+    initial = page.context["form"].initial
+    assert "was in Everyone else and is now in Judges" in initial["html_body"]
+    assert "Save as draft" not in page.content.decode()
+    sent = loc.post(_url(tour, "mail_compose"), _to_volunteers(bed.person.pk))
+    assert sent.url == _url(tour, "mail_compose")
+    assert [m.to for m in mail.outbox] == [[bed.person.email]]
+
+
+def test_the_loc_without_mail_rights_cannot_write_to_a_group_of_volunteers(tour):
+    loc = signed_in(_in_group(tour, Side.LOCAL))
+    people = [_accepted(tour).pk, _accepted(tour).pk]
+
+    page = loc.post(_url(tour, "mail_compose"), _to_volunteers(*people))
+
+    assert "one volunteer at a time, not 2" in page.content.decode()
+    assert (mail.outbox, Mailing.objects.count()) == ([], 0)
+    assert (
+        loc.post(
+            _url(tour, "mail_compose"), _to_volunteers(people[0]) | {"action": "save_draft"}
+        ).status_code
+        == 403
+    )
 
 
 @pytest.mark.parametrize("sides", [[Side.LOCAL], [Side.INTERNATIONAL, Side.LOCAL]])

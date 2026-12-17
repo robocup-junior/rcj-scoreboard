@@ -8,8 +8,10 @@ import time
 
 from django.conf import settings
 from django.contrib import messages
+from django.core.exceptions import PermissionDenied
 from django.core.mail import get_connection
 from django.shortcuts import redirect, render
+from django.utils.functional import cached_property
 from django.views.generic import DetailView, View
 
 from core.forms.mail import MailComposeForm, MailDirectory
@@ -31,6 +33,7 @@ from core.mail.views import (
 )
 from core.models import Mailing, MailTemplate, OutboundEmail
 from core.richtext import sanitize_host_html
+from core.roles import Cap
 
 CONFIRM_FIELD = "confirm_recipients"
 #: Carries the localhost links the sender agreed to keep (see ``localhost_links``).
@@ -82,7 +85,37 @@ def _limit_reviews(view, rule):
         reviews["leagues"] = [pk for pk in (reviews["leagues"] or mine) if pk in mine]
 
 
-class MailComposeView(_MailScopeMixin, View):
+class _LocMailMixin:
+    """The LOC (``core.people.approvers.is_loc``) writes to one volunteer at a time, with or
+    without ``mail.send``: a message to a group of volunteers would need the sign-off of both
+    sides, so it stays with the organizers."""
+
+    @cached_property
+    def loc(self) -> bool:
+        from core.people.approvers import is_loc
+
+        return is_loc(self.request.user, self.tournament, self.staff)
+
+    @cached_property
+    def mails_teams(self) -> bool:
+        """Holds ``mail.send``: the scheduled sends, drafts and the sent log are theirs."""
+        return self.holds(Cap.MAIL_SEND)
+
+    def has_required_role(self, user, tournament) -> bool:
+        return super().has_required_role(user, tournament) or self.loc
+
+    def _scope(self) -> dict:
+        """What the caller may mail, stored in the rule so a scheduled send keeps to it."""
+        everything = self.staff.everything
+        return {
+            "leagues": list(self.mail_leagues().values_list("pk", flat=True)),
+            "referees": everything or "soccer" in self.mail_sports(),
+            "people": everything,
+            "volunteers": "all" if everything else "one" if self.loc else "",
+        }
+
+
+class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
     """GET: team picker (plain multi-select checkboxes — Teams' filter-chip
     UI has not landed in ``templates/team/list_all.html`` yet, so there is
     no chip markup to reuse; this is the documented fallback) + template
@@ -110,15 +143,6 @@ class MailComposeView(_MailScopeMixin, View):
     }
 
     # --- who may be mailed ------------------------------------------------------------------
-
-    def _scope(self) -> dict:
-        """What the caller may mail, stored in the rule so a scheduled send keeps to it."""
-        everything = self.staff.everything
-        return {
-            "leagues": list(self.mail_leagues().values_list("pk", flat=True)),
-            "referees": everything or "soccer" in self.mail_sports(),
-            "people": everything,
-        }
 
     def _evaluate(self, rule):
         from core.mail.recipients import evaluate
@@ -227,7 +251,7 @@ class MailComposeView(_MailScopeMixin, View):
         from core import audience as aud
         from core.people.accommodation_change import moved_message
 
-        found = self.staff.everything and moved_message(
+        found = self.loc and moved_message(
             self.tournament, parse_pk(request.GET["bed_moved"]), parse_pk(request.GET.get("was"))
         )
         if not found:
@@ -334,6 +358,7 @@ class MailComposeView(_MailScopeMixin, View):
             ),
             "tz_name": self.tournament.timezone,
             "actions": self.ACTIONS,
+            "mails_teams": self.mails_teams,
             "send_at_fixed": initial.get("send_at_fixed") or "",
             "send_at_rule": initial.get("send_at_rule") or "",
         }
@@ -441,6 +466,7 @@ class MailComposeView(_MailScopeMixin, View):
                 "skipped": len(found.skipped_teams),
                 "recipients": recipients,
                 "other_emails": [r["email"] for r in rows if r["team_id"] is None],
+                "volunteer_group": found.volunteer_group,
             }
         teams = list(form.cleaned_data["teams"])
         recipients, skipped = _recipients(teams, mentors_only=form.cleaned_data["mentors_only"])
@@ -451,6 +477,7 @@ class MailComposeView(_MailScopeMixin, View):
             "skipped": skipped,
             "recipients": recipients,
             "other_emails": [],
+            "volunteer_group": 0,
         }
 
     def _send_at(self, request, action):
@@ -534,6 +561,8 @@ class MailComposeView(_MailScopeMixin, View):
         action = request.POST.get("action") or "send_now"
         if action not in self.ACTIONS:
             action = "send_now"
+        if action != "send_now" and not self.mails_teams:
+            raise PermissionDenied("You can send a message now, not schedule it or save a draft.")
 
         subject_raw = form.cleaned_data["subject"]
         html_raw = sanitize_host_html(form.cleaned_data["html_body"])
@@ -553,6 +582,13 @@ class MailComposeView(_MailScopeMixin, View):
                 request, draft, rule, found, subject_raw, html_raw, plain_override, form
             )
 
+        if found["volunteer_group"]:
+            form.add_error(
+                None,
+                f"You can write to one volunteer at a time, not {found['volunteer_group']}: a "
+                "message to a group of volunteers is for the organizers.",
+            )
+            return self._rerender(request, form)
         if not found["rows"]:
             form.add_error(None, "Nobody would get this message: pick who it is for first.")
             return self._rerender(request, form)
@@ -616,6 +652,8 @@ class MailComposeView(_MailScopeMixin, View):
         _report_compose_result(
             request, sent=sent, errors=errors, skipped=found["skipped"], unsent=unsent
         )
+        if not self.mails_teams:  # the LOC's one volunteer: Outgoing messages is not theirs
+            return redirect(request.path)
         return redirect("tournament:mail_outgoing", slug=self.tournament.slug)
 
     def _mailing_for(self, draft, user):
@@ -769,7 +807,7 @@ def tournament_tz_of(tournament):
     return tournament_tz(tournament)
 
 
-class MailRecipientsView(_MailScopeMixin, View):
+class MailRecipientsView(_LocMailMixin, _MailScopeMixin, View):
     """POST the compose form's who-fields: the recipients block (the matching teams with their
     missing items, a line for the other sections) as an HTML fragment. Nothing is saved."""
 
@@ -781,12 +819,7 @@ class MailRecipientsView(_MailScopeMixin, View):
         rule = rule_from_post(request.POST, self.tournament)
         _limit_reviews(self, rule)
         excluded = {pk for v in request.POST.getlist("excluded") if (pk := parse_pk(v)) is not None}
-        scope = {
-            "leagues": list(self.mail_leagues().values_list("pk", flat=True)),
-            "referees": self.staff.everything or "soccer" in self.mail_sports(),
-            "people": self.staff.everything,
-        }
-        found = evaluate({**rule, "scope": scope}, tournament=self.tournament)
+        found = evaluate({**rule, "scope": self._scope()}, tournament=self.tournament)
         mentors_only = bool(request.POST.get("mentors_only"))
         rows = []
         for hit in found.teams:
@@ -807,6 +840,8 @@ class MailRecipientsView(_MailScopeMixin, View):
             other.append(f"Referees ({len(found.referees)})")
         if found.volunteers:
             other.append(f"Volunteers ({len(found.volunteers)})")
+        if found.volunteer_group:
+            other.append(f"Not the {found.volunteer_group} volunteers: one at a time")
         other += [u["name"] for u in found.users if u["name"]]
         return render(
             request,

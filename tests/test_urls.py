@@ -338,14 +338,16 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(MAIL_SEND)": {
         "tournament:notification_log",
         "tournament:notification_lookup",
-        "tournament:mail_compose",
-        "tournament:mail_recipients",
         "tournament:mail_detail",
         "tournament:mail_sent_log",
         "tournament:mail_outgoing",
         "tournament:mail_drafts",
         "tournament:mail_draft_delete",
         "tournament:mail_outgoing_action",
+    },
+    "CapabilityRequiredMixin(MAIL_SEND; has_required_role=_LocMailMixin)": {
+        "tournament:mail_compose",
+        "tournament:mail_recipients",
     },
     "CapabilityRequiredMixin(MAIL_TEMPLATES_MANAGE)": {
         "tournament:mail_template_create",
