@@ -16,11 +16,13 @@ from core.mixins import RoleRequiredMixin
 from core.people.models import Role
 from core.people.role_edit import (
     editable_role_ids,
-    may_edit_any_role,
+    is_junior_exec,
     may_edit_requirements,
     may_edit_role,
+    opens_roles_page,
 )
 from core.people.service import may_edit_roles
+from core.scopes import staff_snapshot
 
 
 class RoleEditGate:
@@ -36,7 +38,9 @@ class RolesPageGate(RoleRequiredMixin):
     required_role = "organizers, a sport's committee and the junior execs"
 
     def has_required_role(self, user, tournament) -> bool:
-        return may_edit_any_role(user, tournament)
+        return opens_roles_page(staff_snapshot(user, tournament)) or is_junior_exec(
+            user, tournament
+        )
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)

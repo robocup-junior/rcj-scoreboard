@@ -540,8 +540,9 @@ def _copy_roles(source, target, leagues, report) -> dict[int, Role]:
 
 def _copy_qualifications(source, target, roles, report) -> None:
     """The qualifications and what each role asks for, never anyone's values. A built-in
-    (Age, English) is the target's own, made with the tournament; a custom one with the same
-    name already there is kept as it is."""
+    (Age, English) is the target's own; a custom one with the same name already there is kept as
+    it is. A new tournament gets its built-ins on save, but one loaded from a fixture skips that
+    hook (a raw save), so they are made here if missing."""
     ensure_builtin_qualifications(target)
     qualifications = {}
     for qualification in source.qualifications.order_by("pk"):
