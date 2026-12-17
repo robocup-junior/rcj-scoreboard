@@ -2,8 +2,8 @@
 
 import pytest
 
-from rescue.rules.graph.catalogue import NODE_TYPES
-from rescue.rules.graph.summary import summaries_json, summary_of
+from core.rule_graph.catalogue import NODE_TYPES
+from core.rule_graph.summary import summaries_json, summary_of
 from rescue.tests.graph_builder import new_node
 
 

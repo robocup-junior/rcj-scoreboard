@@ -291,7 +291,6 @@ def tournament_models():
 def test_award_override_reasons_stay_out(host_client, tournament, league):
     team = TeamFactory(league=league)
     tournament.award_scoring = {
-        "base": 28,
         "overrides": {str(team.pk): {"total": 50, "reason": "Private total note"}},
         "gameplay_overrides": {str(team.pk): {"points": 9, "reason": "Private gameplay note"}},
     }
@@ -300,7 +299,6 @@ def test_award_override_reasons_stay_out(host_client, tournament, league):
     assert "Private" not in "".join(files.values())
     (record,) = [r for r in json.loads(files["tournament.json"]) if r["model"] == "core.Tournament"]
     assert record["fields"]["award_scoring"] == {
-        "base": 28,
         "overrides": {str(team.pk): {"total": 50}},
         "gameplay_overrides": {str(team.pk): {"points": 9}},
     }

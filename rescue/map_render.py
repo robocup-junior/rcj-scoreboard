@@ -1,18 +1,11 @@
 """Server-side Rescue map -> image rendering.
 
-The map editor's PNG export (``static/js/rescue_map_editor.js``'s
-``downloadPng()`` / ``static/js/rescue_maze_map_editor.js``'s
-``downloadPng()``) only runs in a browser canvas. The stage-wide PDF
-scoresheet export (``rescue.views.maps.RescueStageMapsPdfView``) needs the same
-rendering server-side with no browser involved, so this module ports both
-canvas algorithms to Pillow, pixel-metric-for-pixel-metric (same cell
-sizes, colors, wall thickness) where practical.
+The map builders' PNG button (``rescue.views.maps.RescueMapPngView``) and the stage's map PDF
+(``rescue.views.maps.RescueStageMapsPdfView``, laid out by :mod:`rescue.maps.maps_pdf`) need the maps as
+pictures with no browser involved, so this module draws them with Pillow from the map document: a Line map (pictures
+and drawn designs with their colours and areas), a Maze map (tile fills, walls, holes).
 
-Only floor 0 (ground floor) of a multi-floor map is rendered. The CMS's
-own ``generateScoreSheetsFromMaps`` variant (source:
-``rcj-rescue-cms-1/helper/scoreSheetPDFLine2.js:58-96``) is one page per
-*map*, not one page per floor either -- multi-floor scoresheet pages are
-out of scope here (see ``RescueStageMapsPdfView``'s docstring).
+Only the floor asked for (default 0, the ground floor) is rendered; the PDF prints floor 0.
 """
 
 from __future__ import annotations
@@ -23,25 +16,26 @@ from pathlib import Path
 from django.conf import settings
 from PIL import Image, ImageDraw, ImageFont
 
-from rescue.forms import normalize_line_map_definition, normalize_maze_map_definition
+from rescue.elements.schema import effect, role_tiles
+from rescue.maps import line_zone
+from rescue.maps import model as map_model
+from rescue.maps.tile_library import drawing
 
 _LINE_TILE_DIR = Path(settings.BASE_DIR) / "static" / "images" / "rescue" / "line" / "tiles"
 
-# rescue_map_editor.js downloadPng(): const cellSize = 64;
+# The Line builder's PNG export: 64 px a tile, a light grid, the zone's walls 6 px thick.
 _LINE_CELL_PX = 64
-_LINE_GRID_COLOR = (229, 231, 235)  # ctx.strokeStyle = "#e5e7eb"
+_LINE_GRID_COLOR = (229, 231, 235)
+_LINE_WALL_COLOR = (15, 23, 42)
+_LINE_WALL_PX = 6
+_LINE_ZONE_FILL = (254, 242, 242)  # the evacuation zone, a light tint
 
-# rescue_maze_map_editor.js downloadPng(): wallPx = 8; tilePx = 40;
+# The Maze picture: 40 px a tile, 8 px a wall.
 _MAZE_WALL_PX = 8
 _MAZE_TILE_PX = 40
 _MAZE_BORDER_COLOR = (148, 163, 184)  # ctx.strokeStyle = "#94a3b8"
 _MAZE_WALL_COLOR = (15, 23, 42)  # ctx.fillStyle = "#0f172a" (wall strips)
 _MAZE_EMPTY_COLOR = (248, 250, 252)  # "#f8fafc"
-_MAZE_CELL_COLORS = {
-    "black": (15, 23, 42),  # "#0f172a"
-    "blue": (191, 219, 254),  # "#bfdbfe"
-    "red": (254, 202, 202),  # "#fecaca"
-}
 
 _TEXT_COLOR = (17, 24, 39)  # ctx.fillStyle = "#111827"
 _BG = (255, 255, 255)
@@ -52,7 +46,7 @@ def _tile_image(filename):
     """Load+cache one Line tile PNG asset. Returns ``None`` for a missing
     or unreadable asset so a bad/legacy tile name degrades to a blank cell
     instead of raising -- the editor's own canvas renderer degrades the
-    same way when ``img.decode()`` fails (rescue_map_editor.js ``downloadPng()``)."""
+    same way when ``img.decode()`` fails."""
     path = _LINE_TILE_DIR / (filename or "tile-0.png")
     if not path.is_file():
         return None
@@ -63,114 +57,169 @@ def _tile_image(filename):
         return None
 
 
-def render_line_map_png(map_):
-    """Render floor 0 of a Rescue Line ``RescueMap`` to a flattened RGB
-    image. Ports ``rescue_map_editor.js``'s ``downloadPng()``
-    (grid + rotated tile images + CP/S/R labels) to Pillow."""
-    definition = normalize_line_map_definition(map_.definition or {}, instance=map_)
-    width, length = definition["width"], definition["length"]
-    cell = _LINE_CELL_PX
+def _rgba(colour):
+    """``#rrggbb`` (or ``#rgb``) as an opaque RGBA tuple."""
+    c = colour.lstrip("#")
+    if len(c) == 3:
+        c = "".join(ch * 2 for ch in c)
+    return (int(c[0:2], 16), int(c[2:4], 16), int(c[4:6], 16), 255)
+
+
+def _drawn_tile(shapes, size):
+    """The shapes of a drawn design (:mod:`rescue.maps.tile_library.drawing`: lines, arcs and pens
+    with their colour and width, filled areas, green markers) on a white ``size`` px square, drawn at
+    four times the size and scaled down for smooth edges."""
+    big = size * 4
+    scale = big / drawing.SIZE_MM
+    img = Image.new("RGBA", (big, big), (255, 255, 255, 255))
+    draw = ImageDraw.Draw(img)
+    for s in sorted(shapes, key=lambda s: s["kind"] != "area"):  # a fill never hides a line
+        if s["kind"] == drawing.MARKER:
+            corners = [(x * scale, y * scale) for x, y in drawing.marker_corners(s)]
+            draw.polygon(corners, fill=_rgba(s["colour"]))
+            continue
+        colour = _rgba(s["colour"])
+        points = [(x * scale, y * scale) for x, y in drawing.flatten(s)]
+        width = max(1, round(s["width"] * scale))
+        if s["kind"] == "area":
+            draw.polygon(points, fill=colour)
+            if s["width"]:
+                draw.line([*points, points[0]], fill=colour, width=width, joint="curve")
+            continue
+        draw.line(points, fill=colour, width=width, joint="curve")
+        for px, py in (points[0], points[-1]):  # round caps
+            draw.ellipse(
+                [px - width / 2, py - width / 2, px + width / 2, py + width / 2], fill=colour
+            )
+    return img.resize((size, size), Image.Resampling.LANCZOS)
+
+
+def _design_image(design, size):
+    """The picture of an embedded design at ``size`` px: its file, or its strokes drawn; None for a
+    design with neither (a missing picture)."""
+    if design.get("shapes"):
+        return _drawn_tile(design["shapes"], size)
+    tile = _tile_image(design.get("image"))
+    return None if tile is None else tile.resize((size, size))
+
+
+def render_line_map_png(doc, floor=0, detail=1):
+    """Render one floor (default 0) of a Rescue Line map document to a flattened RGB image: the grid,
+    each tile's design (a picture or a drawing) turned as placed, the evacuation zone's walls and the
+    CP / S labels, and the zone's entrance (IN) and exit (OUT). ``detail`` multiplies every pixel size
+    (a print asks for more than the 64 px a tile has on screen); a tile is ``64 * detail`` px."""
+    width, length = doc["size"]["width"], doc["size"]["length"]
+    k = detail
+    cell = _LINE_CELL_PX * k
     img = Image.new("RGB", (width * cell, length * cell), _BG)
     draw = ImageDraw.Draw(img)
-    font = ImageFont.load_default(size=12)
-    start, restart = definition["startTile"], definition["startTile2"]
+    font = ImageFont.load_default(size=12 * k)
+    designs = doc["tile_set"]["designs"]
+    types = map_model.types(doc)
+    checkpoints = {
+        tuple(e["tile"]) for e in doc["elements"] if effect(types[e["type"]], "ends_stretch")
+    }
+    start = doc["start"]
+    zone = line_zone.tiles(doc)
     for y in range(length):
         for x in range(width):
             x0, y0 = x * cell, y * cell
-            draw.rectangle([x0, y0, x0 + cell, y0 + cell], outline=_LINE_GRID_COLOR)
-            tile = definition["tiles"].get(f"{x},{y},0")
-            if not tile:
-                continue
-            tile_img = _tile_image(tile["tileType"]["image"])
-            if tile_img is not None:
-                inset = cell - 6
-                oriented = tile_img.resize((inset, inset)).rotate(
-                    -(tile.get("rot") or 0), resample=Image.Resampling.BICUBIC
-                )
-                img.paste(oriented, (x0 + 3, y0 + 3), oriented)
-            if tile.get("checkPoint"):
-                draw.text((x0 + 4, y0 + 2), "CP", fill=_TEXT_COLOR, font=font)
-            if start["x"] == x and start["y"] == y and start["z"] == 0:
-                draw.text((x0 + 4, y0 + 17), "S", fill=_TEXT_COLOR, font=font)
-            if restart["x"] == x and restart["y"] == y and restart["z"] == 0:
-                draw.text((x0 + 4, y0 + 32), "R", fill=_TEXT_COLOR, font=font)
+            draw.rectangle(
+                [x0, y0, x0 + cell, y0 + cell],
+                outline=_LINE_GRID_COLOR,
+                fill=_LINE_ZONE_FILL if (x, y, floor) in zone else None,
+            )
+    for tile in doc["tiles"]:
+        if tile["z"] != floor:
+            continue
+        x0, y0 = tile["x"] * cell, tile["y"] * cell
+        picture = _design_image(designs[tile["design"]], cell - 6 * k)
+        if picture is not None:
+            if tile["mirror"]:  # left to right first, then turned
+                picture = picture.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+            oriented = picture.rotate(-tile["rotation"], resample=Image.Resampling.BICUBIC)
+            img.paste(oriented, (x0 + 3 * k, y0 + 3 * k), oriented.convert("RGBA"))
+        if (tile["x"], tile["y"], floor) in checkpoints:
+            draw.text((x0 + 4 * k, y0 + 2 * k), "CP", fill=_TEXT_COLOR, font=font)
+        if start and (start["x"], start["y"], start["z"]) == (tile["x"], tile["y"], floor):
+            draw.text((x0 + 4 * k, y0 + 17 * k), "S", fill=_TEXT_COLOR, font=font)
+    for wall in doc["walls"]:
+        if wall["z"] != floor:
+            continue
+        x0, y0 = wall["x"] * cell, wall["y"] * cell
+        ends = (
+            [(x0, y0), (x0 + cell, y0)] if wall["side"] == "north" else [(x0, y0), (x0, y0 + cell)]
+        )
+        draw.line(ends, fill=_LINE_WALL_COLOR, width=_LINE_WALL_PX * k)
+    for name, label in ((line_zone.ENTRANCE, "IN"), (line_zone.EXIT, "OUT")):
+        for mark in line_zone.marks(doc, name):
+            x, y, z = mark["tile"]
+            if z == floor:
+                draw.text((x * cell + 4 * k, y * cell + 32 * k), label, fill=_TEXT_COLOR, font=font)
     return img
 
 
-def render_maze_map_png(map_):
-    """Render floor 0 of a Rescue Maze ``RescueMap`` to a flattened RGB
-    image. Ports ``rescue_maze_map_editor.js``'s ``downloadPng()`` (cell
-    grid + wall strips + CP/S labels) to Pillow."""
-    definition = normalize_maze_map_definition(map_.definition or {}, instance=map_)
-    width, length = definition["width"], definition["length"]
-    wall, tile_px = _MAZE_WALL_PX, _MAZE_TILE_PX
-    total_w = width * tile_px + (width + 1) * wall
-    total_h = length * tile_px + (length + 1) * wall
-    img = Image.new("RGB", (total_w, total_h), _BG)
+def render_maze_map_png(doc, floor=0, detail=1):
+    """Render one floor (default 0) of a Rescue Maze map document to a flattened RGB image: the tiles
+    (a tile type that paints the tile in its colour), the walls on the edges and round the holes, the
+    start tile, checkpoints and the initials of what sits on a tile or wall."""
+    width, length = doc["size"]["width"], doc["size"]["length"]
+    k = detail
+    wall, tile_px = _MAZE_WALL_PX * k, _MAZE_TILE_PX * k
+    img = Image.new(
+        "RGB", (width * tile_px + (width + 1) * wall, length * tile_px + (length + 1) * wall), _BG
+    )
     draw = ImageDraw.Draw(img)
-    font = ImageFont.load_default(size=9)
-    cells = definition["cells"]
-    start = definition["startTile"]
+    font = ImageFont.load_default(size=9 * k)
+    types = map_model.types(doc)
+    holes = map_model.holes(doc)
+    starts = set(role_tiles(doc, "start"))
+    walls = {(w["side"], w["x"], w["y"]) for w in doc["walls"] if w["z"] == floor}
 
-    def cell_at(gx, gy):
-        return cells.get(f"{gx},{gy},0")
+    def has_wall(x, y, side):
+        dx, dy = {"north": (0, -1), "south": (0, 1), "west": (-1, 0), "east": (1, 0)}[side]
+        nx, ny = x + dx, y + dy
+        if not (0 <= nx < width and 0 <= ny < length) or (nx, ny) in holes:
+            return True
+        if side in ("north", "west"):
+            return (side, x, y) in walls
+        return ("north" if side == "south" else "west", nx, ny) in walls
 
     for ty in range(length):
         for tx in range(width):
-            gx, gy = tx * 2 + 1, ty * 2 + 1
+            if (tx, ty) in holes:
+                continue
             px = wall + tx * (tile_px + wall)
             py = wall + ty * (tile_px + wall)
-            cell = cell_at(gx, gy)
-            tile = cell.get("tile") if cell else None
-            color = next(
-                (c for key, c in _MAZE_CELL_COLORS.items() if tile and tile.get(key)),
-                _MAZE_EMPTY_COLOR,
+            here = [e for e in doc["elements"] if e["tile"] == [tx, ty, floor]]
+            painted = next(
+                (types[e["type"]] for e in here if types[e["type"]]["placement"] == "fill"), None
             )
+            color = _rgba(painted["colour"])[:3] if painted else _MAZE_EMPTY_COLOR
             draw.rectangle(
                 [px, py, px + tile_px, py + tile_px], fill=color, outline=_MAZE_BORDER_COLOR
             )
-            if tile and tile.get("checkpoint"):
-                draw.text((px + 2, py + 1), "CP", fill=_TEXT_COLOR, font=font)
-            if start["x"] == gx and start["y"] == gy and start["z"] == 0:
-                draw.text((px + 2, py + tile_px - 11), "S", fill=_TEXT_COLOR, font=font)
-            for dx, dy, box in (
-                (gx, gy - 1, [px - wall, py - wall, px + tile_px + wall, py]),
-                (gx + 1, gy, [px + tile_px, py - wall, px + tile_px + wall, py + tile_px + wall]),
-                (gx, gy + 1, [px - wall, py + tile_px, px + tile_px + wall, py + tile_px + wall]),
-                (gx - 1, gy, [px - wall, py - wall, px, py + tile_px + wall]),
+            labels = [
+                "CP" if effect(types[e["type"]], "ends_stretch") else types[e["type"]]["name"][:2]
+                for e in here
+                if types[e["type"]]["placement"] != "fill"
+            ]
+            for n, text in enumerate(labels[:3]):
+                draw.text((px + 2 * k, py + k + 10 * k * n), text, fill=_TEXT_COLOR, font=font)
+            if (tx, ty, floor) in starts:
+                draw.text((px + 2 * k, py + tile_px - 11 * k), "S", fill=_TEXT_COLOR, font=font)
+            for side, box in (
+                ("north", [px - wall, py - wall, px + tile_px + wall, py]),
+                ("east", [px + tile_px, py - wall, px + tile_px + wall, py + tile_px + wall]),
+                ("south", [px - wall, py + tile_px, px + tile_px + wall, py + tile_px + wall]),
+                ("west", [px - wall, py - wall, px, py + tile_px + wall]),
             ):
-                wall_cell = cell_at(dx, dy)
-                if wall_cell and wall_cell.get("isWall"):
+                if has_wall(tx, ty, side):
                     draw.rectangle(box, fill=_MAZE_WALL_COLOR)
     return img
 
 
-_HEADER_HEIGHT = 56
-_HEADER_PAD = 12
-_HEADER_MIN_WIDTH = 260
-
-
-def compose_scoresheet_page(body, map_, stage):
-    """Stack a header strip (map / league / tournament identity) above
-    ``body`` and return one flattened RGB scoresheet page.
-
-    Mirrors the per-page header ``helper/scoreSheetPDFLine2.js`` embeds
-    (team name / round / deadline) -- "round"/"deadline" don't apply here
-    since this is the run-less map catalogue export
-    (``generateScoreSheetsFromMaps``, not a per-run booklet), so only the
-    map/league/tournament identity lines are kept.
-    """
-    title_font = ImageFont.load_default(size=18)
-    sub_font = ImageFont.load_default(size=13)
-    page_w = max(body.width, _HEADER_MIN_WIDTH) + 2 * _HEADER_PAD
-    page = Image.new("RGB", (page_w, body.height + _HEADER_HEIGHT), _BG)
-    draw = ImageDraw.Draw(page)
-    draw.text((_HEADER_PAD, 8), map_.name, fill=_TEXT_COLOR, font=title_font)
-    draw.text(
-        (_HEADER_PAD, 32),
-        f"{stage.league.tournament.name} \u00b7 {stage.league.abbrev} \u00b7 {stage.name}",
-        fill=_TEXT_COLOR,
-        font=sub_font,
-    )
-    page.paste(body, ((page_w - body.width) // 2, _HEADER_HEIGHT))
-    return page
+#: Pixels a tile's 30 cm take in a rendered map at ``detail`` 1: a Line tile is its cell, a Maze tile
+#: its floor and one wall. A print scales an image by this to real size.
+LINE_PITCH_PX = _LINE_CELL_PX
+MAZE_PITCH_PX = _MAZE_TILE_PX + _MAZE_WALL_PX

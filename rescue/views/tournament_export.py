@@ -9,13 +9,14 @@ from rescue.models import (
     RescueTechnicalChallengeScore,
 )
 from rescue.ranking import compute_ranking
-from rescue.ranking_overall import compute_overall, stages_of
+from rescue.ranking_overall import compute_overall
+from rescue.ranking_stages import stages_of
 from rescue.technical_challenge import compute_technical_challenge_scores
 
 FIELDS = {
     "rescue.RescueLeagueConfig": "league subleague",
     "rescue.RescueRound": "stage name slot_minutes",
-    "rescue.RescueMap": "stage name width length height duration_seconds",
+    "rescue.RescueMap": "stage name width length height",
     "rescue.RescueRun": "stage round team field map start_time normalization_group score raw_score time_seconds status adjustment",
     "rescue.RescueTechnicalChallengeScore": "stage team score",
     "rescue.RescueRankingConfig": "stage count_mode best_n",
@@ -31,6 +32,7 @@ LEFT_OUT = {
     "rescue.RescueMap.live_victims": RULES,
     "rescue.RescueMap.dead_victims": RULES,
     "rescue.RescueMap.definition": RULES,
+    "rescue.RescueMap.course_check": "on-field check of the map, with who ticked each tile",
     "rescue.RescueMap.created_at": BOOKKEEPING,
     "rescue.RescueMap.updated_at": BOOKKEEPING,
     "rescue.RescueRun.comment": PRIVATE_NOTE,
@@ -43,6 +45,7 @@ LEFT_OUT = {
     "rescue.RescueRuleSet": RULES,
     "rescue.RescueRuleSetVersion": RULES,
     "rescue.RescueStageRules": RULES,
+    "rescue.RescueElementType": RULES,
     "rescue.RunPerson": ACCOUNT,
 }
 
