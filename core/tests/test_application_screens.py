@@ -3,9 +3,11 @@ tab, the order of the Rejected tab, the way from a veto to its e-mail text and b
 own acceptance text, the approver's panels on a person's page, and the warnings kept with a
 decision."""
 
+import json
 import re
 
 import pytest
+from auditlog.models import LogEntry
 from django.contrib.messages import get_messages
 from django.db import connection
 from django.test import Client
@@ -175,13 +177,19 @@ def test_the_warnings_shown_when_accepting_are_kept_with_the_decision(tournament
     person = record_application(
         tournament, UserFactory(), first_name="Ada", last_name="Young", wishes=[helper]
     )
+    person.age = 15
+    person.save(update_fields=["age"])
     [row] = host_client.get(_url("applications", tournament)).context["people"]
     shown = row.role_warnings
-    assert len(shown) == 1
+    assert len(shown) == 1 and "15" in shown[0]
 
     _decide(host_client, person, decision="approve", roles=[helper.pk], roles_shown="1")
     [decision] = person.application_decisions.all()
     assert decision.warnings == shown
+    # The warnings quote the age, so the audit trail masks them as it masks the age.
+    entries = LogEntry.objects.get_for_object(decision)
+    assert entries and all("15" not in json.dumps(e.changes) for e in entries)
+    assert all("15" not in json.dumps(e.additional_data) for e in entries)
 
 
 def test_a_group_member_sees_the_warnings_with_their_values_and_they_are_kept(tournament):

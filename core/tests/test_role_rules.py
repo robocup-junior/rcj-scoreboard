@@ -87,6 +87,16 @@ def _rows(tournament, **minimums):
     }
 
 
+def _initial_inputs(response):
+    """The hidden initial values a browser sends back, including those for unticked boxes."""
+    return dict(
+        re.findall(
+            r'<input type="hidden" name="(initial-[^"]+)"(?: value="([^"]*)")?',
+            response.content.decode(),
+        )
+    )
+
+
 def test_a_role_without_requirements_warns_nobody(tournament):
     person = PersonFactory(tournament=tournament, age=9, english_proficiency=EnglishLevel.NONE)
     assert warnings_for(person, _judge(tournament)) == []
@@ -245,49 +255,60 @@ def test_a_junior_exec_edits_a_description_only_in_international_mode(client, to
     assert LogEntry.objects.get_for_object(scorer).filter(action=LogEntry.Action.UPDATE)
 
 
-def test_an_emptied_row_drops_the_requirement(client, chair, tournament):
+def test_a_role_editor_can_clear_a_minimum_and_untick_a_requirement_after_an_error(
+    client, chair, tournament
+):
     scorer = RoleFactory(tournament=tournament, sport="soccer", name="Scorer")
     RoleRequirement.objects.create(
         role=scorer, qualification=tournament.qualifications.get(name="Age"), minimum="16"
     )
+    first_aid = _custom(tournament, "First aid", Kind.YES_NO)
+    RoleRequirement.objects.create(role=scorer, qualification=first_aid, minimum="")
     client.force_login(chair)
+    url = _url("role_edit", tournament, pk=scorer.pk)
 
-    response = client.post(
-        _url("role_edit", tournament, pk=scorer.pk), {"description": "", **_rows(tournament)}
+    rejected = client.post(
+        url, {**_initial_inputs(client.get(url)), **_rows(tournament, Age="200")}
     )
+
+    assert rejected.status_code == 400
+    [age_row] = [row for row in rejected.context["requirements"] if row.errors]
+    assert age_row.qualification.name == "Age"
+    assert dict(scorer.requirements.values_list("qualification__name", "minimum")) == {
+        "Age": "16",
+        "First aid": "",
+    }
+
+    response = client.post(url, {**_initial_inputs(rejected), **_rows(tournament, Age="")})
 
     assert response.status_code == 302
     assert not scorer.requirements.exists()
 
 
-def test_a_committee_member_cannot_ask_for_an_age_outside_10_to_120(client, chair, tournament):
-    scorer = RoleFactory(tournament=tournament, sport="soccer", name="Scorer")
-    client.force_login(chair)
-
-    response = client.post(
-        _url("role_edit", tournament, pk=scorer.pk),
-        {"description": "", **_rows(tournament, Age="200")},
-    )
-
-    assert response.status_code == 400
-    [age_row] = [row for row in response.context["requirements"] if row.errors]
-    assert age_row.qualification.name == "Age"
-    assert not scorer.requirements.exists()
-
-
-def test_a_qualification_added_while_the_role_form_is_open_moves_no_minimum(
+def test_a_role_edit_keeps_requirements_added_or_changed_while_the_page_was_open(
     client, chair, tournament
 ):
     scorer = RoleFactory(tournament=tournament, sport="soccer", name="Scorer")
-    rows = _rows(tournament, English="Basic")  # the form as it was loaded
-    _custom(tournament, "Briefing", Kind.YES_NO)  # sorts between Age and English
+    age = RoleRequirement.objects.create(
+        role=scorer, qualification=tournament.qualifications.get(name="Age"), minimum="16"
+    )
     client.force_login(chair)
+    url = _url("role_edit", tournament, pk=scorer.pk)
+    rows = {**_initial_inputs(client.get(url)), **_rows(tournament, Age="16", English="Basic")}
 
-    response = client.post(_url("role_edit", tournament, pk=scorer.pk), {"description": "", **rows})
+    # Another organizer raises the minimum and requires a new qualification between the two rows.
+    age.minimum = "18"
+    age.save()
+    briefing = _custom(tournament, "Briefing", Kind.YES_NO)
+    RoleRequirement.objects.create(role=scorer, qualification=briefing, minimum="")
+
+    response = client.post(url, {"description": "Keeps score.", **rows})
 
     assert response.status_code == 302
-    asked = list(scorer.requirements.values_list("qualification__name", "minimum"))
-    assert asked == [("English", "Basic")]
+    scorer.refresh_from_db()
+    assert scorer.description == "Keeps score."
+    asked = dict(scorer.requirements.values_list("qualification__name", "minimum"))
+    assert asked == {"Age": "18", "Briefing": "", "English": "Basic"}
 
 
 def test_a_number_too_long_to_store_is_refused(client, chair, tournament):
@@ -405,6 +426,42 @@ def test_an_approved_application_keeps_a_blank_number_but_an_unticked_yes_no_is_
     record_application(tournament, user, **names, qualifications={first_aid: "", seasons: ""})
     assert dict(person.qualification_values.values_list("qualification__name", "value")) == {
         "Seasons judged": "3"
+    }
+
+
+def test_a_volunteer_can_untick_one_qualification_without_reversing_an_organizers_edits(
+    client, public_tournament
+):
+    cache.clear()
+    runner = RoleFactory(tournament=public_tournament, name="Runner")
+    first_aid = _custom(public_tournament, "First aid", Kind.YES_NO)
+    briefing = _custom(public_tournament, "Briefing", Kind.YES_NO)
+    licence = _custom(public_tournament, "Licence", Kind.YES_NO)
+    user = UserFactory()
+    person = PersonFactory(tournament=public_tournament, user=user, status=Person.Status.APPROVED)
+    _holds(person, briefing, YES)
+    _holds(person, licence, YES)
+    client.force_login(user)
+    url = _url("volunteer_form", public_tournament)
+    page = client.get(url)
+
+    # The organizer grants First aid and revokes Licence. The volunteer unticks only Briefing.
+    _holds(person, first_aid, YES)
+    person.qualification_values.get(qualification=licence).delete()
+    response = client.post(
+        url,
+        {
+            **_initial_inputs(page),
+            "first_name": "Ava",
+            "last_name": "Helper",
+            f"wish_roles_{runner.pk}": "1",
+            f"qualification_{licence.pk}": "on",
+        },
+    )
+
+    assert response.status_code == 302
+    assert dict(person.qualification_values.values_list("qualification__name", "value")) == {
+        "First aid": YES
     }
 
 
@@ -607,7 +664,13 @@ def test_an_approved_persons_yes_no_value_is_shown_ticked_and_kept(client, page,
     assert shown.context["form"].initial[name] is True
     assert re.search(rf'<input[^>]*name="{name}"[^>]*checked'.encode(), shown.content)
 
-    data = {"first_name": "Ava", "last_name": "Helper", name: "on", **TICK}
+    data = {
+        **_initial_inputs(shown),
+        "first_name": "Ava",
+        "last_name": "Helper",
+        name: "on",
+        **TICK,
+    }
     sent = client.post(url, {**data, **extra})
     assert sent.status_code == 302
     person.refresh_from_db()

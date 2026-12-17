@@ -223,3 +223,6 @@ class TestPendingDigest:
         make_applicant(tournament=international, status=S.APPROVED)
         _run()
         assert _mails(international, Purpose.PENDING_APPROVALS) == []
+        # No digest went out, so the day is not stamped (the activity log would say it was).
+        international.refresh_from_db()
+        assert international.pending_digest_sent_on is None

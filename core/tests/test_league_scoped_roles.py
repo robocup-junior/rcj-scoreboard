@@ -14,7 +14,14 @@ from core.people.league_limits import NO_LEAGUE, field_name, no_limit_name, set_
 from core.people.service import grantable_keys, permission_role
 from core.roles import Cap
 from core.scopes import staff_snapshot
-from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
+from core.tests.factories import (
+    LeagueFactory,
+    PersonFactory,
+    RoleFactory,
+    TeamFactory,
+    TournamentFactory,
+    UserFactory,
+)
 from core.tests.item_people_helpers import _url
 from core.tests.person_page_helpers import opened_page, person_url, post_person_page
 from documents.review_mail import docs_managers
@@ -223,6 +230,25 @@ def test_narrowing_a_limit_drops_the_interview_assignments_outside_it():
     assert set(assigned.values_list("interview__league", flat=True)) == {kept.pk}
 
 
+def test_limited_organizer_configures_only_its_leagues_interviews(client, tournament, league, host):
+    other = LeagueFactory(tournament=tournament, league_type="soccer")
+    mine = InterviewFactory(league=league)
+    excluded = InterviewFactory(league=other)
+    user, _ = _limited_holder(tournament, [league], by=host)
+    client.force_login(user)
+
+    def url(name, **kwargs):
+        return reverse(f"interviews:{name}", kwargs={"slug": tournament.slug, **kwargs})
+
+    hub = client.get(url("hub"), {"sport": "soccer"})
+    assert hub.status_code == 200
+    assert [row["league"] for row in hub.context["rows"]] == [league]
+    assert client.get(url("interview_edit", pk=mine.pk)).status_code == 200
+    assert client.post(url("interview_delete", pk=excluded.pk)).status_code == 404
+    assert client.get(url("hub"), {"sport": "rescue"}).status_code == 403
+    assert client.get(url("templates")).status_code == 403  # Templates belong to a whole sport.
+
+
 def test_a_limited_organizer_finds_the_interviews_of_its_leagues(client, tournament, host):
     league = LeagueFactory(tournament=tournament, league_type="soccer")
     LeagueFactory(tournament=tournament, league_type="soccer")
@@ -263,6 +289,34 @@ def test_a_limit_needs_the_role_ticked():
     assert name in unticked.errors
     ticked = {**base, name: [league.pk], "assigned_roles": [KEY], "link_account": "on"}
     assert VolunteerForm(ticked, tournament=tournament).is_valid()
+
+
+def test_organizer_rename_keeps_existing_application_and_decided_wishes(tournament, league):
+    old = "Soccer committee"
+    role = permission_role(tournament, KEY)
+    role.name = old
+    role.save(update_fields=["name"])
+    RoleFactory(tournament=tournament, league=league, name=old)
+    wish = {"rank": 1, "role_name": old, "league": None}
+    local = {"rank": 2, "role_name": old, "league": league.name}
+    applicant = PersonFactory(
+        tournament=tournament,
+        preferred_roles=[wish],
+        application_decided={"wishes": [wish], "note": "Available Friday"},
+    )
+    changed = PersonFactory(tournament=tournament, application_decided={"wishes": [wish, local]})
+    migration = importlib.import_module("core.migrations.0004_league_limited_organizer")
+    apps = MigrationExecutor(connection).loader.project_state().apps
+
+    migration.forwards(apps, None)
+
+    applicant.refresh_from_db()
+    changed.refresh_from_db()
+    renamed = {**wish, "role_name": "Soccer: League organizer"}
+    assert applicant.wished_sports() == {"soccer"}
+    assert applicant.preferred_roles == [renamed]
+    assert applicant.application_decided == {"wishes": [renamed], "note": "Available Friday"}
+    assert changed.application_decided == {"wishes": [renamed, local]}
 
 
 def test_going_back_past_0004_is_refused_while_a_role_is_limited():

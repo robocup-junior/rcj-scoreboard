@@ -13,7 +13,7 @@
 <p class="small mb-2" data-drafts-closed>Applications closed on {{ tournament.volunteer_applications_close_on|date:"j M Y" }}, so drafts get no more reminders.</p>
 {% else %}
 {% card title="Remind drafts" %}
-  <p class="card-intro">Sends the text Draft reminder to {% if drafts|length == 1 %}the person{% else %}all {{ drafts|length }} people{% endif %} below.{% if last_reminder %} Last sent {% if last_reminder.last_reminded_by %}by {{ last_reminder.last_reminded_by.email }}{% else %}by the timer{% endif %} on {{ last_reminder.last_reminded_at|date:"j M, H:i" }}.{% endif %} Nobody gets two reminders on one day.</p>
+  <p class="card-intro">Sends the text Draft reminder to {% if drafts|length == 1 %}the person{% else %}all {{ drafts|length }} people{% endif %} below.{% if last_reminder %} Last sent {% if last_reminder.last_reminded_by %}by {{ last_reminder.last_reminded_by.email }}{% else %}by the timer{% endif %} on {{ last_reminder.last_reminded_at|date:"j M, H:i T" }}.{% endif %} Nobody gets two reminders on one day.</p>
   {% card_actions %}
     <form method="post" action="{{ remind_action }}">
       {% csrf_token %}
@@ -38,9 +38,9 @@
       {% for draft in drafts %}
         <tr id="draft-{{ draft.pk }}">
           <td class="stack-title">{{ draft.user.email }}{% if draft.user.first_name %}<div><small class="text-muted">{{ draft.user.first_name }} {{ draft.user.last_name }}</small></div>{% endif %}</td>
-          <td data-label="Started">{{ draft.created_at|date:"j M, H:i" }}</td>
-          <td data-label="Last saved">{{ draft.updated_at|date:"j M, H:i" }}</td>
-          <td data-label="Reminded">{% if draft.last_reminded_at %}{{ draft.last_reminded_at|date:"j M, H:i" }}<div><small class="text-muted">{% if draft.last_reminded_by %}by {{ draft.last_reminded_by.email }}{% else %}by the timer{% endif %}</small></div>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+          <td data-label="Started">{{ draft.created_at|date:"j M, H:i T" }}</td>
+          <td data-label="Last saved">{{ draft.updated_at|date:"j M, H:i T" }}</td>
+          <td data-label="Reminded">{% if draft.last_reminded_at %}{{ draft.last_reminded_at|date:"j M, H:i T" }}<div><small class="text-muted">{% if draft.last_reminded_by %}by {{ draft.last_reminded_by.email }}{% else %}by the timer{% endif %}</small></div>{% else %}<span class="text-muted">—</span>{% endif %}</td>
           <td class="text-end stack-actions" data-label="">
             {% if not closed %}
             <form method="post" action="{{ remind_action }}" class="d-inline">
