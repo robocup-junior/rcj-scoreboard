@@ -123,12 +123,12 @@
 .rj-dotmode + .rj-legend .rj-leg-dot { display: inline; }
 .rj-legend-frame { border-bottom: 4px solid var(--rj-fill); }
 .rj-chip {
-  position: absolute; transform: translate(-50%, calc(-50% + var(--o, 0) * 56px)); min-height: 52px; min-width: max(90px, min(112px, calc(var(--pitch, 118px) - 6px))); max-width: max(90px, calc(var(--pitch, 160px) - 6px));
-  display: flex; align-items: center; gap: 8px; padding: 2px 10px 2px 8px; border: 2px solid var(--ink); border-radius: 10px;
+  position: absolute; transform: translate(-50%, calc(-50% + var(--o, 0) * 56px)); min-height: 52px; min-width: max(104px, min(112px, calc(var(--pitch, 118px) - 6px))); max-width: max(104px, calc(var(--pitch, 160px) - 6px));
+  display: flex; align-items: center; gap: 6px; padding: 2px 8px 2px 6px; border: 2px solid var(--ink); border-radius: 10px;
   background: var(--surface); color: var(--ink); font: inherit; font-size: 15px; font-weight: 600; line-height: 1.15; text-align: left; cursor: pointer;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2); z-index: 2;
 }
-.rj-chip-t { min-width: 0; overflow-wrap: anywhere; }
+.rj-chip-t { min-width: 0; overflow-wrap: break-word; }
 .rj-chip small { display: block; font-weight: 500; font-size: 12px; color: var(--ink-2); }
 .rj-chip.is-on { background: var(--ok-soft); border-color: var(--ok); }
 .rj-chip.is-on .rj-box { background: var(--ok); border-color: var(--ok); }

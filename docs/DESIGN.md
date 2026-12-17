@@ -344,7 +344,7 @@ The **site library page** (`documents:types`, `inspection:library`, site admins 
 
 ### Judge pages (Rescue)
 
-The Start, Scoring and Review pages (`templates/rescue/judge/`, `static/css/rescue-judge.css`) are for a tablet in a hall: 16 px text, 48 px targets, 56 px for the main controls (steppers, Yes/No, Start clock, End of game), map chips 52 px tall with a check mark and a word, filled orange `#c24814` (5.0:1 with white). Never colour alone: a done chip says so in words, a round dot shows a tick or a cross. The header has a **sync pill** (`Saved · 14:32:07` or `Not saved yet · retrying`, a live region): every tap is an event sent to the server within a second and kept in the browser's `sessionStorage`. The Judge screen designer draws its preview with the same renderer in design mode: editable regions outlined with accent dashes and a tag, fixed regions with grey dots.
+The Start, Scoring and Review pages (`templates/rescue/judge/`, `static/css/rescue-judge.css`) are for a tablet in a hall: 16 px text, 48 px targets, 56 px for the main controls (steppers, Yes/No, Start clock, End of run), map chips 52 px tall with a check mark and a word, filled orange `#c24814` (5.0:1 with white). Never colour alone: a done chip says so in words, a round dot shows a tick or a cross. The header has a **sync pill** (`Saved · 14:32:07` or `Not saved yet · retrying`, a live region): every tap is an event sent to the server within a second and kept in the browser's `sessionStorage`. The Judge screen designer draws its preview with the same renderer in design mode: editable regions outlined with accent dashes and a tag, fixed regions with grey dots.
 
 ### Element types (Rescue)
 

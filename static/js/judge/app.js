@@ -181,7 +181,7 @@
   }
   function scoringOpen() {
     if (page === "scoring" && U.ended(state)) {
-      toast("The game has ended. Correct it in Review.");
+      toast("The run has ended. Correct it in Review.");
       return false;
     }
     return true;
@@ -227,7 +227,7 @@
   async function endGame() {
     if (!(state.clock || {}).started_ms) return toast("Start the clock first.");
     const seconds = Math.floor(U.elapsed(bundle, state, clock.now()));
-    if (!(await ask({ title: `End the game at ${U.mmss(seconds)}?`, body: "The time is recorded and scoring stops. You can still correct items in Review.", ok: "End of game", cancel: "Keep scoring" }))) return;
+    if (!(await ask({ title: `End the run at ${U.mmss(seconds)}?`, body: "The time is recorded and scoring stops. You can still correct items in Review.", ok: "End of run", cancel: "Keep scoring" }))) return;
     logged({ label: `Game ended at ${U.mmss(seconds)}`, edits: [{ path: ["clock", "seconds"], to: seconds }] });
   }
 

@@ -73,6 +73,11 @@
       (c.when || []).forEach((rule) => {
         if (rule.is !== v) return;
         (rule.do || []).forEach((a) => {
+          if (a.op === "advance") {
+            found = found || { set: null, add: 0, by: id };
+            found.done = true;
+            return;
+          }
           if (a.input !== r.input || a.field !== link.field || (a.op !== "set" && a.op !== "add")) return;
           found = found || { set: null, add: 0, by: id };
           if (a.op === "set") found.set = a.value;
@@ -87,7 +92,12 @@
   function clearAnswer(b, s, id, r) {
     const path = ["controls", id, controlRow(b, id, r)];
     if (get(s, path) == null) return null;
-    return { label: `${control(b, id).label} (stretch ${roundNumber(b, r)}): answer cleared`, edits: [{ path, to: null }] };
+    const edits = [{ path, to: null }];
+    const ender = closesLater(b);
+    if (ender && ender !== id && get(s, ["controls", ender, controlRow(b, ender, r)]) != null) {
+      edits.push({ path: ["controls", ender, controlRow(b, ender, r)], to: null });
+    }
+    return { label: `${control(b, id).label} (stretch ${roundNumber(b, r)}): answer cleared`, edits };
   }
 
   // --- elements -----------------------------------------------------------------------------------

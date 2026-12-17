@@ -48,7 +48,7 @@
     const n = (k) => `${k} minute${k === 1 ? "" : "s"}`;
     return m > 0 ? `${n(m)} late` : m < 0 ? `starts in ${n(-m)}` : "on time";
   }
-  // Seconds of run time at `nowMs`: the recorded time once the game has ended, else the running clock.
+  // Seconds of run time at `nowMs`: the recorded time once the run has ended, else the running clock.
   function elapsed(b, s, nowMs) {
     const c = s.clock || {};
     if (c.seconds != null) return c.seconds;
@@ -71,7 +71,7 @@
     sc_tile: { title: "Selected tile", why: "The numbers the judge enters on a tile the judge selected on the map, such as visits to a blue tile." },
     sc_clock: { title: "Clock", why: "The run clock. The limit comes from the rules." },
     sc_foot: { title: "Undo, history and score", why: "Undo, History, Tick everything and the server's score so far." },
-    sc_end: { title: "End of game", why: "End of game stops the clock; it is the only way to end early. Then the judge goes on to review and sign." },
+    sc_end: { title: "End of run", why: "End of run stops the clock; it is the only way to end early. Then the judge goes on to review and sign." },
     rv_list: { title: "What was scored", why: "Everything scored, in the order of the Scoring page, with Edit for corrections until the captain signs." },
     rv_score: { title: "Score", why: "The server's score and how it adds up." },
     rv_sign: { title: "Signatures", why: "The judge and the captain sign here; then the judge submits and the run is locked." },
@@ -189,6 +189,10 @@
         if (fx && fx.set != null) {
           const clear = btn(ctx, "Clear the answer", { a: "clear-answer", id: fx.by, round: r.id }, "rj-link");
           return `<div class="rj-label">${esc(el.label)}</div>${stepper(ctx, el, r, fx.set, bounds, false)}<div class="rj-note">Set to ${fx.set} because the checkpoint was not reached. Switch back to Yes or clear it to change. ${clear}</div>`;
+        }
+        if (fx && fx.done) {
+          const clear = btn(ctx, "Clear the answer", { a: "clear-answer", id: fx.by, round: r.id }, "rj-link");
+          return `<div class="rj-label">${esc(el.label)}</div>${stepper(ctx, el, r, n, bounds, false)}<div class="rj-note">Final: the checkpoint was reached. Clear the answer to change it. ${clear}</div>`;
         }
         const plus = fx && fx.add ? `<div class="rj-note">+${fx.add} from the checkpoint answer</div>` : "";
         return `<div class="rj-label">${esc(el.label)}</div>${stepper(ctx, el, r, n, bounds, linked)}${plus}`;
@@ -393,7 +397,7 @@
     const tiles = cur.count != null ? `${cur.count} tile${cur.count === 1 ? "" : "s"}` : "";
     const where = M.isLastRound(b, cur) ? "from the last checkpoint" : `to checkpoint ${n + 1}`;
     const sel = `<h2 class="rj-h-round">Stretch ${n + 1} of ${all.length}${ctx.design ? " " + pill("Scoring", "accent") : ""}</h2><div class="rj-rounds" role="group" aria-label="Stretches">${dots}</div><div class="rj-note">${tiles ? `${tiles} ` : ""}${where}</div>
-      ${stuck ? `<div class="rj-banner is-bad">The run ended in this stretch. Press End of game.</div>` : ""}
+      ${stuck ? `<div class="rj-banner is-bad">The run ended in this stretch. Press End of run.</div>` : ""}
       <div class="rj-row rj-pair">${btn(ctx, "← Previous stretch", { a: "round", id: all[n - 1] ? all[n - 1].id : "" }, "", { always: true, disabled: n === 0 })}${btn(ctx, "Next stretch →", { a: "round", id: all[n + 1] ? all[n + 1].id : "" }, "", { always: true, disabled: n === all.length - 1 || stuck })}</div>`;
     return fixed(ctx, "sc_head", `<div class="rj-card">${sel}</div>`);
   }
@@ -443,7 +447,7 @@
     const foot = `<div class="rj-foot-row">${undo}${btn(ctx, `History${ctx.design ? "" : " · " + ((s.events || []).length)}`, { a: "history" }, "rj-main", { always: true })}${tick}<span class="rj-score" role="status" aria-live="polite" aria-busy="${!!score.pending}"><span class="rj-k">Score so far</span> <b data-score>${esc(ctx.design ? "112" : shown)}</b></span></div>`;
     const end = done
       ? `${pill(`✓ Ended at ${mmss(s.clock.seconds)}`, "ok")}${linkBtn(ctx, "Review and sign →", ctx.run.urls.review, "rj-main rj-fill")}`
-      : `${btn(ctx, "End of game", { a: "end" }, "rj-main rj-fill", { disabled: !(s.clock || {}).started_ms && !ctx.design })}<span class="rj-then">then Review and sign →</span>`;
+      : `${btn(ctx, "End of run", { a: "end" }, "rj-main rj-fill", { disabled: !(s.clock || {}).started_ms && !ctx.design })}<span class="rj-then">then Review and sign →</span>`;
     return `<div class="rj-foot">${fixed(ctx, "sc_foot", foot)}${fixed(ctx, "sc_end", `<div class="rj-foot-row">${end}</div>`)}</div>`;
   }
 
@@ -455,7 +459,7 @@
     const back = !ctx.design && run.urls.start ? linkBtn(ctx, "← Start page", run.urls.start, "") : "";
     const panel = `${b.league === "line" ? roundsHtml(ctx) : ""}${tileCard(ctx)}${sectionsHtml(ctx, "scoring")}`;
     const startNote = !(s.clock || {}).started_ms && !ctx.design ? `<div class="rj-banner">The clock is not running. Start it when the team starts.</div>` : "";
-    return `${head(ctx, run.team_name, runSub(run), side, back)}${lockedBanner(ctx)}${startNote}${over ? `<div class="rj-banner is-bad">✕ Time is up. Press End of game to record it.</div>` : ""}
+    return `${head(ctx, run.team_name, runSub(run), side, back)}${lockedBanner(ctx)}${startNote}${over ? `<div class="rj-banner is-bad">✕ Time is up. Press End of run to record it.</div>` : ""}
       <div class="rj-body">${mapRegion(ctx)}<div class="rj-panel">${panel}</div></div>${footer(ctx)}`;
   }
 

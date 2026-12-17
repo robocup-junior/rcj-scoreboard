@@ -206,7 +206,7 @@ def save(stage, payload: dict) -> Saved:
     if must:
         raise Refused(must[0]["text"] + " Fix it before saving.")
     scores_changed = False
-    if draft.controls != stored:
+    if _rules_only(draft.controls) != _rules_only(stored):
         before = version_hash(rule_set.definition, rule_set.layout)
         rule_set.layout = layout_model.canonical(
             {**rule_set.effective_layout(), "controls": draft.controls}
@@ -217,6 +217,14 @@ def save(stage, payload: dict) -> Saved:
     row.save(update_fields=["layout", "updated_at"])
     when = timezone.localtime(row.updated_at, tournament_tz(stage.league.tournament))
     return Saved(when.strftime("%H:%M %Z"), scores_changed, tokens(row, rule_set))
+
+
+def _rules_only(controls: dict) -> dict:
+    """``controls`` without answers that do nothing: a No with no action is the same rule as none."""
+    return {
+        ident: {**c, "when": [g for g in c.get("when", []) if g.get("do")]}
+        for ident, c in controls.items()
+    }
 
 
 def rescore_steps(rule_set: RescueRuleSet) -> list[dict]:

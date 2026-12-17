@@ -113,6 +113,8 @@ def test_checkpoint_not_reached_shows_the_set_lack_of_progress_and_reached_takes
     expect(stepper.locator(".rj-n")).to_have_text("0")  # Yes moved on to stretch 2; it is open
     page.get_by_role("button", name="Stretch 1").click()
     expect(page.locator(".rj-section .rj-stepper .rj-n").first).to_have_text("0")
+    expect(stepper.get_by_role("button", name="One more")).to_be_disabled()  # Yes made it final
+    expect(page.get_by_text("Final: the checkpoint was reached")).to_be_visible()
     expect(score(page)).to_have_text(before)
 
 

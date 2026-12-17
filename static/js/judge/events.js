@@ -7,7 +7,7 @@
  *
  * `to` / `from` null means the key is absent. Undo applies the inverse and appends an event of its
  * own (`undoes: <seq>`), so the list is the audit trail; events with `system` (the clock, the
- * start checks, the end of the game) are never undone this way; `server` events come from the server.
+ * start checks, the end of the run) are never undone this way; `server` events come from the server.
  *
  * Every change is written to sessionStorage at once (a reload loses nothing) and sent with
  * PUT urls.draft within about a second: one request in flight, retries with a growing wait, and a

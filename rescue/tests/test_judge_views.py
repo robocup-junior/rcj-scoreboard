@@ -284,3 +284,13 @@ def test_what_advance_counted_is_no_change_to_the_scores_for_the_captains_signat
     run.save()
     tablet = flow.flow_log(run, {"v": 2, "inputs": {}}, ["in_showed"])
     assert not flow.changes_scores(flow.current(run), tablet)
+
+
+def test_a_scored_run_never_advanced_counts_what_advance_counts_in_draft_and_preview(client):
+    world = JudgedRun(client)
+    run = world.run
+    run.judge_log = {"v": 2, "inputs": {"in_showed": True}}
+    run.status = RescueRun.Status.SCORED
+    run.save()
+    tablet = flow.flow_log(run, {"v": 2, "inputs": {}}, ["in_showed"])
+    assert tablet["inputs"] == {"in_showed": True}

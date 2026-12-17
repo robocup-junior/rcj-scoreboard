@@ -737,6 +737,15 @@ Decided by the builder where the agreed shape left it open; none changes a must-
 - Typing the name is the typed-signature fallback: the typed text is sent as `name` with an empty `image`. The captain's minute is counted down by the page; time out only says so, it does not block the signature.
 - Sending: `PUT draft` about 0.9 s after a change, one request at a time, retries after 1, 2, 4 ... 15 s; a 4xx stops sending and the pill says why. Advance, Submit and Remove the captain's signature wait for a sent draft first. The pill is patched in place, never a redraw, so a save does not break a stroke on the pad.
 
+**Calls from the review rounds.**
+- The button and the pop-up say **End of run**, not "End of game": the glossary bans `game` for Rescue.
+- After a Yes the finished stretch's Lack of progress is read-only on the Scoring page ("Final: the checkpoint was reached"; Clear the answer or Review corrects it). The server still accepts a correction until the captain signs.
+- *Clear the answer* also takes back the "run ended here" answer of that stretch, like Yes does.
+- The designer's No row offers *Set to N*, *Add N* and *Advance*; the starter's default is *Set Lack of progress to 3*. A rule that does nothing (an empty No) is the same rule as none, so saving a screen alone never rewrites the rule set.
+- A Scored run that staff entered and that never went through Advance counts as advanced for the flow inputs (Line Entry's Showed up) in draft, preview and Submit.
+- Re-scoring skips runs still Running; Reopen is for Line and Maze runs only; the rule version of a Line graph includes the starter's scoring controls.
+- `legacy_editor` and the Line and Maze judge adapters are deleted with their tests.
+
 **Site templates and My schedule** (`rescue/judge/template_views.py`, `rescue/judge/schedule.py`, `core/views/referee.py`).
 - The template library is a site page "Judge screen templates" (sidebar Settings, under Rescue rule sets): list with a League and name filter, Create, Load the bundled templates, Copy (shared `LibraryCopyView`), Delete, and an editor with the facts and the layout as JSON. The first visit loads the bundled file. A link in a saved layout is cleared (a template links nothing) and the save says how many.
 - A name a bundled template has is refused for a new or renamed row (any case); a bundled row keeps its own name. Deleting a template unlinks the stages' screens one by one (logged), so they keep their layout and lose only "Update available".

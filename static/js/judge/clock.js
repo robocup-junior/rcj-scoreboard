@@ -19,7 +19,7 @@
   }
 
   // Keeps the page's clock texts right once a second; `onLimit` fires once when the limit is reached
-  // while the game runs, `onTick(now)` after every tick (the captain's minute).
+  // while the run is on, `onTick(now)` after every tick (the captain's minute).
   function watch(rootEl, options) {
     const U = J.util;
     const { clock, bundle, getState, onLimit, onTick } = options;
