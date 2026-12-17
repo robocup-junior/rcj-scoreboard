@@ -1,10 +1,12 @@
-"""The Volunteer applications page (People): three tabs over the applications the caller may
-decide (``core.people.applications``), each its own URL, and the decision with its role picker.
+"""The Volunteer applications page (People): the tabs Waiting, Held, Accepted and Rejected over
+the applications the caller may decide (``core.people.applications``), and Drafts for those who
+manage volunteers (:func:`application_tabs`), each its own URL, and the decision with its role
+picker.
 
 Approving gives the picked roles in the same step: the picker starts with the first wish's role
 (and the join link's roles, or the tournament's default roles); the server gives only roles the
 picker offered. An approved person whose application was updated (Ruling G) is marked on the
-Approved tab and settled on the person's page (``core.views.person_page``): this page decides
+Accepted tab and settled on the person's page (``core.views.person_page``): this page decides
 only new applications.
 """
 

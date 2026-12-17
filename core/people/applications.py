@@ -520,7 +520,8 @@ def record_application(
     not asked (``core.people.availability``). ``qualifications`` maps custom qualifications to
     their values (``core.forms.qualification_fields``), ``""`` where not given.
 
-    A declined person is back to ``applied`` with what they sent now. A held person stays held,
+    A declined (vetoed) person raises :class:`Rejected`: they apply again only once an approver
+    lifts the veto. A held person stays held,
     with its hold and approval (only its details and wishes change). An approved person stays
     approved, with name, decision, ``applied_at`` and roles unchanged: the application only adds
     to their wishes and replaces the details (with the note), referee answers, availability,
