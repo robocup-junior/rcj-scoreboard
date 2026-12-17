@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 from auditlog.models import LogEntry
+from django.contrib.messages import get_messages
 from django.core import mail
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -55,6 +56,7 @@ from core.tests.factories import (
     UserFactory,
     make_applicant,
 )
+from core.tests.person_page_helpers import post_person_page
 from core.tests.retract_helpers import signed_in
 
 pytestmark = pytest.mark.django_db
@@ -398,23 +400,26 @@ def test_a_role_change_that_leaves_a_picked_block_astray_is_a_to_do_for_the_loc_
     assert _block_items(tour, host) == {}
 
 
-def test_a_role_change_on_the_people_page_warns_that_the_picked_block_is_astray(tour, host_client):
+@pytest.mark.parametrize("page", ["people list", "person page"])
+def test_a_role_change_warns_that_the_picked_block_is_astray(tour, host_client, page):
     soccer = AccommodationBlock.objects.create(tournament=tour, name="Soccer", beds=3)
     role = RoleFactory(tournament=tour, name="Soccer", accommodation_block=soccer)
     person = _member(tour, role)
     set_block(person, soccer.pk)
     _bed(person)
 
-    response = host_client.post(
-        _url(tour, "people_inline_assign"),
-        {"row": [person.pk], f"row_type_{person.pk}": person.league_type},
-        headers={"X-Requested-With": "fetch"},
-    )
+    if page == "people list":
+        response = host_client.post(
+            _url(tour, "people_inline_assign"),
+            {"row": [person.pk], f"row_type_{person.pk}": person.league_type},
+            headers={"X-Requested-With": "fetch"},
+        )
+        said = [response.json()["message"]]
+    else:
+        response = post_person_page(host_client, tour, person, assigned_roles=[])
+        said = [str(message) for message in get_messages(response.wsgi_request)]
 
-    assert (
-        "a block picked by hand, but their roles now name Everyone else"
-        in (response.json()["message"])
-    )
+    assert any("a block picked by hand, but their roles now name Everyone else" in s for s in said)
 
 
 @pytest.mark.parametrize("override", ["", "Everyone else, an older question"])
