@@ -385,6 +385,7 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(SCREENS_MANAGE)": {
         "tournament:screens",
+        "tournament:screen_ready_public",
         "tournament:screen_create",
         "tournament:screen_edit",
         "tournament:screen_delete",
@@ -514,6 +515,7 @@ EXPECTED_GATES = {
         "tournament:league_detail",
         "tournament:venue_screen",
         "tournament:saved_screen",
+        "tournament:show_display",
         "tournament:public_calendar",
         "tournament:league_list",
         "tournament:referee_detail",
