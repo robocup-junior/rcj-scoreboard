@@ -117,6 +117,8 @@
   function refreshScore(wait) {
     if (page === "start") { draw(); return; }
     const token = ++previewToken; // an older reply that lands during the wait is dropped
+    // A redraw drops the focus: a judge who pressed "Check again" gets it back on the button that follows.
+    const refocus = !!(document.activeElement && document.activeElement.dataset && document.activeElement.dataset.a === "rescore");
     state.score = { value: state.score.value, pending: true };
     draw();
     clearTimeout(previewTimer);
@@ -131,6 +133,10 @@
         state.score = { value: state.score.value, pending: false, error: e.message };
       }
       draw();
+      if (refocus) {
+        const next = host.querySelector('[data-a="rescore"], [data-a="captain-sign"]');
+        if (next) next.focus();
+      }
     }, wait == null ? 400 : wait);
   }
 

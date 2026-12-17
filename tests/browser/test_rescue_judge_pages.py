@@ -253,5 +253,8 @@ def test_the_scoring_page_offers_start_clock_until_it_runs_and_asks_first(page, 
     page.get_by_role("dialog").get_by_role("button", name="Start clock").click()
     expect(page.get_by_role("button", name="Start clock")).to_have_count(0)
     expect(page.get_by_text(re.compile(r"Saved"))).to_be_visible()
-    page.wait_for_timeout(1500)  # the draft goes out about a second after the tap
+    for _ in range(40):  # the draft goes out about a second after the tap
+        if saved(judged.refresh()).get("clock", {}).get("started_ms"):
+            break
+        page.wait_for_timeout(250)
     assert saved(judged.refresh())["clock"]["started_ms"]

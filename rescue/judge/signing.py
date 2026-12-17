@@ -12,6 +12,7 @@ import io
 from django.utils import timezone
 from PIL import Image, UnidentifiedImageError
 
+from core.people.service import user_names
 from rescue.judge.models import RunSignature
 
 PREFIX = "data:image/png;base64,"
@@ -150,13 +151,18 @@ def dump_all(run) -> dict[str, dict | None]:
 
 
 def withdrawn(run) -> list[RunSignature]:
-    """The signatures taken back from ``run``, oldest first: the run page's signature history."""
-    return list(
+    """The signatures taken back from ``run``, oldest first: the run page's signature history. Each
+    row carries ``by_name``, the tournament's name for who took it back."""
+    rows = list(
         RunSignature.every.filter(run=run, withdrawn_at__isnull=False)
-        .select_related("withdrawn_by")
         .defer("image")
         .order_by("withdrawn_at", "role")
     )
+    ids = {row.withdrawn_by_id for row in rows if row.withdrawn_by_id}
+    names = user_names(run.stage.league.tournament, ids) if ids else {}
+    for row in rows:
+        row.by_name = names.get(row.withdrawn_by_id, "")
+    return rows
 
 
 def disputed_ids(runs) -> set[int]:
