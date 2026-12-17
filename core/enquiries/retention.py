@@ -1,0 +1,82 @@
+"""What archiving a tournament deletes of its enquiries (#692): the enquiries of the volunteers
+who did not tick "Retain my data", and the mail sent to them.
+
+An enquiry counts when it is linked to such a volunteer (``Enquiry.person``); one from a sender
+who is no volunteer stays. The mail is what the volunteer mail log lists
+(:func:`core.mail.volunteer_texts.volunteer_mail_log`) to one of their addresses, the one they
+applied with or their account's, and the replies to their enquiries. An address a volunteer
+who ticked the box uses too is left alone: the mail may be theirs. The archive page lists the
+enquiries before and :func:`core.people.retention.blank_unretained_people` deletes them, under
+the tournament row lock, before it blanks the addresses this matching reads.
+"""
+
+from auditlog.models import LogEntry
+from django.contrib.contenttypes.models import ContentType
+from django.db.models import Q
+from django.db.models.functions import Lower
+
+from core.activity.audit import REDACTED, redact_for_audit
+from core.enquiries.models import Enquiry, EnquiryMessage
+from core.mail.models import OutboundEmail
+from core.mail.volunteer_texts import volunteer_mail_log
+from core.people.models import Person
+
+
+def enquiries_to_delete(tournament):
+    """The enquiries of ``tournament`` linked to a volunteer who did not tick "Retain my data"."""
+    # Without person__isnull the outer join matches the enquiries of no volunteer too.
+    return Enquiry.objects.filter(
+        tournament=tournament, person__isnull=False, person__retain_data_at__isnull=True
+    )
+
+
+def _addresses(people) -> set[str]:
+    return {
+        address.lower()
+        for row in people.values_list("email", "user__email")
+        for address in row
+        if address
+    }
+
+
+def mails_to_delete(tournament):
+    """The volunteer mail of ``tournament`` to the volunteers who did not tick "Retain my
+    data", and the replies to their enquiries."""
+    people = Person.objects.filter(tournament=tournament)
+    unretained = _addresses(people.filter(retain_data_at__isnull=True)) - _addresses(
+        people.filter(retain_data_at__isnull=False)
+    )
+    to_them = (
+        volunteer_mail_log(tournament)
+        .annotate(address=Lower("to_email"))
+        .filter(address__in=unretained)
+        .order_by()
+        .values("pk")
+    )
+    replies = EnquiryMessage.objects.filter(
+        enquiry__in=enquiries_to_delete(tournament), outbound__isnull=False
+    ).values("outbound")
+    return OutboundEmail.objects.filter(Q(pk__in=to_them) | Q(pk__in=replies))
+
+
+def delete_for_archive(tournament) -> tuple[int, int]:
+    """Delete what :func:`enquiries_to_delete` and :func:`mails_to_delete` name; returns how
+    many enquiries and e-mails. The activity log keeps its entries about the e-mails without
+    their label (subject and address) and without the address a dropped one logs; the
+    enquiries' entries lose their label on delete
+    (``audit_register(..., mask_label_on_delete=True)``)."""
+    # The replies are found through the enquiries' messages, so read them before those go.
+    mails = list(mails_to_delete(tournament).values_list("pk", flat=True))
+    enquiries = enquiries_to_delete(tournament).delete()[1].get(Enquiry._meta.label, 0)
+    entries = LogEntry.objects.filter(
+        content_type=ContentType.objects.get_for_model(OutboundEmail), object_id__in=mails
+    )
+    for entry in entries.filter(changes__has_key="to_email"):
+        changes = {
+            **entry.changes,
+            "to_email": [redact_for_audit(v) for v in entry.changes["to_email"]],
+        }
+        LogEntry.objects.filter(pk=entry.pk).update(changes=changes)
+    entries.update(object_repr=REDACTED)
+    deleted = OutboundEmail.objects.filter(pk__in=mails).delete()[1]
+    return enquiries, deleted.get(OutboundEmail._meta.label, 0)

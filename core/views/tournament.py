@@ -16,6 +16,7 @@ from django.views.generic.edit import FormView, UpdateView
 from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.calendar.public import page_context, public_data
+from core.enquiries.retention import enquiries_to_delete, mails_to_delete
 from core.forms.schedule_template import ScheduleTemplateForm
 from core.forms.tournament import TournamentCreateForm, TournamentUpdateForm
 from core.mixins import (
@@ -604,6 +605,14 @@ class TournamentArchiveView(CapabilityRequiredMixin, TemplateView):
         ctx["blank_count"] = people_to_blank(self.tournament).count()
         ctx["draft_count"] = drafts_to_delete(self.tournament).count()
         ctx["proof_count"] = proofs_to_delete(self.tournament).count()
+        enquiries = list(
+            enquiries_to_delete(self.tournament)
+            .annotate(message_count=Count("messages"))
+            .order_by("-last_message_at", "-id")
+        )
+        ctx["archive_enquiries"] = enquiries
+        ctx["waiting_count"] = sum(e.awaits_staff and not e.is_done for e in enquiries)
+        ctx["mail_count"] = mails_to_delete(self.tournament).count()
         return ctx
 
     def post(self, request, *args, **kwargs):

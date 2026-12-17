@@ -26,6 +26,7 @@ from core.models import (
     TournamentMembership,
     _leagues_error,
 )
+from core.notifications.archive import purge_for_archive as purge_notifications_for_archive
 from core.people.consent import NOTICE_MAX, NOTICE_TOO_LONG, clean_text, save_notice, site_notice
 from core.people.retention import blank_unretained_people
 from core.teams.contact_retention import Purged, purge_unconsented_messaging
@@ -102,21 +103,24 @@ class TournamentModelAdmin(admin.ModelAdmin):
                 "Archiving makes the tournament read-only and deletes for good: the Discord "
                 "handles and phone numbers of team contacts who did not agree to keep them, the "
                 'personal details of volunteers who did not tick "Retain my data" (their names '
-                "and roles stay), and the application drafts nobody sent. Unarchiving brings "
-                "none of it back."
+                "and roles stay), their enquiries and the e-mails sent to them, the application "
+                "drafts nobody sent, and the addresses of visitors who follow a team by e-mail. "
+                "Queued e-mails are not sent. Unarchiving brings none of it back."
             )
         }
         return super().get_form(request, obj, **kwargs)
 
     def save_model(self, request, obj, form, change):
-        # Archiving from here purges contacts' Discord/phone (#384) and blanks volunteers not
-        # retained (#692) like the Archive page does, under the same tournament lock; the
-        # admin changeform is one transaction.
+        # Archiving from here purges contacts' Discord/phone (#384), blanks volunteers not
+        # retained and deletes their enquiries (#692), and drops the queued notifications, like
+        # the Archive page does, under the same tournament lock; the admin changeform is one
+        # transaction.
         if change and "is_archived" in form.changed_data and obj.is_archived:
             locked = lock_tournament(obj.pk, refuse_archived=False)
             if not locked.is_archived:
                 contacts = purge_unconsented_messaging(locked, request.user)
                 purged = Purged(contacts, *blank_unretained_people(locked, request.user))
+                purge_notifications_for_archive(locked)
                 if summary := purged.summary():
                     messages.warning(request, summary)
         super().save_model(request, obj, form, change)

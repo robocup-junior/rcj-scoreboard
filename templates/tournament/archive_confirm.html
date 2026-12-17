@@ -33,6 +33,50 @@
       volunteer{{ proof_count|pluralize }}, also one with "Retain my data" ticked. Unarchiving
       does not bring it back.</strong>
     {% endif %}
+    {% if archive_enquiries %}
+      {% with count=archive_enquiries|length %}
+        <strong id="archive-enquiry-count">Archiving deletes {{ count }}
+        enquir{{ count|pluralize:"y,ies" }} from volunteers who didn't tick "Retain my data".
+        {% if waiting_count %}{{ waiting_count }} of them still wait{{ waiting_count|pluralize:"s," }}
+        for an answer.{% endif %} Unarchiving does not bring them back.</strong>
+      {% endwith %}
+      <div class="archive-enquiries" id="archive-enquiry-list" tabindex="0" role="region"
+           aria-label="Enquiries that archiving deletes">
+        <table class="table table-sm align-middle mb-0">
+          <thead>
+            <tr>
+              <th scope="col">Last message</th>
+              <th scope="col">From</th>
+              <th scope="col">Subject</th>
+              <th scope="col">Status</th>
+              <th scope="col" class="text-end">Messages</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for enquiry in archive_enquiries %}
+              <tr data-enquiry="{{ enquiry.pk }}">
+                <td>{{ enquiry.last_message_at|date:"j M Y, H:i" }}</td>
+                <td>
+                  {{ enquiry.from_name|default:enquiry.from_email }}
+                  {% if enquiry.from_name %}<span class="muted small">{{ enquiry.from_email }}</span>{% endif %}
+                </td>
+                <td><a href="{% url 'tournament:mail_enquiry_detail' slug=tournament.slug pk=enquiry.pk %}">{{ enquiry.subject }}</a></td>
+                <td>
+                  {{ enquiry.get_status_display }}
+                  {% if enquiry.awaits_staff and not enquiry.is_done %}<span class="pill warn">waits for an answer</span>{% endif %}
+                </td>
+                <td class="text-end">{{ enquiry.message_count }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+    {% if mail_count %}
+      <strong id="archive-mail-count">Archiving deletes {{ mail_count }}
+      e-mail{{ mail_count|pluralize }} sent to volunteers who didn't tick "Retain my data".
+      Unarchiving does not bring them back.</strong>
+    {% endif %}
   {% endif %}
 {% endblock %}
 

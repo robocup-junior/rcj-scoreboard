@@ -1,7 +1,7 @@
 """Opening an enquiry, adding to it, answering it. Every caller holds the tournament's lock
 (``core.archive.lock_tournament``), so an archived tournament takes none of this. The one
 exception is ``deliver_reply``: it talks to the e-mail server, so it runs after the lock is
-released."""
+released, and an archive may delete the enquiry meanwhile."""
 
 from django.db import transaction
 from django.db.models import Q
@@ -204,15 +204,21 @@ def deliver_reply(message: EnquiryMessage, *, resolve: bool = False) -> bool:
 
     A refused e-mail ends as ``error`` on its row, and the enquiry keeps waiting. A sent one
     moves the enquiry on, unless the asker wrote again in the meantime. That write takes only
-    the enquiry's row lock: the e-mail is out, so even a tournament archived meanwhile keeps it."""
+    the enquiry's row lock: the e-mail is out, so even a tournament archived meanwhile keeps it.
+    Archiving may also have deleted the enquiry with its e-mail row (#692, the asker did not tick
+    "Retain my data"): then nothing is left to note the e-mail on."""
     row = message.outbound
-    send_outbound_email(row)
+    try:
+        send_outbound_email(row)
+    except OutboundEmail.NotUpdated:  # the row was deleted while the e-mail was out
+        return row.status == OutboundEmail.Status.SENT
     if row.status != OutboundEmail.Status.SENT:
         return False
-    row.sent_at = timezone.now()
-    row.save(update_fields=["sent_at"])
+    OutboundEmail.objects.filter(pk=row.pk).update(sent_at=timezone.now())
     with transaction.atomic():
-        enquiry = Enquiry.objects.select_for_update().get(pk=message.enquiry_id)
+        enquiry = Enquiry.objects.select_for_update().filter(pk=message.enquiry_id).first()
+        if enquiry is None:  # deleted by an archive meanwhile
+            return True
         if enquiry.messages.filter(
             kind=EnquiryMessage.Kind.INBOUND, created_at__gt=message.created_at
         ).exists():

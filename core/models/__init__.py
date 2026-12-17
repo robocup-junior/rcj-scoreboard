@@ -240,6 +240,7 @@ audit_register(
     tournament="tournament",
     mask_fields=["from_name", "from_email", "subject"],
     mask_callable="core.activity.audit.redact_for_audit",
+    mask_label_on_delete=True,  # the label is the subject (#692)
 )
 audit_register(
     EnquiryMessage,
