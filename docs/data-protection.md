@@ -240,8 +240,9 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   - *The next tournament:* the answers are stored per tournament. A volunteer's first form
     at another tournament starts with the boxes as they answered them last (the record whose
     answers changed last, where withdrawing a box is a change); they can change them before
-    sending, and the answer is stored for that tournament only. A saved draft starts from its
-    own boxes.
+    sending, and the answer is stored for that tournament only. Leaving both boxes clear
+    on the first submission counts as an answer even if there is no notice. A saved draft
+    starts from its own boxes.
   - *"Notify me" is a record only:* nobody can read a list of these people or write to them
     yet (see Open).
   - *Minors:* no guardian step; the organizers review each application. The age field allows
@@ -255,7 +256,8 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     A tournament's organizers may replace it with their own text
     (Volunteer applications, Settings). A blank site text with no tournament text means no
     notice is shown and none is confirmed.
-  - *A changed notice:* nobody is blocked. The volunteer's page "Your data" and their
+  - *A changed notice:* nobody is blocked. Volunteers can read the exact text they confirmed
+    under "What is recorded" on "Your data". That page and their
     checklist say that the text changed since they confirmed it, and they can confirm the new
     one there. An organizer can send one e-mail about it (Volunteer applications, Settings,
     with the number of recipients shown before sending; the owner decided this 2026-12-15): to
