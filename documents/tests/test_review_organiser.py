@@ -13,9 +13,9 @@ from django.utils import timezone
 from core.models import PendingToast, TournamentMembership
 from core.tests.factories import TeamFactory, TournamentFactory, UserFactory, make_rescue_league
 from documents.coverage import RemovalPreview, counting_reviews, sync_coverage
+from documents.graphs.rubric import scores_for_document
 from documents.models import Review, Reviewer
 from documents.review_todo import rows_for
-from documents.scoring import compute_document_scores
 from documents.submissions import submission_rows
 from documents.tests.factories import (
     DocumentFactory,
@@ -101,7 +101,7 @@ def _save(client, world, value):
 
 
 def _scores(world):
-    return compute_document_scores(world["config"])
+    return scores_for_document(world["config"])
 
 
 # -- reopen ---------------------------------------------------------------

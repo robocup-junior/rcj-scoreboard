@@ -24,98 +24,91 @@
   const savedLog = JSON.parse(document.getElementById("judge-log-data").textContent) || {};
   const VICTIM_EDGES = ["top", "right", "bottom", "left"];
 
-  // Mirrors rescue.constants.RESCUE_MAZE_COGNITIVE_COLOR_VALUES /
-  // _STATUS_BY_TOTAL -- display-only (the server independently derives
-  // the authoritative status from the same static map data on submit).
-  const RING_VALUES = { K: -2, R: -1, Y: 0, G: 1, B: 2 };
-  const RING_KEYS = ["ring1", "ring2", "ring3", "ring4", "ring5"];
-  function cognitiveStatus(rings) {
-    if (!rings) return "dummy";
-    let total = 0;
-    for (const k of RING_KEYS) total += RING_VALUES[rings[k]] ?? 0;
-    if (total === 2) return "harmed";
-    if (total === 1) return "stable";
-    if (total === 0) return "unharmed";
-    return "dummy";
-  }
-
-  const MAX_KITS = { PHI: 2, PSI: 1, OMEGA: 0 };
+  // The rescue kits a victim of each state may take (rule 4.4.6): display only, the server
+  // applies the graph's own cap.
+  const MAX_KITS_BY_STATE = { harmed: 2, stable: 1, unharmed: 0 };
 
   const cells = Object.entries(mapDefinition.cells || {})
     .filter(([, cell]) => cell.isTile && cell.tile)
     .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
 
-  const savedTiles = savedLog.tiles || {};
+  // Every row is built from DOM nodes: text goes in with textContent and values with .value or
+  // setAttribute, never through innerHTML, so a cell key, a type name or a number saved in the log
+  // is never read as markup. el(tag, attrs, ...children): a child is a node or text.
+  function el(tag, attrs, ...children) {
+    const node = document.createElement(tag);
+    for (const [name, value] of Object.entries(attrs || {})) {
+      if (value === false || value === null || value === undefined) continue;
+      node.setAttribute(name, value === true ? "" : String(value));
+    }
+    node.append(...children);
+    return node;
+  }
+  // A saved count as a whole number of at least 0 (the log is judge input).
+  const count = (value) => Math.max(0, parseInt(value, 10) || 0);
+
+  const savedTiles = savedLog.tiles && typeof savedLog.tiles === "object" ? savedLog.tiles : {};
+  const none = () => el("span", { class: "muted" }, "\u2014");
 
   function terrainToggles(key, tile) {
     const events = savedTiles[key] || {};
     const parts = [];
     const toggle = (label, eventKey) => {
-      const checked = events[eventKey] ? "checked" : "";
-      parts.push(`<label class="form-check form-check-inline">
-        <input type="checkbox" class="form-check-input" data-terrain data-tile-key="${key}" data-event="${eventKey}" ${checked}>
-        <span class="form-check-label">${label}</span>
-      </label>`);
+      const box = el("input", { type: "checkbox", class: "form-check-input", "data-terrain": true, "data-tile-key": key, "data-event": eventKey });
+      box.checked = !!events[eventKey];
+      parts.push(el("label", { class: "form-check form-check-inline" }, box, el("span", { class: "form-check-label" }, label)));
     };
     if (tile.checkpoint) toggle("Checkpoint", "scored_checkpoint");
     if (tile.speedbump) toggle("Speed bump", "scored_speedbump");
     if (tile.ramp) toggle("Ramp", "scored_ramp");
     if (tile.steps) toggle("Steps", "scored_steps");
     if (tile.blue) {
-      const visits = events.blue_visits || 0;
-      parts.push(`<label class="d-inline-flex align-items-center gap-1">
-        Blue visits
-        <input type="number" min="0" class="form-control form-control-sm" style="width:4rem" data-blue-visits data-tile-key="${key}" value="${visits}">
-      </label>`);
+      const input = el("input", { type: "number", min: 0, class: "form-control form-control-sm", style: "width:4rem", "data-blue-visits": true, "data-tile-key": key });
+      input.value = count(events.blue_visits);
+      parts.push(el("label", { class: "d-inline-flex align-items-center gap-1" }, "Blue visits", input));
     }
-    return parts.join(" ") || '<span class="muted">&mdash;</span>';
+    return parts.length ? parts : [none()];
   }
 
-  function victimControls(key, tile) {
+  function victimControls(key, tile, linear) {
     const events = savedTiles[key] || {};
-    const scoredVictims = events.scored_victims || {};
-    const rescueKits = events.rescue_kits || {};
+    const scoredVictims = events.scored_victims && typeof events.scored_victims === "object" ? events.scored_victims : {};
+    const rescueKits = events.rescue_kits && typeof events.rescue_kits === "object" ? events.rescue_kits : {};
     const parts = [];
     for (const edge of VICTIM_EDGES) {
       const victimType = (tile.victims || {})[edge] || "None";
       if (victimType === "None") continue;
-      let label = victimType;
-      let maxKits = MAX_KITS[victimType] ?? 0;
-      if (victimType === "Cognitive") {
-        const rings = ((tile.cognitiveTargets || {})[edge] || {}).rings;
-        label = `Cognitive (${cognitiveStatus(rings)})`;
-        maxKits = 2;
-      }
-      const checked = scoredVictims[edge] ? "checked" : "";
-      const kits = rescueKits[edge] || 0;
-      parts.push(`<div class="mb-1">
-        <label class="form-check form-check-inline">
-          <input type="checkbox" class="form-check-input" data-victim-rescued data-tile-key="${key}" data-edge="${edge}" ${checked}>
-          <span class="form-check-label">${edge}: ${label} rescued</span>
-        </label>
-        <label class="d-inline-flex align-items-center gap-1">
-          Kits
-          <input type="number" min="0" max="${maxKits}" class="form-control form-control-sm" style="width:3.5rem" data-victim-kits data-tile-key="${key}" data-edge="${edge}" value="${kits}">
-        </label>
-        <label class="form-check form-check-inline">
-          <input type="checkbox" class="form-check-input" data-tile-linear data-tile-key="${key}" ${events.is_linear ? "checked" : ""}>
-          <span class="form-check-label">Linear (vs. floating)</span>
-        </label>
-      </div>`);
+      // The editor definition's victimInfo (rescue.maps.legacy_editor) names the type and its state.
+      const info = (tile.victimInfo || {})[edge] || {};
+      const label = (info.name || victimType) + (info.state ? ` (${info.state})` : "");
+      const maxKits = MAX_KITS_BY_STATE[info.state] ?? 0;
+      const rescued = el("input", { type: "checkbox", class: "form-check-input", "data-victim-rescued": true, "data-tile-key": key, "data-edge": edge });
+      rescued.checked = !!scoredVictims[edge];
+      const kits = el("input", { type: "number", min: 0, max: maxKits, class: "form-control form-control-sm", style: "width:3.5rem", "data-victim-kits": true, "data-tile-key": key, "data-edge": edge });
+      kits.value = count(rescueKits[edge]);
+      parts.push(
+        el(
+          "div",
+          { class: "mb-1" },
+          el("label", { class: "form-check form-check-inline" }, rescued, el("span", { class: "form-check-label" }, `${edge}: ${label} rescued`)),
+          el("label", { class: "d-inline-flex align-items-center gap-1" }, "Kits", kits),
+          el("span", { class: "pill mute", "data-tile-type": true }, linear ? "Linear tile" : "Floating tile"),
+        ),
+      );
     }
-    return parts.join("") || '<span class="muted">&mdash;</span>';
+    return parts.length ? parts : [none()];
   }
 
   const tbody = root.querySelector("[data-tiles-body]");
   cells.forEach(([key, cell]) => {
     const tile = cell.tile;
-    const row = document.createElement("tr");
-    row.innerHTML = `<td>${key}</td><td>${terrainToggles(key, tile)}</td><td>${victimControls(key, tile)}</td>`;
-    tbody.appendChild(row);
+    tbody.appendChild(
+      el("tr", {}, el("td", {}, key), el("td", {}, ...terrainToggles(key, tile)), el("td", {}, ...victimControls(key, tile, cell.isLinear))),
+    );
   });
 
-  root.querySelector("[data-lops-input]").value = savedLog.LoPs || 0;
-  root.querySelector("[data-misidentification-input]").value = savedLog.misidentification || 0;
+  root.querySelector("[data-lops-input]").value = count(savedLog.LoPs);
+  root.querySelector("[data-misidentification-input]").value = count(savedLog.misidentification);
   root.querySelector("[data-exit-bonus]").checked = !!savedLog.exitBonus;
 
   root.querySelector("[data-maze-judge-form]").addEventListener("submit", () => {
@@ -129,9 +122,6 @@
     root.querySelectorAll("[data-blue-visits]").forEach((input) => {
       const v = parseInt(input.value, 10) || 0;
       if (v > 0) ensure(input.dataset.tileKey).blue_visits = v;
-    });
-    root.querySelectorAll("[data-tile-linear]").forEach((cb) => {
-      if (cb.checked) ensure(cb.dataset.tileKey).is_linear = true;
     });
     root.querySelectorAll("[data-victim-rescued]").forEach((cb) => {
       if (!cb.checked) return;
