@@ -1,18 +1,18 @@
-/** A checklist for one saved course. The editor supplies its read-only grid, one floor at a time. */
-window.rcjCourseCheck = function (root, map, renderFloor) {
+/**
+ * The checklist of one saved course. The server keeps the ticks (who, when) for everyone checking
+ * the map; this draws them over the editor's read-only grid, one floor at a time, ticks a tile
+ * at once and saves it, and asks the server again when the window gets focus back.
+ */
+window.rcjCourseCheck = function (root, state, renderFloor) {
   "use strict";
 
   const count = root.querySelector("[data-check-count]");
   const progress = root.querySelector("progress");
   const reset = root.querySelector("[data-check-reset]");
   const floors = root.querySelector("[data-check-floors]");
-  const flags = root.querySelector("[data-check-flags]");
-  const modes = root.querySelectorAll("[data-action]");
-  const storageKey = "course-check:" + root.dataset.courseCheck;
-  // Maze has a tile in every square, including squares without special features.
-  const total = map.tiles ? Object.values(map.tiles).filter(({ x, y, z }) =>
-    x >= 0 && x < map.width && y >= 0 && y < map.length && z >= 0 && z < map.height
-  ).length : map.width * map.length * map.height;
+  const info = root.querySelector("[data-tick-info]");
+  const markReady = root.querySelector("[data-mark-ready]");
+  const total = state.tiles.length;
   if (!total) {
     count.textContent = "This map has no tiles to check.";
     return;
@@ -20,25 +20,30 @@ window.rcjCourseCheck = function (root, map, renderFloor) {
   root.querySelector("[data-check-controls]").hidden = false;
   progress.max = total;
 
-  let marks = new Map();
-  function storageUnavailable() {
-    root.querySelector("[data-check-scope]").textContent = "Storage unavailable. Marks disappear when you leave this page.";
-  }
-  try {
-    marks = new Map(JSON.parse(sessionStorage.getItem(storageKey)));
-  } catch {
-    storageUnavailable();
-  }
+  let ticks = { ...state.ticks };
+  let pending = 0; // saves not answered yet: their answers are not drawn over a newer tap
 
   function tileLabel(key) {
     const [x, y, z] = key.split(",").map(Number);
     return "F" + z + " · Row " + (y + 1) + ", column " + (x + 1);
   }
 
+  function whenText(iso) {
+    const when = new Date(iso);
+    return window.RCJLocalTime.stamp(when) + " " + window.RCJLocalTime.zone(when);
+  }
+
+  function tickText(key) {
+    const tick = ticks[key];
+    return tileLabel(key) + (tick
+      ? ", ticked by " + tick.by.name + ", " + whenText(tick.at)
+      : ", not ticked");
+  }
+
   function paint(tile) {
     const key = tile.dataset.checkTile;
-    tile.dataset.mark = marks.get(key) || "unchecked";
-    tile.title = tileLabel(key) + ", " + tile.dataset.mark;
+    tile.dataset.mark = ticks[key] ? "ticked" : "unchecked";
+    tile.title = tickText(key);
     tile.setAttribute("aria-label", tile.title);
   }
 
@@ -50,40 +55,67 @@ window.rcjCourseCheck = function (root, map, renderFloor) {
     });
   }
 
-  function selectMode(mode) {
-    modes.forEach(button => button.setAttribute("aria-pressed", button.dataset.action === mode));
+  function summarize() {
+    const done = Object.keys(ticks).length;
+    progress.value = done;
+    count.textContent = done === total ? "All " + total + " tiles ticked" : done + " of " + total + " ticked";
+    reset.disabled = !done;
+    if (markReady) markReady.hidden = done !== total || state.mustFix > 0;
   }
 
-  function summarize() {
-    const flagged = Array.from(marks.keys()).filter(key => marks.get(key) === "flagged");
-    const verified = marks.size - flagged.length;
-    progress.value = verified;
-    count.textContent = verified === total ? "All " + total + " tiles verified" :
-      verified + " of " + total + " verified · " + flagged.length + " flagged · " + (total - marks.size) + " unchecked";
-    reset.disabled = !marks.size;
-    flags.replaceChildren();
-    if (flagged.length) flags.append("Flagged tiles");
-    flagged.forEach(key => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "btn btn-sm";
-      button.textContent = tileLabel(key);
-      button.addEventListener("click", () => {
-        showFloor(Number(key.split(",")[2]));
-        selectMode("verified");
-        root.querySelector('[data-check-tile="' + key + '"]').focus();
-      });
-      flags.append(button);
+  function show() {
+    root.querySelectorAll("[data-check-tile]").forEach(paint);
+    summarize();
+  }
+
+  async function ask(method, body) {
+    const csrf = root.querySelector("[name=csrfmiddlewaretoken]").value;
+    const response = await fetch(root.dataset.tickUrl, {
+      method,
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRFToken": csrf },
+      body: body && JSON.stringify(body),
     });
+    if (!response.ok) throw new Error(response.status);
+    return response.json();
+  }
+
+  function take(answer) {
+    if (String(answer.ready ? 1 : 0) !== root.dataset.ready) {
+      window.location.reload(); // someone marked the map ready, or back to draft
+      return;
+    }
+    ticks = answer.ticks;
+    show();
+  }
+
+  let queue = Promise.resolve(); // one save at a time, so the server sees the taps in order
+  function save(tiles, ticked) {
+    tiles.forEach(key => { if (ticked) ticks[key] = ticks[key] || { by: { name: "you" }, at: new Date().toISOString() }; else delete ticks[key]; });
+    show();
+    pending += 1;
+    queue = queue.then(() => ask("POST", { tiles, ticked })).then(answer => {
+      pending -= 1;
+      if (!pending) take(answer);
+    }, () => {
+      pending -= 1;
+      info.textContent = "Could not save the tick. Showing what is saved.";
+      refresh();
+    });
+  }
+
+  async function refresh() {
+    if (pending) return;
     try {
-      sessionStorage.setItem(storageKey, JSON.stringify(Array.from(marks)));
+      const answer = await ask("GET");
+      if (!pending) take(answer);
     } catch {
-      storageUnavailable();
+      // Offline for a moment: the ticks on screen stay until the next focus.
     }
   }
 
-  if (map.height > 1) {
-    for (let z = 0; z < map.height; z++) {
+  if (state.floors > 1) {
+    for (let z = 0; z < state.floors; z++) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "btn btn-sm";
@@ -92,25 +124,23 @@ window.rcjCourseCheck = function (root, map, renderFloor) {
       floors.append(button);
     }
   }
-  modes.forEach(button => button.addEventListener("click", () => selectMode(button.dataset.action)));
   root.addEventListener("click", event => {
     const tile = event.target.closest("[data-check-tile]");
     if (!tile) return;
     const key = tile.dataset.checkTile;
-    const mode = root.querySelector('[data-action][aria-pressed="true"]').dataset.action;
-    if (marks.get(key) === mode) marks.delete(key);
-    else marks.set(key, mode);
-    paint(tile);
-    summarize();
+    save([key], !ticks[key]);
+    info.textContent = tickText(key);
+  });
+  root.addEventListener("focusin", event => {
+    const tile = event.target.closest("[data-check-tile]");
+    if (tile) info.textContent = tickText(tile.dataset.checkTile);
   });
   reset.addEventListener("click", () => {
-    window.rcjConfirm("Clear all marks on every floor of this course?", () => {
-      marks.clear();
-      selectMode("verified");
-      root.querySelectorAll("[data-check-tile]").forEach(paint);
-      summarize();
-    }, "Reset", { danger: true, anchor: reset });
+    window.rcjConfirm("Remove every tick on every floor of this course?", () => save(Object.keys(ticks), false),
+      "Reset", { danger: true, anchor: reset });
   });
+  window.addEventListener("focus", refresh);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
   showFloor(0);
   summarize();
 };

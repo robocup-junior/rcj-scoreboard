@@ -29,7 +29,8 @@
     const note = document.createElement("div");
     note.className = "jump-miss";
     note.setAttribute("role", "alert");
-    note.textContent = "No match with code \u201c" + code + "\u201d in this tournament.";
+    const kind = form.hasAttribute("data-jump-runs") ? "match or run" : "match";
+    note.textContent = "No " + kind + " with code \u201c" + code + "\u201d in this tournament.";
     const rect = form.getBoundingClientRect();
     const fixed = !!form.closest(".topbar");
     note.style.position = fixed ? "fixed" : "absolute";
@@ -65,11 +66,13 @@
       .then(function (res) {
         if (res.status === 404) return { miss: true };
         const type = res.headers.get("Content-Type") || "";
+        if (res.ok && type.startsWith("application/json")) return res.json();
         if (!res.ok || type.indexOf("text/html") !== 0) throw new Error("status " + res.status);
         return res.text().then(function (html) { return { html: html }; });
       })
       .then(function (result) {
-        if (result.miss) showMiss(form, code);
+        if (result.run) window.location.assign(result.run);
+        else if (result.miss) showMiss(form, code);
         else openPopup(form, input, result.html);
       })
       .catch(function () { form.submit(); });

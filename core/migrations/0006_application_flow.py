@@ -125,6 +125,7 @@ class Migration(migrations.Migration):
                 ('side', models.CharField(blank=True, choices=[('local', 'Local'), ('international', 'International')], default='', max_length=13)),
                 ('created_at', models.DateTimeField(auto_now_add=True)),
                 ('warnings', models.JSONField(blank=True, default=list)),
+                ('roles', models.JSONField(blank=True, default=list)),
                 ('notice_state', models.CharField(blank=True, choices=[('pending', 'Pending'), ('sent', 'Sent'), ('skipped', 'Skipped'), ('cancelled', 'Cancelled')], default='', max_length=9)),
                 ('notice_sent_at', models.DateTimeField(blank=True, null=True)),
                 ('actor', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to=settings.AUTH_USER_MODEL)),

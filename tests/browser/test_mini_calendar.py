@@ -367,4 +367,4 @@ def test_the_item_and_run_pages_are_one_column(host_page, smoke, width):
         )
     )
     expect(page.locator(".cal2-mini .cal2-prop")).to_have_count(1)
-    assert_one_column(page, f"Run {run.pk}", ["Line Bot that day"])
+    assert_one_column(page, f"Run {run.reference}", ["Line Bot that day"])

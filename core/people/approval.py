@@ -4,8 +4,10 @@
 application, or raises :class:`Refused` with the reason for the decider. :func:`record` writes
 that state and its step in the decision log, and refuses when the application changed since
 ``plan`` read it. Regular mode: one approval accepts. International mode: an approval holds the
-application until another volunteer of the other side confirms, or the hold runs out
-(:func:`expire_holds`). A veto rejects it until the side that vetoed lifts it.
+application, with the roles its approver picked, until another volunteer of the other side
+confirms or vetoes it; if neither does, the hold runs out into that approval and its roles
+(:func:`expire_holds`). An application nobody approved never runs out. A veto rejects it until
+the side that vetoed lifts it.
 
 Who holds which side is :mod:`core.people.approvers`; this module does not import it.
 """
@@ -15,9 +17,11 @@ from datetime import datetime, timedelta
 
 from django.db import transaction
 
+from core.activity.audit import audit_context
 from core.people.approval_models import ApplicationDecision, ApprovalMode, Side
-from core.people.models import Person
-from core.people.service import set_status
+from core.people.models import REFEREE_WISH, Person, Role
+from core.people.referee_answers import answered_leagues
+from core.people.service import ensure_referee, give_role, referee_role, set_status
 
 A = ApplicationDecision.Action
 S = Person.Status
@@ -135,8 +139,9 @@ def plan(
     raise Refused("Unknown decision.")
 
 
-def record(person, move: Move, *, actor, warnings=()) -> ApplicationDecision:
-    """Save ``move`` on ``person`` and log it, returning the log row.
+def record(person, move: Move, *, actor, warnings=(), roles=()) -> ApplicationDecision:
+    """Save ``move`` on ``person`` and log it, returning the log row. ``roles``: those an
+    approval that starts a hold gives if it runs out (:func:`expire_holds`).
 
     The person's row is locked and read again first. If it is no longer in the state ``move``
     was planned from, someone else decided it in the meantime: the move is :class:`Refused` and
@@ -162,6 +167,7 @@ def record(person, move: Move, *, actor, warnings=()) -> ApplicationDecision:
             action=move.action,
             side=move.side,
             warnings=list(warnings),
+            roles=[role.pk for role in roles],
             notice_state=(ApplicationDecision.NoticeState.PENDING if move.action == A.VETO else ""),
         )
 
@@ -204,13 +210,57 @@ def accept_sports(person, disciplines=()) -> None:
     person.save(update_fields=["league_type", "disciplines"])
 
 
-def expire_holds(tournament, now) -> list[ApplicationDecision]:
+def make_referee(person, leagues, wanted, *, by, actor) -> list:
+    """Make ``person`` an active referee of ``leagues`` (wanting ``wanted``) who holds the
+    tournament's referee role; returns ``[role]`` when the role was newly given (to be mailed
+    once with the save's other roles). The leagues they answered on the application win (R32)."""
+    if answered_leagues(person):
+        leagues = wanted = None
+    ensure_referee(person, leagues=leagues, wanted=wanted, actor=actor)
+    role = referee_role(person.tournament)
+    return [role] if give_role(person, role, by=by)[1] else []
+
+
+def give_picked_roles(person, roles, *, by) -> list[Role]:
+    """Give an accepted ``person`` the ``roles`` picked on their approval, granted by ``by``;
+    returns those newly given. A deactivated account gets none."""
+    if person.user_id is not None and not person.user.is_active:
+        return []
+    newly = []
+    for role in roles:
+        if role.is_referee and not role.league_id:
+            # Every refereeing wish is a league they want (the ranks say no "can only"); a
+            # Referee wish naming no league: every soccer league, as on Everyone.
+            leagues = person.wish_leagues(REFEREE_WISH) or None
+            newly += make_referee(person, leagues, leagues, by=by, actor=by)
+        elif give_role(person, role, by=by)[1]:
+            newly.append(role)
+    return newly
+
+
+def expire_holds(tournament, now) -> list[tuple[ApplicationDecision, list[Role]]]:
     """Accept each Held application of ``tournament`` whose hold ran out with no decision from
-    the other side, with no actor and no roles: those are given by hand. Returns the decision
-    recorded for each (its ``person`` is the one accepted)."""
-    decisions = []
-    expired = Person.objects.filter(tournament=tournament, status=S.HELD, hold_until__lte=now)
-    for person in expired.select_related("join_link").order_by("hold_until", "id"):
+    the other side: the approval that started the hold stands, and its picked roles are given
+    as its approver's. Returns, for each, the decision recorded (no actor; its ``person`` is
+    the one accepted) and the roles newly given.
+
+    A hold that cannot run out into an approval with roles stays Held for a decider: one with
+    no approve step, one whose picked roles are all gone, and one of a deactivated account.
+    """
+    accepted = []
+    expired = list(
+        Person.objects.filter(tournament=tournament, status=S.HELD, hold_until__lte=now)
+        .select_related("join_link", "user")
+        .order_by("hold_until", "id")
+    )
+    steps = hold_steps(expired)
+    for person in expired:
+        step = steps.get(person.pk)
+        if step is None or (person.user_id is not None and not person.user.is_active):
+            continue
+        roles = list(Role.objects.filter(tournament=tournament, pk__in=step.roles))
+        if not roles:
+            continue
         move = plan(
             person,
             A.HOLD_EXPIRED,
@@ -218,6 +268,8 @@ def expire_holds(tournament, now) -> list[ApplicationDecision]:
             now=now,
             hold_hours=tournament.approval_hold_hours,
         )
-        decisions.append(record(person, move, actor=None))
+        decision = record(person, move, actor=None)
         accept_sports(person, person.join_link.join_disciplines if person.join_link_id else ())
-    return decisions
+        with audit_context(additional_data={"reason": "volunteer application hold ran out"}):
+            accepted.append((decision, give_picked_roles(person, roles, by=step.actor)))
+    return accepted

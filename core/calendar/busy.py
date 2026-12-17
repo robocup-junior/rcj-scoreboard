@@ -14,7 +14,7 @@ import datetime
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from django.db.models import Prefetch, Q
+from django.db.models import DateTimeField, DurationField, ExpressionWrapper, F, Prefetch, Q, Value
 
 
 @dataclass(frozen=True)
@@ -64,6 +64,7 @@ def holds(
     ``user_ids`` / ``referee_ids`` on them; ``everything``: all of them. A referee with an
     account counts for that account too. Matches come first, each kind in its model's order."""
     from rescue.models import RescueRun
+    from rescue.rules.service import time_limit
     from soccer.models import Match, MatchReferee
     from soccer.schedule.timing import match_finish_expression
 
@@ -121,25 +122,44 @@ def holds(
                 referee_ids=frozenset(r.pk for r in rows),
             )
         )
-    runs = window(
-        RescueRun.objects.filter(stage__league__tournament=tournament, start_time__isnull=False),
-        "start_time",
-        RescueRun.finish_expression(),
+    runs = RescueRun.objects.filter(
+        stage__league__tournament=tournament, start_time__isnull=False
     ).exclude(pk__in=list(exclude_runs))
+    if end is not None:
+        runs = runs.filter(start_time__lt=end)
+    if start is not None:
+        # A run with a round ends at its slot's end, which SQL knows; a run with none ends by its
+        # stage's rules (a JSON graph), so those are kept and checked below.
+        slot = ExpressionWrapper(
+            F("round__slot_minutes") * Value(datetime.timedelta(minutes=1)),
+            output_field=DurationField(),
+        )
+        runs = runs.annotate(
+            slot_end=ExpressionWrapper(F("start_time") + slot, output_field=DateTimeField())
+        )
+        runs = runs.filter(Q(round__isnull=True) | Q(slot_end__gt=start))
     if not everything:
         runs = runs.filter(
             Q(field_id__in=locations) | Q(team_id__in=teams) | Q(people__user_id__in=users)
         ).distinct()
-    runs = runs.select_related("team").prefetch_related("people")
+    # A run's length comes from its round or its stage's rule set (a JSON graph), so its end is
+    # worked out here, once per stage, not in SQL.
+    runs = runs.select_related("team", "round").prefetch_related("people")
+    limits: dict[int, int | None] = {}
     for run in runs:
+        if run.stage_id not in limits:
+            limits[run.stage_id] = time_limit(run.stage_id)
+        run_end = run.start_time + run.length_with(limits[run.stage_id])
+        if start is not None and run_end <= start:
+            continue
         team = run.team.name if run.team_id else "no team"
         out.append(
             Hold(
                 kind="run",
                 pk=run.pk,
                 start=run.start_time,
-                end=run.finish,
-                label=f"run {run.pk} ({team})",
+                end=run_end,
+                label=f"run {run.reference} ({team})",
                 location_id=run.field_id,
                 team_ids=frozenset([run.team_id] if run.team_id else ()),
                 user_ids=frozenset(seat.user_id for seat in run.people.all()),

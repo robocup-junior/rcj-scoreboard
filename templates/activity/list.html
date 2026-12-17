@@ -38,7 +38,7 @@
       {% timezone tournament.timezone %}
       {% for row in rows %}
         <tr>
-          <td class="mono text-nowrap" data-label="When">{{ row.entry.timestamp|date:"D j M H:i" }}</td>
+          <td class="mono text-nowrap" data-label="When">{{ row.entry.timestamp|date:"D j M H:i T" }}</td>
           <td data-label="Who">{{ row.who }}</td>
           <td class="stack-title">{{ row.kind|capfirst }} <span>{{ row.entry.object_repr }}</span> <span class="pill {{ row.action.1 }}">{{ row.action.0 }}</span>{% if row.removed_with %} <span class="small text-muted text-nowrap">{{ row.removed_with }}</span>{% endif %}</td>
           <td data-label="Change"><span class="activity-change">

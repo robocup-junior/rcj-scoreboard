@@ -27,6 +27,7 @@ from core.tests.factories import (
     make_applicant,
 )
 from core.tests.volunteer_form_helpers import TICK
+from core.views import join as join_views
 from core.views.join import JoinView, join_link_context
 from soccer.models import Referee
 from soccer.tests.factories import RefereeFactory
@@ -662,6 +663,24 @@ class TestAutoApproveLink:
         assert held_keys(tournament, joiner) == set()
         req = Person.objects.get(user=joiner)
         assert req.status == Person.Status.APPROVED and req.join_link == link
+
+    @pytest.mark.parametrize("status", [Person.Status.APPLIED, Person.Status.HELD])
+    def test_an_application_waiting_by_the_time_of_the_lock_stays_waiting(
+        self, client, joiner, tournament, code, monkeypatch, status
+    ):
+        """The page checked before the application was sent or held: under the lock the link
+        still leaves it to its deciders."""
+        lock = join_views.lock_tournament
+
+        def sent_meanwhile(pk):
+            make_applicant(tournament=tournament, user=joiner, status=status)
+            return lock(pk)
+
+        monkeypatch.setattr(join_views, "lock_tournament", sent_meanwhile)
+        response = client.post(_join_url(code), {"first_name": "Grace", "last_name": "Hopper"})
+        assert response["Location"] == _join_url(code)
+        assert Person.objects.get(user=joiner).status == status
+        assert not Referee.objects.filter(person__user=joiner).exists()
 
     def test_form_reflects_effective_auto_approval(self, client, joiner, tournament):
         assert JoinLink.create_for(tournament).auto_approve is False

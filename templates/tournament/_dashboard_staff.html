@@ -145,7 +145,7 @@
         {% for event in next_events %}
           <li class="event-item">
             {% timezone tournament.timezone %}
-              <div class="event-when"><span class="event-day">{{ event.starts_at|date:"D j M" }}</span><span class="mono">{{ event.starts_at|date:"H:i" }}&ndash;{{ event.ends_at|date:"H:i" }}</span></div>
+              <div class="event-when"><span class="event-day">{{ event.starts_at|date:"D j M" }}</span><span class="mono">{{ event.starts_at|date:"H:i" }}&ndash;{{ event.ends_at|date:"H:i T" }}</span></div>
             {% endtimezone %}
             <div class="event-what">
               <div class="event-name">{{ event.name }} <span class="pill mute">{{ event.get_kind_display }}</span></div>

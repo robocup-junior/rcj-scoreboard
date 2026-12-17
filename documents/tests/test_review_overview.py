@@ -99,6 +99,7 @@ def test_open_lists_every_reviewers_scores_and_comments(client, world):
     (block,) = response.context["score_blocks"]
     (row,) = block["questions"]
     assert [cell["value"] for cell in row["cells"]] == [4, 6]
+    assert response.context["totals"]["average"] == 5
     assert row["average"] == 5
 
 
@@ -113,9 +114,8 @@ def test_open_shows_draft_and_submitted_reviews_with_state(client, world):
     states = {c["name"]: c["progress"].state for c in response.context["columns"]}
     assert states == {"Ada": "submitted", "Bob": "in_progress", "Cy": "not_started"}
     assert cy.user.pk in {c["user"].pk for c in response.context["columns"]}
-    (row,) = response.context["score_blocks"][0]["questions"]
-    # the average counts the submitted review only
-    assert row["average"] == 4
+    # the total counts the submitted review only
+    assert response.context["totals"]["average"] == 4
 
 
 def test_open_greys_uncounted_reviews_with_reason(client, world):
@@ -132,8 +132,7 @@ def test_open_greys_uncounted_reviews_with_reason(client, world):
     assert columns["Ada"]["reason"] == ""
     assert "Mentor" in columns["Bob"]["reason"]
     assert columns["Cy"]["reason"] == "No longer assigned to this team"
-    (row,) = response.context["score_blocks"][0]["questions"]
-    assert row["average"] == 4
+    assert response.context["totals"]["average"] == 4
     html = response.content.decode()
     assert "Conflict declared" in html and "Clear conflict" in html
     assert "is-uncounted" in html
@@ -197,24 +196,6 @@ def test_status_row_has_open_link_and_hub_review_button_targets_status(client, w
     ) in hub
 
 
-def test_average_trims_highest_and_lowest_like_scoring(client, world):
-    from decimal import Decimal
-
-    from documents.scoring import compute_document_scores
-
-    for name, score in zip("ABCDE", (1, 2, 3, 4, 6), strict=True):
-        _review(world, _reviewer(world, name), score)
-    client.force_login(world["host"])
-
-    response = client.get(_url(world))
-
-    (row,) = response.context["score_blocks"][0]["questions"]
-    assert row["average"] == Decimal(9) / 3  # 2, 3, 4 left after the trim
-    assert response.context["totals"]["average"] == row["average"]
-    scores = compute_document_scores(world["config"])
-    assert scores[world["team"].pk]["reviewed"]
-
-
 def test_review_of_a_user_who_lost_the_reviewer_role_is_not_counted(client, world):
     ada, bob = _reviewer(world, "Ada"), _reviewer(world, "Bob")
     _review(world, ada, 4)
@@ -226,8 +207,7 @@ def test_review_of_a_user_who_lost_the_reviewer_role_is_not_counted(client, worl
 
     columns = {c["name"]: c for c in response.context["columns"]}
     assert columns["Bob"]["reason"] == "No longer a reviewer"
-    (row,) = response.context["score_blocks"][0]["questions"]
-    assert row["average"] == 4
+    assert response.context["totals"]["average"] == 4
 
 
 def test_queries_do_not_grow_with_the_number_of_reviewers(client, world):
@@ -252,8 +232,8 @@ def test_organizer_who_does_not_review_cannot_score(client, world):
         assert client.post(_url(world, page=page), {}).status_code == 403
 
 
-def test_status_points_equal_the_open_total_and_the_ranking_with_five_reviewers(client, world):
-    from documents.scoring import compute_document_scores
+def test_status_points_equal_the_open_total_and_the_documents_graph_score(client, world):
+    from documents.graphs.rubric import scores_for_document
     from documents.submissions import submission_rows
 
     for name, score in zip("ABCDE", (1, 2, 3, 4, 6), strict=True):
@@ -266,13 +246,11 @@ def test_status_points_equal_the_open_total_and_the_ranking_with_five_reviewers(
         for r in submission_rows(world["tournament"], [world["league"]])
         if r.team == world["team"]
     ]
-    assert row.points == opened == 3
-    assert row.reviews_counted == 5 and row.trimmed
-    assert compute_document_scores(world["config"])[world["team"].pk]["reviewed"]
-    status = client.get(
-        reverse("documents:submissions", kwargs={"slug": world["tournament"].slug})
-    ).content.decode()
-    assert "From 5 counted reviews; highest and lowest dropped" in status
+    # The bundled graph drops the highest and the lowest of five: (2 + 3 + 4) / 3.
+    assert (
+        row.points == opened == scores_for_document(world["config"])[world["team"].pk]["score"] == 3
+    )
+    assert row.reviews_counted == 5
 
 
 def test_open_total_is_after_the_late_penalty_like_status(client, world):
@@ -291,6 +269,6 @@ def test_open_total_is_after_the_late_penalty_like_status(client, world):
         for r in submission_rows(world["tournament"], [world["league"]])
         if r.team == world["team"]
     ]
-    assert totals["raw"] == row.raw_points == 4
     assert totals["average"] == row.points == 2
+    assert totals["raw"] == row.raw_points == 4 and row.penalty_percent == 50
     assert "4 before the 50% late penalty" in response.content.decode()

@@ -3,7 +3,8 @@
 The application is the visitor's ``Person`` with status ``applied``; the form page doubles as
 its status page. A join link opens the same form (``core.views.join``). Deciding it is the
 Volunteer applications page (``core.views.applications``), which approves with :func:`approve`
-and makes a referee with :func:`make_referee` exactly like joining with the link.
+and makes a referee with :func:`core.people.approval.make_referee` exactly like joining with
+the link.
 """
 
 from functools import cached_property
@@ -33,15 +34,14 @@ from core.people.applications import (
     record_application,
     wished_roles,
 )
-from core.people.approval import Rejected, accept_sports
+from core.people.approval import Rejected, accept_sports, make_referee
 from core.people.availability import day_picks
 from core.people.consent import earlier_answers, record_answers
 from core.people.default_roles import grant_default_roles
 from core.people.drafts import delete_draft, draft_for, save_draft
 from core.people.models import Person
-from core.people.referee_answers import answered_leagues
 from core.people.retract import can_retract, retractable
-from core.people.service import ensure_referee, give_role, referee_role, set_status
+from core.people.service import set_status
 from core.people.slot_manager import slot_manager_url
 from core.views.join import notify_hosts, qr_svg, warn_kept_days
 from documents.review_offers import offer_counts
@@ -421,14 +421,3 @@ def approve_without_decider(
         given=given,
     )
     return person
-
-
-def make_referee(person, leagues, wanted, *, by, actor) -> list:
-    """Make ``person`` an active referee of ``leagues`` (wanting ``wanted``) who holds the
-    tournament's referee role; returns ``[role]`` when the role was newly given (to be mailed
-    once with the save's other roles). The leagues they answered on the application win (R32)."""
-    if answered_leagues(person):
-        leagues = wanted = None
-    ensure_referee(person, leagues=leagues, wanted=wanted, actor=actor)
-    role = referee_role(person.tournament)
-    return [role] if give_role(person, role, by=by)[1] else []
