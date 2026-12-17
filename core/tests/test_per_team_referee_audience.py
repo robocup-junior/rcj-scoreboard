@@ -26,7 +26,6 @@ def test_referee_only_audience_does_not_add_custom_contacts(host_client, tournam
         {
             "name": "Referee briefing",
             "categories": ["interview"],
-            "new_room": "Interview room",
             "when": "per_team",
             "slot_teams": [team.pk],
             "length": 10,

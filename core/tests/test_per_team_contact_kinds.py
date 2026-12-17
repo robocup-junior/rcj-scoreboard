@@ -48,7 +48,7 @@ def test_published_per_team_slots_notify_only_the_selected_contact_kinds(scope, 
     start = dt.datetime.combine(tournament.start_date, dt.time(10), tzinfo=dt.UTC)
     events = save_team_events(
         tournament,
-        {"name": "Interview", "kind": "interview", "new_room": "Room B", "audience": source},
+        {"name": "Interview", "kind": "interview", "audience": source},
         [
             {
                 "start": start + dt.timedelta(minutes=15 * index),
