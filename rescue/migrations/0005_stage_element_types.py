@@ -7,7 +7,7 @@ from django.db import migrations, models
 from core.activity.migration_audit import summary
 
 LEAGUES = ("line", "maze")
-MIGRATION = "rescue.0004_stage_element_types"
+MIGRATION = "rescue.0005_stage_element_types"
 
 
 def content_hash(doc: dict) -> str:
@@ -72,9 +72,9 @@ def to_stages(apps, schema_editor):
                     group=row.group,
                     name=row.name,
                     document=row.document,
-                    synced_hash=content_hash(row.document) if same else "",
-                    # "": the copy differs from the library, so the library reads as newer
-                    library_hash=content_hash(site.document) if same else "",
+                    # "": a copy that differs from its row reads as older than the library
+                    source_hash=content_hash(site.document) if same else "",
+                    edited=site is not None and not same,
                 )
             )
         Type.objects.bulk_create(new)
@@ -136,7 +136,7 @@ def to_tournaments(apps, schema_editor):
 class Migration(migrations.Migration):
     dependencies = [
         ("core", "0004_displays_public_tick"),
-        ("rescue", "0003_run_numbers"),
+        ("rescue", "0004_stage_tile_copies"),
     ]
 
     operations = [
@@ -153,13 +153,13 @@ class Migration(migrations.Migration):
         ),
         migrations.AddField(
             model_name="rescueelementtype",
-            name="synced_hash",
+            name="source_hash",
             field=models.CharField(blank=True, default="", max_length=64),
         ),
         migrations.AddField(
             model_name="rescueelementtype",
-            name="library_hash",
-            field=models.CharField(blank=True, default="", max_length=64),
+            name="edited",
+            field=models.BooleanField(default=False),
         ),
         migrations.RemoveConstraint(
             model_name="rescueelementtype", name="rescue_elementtype_tournament_name_uniq"

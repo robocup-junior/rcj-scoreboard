@@ -48,7 +48,6 @@ from rescue.views.guards import (
 from rescue.views.map_elements import (
     line_builder_context,
     map_cards,
-    map_tabs,
     maze_builder_context,
 )
 
@@ -277,7 +276,6 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
             "league": stage.league,
             "stage": stage,
             "map": map_,
-            "map_tabs": map_tabs(stage, map_, "map"),
             "form": form,
             "locked": locked,
             **builder,

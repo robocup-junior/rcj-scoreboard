@@ -147,8 +147,8 @@ def test_update_from_library_replaces_the_copy_keeps_its_id_and_changes_no_map()
 
 
 def test_the_migration_hash_is_the_schemas_content_hash():
-    """Migration 0004 freezes ``content_hash`` so it needs no schema check; they must agree."""
-    migration = importlib.import_module("rescue.migrations.0004_stage_element_types")
+    """Migration 0005 freezes ``content_hash`` so it needs no schema check; they must agree."""
+    migration = importlib.import_module("rescue.migrations.0005_stage_element_types")
     for league in ("line", "maze"):
         for doc in seed_types(league).values():
             assert migration.content_hash(doc) == content_hash(doc)
@@ -160,7 +160,9 @@ def test_the_update_adds_missing_types_and_updates_unchanged_copies_but_keeps_th
     ramp, seesaw = (mine(stage).get(name=n) for n in ("Ramp", "Seesaw"))
     site()  # the library gained a Gate this stage has no copy of
     assert not (copies.changed_here(ramp) or copies.library_newer(ramp))
-    changed(seesaw, colour="#111111")  # edited here
+    changed(seesaw, colour="#111111")
+    seesaw.edited = True  # edited here
+    seesaw.save()
     assert copies.changed_here(seesaw) and not copies.library_newer(seesaw)
     for source in (ramp.source, seesaw.source):
         changed(source, colour="#222222")  # the library moves on
@@ -168,12 +170,12 @@ def test_the_update_adds_missing_types_and_updates_unchanged_copies_but_keeps_th
     plan = copies.plan(stage)
     assert (
         [r.name for r in plan.add],
-        [r.name for r in plan.update],
-        [r.name for r in plan.keep],
+        [r.name for r in plan.refresh],
+        [r.name for r in plan.kept],
     ) == (["Gate"], ["Ramp"], ["Seesaw"])
     assert not copies.plan(stage, {"Elsewhere"})  # only the groups asked for
     assert [r.name for r in copies.plan(stage, {"Mine"}).add] == ["Gate"]
-    assert not copies.plan(stage, {"Mine"}).update
+    assert not copies.plan(stage, {"Mine"}).refresh
     copies.apply(stage)
     ramp.refresh_from_db()
     seesaw.refresh_from_db()
@@ -483,7 +485,7 @@ def test_a_host_copies_edits_updates_and_deletes_a_stages_types_and_other_stages
     copy = mine(stage).get(name="Ramp")
     untouched = list(mine(other).values_list("name", "document"))
     response = client.get(page)
-    assert response.status_code == 200 and response.context["map_tabs"][1]["active"]
+    assert response.status_code == 200 and response.context["builder_tabs"][2]["active"]
     changed(copy.source, colour="#123456")
     client.post(page, {"action": "update", "type": copy.pk})
     copy.refresh_from_db()
@@ -505,7 +507,6 @@ def test_a_host_copies_edits_updates_and_deletes_a_stages_types_and_other_stages
     assert not mine(stage).filter(name__startswith="Ramp").exists()
     client.post(page, {"action": "copy_group", "group": "Line common"})
     assert mine(stage).filter(name="Ramp", source=copy.source).count() == 1
-    client.post(page, {"action": "sync"})  # every group: nothing is missing, nothing newer
     new = stage_url("rescue:stage_map_element_type_new", stage, map_pk=map_.pk)
     assert client.post(new, {**form, "name": "Cone", "group": "Mine"}).status_code == 302
     assert mine(stage).get(name="Cone").source is None
@@ -515,6 +516,27 @@ def test_a_host_copies_edits_updates_and_deletes_a_stages_types_and_other_stages
         "rescue:stage_map_element_type_edit", other, map_pk=other_map.pk, element=copy.pk
     )
     assert client.get(foreign).status_code == 404  # a type of another stage is not this stage's
+
+
+def test_the_sync_posted_for_a_group_adds_and_refreshes_there_and_the_page_says_so_first(client):
+    stage = _run_stage()
+    host_client(client, stage.league.tournament)
+    map_ = RescueMapFactory(stage=stage)
+    page = stage_url("rescue:stage_map_element_types", stage, map_pk=map_.pk)
+    changed(mine(stage).get(name="Ramp").source, colour="#222222")  # the library moves on
+    site(group="Mine")  # and gains a type
+    other = site(id="elsewhere", name="Elsewhere", group="Other")
+    text = client.get(page, {"group": "Mine"}).context["plan_text"]
+    assert "add 1 missing type" in text and "up to date" not in text
+    text = client.get(page).context["plan_text"]  # a plain visit keeps the saved filter: Mine
+    assert "add 1 missing type" in text
+    client.post(page, {"action": "sync", "group": "Mine"})
+    assert mine(stage).filter(name="Gate").exists()
+    assert not mine(stage).filter(source=other).exists()  # Other was not asked for
+    assert mine(stage).get(name="Ramp").document["colour"] != "#222222"  # nor Line common
+    client.post(page, {"action": "sync", "group": "Line common"})
+    assert mine(stage).get(name="Ramp").document["colour"] == "#222222"
+    assert "matches the site library" in client.get(page, {"group": "Mine"}).context["plan_text"]
 
 
 # --- re-scoring a locked map's types ----------------------------------------------------------

@@ -1,8 +1,8 @@
 """A stage's copies of the element library (spec D60): each Line or Maze stage has its own types,
 per group, editable by whoever may configure the league. Editing a copy never changes a map (maps
-embed their types, R8-2). A copy remembers what the library gave it (``synced_hash``,
-``library_hash``), so the stage can tell a copy changed here from one the library has moved on from,
-and "Update from the site library" brings up to date only the copies nobody changed."""
+embed their types, R8-2). A copy remembers the library row it was given (``source_hash``) and
+whether it was edited here (``edited``), like a stage's tile copies, so "Update from the site
+library" brings up to date only the copies nobody edited."""
 
 from __future__ import annotations
 
@@ -31,21 +31,21 @@ def site_groups(league: str) -> list[dict]:
 
 
 def changed_here(row: RescueElementType) -> bool:
-    """A copy of the library that differs from what the library last gave it."""
-    return row.source_id is not None and content_hash(row.document) != row.synced_hash
+    """A copy of the library that was edited in the stage."""
+    return row.source_id is not None and row.edited
 
 
 def library_newer(row: RescueElementType) -> bool:
     """A copy whose library row is not what the copy was last given."""
-    return row.source_id is not None and content_hash(row.source.document) != row.library_hash
+    return row.source_id is not None and content_hash(row.source.document) != row.source_hash
 
 
 def _take(row: RescueElementType, doc: dict, site: RescueElementType | None) -> None:
     """Store ``doc`` in ``row`` as given by ``site`` (or as a type of the stage's own: ``None``)."""
     row.set_document(validate_type(doc))
     row.source = site
-    row.synced_hash = content_hash(row.document) if site else ""
-    row.library_hash = content_hash(site.document) if site else ""
+    row.source_hash = content_hash(site.document) if site else ""
+    row.edited = False
     row.save()
 
 
@@ -77,15 +77,26 @@ def duplicate(row: RescueElementType) -> RescueElementType:
 @dataclass
 class Plan:
     """What "Update from the site library" does: the library types the stage has no copy of (``add``),
-    the copies it takes the library's newer version into (``update``) and the copies the library
-    has moved on from but that were changed here (``keep``)."""
+    the copies it takes the library's newer version into (``refresh``) and the copies the library
+    has moved on from but that were edited here (``kept``)."""
 
     add: list[RescueElementType] = field(default_factory=list)
-    update: list[RescueElementType] = field(default_factory=list)
-    keep: list[RescueElementType] = field(default_factory=list)
+    refresh: list[RescueElementType] = field(default_factory=list)
+    kept: list[RescueElementType] = field(default_factory=list)
 
     def __bool__(self) -> bool:
-        return bool(self.add or self.update)
+        return bool(self.add or self.refresh)
+
+    def only(self, groups) -> Plan:
+        """The part of the plan in the library's ``groups`` (``None``: all of it)."""
+        if groups is None:
+            return self
+        keep = set(groups)
+        return Plan(
+            add=[r for r in self.add if r.group in keep],
+            refresh=[r for r in self.refresh if r.source.group in keep],
+            kept=[r for r in self.kept if r.source.group in keep],
+        )
 
 
 def plan(stage, groups=None) -> Plan:
@@ -100,7 +111,7 @@ def plan(stage, groups=None) -> Plan:
         if copy is None:
             found.add.append(site)
         elif library_newer(copy):
-            (found.keep if changed_here(copy) else found.update).append(copy)
+            (found.kept if changed_here(copy) else found.refresh).append(copy)
     return found
 
 
@@ -111,7 +122,7 @@ def apply(stage, groups=None) -> Plan:
     done = plan(stage, groups)
     for site in done.add:
         copy_one(site, stage)
-    for copy in done.update:
+    for copy in done.refresh:
         update_from_library(copy)
     return done
 

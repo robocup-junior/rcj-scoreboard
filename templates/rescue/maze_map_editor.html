@@ -1,5 +1,4 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load ui %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -15,6 +14,6 @@
 {% endblock %}
 
 {% block tournament_content %}
-{% page_tabs map_tabs label="Map builder" mode="links" %}
+{% include "rescue/_builder_tabs.html" %}
 {% include "rescue/_map_builder.html" %}
 {% endblock %}

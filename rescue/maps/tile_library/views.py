@@ -1,6 +1,9 @@
 """The site Line tile library page (site admins): the designs, load the bundled ones, draw a new
-one, edit the name, tags and links of one (and the shapes and role of a drawing), delete a drawing,
-copy one, export the tiles shown as a PDF to print."""
+one, edit the name, labels and links of one (and the shapes and role of a drawing), delete a drawing,
+copy one, label several at once, export the tiles shown as a PDF to print.
+
+A stage's own tiles (the Tile set tab of the map builder) use the same form, preview and bulk label
+change (:mod:`rescue.maps.tile_library.stage_views`)."""
 
 import json
 from functools import cached_property
@@ -10,7 +13,6 @@ from django import forms
 from django.contrib import messages
 from django.contrib.staticfiles import finders
 from django.core.exceptions import ValidationError
-from django.db import transaction
 from django.http import HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
@@ -29,14 +31,20 @@ from core.web.saved_filters import (
     resolve_filters,
 )
 from core.web.widgets import PickList
-from rescue.maps.tile_library import connections, drawing, library, sets, tile_set_pdf
+from rescue.maps.tile_library import (
+    connections,
+    drawing,
+    library,
+    sets,
+    stage_tiles,
+    tile_set_pdf,
+)
 from rescue.models import RescueTileDesign
-from rescue.rules.models import RescueRuleSet
 
 SPEC_KEY = "rescue_tiles_site"
-BULK_MODES = ("replace", "add", "remove")
 KINDS = dict(RescueTileDesign.Kind.choices)
 IMAGE_URL = "images/rescue/line/tiles/"
+LABEL_MAX = 120
 
 
 def preview_svg(design: RescueTileDesign):
@@ -44,34 +52,58 @@ def preview_svg(design: RescueTileDesign):
     return mark_safe(drawing.to_svg(drawing.canonical_shapes(design.shapes)))
 
 
-def _spec(rule_sets) -> FilterSpec:
+def filter_spec(key: str, labels) -> FilterSpec:
+    """The filter bar of a tile list (the library's or a stage's): ``kind`` and ``label`` lists."""
     return FilterSpec(
-        key=SPEC_KEY,
-        fields={"kind": multi_cleaner(set(KINDS)), "rule_set": multi_cleaner(set(rule_sets))},
-        multi=frozenset({"kind", "rule_set"}),
+        key=key,
+        fields={"kind": multi_cleaner(set(KINDS)), "label": multi_cleaner(set(labels))},
+        multi=frozenset({"kind", "label"}),
     )
 
 
-def shown_designs(values: dict):
-    """The tiles a filter shows (``values``: the filter state's cleaned values, ``kind`` and ``rule_set``
-    lists): the library page lists them and the PDF export prints them."""
-    shown = RescueTileDesign.objects.all()
+def shown_designs(tiles, values: dict):
+    """The ``tiles`` (a queryset) a filter shows (``values``: the filter state's cleaned values,
+    ``kind`` and ``label`` lists): the library page lists them and the PDF export prints them."""
+    shown = stage_tiles.with_labels(tiles, values.get("label"))
     if "kind" in values:
         shown = shown.filter(kind__in=values["kind"])
-    if "rule_set" in values:
-        shown = shown.filter(rule_sets__pk__in=values["rule_set"]).distinct()
     return shown
+
+
+def clean_label(raw: str) -> str:
+    """A label as typed: its words, single-spaced; "" when nothing is left."""
+    return " ".join((raw or "").split())[:LABEL_MAX]
+
+
+def relabel_response(request, designs, *, redirect_to):
+    """Add (``action`` ``label_add``) or remove (``label_remove``) the posted label on each of
+    ``designs``, at once. Returns the response that shows the list again."""
+    action = request.POST.get("action")
+    label = clean_label(request.POST.get("label"))
+    if not designs:
+        messages.error(request, "Tick the tiles to change first.")
+    elif not label:
+        messages.error(request, "Type the label first.")
+    else:
+        add = action == "label_add"
+        changed = library.relabel(designs, label, add=add)
+        messages.success(
+            request,
+            f"{'Added' if add else 'Removed'} the label {label} "
+            f"{'to' if add else 'from'} {changed} tile{'s' if changed != 1 else ''}.",
+        )
+    return redirect(redirect_to)
 
 
 class TileLibraryView(SiteAdminRequiredMixin, TemplateView):
     template_name = "rescue/tile_library.html"
 
     def get_context_data(self, **kwargs):
-        rule_sets = {str(r.pk): r.name for r in library.library_rule_sets()}
-        spec = _spec(rule_sets)
+        everything = library.library_rows()
+        labels = {n: n for n in stage_tiles.labels_of(everything)}
+        spec = filter_spec(SPEC_KEY, labels)
         state = resolve_filters(self.request, None, spec)
-        everything = RescueTileDesign.objects.all()
-        shown = shown_designs(state.values)
+        shown = shown_designs(everything, state.values)
         names = {c["id"]: c["name"] for c in library.link_choices()}
         rows = [
             {
@@ -79,7 +111,7 @@ class TileLibraryView(SiteAdminRequiredMixin, TemplateView):
                 "svg": preview_svg(d) if d.kind == d.Kind.DRAWING else "",
                 "links": [(names.get(k["input"], k["input"]), k["count"]) for k in d.links],
             }
-            for d in shown.prefetch_related("rule_sets")
+            for d in shown
         ]
         return super().get_context_data(
             **kwargs,
@@ -89,21 +121,23 @@ class TileLibraryView(SiteAdminRequiredMixin, TemplateView):
             + urlencode({**state.raw, ONCE_PARAM: 1}),
             image_url=IMAGE_URL,
             kind_choices=list(KINDS.items()),
-            rule_set_choices=list(rule_sets.items()),
+            label_choices=list(labels.items()),
             **filter_bar_context(
                 spec,
                 state,
                 shown=len(rows),
                 total=everything.count(),
                 noun="tile",
-                choices=(("kind", "Kind", KINDS), ("rule_set", "Rule set", rule_sets)),
+                choices=(("kind", "Kind", KINDS), ("label", "Label", labels)),
             ),
         )
 
     def post(self, request, *args, **kwargs):
         action = request.POST.get("action")
-        if action == "bulk_rule_sets":
-            return self.bulk_rule_sets(request)
+        if action in ("label_add", "label_remove"):
+            ids = [v for v in request.POST.getlist("tiles") if v.isdigit()]
+            designs = list(library.library_rows().filter(pk__in=ids))
+            return relabel_response(request, designs, redirect_to="rescue_tiles:library")
         if action == "delete":
             return self.delete_tiles(request)
         if action != "load":
@@ -115,7 +149,7 @@ class TileLibraryView(SiteAdminRequiredMixin, TemplateView):
         """Delete the ticked tiles (the row button posts one). A tile that ships with the app is skipped
         and named; a map that used a deleted tile keeps its own copy, so use by maps never blocks."""
         ids = [v for v in request.POST.getlist("tiles") if v.isdigit()]
-        designs = list(RescueTileDesign.objects.filter(pk__in=ids))
+        designs = list(library.library_rows().filter(pk__in=ids))
         if not designs:
             messages.error(request, "Tick the tiles to delete first.")
             return redirect("rescue_tiles:library")
@@ -132,70 +166,38 @@ class TileLibraryView(SiteAdminRequiredMixin, TemplateView):
         if kept:
             messages.error(
                 request,
-                f"Kept {', '.join(kept)}: shipped with the app, it cannot be deleted. "
-                "Untick its rule sets to keep it out of use.",
+                f"Kept {', '.join(kept)}: shipped with the app, it cannot be deleted.",
             )
-        return redirect("rescue_tiles:library")
-
-    def bulk_rule_sets(self, request):
-        """Set the rule sets of the ticked tiles: ``mode`` replace gives each exactly ``rule_sets``, add
-        keeps theirs and adds those, remove takes those away."""
-        mode = request.POST.get("mode")
-        if mode not in BULK_MODES:
-            return HttpResponseBadRequest("Unknown mode.")
-        ids = [v for v in request.POST.getlist("tiles") if v.isdigit()]
-        designs = list(RescueTileDesign.objects.filter(pk__in=ids).prefetch_related("rule_sets"))
-        if not designs:
-            messages.error(request, "Tick the tiles to change first.")
-            return redirect("rescue_tiles:library")
-        picked = {
-            r.pk
-            for r in library.library_rule_sets().filter(
-                pk__in=[v for v in request.POST.getlist("rule_sets") if v.isdigit()]
-            )
-        }
-        if mode != "replace" and not picked:
-            messages.error(request, "Pick the rule sets to " + mode + ".")
-            return redirect("rescue_tiles:library")
-        changed = 0
-        with transaction.atomic():
-            for design in designs:
-                have = {r.pk for r in design.rule_sets.all()}
-                want = {"replace": picked, "add": have | picked, "remove": have - picked}[mode]
-                if want != have:
-                    design.rule_sets.set(want)
-                    changed += 1
-        messages.success(
-            request,
-            f"Changed the rule sets of {changed} of {len(designs)} "
-            f"tile{'s' if len(designs) != 1 else ''}.",
-        )
         return redirect("rescue_tiles:library")
 
 
 class DesignForm(forms.Form):
-    """The name, tags and links of a design (and, for a drawing, its role and shapes)."""
+    """The name, labels and links of a design (and, for a drawing, its role and shapes). A design of
+    a stage offers that stage's labels and its current rules' inputs, a library design the library's
+    labels and the library Line rule sets' inputs."""
 
     name = forms.CharField(max_length=RescueTileDesign._meta.get_field("name").max_length)
-    rule_sets = forms.ModelMultipleChoiceField(
-        queryset=RescueRuleSet.objects.none(),
+    labels = forms.MultipleChoiceField(
         required=False,
-        widget=PickList(rows=6, noun="rule sets selected", label="Rule sets"),
-        help_text="The rule sets that can use this tile. A tile with none is usable only where "
-        "no rule set is checked (the public builder).",
+        widget=PickList(rows=6, noun="labels selected", label="Labels"),
+        help_text="What the tile lists are filtered by. The rules never pick a tile: a stage's "
+        "builder shows the tiles of the labels you filter on.",
+    )
+    new_labels = forms.CharField(
+        required=False,
+        label="New labels",
+        help_text="Labels that are not in the list yet, separated by commas.",
+        widget=forms.TextInput(attrs={"class": "form-control"}),
     )
     link_inputs = forms.MultipleChoiceField(
         required=False,
         widget=PickList(rows=6, noun="links selected", label="Links"),
-        help_text="The rule set inputs this tile counts for (a gap, an intersection, ...). A map "
-        "in a tournament keeps the ones its rule set has and clears the others.",
+        help_text="The rule set inputs this tile counts for (a gap, an intersection, ...).",
     )
 
     def __init__(self, design: RescueTileDesign, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.design = design
-        self.fields["rule_sets"].queryset = library.library_rule_sets()
-        self.fields["rule_sets"].initial = list(design.rule_sets.all()) if design.pk else []
         self.fields["name"].initial = design.name
         self.fields["name"].widget.attrs["class"] = "form-control"
         if design.kind == design.Kind.DRAWING:
@@ -207,7 +209,12 @@ class DesignForm(forms.Form):
                 widget=forms.HiddenInput,
                 initial=design.role,
             )
-        choices = library.link_choices()
+        known = stage_tiles.labels_of(self.siblings())
+        self.fields["labels"].choices = [(n, n) for n in dict.fromkeys([*known, *design.labels])]
+        self.fields["labels"].initial = list(design.labels)
+        choices = (
+            stage_tiles.link_inputs(design.stage) if design.stage_id else library.link_choices()
+        )
         for kept in {k["input"] for k in design.links} - {c["id"] for c in choices}:
             choices.append({"id": kept, "name": kept})
         counts = {k["input"]: k["count"] for k in design.links}
@@ -226,11 +233,17 @@ class DesignForm(forms.Form):
             )
             self.count_fields.append((c["id"], self[f"count_{c['id']}"], c["id"] in counts))
 
+    def siblings(self):
+        """The tiles whose names and labels this design shares: its stage's, or the library's."""
+        design = self.design
+        return stage_tiles.rows(design.stage) if design.stage_id else library.library_rows()
+
     def clean_name(self):
         name = self.cleaned_data["name"].strip()
-        taken = RescueTileDesign.objects.filter(name__iexact=name).exclude(pk=self.design.pk)
+        taken = self.siblings().filter(name__iexact=name).exclude(pk=self.design.pk)
         if taken.exists():
-            raise forms.ValidationError("A tile design already has this name.")
+            where = "This stage already has" if self.design.stage_id else "The library already has"
+            raise forms.ValidationError(f"{where} a tile named {name}.")
         return name
 
     def clean_shapes(self):
@@ -250,32 +263,49 @@ class DesignForm(forms.Form):
                 continue  # that field says what is wrong
             links.append({"input": input_id, "count": count or 1})
         data["links"] = links
+        typed = [clean_label(t) for t in data.get("new_labels", "").split(",")]
+        data["labels"] = list(dict.fromkeys([*data.get("labels", []), *filter(None, typed)]))
         return data
 
     def save(self):
-        """Write the design; a drawing's edges are worked out from its shapes. A ``ValidationError``
-        (the model's own checks, the drawing's rules) is left to the caller."""
+        """Write the design; a drawing's edges are worked out from its shapes. A change to what a
+        stage's copy holds (not its labels) marks it edited: "Update from the site library" then
+        leaves it alone. A ``ValidationError`` (the model's own checks, the drawing's rules) is left
+        to the caller."""
         d, data = self.design, self.cleaned_data
+        before = library.content_hash(vars(d)) if d.pk and d.stage_id else None
         d.name = data["name"]
         d.links = data["links"]
+        d.labels = data["labels"]
         if "shapes" in data:
             d.shapes = data["shapes"]
             d.role = data["role"]
         d.full_clean(exclude=["paths"])
+        if d.stage_id:
+            d.lost_links = []  # saved: whatever it links to now is what the person picked
+            if before is not None and library.content_hash(vars(d)) != before:
+                d.edited = True
         d.save()
-        d.rule_sets.set(data["rule_sets"])
 
 
-class DesignEditView(SiteAdminRequiredMixin, FormView):
+class DesignFormPage:
+    """The tile form page, for a new design or a stored one. A view says which design (``design``),
+    where to go back to (``back_url``), the drawing preview's URL and the page frame."""
+
     template_name = "rescue/tile_design_edit.html"
     form_class = DesignForm
 
-    @cached_property
-    def design(self):
-        return get_object_or_404(RescueTileDesign, pk=self.kwargs["pk"])
-
     def get_form_kwargs(self):
         return {**super().get_form_kwargs(), "design": self.design}
+
+    def preview_url(self) -> str:
+        raise NotImplementedError
+
+    def back_url(self) -> str:
+        raise NotImplementedError
+
+    def frame(self) -> dict:
+        raise NotImplementedError
 
     def get_context_data(self, **kwargs):
         design = self.design
@@ -285,9 +315,15 @@ class DesignEditView(SiteAdminRequiredMixin, FormView):
             design=design,
             svg=preview_svg(design) if is_drawing and design.pk else "",
             image_url=IMAGE_URL,
-            preview_url=reverse("rescue_tiles:library_preview") if is_drawing else "",
+            preview_url=self.preview_url() if is_drawing else "",
             colours=drawing.COLOURS,
-            base_template="documents/_site_frame.html",
+            back_url=self.back_url(),
+            lost=[
+                f"{sets.input_name(k['input'])}"
+                + (f" \u00d7 {k['count']}" if k["count"] != 1 else "")
+                for k in design.lost_links
+            ],
+            **self.frame(),
         )
 
     def form_valid(self, form):
@@ -298,7 +334,42 @@ class DesignEditView(SiteAdminRequiredMixin, FormView):
                 form.add_error(None, message)
             return self.form_invalid(form)
         messages.success(self.request, f"Saved {form.design.name}.")
-        return redirect("rescue_tiles:library")
+        return redirect(self.back_url())
+
+
+def preview_response(request):
+    """What the editor shows beside the tile: the drawing as the maps will draw it, its edge points,
+    what joins and the problems, for the design in the body (``{"shapes": [...], "role": "..."}``)."""
+    try:
+        body = json.loads(request.body)
+        shapes = drawing.canonical_shapes(body["shapes"])
+    except (ValueError, KeyError, TypeError, drawing.DrawingError) as error:
+        message = str(error) if isinstance(error, drawing.DrawingError) else "Not a drawing."
+        return JsonResponse({"error": message}, status=400)
+    design = {"kind": "drawing", "shapes": shapes, "role": body.get("role", "normal")}
+    return JsonResponse(
+        {
+            "svg": drawing.to_svg(shapes),
+            "edges": connections.design_edges(design),
+            "joins": connections.describe(design),
+            "problems": connections.check_design(design),
+        }
+    )
+
+
+class DesignEditView(SiteAdminRequiredMixin, DesignFormPage, FormView):
+    @cached_property
+    def design(self):
+        return get_object_or_404(library.library_rows(), pk=self.kwargs["pk"])
+
+    def preview_url(self):
+        return reverse("rescue_tiles:library_preview")
+
+    def back_url(self):
+        return reverse("rescue_tiles:library")
+
+    def frame(self):
+        return {"base_template": "documents/_site_frame.html"}
 
 
 class DesignNewView(DesignEditView):
@@ -310,32 +381,17 @@ class DesignNewView(DesignEditView):
 
 
 class DesignPreviewView(SiteAdminRequiredMixin, View):
-    """What the editor shows beside the tile: the drawing as the maps will draw it, its edge points,
-    what joins and the problems, for the design in the body (``{"shapes": [...], "role": "..."}``)."""
+    """The editor's live preview of the design in the body."""
 
     def post(self, request):
-        try:
-            body = json.loads(request.body)
-            shapes = drawing.canonical_shapes(body["shapes"])
-        except (ValueError, KeyError, TypeError, drawing.DrawingError) as error:
-            message = str(error) if isinstance(error, drawing.DrawingError) else "Not a drawing."
-            return JsonResponse({"error": message}, status=400)
-        design = {"kind": "drawing", "shapes": shapes, "role": body.get("role", "normal")}
-        return JsonResponse(
-            {
-                "svg": drawing.to_svg(shapes),
-                "edges": connections.design_edges(design),
-                "joins": connections.describe(design),
-                "problems": connections.check_design(design),
-            }
-        )
+        return preview_response(request)
 
 
 class DesignCopyView(LibraryCopyView):
     edit_route = "rescue_tiles:library_edit"
 
     def rows(self):
-        return RescueTileDesign.objects.all()
+        return library.library_rows()
 
     def copy(self, row):
         return library.copy_in_library(row)
@@ -356,9 +412,10 @@ class TileSetPdfView(SiteAdminRequiredMixin, View):
     """The tiles the library page shows (same filter) as a PDF to print, each drawn to scale."""
 
     def get(self, request):
-        rule_sets = {str(r.pk): r.name for r in library.library_rule_sets()}
-        state = resolve_filters(request, None, _spec(rule_sets))
-        pdf = tile_set_pdf.render(shown_designs(state.values), read_picture)
+        everything = library.library_rows()
+        labels = {n: n for n in stage_tiles.labels_of(everything)}
+        state = resolve_filters(request, None, filter_spec(SPEC_KEY, labels))
+        pdf = tile_set_pdf.render(shown_designs(everything, state.values), read_picture)
         response = HttpResponse(pdf, content_type="application/pdf")
         response["Content-Disposition"] = content_disposition_header(
             as_attachment=True, filename="line-tiles.pdf"

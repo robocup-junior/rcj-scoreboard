@@ -44,6 +44,7 @@ from rescue.elements.schema import (
     PLACEMENTS,
     ROLES,
     ElementTypeError,
+    content_hash,
     effects_for,
     for_league,
     roles_for,
@@ -461,6 +462,12 @@ class ElementTypeForm(forms.Form):
 
     def save(self) -> RescueElementType:
         self.row.set_document(self.cleaned_doc)
+        if (
+            self.row.pk
+            and self.row.source_id
+            and content_hash(self.cleaned_doc) != content_hash(self.doc)
+        ):
+            self.row.edited = True
         try:
             self.row.save()
         except IntegrityError:  # two saves of the same name at once

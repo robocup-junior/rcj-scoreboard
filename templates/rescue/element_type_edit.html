@@ -22,7 +22,7 @@
 {% endblock %}
 
 {% block tournament_content %}
-{% if map_tabs %}{% page_tabs map_tabs label="Map builder" mode="links" %}{% endif %}
+{% if builder_tabs %}{% include "rescue/_builder_tabs.html" %}{% endif %}
 <link rel="stylesheet" href="{% static 'css/rescue_element_form.css' %}">
 <form method="post" data-element-form enctype="multipart/form-data" aria-label="{{ row.name|default:'New type' }}" novalidate>{% csrf_token %}
   {% for err in form.non_field_errors %}<div class="alert alert-danger" role="alert">{{ err }}</div>{% endfor %}

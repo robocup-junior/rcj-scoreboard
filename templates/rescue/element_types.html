@@ -6,7 +6,7 @@
 {% block tournament_heading %}{% if scope %}{{ builder_title }}{% else %}Element types{% endif %}{% endblock %}
 
 {% block tournament_content %}
-{% if scope %}{% page_tabs map_tabs label="Map builder" mode="links" %}{% endif %}
+{% if scope %}{% include "rescue/_builder_tabs.html" %}{% endif %}
 {% if not scope %}
 {% card title="Library tools" %}
   <div class="d-flex flex-wrap gap-2">
