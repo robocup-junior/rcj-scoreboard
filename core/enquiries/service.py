@@ -142,7 +142,7 @@ def _answered_message_id(enquiry) -> str:
     return last if last and MESSAGE_ID.fullmatch(last) else ""
 
 
-def queue_reply(enquiry, author, body: str) -> EnquiryMessage:
+def queue_reply(enquiry, author, body: str, *, resolve: bool = False) -> EnquiryMessage:
     """Keep ``body`` on ``enquiry`` as a reply and its e-mail as a row of Outgoing messages,
     claimed as ``sending`` so the outbox leaves it to ``deliver_reply``. Should the process die
     before that, the outbox takes the row up after its claim expires and sends it itself.
@@ -182,7 +182,7 @@ def queue_reply(enquiry, author, body: str) -> EnquiryMessage:
         status=OutboundEmail.Status.SENDING,
         claimed_at=timezone.now(),
         attempts=1,
-        payload={"headers": headers},
+        payload={"headers": headers, "resolve": resolve},
     )
     row.save()
     row.record_event("queued")
@@ -198,29 +198,39 @@ def queue_reply(enquiry, author, body: str) -> EnquiryMessage:
     return message
 
 
-def deliver_reply(message: EnquiryMessage, *, resolve: bool = False) -> bool:
-    """Send the e-mail of a reply from ``queue_reply``; True when it went out. Call it outside
-    the tournament lock: a slow e-mail server then holds up nobody else.
-
-    A refused e-mail ends as ``error`` on its row, and the enquiry keeps waiting. A sent one
-    moves the enquiry on, unless the asker wrote again in the meantime. That write takes only
-    the enquiry's row lock: the e-mail is out, so even a tournament archived meanwhile keeps it."""
+def deliver_reply(message: EnquiryMessage) -> bool:
+    """Send outside the tournament lock. The common sender also handles outbox retries."""
     row = message.outbound
     send_outbound_email(row)
-    if row.status != OutboundEmail.Status.SENT:
-        return False
+    return row.status == OutboundEmail.Status.SENT
+
+
+@transaction.atomic
+def record_sent_reply(row: OutboundEmail) -> None:
+    """Commit delivery and the state change together, whether sent now or by the outbox."""
     row.sent_at = timezone.now()
     row.save(update_fields=["sent_at"])
-    with transaction.atomic():
-        enquiry = Enquiry.objects.select_for_update().get(pk=message.enquiry_id)
-        if enquiry.messages.filter(
-            kind=EnquiryMessage.Kind.INBOUND, created_at__gt=message.created_at
-        ).exists():
-            return True
-        enquiry.awaits_staff = False
-        if resolve:
-            enquiry.status = Enquiry.Status.RESOLVED
-        elif enquiry.status == Enquiry.Status.OPEN:
-            enquiry.status = Enquiry.Status.IN_PROGRESS
-        enquiry.save(update_fields=["awaits_staff", "status"])
-    return True
+    row.record_event("sent", status=OutboundEmail.Status.SENT)
+    message = (
+        EnquiryMessage.objects.filter(outbound=row, kind=EnquiryMessage.Kind.REPLY)
+        .only("enquiry_id")
+        .first()
+    )
+    if message is None:
+        return  # the enquiry was deleted during the send
+    enquiry = Enquiry.objects.select_for_update().filter(pk=message.enquiry_id).first()
+    if enquiry is None:
+        return
+    # Messages are inserted under the tournament lock. IDs order even simultaneous messages.
+    newer = enquiry.messages.filter(pk__gt=message.pk)
+    if newer.filter(
+        Q(kind=EnquiryMessage.Kind.INBOUND)
+        | Q(kind=EnquiryMessage.Kind.REPLY, outbound__sent_at__isnull=False)
+    ).exists():
+        return
+    enquiry.awaits_staff = False
+    if row.payload.get("resolve") and not enquiry.is_done:
+        enquiry.status = Enquiry.Status.RESOLVED
+    elif enquiry.status == Enquiry.Status.OPEN:
+        enquiry.status = Enquiry.Status.IN_PROGRESS
+    enquiry.save(update_fields=["awaits_staff", "status"])

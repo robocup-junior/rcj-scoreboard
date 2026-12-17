@@ -4,8 +4,8 @@ and sorting (staff), and choosing the tournament's mailbox (organizers)."""
 from django import forms
 from django.contrib.auth import get_user_model
 
-from core.enquiries.access import assignable_users, may_be_assigned
-from core.enquiries.mailboxes import accounts
+from core.enquiries.access import assignment_scopes
+from core.enquiries.mailboxes import accounts_for
 from core.enquiries.models import Enquiry, EnquiryMailbox
 from core.models import League
 from core.web.widgets import PickList
@@ -113,15 +113,24 @@ class EnquiryUpdateForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         tournament = self.instance.tournament
         self._saved = (self.instance.assignee_id, self.instance.category, self.instance.sport)
-        users = {user.pk for user in assignable_users(self.instance)}
-        if self.instance.assignee_id:
-            users.add(self.instance.assignee_id)  # stays shown after losing the role
-        assignee = self.fields["assignee"]
-        assignee.queryset = get_user_model().objects.filter(pk__in=users).order_by("email")
-        assignee.empty_label = "Nobody"
-        assignee.label_from_instance = lambda user: user.get_full_name() or user.email
         self.fields["sport"].choices = [("", "None"), *_sport_choices(tournament)]
         self.fields["sport"].required = False
+
+        # Validate against the proposed league, not the one the enquiry is leaving.
+        scopes = assignment_scopes(self.instance)
+        sport = self["sport"].value() if self["category"].value() == Enquiry.Category.LEAGUE else ""
+        allowed = [user.pk for user, sports in scopes.items() if sport in sports]
+        if self.instance.assignee_id:
+            allowed.append(self.instance.assignee_id)  # clean() checks whether it may be kept
+            scopes.setdefault(self.instance.assignee, [])
+        assignee = self.fields["assignee"]
+        assignee.queryset = get_user_model().objects.filter(pk__in=allowed)
+        # Render the other leagues' managers too, so changing league needs no round-trip.
+        self.assignee_scopes = {user.pk: sports for user, sports in scopes.items()}
+        assignee.widget.choices = [("", "Nobody")] + [
+            (user.pk, user.get_full_name() or user.email)
+            for user in sorted(scopes, key=lambda user: user.email)
+        ]
 
     def clean(self):
         _league_needs_sport(self)
@@ -132,13 +141,7 @@ class EnquiryUpdateForm(forms.ModelForm):
         after = (assignee.pk, data["category"], data.get("sport") or "")
         if after == self._saved:
             return data  # kept as it was, also after the assignee lost the role
-        enquiry = Enquiry(
-            tournament=self.instance.tournament,
-            source=self.instance.source,
-            category=after[1],
-            sport=after[2],
-        )
-        if not may_be_assigned(assignee, enquiry):
+        if after[2] not in self.assignee_scopes[assignee.pk]:
             name = assignee.get_full_name() or assignee.email
             self.add_error(
                 "assignee",
@@ -158,10 +161,9 @@ class EnquiryMailboxForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        known = list(accounts())
-        stored = self.instance.address
-        if stored and stored not in known:
-            known.append(stored)  # set before its sign-in was taken out of the deployment
+        known = accounts_for(self.instance.tournament_id)
+        if self.instance.address not in known:
+            self.initial["address"] = ""
         self.fields["address"] = forms.ChoiceField(
             label="Read this mailbox",
             required=False,

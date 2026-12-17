@@ -189,8 +189,11 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     stay until the tournament is deleted. No automatic deletion yet.
   - *Audit log:* the sender's name, address and subject are masked; the text of a message is
     never logged.
-  - *The mailbox's password* is a deployment setting (`ENQUIRY_MAILBOXES`). It is not in the
-    database, the audit log or any page.
+  - *Mailbox access:* the server operator names the tournaments that may use each address in
+    `ENQUIRY_MAILBOXES`. Only those tournaments can choose or share the inbox. The password
+    stays in the deployment settings. It is not in the database, the audit log or any page.
+    To avoid importing the same message twice, the app keeps its Message-ID or, if missing,
+    its IMAP UID with a hash that identifies the mailbox and folder generation.
 
 ## Open
 

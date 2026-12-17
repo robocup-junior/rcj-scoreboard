@@ -1,6 +1,8 @@
 """A volunteer's checklist (``/t/<slug>/volunteer/checklist/``): the state of each step as the
 application moves on, and the T-shirt step that the tournament's switch adds or removes."""
 
+import datetime
+
 import pytest
 from django.urls import reverse
 
@@ -58,6 +60,22 @@ def test_each_step_shows_where_the_volunteer_stands(
     html = page.content.decode()
     for key in expected:  # every step has its own way to ask
         assert f"volunteer/ask/?step={key}" in html
+
+
+def test_checklist_uses_the_tournament_day_at_midnight(public_tournament, volunteer):
+    from core.people.checklist import checklist
+
+    public_tournament.timezone = "Asia/Tokyo"
+    make_applicant(
+        tournament=public_tournament,
+        user=volunteer,
+        status="approved",
+        applied_at=datetime.datetime(2026, 6, 30, 16, tzinfo=datetime.UTC),
+        decided_at=datetime.datetime(2026, 7, 1, 16, tzinfo=datetime.UTC),
+    )
+    rows = {row["step"].key: row["detail"] for row in checklist(public_tournament, volunteer)}
+    assert "1 Jul 2026" in rows["application"]
+    assert "2 Jul 2026" in rows["accepted"]
 
 
 def test_a_saved_draft_is_named_as_not_yet_sent(client, volunteer, public_tournament):
