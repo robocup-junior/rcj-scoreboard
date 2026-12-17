@@ -358,9 +358,9 @@ h2.panel-title, h3.panel-title, h4.panel-title { margin: 0; line-height: inherit
 .card-muted .panel-body { padding: 4px 16px 12px; font-size: 13px; color: var(--ink-2); }
 
 /* A collapsible card is a <details>; its head is the summary, with a chevron on the right (down when collapsed, up when open). */
-details.panel > summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; list-style: none; }
-details.panel > summary::-webkit-details-marker { display: none; }
-details.panel > summary::after {
+details.panel > summary, .tv-fold > summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; list-style: none; }
+details.panel > summary::-webkit-details-marker, .tv-fold > summary::-webkit-details-marker { display: none; }
+details.panel > summary::after, .tv-fold > summary::after {
   content: "";
   flex: none;
   width: 8px;
@@ -371,9 +371,9 @@ details.panel > summary::after {
   transform: rotate(45deg);
   transition: transform .15s;
 }
-details.panel[open] > summary::after { transform: rotate(-135deg); margin-bottom: -3px; }
+details.panel[open] > summary::after, .tv-fold[open] > summary::after { transform: rotate(-135deg); margin-bottom: -3px; }
 details.card-block:not([open]) > summary { border-bottom: 0; }
-@media (prefers-reduced-motion: reduce) { details.panel > summary::after { transition: none; } }
+@media (prefers-reduced-motion: reduce) { details.panel > summary::after, .tv-fold > summary::after { transition: none; } }
 /* Review form: the team's document left, the rubric right, each scrolling on its own, with a
    draggable divider (review_layout.js sets --doc-w); below 992 px two tabs, Document | Scores. */
 .review-panes { overflow-anchor: none; }
@@ -583,14 +583,10 @@ fieldset:disabled .score-reset { display: none; }
 .team-finder-go svg { display: block; flex: none; }
 @media (max-width: 480px) { .team-finder-row { flex-direction: column; align-items: stretch; } .team-finder-go { width: 100%; } }
 /* The pick list's panel sits in the panel's flow, so the panel's overflow never clips it. */
-.team-finder { overflow: visible; }
-
-/* The venue screen chooser (calendar/_screen_chooser.html): leagues, mode, More options, then the button. */
-.screen-chooser { display: grid; gap: 8px; max-width: 28rem; }
-.screen-chooser .form-label { margin-bottom: 2px; }
-.panel:has(.screen-chooser) { overflow: visible; }
-.screen-chooser-more > summary { cursor: pointer; color: var(--ink-2); }
-.screen-chooser-more > .screen-chooser { margin-top: 8px; }
+.team-finder,
+/* The public Displays card: a pick list and Show, as in Find your team. */
+.panel:has(.show-go) { overflow: visible; }
+.show-go { flex: none; min-height: 42px; padding-left: 18px; padding-right: 18px; display: inline-flex; align-items: center; justify-content: center; }
 
 .pub-league-grid {
   display: grid;
@@ -654,6 +650,28 @@ fieldset:disabled .score-reset { display: none; }
 /* The clash notices above a scheduling page ({% clash_notices %}): the box stays for the refresh
    after a calendar write, and takes no room while it is empty. */
 .clash-notices:empty { display: none; }
+
+/* The Displays page (templates/screens/list.html). */
+.cell-sub { display: block; color: var(--mute); font-size: 12px; }
+.group-head .cell-sub { margin-top: 2px; font-family: var(--bs-body-font-family); font-weight: 400; letter-spacing: 0; text-transform: none; }
+.cell-sub.mono { font-size: 11.5px; }
+.pub-tick { display: inline-flex; align-items: center; gap: 6px; margin: 0; cursor: pointer; }
+.pub-tick .form-check-input { margin: 0; float: none; }
+/* The TV groups fold inside the TVs card, closed until a TV group is made or saved. */
+.tv-fold { border-top: 1px solid var(--line); }
+.tv-fold > summary { padding: 10px 14px; font-size: 13px; font-weight: 500; color: var(--ink-2); }
+.tv-fold > summary .text-muted { font-weight: 400; }
+.tv-fold-body { padding: 0 14px 14px; }
+.tv-fold-body .table-wrap { border: 1px solid var(--line); border-radius: 8px; margin: 8px 0 10px; }
+
+/* The Displays forms (templates/screens/_form_page.html): Settings-style cards; the display form puts
+   its live preview card beside them on wide screens, sticking at the top while the fields scroll. */
+.screen-form--preview { display: grid; gap: 0 24px; }
+.screen-form-aside .panel { margin-left: 0; margin-right: 0; }
+@media (min-width: 1400px) {
+  .screen-form--preview { grid-template-columns: minmax(0, 760px) minmax(0, 1fr); align-items: start; }
+  .screen-form-aside { position: sticky; top: calc(var(--head-h) + 12px); }
+}
 
 /* A deadline whose tooltip explains its zone (AoE) and gives the reader's own time
    (documents/deadlines.py, static/js/deadline_local.js). */

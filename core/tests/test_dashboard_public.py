@@ -1,9 +1,13 @@
 """The tournament page for visitors and people below the committee, and their sidebar."""
 
+import datetime
+
 import pytest
 from django.urls import reverse
 
-from core.tests.factories import LeagueFactory, TeamFactory
+from core.models import HiddenReadyDisplay, ScreenConfig, TeamEvent, tournament_tz
+from core.publish.state import set_published
+from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory
 from core.tests.sidebar_helpers import sidebar_html
 from tests.helpers import get_home, pick_rows
 
@@ -75,32 +79,49 @@ def test_home_has_no_sidebar_below_the_committee(client_for):
     assert '<aside class="sidebar"' in get_home(client_for("host")).content.decode()
 
 
-def test_a_public_tournament_page_has_a_displays_chooser(client, public_tournament):
-    LeagueFactory(tournament=public_tournament, abbrev="SV", name="Soccer Vision")
-    html = client.get(_url(public_tournament)).content.decode()
-    start = html.index('id="displays-title"')
-    card = html[start : html.index("</form>", start)]
-    screen = reverse("tournament:venue_screen", kwargs={"slug": public_tournament.slug})
-    assert f'action="{screen}" method="get" target="_blank"' in card
-    assert "Soccer Vision (SV)" in card
-
-
-def test_the_public_displays_card_lists_the_next_matches_screens(client, public_tournament):
+def test_the_displays_card_lists_the_public_displays_and_shows_one_in_the_same_tab(
+    client, public_tournament
+):
     t = public_tournament
     soccer = LeagueFactory(tournament=t, abbrev="SV", name="Soccer Vision", league_type="soccer")
-    rescue = LeagueFactory(tournament=t, abbrev="RL", name="Rescue Line", league_type="rescue")
+    LeagueFactory(tournament=t, abbrev="RL", name="Rescue Line", league_type="rescue")
+    hall = ScreenConfig.objects.create(tournament=t, name="Soccer hall")
+    hall.leagues.set([soccer])
+    ScreenConfig.objects.create(tournament=t, name="Staff only", public=False).leagues.set([soccer])
+    HiddenReadyDisplay.objects.create(tournament=t, key="next")
+    room = FieldFactory(tournament=t, group="room", name="Room 1")
+    # A room with no public interview stays off the list: its door hides the room's name too.
+    FieldFactory(tournament=t, group="room", name="Staff room")
+    start = datetime.datetime.combine(t.start_date, datetime.time(10), tzinfo=tournament_tz(t))
+    talk = TeamEvent.objects.create(
+        tournament=t,
+        name="Interview",
+        kind="interview",
+        public=True,
+        starts_at=start,
+        ends_at=start + datetime.timedelta(minutes=15),
+    )
+    talk.fields.add(room)
+    set_published([talk], "publish")
     html = client.get(_url(t)).content.decode()
-    start = html.index('id="displays-title"')
-    card = html[start : html.index("</details>", html.index("Next matches", start))]
-    assert reverse("soccer:next_matches", args=[t.slug]) in card
-    assert reverse("soccer:league_next_matches", args=[t.slug, soccer.abbrev]) in card
-    assert reverse("soccer:league_next_matches", args=[t.slug, rescue.abbrev]) not in card
+    assert [(row[0], row[1]) for row in pick_rows(html, "display")] == [
+        (f"display-{hall.pk}", "Soccer hall · SV"),
+        (f"next-{soccer.pk}", "Soccer Vision"),
+        (f"room-{room.pk}", "Room 1"),
+    ]
+    assert ">Next matches<" in html and ">Room doors<" in html
+    card = html[html.index('id="displays-title"') :]
+    form = card[card.rindex("<form", 0, card.index("Show</button>")) : card.index("Show</button>")]
+    assert f'action="{reverse("tournament:show_display", args=[t.slug])}"' in form
+    assert "target=" not in form
 
 
-def test_a_public_tournament_without_soccer_has_no_next_matches(client, public_tournament):
-    LeagueFactory(tournament=public_tournament, abbrev="RL", league_type="rescue")
-    html = client.get(_url(public_tournament)).content.decode()
-    assert reverse("soccer:next_matches", args=[public_tournament.slug]) not in html
+def test_the_displays_card_is_left_out_when_nothing_is_public(client, public_tournament):
+    t = public_tournament
+    LeagueFactory(tournament=t, abbrev="RL", league_type="rescue")
+    assert 'id="displays-title"' not in client.get(_url(t)).content.decode()
+    ScreenConfig.objects.create(tournament=t, name="Hall", public=False)
+    assert 'id="displays-title"' not in client.get(_url(t)).content.decode()
 
 
 def test_a_private_tournament_page_has_no_displays(client_for, tournament):

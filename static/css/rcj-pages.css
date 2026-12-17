@@ -405,6 +405,8 @@
   /* A cell of several lines is one flex item beside its label, not one column per line. */
   .table.stack > tbody > tr > td > .stack-cell { min-width: 0; }
   .table.stack > tbody > tr > td.hide-sm { display: none; }
+  .table.stack > tbody > tr.group-head { padding: 0; }
+  .table.stack > tbody > tr.group-head > td { display: block; text-align: left; min-height: 0; }
   .table.stack > tbody > tr > td.stack-title {
     display: block;
     text-align: left;
