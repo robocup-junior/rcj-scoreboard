@@ -64,6 +64,7 @@
             <div><label class="form-label" for="item-from">From</label><input type="time" class="form-control" id="item-from" data-item-from></div>
             <div><label class="form-label" for="item-to">To</label><input type="time" class="form-control" id="item-to" data-item-to></div>
           </div>
+          <p class="form-text mt-1 mb-0">Local time in {{ tournament.timezone }}.</p>
           <div class="invalid-feedback d-block" data-when-error role="alert" hidden></div>
           {% if edit %}<p class="form-text mt-1 mb-0" data-edit-line aria-live="polite"></p>{% endif %}
         </div>
