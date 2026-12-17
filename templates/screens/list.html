@@ -17,7 +17,9 @@
   A display shows only what is public, and only while the tournament is public.
 </p>
 <p class="mb-3" id="public-line">
-  {% if public_names %}
+  {% if not tournament.is_public %}
+    The tournament is private, so visitors cannot pick a display yet.
+  {% elif public_names %}
     Visitors can pick {% if public_names|length == 1 %}this display{% else %}these {{ public_names|length }} displays{% endif %} on the public tournament page:
     {% for name in public_names %}<strong>{{ name }}</strong>{% if not forloop.last %}, {% endif %}{% endfor %}.
   {% else %}

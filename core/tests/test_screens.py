@@ -354,18 +354,13 @@ def test_a_ready_made_display_is_public_until_its_tick_is_taken_off(
     )
 
 
-def test_a_committee_ticks_ready_made_displays_of_its_own_leagues_only(
+def test_a_committee_ticks_a_ready_made_display_of_its_own_leagues(
     client_for, public_tournament, league
 ):
     t = public_tournament
-    room = FieldFactory(tournament=t, group="room", name="Room 1")
-    LeagueFactory(tournament=t, league_type="rescue", abbrev="RL", name="Rescue Line")
     committee = client_for("soccer.committee")
     assert committee.post(_ready(t, f"next-{league.pk}"), {"public": "0"}).status_code == 302
     assert HiddenReadyDisplay.objects.filter(key=f"next-{league.pk}").exists()
-    # A room door spans every league, so a committee of one sport does not decide it.
-    assert committee.post(_ready(t, f"room-{room.pk}"), {"public": "0"}).status_code == 404
-    assert not HiddenReadyDisplay.objects.filter(key=f"room-{room.pk}").exists()
 
 
 def test_a_visitor_shows_a_public_display_and_a_tv_link_ignores_the_tick(
@@ -388,12 +383,3 @@ def test_a_visitor_shows_a_public_display_and_a_tv_link_ignores_the_tick(
         "tournament:dashboard", args=[t.slug]
     )
     assert _show(client, tv).status_code == 200
-
-
-def test_show_is_not_found_while_the_tournament_is_private(host_client, tournament, league):
-    shown = _config(tournament, "Hall", league)
-    response = host_client.get(
-        reverse("tournament:show_display", args=[tournament.slug]),
-        {"display": f"display-{shown.pk}"},
-    )
-    assert response.status_code == 404

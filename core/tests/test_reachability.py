@@ -355,8 +355,8 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
         ),
         "NV-01 (open)",
         "",
-        "per-league display screen; linked from the Displays Next matches menu, which a private"
-        " tournament shows only in the organizers' sidebar (DBONLY #7)",
+        "per-league display screen; linked from a ready-made display on the Displays page, which a private"
+        " tournament shows only to the organizers (DBONLY #7)",
     ),
     "soccer:next_matches": (
         (
@@ -377,8 +377,8 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
         ),
         "NV-01 (open)",
         "",
-        "display screen for the venue; linked from the Displays Next matches menu, which a private"
-        " tournament shows only in the organizers' sidebar (DBONLY #7)",
+        "display screen for the venue; linked from a ready-made display on the Displays page, which a private"
+        " tournament shows only to the organizers (DBONLY #7)",
     ),
     "tournament:entry_create": (
         (

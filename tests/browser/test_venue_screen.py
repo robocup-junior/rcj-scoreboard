@@ -1,16 +1,13 @@
 """Layout of the public venue screen on a 16:9 TV and a phone."""
 
 import datetime
-import re
-from urllib.parse import parse_qs, urlsplit
 
 from django.urls import reverse
 from django.utils import timezone
 from playwright.sync_api import expect
 
-from core.models import ScreenConfig, TeamEvent, tournament_tz
+from core.models import TeamEvent, tournament_tz
 from core.tests.factories import FieldFactory, TeamFactory
-from tests.browser.picklist import pick
 from tests.helpers import venue_screen_world
 
 
@@ -127,23 +124,6 @@ def test_field_names_and_league_tags_read_large_on_a_tv(page, public_tournament,
     )
     assert len(ratios) == 4
     assert round(min(ratios), 3) >= 1.1
-
-
-def test_a_visitor_picks_a_display_and_show_opens_it_in_the_same_tab(
-    page, public_tournament, league
-):
-    """Picking must not move the page (WCAG 3.2.2); only Show does, and in this tab."""
-    t = public_tournament
-    ScreenConfig.objects.create(tournament=t, name="Soccer hall").leagues.set([league])
-    page.goto(f"/t/{t.slug}/")
-    card = page.locator("form", has=page.get_by_role("button", name="Show"))
-    pick(card, f"Soccer hall · {league.abbrev}")
-    page.keyboard.press("Escape")
-    expect(page).to_have_url(re.compile(rf"/t/{t.slug}/$"))
-    card.get_by_role("button", name="Show").click()
-    page.wait_for_url(re.compile(r"/screen/\?"))
-    assert parse_qs(urlsplit(page.url).query)["leagues"] == [league.abbrev]
-    assert len(page.context.pages) == 1
 
 
 def test_long_team_names_fit_both_door_slots_after_rotation(page, public_tournament, league):

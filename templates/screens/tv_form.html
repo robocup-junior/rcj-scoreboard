@@ -1,4 +1,5 @@
 {% extends "crud/form.html" %}
+{% load static %}
 {% comment %}
   The TV form (core.forms.screens.ScreenForm): name, size, orientation, then one "Shows" choice:
   its own displays or the same as a TV group. Each choice's pick list shows only while it is
@@ -20,3 +21,5 @@
   </div>
   <noscript><style>[data-reveal-when][hidden] { display: block !important; }</style></noscript>
 {% endblock %}
+
+{% block form_after %}<script src="{% static 'js/reveal_when.js' %}" defer></script>{% endblock %}
