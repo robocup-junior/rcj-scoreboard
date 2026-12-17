@@ -103,6 +103,7 @@ def _assert_blanked(person):
     assert person.referee.match_assignments.exists()
 
 
+@pytest.mark.usefixtures("archive_deletes_data")
 def test_archiving_blanks_who_did_not_tick_retain_and_keeps_who_did(
     host_client, host, tournament, stage
 ):
@@ -134,6 +135,7 @@ def test_archiving_blanks_who_did_not_tick_retain_and_keeps_who_did(
     assert "Archiving blanks" not in host_client.get(url).content.decode()
 
 
+@pytest.mark.usefixtures("archive_deletes_data")
 def test_archiving_in_the_django_admin_blanks_too_and_says_so(admin_client, tournament, stage):
     plain = _volunteer_with_everything(tournament, stage)
     _draft(tournament)
@@ -174,6 +176,7 @@ def test_a_field_added_to_the_blanked_ones_is_looked_for_too(monkeypatch, tourna
     assert list(retention.people_to_blank(tournament)) == [person]
 
 
+@pytest.mark.usefixtures("archive_deletes_data")
 def test_the_log_says_what_changed_but_never_the_values(host_client, tournament, stage):
     # The log keeps none of what archiving blanks (#692), from the application to the archive.
     plain = _volunteer_with_everything(tournament, stage)

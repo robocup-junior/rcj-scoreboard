@@ -1,5 +1,6 @@
 """Archiving a tournament blanks the personal details of its volunteers who did not tick "Retain
-my data" (#692). Those who ticked it keep everything.
+my data" (#692), when the server switch ``ARCHIVE_DELETES_DATA`` is on. Those who ticked it keep
+everything.
 
 What goes: the contact address and the id of the system a CSV came from, gender, age, country,
 English level, languages, T-shirt size, dietary requirements, the symposium answer, the notes,
@@ -17,11 +18,9 @@ The proof of travel of every request for a bed is deleted, whatever "Retain my d
 The application drafts nobody sent are deleted, whatever their boxes say: a draft is no
 application, so its "Retain my data" was never given.
 
-The enquiries of those who did not tick it go too, with the volunteer mail sent to them and
-the replies to their enquiries (``core.enquiries.retention``).
-
-Called by ``core.teams.contact_retention.archive_tournament`` and the Django admin, under the
-tournament row lock in the archiving transaction. The writes are normal saves inside an
+Called through ``core.teams.contact_retention.purge_kept_data``: when archiving (the Archive page
+or the Django admin) or later from "Delete kept data", under the tournament row lock. With the
+switch off nothing calls the writes here. The writes are normal saves inside an
 ``archive_purge`` audit context, so the activity log says who blanked which field; it never
 holds the values, before or after (every one is masked there). Unarchiving does not bring
 anything back.
@@ -32,7 +31,6 @@ from typing import NamedTuple
 from django.db.models import Q
 
 from core.activity.audit import audit_context
-from core.enquiries.retention import delete_for_archive
 from core.people.accommodation import UNRETAINED_DETAILS, blank_details, delete_proofs
 from core.people.approval_models import ApplicationDraft
 from core.people.models import Person, PersonAvailability
@@ -91,23 +89,19 @@ def drafts_to_delete(tournament):
 
 class Blanked(NamedTuple):
     """What :func:`blank_unretained_people` did: volunteers blanked, drafts deleted, proofs of
-    travel deleted, enquiries and e-mails deleted."""
+    travel deleted."""
 
     people: int
     drafts: int
     proofs: int
-    enquiries: int
-    mails: int
 
 
 def blank_unretained_people(tournament, actor=None) -> Blanked:
     """Blank the personal details of everyone in ``tournament`` who did not tick "Retain my
-    data", and delete the drafts nobody sent, every proof of travel, and their enquiries and the
-    mail sent to them. The caller holds the tournament row lock in its transaction."""
+    data", and delete the drafts nobody sent and every proof of travel. The caller holds the
+    tournament row lock in its transaction."""
     people = list(people_to_blank(tournament))
     with audit_context(actor=actor, additional_data={"operation": "archive_purge"}):
-        # First: the mail is found by the addresses that the blanking clears.
-        enquiries, mails = delete_for_archive(tournament)
         for person in people:
             for name, blank in BLANK.items():
                 setattr(person, name, blank() if callable(blank) else blank)
@@ -118,4 +112,4 @@ def blank_unretained_people(tournament, actor=None) -> Blanked:
         blank_details(people)
         drafts = drafts_to_delete(tournament).delete()[1].get(ApplicationDraft._meta.label, 0)
         proofs = delete_proofs(tournament)
-    return Blanked(len(people), drafts, proofs, enquiries, mails)
+    return Blanked(people=len(people), drafts=drafts, proofs=proofs)

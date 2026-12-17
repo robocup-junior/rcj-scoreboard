@@ -283,10 +283,12 @@ class RoleRequiredMixin(TournamentScopedMixin):
     through here (or ``PublicOrMemberMixin`` / the ``documents.portal.TeamPortalMixin``), so an
     archived tournament refuses it after the role check (outsiders still get
     404/403). A write that finds the archive only on its locked tournament row
-    answers the same 423 (``refusing_late_archive``). Only three kinds of view may set
+    answers the same 423 (``refusing_late_archive``). Only four kinds of view may set
     ``allow_when_archived``: one whose POST writes nothing, ``TournamentArchiveView``,
-    whose POST is the archive toggle itself (it must be able to unarchive), and
-    ``VolunteerDataView``, whose POST only withdraws a consent answer there.
+    whose POST is the archive toggle itself (it must be able to unarchive),
+    ``TournamentArchiveDeleteKeptView``, whose POST deletes what an archive kept while
+    deleting personal data was switched off, and ``VolunteerDataView``, whose POST only
+    withdraws a consent answer there.
     """
 
     required_role = ""
