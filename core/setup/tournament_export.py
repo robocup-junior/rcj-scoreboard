@@ -20,6 +20,7 @@ from core.activity.audit import scoped_models
 from core.activity.page import tournament_entries
 from core.csv_safe import csv_safe
 from core.models import Team, User, tournament_tz
+from documents.graphs import overall
 from documents.models import Review, SubmissionImage, SubmissionVersion
 from interviews.models import Interview, InterviewAssignment, InterviewScore
 from interviews.ranking_page import InterviewsTabMixin
@@ -351,10 +352,14 @@ def _people(judged):
 
 
 def _interview_results(tournament):
-    # The Interviews tab of the Ranking page, row for row.
+    # The Interviews tab of the Ranking page, row for row: each league's scoring graph is
+    # evaluated once for all of its interviews.
     interviews = Interview.objects.filter(league__tournament=tournament).select_related("league")
-    for interview in interviews.order_by("league__order", "pk"):
-        for row in InterviewsTabMixin.card(interview.league, interview)["rows"]:
+    league, evaluation = None, None
+    for interview in interviews.order_by("league__order", "league", "pk"):
+        if interview.league != league:
+            league, evaluation = interview.league, overall.evaluate(interview.league)
+        for row in InterviewsTabMixin.card(league, interview, evaluation)["rows"]:
             value = row["value"]
             yield (
                 interview.league.abbrev,

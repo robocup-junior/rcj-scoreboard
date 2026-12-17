@@ -218,10 +218,11 @@ def test_a_file_missing_from_storage_is_skipped_and_listed(tournament, league, s
     submission.submitted_at = timezone.now()
     submission.save()
     submission.record_version()
+    name = gone.file.name
     gone.file.delete(save=False)
     files = export(tournament)
-    assert gone.file.name not in files
-    assert f"- {gone.file.name}\n" in files["README.md"]
+    assert name not in files
+    assert f"- {name}\n" in files["README.md"]
 
 
 def test_only_submitted_interview_scores_are_in_with_the_result(tournament, league):
