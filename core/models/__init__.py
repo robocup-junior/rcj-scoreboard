@@ -308,6 +308,7 @@ audit_register(
 audit_register(
     ApplicationDecision,
     tournament="person__tournament",
+    exclude_fields=["skip_note"],
     mask_fields=["warnings"],
     mask_callable="core.activity.audit.redact_for_audit",
 )

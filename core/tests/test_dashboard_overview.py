@@ -125,12 +125,9 @@ def test_the_publish_table_marks_state_for_the_replace_warning(client, tournamen
     assert 'data-state="internal"' in html and "data-label=" in html
 
 
-def test_each_todo_card_and_settings_card_has_a_real_heading(host_client, tournament):
-    from core.tests.factories import LeagueFactory
-
-    LeagueFactory(tournament=tournament, name="Heading League", abbrev="HLQ")
+def test_the_shared_todo_card_and_settings_card_have_real_headings(host_client, tournament, league):
     html = _dashboard(host_client, tournament)
-    assert re.search(r'<h2 class="panel-title" id="todo-HLQ-title">Heading League', html)
+    assert '<h2 class="panel-title" id="todo-all-title">' in html
     settings = host_client.get(reverse("tournament:edit", kwargs={"slug": tournament.slug}))
     assert re.search(
         r'<h2 class="panel-title" id="settings-basics-title">Basics', settings.content.decode()

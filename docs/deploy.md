@@ -529,6 +529,25 @@ pytest once with `--create-db`.
   and each tournament's approval settings. Mail templates with the new purposes and outbound
   mail of kind `volunteer` stay in the database, with values the old code does not list.
 
+## Notes for the volunteer to-dos release (#721, migration core 0010)
+
+- **Deploy:** core `0010` adds response times, skip notes and timestamps for changes and
+  assignments. It dates existing assignments to the deploy. The scheduled job releases an
+  assignment only if the reply falls due after that time.
+- **Going back:** keep this release's `templates/enquiries/detail.html`. The scheduled job
+  writes staff notes without an author, and the previous template fails on those notes.
+  The previous code can use the new columns because the skip note has a database default.
+  Before removing any columns, you can restore the previous assignee of enquiries that the
+  job released and nobody has since claimed. Run this in `psql` with writes paused:
+
+  ```sql
+  UPDATE core_enquiry SET assignee_id = unassigned_from_id
+  WHERE assignee_id IS NULL AND unassigned_from_id IS NOT NULL;
+  ```
+
+  To remove the columns, add a new migration to the revert PR. Dropping the columns deletes
+  skip notes, change and assignment times, and response time settings.
+
 ## Prometheus metrics
 
 Staff can sign in to Django and open `/metrics/`. Other visitors go to the

@@ -24,11 +24,10 @@ from core.people.models import Person
 from core.people.updates import keep_application, referee_rows, settle_application, shown_state
 from core.scopes import StaffSnapshot, staff_snapshot
 from core.setup.todo import TodoItem, Urgency, build_panel, tournament_todo
-from core.tests.factories import LeagueFactory, UserFactory, make_applicant
+from core.tests.factories import LeagueFactory, UserFactory, group_member, make_applicant
 from core.tests.person_updates_helpers import _apply
 from core.tests.person_updates_helpers import tour as tour
 from core.tests.person_updates_helpers import volunteer as volunteer
-from core.tests.test_approval_rules import group_member
 from soccer.tests.factories import RefereeFactory
 from tests.helpers import make_caller
 
@@ -400,6 +399,9 @@ def test_a_skipped_notice_stays_due_and_says_why_and_whom_it_asks(tournament, ho
 
     notice.refresh_from_db()
     assert notice.notice_state == "skipped"
+    entries = LogEntry.objects.get_for_object(notice)
+    assert any("notice_state" in entry.changes for entry in entries)
+    assert all("skip_note" not in entry.changes for entry in entries)
     mine = _volunteer_items(tournament, host)[_key("notices", notice)]
     theirs = _volunteer_items(tournament, soccer)[_key("notices", notice)]
     assert mine.due == theirs.due == due
@@ -471,7 +473,7 @@ def test_the_migration_dates_earlier_assignments_so_only_later_due_times_free_th
     for enquiry in (overdue, waiting):  # assigned before the migration: no assignment time
         enquiry.assignee = soccer
         enquiry.save(update_fields=["assignee"])
-    migration = importlib.import_module("core.migrations.0009_volunteer_todo")
+    migration = importlib.import_module("core.migrations.0010_volunteer_todo")
 
     migration.date_earlier_assignments(
         MigrationExecutor(connection).loader.project_state().apps, None

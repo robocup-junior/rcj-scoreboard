@@ -351,6 +351,7 @@ def filtered(host_client, public_tournament, monkeypatch):
     ctx = TodoContext.load(public_tournament, staff=StaffSnapshot(everything=True))
     volunteer = ctx.item(
         key=VOLUNTEER,
+        done=False,
         league=None,
         leagues=(rl,),
         stage=None,

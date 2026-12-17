@@ -22,6 +22,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from core.archive import TournamentArchived, lock_tournament
+from core.enquiries.overdue import release_overdue_assignments
 from core.mail.volunteer_texts import acceptance_mails, queue
 from core.models import Tournament
 from core.models.hours import tournament_tz
