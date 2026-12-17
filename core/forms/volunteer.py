@@ -14,7 +14,7 @@ from django.contrib.auth import get_user_model
 
 from core.activity.audit import created_changes, log_bulk
 from core.forms.availability import DAYS_FIELD, AvailabilityFieldsMixin
-from core.forms.dietary import DIETARY_FIELDS, dietary_fields
+from core.forms.dietary import DIETARY_FIELDS, dietary_fields, dietary_section_present
 from core.forms.qualification_fields import QualificationFieldsMixin
 from core.forms.team import PinnedParentUniqueMixin
 from core.mail.models import MailTemplate
@@ -465,7 +465,7 @@ class VolunteerForm(
             del self.fields["tshirt_size"]
         # Dietary requirements: asked by the tournament, and seen only by those who manage the
         # volunteers (``dietary``, the view's check); a form without them leaves them as they are.
-        if tournament.asks_dietary and dietary:
+        if tournament.asks_dietary and dietary and dietary_section_present(self):
             self.fields.update(dietary_fields(own=False))
         else:
             for name in DIETARY_FIELDS:

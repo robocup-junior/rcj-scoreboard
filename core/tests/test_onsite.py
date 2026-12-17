@@ -24,7 +24,7 @@ from core.people.onsite import (
 from core.people.onsite_models import Checkin, CheckinPoint, VoucherIssue
 from core.setup.copy_tournament import copy_setup
 from core.tests.factories import PersonFactory, TournamentFactory
-from core.tests.person_page_helpers import person_url, post_person_page
+from core.tests.person_page_helpers import opened_page, person_url, post_person_page
 from core.tests.retract_helpers import make_volunteer, signed_in
 from tests.helpers import make_caller
 
@@ -262,6 +262,30 @@ def test_only_who_manages_all_volunteers_sees_and_changes_dietary_requirements(t
     post_person_page(host, tour, volunteer, dietary=["halal"])
     volunteer.refresh_from_db()
     assert volunteer.dietary == ["halal"]
+
+
+def test_enabling_dietary_questions_does_not_clear_answers_on_an_open_page(tour, volunteer):
+    host = signed_in(make_caller("host", tour))
+    volunteer.dietary, volunteer.dietary_note = ["vegan"], "No nuts"
+    volunteer.save(update_fields=["dietary", "dietary_note"])
+    tour.asks_dietary = False
+    tour.save(update_fields=["asks_dietary"])
+    page = opened_page(host, tour, volunteer, languages="German")
+    tour.asks_dietary = True
+    tour.save(update_fields=["asks_dietary"])
+
+    assert host.post(person_url(tour, volunteer), page).status_code == 302
+    volunteer.refresh_from_db()
+    assert (volunteer.languages, volunteer.dietary, volunteer.dietary_note) == (
+        "German",
+        ["vegan"],
+        "No nuts",
+    )
+
+    # Clearing every choice omits the multi-select, but the note is still submitted.
+    assert post_person_page(host, tour, volunteer, dietary_note="").status_code == 302
+    volunteer.refresh_from_db()
+    assert (volunteer.dietary, volunteer.dietary_note) == ([], "")
 
 
 def test_turning_check_in_on_copies_the_sites_points_once(public_tournament):
