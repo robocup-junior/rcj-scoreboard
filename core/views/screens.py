@@ -337,6 +337,7 @@ class ScreenConfigDeleteView(_DeleteView):
 
 class ScreenGroupCreateView(_CreateMixin, CreateView):
     open_groups = True
+    template_name = "screens/group_form.html"
     anchor = "#tv-groups"
     model = ScreenGroup
     form_class = ScreenGroupForm
@@ -345,6 +346,7 @@ class ScreenGroupCreateView(_CreateMixin, CreateView):
 
 class ScreenGroupUpdateView(_UpdateMixin, UpdateView):
     open_groups = True
+    template_name = "screens/group_form.html"
     anchor = "#tv-groups"
     model = ScreenGroup
     form_class = ScreenGroupForm

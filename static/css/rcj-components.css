@@ -663,3 +663,12 @@ fieldset:disabled .score-reset { display: none; }
 .tv-fold > summary .text-muted { font-weight: 400; }
 .tv-fold-body { padding: 0 14px 14px; }
 .tv-fold-body .table-wrap { border: 1px solid var(--line); border-radius: 8px; margin: 8px 0 10px; }
+
+/* The Displays forms (templates/screens/_form_page.html): Settings-style cards; the display form puts
+   its live preview card beside them on wide screens, sticking at the top while the fields scroll. */
+.screen-form--preview { display: grid; gap: 0 24px; }
+.screen-form-aside .panel { margin-left: 0; margin-right: 0; }
+@media (min-width: 1100px) {
+  .screen-form--preview { grid-template-columns: minmax(0, 760px) minmax(0, 1fr); align-items: start; }
+  .screen-form-aside { position: sticky; top: 12px; }
+}
