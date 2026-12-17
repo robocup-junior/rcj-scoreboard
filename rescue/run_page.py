@@ -337,6 +337,7 @@ class RescueRunView(CapabilityRequiredMixin, StageScopedMixin, View):
                 # The committee hands a finished run back to the judge (never the seated judge).
                 "can_reopen": Cap.LEAGUE_CONFIGURE in caps
                 and not self.tournament.is_archived
+                and run.stage.stage_type in MAP_STAGE_TYPES
                 and run.status in flow.REOPENABLE,
                 "can_edit": Cap.SCHEDULE_EDIT in caps and not self.tournament.is_archived,
                 "errors": list(errors),

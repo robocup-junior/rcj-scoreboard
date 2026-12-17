@@ -121,7 +121,9 @@
       ? [["Showed up", "5"], ["Points from elements", "40"], ["Stretch points", "45"], ["Score before the multiplier", "90"], ["Evacuation multiplier", "× 2.744"]]
       : ((ctx.s.result || {}).breakdown || []).map((x) => [x.label, num(x.value)]);
     const value = ctx.design ? "112" : sc.pending ? "…" : sc.value == null ? "–" : sc.value;
-    const table = rows.length ? `<table class="rj-lines">${rows.map(([k, v]) => `<tr><td>${ctx.esc(k)}</td><td>${ctx.esc(v)}</td></tr>`).join("")}</table>` : "";
+    const lines = (list) => `<table class="rj-lines">${list.map(([k, v]) => `<tr><td>${ctx.esc(k)}</td><td>${ctx.esc(v)}</td></tr>`).join("")}</table>`;
+    // the build-up to the total comes last; the earlier steps of the rules are one click away
+    const table = !rows.length ? "" : rows.length > 6 ? `${lines(rows.slice(-6))}<details class="rj-steps"><summary>Every step of the rules (${rows.length})</summary>${lines(rows)}</details>` : lines(rows);
     return `<div class="rj-card"><div class="rj-k">${sc.error ? "The server could not score this run" : "Checked by the server"} ✓</div><div class="rj-big" role="status" aria-live="polite" aria-busy="${!!sc.pending}" data-score>${ctx.esc(value)}</div><div class="rj-k">points</div>${sc.error ? `<p class="rj-banner is-bad">${ctx.esc(sc.error)}</p>` : ""}${table}</div>`;
   }
 
@@ -179,7 +181,7 @@
   function captainView(ctx) {
     const ui = ctx.s.ui || {};
     const sc = ctx.s.score || {};
-    const lines = ((ctx.s.result || {}).breakdown || []).slice(0, 8).map((x) => `<li>${ctx.esc(x.label)}: ${ctx.esc(num(x.value))}</li>`).join("");
+    const lines = ((ctx.s.result || {}).breakdown || []).slice(-8).map((x) => `<li>${ctx.esc(x.label)}: ${ctx.esc(num(x.value))}</li>`).join("");
     const left = Math.max(0, Math.ceil(ui.capLeft == null ? 60 : ui.capLeft));
     const agrees = ui.capAgrees;
     const needComment = agrees === false;

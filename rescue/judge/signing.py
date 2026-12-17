@@ -65,7 +65,7 @@ def decode_image(data) -> bytes:
         with Image.open(io.BytesIO(raw)) as image:
             image.verify()
             png, side = image.format == "PNG", max(image.size)
-    except UnidentifiedImageError, OSError, SyntaxError:
+    except UnidentifiedImageError, OSError, SyntaxError, Image.DecompressionBombError:
         png, side = False, 0
     if not png or side > IMAGE_MAX_SIDE:
         raise InvalidSignature("invalid_image", "The signature must be a PNG image.")

@@ -134,7 +134,7 @@
       }).join("");
       const img = `<img class="rj-img" src="${ctx.esc(ctx.run.urls.map_png)}?floor=${z}" alt="The map${(map.floors || 1) > 1 ? `, floor ${z + 1}` : ""}" draggable="false">`;
       layer = `${img}${geo.overlay ? geo.overlay(ctx, map, z) : ""}${chipsHtml}${tiles}`;
-      legend = `<div class="rj-legend"><span>☐ tap = scored ✓</span>${b.league === "line" ? `<span class="rj-legend-frame">Orange frame: current stretch</span>` : ""}</div>`;
+      legend = `<div class="rj-legend"><span class="rj-leg-chip">☐ tap = scored ✓</span><span class="rj-leg-dot">Tap a tile; the number is what is left to score</span>${b.league === "line" ? `<span class="rj-legend-frame">Orange frame: current stretch</span>` : ""}</div>`;
     }
     return `${floorBar(ctx, map, z)}<div class="rj-mapscroll" data-min-pitch="${geo.minPitch}" data-cols="${map.width}"><div class="rj-map" style="aspect-ratio:${w}/${h};--ar:${(w / h).toFixed(4)}">${layer}</div></div>${legend}`;
   }

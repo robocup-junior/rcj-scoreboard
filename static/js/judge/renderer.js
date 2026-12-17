@@ -148,7 +148,7 @@
       const how = M.controlValue(ctx.s, ender, M.controlRow(b, ender, r));
       const ask = (value) => ({ a: "ended", round: r ? r.id : "", how: value });
       const last = M.isLastRound(b, r);
-      html += `<div class="rj-note">The checkpoint was not reached. What happened?</div><div class="rj-col">${last ? "" : btn(ctx, "Robot moved on to the next checkpoint", ask("moved"), "rj-wide", { pressed: how === false })}${btn(ctx, "The run ended here", ask("ended"), "rj-wide", { pressed: how === true })}</div>`;
+      html += `<div class="rj-label rj-gap">The checkpoint was not reached. What happened?</div><div class="rj-col">${last ? "" : btn(ctx, `${how === false ? "✓ " : ""}Robot moved on to the next checkpoint`, ask("moved"), "rj-main rj-wide", { pressed: how === false })}${btn(ctx, `${how === true ? "✓ " : ""}The run ended here`, ask("ended"), "rj-main rj-wide", { pressed: how === true })}</div>`;
     }
     return html;
   }
@@ -281,6 +281,9 @@
     robot: ["The robot is not the one in the photo", "The photo is missing or unreadable"],
   };
   const CHECKS = [["name", "Team name"], ["team", "Team photo"], ["robot", "Robot photo"]];
+  // The photo checks are asked only where the league inspects; a photo that does not exist cannot be confirmed.
+  const checksFor = (run) => CHECKS.filter(([k]) => k === "name" || (run.inspection || {}).state !== "none");
+  const photoMissing = (run, k) => (k === "team" && !run.team_photo) || (k === "robot" && !run.robot_photo);
 
   function photo(url, what) {
     return url ? `<img class="rj-photo" src="${esc(url)}" alt="${esc(what)}">` : `<div class="rj-photo rj-photo-none">No ${esc(what.toLowerCase())} yet</div>`;
@@ -296,6 +299,9 @@
     const st = (ctx.s.start.checks || {})[key];
     const body = checkBody(ctx, key);
     const act = (a) => ({ a, k: key });
+    if (photoMissing(ctx.run, key)) {
+      return `<div class="rj-card is-bad"><h3>${title} ${pill("✕ No photo", "danger")}</h3>${body}<p><b>The run is blocked.</b> Ask the inspection desk to add the photo, then press Check again.</p>${btn(ctx, "Check again", { a: "insp-again" }, "rj-main", { always: true })}</div>`;
+    }
     if (st === "bad") {
       return `<div class="rj-card is-bad"><h3>${title} ${pill("✕ Not correct", "danger")}</h3>${body}<p><b>${esc((ctx.s.start.reasons || {})[key] || "")}</b></p><p><b>The run is blocked.</b> Ask the registration desk to fix it, then press Check again. A judge cannot override this.</p>${btn(ctx, "Check again", act("check-again"), "rj-main", { always: true })}</div>`;
     }
@@ -315,15 +321,17 @@
     const open = i.url ? linkBtn(ctx, "Open the inspection", i.url, "") : "";
     if (i.state === "passed") return `<div class="rj-card is-good"><h3>Inspection ${pill("✓ Passed", "ok")}</h3><p class="rj-note">${esc(i.message || "Set by the inspection desk. You cannot change it.")}</p></div>`;
     const again = btn(ctx, "Check again", { a: "insp-again" }, "rj-main", { always: true });
-    return `<div class="rj-card is-bad"><h3>Inspection ${pill(i.state === "missing" ? "✕ Not inspected" : "✕ Not passed", "danger")}</h3><p><b>${esc(i.message || "The inspection desk has not passed this robot.")}</b></p>${i.blocked ? `<p><b>The run is blocked.</b> Send the team to the inspection desk, then press Check again.</p>` : ""}<div class="rj-row">${again}${open}</div></div>`;
+    const word = i.state === "missing" ? "Not inspected" : "Not passed";
+    return `<div class="rj-card${i.blocked ? " is-bad" : ""}"><h3>Inspection ${pill(`${i.blocked ? "✕" : "⚠"} ${word}`, i.blocked ? "danger" : "warn")}</h3><p><b>${esc(i.message || "The inspection desk has not passed this robot.")}</b></p>${i.blocked ? `<p><b>The run is blocked.</b> Send the team to the inspection desk, then press Check again.</p>` : `<p>This does not block the run.</p>`}<div class="rj-row">${again}${open}</div></div>`;
   }
 
   // Why Advance is off: the first thing the judge has to do, or "" when it is on.
   function advanceBlock(ctx) {
     const checks = ctx.s.start.checks || {};
     const i = ctx.run.inspection || {};
-    if (CHECKS.some(([k]) => checks[k] === "bad") || i.blocked) return "Blocked: fix the red items first.";
-    if (!CHECKS.every(([k]) => checks[k] === "ok")) return "Confirm the team name, the team photo and the robot photo first.";
+    const mine = checksFor(ctx.run);
+    if (mine.some(([k]) => checks[k] === "bad" || photoMissing(ctx.run, k)) || i.blocked) return "Blocked: fix the red items first.";
+    if (!mine.every(([k]) => checks[k] === "ok")) return mine.length > 1 ? "Confirm the team name, the team photo and the robot photo first." : "Confirm the team name first.";
     return "";
   }
 
@@ -331,8 +339,9 @@
     const { run, b, s } = ctx;
     const now = ctx.nowMs();
     const checks = s.start.checks || {};
-    const cards = CHECKS.map(([k, t]) => checkCard(ctx, k, t)).join("");
-    const confirmAll = CHECKS.some(([k]) => checks[k] !== "ok" && checks[k] !== "bad")
+    const mine = checksFor(run);
+    const cards = mine.map(([k, t]) => checkCard(ctx, k, t)).join("");
+    const confirmAll = mine.some(([k]) => checks[k] !== "ok" && checks[k] !== "bad" && !photoMissing(run, k))
       ? btn(ctx, "Confirm all", { a: "check-all" }, "") : "";
     const left = `${fixed(ctx, "st_checks", `<div class="rj-row rj-between"><h2>Check the team</h2>${confirmAll}</div><div class="rj-checks">${cards}${inspectionCard(ctx)}</div>`)}${sectionsHtml(ctx, "start")}`;
     const lim = b.limit;
@@ -361,7 +370,7 @@
     if (!all.length) return "";
     const cur = M.round(b, s);
     const n = all.findIndex((r) => r.id === cur.id);
-    const reach = Object.keys(b.controls).find((id) => !b.controls[id].closes_later && b.controls[id].per === "round");
+    const reach = Object.keys(b.controls).find((id) => b.controls[id].checkpoint);
     const ender = M.closesLater(b);
     const status = (r) => {
       const v = !ctx.design && reach ? M.controlValue(s, reach, r.id) : undefined;
@@ -487,7 +496,7 @@
       const draw = J.pages[page];
       const html = draw ? draw(c) : "";
       if (design) {
-        rootEl.innerHTML = `<div class="rj rj-design"><div class="rj-stage"><div class="rj-dev rj-dev-${device}"><div class="rj-scr">${html}</div></div></div></div>`;
+        rootEl.innerHTML = `<div class="rj rj-design"><div class="rj-stage"><div class="rj-dev rj-dev-${device}"><div class="rj-scr rj-page-${page}">${html}</div></div></div></div>`;
         roving();
         fit();
       } else {
@@ -603,5 +612,5 @@
   }
 
   J.util = { esc, mmss, lateText, elapsed, ended, running, limitReached, dataAttrs };
-  J.Renderer = { create, FIXED, REASONS, elementBody, patchSync };
+  J.Renderer = { create, FIXED, REASONS, elementBody, patchSync, checksFor, photoMissing };
 })(window);

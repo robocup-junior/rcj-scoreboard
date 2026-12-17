@@ -96,7 +96,7 @@ class JudgeDraftView(JudgeJsonView):
     @locks_tournament
     def put(self, request, *args, **kwargs):
         run = self.locked_run()
-        seq = flow.save_draft(run, self.body())
+        seq = flow.save_draft(run, self.body(), bundle.flow_inputs(self.judge_stage))
         return self.ok(saved_at=timezone.now().isoformat(), seq=seq)
 
 
@@ -173,5 +173,7 @@ class JudgeSubmitView(JudgeJsonView):
     @locks_tournament
     def post(self, request, *args, **kwargs):
         run = self.locked_run()
-        result = flow.submit(run, self.body().get("log"), request.user)
+        result = flow.submit(
+            run, self.body().get("log"), request.user, bundle.flow_inputs(self.judge_stage)
+        )
         return self.ok(status=run.status, result=result, next=schedule_url(self.tournament))

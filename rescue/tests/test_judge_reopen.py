@@ -112,3 +112,22 @@ def test_disputed_is_read_from_the_captains_row_for_the_run_page_and_the_runs_li
     assert page.context["disputed"] is True
     runs = client.get(reverse("rescue:stage_runs", kwargs=kwargs))
     assert [r.disputed for r in runs.context["runs"]] == [True]
+
+
+def test_a_simulation_run_cannot_be_reopened(client):
+    from rescue.tests.views_helpers import _simulation_run, _simulation_stage
+
+    world = submitted(client)
+    stage = _simulation_stage(world.tournament)
+    run = _simulation_run(stage, status=RescueRun.Status.SCORED)
+    client.force_login(_member(world.tournament, TournamentMembership.Role.HOST))
+    url = reverse(
+        "rescue:stage_run_reopen",
+        kwargs={
+            "slug": world.tournament.slug,
+            "abbrev": stage.league.abbrev,
+            "pk": stage.pk,
+            "run_pk": run.pk,
+        },
+    )
+    assert client.post(url, {"reason": "x"}).status_code == 404

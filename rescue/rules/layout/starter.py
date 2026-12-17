@@ -87,6 +87,7 @@ def _round_controls(graph: dict, inputs: dict) -> dict:
             "label": "Checkpoint reached",
             "kind": "yesno",
             "per": "round",
+            "checkpoint": True,  # the stretch's own question: the judge screen's round dots follow it
             "fills": fills,
             "when": [
                 {"is": True, "do": [{"op": "advance"}]},

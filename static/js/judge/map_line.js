@@ -13,7 +13,7 @@
   const M = J.Model;
 
   const geo = {
-    minPitch: 110,
+    minPitch: 96,
     aspect: (map) => ({ w: map.width, h: map.length }),
     rect: (map, x, y) => ({ l: x / map.width, t: y / map.length, w: 1 / map.width, h: 1 / map.length }),
     anchor(map, row) {

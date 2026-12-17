@@ -184,3 +184,11 @@ def test_the_maps_hook_scores_a_run_against_the_map_it_is_given():
     assert row.new is None or row.new["score"] != run.score
     (kept,) = rescore.plan(stage, judged=True)
     assert kept.new is not None and kept.new["score"] == run.score
+
+
+def test_a_run_being_judged_is_not_re_scored_before_the_judge_submits_it():
+    stage = rules_stage()
+    run = scored_run(stage)
+    run.status = RescueRun.Status.RUNNING
+    run.save()
+    assert rescore.plan(stage, judged=True) == []

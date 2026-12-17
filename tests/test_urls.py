@@ -84,6 +84,7 @@ EXPECTED_GATES = {
         "interviews:conflict_clear",
     },
     "CapabilityRequiredMixin(LEAGUE_CONFIGURE)": {
+        "rescue:stage_run_reopen",
         "tournament:todo_dismiss",
         "tournament:todo_restore",
         "rescue:stage_create",
@@ -202,9 +203,25 @@ EXPECTED_GATES = {
     },
     # Result staff or the judge seated on the run.
     "CapabilityRequiredMixin(RESULTS_ENTER; has_required_role=JudgeRunViewBase)": {
+        "rescue:stage_run_judge_simulation",
+    },
+    # The Line and Maze judge pages and what they call: result staff or the judge seated on the run.
+    "CapabilityRequiredMixin(RESULTS_ENTER; has_required_role=JudgeRunAccess)": {
         "rescue:stage_run_judge",
         "rescue:stage_run_judge_maze",
-        "rescue:stage_run_judge_simulation",
+        "rescue:stage_run_judge_start",
+        "rescue:stage_run_judge_scoring",
+        "rescue:stage_run_judge_review",
+        "rescue:stage_run_judge_map_png",
+        "rescue:stage_run_judge_team_photo",
+        "rescue:stage_run_judge_robot_photo",
+        "rescue:stage_run_judge_draft",
+        "rescue:stage_run_judge_preview",
+        "rescue:stage_run_judge_advance",
+        "rescue:stage_run_judge_no_show",
+        "rescue:stage_run_judge_sign",
+        "rescue:stage_run_judge_unsign_captain",
+        "rescue:stage_run_judge_submit",
     },
     "CapabilityRequiredMixin(RESULTS_ENTER; sport=soccer)": {
         "soccer:results_entry",

@@ -67,7 +67,9 @@ class Row:
 
 def _runs(stage):
     runs = RescueRun.objects.filter(stage=stage).select_related("team", "map", "rule_version")
-    return runs.exclude(status__in=RescueRun.UNPLAYED_STATUSES).order_by("start_time", "id")
+    # A run being judged (Running) has no result yet: its score stays until the judge submits it.
+    unplayed = (*RescueRun.UNPLAYED_STATUSES, RescueRun.Status.RUNNING)
+    return runs.exclude(status__in=unplayed).order_by("start_time", "id")
 
 
 def stale_count(stage) -> int:

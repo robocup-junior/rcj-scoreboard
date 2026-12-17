@@ -353,3 +353,14 @@ def test_compute_from_inputs_scores_under_the_current_version_and_stores_a_v2_lo
     with pytest.raises(InvalidJudgeLog):
         service.compute_from_inputs(run, {"v": 2, "inputs": {"in_stretches": {"cp:9": {}}}})
     assert run.status == RescueRun.Status.PENDING  # nothing was written
+
+
+@pytest.mark.django_db
+def test_an_answer_to_a_question_that_scores_nothing_is_kept_and_does_not_refuse_the_log():
+    stage = _run_stage()
+    run = RescueRunFactory(
+        stage=stage, map=RescueMapFactory(stage=stage, definition=_map_with_two_checkpoints())
+    )
+    log = {"v": 2, "controls": {"ctl_1": {"run": True}}, "clock": {"seconds": 60}}
+    stored = service.compute_from_inputs(run, log)["judge_log"]
+    assert stored["controls"] == {"ctl_1": {"run": True}}

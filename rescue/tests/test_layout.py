@@ -159,3 +159,11 @@ def test_a_control_that_fills_a_missing_field_is_a_must_fix():
     layout = starter(maze())
     layout["controls"] = {"c": {"fills": {"input": "in_victims"}, "when": []}}
     assert "control-fills" in codes(layout, maze(), MUST)
+
+
+def test_a_line_graph_is_a_rule_version_of_its_own_because_its_starter_has_scoring_controls():
+    from rescue.rules.models import content_hash, version_hash
+
+    line = next(e for e in ENTRIES if e["name"] == "Rescue Line 2026")["definition"]
+    assert version_hash(line, {}) != content_hash(line)  # not the version rows written before them
+    assert version_hash(line, starter(line)) == version_hash(line, {})

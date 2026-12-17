@@ -28,7 +28,7 @@
   // --- state the page adds to the log ---------------------------------------------------------
 
   const rounds = M.rounds(bundle);
-  const reach = Object.keys(bundle.controls).find((id) => !bundle.controls[id].closes_later && bundle.controls[id].per === "round");
+  const reach = Object.keys(bundle.controls).find((id) => bundle.controls[id].checkpoint);
   // The stretch the judge is on: the first one the checkpoint question has not been answered for.
   const open = rounds.find((r) => !reach || M.controlValue(state, reach, r.id) == null);
   state.round = (open || rounds[rounds.length - 1] || {}).id || null;
@@ -372,7 +372,7 @@
         return;
       }
       case "check-all": {
-        const edits = ["name", "team", "robot"].filter((k) => (state.start.checks[k] || "") !== "bad" && state.start.checks[k] !== "ok").flatMap((k) => checkEdits(k, "ok"));
+        const edits = J.Renderer.checksFor(run).map(([k]) => k).filter((k) => state.start.checks[k] !== "bad" && state.start.checks[k] !== "ok" && !J.Renderer.photoMissing(run, k)).flatMap((k) => checkEdits(k, "ok"));
         if (edits.length) setChecks(edits, "All checks: correct");
         return;
       }

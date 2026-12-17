@@ -201,13 +201,16 @@ def score_log(run, log: dict, graph: dict, layout: dict) -> dict:
     rule set holds, or rules not saved yet: the editor's "Try it"). ``InvalidJudgeLog`` for a log
     that does not fit the layout or the map. Writes nothing."""
     cleaned = judge_log.clean(log)
+    # A question that fills nothing and has no rule beyond *advance* is not in the version's layout
+    # (it scores nothing): its answers are kept in the log and left out of the score.
+    scoring_controls = {k: v for k, v in cleaned["controls"].items() if k in layout["controls"]}
     values = build_values(
         layout,
         graph,
         _normalized_map(run),
         cleaned["inputs"],
         clock=cleaned["clock"].get("seconds"),
-        controls=cleaned["controls"],
+        controls=scoring_controls,
         entry=wanted_variant(run.stage) == "entry",
     )
     return _scored(run, graph, values, {**cleaned, **judge_log.server_part(run.judge_log)})

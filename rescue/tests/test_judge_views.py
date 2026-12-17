@@ -264,3 +264,13 @@ def test_a_started_clock_with_no_team_present_is_no_obstacle_to_a_draft(client):
 
 def test_the_last_event_number_is_the_highest_even_out_of_order():
     assert flow.last_seq({"events": [{"seq": 3}, {"seq": 1}, {"seq": True}, {}, {"seq": "9"}]}) == 3
+
+
+def test_a_draft_from_a_tablet_that_never_saw_advance_keeps_what_advance_counted(client):
+    world = JudgedRun(client)
+    run = world.run
+    run.judge_log = {"v": 2, "start": {"advanced": True}, "inputs": {"in_showed": True}}
+    run.status = RUNNING
+    run.save()
+    flow.save_draft(run, {"v": 2, "inputs": {}}, ["in_showed"])
+    assert saved(world.refresh())["inputs"]["in_showed"] is True

@@ -22,7 +22,7 @@ from rescue.models import RescueRun
 from rescue.rules.rescore import REASON_MAX
 from rescue.run_page import run_url
 from rescue.run_writes import lock_run
-from rescue.views.guards import _require_rescue_stage, _require_run_stage
+from rescue.views.guards import _require_map_stage, _require_rescue_stage
 
 
 def reopen(run, user, reason: str) -> None:
@@ -64,7 +64,7 @@ class RescueRunReopenView(CapabilityRequiredMixin, StageScopedMixin, View):
 
     @locks_tournament
     def post(self, request, *args, **kwargs):
-        stage = _require_run_stage(_require_rescue_stage(self.stage))
+        stage = _require_map_stage(_require_rescue_stage(self.stage))
         run = lock_run(stage, kwargs["run_pk"])
         try:
             reopen(run, request.user, request.POST.get("reason", ""))

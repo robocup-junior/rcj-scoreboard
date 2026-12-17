@@ -33,7 +33,7 @@ import hashlib
 import json
 from dataclasses import dataclass, field
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 
 from core.rule_graph.catalogue import list_fields
 from rescue.rules import library
@@ -130,6 +130,8 @@ def read(data) -> dict:
         )
     pages = data.get("pages", {})
     if not isinstance(pages, dict) or not pages.keys() <= set(PAGES):
+        raise ScreenFormatError("The judge screen's pages are malformed.")
+    if not all(body is None or isinstance(body, dict) for body in pages.values()):
         raise ScreenFormatError("The judge screen's pages are malformed.")
     sections = {}
     for page, body in pages.items():
@@ -322,7 +324,11 @@ def for_stage(stage):
     if (
         not stage.league.tournament.is_archived
     ):  # an archived tournament is read-only, even to a GET
-        row.save()
+        try:
+            with transaction.atomic():
+                row.save()
+        except IntegrityError:  # another judge opened the stage's first screen at the same moment
+            return RescueJudgeScreen.objects.select_related("template").get(stage=stage)
     return row
 
 

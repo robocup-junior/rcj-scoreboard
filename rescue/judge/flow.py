@@ -87,7 +87,7 @@ def _write(run, log: dict, *fields: str, quiet: bool = False) -> None:
         run.save(update_fields=["judge_log", *fields])
 
 
-def save_draft(run, raw) -> int:
+def save_draft(run, raw, flow_inputs=()) -> int:
     """Store the browser's log (``raw``) as the run's draft and return the stored event number.
 
     Only the browser's sections are taken (``log.clean``); the server's stay as they were, and
@@ -107,6 +107,8 @@ def save_draft(run, raw) -> int:
     new["start"] = {k: v for k, v in new["start"].items() if k != "advanced"}
     if old["start"].get("advanced"):
         new["start"]["advanced"] = True
+        # What Advance counted (Showed up) is the server's: a tablet that never saw it keeps it.
+        new["inputs"] = {**new["inputs"], **dict.fromkeys(flow_inputs, True)}
     merged = {**old, **new}
     if merged != run.judge_log:
         _write(run, merged, quiet=True)
@@ -165,7 +167,7 @@ def result_of(run, log: dict) -> dict:
     }
 
 
-def submit(run, raw, user) -> dict:
+def submit(run, raw, user, flow_inputs=()) -> dict:
     """Score ``raw`` (the browser's final log) with the stage's rules, store the result with the
     server's ``submitted`` mark and lock the run: Signed when the captain signed (agreeing or
     not: a disagreement is *Disputed*), Scored when the captain could not. Returns the result."""
@@ -188,6 +190,8 @@ def submit(run, raw, user) -> dict:
             "and ask the captain to sign again.",
         )
     cleaned["start"] = {**cleaned["start"], "advanced": old["start"].get("advanced", True)}
+    if cleaned["start"]["advanced"]:
+        cleaned["inputs"] = {**cleaned["inputs"], **dict.fromkeys(flow_inputs, True)}
     fields = compute_from_inputs(run, cleaned)
     log = fields["judge_log"]
     if "rescored" in old:
