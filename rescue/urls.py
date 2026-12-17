@@ -195,18 +195,18 @@ urlpatterns = [
         name="stage_rescore",
     ),
     path(
-        "leagues/<str:abbrev>/rescue/stages/<int:pk>/element-types/",
+        "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/element-types/",
         element_views.StageElementTypesView.as_view(),
-        name="stage_element_types",
+        name="stage_map_element_types",
     ),
     path(
-        "leagues/<str:abbrev>/rescue/stages/<int:pk>/element-types/new/",
+        "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/element-types/new/",
         element_views.StageElementTypeEditView.as_view(),
-        name="stage_element_type_new",
+        name="stage_map_element_type_new",
     ),
     path(
-        "leagues/<str:abbrev>/rescue/stages/<int:pk>/element-types/<int:element>/",
+        "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/element-types/<int:element>/",
         element_views.StageElementTypeEditView.as_view(),
-        name="stage_element_type_edit",
+        name="stage_map_element_type_edit",
     ),
 ]

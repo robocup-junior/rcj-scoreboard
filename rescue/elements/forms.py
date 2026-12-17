@@ -1,4 +1,4 @@
-"""The element type form (spec D61 to D64): one form for the site library and a tournament's copies.
+"""The element type form (spec D61 to D64): one form for the site library and a stage's types.
 
 Three cards: Type (name, group), On the map (icon, colour, placement, with the type on an example
 tile), In the rules (link to a rule set input with the values it fixes, role, effects, hand fields).
@@ -11,7 +11,7 @@ not on the form (:func:`rescue.elements.schema.effects_for`, :func:`roles_for`, 
 off, with the reason, while the placement says otherwise (rescue_element_form.js).
 
 Call (group): the group is the pick list of this league's groups in the same place (the site library,
-or the tournament's copies) with a "New group..." row; picking it shows a text box, and its text
+or the stage's types) with a "New group..." row; picking it shows a text box, and its text
 becomes the group. The group is plain text in the type, so a group exists as long as a type is in it.
 
 Call (icon upload): a file is read by its content (:mod:`rescue.elements.icons_upload`: PNG or
@@ -127,8 +127,8 @@ def _hand_fields(raw: str) -> list[dict]:
 
 
 class ElementTypeForm(forms.Form):
-    """Create or edit ``row`` (a new :class:`RescueElementType` with ``league`` and, for a tournament,
-    ``tournament`` set, or a stored one). ``save()`` writes it."""
+    """Create or edit ``row`` (a new :class:`RescueElementType` with ``league`` and, for a stage,
+    ``stage`` set, or a stored one). ``save()`` writes it."""
 
     name = forms.CharField(
         max_length=NAME_MAX, widget=forms.TextInput(attrs={"class": "form-control"})
@@ -187,7 +187,9 @@ class ElementTypeForm(forms.Form):
         self.is_new = row.pk is None
         if self.is_new:
             self.fields["name"].widget.attrs["autofocus"] = True
-        self.choices = library.link_choices(row.league, row.tournament)
+        self.choices = library.link_choices(
+            row.league, row.stage.league.tournament if row.stage_id else None
+        )
         self.fields["icon"].choices = self._icon_choices(doc.get("icon"))
         self.fields["group"].widget.choices = self._group_choices()
         self.fields["link_input"].choices = self._link_choices(doc.get("link"))
@@ -259,7 +261,7 @@ class ElementTypeForm(forms.Form):
 
     def _group_choices(self) -> list[tuple[str, str]]:
         names = RescueElementType.objects.filter(
-            tournament=self.row.tournament, league=self.row.league
+            stage=self.row.stage, league=self.row.league
         ).values_list("group", flat=True)
         groups = sorted({g for g in names if g} | {self.doc.get("group", "")} - {""})
         return [("", "No group"), *[(g, g) for g in groups], (NEW_GROUP, "New group...")]
@@ -393,7 +395,7 @@ class ElementTypeForm(forms.Form):
             **{name: bool(data.get(f"effect_{name}")) for name in self.effect_names},
         }
         return {
-            "id": old.get("id") or library.free_id(data["name"], league, row.tournament),
+            "id": old.get("id") or library.free_id(data["name"], league, row.stage),
             "name": data["name"].strip(),
             "group": data["group"],
             "league": league,
@@ -448,7 +450,7 @@ class ElementTypeForm(forms.Form):
             self.add_error(None, str(error))
         else:
             taken = RescueElementType.objects.filter(
-                tournament=self.row.tournament,
+                stage=self.row.stage,
                 league=self.cleaned_doc["league"],
                 group=self.cleaned_doc["group"],
                 name__iexact=self.cleaned_doc["name"],

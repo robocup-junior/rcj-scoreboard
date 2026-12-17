@@ -1,6 +1,6 @@
 """Scoring a Rescue run with its stage's rule set.
 
-``ensure_stage_rules`` gives a run stage its tournament copy of the matching library rule set
+``ensure_stage_rules`` gives a run stage its tournament copy of the matching library rule set and its own copies of the element library
 (called when the stage is made, never while scoring). ``score_run`` turns a judge payload into the
 fields to store on the run; ``rescore`` does the same from the stored judge log.
 """
@@ -117,10 +117,10 @@ def ensure_stage_rules(stage) -> RescueStageRules | None:
         tournament=tournament, source=site, archived=False
     ).first() or library.copy_one(site, tournament)
     link, made = RescueStageRules.objects.get_or_create(stage=stage, defaults={"rule_set": copy})
-    if made:  # a new stage (or a new league type): its tournament gets the element library's copies
+    if made:  # a new stage (or a new league type): it gets its own copies of the element library
         from rescue.elements import copies
 
-        copies.provision(tournament, stage.stage_type)
+        copies.provision(stage)
     return link
 
 
