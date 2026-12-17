@@ -16,7 +16,7 @@ from django.views.generic import TemplateView
 from core.archive import lock_tournament
 from core.enquiries import access, imap, service
 from core.enquiries.forms import EnquiryMailboxForm, EnquiryUpdateForm, MessageForm
-from core.enquiries.mailboxes import accounts, live_readers, mailbox_of
+from core.enquiries.mailboxes import accounts_for, live_readers, mailbox_of
 from core.enquiries.models import Enquiry, EnquiryMailbox
 from core.mixins import CapabilityRequiredMixin
 from core.people.checklist import step_label
@@ -76,7 +76,7 @@ class EnquiryListView(CapabilityRequiredMixin, TemplateView):
         ctx.update(
             tabs=tabs,
             status=status,
-            enquiries=list(rows[:PAGE]),
+            enquiries=list(rows.order_by("-last_message_at", "-id")[:PAGE]),
             total=total,
             page=PAGE,
             filtered=bool(query or category or assigned),
@@ -99,10 +99,13 @@ class EnquiryDetailView(CapabilityRequiredMixin, TemplateView):
     template_name = "enquiries/detail.html"
     required_caps = Cap.VOLUNTEERS_MANAGE
 
-    def _enquiry(self) -> Enquiry:
+    def _enquiry(self, *, for_update=False) -> Enquiry:
+        visible = access.visible(self.tournament, self.staff)
+        if for_update:
+            # Delivery may change status and awaits_staff outside the tournament lock.
+            visible = visible.select_for_update(of=("self",))
         enquiry = (
-            access.visible(self.tournament, self.staff)
-            .select_related("assignee", "unassigned_from", "person", "tournament")
+            visible.select_related("assignee", "unassigned_from", "person", "tournament")
             .filter(pk=self.kwargs["pk"])
             .first()
         )
@@ -144,7 +147,7 @@ class EnquiryDetailView(CapabilityRequiredMixin, TemplateView):
         reply = None
         with transaction.atomic():
             lock_tournament(self.tournament.pk)
-            enquiry = self._enquiry()
+            enquiry = self._enquiry(for_update=action == "update")
             if action == "update":
                 form = EnquiryUpdateForm(request.POST, instance=enquiry)
                 if not form.is_valid():
@@ -161,14 +164,19 @@ class EnquiryDetailView(CapabilityRequiredMixin, TemplateView):
                 form = self._reply_form(enquiry, request.POST)
                 if not form.is_valid():
                     return self._page(enquiry, reply_form=form)
-                reply = service.queue_reply(enquiry, request.user, form.cleaned_data["body"])
+                reply = service.queue_reply(
+                    enquiry,
+                    request.user,
+                    form.cleaned_data["body"],
+                    resolve=action == "reply_resolve",
+                )
         if reply is not None:
-            if service.deliver_reply(reply, resolve=action == "reply_resolve"):
+            if service.deliver_reply(reply):
                 messages.success(request, f"Sent the reply to {enquiry.from_email}.")
             else:
                 messages.error(
                     request,
-                    "The reply was not sent: the e-mail server refused it. It is kept here, "
+                    "The reply was not sent. It is kept here, "
                     "marked as not sent. To try again, write the reply again.",
                 )
         if not access.visible(self.tournament, self.staff).filter(pk=enquiry.pk).exists():
@@ -190,15 +198,16 @@ class EnquiryMailboxView(CapabilityRequiredMixin, TemplateView):
 
     def _page(self, form=None):
         mailbox = self._mailbox()
-        shared = [
-            row for row in live_readers(mailbox.address) if row.tournament_id != self.tournament.pk
-        ]
+        allowed = accounts_for(self.tournament.pk)
+        selected = mailbox.address in allowed
+        shared = live_readers(mailbox.address) if selected else []
         return self.render_to_response(
             self.get_context_data(
                 form=form or EnquiryMailboxForm(instance=mailbox),
-                mailbox=mailbox,
-                shared=shared if mailbox.address else [],
-                configured=bool(accounts()),
+                mailbox=mailbox if selected else None,
+                shared=[row for row in shared if row.tournament_id != self.tournament.pk],
+                configured=bool(allowed),
+                revoked=bool(mailbox.address) and not selected,
                 who_sees=access.WHO_SEES,
             )
         )
@@ -211,9 +220,15 @@ class EnquiryMailboxView(CapabilityRequiredMixin, TemplateView):
             return self._test(request)
         with transaction.atomic():
             lock_tournament(self.tournament.pk)
-            form = EnquiryMailboxForm(request.POST, instance=self._mailbox())
+            mailbox = self._mailbox()
+            previous = mailbox.address
+            form = EnquiryMailboxForm(request.POST, instance=mailbox)
             if not form.is_valid():
                 return self._page(form)
+            if mailbox.address != previous:
+                mailbox.last_checked_at = None
+                mailbox.last_fetched = mailbox.set_aside = 0
+                mailbox.last_error = mailbox.set_aside_reason = ""
             form.save()
         messages.success(request, "Saved the enquiry mailbox.")
         return redirect(self.url("tournament:mail_enquiry_mailbox"))
@@ -222,11 +237,11 @@ class EnquiryMailboxView(CapabilityRequiredMixin, TemplateView):
         """Sign in to the saved mailbox and count its unread e-mails. Nothing is stored and no
         e-mail is marked read."""
         mailbox = self._mailbox()
-        account = accounts().get(mailbox.address)
+        account = accounts_for(self.tournament.pk).get(mailbox.address)
         if not mailbox.address:
             messages.error(request, "Choose a mailbox and save first.")
         elif account is None:
-            messages.error(request, "The deployment has no sign-in for this mailbox.")
+            messages.error(request, "This mailbox is unavailable for this tournament.")
         else:
             try:
                 with imap.open_mailbox(account) as opened:

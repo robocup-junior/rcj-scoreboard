@@ -22,6 +22,7 @@
 {% endif %}
 {% if rows %}
 {% timezone tournament.timezone %}
+<p class="small text-muted">All times in {{ tournament.timezone }}.</p>
 <div class="table-wrap">
   <table class="table table-sm align-middle stack onsite-list">
     <thead>
@@ -77,14 +78,16 @@
             <button class="btn btn-sm btn-outline-primary" type="submit" name="action" value="voucher">Give voucher</button>
             {% endif %}
           </form>
-          {% else %}
+          {% elif desk %}
           <span class="small text-muted">After {{ desk.name }}</span>
+          {% else %}
+          <span class="small text-muted">No registration point</span>
           {% endif %}
         </td>
         {% endif %}
         {% if no_show_offered %}
         <td class="text-end stack-actions" data-label="">
-          {% if row.no_show %}<a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:application_delete' slug=tournament.slug pk=row.person.pk %}?kind=no_show">Did not show up</a>{% endif %}
+          {% if row.person.pk in no_show_ids %}<a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:application_delete' slug=tournament.slug pk=row.person.pk %}?kind=no_show">Delete application as no-show</a>{% endif %}
         </td>
         {% endif %}
       </tr>
@@ -98,9 +101,7 @@
 {% else %}
 <p class="small text-muted">No accepted volunteers yet.</p>
 {% endif %}
-{% if no_show_offered %}
-<p class="small text-muted">Who never arrived gets a <em>Did not show up</em> button in the row. Nobody is marked without you.</p>
-{% elif tournament.checkin_enabled %}
-<p class="small text-muted">From the second day, who never arrived gets a <em>Did not show up</em> button in the row. Nobody is marked without you.</p>
+{% if tournament.checkin_enabled %}
+<p class="small text-muted">From the second day, you can delete the application of a volunteer who never arrived or helped. You’ll be asked to confirm. Deletion is permanent.</p>
 {% endif %}
 {% endif %}

@@ -39,6 +39,8 @@ class Box:
         self.flagged = set()
         self.signed_in = 0
         self.error = None
+        self.refuse_seen = False
+        self.uidvalidity = b"47"
 
     def unread(self):
         return [uid for uid in self.mails if uid not in self.read]
@@ -47,15 +49,22 @@ class Box:
 class Server:
     """Stands in for ``imaplib.IMAP4_SSL``. A mailbox signs in with its address as user name."""
 
-    def __init__(self, settings):
+    def __init__(self, settings, tournament):
         self.settings = settings
+        self.tournament = tournament
         self.boxes = {}
         settings.ENQUIRY_MAILBOXES = {}
 
-    def box(self, address, *mails):
+    def box(self, address, *mails, readers=None):
+        if readers is None:
+            readers = [self.tournament]
         self.settings.ENQUIRY_MAILBOXES = {
             **self.settings.ENQUIRY_MAILBOXES,
-            address: {"host": "imap.example.org", "password": SECRET},
+            address: {
+                "host": "imap.example.org",
+                "password": SECRET,
+                "tournament_ids": [t.pk for t in readers],
+            },
         }
         self.boxes[address] = Box(mails)
         return self.boxes[address]
@@ -82,6 +91,10 @@ class _Connection:
     def select(self, folder):
         return "OK", [b"1"]
 
+    def response(self, code):
+        assert code == "UIDVALIDITY"
+        return code, [self.box.uidvalidity]
+
     def uid(self, command, *args):
         if command == "SEARCH":
             flagged = {("UNSEEN", "UNFLAGGED"): False, ("UNSEEN", "FLAGGED"): True}[args[1:]]
@@ -93,6 +106,8 @@ class _Connection:
             raw = self.box.mails[uid]
             return "OK", [(f"{uid} (UID {uid} BODY[]<0> {{{len(raw)}}}".encode(), raw), b")"]
         if command == "STORE":
+            if args[2] == "(\\Seen)" and self.box.refuse_seen:
+                return "NO", [SECRET.encode()]
             {"(\\Seen)": self.box.read, "(\\Flagged)": self.box.flagged}[args[2]].add(uid)
             return "OK", [b""]
         raise AssertionError(command)
@@ -102,8 +117,8 @@ class _Connection:
 
 
 @pytest.fixture
-def server(monkeypatch, settings):
-    fake = Server(settings)
+def server(monkeypatch, settings, tournament):
+    fake = Server(settings, tournament)
     monkeypatch.setattr(imap.imaplib, "IMAP4_SSL", fake.connect)
     return fake
 
@@ -200,10 +215,36 @@ def test_an_email_is_stored_once_also_when_the_mailbox_still_lists_it(server, to
     assert out == f"{ADDRESS}: 0 stored\n"
 
 
+def test_read_flag_failure_retries_without_duplicating_mail_without_an_id(server, tournament, host):
+    row = _reads(tournament)
+    raw = b"From: ada@example.org\r\nSubject: Registration\r\n\r\nCan I register?"
+    box = server.box(ADDRESS, raw)
+    box.refuse_seen = True
+
+    first = _fetch()
+    row.refresh_from_db()
+    assert row.last_error and row.last_error in first and SECRET not in first
+    assert row.last_fetched == 1 and box.unread() == ["1"]
+    box.refuse_seen = False
+    _fetch()
+    assert not box.unread()
+    enquiry = Enquiry.objects.get()
+    assert enquiry.messages.get().by_email
+    _answered(enquiry, host)
+    assert "In-Reply-To" not in mail.outbox[-1].extra_headers
+
+    # A new folder generation may reuse a UID. Even identical text can be a new e-mail.
+    box.uidvalidity = b"48"
+    box.read.clear()
+    _fetch()
+    assert Enquiry.objects.count() == 2
+
+
 def test_an_answer_to_our_reply_lands_on_its_enquiry_whatever_it_says(server, tournament, host):
     _reads(tournament)
+    server.box(ADDRESS)
     enquiry = _asked(tournament)
-    service.deliver_reply(service.queue_reply(enquiry, host, "Behind the hall."), resolve=True)
+    service.deliver_reply(service.queue_reply(enquiry, host, "Behind the hall.", resolve=True))
     ours = mail.outbox[-1].extra_headers["Message-ID"]
     # From another address and under another subject: only the signed Message-ID counts.
     server.box(
@@ -239,6 +280,7 @@ def test_a_reply_sent_again_from_outgoing_keeps_its_thread_id_and_the_answer_joi
 ):
     settings.PUBLIC_BASE_URL = "https://scoreboard.example"
     _reads(tournament)
+    server.box(ADDRESS)
     enquiry = _asked(tournament)
     first = _answered(enquiry, host)
     row = enquiry.messages.last().outbound
@@ -274,6 +316,7 @@ def test_an_email_that_only_claims_to_answer_opens_a_new_enquiry(server, tournam
     """The subject and the sender of the first enquiry, and a Message-ID we never signed: none
     of it writes into an enquiry."""
     _reads(tournament)
+    server.box(ADDRESS)
     first = _asked(tournament)
     enquiry = _asked(tournament)
     ours = _answered(enquiry, host)
@@ -331,7 +374,7 @@ def test_a_shared_mailbox_gives_an_unknown_sender_to_the_tournament_that_takes_t
 ):
     for one, takes in zip(sharing, takers, strict=True):
         _reads(one, takes_unknown_senders=takes)
-    box = server.box(ADDRESS, _mail())
+    box = server.box(ADDRESS, _mail(), readers=sharing)
 
     _fetch()
 
@@ -347,11 +390,13 @@ def test_a_shared_mailbox_gives_a_volunteer_and_an_answer_to_their_own_tournamen
     _reads(later, takes_unknown_senders=True)
     volunteer = make_applicant(tournament=here, email="vera@example.org")
     asked_here = _asked(here)
+    server.box(ADDRESS, readers=sharing)
     ours = _answered(asked_here, host)
     server.box(
         ADDRESS,
         _mail("Vera <vera@example.org>", "Shift", "Can I swap my shift?"),
         _mail("Ada <ada@example.org>", "Re: Parking", "Thanks.", answers=ours),
+        readers=sharing,
     )
 
     _fetch()
@@ -362,19 +407,34 @@ def test_a_shared_mailbox_gives_a_volunteer_and_an_answer_to_their_own_tournamen
     assert not Enquiry.objects.filter(tournament=later).exists()
 
 
-def test_an_answer_to_a_tournament_that_does_not_read_the_mailbox_does_not_join(
-    server, tournament, host
-):
-    other = TournamentFactory()
+def test_a_signed_answer_cannot_be_rerouted_when_a_mailbox_changes_hands(server, sharing, host):
+    here, other = sharing
+    _reads(here)
     _reads(other)
-    elsewhere = _asked(tournament)  # this tournament reads another mailbox, or none
-    ours = _answered(elsewhere, host)
-    server.box(ADDRESS, _mail(answers=ours))
+    server.box(ADDRESS)
+    enquiry = _asked(here)
+    ours = _answered(enquiry, host)
+    box = server.box(ADDRESS, _mail(answers=ours), readers=[other])
 
     _fetch()
 
-    assert elsewhere.messages.count() == 2
-    assert Enquiry.objects.get(tournament=other).unknown_sender
+    assert enquiry.messages.count() == 2
+    assert not Enquiry.objects.filter(tournament=other).exists()
+    assert box.unread() == ["1"] and box.flagged == {"1"}
+
+
+def test_only_approved_readers_can_receive_new_mail_or_see_fetch_results(server, sharing):
+    here, later = sharing
+    _reads(here, takes_unknown_senders=False)
+    stale = _reads(later)
+    make_applicant(tournament=later, email="sam@elsewhere.example")
+    server.box(ADDRESS, _mail(), _mail("New <new@example.org>"))
+
+    _fetch()
+
+    assert list(Enquiry.objects.values_list("tournament_id", flat=True)) == [here.pk, here.pk]
+    stale.refresh_from_db()
+    assert stale.last_checked_at is None
 
 
 def test_only_the_text_of_an_email_is_kept_and_shown_as_text(server, tournament, host_client):
@@ -432,11 +492,11 @@ def test_an_email_that_cannot_be_stored_is_set_aside_counted_and_not_tried_again
     box = server.box(ADDRESS, poison, _mail(subject="Parking"))
     tried, cannot_store = [], {poison}
 
-    def receive(address, raw):
+    def receive(address, raw, *, uid_key):
         tried.append(raw)
         if raw in cannot_store:
             raise ValueError(f"cannot store {SECRET}")
-        return inbound.receive(address, raw)
+        return inbound.receive(address, raw, uid_key=uid_key)
 
     monkeypatch.setattr("core.management.commands.fetch_enquiry_mail.receive", receive)
 
@@ -475,7 +535,7 @@ def test_a_mailbox_that_fails_does_not_stop_the_next_one_and_is_noted(
     broken = _reads(tournament, "broken@example.org")
     working = _reads(other, "working@example.org")
     server.box("broken@example.org", _mail()).error = error
-    server.box("working@example.org", _mail())
+    server.box("working@example.org", _mail(), readers=[other])
 
     out = _fetch()
 
@@ -509,14 +569,56 @@ def test_an_archived_tournaments_mailbox_is_not_read(server, tournament):
     assert not Enquiry.objects.exists()
 
 
-def test_a_mailbox_without_a_sign_in_in_the_deployment_says_so(server, tournament):
-    row = _reads(tournament, "unknown@example.org")
+def test_an_empty_address_cannot_turn_a_disabled_mailbox_on(server, tournament):
+    _reads(tournament, "")
+    box = server.box("", _mail())
 
-    out = _fetch()
+    _fetch()
 
+    assert box.signed_in == 0 and not Enquiry.objects.exists()
+
+
+@pytest.mark.parametrize("ids", [None, [], "1", [True], ["1"], ["*"]])
+def test_an_absent_or_invalid_allowlist_cannot_enable_a_saved_address(
+    server, tournament, settings, ids, host_client
+):
+    box = server.box(ADDRESS, _mail())
+    _reads(tournament)
+    config = settings.ENQUIRY_MAILBOXES[ADDRESS]
+    if ids is None:
+        del config["tournament_ids"]
+    else:
+        config["tournament_ids"] = ids
+
+    _fetch()
+
+    assert box.signed_in == 0
+    assert not Enquiry.objects.exists()
+    url = reverse("tournament:mail_enquiry_mailbox", kwargs={"slug": tournament.slug})
+    page = host_client.get(url)
+    assert page.context["revoked"] and ADDRESS not in page.content.decode()
+
+
+def test_a_different_tournament_cannot_choose_test_or_use_a_revoked_address(
+    server, tournament, host_client, host
+):
+    box = server.box(ADDRESS, _mail(), readers=[TournamentFactory()])
+    url = reverse("tournament:mail_enquiry_mailbox", kwargs={"slug": tournament.slug})
+    assert ADDRESS not in host_client.get(url).content.decode()
+    host_client.post(url, {"address": ADDRESS, "takes_unknown_senders": "on"})
+    assert not EnquiryMailbox.objects.filter(tournament=tournament).exists()
+
+    # Revocation must also apply to a selection made before the deployment changed.
+    row = _reads(tournament, takes_unknown_senders=False)
+    assert ADDRESS not in host_client.get(url).content.decode()
+    host_client.post(url, {"address": ADDRESS, "takes_unknown_senders": "on"})
     row.refresh_from_db()
-    assert "The deployment has no sign-in for this mailbox" in out
-    assert "The deployment has no sign-in for this mailbox" in row.last_error
+    assert not row.takes_unknown_senders
+    host_client.post(url, {"action": "test"})
+    _fetch()
+    assert box.signed_in == 0 and not Enquiry.objects.exists()
+    _answered(_asked(tournament), host)
+    assert "Reply-To" not in mail.outbox[-1].extra_headers
 
 
 def _everything_stored() -> str:
@@ -532,10 +634,13 @@ def test_the_mailbox_password_is_nowhere_a_person_or_a_log_could_read_it(
     caplog.set_level(logging.DEBUG)
     url = reverse("tournament:mail_enquiry_mailbox", kwargs={"slug": tournament.slug})
     server.box(ADDRESS, _mail())
-    server.box("second@example.org").error = imaplib.IMAP4.error(f"LOGIN {SECRET} failed")
-    server.box("third@example.org").error = RuntimeError(f"LOGIN {SECRET} failed")
-    _reads(TournamentFactory(), "second@example.org")
-    _reads(TournamentFactory(), "third@example.org")
+    for address, error in (
+        ("second@example.org", imaplib.IMAP4.error),
+        ("third@example.org", RuntimeError),
+    ):
+        other = TournamentFactory()
+        _reads(other, address)
+        server.box(address, readers=[other]).error = error(f"LOGIN {SECRET} failed")
 
     seen = [host_client.get(url).content.decode()]
     saved = host_client.post(url, {"address": ADDRESS, "takes_unknown_senders": "on"}, follow=True)

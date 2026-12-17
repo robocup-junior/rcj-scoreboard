@@ -26,7 +26,13 @@ from core.people.approvers import approver_sides
 from core.people.models import Person
 from core.people.service import set_status
 from core.scopes import staff_snapshot
-from core.tests.factories import PersonFactory, RoleFactory, UserFactory, make_applicant
+from core.tests.factories import (
+    PersonFactory,
+    RoleFactory,
+    UserFactory,
+    group_member,
+    make_applicant,
+)
 from tests.helpers import make_caller
 
 A = ApplicationDecision.Action
@@ -37,17 +43,6 @@ LATER = NOW + datetime.timedelta(hours=48)
 LOCAL, INTL = Side.LOCAL.value, Side.INTERNATIONAL.value
 BOTH = frozenset({LOCAL, INTL})
 REGULAR, INTERNATIONAL = ApprovalMode.REGULAR.value, ApprovalMode.INTERNATIONAL.value
-
-
-def group_member(tournament, side):
-    """An accepted volunteer of ``tournament`` in an approval group of ``side``."""
-    user = UserFactory()
-    PersonFactory(tournament=tournament, user=user, email=user.email, status=S.APPROVED)
-    group, _ = ApprovalGroup.objects.get_or_create(
-        tournament=tournament, name=f"{side} approvers", defaults={"side": side}
-    )
-    ApprovalGroupMember.objects.create(group=group, user=user)
-    return user
 
 
 def junior_exec(tournament):
@@ -345,7 +340,8 @@ class TestInternationalDecisions:
         person.refresh_from_db()
 
         [row] = add_role_picks(mia, tournament, [person], {person.pk: GROUP})
-        assert [(tick.key, tick.checked) for tick in row.role_picks] == [(str(helper.pk), True)]
+        # The hold's role is ticked; her group is offered the applicant's wishes too, unticked.
+        assert [tick.key for tick in row.role_picks if tick.checked] == [str(helper.pk)]
         _decide(_client(mia), tournament, person, "approve", roles_shown="1", roles=[helper.pk])
         person.refresh_from_db()
         assert person.status == S.APPROVED
