@@ -13,7 +13,7 @@
 // screen designer; until then the check gives it the no-binds note), 40 graph px down and right,
 // with the links between them re-pointed to the copies; links to other nodes are not copied. The Final
 // score is never copied. The copies become the selection. It only edits the draft. The toolbar's Connect button
-// ([data-rg-connect-selected], enabled while exactly one node is selected) opens that node's Connect pop-up.
+// ([data-rg-connect-selected], enabled once a node was selected) opens the Connect pop-up of the node last selected; C on a focused node does the same.
 (function () {
   "use strict";
   var RG = window.RuleGraph;
@@ -184,12 +184,19 @@
     sync();
   }
 
-  // The toolbar's Connect: the Connect pop-up of the one selected node (the keyboard's way to wire).
+  // The toolbar's Connect: the Connect pop-up of the selected node. Tabbing to the toolbar can leave a link
+  // selected, so it keeps the node last selected.
   var connectButton = document.querySelector("[data-rg-connect-selected]");
   if (connectButton) {
-    var syncConnect = function () { connectButton.disabled = selectedIds().length !== 1; };
-    connectButton.addEventListener("click", function () { RG.open("node", selectedIds()[0], "", "connect"); });
+    var lastNode = "";
+    var syncConnect = function () {
+      if (RG.state.selection.kind === "node") lastNode = RG.state.selection.id;
+      if (lastNode && !findNode(RG.state.graph, lastNode)) lastNode = "";
+      connectButton.disabled = !lastNode;
+    };
+    connectButton.addEventListener("click", function () { RG.open("node", lastNode, "", "connect"); });
     RG.on("select", syncConnect);
+    RG.on("change", syncConnect);
     syncConnect();
   }
 

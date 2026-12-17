@@ -287,7 +287,7 @@
   }
 
   // Swap in the server's connections section after the draft changed, keeping what is typed above it.
-  function refreshConnections(focusHeading) {
+  function refreshConnections() {
     var root = form();
     if (!root || root.dataset.kind !== "node") return Promise.resolve();
     var mine = ticket;
@@ -298,11 +298,7 @@
       if (!fresh || !old) return;
       old.replaceWith(fresh);
       initPicklists(fresh);
-      var heading = fresh.querySelector("h3");
-      if (focusHeading && heading) {
-        heading.tabIndex = -1;
-        heading.focus();
-      }
+      (fresh.querySelector("[data-connect-block] button") || root.querySelector("[data-rg-close]")).focus();
     });
   }
 
@@ -341,7 +337,7 @@
           });
         });
         say("Connected.");
-        return refreshConnections(true);
+        return refreshConnections();
       }).catch(function (error) {
         message.textContent = error.message;
       });

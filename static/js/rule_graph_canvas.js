@@ -41,7 +41,7 @@
   var plural = RG.plural;
   var SPREAD = 14; // how many 30 px steps away from the wanted spot a free one is looked for
   var KEPT = "The final score node cannot be removed";
-  var HINT = "Drag from an output port (right of a node) to an input port (left of another) to wire them, or select a node and press Connect. " +
+  var HINT = "Drag from an output port (right of a node) to an input port (left of another) to wire them, or press C on a node (or the toolbar's Connect). " +
     "Click selects (Shift-click adds), double-click or Enter changes, Delete removes. Wheel zooms, drag on empty space pans, Shift-drag selects several.";
   var types = (RG.palette && RG.palette.types) || {};
   var linkTypes = (RG.palette && RG.palette.linkTypes) || {};
@@ -155,7 +155,7 @@
     button.classList.toggle("is-linked", count > 0);
     button.classList.toggle("has-room", room);
     button.setAttribute("aria-label", port.label + ", " + (port.dir === "in" ? "input" : "output") + ", " +
-      linkInfo(rows ? "rows" : port.type).label.toLowerCase() + (port.dir === "in" ? ", " + count +
+      linkInfo(port.type).label.toLowerCase() + (rows ? ", per row" : "") + (port.dir === "in" ? ", " + count +
       (port.max == null ? "" : " of " + port.max) + " linked" + (room ? "" : ", full") + (unmet ? ", needs more" : "") : ""));
     button.title = port.label + (port.hint ? ": " + port.hint : "");
     var dot = span("rg-dot", "");
@@ -165,7 +165,6 @@
       var mark = span("rg-rowmark", "per row");
       mark.title = "One value for each row of the list";
       button.appendChild(mark);
-      button.setAttribute("aria-label", button.getAttribute("aria-label") + ", per row");
     }
     if (unmet) {
       var need = span("rg-need", "\u26A0\uFE0E");
@@ -267,6 +266,7 @@
 
   // A link runs straight for its first and last STRAIGHT px, longer than a stem (11 px): next to a node it is
   // level with its port and never crosses the stem below it.
+  var DOUBLE_CLICK = 350; // ms a click on a link's × waits for a second click
   var STRAIGHT = 18;
   function curve(a, b) {
     var a2 = { x: a.x + STRAIGHT, y: a.y };
@@ -284,22 +284,6 @@
       if (p.level === "error") (p.links || []).forEach(function (id) { bad[id] = true; });
     });
     var seen = {};
-    // The links into a slot take its places in the order of their sources, top to bottom, so they do not cross
-    // on the way in. Worked out on every draw, so a moved node reorders them.
-    var order = {};
-    graph.links.forEach(function (link) {
-      var from = nodeEls[link.from.node];
-      var a = from && from._dots[link.from.port];
-      if (!a) return;
-      var at = dotCenter(a, base);
-      var key = link.to.node + "\n" + link.to.port;
-      (order[key] = order[key] || []).push({ id: link.id, y: at.y, x: at.x });
-    });
-    var place = {}; // link id -> its place in the slot it enters
-    Object.keys(order).forEach(function (key) {
-      order[key].sort(function (p, q) { return p.y - q.y || p.x - q.x; });
-      order[key].forEach(function (e, i) { place[e.id] = i; });
-    });
     graph.links.forEach(function (link) {
       var from = nodeEls[link.from.node];
       var to = nodeEls[link.to.node];
@@ -321,12 +305,6 @@
         linkLayer.appendChild(g);
       }
       var end = dotCenter(b, base);
-      var queue = order[link.to.node + "\n" + link.to.port];
-      // A slot with room takes every link at one point, next to its stem; a full one spreads them along it.
-      var slot = b.parentNode.classList;
-      if (queue.length > 1 && slot.contains("is-many") && !slot.contains("has-room")) {
-        end.y += (place[link.id] - (queue.length - 1) / 2) * Math.min(6, 14 / (queue.length - 1));
-      }
       var rows = carriesRows(link.from);
       var d = curve(dotCenter(a, base), end);
       g.firstChild.setAttribute("d", d);
@@ -422,10 +400,15 @@
         b.title = "Remove this link";
         b.setAttribute("aria-label", "Remove this link");
         b.addEventListener("pointerdown", function (ev) { ev.stopPropagation(); });
+        var pending = null;
         b.addEventListener("click", function (ev) {
           ev.stopPropagation();
-          if (ev.detail > 1) RG.open("link", s.id); // the second click of a double-click on the middle of the link
-          else remove([{ kind: "link", id: s.id }]);
+          // A double-click on the middle of a selected link opens it and never deletes: a lone click waits to see.
+          clearTimeout(pending);
+          if (ev.detail > 1) RG.open("link", s.id);
+          else pending = setTimeout(function () {
+            if (isSelected("link", s.id)) remove([{ kind: "link", id: s.id }]); // not if the selection moved on meanwhile
+          }, DOUBLE_CLICK);
         });
         inner.appendChild(b);
         crosses[s.id] = b;
@@ -785,6 +768,11 @@
     var gone = ev.key === "Delete" || ev.key === "Backspace";
     if (ev.target !== canvas && (!item || item !== ev.target)) return; // keys on a port button keep their own meaning
     if (!item && !gone) return;
+    if (item && item.dataset.rgKind === "node" && ev.key.toLowerCase() === "c" && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      ev.preventDefault(); // C on a focused node: its Connect pop-up
+      RG.open("node", item.dataset.rgId, "", "connect");
+      return;
+    }
     if (gone) {
       adding = false;
       ev.preventDefault();

@@ -34,7 +34,7 @@ from core.rule_graph.catalogue import (
     ports_of,
 )
 from core.rule_graph.check import Problem, errors, row_nodes
-from core.rule_graph.dryrun import graph_problems
+from core.rule_graph.dryrun import graph_analysis
 from core.rule_graph.fields import read_settings
 from core.rule_graph.model import content_hash
 from core.rule_graph.summary import summaries_json, type_lines_json
@@ -164,7 +164,14 @@ class EditorMixin:
 
     def problems_of(self, item, graph) -> list[Problem]:
         """Every problem of ``graph``: the graph check, plus what only the page knows."""
-        return graph_problems(graph)
+        found, rows = graph_analysis(graph)
+        self._rows = (graph, rows)  # the editor draws Rows links from the same walk
+        return found
+
+    def rows_of(self, graph) -> list[str]:
+        """The row nodes of ``graph``, from the last ``problems_of`` of this very graph in this request."""
+        done = getattr(self, "_rows", None)
+        return done[1] if done and done[0] is graph else row_nodes(graph)
 
     def field_choices(self, rule_set, node, graph) -> dict | None:
         """``{field key: grouped select choices}`` for ``node``'s pop-up (read from the DRAFT ``graph``):
@@ -255,7 +262,7 @@ class EditorMixin:
                 "palette": describe(self.scope_of(rule_set)),
                 "problems": [p.as_json() for p in found],
                 "ports": ports_json(graph),
-                "rowNodes": row_nodes(graph),
+                "rowNodes": self.rows_of(graph),
                 "summaries": summaries_json(graph),
                 "typeLines": type_lines_json(graph),
             },
@@ -283,11 +290,12 @@ class EditorMixin:
         stored = self.stored_graph(rule_set) or graph_model.empty_graph(
             self.scope_of(rule_set), rule_set.name
         )
+        found = self.problems_of(rule_set, graph)
         return JsonResponse(
             {
-                "problems": [p.as_json() for p in self.problems_of(rule_set, graph)],
+                "problems": [p.as_json() for p in found],
                 "ports": ports_json(graph),
-                "row_nodes": row_nodes(graph),
+                "row_nodes": self.rows_of(graph),
                 "summaries": summaries_json(graph),
                 "type_lines": type_lines_json(graph),
                 "changes": graph_changes.sentences(stored, graph),

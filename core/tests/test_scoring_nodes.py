@@ -473,6 +473,7 @@ def test_palette_holds_only_the_scope_of_the_graph():
     )
     assert "final" not in doc["types"] and "result" not in line["types"]
     assert "scores" in doc["linkTypes"]
+    assert "rows" in doc["linkTypes"] and "rows" in line["linkTypes"]
     assert "scores" not in line["linkTypes"] and "assessed" not in line["types"]
     assert "Overall" not in line["groups"] and "Combine judges" in doc["groups"]
 

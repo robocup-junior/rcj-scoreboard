@@ -123,7 +123,7 @@ def _field_views(fields, values, found, node_id) -> tuple[list[dict], list[Probl
         slot = _slot(p, keys)
         if slot:
             by_field.setdefault(slot, []).append(p.message)
-        elif not p.field.startswith("port:"):
+        else:  # a port's problem ("needs a link into …") has no field here: it is the node's own
             general.append(p)
     return [_field_view(f, values, by_field.get(f.key, [])) for f in fields], general
 

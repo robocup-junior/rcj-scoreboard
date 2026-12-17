@@ -10,6 +10,7 @@ from django.urls import reverse
 
 from core.rule_graph import editor_forms, model
 from core.rule_graph.catalogue import NODE_TYPES, can_connect, ports_of
+from core.rule_graph.check import check
 from core.rule_graph.editor_forms import _targets
 from core.rule_graph.model import content_hash
 from core.rule_graph.units import INT_MAX
@@ -334,7 +335,7 @@ def test_an_oversized_post_is_refused_before_any_parse_work(client, which):
 
     with (
         mock.patch.object(model, "read", side_effect=guarded),
-        mock.patch("core.rule_graph.dryrun.check", side_effect=lambda g: guarded(g) and []),
+        mock.patch("core.rule_graph.dryrun.analyse", side_effect=lambda g: (guarded(g) and [], [])),
     ):
         for action in ("check", "save"):
             resp = post(client, url, graph, action)
@@ -561,6 +562,14 @@ def test_the_connect_popup_says_how_full_each_port_is_and_leaves_out_the_full_on
         for t in editor_forms.connect_popup(model.node(graph, "minus"), graph)["targets"]
     }
     assert minus == {"b", "out"}  # "a" is full
+
+
+def test_the_node_popup_shows_the_problem_of_a_port_that_needs_a_link():
+    b = GraphBuilder("line", "Loose")
+    b.add("plus", "add")
+    graph = b.graph
+    popup = editor_forms.node_popup(model.node(graph, "plus"), graph, check(graph))
+    assert any("needs a link" in p.message for p in popup["errors"])
 
 
 def _big_graph(n):

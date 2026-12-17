@@ -99,12 +99,18 @@ def _str_end(end) -> bool:
 
 
 def check(graph: object) -> list[Problem]:
-    return _analyse(graph)[0]
+    return analyse(graph)[0]
 
 
 def row_nodes(graph: object) -> list[str]:
-    """The nodes whose output is one value per row of a list (a column), for the editor's Rows links."""
-    return [i for i, s in _analyse(graph)[1].items() if s is not None]
+    return analyse(graph)[1]
+
+
+def analyse(graph: object) -> tuple[list[Problem], list[str]]:
+    """The problems of ``graph`` and its row nodes: the nodes whose output is one value per row of a list
+    (a column), which the editor draws as Rows links. One walk gives both."""
+    found, shape = _analyse(graph)
+    return found, [i for i, s in shape.items() if s is not None]
 
 
 def _analyse(graph: object) -> tuple[list[Problem], dict]:
