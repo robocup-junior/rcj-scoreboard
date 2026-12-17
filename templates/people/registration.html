@@ -47,13 +47,13 @@
         <td data-label="Country">{{ row.person.country.name|default:"—" }}</td>
         <td data-label="Asked">{% if row.person.registration_support %}Yes{% else %}Added{% if row.added_by %} by {{ row.added_by.email }}{% endif %}{% endif %}</td>
         <td data-label="Symposium">{% if row.person.symposium_attending %}Yes{% else %}No{% endif %}</td>
-        <td data-label="State">
+        <td data-label="State" class="text-nowrap">
           {% if row.state == "registered" %}<span class="pill ok">Registered {{ row.case.registered_at|date:"j M" }}</span>
           {% elif row.state == "sent" %}<span class="pill accent">Sent {{ row.case.sent_at|date:"j M" }}</span>
           {% else %}<span class="pill warn">Requested</span>{% endif %}
         </td>
         <td class="text-end stack-actions" data-label="">
-          {% if row.state != "registered" or row.removable %}
+          {% if row.state != "registered" %}
           <form method="post" class="d-inline">
             {% csrf_token %}
             <input type="hidden" name="person" value="{{ row.person.pk }}">

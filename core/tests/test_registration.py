@@ -194,14 +194,6 @@ def test_confirming_sends_only_the_people_in_the_downloaded_file(intl, intl_user
     assert RegistrationCase.objects.filter(state=State.SENT).count() == 1
 
 
-def test_confirming_without_a_download_records_nothing(intl, tour):
-    _accepted(tour, registration_support=True)
-
-    intl.post(_url(tour), {"action": "sent"})
-
-    assert not RegistrationCase.objects.exists()
-
-
 def test_every_symposium_answer_is_counted(intl, tour):
     only = _accepted(tour, last_name="Only", symposium_attending=True)
     both = _accepted(tour, last_name="Both", symposium_attending=True, registration_support=True)

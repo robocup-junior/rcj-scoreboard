@@ -169,6 +169,18 @@ House style matches `rcj-slot-manager`.
   otherwise); `db` has a `pg_isready` healthcheck and `web` waits for
   it to be healthy.
 
+## Notes for the Cvent registration release (Shape 7)
+
+Migration core `0010_registration` adds the `core_registrationcase` table and two columns on
+`core_person` (`registration_support`, `symposium_attending`). Both columns default to false in
+the database, so the previous version can still add people after a rollback.
+
+To go back: the old code leaves the table in place, and a person with a Cvent case then cannot be
+deleted, nor their application or their tournament (the database refuses because of the case's
+row). Before deploying the revert, run `docker exec <web> python manage.py migrate core
+0009_onsite` on the new release. It drops the table with the cases and the two columns with the
+volunteers' answers.
+
 ## Notes for the backups release (#644)
 
 A tournament can set the date its five-minute backups start (`Tournament.goes_live_on`). Until the

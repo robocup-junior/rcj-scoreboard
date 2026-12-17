@@ -6,14 +6,7 @@ tournament, are in test_registration.py."""
 
 from __future__ import annotations
 
-from core.people.approval_models import ApprovalMode
-from core.tests.access_matrix_declarations.vocabulary import Rule
-
-
-def _works_cases(c, w):
-    """A junior execs group counts only in international mode, as for the People pages."""
-    return c.junior_exec and w.tournament.approval_mode == ApprovalMode.INTERNATIONAL
-
+from core.tests.access_matrix_declarations.vocabulary import Rule, junior_exec
 
 _WHY = (
     "the junior execs and the international approvers of an international tournament "
@@ -21,6 +14,6 @@ _WHY = (
 )
 
 EXCEPTIONS = {
-    "tournament:registration": Rule(_works_cases, _WHY),
-    "tournament:registration_export": Rule(_works_cases, _WHY),
+    "tournament:registration": Rule(junior_exec, _WHY),
+    "tournament:registration_export": Rule(junior_exec, _WHY),
 }

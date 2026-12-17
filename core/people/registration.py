@@ -110,10 +110,6 @@ class CaseRow:
         return self.case.state if self.case else State.REQUESTED
 
     @property
-    def state_label(self) -> str:
-        return State(self.state).label
-
-    @property
     def added_by(self):
         """Who added the volunteer without them asking; None when they asked."""
         return self.case.added_by if self.case else None
