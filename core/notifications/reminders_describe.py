@@ -118,7 +118,7 @@ def selection(tournament, keys, *, published_only=False) -> list[Sel]:
                 reminders.MATCH,
                 "rescue",
                 run.stage.league_id,
-                f"Rescue run {run.pk}",
+                f"Rescue run {run.reference}",
             )
         )
     order = {k: i for i, k in enumerate(keys)}

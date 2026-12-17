@@ -5,9 +5,9 @@ from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
-from core.models import Field, Stage, Team, Tournament
+from core.models import Field, League, Stage, Team, Tournament
 from core.visibility import Visibility
-from soccer.models.config import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS
+from soccer.models.config import SOCCER_LEAGUE_APP, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS
 
 
 def match_code(abbrev: str, order: int, sequence: int, is_bye: bool = False) -> str:
@@ -308,6 +308,14 @@ class Match(models.Model):
         super().clean()
         if self.stage_id is not None:
             self.tournament_id = self.stage.league.tournament_id
+            # Before the auto-fills: scoring a league that is not soccer raises, and the stage
+            # is the error to show.
+            on_soccer = (
+                self.stage.league_app == SOCCER_LEAGUE_APP
+                and self.stage.league.league_type == League.Type.SOCCER
+            )
+            if not on_soccer:
+                raise ValidationError({"stage": ["Matches can only be added to soccer stages."]})
         self._apply_auto_fills()
         self._normalize_code()
         self._normalize_number()
@@ -642,7 +650,10 @@ class Match(models.Model):
                 err("stage_round", "stage_round must belong to the same stage as the match.")
 
     def _record_code_uniqueness(self, err, stage):
-        """Codes are unique per tournament (a database constraint too); this names the field."""
+        """Codes are unique per tournament (a database constraint too); this names the field.
+
+        Rescue runs share the code space: a run keeps the code it was printed with when its
+        league is renamed, so a league that takes the old code next must not reuse it."""
         code = self.code or self._generate_code()
         qs = type(self)._base_manager.filter(
             stage__league__tournament_id=stage.league.tournament_id, code=code
@@ -651,6 +662,11 @@ class Match(models.Model):
             qs = qs.exclude(pk=self.pk)
         if qs.exists():
             err("code", f"Match code {code!r} already exists in this tournament.")
+            return
+        from rescue.models import RescueRun
+
+        if RescueRun.objects.filter(tournament_id=stage.league.tournament_id, code=code).exists():
+            err("code", f"Match code {code!r} is held by a Rescue run of this tournament.")
 
     def _record_number_uniqueness(self, err, stage):
         """Numbers are unique per tournament (a database constraint too); this names the field."""
@@ -661,8 +677,13 @@ class Match(models.Model):
         )
         if self.pk is not None:
             qs = qs.exclude(pk=self.pk)
-        if qs.exists():
-            err("number", f"Match number {self.number} already exists in this tournament.")
+        from rescue.models import RescueRun
+
+        runs = RescueRun.objects.filter(
+            stage__league__tournament_id=stage.league.tournament_id, number=self.number
+        )
+        if qs.exists() or runs.exists():
+            err("number", f"Number {self.number} already exists in this tournament.")
 
     @property
     def label(self) -> str:

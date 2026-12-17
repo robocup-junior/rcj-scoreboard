@@ -159,7 +159,7 @@ def _run_item(run, ctx, limits) -> dict:
     return {
         "id": run.pk,
         "kind": "run",
-        "code": run.round.name if run.round_id else "Run",
+        "code": f"#{run.reference}" + (f" · {run.round.name}" if run.round_id else ""),
         "league": run.stage.league_id,
         "stage": run.stage_id,
         "group": f"{run.stage.league.abbrev} {run.stage.name}",
