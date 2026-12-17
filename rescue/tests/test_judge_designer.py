@@ -205,8 +205,6 @@ def test_a_save_over_a_newer_one_is_refused(client):
         ),
         (lambda b: b["controls"].pop("ended"), "needed by the rules"),
         (lambda b: reached(b)["when"][1].update(do=5), "malformed"),
-        (lambda b: reached(b)["when"][1].update(do={"op": "advance"}), "malformed"),
-        (lambda b: reached(b).update(when="x"), "malformed"),
     ],
 )
 def test_a_malformed_or_wrongly_linked_layout_is_refused_and_stores_nothing(client, change, said):

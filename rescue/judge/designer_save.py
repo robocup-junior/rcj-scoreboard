@@ -133,8 +133,6 @@ class Draft:
 
 def read_draft(stage, payload: dict) -> Draft:
     """The posted work as a :class:`Draft`, or :class:`Refused`."""
-    if not isinstance(payload, dict):
-        raise Refused("The judge screen is malformed.")
     targets = screen.targets_for(stage)
     controls = clean_controls(payload.get("controls"), targets.controls, targets.nodes)
     try:

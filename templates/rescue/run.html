@@ -84,9 +84,11 @@
   <div class="panel-head"><h2 class="panel-title" id="card-sig-history">Withdrawn signatures</h2></div>
   <div class="panel-body">
     <ul class="mb-0">
+    {% timezone tournament.timezone %}
     {% for s in withdrawn_signatures %}
-      <li>{{ s.get_role_display }} {{ s.name }}{% if s.agrees is False %} (did not agree){% endif %}, signed {{ s.signed_at|date:"j M H:i" }}, withdrawn {{ s.withdrawn_at|date:"j M H:i" }}{% if s.withdrawn_by %} by {{ s.withdrawn_by }}{% endif %}: {{ s.withdrawn_reason }}</li>
+      <li>{{ s.get_role_display }} {{ s.name }}{% if s.agrees is False %} (did not agree){% endif %}, signed {{ s.signed_at|date:"j M H:i" }}, withdrawn {{ s.withdrawn_at|date:"j M H:i" }}{% if s.withdrawn_by %} by {{ s.withdrawn_by.get_full_name|default:s.withdrawn_by.email }}{% endif %}: {{ s.withdrawn_reason }}</li>
     {% endfor %}
+    {% endtimezone %}
     </ul>
   </div>
 </section>

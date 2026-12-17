@@ -56,7 +56,7 @@ class Migration(migrations.Migration):
                 ('comment', models.TextField(blank=True)),
                 ('cannot_sign_reason', models.CharField(blank=True, max_length=300)),
                 ('withdrawn_at', models.DateTimeField(blank=True, null=True)),
-                ('withdrawn_reason', models.CharField(blank=True, max_length=500)),
+                ('withdrawn_reason', models.TextField(blank=True)),
                 ('run', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='signatures', to='rescue.rescuerun')),
                 ('withdrawn_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to=settings.AUTH_USER_MODEL)),
             ],

@@ -97,7 +97,7 @@ class RunSignature(models.Model):
     withdrawn_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
-    withdrawn_reason = models.CharField(max_length=500, blank=True)
+    withdrawn_reason = models.TextField(blank=True)
 
     objects = LiveSignatures()
     every = models.Manager()  # noqa: DJ012 (a second manager, not a field)
@@ -130,5 +130,8 @@ def _actor():
     """The signed-in user the audit context holds, or None."""
     from django.contrib.auth import get_user_model
 
-    actor = (auditlog_value.get(None) or {}).get("actor")
+    from core.activity.audit import _is_live
+
+    context = auditlog_value.get(None)
+    actor = context.get("actor") if _is_live(context) else None
     return actor if isinstance(actor, get_user_model()) and actor.pk else None

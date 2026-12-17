@@ -154,6 +154,7 @@ def withdrawn(run) -> list[RunSignature]:
     return list(
         RunSignature.every.filter(run=run, withdrawn_at__isnull=False)
         .select_related("withdrawn_by")
+        .defer("image")
         .order_by("withdrawn_at", "role")
     )
 
