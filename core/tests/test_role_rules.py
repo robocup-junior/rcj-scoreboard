@@ -321,13 +321,14 @@ def test_a_new_role_in_several_leagues_asks_the_same_of_each(host_client, tourna
     ]
 
 
-def test_a_league_organizer_limited_to_some_leagues_cannot_edit_its_sports_roles(tournament):
+def test_a_league_organizer_limited_to_some_leagues_cannot_edit_its_sports_roles(tournament, chair):
     league = LeagueFactory(tournament=tournament, league_type="soccer")
     user = UserFactory()
     set_league_limit(give_permission(user, tournament, "soccer.committee"), [league], limited=True)
     scorer = RoleFactory(tournament=tournament, sport="soccer", name="Scorer")
 
     assert scorer.pk not in editable_role_ids(user, tournament)
+    assert scorer.pk in editable_role_ids(chair, tournament)
 
 
 def test_an_inline_assign_warns_only_for_a_role_newly_given(tournament, host):
