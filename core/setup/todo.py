@@ -154,8 +154,8 @@ class TodoContext:
     #: False: stage steps only (Progress's Next), so the setup rows are not even read.
     setup: bool = True
     data: dict[str, object] = field(default_factory=dict)
-    #: The viewer's account: the volunteer items (``core.people.todo``) count what it may act
-    #: on. None: no volunteer items.
+    #: The viewer's account: the volunteer items (``core.people.todo``) are the applications,
+    #: enquiries and notices it may act on. None: no volunteer items.
     user: object = None
 
     @classmethod
