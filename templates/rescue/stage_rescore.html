@@ -34,7 +34,7 @@
       <tbody>
         {% for row in rows %}
         <tr>
-          <td><a href="{% url 'rescue:stage_run' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=row.run.pk %}">#{{ row.run.pk }}</a>{% if row.run.status == "signed" %} <span class="pill ok">Signed</span>{% endif %}</td>
+          <td><a href="{% url 'rescue:stage_run' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=row.run.pk %}">#{{ row.run.reference }}</a>{% if row.run.status == "signed" %} <span class="pill ok">Signed</span>{% endif %}</td>
           <td>{{ row.run.team.name|default:"-" }}</td>
           <td class="text-end mono">{{ row.run.score }}</td>
           <td class="text-end mono">{% if row.new %}{{ row.new.score }}{% if row.changed %} <span class="pill warn">changed</span>{% endif %}{% else %}<span class="muted">Not re-scorable</span>{% endif %}</td>

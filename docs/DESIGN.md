@@ -377,6 +377,7 @@ One calendar for every sport (`templates/calendar/_component.html`, `static/js/c
 - **Venue-wide calendar items** (lunch, blocked, soft block, note) and items without a location are bands across the columns of their leagues' location groups (a whole-competition item: every column); a venue-wide item with a location names it in the band label, which never covers a card.
 - **Locations**: fields, rooms and other locations are added, renamed and deleted on the per-sport Fields & rooms page; a location still used by a calendar item, match or run is not deleted (with a clear message).
 - **Default view**: one day.
+- **Print / Export** is an additional toolbar action on both staff and read-only calendars. It uses the current filters and starts with the current day. Choose days, fields or rooms and leagues in the dialog. Print by day or location, or download the same items as CSV. The public calendar uses its own published data.
 - **Filters** update the calendar in place (no page reload); the URL, the back button and the saved filter state stay right.
 - **Publish** is one button with a menu, not a row of buttons.
 - **Match panel** (`templates/calendar/_match_panel.html`): while one match is selected that the user may schedule, a panel below the selection bar names it and holds its Important value (Automatic, Normal, Important), its Length (5-minute steps; empty follows the league's slot length, a stored length shows in the box) and Schedule automatically. Its time and field change by moving it. Schedule automatically's conflicts show in the panel's notice with "Schedule it anyway" inside it. A match's Schedule link (and the old Schedule Match URL) opens the calendar with the match selected, on its day and scrolled into view; a match without a time is selected in Matches without a time.
@@ -587,6 +588,24 @@ No icon library is loaded. Use unicode characters for semantic icons:
   templates use; don't paraphrase.
 - Ellipsis (`…`) on actions that open a confirmation or secondary
   dialog (`Unlock the team list…`).
+- Write dates with month names (`Fri 7 Nov`, `23 Oct 2026`), not ISO
+  dates (`2026-11-07`), and times on a 24-hour clock (`14:20`). ISO
+  stays in form values and `datetime=` attributes.
+- Show times in the tournament's zone. Pages that extend
+  `tournament/_base_tournament.html` already do (`{% tournament_timezone %}`).
+  Elsewhere, use `{% timezone tournament.timezone %}` in templates and
+  `core.models.tournament_tz(tournament)` in Python.
+- Every time names its zone, in the same cell (`|date:"D j M H:i T"`,
+  `%Z` in Python) or once in the panel note (`All times Europe/Berlin`).
+  `core.notifications.planner.fmt_when(value, tz)` prints
+  `Sat 14 Mar 14:20 CET`, and a bare `{{ value }}` prints
+  `23 Oct 2026 14:20 CET`. For browser-local times, use
+  `RCJLocalTime.stamp(date)` plus `RCJLocalTime.zone(date)`.
+- Show a hand-in deadline in the zone the host set it in, which may be
+  AoE (Anywhere on Earth, UTC-12). Use `{% deadline_label %}`
+  (`documents.deadlines.deadline_html`): it names the zone, explains
+  AoE in a tooltip, and `static/js/deadline_local.js` adds the
+  viewer's own time.
 - Geist Mono for any identifier (slug, code, timezone, ISO date,
   ordering, kbd).
 

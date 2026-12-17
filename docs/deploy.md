@@ -298,6 +298,27 @@ The PDF is drawn on the server with ReportLab, in Source Sans Pro (from the
 `font-source-sans-pro` package) and the built-in CJK fonts; the image has no extra system
 packages to install.
 
+## Notes for the run numbers release (#651)
+
+Rescue runs take numbers from the same sequence as soccer matches (`RescueRun.number`) and get a
+code like `RL#1:05` (`RescueRun.code`: league code, stage order, the stage's next sequence from
+`RescueRunCounter`). A run carries its tournament (`rescue_rescuerun.tournament_id`, copied from
+its stage), and two unique constraints keep numbers and codes unique per tournament, as for
+soccer matches. A new code skips one that another run or match of the tournament already holds.
+A run keeps its code when its league is renamed, so a match code a run holds is refused: on a
+match save, on a league rename and on a CatiGoal import. Both identifiers work in Jump to.
+
+Migration rescue `0003_run_numbers` adds the columns, numbers the existing runs after the highest
+number their tournament has handed out, codes them per stage (both in creation order), and then
+makes the columns required. `migrate` at container start runs it; nothing to do by hand.
+
+To undo this change, roll forward as AGENTS.md § Migrations describes. Open a new PR that
+restores the old code and adds a rescue migration that removes `tournament_id`, `number` and
+`code` from `rescue_rescuerun` and drops the `RescueRunCounter` table. Keep `0003_run_numbers`
+on `main`; the deploy's forward `migrate` then applies the new migration with no manual step.
+Do not migrate rescue back by hand. The running app still reads and writes these columns, and
+the stack builds `main`, so it cannot be pointed at an older image.
+
 ## Notes for the Documents deadline bar (#650)
 
 The optional deadline for new documents lives on each league. Before the first production

@@ -20,6 +20,11 @@
   const PREFIX = "rcj-map-draft:";
   const DELAY = 600;
 
+  function whenText(iso) {
+    const when = new Date(iso);
+    return root.RCJLocalTime.stamp(when) + " " + root.RCJLocalTime.zone(when);
+  }
+
   function store() {
     try {
       return root.localStorage;
@@ -79,13 +84,13 @@
     } else if (found && keep) {
       ed.replace(found.doc, "restore draft");
       if (found.saved) ed.markSaved();
-      ed.say("Your last map, from " + new Date(found.at).toLocaleString() + ", is open again. It is kept in this browser only.");
+      ed.say("Your last map, from " + whenText(found.at) + ", is open again. It is kept in this browser only.");
     } else if (found && banner && !ed.locked) {
       if (D.stable(found.doc) === D.stable(ed.doc)) {
         drop();
       } else {
         banner.hidden = false;
-        if (when) when.textContent = new Date(found.at).toLocaleString();
+        if (when) when.textContent = whenText(found.at);
         banner.querySelector("[data-draft-restore]").addEventListener("click", () => {
           ed.replace(found.doc, "restore draft");
           banner.hidden = true;

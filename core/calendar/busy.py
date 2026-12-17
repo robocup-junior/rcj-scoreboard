@@ -159,7 +159,7 @@ def holds(
                 pk=run.pk,
                 start=run.start_time,
                 end=run_end,
-                label=f"run {run.pk} ({team})",
+                label=f"run {run.reference} ({team})",
                 location_id=run.field_id,
                 team_ids=frozenset([run.team_id] if run.team_id else ()),
                 user_ids=frozenset(seat.user_id for seat in run.people.all()),

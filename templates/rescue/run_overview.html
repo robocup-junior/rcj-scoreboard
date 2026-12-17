@@ -6,13 +6,14 @@
 {% block tournament_heading %}{{ stage.name }} &middot; Runs{% endblock %}
 
 {% block tournament_content %}
+<link rel="stylesheet" media="print" href="{% static 'css/rescue-print.css' %}">
 {% include "_error_summary.html" with form=rounds_form %}
 {% card title="Rounds" count=rounds|length id="rounds" flush=True %}
   <p class="card-intro">A round is a time slot of this stage in which each team runs once; every round has its own run length. The run length is a team's whole slot on the field (not the scoring time from the rules): a round's runs follow back to back. Other stages have their own rounds.</p>
   {% if rounds %}
   <div class="table-wrap">
     <table class="table table-sm table-borderless stack" aria-label="Rounds">
-      <thead><tr><th scope="col">Round</th><th scope="col">Run length</th><th scope="col" class="text-end">Runs</th>{% if can_edit %}<th scope="col"><span class="visually-hidden">Actions</span></th>{% endif %}</tr></thead>
+      <thead><tr><th scope="col">Round</th><th scope="col">Run length</th><th scope="col" class="text-end">Runs</th>{% if can_edit %}<th scope="col" class="d-print-none"><span class="visually-hidden">Actions</span></th>{% endif %}</tr></thead>
       <tbody>
       {% for round in rounds %}
         <tr>
@@ -122,27 +123,30 @@
 {% endif %}
 
 {% card title="Runs" id="runs" flush=True %}
+  <p class="d-none d-print-block">{{ tournament.name }} · {{ league.abbrev }} · {{ stage.name }} · {{ count_label }}{% if page.paginator.num_pages > 1 %} · Page {{ page.number }} of {{ page.paginator.num_pages }}{% endif %}</p>
   {% if planned %}
     {# A filter or a page link reloads by GET, which has no preview: while one is open they wait, and the list is every run (first page). #}
     <p class="panel-body muted mb-0">The filters and the paging wait while a preview is open: save or cancel it first. Until then the list shows the first {{ page.paginator.per_page }} runs, unfiltered.</p>
   {% else %}
-    {% include "_saved_filter_bar.html" with controls="rescue/_run_filter_controls.html" live=1 %}
+    {% include "_saved_filter_bar.html" with controls="rescue/_run_filter_controls.html" bar_actions="rescue/_run_actions.html" live=1 %}
   {% endif %}
   {% if runs %}
   <div class="table-wrap">
     <table class="table table-sm stack" aria-label="Runs">
       <thead>
         <tr>
-          {% if can_edit %}<th scope="col"><input type="checkbox" data-select-rows="run_id" aria-label="Tick every run shown"></th>{% endif %}
+          {% if can_edit %}<th scope="col" class="d-print-none"><input type="checkbox" data-select-rows="run_id" aria-label="Tick every run shown"></th>{% endif %}
+          <th scope="col" class="text-end">Run</th>
           <th scope="col">Start <span class="muted">({{ tournament.timezone }})</span></th><th scope="col">Round</th><th scope="col">Team</th><th scope="col">Field</th><th scope="col">Judge</th>{% if has_maps %}<th scope="col">Map</th>{% endif %}
           <th scope="col" class="text-end">Score</th><th scope="col" class="text-end">Adj.</th><th scope="col" class="text-end">Time</th><th scope="col">Status</th>
-          <th scope="col"><span class="visually-hidden">Actions</span></th>
+          <th scope="col" class="d-print-none"><span class="visually-hidden">Actions</span></th>
         </tr>
       </thead>
       <tbody>
         {% for run in runs %}
           <tr>
-            {% if can_edit %}<td><input type="checkbox" name="run_id" value="{{ run.pk }}" form="runs-bulk" data-wipes="{{ run.wipes }}" aria-label="Tick {% if run.round %}{{ run.round.name }} {% endif %}{% if run.team %}{{ run.team.name }}{% else %}the run without a team{% endif %}"><input type="hidden" name="version_{{ run.pk }}" value="{{ run.version }}" form="runs-bulk"></td>{% endif %}
+            {% if can_edit %}<td class="d-print-none"><input type="checkbox" name="run_id" value="{{ run.pk }}" form="runs-bulk" data-wipes="{{ run.wipes }}" aria-label="Tick {% if run.round %}{{ run.round.name }} {% endif %}{% if run.team %}{{ run.team.name }}{% else %}the run without a team{% endif %}"><input type="hidden" name="version_{{ run.pk }}" value="{{ run.version }}" form="runs-bulk"></td>{% endif %}
+            <td data-label="Run" class="text-end mono">{{ run.reference }}</td>
             <td data-label="Start">{% if run.start_time %}{% timezone tournament.timezone %}{{ run.start_time|date:"D j M H:i" }}{% endtimezone %}{% else %}<span class="muted">No time yet</span>{% endif %}</td>
             <td data-label="Round">{% if run.round %}{{ run.round.name }}{% else %}<span class="muted">&mdash;</span>{% endif %}</td>
             <th scope="row" data-label="Team"><a href="{% url 'rescue:stage_run' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">{% if run.team %}{{ run.team.name }}{% else %}No team{% endif %}</a></th>
@@ -153,7 +157,7 @@
             <td data-label="Adj." class="text-end mono">{{ run.adjustment }}%</td>
             <td data-label="Time" class="text-end mono">{{ run.time_display }}</td>
             <td data-label="Status"><span class="pill {{ run.status_pill }}">{{ run.get_status_display }}</span>{% if run.rescored %} <span class="pill warn" title="{{ run.rescored.reason }}">Re-scored after signing</span>{% endif %}{% if run.inspection_pill %} <span class="pill {% if run.inspection_pill == 'blocked' %}danger{% else %}warn{% endif %}">{{ run.inspection_pill }}</span>{% endif %}</td>
-            <td class="stack-actions text-nowrap">
+            <td class="stack-actions text-nowrap d-print-none">
               <a class="btn btn-sm btn-outline-secondary" href="{% url 'rescue:stage_run_edit' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">Edit</a>
               {% if stage.stage_type == "line" %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'rescue:stage_run_judge_line' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">Judge</a>
               {% elif stage.stage_type == "maze" %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'rescue:stage_run_judge_maze' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">Judge</a>
@@ -187,7 +191,7 @@
   </form>
   {% endif %}
   {% if page.paginator.num_pages > 1 and not planned %}
-    <div class="panel-body d-flex gap-2 align-items-center">
+    <div class="panel-body d-flex gap-2 align-items-center d-print-none">
       {% if page.has_previous %}<a class="btn btn-sm btn-outline-secondary" href="?{% if page_query %}{{ page_query }}&amp;{% endif %}page={{ page.previous_page_number }}">&larr; Previous</a>{% endif %}
       <span class="muted">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
       {% if page.has_next %}<a class="btn btn-sm btn-outline-secondary" href="?{% if page_query %}{{ page_query }}&amp;{% endif %}page={{ page.next_page_number }}">Next &rarr;</a>{% endif %}
