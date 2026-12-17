@@ -73,9 +73,9 @@ tr.rg-changed { outline: 0; }
 .rg-port:focus-visible { outline: 2px solid var(--accent); }
 .rg-port-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Ports: a round dot takes one link, a tall slot several; hollow is empty, solid is linked; a plain stem marks room for another link. */
-.rg-dot { position: absolute; z-index: 1; top: 6px; width: 11px; height: 11px; box-sizing: border-box; border: 2.5px solid var(--c); border-radius: 50%; background: var(--surface); }
+.rg-dot { position: absolute; z-index: 1; top: 6px; width: 11px; height: 11px; border-radius: 50%; } /* its <svg> draws the ring or fill, one band per kind of link (rule_graph_ports.js) */
+.rg-dot svg { display: block; }
 .rg-port.is-many .rg-dot { top: 2px; height: 20px; border-radius: 6px; }
-.rg-port.is-linked .rg-dot { background: var(--c); }
 .rg-stem { position: absolute; top: 10.5px; width: 11px; height: 3px; border-radius: 1.5px; background: var(--c); box-shadow: 0 0 0 1px var(--surface); }
 .rg-port.is-linked .rg-stem { top: 16.5px; } /* once linked the stem moves below the dot */
 .rg-port-in .rg-stem { left: -11px; }
@@ -92,6 +92,7 @@ tr.rg-changed { outline: 0; }
 .rg-link-x { position: absolute; z-index: 3; width: 20px; height: 20px; margin: -10px 0 0 -10px; padding: 0; border: 1px solid var(--line-2); border-radius: 50%; background: var(--surface); color: var(--danger); font: 600 15px/1 sans-serif; cursor: pointer; box-shadow: 0 1px 3px rgb(44 26 16 / 20%); }
 .rg-link-x:hover { background: var(--danger-soft); }
 .rg-port.is-dim { opacity: .3; }
+.rg-port.is-ok .rg-dot svg { visibility: hidden; }
 .rg-port.is-ok .rg-dot { background: var(--ok); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ok) 35%, transparent); }
 .rg-hint { min-height: 1.5em; margin: 6px 0 0; font-size: 12.5px; color: var(--ink-2); }
 .rg-hint.is-bad { color: var(--danger); font-weight: 600; }

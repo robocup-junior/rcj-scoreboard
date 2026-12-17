@@ -21,7 +21,7 @@
 //                             selected; head .rg-node-head
 //   .rg-port[data-node][data-port][data-dir][data-type]   button inside the node, with a .rg-dot
 //   g.rg-link#rg-link-<id>    role=button, tabindex=0, aria-pressed=selected, data-rg-kind=link, data-rg-id; a selected
-//                             link has a button.rg-link-x (×) in its middle
+//                             link has a button.rg-link-x (×) on it, just past its middle
 //   #rg-hint                  the live region beside the canvas: why a wire was refused
 (function () {
   "use strict";
@@ -98,15 +98,7 @@
     return types[type] || { label: type, color: "#6b6361", kind: "calc", defaults: {} };
   }
 
-  function linkInfo(type) {
-    return linkTypes[type] || { label: type, color: "#6b6361" };
-  }
-
-  // A link that comes out of a column carries one value per row: the Rows kind, whatever the value is.
-  function carriesRows(end) {
-    return RG.state.rowNodes.indexOf(end.node) !== -1 ||
-      (RG.state.ports[end.node] || []).some(function (p) { return p.id === end.port && p.shape === "row"; });
-  }
+  var linkInfo = RG.kinds.info;
 
   var LABEL_CHARS = 20;
   function shortLabel(text) {
@@ -124,15 +116,28 @@
     return found;
   }
 
+  // How many links each port holds (key "node\nport" for an input, ">node\nport" for an output), and under
+  // "~" + key the kinds of those links.
   function linksIn(graph) {
     var used = {};
-    graph.links.forEach(function (link) {
-      var key = link.to.node + "\n" + link.to.port;
+    var count = function (key, kind) {
       used[key] = (used[key] || 0) + 1;
-      var out = ">" + link.from.node + "\n" + link.from.port;
-      used[out] = (used[out] || 0) + 1;
+      (used["~" + key] = used["~" + key] || {})[kind] = true;
+    };
+    graph.links.forEach(function (link) {
+      var kind = RG.kinds.linkKind(link);
+      count(link.to.node + "\n" + link.to.port, kind);
+      count(">" + link.from.node + "\n" + link.from.port, kind);
     });
     return used;
+  }
+
+  // The kinds a port shows: those of its links, else those it can still take or give.
+  function kindsOf(used, key, port) {
+    var linked = Object.keys(used["~" + key] || {});
+    var all = Object.keys(linkTypes);
+    var kinds = linked.length ? linked : port.kinds && port.kinds.length ? port.kinds : [port.type];
+    return kinds.slice().sort(function (a, b) { return all.indexOf(a) - all.indexOf(b); });
   }
 
   // A round dot takes one link, a tall slot several (outputs too); hollow is empty, solid is linked; a plain
@@ -146,19 +151,21 @@
     button.dataset.port = port.id;
     button.dataset.dir = port.dir;
     button.dataset.type = port.type;
-    var rows = port.dir === "out" && carriesRows({ node: node.id, port: port.id });
-    button.style.setProperty("--c", linkInfo(rows ? "rows" : port.type).color);
-    var count = used[(port.dir === "out" ? ">" : "") + node.id + "\n" + port.id] || 0;
+    var key = (port.dir === "out" ? ">" : "") + node.id + "\n" + port.id;
+    var count = used[key] || 0;
+    var kinds = kindsOf(used, key, port);
+    button.style.setProperty("--c", linkInfo(kinds[0]).color);
     var room = port.dir === "out" || port.max == null || count < port.max;
     var unmet = port.dir === "in" && count < port.min;
     button.classList.add(port.max === 1 ? "is-one" : "is-many");
     button.classList.toggle("is-linked", count > 0);
     button.classList.toggle("has-room", room);
-    button.setAttribute("aria-label", port.label + ", " + (port.dir === "in" ? "input" : "output") + ", " +
-      linkInfo(port.type).label.toLowerCase() + (rows ? ", per row" : "") + (port.dir === "in" ? ", " + count +
-      (port.max == null ? "" : " of " + port.max) + " linked" + (room ? "" : ", full") + (unmet ? ", needs more" : "") : ""));
+    var says = count ? RG.kinds.words(kinds, " and ") : (port.dir === "in" ? "takes " : "gives ") + RG.kinds.words(kinds);
+    button.setAttribute("aria-label", port.label + ", " + (port.dir === "in" ? "input" : "output") + ", " + says +
+      (port.dir === "in" ? ", " + count + (port.max == null ? "" : " of " + port.max) + " linked" +
+      (room ? "" : ", full") + (unmet ? ", needs more" : "") : ""));
     button.title = port.label + (port.hint ? ": " + port.hint : "");
-    var dot = span("rg-dot", "");
+    var dot = RG.kinds.dot(kinds, port.max !== 1, count > 0);
     button.appendChild(dot);
     button.appendChild(span("rg-port-label", shortLabel(port.label)));
     if (port.shape === "row") {
@@ -232,8 +239,9 @@
     var ports = RG.state.ports[node.id] || [];
     var found = flags(node.id);
     var line = RG.state.summaries[node.id] || "";
-    var sign = JSON.stringify([node.label, node.type, node.open === true, RG.state.rowNodes.indexOf(node.id) !== -1, line, (RG.state.typeLines || {})[node.id], ports, found, ports.map(function (p) {
-      return (used[node.id + "\n" + p.id] || 0) + "/" + (used[">" + node.id + "\n" + p.id] || 0);
+    var sign = JSON.stringify([node.label, node.type, node.open === true, line, (RG.state.typeLines || {})[node.id], ports, found, ports.map(function (p) {
+      var key = (p.dir === "out" ? ">" : "") + node.id + "\n" + p.id;
+      return (used[key] || 0) + Object.keys(used["~" + key] || {}).join();
     })]);
     if (el._sign !== sign) {
       el._sign = sign;
@@ -303,12 +311,12 @@
         linkEls[link.id] = g;
         linkLayer.appendChild(g);
       }
-      var rows = carriesRows(link.from);
+      var kind = RG.kinds.linkKind(link);
       var d = curve(dotCenter(a, base), dotCenter(b, base));
       g.firstChild.setAttribute("d", d);
       g.lastChild.setAttribute("d", d);
-      g.lastChild.setAttribute("stroke", linkInfo(rows ? "rows" : link.type).color);
-      g.setAttribute("class", "rg-link" + (bad[link.id] ? " is-invalid" : "") + (rows ? " is-rows" : ""));
+      g.lastChild.setAttribute("stroke", linkInfo(kind).color);
+      g.setAttribute("class", "rg-link" + (bad[link.id] ? " is-invalid" : "") + (/_rows$/.test(kind) ? " is-rows" : ""));
       g.setAttribute("aria-label", "Link from " + nodeName(link.from.node) + " to " + nodeName(link.to.node));
     });
     Object.keys(linkEls).forEach(function (id) {
@@ -381,6 +389,8 @@
   // A small × on each selected link removes it (Delete does too). It sits CROSS_AT px past the middle, so a
   // double-click on the middle (which opens the link) never lands on it.
   var CROSS_AT = 22;
+  var CROSS_END = 24; // px the × keeps from either end of its link
+  var CROSS_KEEP = 17; // the least it sits from the middle: its radius and half the click target
   var crosses = {};
   function placeCrosses() {
     Object.keys(crosses).forEach(function (id) {
@@ -409,7 +419,9 @@
       }
       var path = linkEls[s.id].lastChild;
       var length = path.getTotalLength();
-      var at = path.getPointAtLength(Math.min(length / 2 + CROSS_AT, length - 10));
+      // Past the middle, kept CROSS_END from the end of a short link, but never under the middle (where a double-click lands).
+      var along = Math.max(Math.min(length / 2 + CROSS_AT, length - CROSS_END), length / 2 + CROSS_KEEP);
+      var at = path.getPointAtLength(along);
       b.style.left = at.x + "px";
       b.style.top = at.y + "px";
     });

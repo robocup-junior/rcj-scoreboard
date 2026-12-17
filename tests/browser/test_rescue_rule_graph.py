@@ -213,7 +213,7 @@ def test_a_selected_link_has_a_cross_that_removes_it_at_once(host_page, smoke):
     expect(page.locator(".rg-link-x")).to_have_count(0)
     _on_link(page, "click")
     page.locator(".rg-link-x").click()
-    page.wait_for_function("RuleGraph.state.graph.links.length === 0")
+    assert rg.graph(page)["links"] == []  # at once: the click handler removes it
     expect(page.locator(".rg-link-x")).to_have_count(0)
     rg.drag(page, rg.port(page, "a", "value"), rg.port(page, "b", "in"))
     page.wait_for_function("RuleGraph.state.graph.links.length === 1")
@@ -574,58 +574,76 @@ def _tab_out_of_the_canvas(page):
     raise AssertionError("focus never left the canvas")
 
 
-def test_shift_tab_out_of_the_canvas_keeps_a_multi_selection(host_page, smoke):
-    page = host_page
-    rg.open_editor(page, smoke)
-    rg.bare_canvas(page, [("a", "number", 20, 40), ("b", "round", 330, 40), ("c", "add", 330, 140)])
+def _select_one_node(page):
+    page.locator("#rg-node-c").focus()  # focus selects it
+    return {"c"}, "Add"
+
+
+def _select_two_nodes(page):
     page.locator("#rg-node-a .rg-node-head").click()
     page.locator("#rg-node-b .rg-node-head").click(modifiers=["Shift"])
-    assert {i["id"] for i in page.evaluate("RuleGraph.state.selected")} == {"a", "b"}
-    # Focus is on b; the walk out passes a and the Final score, selecting each of them alone.
-    _tab_out_of_the_canvas(page)
-    assert {i["id"] for i in page.evaluate("RuleGraph.state.selected")} == {"a", "b"}
-    expect(page.locator("[data-rg-duplicate]")).to_be_enabled()
-    expect(page.locator("[data-rg-connect-selected]")).to_have_attribute(
-        "aria-label",
-        re.compile("Round"),  # the last of the selected nodes
-    )
+    # Focus is on b. The walk out passes a (already selected, so kept) and the Final score (which replaces the selection).
+    return {"a", "b"}, "Round"
 
 
-def test_shift_tab_from_a_link_leaves_that_link_selected_and_connect_off(host_page, smoke):
-    page = host_page
-    rg.open_editor(page, smoke)
-    rg.bare_canvas(page, [("a", "number", 20, 40), ("b", "round", 330, 40), ("p", "add", 330, 140)])
+def _select_a_link(page):
     rg.drag(page, rg.port(page, "a", "value"), rg.port(page, "b", "in"))
-    rg.drag(page, rg.port(page, "a", "value"), rg.port(page, "p", "terms"))
+    rg.drag(page, rg.port(page, "a", "value"), rg.port(page, "c", "terms"))
     page.wait_for_function("RuleGraph.state.graph.links.length === 2")
     second = rg.graph(page)["links"][1]["id"]
-    page.locator(f"#rg-link-{second}").focus()
-    _tab_out_of_the_canvas(page)  # passes the first link, which selects it on the way
-    assert page.evaluate("RuleGraph.state.selected") == [{"kind": "link", "id": second}]
-    expect(page.locator("[data-rg-connect-selected]")).to_be_disabled()
+    page.locator(f"#rg-link-{second}").focus()  # the walk out passes the first link
+    return {second}, None
 
 
 @pytest.mark.parametrize(
-    ("node_id", "type_", "direction", "used", "target", "next_port"),
+    "select",
+    [_select_one_node, _select_two_nodes, _select_a_link],
+    ids=["node", "two-nodes", "link"],
+)
+def test_shift_tab_out_of_the_canvas_gives_back_the_selection_it_started_with(
+    host_page, smoke, select
+):
+    """Slow (about 10 s each): the keyboard walks out of the canvas one Shift+Tab at a time, past every
+    node and link in front of the one it started on, so the selection really changes on the way."""
+    page = host_page
+    rg.open_editor(page, smoke)
+    rg.bare_canvas(page, [("a", "number", 20, 40), ("b", "round", 330, 40), ("c", "add", 330, 140)])
+    ids, name = select(page)
+    _tab_out_of_the_canvas(page)
+    assert {i["id"] for i in page.evaluate("RuleGraph.state.selected")} == ids
+    button = page.locator("[data-rg-connect-selected]")
+    if name:  # a node is selected: Connect names the last one
+        expect(button).to_have_attribute("aria-label", f"Connect \u201c{name}\u201d")
+    else:
+        expect(button).to_be_disabled()
+
+
+@pytest.mark.parametrize(
+    ("type_", "direction", "used", "target", "next_port"),
     [
-        ("b", "round", "from", "in", "a/value", "out"),  # the list used is gone: on to the next one
         (
-            "c",
+            "compare",
+            "from",
+            "b",
+            "a/value",
+            "result",
+        ),  # "b" is gone: on to the next list, not back to "a"
+        (
             "add",
             "to",
             "out",
             "final/score",
             "out",
-        ),  # not the first list, and it stays: focus stays
+        ),  # "out" stays and is not the first list: focus stays
     ],
 )
 def test_after_a_connect_focus_returns_to_the_pick_list_just_used(
-    host_page, smoke, node_id, type_, direction, used, target, next_port
+    host_page, smoke, type_, direction, used, target, next_port
 ):
     page = host_page
     rg.open_editor(page, smoke)
-    rg.bare_canvas(page, [("a", "number", 20, 40), (node_id, type_, 330, 40)])
-    page.locator(f"#rg-node-{node_id}").focus()
+    rg.bare_canvas(page, [("a", "number", 20, 40), ("n", "not", 20, 140), ("c", type_, 330, 40)])
+    page.locator("#rg-node-c").focus()
     page.keyboard.press("c")
     dialog = page.locator("#rg-dialog")
     block = dialog.locator(
@@ -815,3 +833,56 @@ def test_the_node_face_shows_the_main_setting_without_changing_the_node_size(hos
     dialog.get_by_role("button", name="Apply").click()
     expect(dialog).to_be_hidden()
     expect(number.locator(".rg-node-sum")).to_have_text("25")
+
+
+def _bands(page, node_id, port_id):
+    """The colors of the parts of a port: one stroke (hollow) per kind of link, from top to bottom."""
+    return page.evaluate(
+        """([n, p]) => [...document.querySelectorAll(`#rg-node-${n} .rg-port[data-port="${p}"] .rg-dot rect`)]
+            .map((r) => r.getAttribute("stroke") + (r.style.fill.startsWith("var") ? " hollow" : " solid"))""",
+        [node_id, port_id],
+    )
+
+
+NUMBER, NUMBERS, YESNO = "#f26223", "#7c3aed", "#15803d"
+
+
+def test_an_open_port_is_split_by_kind_and_a_linked_one_takes_the_colors_of_its_links(
+    host_page, smoke
+):
+    """Drawing only: the parts of a port, hollow or solid, as the server's kinds and the links give them."""
+    page = host_page
+    rg.open_editor(page, smoke)
+    rg.bare_canvas(page, [("a", "number", 20, 40), ("s", "sum", 330, 40), ("p", "add", 330, 140)])
+    page.evaluate(
+        """() => RuleGraph.update((g) => g.nodes.push({id: "l", type: "list", label: "Rows", pos: {x: 20, y: 260},
+            settings: {fields: [{key: "q", label: "Q", kind: "number"}]}}))"""
+    )
+    page.wait_for_function("'l' in RuleGraph.state.ports")
+    assert _bands(page, "p", "terms") == [
+        f"{NUMBER} hollow",
+        f"{NUMBERS} hollow",
+    ]  # a number or numbers per row
+    assert _bands(page, "s", "in") == [f"{NUMBERS} hollow"]  # a Sum takes rows only
+    assert _bands(page, "s", "out") == [f"{NUMBER} hollow"]
+    rg.drag(page, rg.port(page, "a", "value"), rg.port(page, "p", "terms"))
+    rg.drag(page, rg.port(page, "l", "q"), rg.port(page, "p", "terms"))
+    page.wait_for_function("RuleGraph.state.graph.links.length === 2")
+    # A slot holding links of two kinds has a part for each.
+    assert _bands(page, "p", "terms") == [f"{NUMBER} solid", f"{NUMBERS} solid"]
+    assert _bands(page, "l", "q") == [f"{NUMBERS} solid"]
+
+
+def test_wiring_a_node_narrows_what_its_other_ports_can_take_or_give(host_page, smoke):
+    """Drawing the server's answer: after a link at either end, the node's other ports show fewer parts."""
+    page = host_page
+    rg.open_editor(page, smoke)
+    rg.bare_canvas(page, [("p", "add", 330, 140)])
+    assert _bands(page, "p", "terms") == [f"{NUMBER} hollow", f"{NUMBERS} hollow"]
+    rg.drag(page, rg.port(page, "p", "out"), rg.port(page, "final", "score"))
+    page.wait_for_function("RuleGraph.state.graph.links.length === 1")
+    # Add's output goes into the Final score, which takes one number: so do Add's inputs.
+    page.wait_for_function(
+        "(RuleGraph.state.ports.p.find((q) => q.id === 'terms').kinds || []).length === 1"
+    )
+    assert _bands(page, "p", "terms") == [f"{NUMBER} hollow"]

@@ -150,7 +150,7 @@
   legend.setAttribute("aria-label", "Link colours");
   Object.keys(linkTypes).forEach(function (type) {
     var item = document.createElement("li");
-    var swatch = el("span", "rg-swatch" + (type === "rows" ? " is-rows" : ""), "");
+    var swatch = el("span", "rg-swatch" + (/_rows$/.test(type) ? " is-rows" : ""), "");
     swatch.style.setProperty("--c", linkTypes[type].color);
     swatch.setAttribute("aria-hidden", "true");
     item.appendChild(swatch);

@@ -6,6 +6,7 @@ spike's graph-engine.js with the extra codes the plan lists.
 
 import copy
 import math
+from collections import deque
 from contextlib import suppress
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -107,6 +108,122 @@ def analyse(graph: object) -> tuple[list[Problem], list[str]]:
     (a column), which the editor draws as Rows links. One walk gives both."""
     found, shape = _analyse(graph)
     return found, [i for i, s in shape.items() if s is not None]
+
+
+def port_kinds(graph: dict, rows: list[str]) -> dict[str, dict[str, list[str]]]:
+    """For every port of every node: the kinds of link it can still take (an input) or give (an output), as
+    ``LINK_TYPES`` keys in legend order, given how the graph is wired. ``rows`` are the row nodes ``analyse`` found.
+
+    A value is one value or one per row. Statically: a column node (a List, Sum's inputs, ...) fixes it, a scalar
+    node takes one value, any other node takes either and gives rows when any input is rows. Wiring narrows
+    that until nothing changes: a column into a node leaves its outputs rows only, and an output wired into a
+    one-value input leaves the node's inputs one-value only (and so on upstream, whichever end was wired last).
+    A port of judges' scores has one kind whatever the form."""
+    ONE, ROWS = "one", "rows"
+    both = frozenset((ONE, ROWS))
+    nodes = {
+        n["id"]: n
+        for n in graph["nodes"]
+        if n.get("type") in NODE_TYPES and isinstance(n.get("id"), str)
+    }
+    ports = {i: {p.id: p for p in ports_of(n)} for i, n in nodes.items()}
+    row_ids = set(rows)
+    form: dict[tuple[str, str], frozenset] = {}
+    through: set[str] = set()  # nodes whose outputs follow their inputs
+    for i, n in nodes.items():
+        spec, kind = NODE_TYPES[n["type"]], n["type"]
+        passing = spec.kind == "calc" and kind not in _COLUMN_IN + _SCALAR_ONLY + COMBINE_TYPES
+        if passing:
+            through.add(i)
+        for p in ports[i].values():
+            if p.shape == "row" or kind in COMBINE_TYPES:
+                fixed = {ROWS} if p.dir == "out" else both
+            elif p.dir == "in":
+                fixed = (
+                    {ROWS}
+                    if kind in _COLUMN_IN
+                    else {ONE}
+                    if kind in _SCALAR_ONLY or spec.kind == "final"
+                    else both
+                )
+            elif kind in ("sum", "product", "count_yes") or spec.kind == "input":
+                fixed = {ONE}
+            elif kind in _COLUMN_IN:
+                fixed = {ROWS}
+            else:
+                fixed = both if passing else {ONE}
+            form[i, p.id] = frozenset(fixed)
+    links = []
+    for k in graph["links"]:
+        a, b = k.get("from") or {}, k.get("to") or {}
+        pa = ports.get(a.get("node"), {}).get(a.get("port"))
+        pb = ports.get(b.get("node"), {}).get(b.get("port"))
+        if pa and pb and pa.dir == "out" and pb.dir == "in":
+            carries = pa.shape == "row" or a["node"] in row_ids
+            links.append((a["node"], pa.id, b["node"], pb.id, ROWS if carries else ONE))
+    # A full input that gets one value from every link is a one-value input.
+    held: dict[tuple[str, str], list[str]] = {}
+    for _fn, _fp, tn, tp, how in links:
+        held.setdefault((tn, tp), []).append(how)
+    for (tn, tp), hows in held.items():
+        limit = ports[tn][tp].max
+        if limit is not None and len(hows) >= limit and ROWS not in hows and form[tn, tp] & {ONE}:
+            form[tn, tp] = frozenset((ONE,))
+    near: dict[str, set[str]] = {}  # the pass-through nodes a node's forms can change
+    for fn, _fp, tn, _tp, _how in links:
+        near.setdefault(fn, set()).add(tn)
+        near.setdefault(tn, set()).add(fn)
+    into: dict[str, list] = {}
+    outof: dict[str, list] = {}
+    for link in links:
+        into.setdefault(link[2], []).append(link)
+        outof.setdefault(link[0], []).append(link)
+    queue = deque(through)
+    queued = set(through)
+    while queue:
+        i = queue.popleft()
+        queued.discard(i)
+        outs = [(i, p.id) for p in ports[i].values() if p.dir == "out"]
+        ins = [(i, p.id) for p in ports[i].values() if p.dir == "in"]
+        wanted: dict[tuple, frozenset] = {}
+        if any(
+            how == ROWS for *_, how in into.get(i, ())
+        ):  # a column wired in: every output is a column
+            wanted.update({o: frozenset((ROWS,)) for o in outs})
+        for _fn, fp, tn, tp, _how in outof.get(
+            i, ()
+        ):  # the input it feeds says what this output may be
+            wanted[i, fp] = wanted.get((i, fp), both) & form[tn, tp]
+        moved = False
+        for o in outs:
+            new = form[o] & wanted.get(o, both)
+            if new and new != form[o]:
+                form[o], moved = new, True
+        for these, those in (
+            (outs, ins),
+            (ins, outs),
+        ):  # nothing on one side can be a column: nor the other
+            if all(form[q] == {ONE} for q in these):
+                for q in those:
+                    new = form[q] & {ONE}
+                    if new and new != form[q]:
+                        form[q], moved = new, True
+        if moved:
+            for other in (*near.get(i, ()), i):
+                if other in through and other not in queued:
+                    queue.append(other)
+                    queued.add(other)
+    order = list(LINK_TYPES)
+    answer: dict[str, dict[str, list[str]]] = {}
+    for i, by_port in ports.items():
+        answer[i] = {}
+        for p in by_port.values():
+            if p.type == "scores":
+                found = {"scores"}
+            else:
+                found = {p.type if f == ONE else f"{p.type}_rows" for f in form[i, p.id]}
+            answer[i][p.id] = sorted((k for k in found if k in LINK_TYPES), key=order.index)
+    return answer
 
 
 def _analyse(graph: object) -> tuple[list[Problem], dict]:

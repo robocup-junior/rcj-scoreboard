@@ -4,7 +4,7 @@ from unittest import mock
 import pytest
 
 from core.rule_graph import model
-from core.rule_graph.check import analyse, check, errors
+from core.rule_graph.check import analyse, check, errors, port_kinds
 from core.rule_graph.units import INT_MAX, MAX_ROWS
 from rescue.tests.graph_builder import GraphBuilder, one_list
 
@@ -607,3 +607,71 @@ def test_the_check_computes_each_nodes_ports_once_and_refuses_a_huge_list(fields
 
 def test_a_list_of_the_largest_size_has_no_too_many_fields_problem():
     assert not any(p.code == "too-many-fields" for p in check(_wide(MAX_ROWS, 3)))
+
+
+def _kinds(b):
+    return port_kinds(b.graph, analyse(b.graph)[1])
+
+
+def test_port_kinds_start_with_everything_a_port_can_take_or_give():
+    b = _rows()
+    b.add("plus", "add")
+    b.add("s", "sum")
+    k = _kinds(b)
+    assert k["plus"] == {"terms": ["number", "number_rows"], "out": ["number", "number_rows"]}
+    assert k["s"]["in"] == ["number_rows"]
+    assert k["s"]["out"] == ["number"]
+    assert k["l"]["q"] == ["number_rows"] and k["l"]["ok"] == ["yesno_rows"]
+    assert k["final"] == {"score": ["number"], "raw": ["number"], "time": ["number"]}
+
+
+def test_a_column_into_add_leaves_its_output_numbers_per_row():
+    b = _rows()
+    b.add("plus", "add")
+    b.link("l.q", "plus.terms")
+    assert _kinds(b)["plus"]["out"] == ["number_rows"]
+
+
+def test_add_into_final_leaves_the_inputs_of_add_one_number_and_so_on_upstream():
+    b = _rows()
+    b.add("plus", "add")
+    b.add("minus", "subtract")
+    b.link("minus.out", "plus.terms")
+    b.link("plus.out", "final.score")
+    k = _kinds(b)
+    assert k["plus"]["terms"] == ["number"]
+    assert k["minus"]["a"] == ["number"] and k["minus"]["out"] == [
+        "number"
+    ]  # narrowed through the chain
+    assert k["plus"]["out"] == ["number"]
+
+
+def test_the_order_of_wiring_does_not_change_what_a_node_can_still_take():
+    def chain(first, second):
+        b = _rows()
+        b.add("plus", "add")
+        b.add("minus", "subtract")
+        links = {"in": ("minus.out", "plus.terms"), "out": ("plus.out", "final.score")}
+        for name in (first, second):
+            b.link(*links[name])
+        return _kinds(b)
+
+    assert chain("in", "out") == chain("out", "in")
+    assert chain("in", "out")["minus"]["a"] == ["number"]
+
+
+def test_a_full_input_fed_one_value_leaves_the_output_one_value():
+    b = _rows()
+    b.add("n", "number", value="2")
+    b.add("r", "round")
+    b.link("n.value", "r.in")
+    assert _kinds(b)["r"] == {"in": ["number"], "out": ["number"]}
+
+
+def test_sum_takes_rows_only_and_gives_one_value():
+    b = _rows()
+    b.add("s", "sum")
+    b.add("c", "count_yes")
+    k = _kinds(b)
+    assert k["s"]["in"] == ["number_rows"]
+    assert k["c"]["in"] == ["yesno_rows"] and k["c"]["out"] == ["number"]

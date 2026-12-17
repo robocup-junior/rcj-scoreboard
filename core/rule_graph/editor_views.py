@@ -33,7 +33,7 @@ from core.rule_graph.catalogue import (
     drop_vanished_links,
     ports_of,
 )
-from core.rule_graph.check import Problem, analyse, errors
+from core.rule_graph.check import Problem, analyse, errors, port_kinds
 from core.rule_graph.dryrun import graph_analysis
 from core.rule_graph.fields import read_settings
 from core.rule_graph.model import content_hash
@@ -119,10 +119,15 @@ def read_posted(raw, scope: str, name: str) -> dict:
     return graph
 
 
-def ports_json(graph: dict) -> dict:
-    """``{node id: [port as dict]}`` for every node, so the browser can type a new link."""
+def ports_json(graph: dict, rows: list[str]) -> dict:
+    """``{node id: [port as dict]}`` for every node, so the browser can type a new link. Each port carries
+    the ``kinds`` of link it can still take or give (``check.port_kinds``); ``rows`` are the row nodes."""
+    kinds = port_kinds(graph, rows)
     return {
-        n["id"]: [dataclasses.asdict(p) for p in ports_of(n)]
+        n["id"]: [
+            {**dataclasses.asdict(p), "kinds": kinds.get(n["id"], {}).get(p.id, [p.type])}
+            for p in ports_of(n)
+        ]
         for n in graph["nodes"]
         if n["type"] in NODE_TYPES
     }
@@ -249,6 +254,7 @@ class EditorMixin:
         baseline = stored or graph_model.empty_graph(self.scope_of(rule_set), rule_set.name)
         found = self.problems_of(rule_set, graph) if found is None else found
         found = sorted(found, key=lambda p: p.level != "error")
+        rows = self.rows_of(graph)
         changes = graph_changes.sentences(baseline, graph)
         lines = [_problem_line(p) for p in found if p.level == "error"] if status == 400 else []
         ctx = self.get_context_data(
@@ -261,8 +267,8 @@ class EditorMixin:
             rg_data={
                 "palette": describe(self.scope_of(rule_set)),
                 "problems": [p.as_json() for p in found],
-                "ports": ports_json(graph),
-                "rowNodes": self.rows_of(graph),
+                "ports": ports_json(graph, rows),
+                "rowNodes": rows,
                 "summaries": summaries_json(graph),
                 "typeLines": type_lines_json(graph),
             },
@@ -291,11 +297,12 @@ class EditorMixin:
             self.scope_of(rule_set), rule_set.name
         )
         found = self.problems_of(rule_set, graph)
+        rows = self.rows_of(graph)
         return JsonResponse(
             {
                 "problems": [p.as_json() for p in found],
-                "ports": ports_json(graph),
-                "row_nodes": self.rows_of(graph),
+                "ports": ports_json(graph, rows),
+                "row_nodes": rows,
                 "summaries": summaries_json(graph),
                 "type_lines": type_lines_json(graph),
                 "changes": graph_changes.sentences(stored, graph),
