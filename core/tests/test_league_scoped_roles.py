@@ -19,6 +19,7 @@ from core.tests.item_people_helpers import _url
 from core.tests.person_page_helpers import person_url, post_person_page
 from documents.review_mail import docs_managers
 from interviews.assign import interviewer_users
+from interviews.interviewer import todo_count
 from interviews.models import InterviewAssignment
 from interviews.tests.factories import InterviewFactory
 from soccer.models import Match
@@ -220,6 +221,21 @@ def test_narrowing_a_limit_drops_the_interview_assignments_outside_it():
     set_league_limit(assignment, [kept], limited=True, by=host)
     assigned = InterviewAssignment.objects.filter(interviewer=user)
     assert set(assigned.values_list("interview__league", flat=True)) == {kept.pk}
+
+
+def test_a_limited_organizer_finds_the_interviews_of_its_leagues(client, tournament, host):
+    league = LeagueFactory(tournament=tournament, league_type="soccer")
+    LeagueFactory(tournament=tournament, league_type="soccer")
+    user, _ = _limited_holder(tournament, [league], by=host)
+    InterviewAssignment.objects.create(
+        interview=InterviewFactory(league=league),
+        team=TeamFactory(league=league, name="Alpha"),
+        interviewer=user,
+    )
+    client.force_login(user)
+    url = reverse("interviews:my_interviews", kwargs={"slug": tournament.slug})
+    assert "Alpha" in client.get(url).content.decode()
+    assert todo_count(user, tournament) == 1
 
 
 def test_a_limit_needs_the_role_ticked():
