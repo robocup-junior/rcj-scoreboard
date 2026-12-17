@@ -14,6 +14,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from rescue.tests.factories import RescueRunFactory
+from soccer.admin import _posted_stage_tournament
 from soccer.models import (
     Match,
     RefereeTeamConflict,
@@ -205,6 +206,18 @@ def test_conflict_admin_add_uses_single_picklists_and_saves(admin_client):
     assert response.status_code == 302
     conflict = RefereeTeamConflict.objects.get()
     assert (conflict.referee, conflict.team) == (ref, team)
+
+
+# The admin locks the tournament of the posted stage (the race itself is in
+# test_match_admin_rename_pg). It reads the id as the form's stage field does: "²" passes
+# str.isdigit() but is no integer, and spaces around the id are accepted.
+@pytest.mark.parametrize(
+    ("spelling", "locks"), [("²", False), (" {} ", True), ("{}", True), ("", False)]
+)
+def test_match_admin_reads_the_posted_stage_id_as_the_form_does(rf, stage, spelling, locks):
+    request = rf.post("/", {"stage": spelling.format(stage.pk)})
+    expected = stage.league.tournament_id if locks else None
+    assert _posted_stage_tournament(request) == expected
 
 
 def test_match_admin_add_reports_a_taken_code_on_the_sequence(admin_client):

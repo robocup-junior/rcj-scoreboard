@@ -37,6 +37,7 @@ from soccer.catigoal.plan import FIELD_NOT_USABLE, Action, ImportWarning, field_
 from soccer.catigoal.stages import ROUND_ROBIN, SINGLE_ELIM, SWISS
 from soccer.match_numbers import assign_numbers
 from soccer.models import Match, MatchReferee, SoccerStageConfig
+from soccer.models.config import SOCCER_LEAGUE_APP
 from soccer.publish.snapshot import snapshot_of
 
 _CONFIG_FIELD = {SWISS: "swiss_rounds", ROUND_ROBIN: "rr_legs", SINGLE_ELIM: "se_bracket_size"}
@@ -207,7 +208,16 @@ def _sync_stages(plan, league_by_abbrev):
         if stage is None:
             order = ps.order if ps.order not in taken else max(taken) + 1
             stage = Stage.objects.create(
-                league=lg, name=ps.name, order=order, league_app="soccer", stage_type=ps.stage_type
+                league=lg,
+                name=ps.name,
+                order=order,
+                league_app=SOCCER_LEAGUE_APP,
+                stage_type=ps.stage_type,
+            )
+        if stage.league_app != SOCCER_LEAGUE_APP:
+            # bulk_create skips Match.clean, which keeps matches on soccer stages.
+            raise ImportConflict(
+                f"Stage {ps.name!r} of league {lg.abbrev!r} is not a soccer stage."
             )
         taken.add(stage.order)
         stage_by_key[ps.key] = stage

@@ -463,6 +463,14 @@ class TestTournamentIdentity:
         assert list(seats.values_list("user", "role")) == expected
 
 
+def test_reimport_refuses_a_stage_that_is_not_soccer(actor):
+    _import(actor, "RCJE26")
+    with unlogged_writes("test data: a Rescue stage under a CatiGoal league"):
+        Stage.objects.filter(league__abbrev="1V1ST").update(league_app="rescue")
+    with pytest.raises(ImportConflict, match="not a soccer stage"):
+        _import(actor, "RCJE26")
+
+
 def test_reimport_refuses_a_non_soccer_league_with_the_same_abbrev(actor):
     _import(actor, "RCJE26")
     with unlogged_writes("test data: a non-soccer league"):

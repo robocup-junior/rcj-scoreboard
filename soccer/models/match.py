@@ -5,9 +5,9 @@ from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
-from core.models import Field, Stage, Team, Tournament
+from core.models import Field, League, Stage, Team, Tournament
 from core.visibility import Visibility
-from soccer.models.config import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS
+from soccer.models.config import SOCCER_LEAGUE_APP, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS
 
 
 def match_code(abbrev: str, order: int, sequence: int, is_bye: bool = False) -> str:
@@ -308,6 +308,14 @@ class Match(models.Model):
         super().clean()
         if self.stage_id is not None:
             self.tournament_id = self.stage.league.tournament_id
+            # Before the auto-fills: scoring a league that is not soccer raises, and the stage
+            # is the error to show.
+            on_soccer = (
+                self.stage.league_app == SOCCER_LEAGUE_APP
+                and self.stage.league.league_type == League.Type.SOCCER
+            )
+            if not on_soccer:
+                raise ValidationError({"stage": ["Matches can only be added to soccer stages."]})
         self._apply_auto_fills()
         self._normalize_code()
         self._normalize_number()
