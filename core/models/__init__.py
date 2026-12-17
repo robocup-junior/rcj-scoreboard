@@ -31,7 +31,7 @@ from core.models.league import (
     default_tiebreak_order,
     validate_tiebreak_order,
 )
-from core.models.screens import Screen, ScreenConfig, ScreenGroup
+from core.models.screens import HiddenReadyDisplay, Screen, ScreenConfig, ScreenGroup
 from core.models.stage import PlaceOverride, QualifyOverride, Stage, StageEntry, StageRound
 from core.models.team import (
     ContactKind,
@@ -69,6 +69,7 @@ __all__ = [
     "EventCategory",
     "Field",
     "FieldType",
+    "HiddenReadyDisplay",
     "JoinLink",
     "League",
     "LeagueScoring",
@@ -152,6 +153,7 @@ audit_register(Field, tournament="tournament", m2m_fields={"leagues"})
 audit_register(ScreenConfig, tournament="tournament", m2m_fields={"leagues"})
 audit_register(ScreenGroup, tournament="tournament", m2m_fields={"configs"})
 audit_register(Screen, tournament="tournament", m2m_fields={"configs"})
+audit_register(HiddenReadyDisplay, tournament="tournament")
 # The code is a credential, so it never reaches the log.
 audit_register(JoinLink, tournament="tournament", exclude_fields=["code"], m2m_fields={"roles"})
 audit_register(Tournament, tournament="self", m2m_fields={"default_roles"})
@@ -293,7 +295,13 @@ audit_register(
 audit_register(VolunteerEvent, tournament="tournament")
 audit_register(RoleAssignment, tournament="person__tournament", m2m_fields={"leagues"})
 audit_register(PersonAvailability, tournament="person__tournament")
-audit_register(ApplicationDecision, tournament="person__tournament")
+# A decision's warnings quote the person's values (an age, a level), masked like the values.
+audit_register(
+    ApplicationDecision,
+    tournament="person__tournament",
+    mask_fields=["warnings"],
+    mask_callable="core.activity.audit.redact_for_audit",
+)
 audit_register(PersonComment, tournament="person__tournament", exclude_fields=["body"])
 audit_register(ApprovalGroup, tournament="tournament")
 audit_register(ApprovalGroupMember, tournament="group__tournament")

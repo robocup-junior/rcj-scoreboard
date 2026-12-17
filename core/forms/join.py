@@ -151,7 +151,7 @@ class VolunteerForm(
         extra = [name for name in known if name not in LANGUAGES]
         self.fields["languages"].choices = [(name, name) for name in [*LANGUAGES, *extra]]
         self.add_availability_fields(tournament)
-        self.add_qualification_fields(tournament)
+        self.add_qualification_fields(tournament, changes_only=True)
         self.add_referee_card(tournament, roles if "wish_roles" in self.fields else [], join_link)
         self.card_wish_label = next(
             (wish_label(r) for r in roles if r.is_referee), "Soccer: Referee"

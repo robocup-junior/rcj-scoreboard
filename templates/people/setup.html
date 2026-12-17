@@ -1,9 +1,8 @@
-{% extends "tournament/_base_tournament.html" %}
+{% extends "people/_roles_base.html" %}
 
-{% block tournament_content %}
-{% include "_back_link.html" %}
-<h2 class="h4 mb-3">Roles</h2>
+{% block page_title %}Roles · {% endblock %}
 
+{% block roles_tab %}
 <h3 class="h5 mt-4 mb-2">Leagues</h3>
 <p class="text-muted">
   Volunteer leagues are the tournament's own leagues — manage them under
@@ -20,17 +19,6 @@
   </p>
 {% endif %}
 
-<h3 class="h5 mt-4 mb-2">Qualifications</h3>
-<p class="text-muted">
-  What a role can ask of the people given it. Giving a role to someone who falls short only
-  shows a warning: people often gain a qualification later, and whoever gives the role decides.
-</p>
-<p>
-  {% for qualification in qualifications %}<span class="pill mute">{{ qualification.name }}</span> {% endfor %}
-  {% if organizer %}<a href="{% url 'tournament:qualifications' slug=tournament.slug %}">Manage qualifications</a>{% endif %}
-</p>
-
-<h3 class="h5 mt-4 mb-2">Roles</h3>
 <p class="text-muted">
   <strong>Built-in roles</strong> every tournament has: most carry permissions (Rescue
   judge, Soccer league organizers, …), the Referee role carries none. Giving a role with permissions, on
@@ -68,7 +56,7 @@
         <td>{{ entry.role.description|default:"—" }}</td>
         <td>{% if entry.role %}{% include "people/_role_requirements.html" with role=entry.role %}{% else %}<span class="text-muted">—</span>{% endif %}</td>
         <td class="text-end stack-actions" data-label="">
-          {% if entry.role and entry.role.pk in editable_role_ids %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:role_edit' slug=tournament.slug pk=entry.role.pk %}" aria-label="{% if organizer %}Rename{% else %}Edit{% endif %} {{ entry.role.name }}">{% if organizer %}Rename{% else %}Edit{% endif %}</a>{% endif %}
+          {% if entry.role and entry.role.pk in editable_role_ids %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:role_edit' slug=tournament.slug pk=entry.role.pk %}" aria-label="Modify {{ entry.role.name }}">Modify</a>{% endif %}
         </td>
       </tr>
       {% endfor %}
@@ -120,30 +108,4 @@
      href="{% url 'tournament:role_create' slug=tournament.slug %}">New custom role</a>
 </div>
 {% endif %}
-
-<h4 class="h6 mt-3 mb-2">What each built-in role can do</h4>
-<p class="small text-muted">Generated from the roles defined in code. Organizers, region admins and site admins hold every permission. A referee holds none: they enter the result of their own matches only; results for every match and the teams' contact details belong to the Soccer league organizers.</p>
-<div class="table-wrap mb-4">
-<table class="table table-sm align-middle">
-  <thead>
-    <tr>
-      <th scope="col" rowspan="2">Permission</th>
-      {% for group in role_groups %}<th scope="colgroup" colspan="{{ group.roles|length }}" class="text-center">{{ group.sport }}</th>{% endfor %}
-      <th scope="col" rowspan="2" class="text-center">Organizers</th>
-    </tr>
-    <tr>
-      {% for group in role_groups %}{% for role in group.roles %}<th scope="col" class="text-center" title="{{ role.summary }}">{{ role.name }}</th>{% endfor %}{% endfor %}
-    </tr>
-  </thead>
-  <tbody>
-    {% for row in capability_rows %}
-      <tr>
-        <th scope="row" class="fw-normal">{{ row.label }}</th>
-        {% for held in row.cells %}<td class="text-center">{% if held %}<span aria-label="Yes">&#10003;</span>{% else %}<span class="text-muted" aria-label="No">&ndash;</span>{% endif %}</td>{% endfor %}
-        <td class="text-center"><span aria-label="Yes">&#10003;</span></td>
-      </tr>
-    {% endfor %}
-  </tbody>
-</table>
-</div>
 {% endblock %}

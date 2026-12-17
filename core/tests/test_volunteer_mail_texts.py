@@ -7,6 +7,7 @@ import pytest
 from django.test import Client
 from django.urls import reverse
 
+from core.mail import volunteer_texts
 from core.mail.models import MailTemplate, OutboundEmail
 from core.mail.volunteer_texts import (
     Purpose,
@@ -14,11 +15,12 @@ from core.mail.volunteer_texts import (
     ensure_volunteer_texts,
     open_rejection_notices,
     queue,
+    send_now,
     send_rejection_notice,
     volunteer_mail,
     volunteer_mail_log,
 )
-from core.models import Tournament
+from core.models import JoinLink, Tournament
 from core.notifications.outbox import drain
 from core.people.approval import plan, record
 from core.people.approval_models import ApplicationDecision, Side
@@ -280,6 +282,34 @@ class TestMailRecord:
         assert [(m.pk, m.status) for m in volunteer_mail_log(tournament)] == [
             (row.pk, OutboundEmail.Status.SENT)
         ]
+
+    def test_a_notifier_pass_during_a_send_at_once_does_not_send_it_again(
+        self, tournament, settings, monkeypatch, mailoutbox
+    ):
+        settings.PUBLIC_BASE_URL = "https://scores.example.test"
+        person = make_applicant(tournament=tournament)
+        send = volunteer_texts.send_outbound_email
+
+        def notifier_runs_first(row):
+            drain()
+            send(row)
+
+        monkeypatch.setattr(volunteer_texts, "send_outbound_email", notifier_runs_first)
+        row = volunteer_mail(tournament, Purpose.ACCEPTED, to=person.email, applicant=person)
+        assert send_now(row) is True
+        assert len(mailoutbox) == 1
+
+    def test_a_request_through_a_join_link_gets_the_application_received_text(
+        self, client, tournament, mailoutbox
+    ):
+        code = JoinLink.create_for(tournament, label="Helpers Saturday").code
+        joiner = UserFactory()
+        client.force_login(joiner)
+        client.post(reverse("core:join_code", args=[code]), {"first_name": "G", "last_name": "H"})
+        # The same text as an application from the volunteer form, sent at once.
+        [received] = OutboundEmail.objects.filter(tournament=tournament)
+        assert Purpose.APPLICATION_RECEIVED in received.types
+        assert [m.to for m in mailoutbox] == [[joiner.email]]
 
     def test_the_record_lists_the_mail_to_applicants_and_none_to_approvers(self, tournament):
         person = make_applicant(tournament=tournament)
