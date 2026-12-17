@@ -593,7 +593,11 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             " in the sidebar, which shows only to someone with an application; these callers"
             " hold a role and never applied",
         )
-        for name in ("tournament:volunteer_checklist", "tournament:volunteer_ask")
+        for name in (
+            "tournament:volunteer_checklist",
+            "tournament:volunteer_ask",
+            "tournament:volunteer_accommodation",
+        )
     },
 }
 
@@ -618,13 +622,16 @@ def reach_world(public: bool):
     * an empty single-elimination stage: "Plan the bracket ahead" (``stage_plan_fixtures_confirm``);
     * a message sent today: the "View" button of the outgoing list (``mail_detail``);
     * a soccer document edited after it was made from its template (``documents:reset``);
-    * a rubric on each handed-in document, so My reviews lists the teams (``documents:review_team``).
+    * a rubric on each handed-in document, so My reviews lists the teams (``documents:review_team``);
+    * accommodation on: the volunteer links show "Accommodation" (``volunteer_accommodation``).
     """
     from django.utils import timezone
 
     from core.tests.factories import OutboundEmailFactory
 
     world = build_world(public)
+    world.tournament.accommodation_enabled = True
+    world.tournament.save(update_fields=["accommodation_enabled"])
     league = world.league[SOCCER]
     # A document edited after it was made from its template: the hub's "Update from template".
     changed = world.item[SOCCER]
