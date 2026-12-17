@@ -134,11 +134,6 @@ def update_embedded(doc: dict, type_id: str, source_doc: dict, *, locked: bool =
     return _replaced(doc, type_id, source_doc)
 
 
-def map_is_locked(map_row: RescueMap) -> bool:
-    """Whether judged runs use the map (the same rule that locks its geometry and elements)."""
-    return map_row.runs.filter(status__in=RescueRun.PLAYED_STATUSES).exists()
-
-
 def sources_of(doc: dict, tournament) -> dict[str, dict]:
     """The type documents ``doc``'s embedded types come from now, by ``source``: site library rows
     and ``tournament``'s own rows only (a file may name any id; another tournament's rows stay

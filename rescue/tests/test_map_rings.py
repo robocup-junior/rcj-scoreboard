@@ -1,25 +1,25 @@
 """Cognitive targets: the state five rings give, and the generator's draw (``rescue/maps/rings.py``).
-The fixture of all 3,125 patterns is what the browser twin is tested against."""
+The browser parity test checks the twin on all 3,125 patterns."""
 
-import json
+import itertools
 import random
 from collections import Counter
-from pathlib import Path
 
 import pytest
 
 from rescue.elements.seeds import COGNITIVE_RINGS as RULE
 from rescue.maps.rings import ring_pattern, rings_state
 
-FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "rings.json").read_text("utf-8"))
 STATES = ["harmed", "stable", "unharmed", "fake"]
+PATTERNS = [
+    ("".join(p), rings_state(list(p), RULE))
+    for p in itertools.product(RULE["colours"], repeat=RULE["count"])
+]
 
 
-def test_the_fixture_holds_every_pattern_once_with_the_state_the_rule_gives():
-    patterns = FIXTURE["patterns"]
-    assert FIXTURE["rule"] == RULE
-    assert len(patterns) == 5**5 == len({p for p, _ in patterns})
-    assert all(rings_state(list(p), RULE) == state for p, state in patterns)
+def test_every_pattern_gives_the_state_its_sum_does_and_the_states_are_counted_as_the_rule_says():
+    patterns = PATTERNS
+    assert len(patterns) == 5**5
     # five rings worth -2 to 2: the sums 2, 1 and 0 are the states, every other sum is fake
     assert Counter(s for _, s in patterns) == {
         "harmed": 320,
@@ -59,7 +59,7 @@ def test_a_drawn_pattern_gives_the_wanted_state_and_fake_is_in_none(state):
 
 
 def test_the_draw_is_uniform_among_the_patterns_of_a_state_and_avoids_the_one_before():
-    patterns = [p for p, s in FIXTURE["patterns"] if s == "harmed"]
+    patterns = [p for p, s in PATTERNS if s == "harmed"]
     rng = random.Random(1)
     drawn = Counter("".join(ring_pattern("harmed", rng, RULE)) for _ in range(len(patterns) * 40))
     assert set(drawn) == set(patterns)  # every pattern comes up

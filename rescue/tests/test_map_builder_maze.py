@@ -19,6 +19,7 @@ from rescue.rules import library
 from rescue.rules.layout.starter import starter
 from rescue.rules.models import RescueStageRules
 from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory
+from rescue.tests.line_map_helpers import line_doc
 from rescue.tests.maze_map_editor_helpers import _maze_stage, maze_document, use_rule_set
 from rescue.tests.views_helpers import _map_editor_url, _run_stage
 from rescue.views import map_elements
@@ -235,16 +236,44 @@ def test_a_new_map_opens_with_the_types_of_the_library(host_client, tournament):
     assert embedded == set(BUILTIN_TYPES) | set(seed_types("maze"))
 
 
-def test_the_preview_answers_for_the_document_on_screen_and_stores_nothing(host_client, tournament):
-    _stage, map_, url, _resp = maze_page(host_client, tournament)
-    on_screen = maze_document(walls=[(1, 0, 0, "west")], placed=[("phi", 1, 0, 0, "north")])
+@pytest.mark.parametrize(
+    ("league", "stored", "on_screen", "shown"),
+    [
+        (
+            "line",
+            line_doc(["h* h"]),
+            line_doc(["h* h"], {(1, 0): {"obstacle": 2}}),
+            [
+                r"Obstacle.*<strong>2</strong>",
+                "does not reach the end tile",
+            ],  # a card, a Checks line
+        ),
+        (
+            "maze",
+            maze_document(),
+            maze_document(walls=[(1, 0, 0, "west")], placed=[("phi", 1, 0, 0, "north")]),
+            [r'data-problem data-code="unreachable"[^>]*data-tiles="1,0,0 2,0,0"'],
+        ),
+    ],
+)
+def test_the_preview_answers_for_the_document_on_screen_and_stores_nothing(
+    host_client, tournament, league, stored, on_screen, shown
+):
+    if league == "line":
+        stage = _run_stage(tournament)
+        map_ = RescueMapFactory(stage=stage, definition=stored)
+    else:
+        stage = _maze_stage(tournament)
+        map_ = RescueMazeMapFactory(stage=stage, definition=stored)
+    url = _map_editor_url(tournament, stage.league, stage, map_)
     resp = host_client.post(
         url, {"action": "elements_preview", "definition_json": json.dumps(on_screen)}
     )
     html = resp.content.decode()
-    assert re.search(r'data-problem data-code="unreachable"[^>]*data-tiles="1,0,0 2,0,0"', html)
+    for pattern in shown:
+        assert re.search(pattern, html, re.S)
     map_.refresh_from_db()
-    assert map_.definition == maze_document()
+    assert map_.definition == stored
 
 
 def test_the_preview_refuses_a_document_off_the_map_with_the_format_sentence(

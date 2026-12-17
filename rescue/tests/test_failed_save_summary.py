@@ -14,7 +14,6 @@ from rescue.constants import (
     RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE,
 )
 from rescue.models import RescueRun
-from rescue.tests import cms_maps
 from rescue.tests.factories import (
     RescueMapFactory,
     RescueMazeMapFactory,
@@ -23,8 +22,8 @@ from rescue.tests.factories import (
 from rescue.tests.judging_simulation_helpers import _judge_url
 from rescue.tests.maze_map_editor_helpers import _document_post_data, maze_document
 from rescue.tests.views_helpers import (
-    _cms_map_definition,
     _edit_version,
+    _line_map_document,
     _map_editor_url,
     _maps_url,
     _member,
@@ -56,7 +55,7 @@ def test_line_map_editor_save(client):
     stage = _run_stage(tournament)
     map_ = RescueMapFactory(stage=stage, width=4, length=4)
     _login(client, tournament)
-    definition = _cms_map_definition()
+    definition = _line_map_document()
     response = client.post(
         _map_editor_url(tournament, stage.league, stage, map_),
         {
@@ -65,7 +64,7 @@ def test_line_map_editor_save(client):
             "live_victims": 0,
             "dead_victims": 0,
             "league_type": "standard",
-            "definition_json": json.dumps(cms_maps.from_editor(definition, None)),
+            "definition_json": json.dumps(definition),
         },
     )
     assert_not_saved(response, "id_name")

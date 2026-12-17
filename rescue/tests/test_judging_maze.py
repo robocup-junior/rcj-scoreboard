@@ -5,7 +5,7 @@ These tests only exercise the view's HTTP contract: permission gating,
 locked-run rejection, and that a valid POST recomputes and persists
 score/raw_score/judge_log via the stage's rule set (rescue.rules).
 
-Reuses test_maze_map_editor.py's _cms_maze_map_definition fixture (a
+Reuses test_maze_map_editor.py's _maze_map_document fixture (a
 real, already-verified 2x2 maze: checkpoint at 1,1,0; a PHI victim on
 the top edge of 3,1,0; a black tile at 1,3,0; a plain tile at 3,3,0).
 """
@@ -20,8 +20,8 @@ from core.models import TournamentMembership
 from core.tests.factories import TournamentFactory
 from rescue.models import RescueRun
 from rescue.tests.factories import RescueMazeMapFactory, RescueRunFactory
-from rescue.tests.maze_map_editor_helpers import _maze_stage
-from rescue.tests.views_helpers import _cms_maze_map_definition, _member, _staff
+from rescue.tests.maze_map_editor_helpers import _maze_map_document, _maze_stage
+from rescue.tests.views_helpers import _member, _staff
 
 pytestmark = pytest.mark.django_db
 
@@ -41,7 +41,7 @@ def _judge_url(tournament, league, stage, run):
 def test_the_judge_page_gets_each_victims_name_and_state_from_its_element_type(client):
     tournament = TournamentFactory(is_public=False)
     stage = _maze_stage(tournament)
-    map_ = RescueMazeMapFactory(stage=stage, definition=_cms_maze_map_definition())
+    map_ = RescueMazeMapFactory(stage=stage, definition=_maze_map_document())
     run = RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.PENDING)
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
@@ -56,7 +56,7 @@ def test_the_judge_page_gets_each_victims_name_and_state_from_its_element_type(c
 def test_judge_maze_post_checkpoint_only_computes_and_persists_score(client):
     tournament = TournamentFactory(is_public=False)
     stage = _maze_stage(tournament)
-    map_ = RescueMazeMapFactory(stage=stage, definition=_cms_maze_map_definition())
+    map_ = RescueMazeMapFactory(stage=stage, definition=_maze_map_document())
     run = RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.PENDING)
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
@@ -85,7 +85,7 @@ def test_judge_maze_post_checkpoint_only_computes_and_persists_score(client):
 def _post_maze(client, payload):
     tournament = TournamentFactory(is_public=False)
     stage = _maze_stage(tournament)
-    map_ = RescueMazeMapFactory(stage=stage, definition=_cms_maze_map_definition())
+    map_ = RescueMazeMapFactory(stage=stage, definition=_maze_map_document())
     run = RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.PENDING)
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
     resp = client.post(
@@ -174,7 +174,7 @@ def test_judge_maze_rejects_non_object_tile(client, tile_events):
 def test_judge_maze_post_victim_rescue_with_kit_scores_correctly(client):
     tournament = TournamentFactory(is_public=False)
     stage = _maze_stage(tournament)
-    map_ = RescueMazeMapFactory(stage=stage, definition=_cms_maze_map_definition())
+    map_ = RescueMazeMapFactory(stage=stage, definition=_maze_map_document())
     run = RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.PENDING)
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
@@ -207,7 +207,7 @@ def test_judge_maze_post_victim_rescue_with_kit_scores_correctly(client):
 def test_judge_maze_post_rejected_when_locked(client, locked_status):
     tournament = TournamentFactory(is_public=False)
     stage = _maze_stage(tournament)
-    map_ = RescueMazeMapFactory(stage=stage, definition=_cms_maze_map_definition())
+    map_ = RescueMazeMapFactory(stage=stage, definition=_maze_map_document())
     run = RescueRunFactory(stage=stage, map=map_, status=locked_status, score=42, raw_score=42)
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
@@ -223,7 +223,7 @@ def test_judge_maze_post_rejected_when_locked(client, locked_status):
 def test_judge_maze_post_refused_when_run_was_signed_after_page_load(client):
     tournament = TournamentFactory(is_public=False)
     stage = _maze_stage(tournament)
-    map_ = RescueMazeMapFactory(stage=stage, definition=_cms_maze_map_definition())
+    map_ = RescueMazeMapFactory(stage=stage, definition=_maze_map_document())
     run = RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.RUNNING)
     client.force_login(_staff(tournament, "rescue.committee"))
     url = _judge_url(tournament, stage.league, stage, run)
@@ -246,7 +246,7 @@ def test_judge_maze_post_refused_when_run_was_signed_after_page_load(client):
 def test_judge_maze_get_locked_run_shows_readonly_notice(client):
     tournament = TournamentFactory(is_public=False)
     stage = _maze_stage(tournament)
-    map_ = RescueMazeMapFactory(stage=stage, definition=_cms_maze_map_definition())
+    map_ = RescueMazeMapFactory(stage=stage, definition=_maze_map_document())
     run = RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.SIGNED)
     client.force_login(_staff(tournament, "rescue.committee"))
 

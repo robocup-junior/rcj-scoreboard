@@ -14,11 +14,10 @@ from core.tests.factories import TournamentFactory
 from rescue.forms import RescueMapImportForm
 from rescue.maps import format as map_format
 from rescue.models import RescueMap, RescueRun
-from rescue.tests import cms_maps
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from rescue.tests.views_helpers import (
-    _cms_map_definition,
     _error_messages,
+    _line_map_document,
     _map_editor_url,
     _map_export_url,
     _map_import_url,
@@ -119,7 +118,7 @@ def test_map_editor_post_persists_the_document_and_its_columns(client):
     map_ = RescueMapFactory(stage=stage, width=4, length=4)
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
-    definition = _cms_map_definition()
+    definition = _line_map_document()
     resp = client.post(
         _map_editor_url(tournament, stage.league, stage, map_),
         {
@@ -127,7 +126,7 @@ def test_map_editor_post_persists_the_document_and_its_columns(client):
             "live_victims": definition["victims"]["live"],
             "dead_victims": definition["victims"]["dead"],
             "league_type": "standard",
-            "definition_json": json.dumps(cms_maps.from_editor(definition, None)),
+            "definition_json": json.dumps(definition),
         },
     )
     assert resp.status_code in (302, 303)
@@ -162,14 +161,11 @@ def test_map_editor_post_persists_the_document_and_its_columns(client):
 def test_map_editor_post_keeps_the_definition_when_a_related_run_is_locked(client, locked_status):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
-    original_definition = _cms_map_definition(
+    original_definition = _line_map_document(
         name="Locked Original",
-        width=4,
-        length=4,
-        height=1,
+        size={"width": 4, "length": 4, "floors": 2},
         finished=False,
         victims={"live": 1, "dead": 0},
-        indexCount=2,
     )
     map_ = RescueMapFactory(
         stage=stage,
@@ -186,14 +182,11 @@ def test_map_editor_post_keeps_the_definition_when_a_related_run_is_locked(clien
     RescueRunFactory(stage=stage, map=map_, status=locked_status)
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
-    replacement_definition = _cms_map_definition(
+    replacement_definition = _line_map_document(
         name="Mutated CMS Final",
-        width=8,
-        length=9,
-        height=3,
+        size={"width": 8, "length": 9, "floors": 3},
         finished=True,
         victims={"live": 7, "dead": 6},
-        indexCount=99,
     )
     resp = client.post(
         _map_editor_url(tournament, stage.league, stage, map_),
@@ -202,7 +195,7 @@ def test_map_editor_post_keeps_the_definition_when_a_related_run_is_locked(clien
             "live_victims": replacement_definition["victims"]["live"],
             "dead_victims": replacement_definition["victims"]["dead"],
             "league_type": "standard",
-            "definition_json": json.dumps(cms_maps.from_editor(replacement_definition, None)),
+            "definition_json": json.dumps(replacement_definition),
         },
     )
 
@@ -233,11 +226,6 @@ def test_map_export_filename_survives_quotes_line_breaks_and_accents(client):
     )
 
 
-def _document(**changes):
-    """A Line map document built from the editor JSON helper, with ``changes`` on top."""
-    return {**cms_maps.from_editor(_cms_map_definition(), None), **changes}
-
-
 def _upload(document_or_bytes, name="map.json"):
     raw = (
         document_or_bytes
@@ -259,7 +247,7 @@ def test_map_export_is_the_map_document_and_imports_back_unchanged(client):
         length=6,
         height=2,
         is_finished=True,
-        definition=_cms_map_definition(),
+        definition=_line_map_document(),
     )
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
@@ -345,7 +333,7 @@ def test_map_import_deduplicates_name_colliding_with_another_map(client):
 
     resp = client.post(
         _map_import_url(tournament, stage.league, stage, target),
-        {"file": _upload(_document(name="New Map"))},
+        {"file": _upload(_line_map_document(name="New Map"))},
     )
     assert resp.status_code in (302, 303)
 

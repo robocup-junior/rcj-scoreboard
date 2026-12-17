@@ -13,16 +13,8 @@ from rescue.elements.seeds import seed_types
 from rescue.maps import format as map_format
 from rescue.maps import model as map_model
 from rescue.maps.format import MapFormatError
-from rescue.tests import cms_maps
-from rescue.tests.views_helpers import _cms_maze_map_definition, _map_with_two_checkpoints
-
-
-def line_doc():
-    return cms_maps.from_editor(_map_with_two_checkpoints(), None)
-
-
-def maze_doc():
-    return cms_maps.from_editor(_cms_maze_map_definition(), None)
+from rescue.tests.maze_map_editor_helpers import _maze_map_document
+from rescue.tests.views_helpers import _map_with_two_checkpoints
 
 
 def maze_with(**changes):
@@ -41,7 +33,9 @@ def with_types(*ids, league="maze"):
     return [*BUILTIN_TYPES.values(), *(seeds[i] for i in ids)]
 
 
-@pytest.mark.parametrize("make", [line_doc, maze_doc], ids=["line", "maze"])
+@pytest.mark.parametrize(
+    "make", [_map_with_two_checkpoints, _maze_map_document], ids=["line", "maze"]
+)
 def test_a_map_exports_and_imports_back_unchanged(make):
     doc = make()
     text = map_format.export(doc)
@@ -51,14 +45,14 @@ def test_a_map_exports_and_imports_back_unchanged(make):
 
 
 def test_the_documents_of_the_two_leagues_say_what_they_hold():
-    maze = maze_doc()
+    maze = _maze_map_document()
     assert (maze["league"], maze["version"], maze["league_type"]) == ("maze", 2, "standard")
     assert "start" not in maze and role_tiles(maze, "start") == [
         (0, 0, 0)
     ]  # the start is an element
     assert {"x": 1, "y": 0, "z": 0, "side": "west"} in maze["walls"]
     assert "tiles" not in maze and maze["holes"] == []
-    line = line_doc()
+    line = _map_with_two_checkpoints()
     assert [(t["rotation"], t["mirror"]) for t in line["tiles"]] == [(0, False)] * 5
     assert sorted({e["type"] for e in line["elements"]}) == ["checkpoint", "zone_entrance"]
     # the path is worked out from the route, whatever the file says
@@ -225,7 +219,7 @@ def test_line_walls_may_go_on_any_edge_and_the_border_is_implicit():
         {"x": 3, "y": 0, "z": 0, "side": "west"},
         {"x": 0, "y": 1, "z": 0, "side": "west"},  # the map's border: dropped
     ]
-    doc = map_format.read({**line_doc(), "walls": walls})
+    doc = map_format.read({**_map_with_two_checkpoints(), "walls": walls})
     assert doc["walls"] == [walls[1], walls[0]]
 
 
@@ -295,7 +289,7 @@ def test_a_map_that_breaks_the_shape_is_refused_naming_the_first_problem(data, p
     ],
 )
 def test_a_line_map_that_breaks_the_shape_is_refused_naming_the_first_problem(change, problem):
-    doc = copy.deepcopy(line_doc())
+    doc = copy.deepcopy(_map_with_two_checkpoints())
     change(doc)
     with pytest.raises(MapFormatError, match=problem):
         map_format.read(doc)
@@ -310,7 +304,7 @@ def test_a_design_keeps_its_links_role_and_derived_edges_and_a_drawing_its_paths
         ],
         "links": [{"input": "in_gap", "count": 2}],
     }
-    doc = copy.deepcopy(line_doc())
+    doc = copy.deepcopy(_map_with_two_checkpoints())
     doc["tile_set"]["designs"]["d"] = drawn
     doc["tiles"][0]["design"] = "d"
     design = map_format.read(doc)["tile_set"]["designs"]["d"]
@@ -348,7 +342,7 @@ def test_a_stored_definition_that_is_not_a_map_document_stands_for_an_empty_map_
 
 
 def test_the_line_path_lists_each_passage_with_the_items_of_its_tile_and_design():
-    doc = line_doc()
+    doc = _map_with_two_checkpoints()
     doc["tile_set"]["designs"]["t1"]["links"] = [{"input": "in_gap", "count": 2}]
     path = map_model.line_path(map_format.read(doc))
     assert [p["key"] for p in path] == ["0,0,0", "1,0,0", "2,0,0", "3,0,0", "4,0,0"]
@@ -358,5 +352,5 @@ def test_the_line_path_lists_each_passage_with_the_items_of_its_tile_and_design(
 
 
 def test_the_exported_text_is_json_a_person_can_read():
-    data = json.loads(map_format.export(maze_doc()))
+    data = json.loads(map_format.export(_maze_map_document()))
     assert list(data)[:4] == ["format", "version", "league", "name"]

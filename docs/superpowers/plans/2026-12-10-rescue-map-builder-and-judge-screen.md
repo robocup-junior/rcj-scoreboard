@@ -37,7 +37,7 @@ The two graph additions of the first design (Checkpoint reached, Showed up) are 
 
 ## S1. Layout format, element types, starter generator
 
-**Goal.** The layout document of the spec (element types, input placement, pages), stored on the rule set (its score-affecting part hashed into the rule version, spec D31), validated, and generated for any graph.
+**Goal.** The layout document of the spec (element types, input placement, pages), stored on the rule set (its score-affecting part hashed into the rule version, spec D69), validated, and generated for any graph.
 
 **Adds.** `rescue/rules/layout/model.py` (read and canonicalize `{format: "rcj-judge-layout", version: 2, graph_hash, element_types, inputs, pages}`; refuses a higher version like the graph model), `check.py` (problems: an input on no page and not on the map; an entry for a removed input; how-entered not allowed for the input type; a list input with no row source; a scored element type whose input is missing or of the wrong kind; values for a field the input does not have; a sequence whose list has no row source; levels Must fix / To do / Note), `starter.py` (generate a valid layout from a graph: from `binds` for the bundled sets, from input types otherwise: `ticks` → a custom marker element type placed on the map, tick → panel, count/capped → panel, time → clock, list → row source `added` with judge fields), `catalogue.py` (the built-in element types per league with their CMS tile fields and which are placeable: Line gap / intersection / seesaw from the tile, speed bump, obstacle, ramp, checkpoint; Maze checkpoint, speed bump, ramp, stair, blue tile, the four victim kinds, black tile, start, exit, wall). `rescue/rules/models.py`: `RescueRuleSet.layout` JSONField (default `{}` = generate the starter), folded into `0001_initial.py`; the version's content hash covers the graph and the score-affecting part of the layout only (element-type values and flags), so a label change creates no version. `library.py` carries a layout beside each bundled definition (`rcj-rule-sets.json` key `layout`); copy-to-tournament and "Update from library" copy it. `RescueLayoutTemplate(tournament null = committee, name, league_type, description, layout)` for the Templates section (S4c). `controls` in the layout model (D36): `model.py` reads and canonicalizes `controls` (id, label, kind `yesno`, per `round`/`once`, `fills`, `when` rules with the actions `advance`, `add`, `set`); `check.py` gets the control problems of the spec ("Controls and conditions"); `starter.py` writes *Checkpoint reached* with the one rule "Yes → advance" for a Line graph (no score effect, so the starter changes no score) and fills it into `in_stretches.reached` where the graph has that field (Line Entry); the score-affecting part of the layout hash includes the `add` and `set` rules.
 
@@ -203,7 +203,7 @@ F1 own map format + element attributes + victims Smiley / Cognitive
 
 ### F1. The map format, element attributes, Smiley and Cognitive
 
-**Goal.** One map document for Line and Maze (`rcj-rescue-map` v1), element types that carry attributes and flags, and the victim kinds as element types of each year (spec D38, D40 to D44, D47, D51, D52).
+**Goal.** One map document for Line and Maze (`rcj-rescue-map` v2), element types that carry attributes and flags, and the victim kinds as element types of each year (spec D38, D44, D51, D52, D61, D71).
 
 **Adds.** `rescue/maps/format.py` (read, validate, canonicalize, export; refuses what breaks the shape with a sentence; keeps unknown types and attributes), `rescue/maps/rings.py` (`rings_state`, `ring_pattern`: the rings rule and the generator's pure core), the `attributes` and `flags` of an element type in `rescue/rules/layout/element_types.py` and `check.py` (an attribute of an unknown kind is a Note; a victim type must give every map-side field of its list), the Maze 2026 starter with `phi`, `psi`, `omega` as plain element types and the bundled set **Rescue Maze 2027** (same graph, year 2027, layout with `smiley` and `cognitive`), the standard set for a map with no rule set (`standard_types()`), `maze_linear.recalculate(definition, types)` reading the `virtual_wall` flag.
 
@@ -227,7 +227,7 @@ F1 own map format + element attributes + victims Smiley / Cognitive
 
 ### B2. Line builder: tile set, tile editor, evacuation walls
 
-**Goal.** Spec "Line builder: elements and a tile editor" (D45, D46).
+**Goal.** Spec "Line builder: elements and a tile editor" (D46, D67, D68).
 
 **Adds.** a **site tile library** (`RescueTileDesign` with rule-set tags and a Tile sets admin page, folded into rescue `0001_initial`), the standard tile set as read-only image designs with the attributes the tiles carry today, **picking a tile set on a map** (in a tournament: links checked against the stage's rule set, the note "not available with the current rule set"; in the public builder: any set, no check), `static/js/rescue_tile_editor.js` and `templates/rescue/tile_editor.html` (the drawing area: pen, line, arc, polyline, eraser, grid snap, mirror, rotate, undo, redo; strokes stored, rendered by the builder and the PNG export), the attribute list on a design from the rule set's tile-level types, designs embedded in the map file, the edge-wall tool on evacuation-zone edges (shared with B1), the Line checks.
 
@@ -245,11 +245,11 @@ F1 own map format + element attributes + victims Smiley / Cognitive
 
 ### B3. Erebus-derived editing
 
-**Goal.** The editing comforts the spec takes from the Erebus World Editor (D49) in one shared module for both builders: undo and redo of every edit as one stack, selection tools, keyboard shortcuts, a guide / tour. **Tests.** Unit: the undo stack; browser: a shortcut and undo across a wall draw and a placement. **Size.** Medium. **Depends on** B1, B2 (it can start on B1).
+**Goal.** The editing comforts the spec takes from the Erebus World Editor (D65) in one shared module for both builders: undo and redo of every edit as one stack, selection tools, keyboard shortcuts, a guide / tour. **Tests.** Unit: the undo stack; browser: a shortcut and undo across a wall draw and a placement. **Size.** Medium. **Depends on** B1, B2 (it can start on B1).
 
 ## P1. Public map builders (`/service/`)
 
-**Goal.** Shape 23: pick Line or Maze and build, with no login, no rule set and nothing stored on the server (spec D47, D48).
+**Goal.** Shape 23: pick Line or Maze and build, with no login, no rule set and nothing stored on the server (spec D48, D71).
 
 **Also (D53).** The PDF export of a map's cognitive targets with a state label each (`map_render.py`), for Maze maps in tournaments and the public builder.
 

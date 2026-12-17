@@ -3,13 +3,17 @@
 zone and neighbour check, the same linear and floating tiles, the same ring states. A rule is tested once in
 Python (``rescue/tests/``); here only that the JavaScript twin agrees."""
 
-import json
-from pathlib import Path
+import itertools
 
 import pytest
 
-FIXTURES = Path(__file__).parents[2] / "rescue/tests/fixtures"
+from rescue.elements.seeds import COGNITIVE_RINGS
+from rescue.maps.rings import rings_state
+from rescue.maps.tile_library import connections
+from rescue.tests import fixture_io
+
 SCRIPTS = [
+    "rescue_tile_geom",
     "rescue_cognitive_rings",
     "rescue_maze_linear",
     "rescue_editor_doc",
@@ -20,8 +24,7 @@ SCRIPTS = [
 ]
 
 
-def fixture(name):
-    return json.loads((FIXTURES / f"{name}.json").read_text("utf-8"))
+fixture = fixture_io.load
 
 
 @pytest.fixture
@@ -93,21 +96,43 @@ def test_the_evacuation_zone_is_the_pythons_flood_on_every_case(twin):
     assert wrong == []
 
 
+def _neighbour_pairs(designs):
+    """Every tile beside every tile, each turned and mirrored every way, on each side, with the
+    answer :func:`connections.neighbours_match` gives."""
+    placed = list(itertools.product(designs, (0, 90, 180, 270), (False, True)))
+    docs = {k: connections.document_design(v) for k, v in designs.items()}
+    return [
+        [
+            a,
+            b,
+            ra,
+            ma,
+            rb,
+            mb,
+            side,
+            connections.neighbours_match(docs[a], ra, ma, docs[b], rb, mb, side),
+        ]
+        for (a, ra, ma), (b, rb, mb) in itertools.product(placed, placed)
+        for side in ("north", "east", "south", "west")
+    ]
+
+
 def test_neighbours_meet_where_the_python_says_they_do(twin):
     data = fixture("line_neighbours")
-    assert len(data["cases"]) > 1000
-    pairs = twin.evaluate(
-        """({cases, designs}) => cases.filter((c) => window.RCJEditor.route.neighboursMatch(
-          designs[c.a], c.ra, c.ma, designs[c.b], c.rb, c.mb, c.direction) !== c.match).length""",
-        data,
+    pairs = _neighbour_pairs(data["designs"])
+    assert len(pairs) > 1000
+    wrong_pairs = twin.evaluate(
+        """({pairs, designs}) => pairs.filter(([a, b, ra, ma, rb, mb, side, match]) =>
+          window.RCJEditor.route.neighboursMatch(designs[a], ra, ma, designs[b], rb, mb, side) !== match).length""",
+        {"pairs": pairs, "designs": data["designs"]},
     )
-    docs = twin.evaluate(
+    wrong_docs = twin.evaluate(
         STABLE
         + """({docs}) => docs.filter((d) => stable(window.RCJEditor.route.mismatches(d.doc)
           .map((m) => [m.tile, m.other, m.side])) !== stable(d.mismatches)).length""",
         data,
     )
-    assert (pairs, docs) == (0, 0)
+    assert (wrong_pairs, wrong_docs) == (0, 0)
 
 
 def test_linear_and_reachable_tiles_are_the_pythons_on_the_walls_of_a_document(twin):
@@ -124,10 +149,28 @@ def test_linear_and_reachable_tiles_are_the_pythons_on_the_walls_of_a_document(t
 
 
 def test_every_ring_pattern_gives_the_pythons_state(twin):
-    data = fixture("rings")
+    colours, count = COGNITIVE_RINGS["colours"], COGNITIVE_RINGS["count"]
+    patterns = [
+        ["".join(p), rings_state(list(p), COGNITIVE_RINGS)]
+        for p in itertools.product(colours, repeat=count)
+    ]
     wrong = twin.evaluate(
         """({rule, patterns}) => patterns.filter(([p, state]) =>
           window.RCJRings.state(p.split(''), rule) !== state).length""",
-        data,
+        {"rule": COGNITIVE_RINGS, "patterns": patterns},
     )
     assert wrong == 0
+
+
+def test_the_marker_snap_is_the_pythons_on_every_case(twin):
+    wrong = twin.evaluate(
+        """(cases) => cases.filter((c) => {
+          const got = window.RCJTileGeom.snapMarker(c.shapes, c.pointer);
+          if (!c.expect || !got) return (got === null) !== (c.expect === null);
+          return got.angle !== c.expect.angle || got.side !== c.expect.side
+            || Math.abs(got.point[0] - c.expect.point[0]) > 0.01
+            || Math.abs(got.point[1] - c.expect.point[1]) > 0.01;
+        }).map((c) => c.name)""",
+        fixture("marker_snap")["cases"],
+    )
+    assert wrong == []

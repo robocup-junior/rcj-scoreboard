@@ -160,16 +160,6 @@ def canonical_shapes(data) -> list[dict]:
     return out
 
 
-def canonicalize(data) -> dict:
-    """The older envelope ``{"size_mm": 300, "strokes": [...]}`` of :func:`canonical_shapes` (the
-    map file's version 1 keeps drawings in it)."""
-    if not isinstance(data, dict):
-        raise DrawingError("A drawing is an object with a size and its strokes.")
-    if data.get("size_mm") != SIZE_MM:
-        raise DrawingError(f"A tile is {SIZE_MM} mm wide.")
-    return {"size_mm": SIZE_MM, "strokes": canonical_shapes(data.get("strokes"))}
-
-
 def is_track(shape: dict) -> bool:
     """Whether ``shape`` is a line the robot follows: a line kind that is not white."""
     return shape["kind"] in LINE_KINDS and shape.get("colour", BLACK) != WHITE

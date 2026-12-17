@@ -29,7 +29,6 @@ _LINE_GRID_COLOR = (229, 231, 235)
 _LINE_WALL_COLOR = (15, 23, 42)
 _LINE_WALL_PX = 6
 _LINE_ZONE_FILL = (254, 242, 242)  # the evacuation zone, a light tint
-_MARKER_GREEN = (0, 165, 81, 255)  # drawing.MARKER_GREEN
 
 # The Maze picture: 40 px a tile, 8 px a wall.
 _MAZE_WALL_PX = 8

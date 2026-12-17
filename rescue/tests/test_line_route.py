@@ -4,7 +4,6 @@ walk ends, and what the judge's rows make of repeated passages (once per intende
 browser twin is checked on the same ``fixtures/line_route.json`` and ``line_zone.json``."""
 
 import json
-from pathlib import Path
 
 import pytest
 
@@ -14,9 +13,10 @@ from rescue.judge.values import build_values
 from rescue.maps import line_route, line_zone, model
 from rescue.rules import library
 from rescue.rules.models import RescueRuleSet
+from rescue.tests import fixture_io
 from rescue.tests.line_map_helpers import ZONE_MARKS, ZONE_ROWS, ZONE_WALLS, line_doc, route_of
 
-FIXTURES = json.loads((Path(__file__).parent / "fixtures/line_route.json").read_text("utf-8"))
+FIXTURES = fixture_io.load("line_route")
 LINE = next(
     e["definition"]
     for e in json.loads(library.BUNDLED.read_text(encoding="utf-8"))["rule_sets"]
@@ -305,7 +305,7 @@ def test_the_route_is_what_the_fixtures_say(case):
     assert line_route.route(case["doc"]) == case["route"]
 
 
-ZONES = json.loads((Path(__file__).parent / "fixtures/line_zone.json").read_text("utf-8"))
+ZONES = fixture_io.load("line_zone")
 
 
 @pytest.mark.parametrize("case", ZONES["cases"], ids=lambda c: c["name"])

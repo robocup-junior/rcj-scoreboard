@@ -12,8 +12,8 @@ from rescue.tests.factories import (
     RescueRunFactory,
 )
 from rescue.tests.views_helpers import (
-    _cms_map_definition,
     _landing_url,
+    _line_map_document,
     _map_editor_url,
     _maps_url,
     _run_stage,
@@ -35,7 +35,7 @@ def _maps_pdf_url(tournament, league, stage):
 def _setup():
     tournament = TournamentFactory(is_public=True)
     stage = _run_stage(tournament)
-    map_ = RescueMapFactory(stage=stage, definition=_cms_map_definition(), is_finished=True)
+    map_ = RescueMapFactory(stage=stage, definition=_line_map_document(), is_finished=True)
     return tournament, stage, map_
 
 
@@ -79,7 +79,7 @@ def _pdf_page_count(content):
 
 def test_maps_pdf_leaves_drafts_out_by_default(client):
     tournament, stage, _ = _setup()
-    RescueMapFactory(stage=stage, name="Draft", definition=_cms_map_definition(name="Draft"))
+    RescueMapFactory(stage=stage, name="Draft", definition=_line_map_document(name="Draft"))
     client.force_login(_staff(tournament, "rescue.committee"))
     url = _maps_pdf_url(tournament, stage.league, stage)
 
@@ -92,7 +92,7 @@ def test_maps_pdf_leaves_drafts_out_by_default(client):
 def test_maps_pdf_with_only_drafts_is_404_by_default(client):
     tournament = TournamentFactory(is_public=True)
     stage = _run_stage(tournament)
-    RescueMapFactory(stage=stage, definition=_cms_map_definition())
+    RescueMapFactory(stage=stage, definition=_line_map_document())
     client.force_login(_staff(tournament, "rescue.committee"))
 
     assert client.get(_maps_pdf_url(tournament, stage.league, stage)).status_code == 404
@@ -109,7 +109,7 @@ def test_maps_list_offers_the_pdf_button_only_when_a_map_is_ready(client, finish
         RescueMapFactory(
             stage=stage,
             name=f"Map {i}",
-            definition=_cms_map_definition(name=f"Map {i}"),
+            definition=_line_map_document(name=f"Map {i}"),
             is_finished=is_finished,
         )
     client.force_login(_staff(tournament, "rescue.committee"))

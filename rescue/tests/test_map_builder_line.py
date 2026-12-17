@@ -72,8 +72,6 @@ def test_a_library_design_becomes_a_palette_design_with_the_documents_sides():
         "links": [],
         "svg": "",
         "paths": {"west": "south", "south": "west"},
-        "attrs": {},
-        "drawing": None,
         "tagged": True,
         "library": True,
     }
@@ -89,7 +87,7 @@ def test_a_drawn_design_brings_its_picture_and_the_paths_worked_out_from_its_str
     shown = palette.entry(design)
     assert shown["svg"].startswith("<svg") and shown["image"] == ""
     assert shown["paths"] == {"east": "west", "west": "east"}  # connections.design_paths
-    assert shown["drawing"] == DRAWN and shown["attrs"] == {"gap": 1}
+    assert shown["links"] == [{"input": "in_gap", "count": 1}]
 
 
 def test_a_placed_drawn_design_is_embedded_with_its_strokes_and_paths_and_the_file_reads_back():
@@ -246,19 +244,6 @@ def test_only_a_site_admin_is_offered_the_link_to_edit_tiles(host_client, admin_
     assert host_client.get(url).context["tiles_url"] == ""
     host_client.force_login(admin_user)
     assert host_client.get(url).context["tiles_url"] == reverse("rescue_tiles:library")
-
-
-def test_the_preview_answers_for_the_document_on_screen_and_stores_nothing(host_client, tournament):
-    _stage, map_, url = line_map(tournament)
-    on_screen = line_doc(["h* h"], {(1, 0): {"obstacle": 2}})
-    resp = host_client.post(
-        url, {"action": "elements_preview", "definition_json": json.dumps(on_screen)}
-    )
-    html = resp.content.decode()
-    assert re.search(r"Obstacle.*<strong>2</strong>", html, re.S)  # the taps card counts the 2
-    assert "does not reach the end tile" in html  # a Checks line with its tile to highlight
-    map_.refresh_from_db()
-    assert map_.definition == line_doc(["h* h"])
 
 
 def test_the_preview_adds_the_maximum_score_of_a_course_that_reaches_the_exit(

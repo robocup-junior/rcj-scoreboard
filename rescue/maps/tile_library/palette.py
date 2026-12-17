@@ -1,8 +1,7 @@
-"""The tile designs a Line map builder offers, as the page's data (D45, D67, D68).
+"""The tile designs a Line map builder offers, as the page's data (D67, D68).
 
 A **palette design** is what the browser places and embeds in a map's file: ``{id, name, kind, role,
-image, shapes, edges, links, svg, paths, tagged, library}`` plus ``attrs`` and ``drawing``,
-which only the route and the file of version 1 still read. ``id`` is the key the document's
+image, shapes, edges, links, svg, paths, tagged, library}``. ``id`` is the key the document's
 ``tile_set.designs`` keeps it under (``lib-<pk>`` for a library design); ``shapes``, ``edges`` and
 ``links`` are the design as :mod:`rescue.maps.tile_library.connections` reads it; ``paths`` use the
 document's sides (north, east, south, west) and ``tagged`` says whether the stage's rule set is one of
@@ -39,11 +38,6 @@ def document_paths(paths: dict) -> dict:
     return {SIDE[a]: SIDE[b] for a, b in paths.items() if a in SIDE and b in SIDE}
 
 
-def _attrs(links: list[dict]) -> dict:
-    """The older ``attrs`` the route reads: element type id (the input's id without ``in_``) -> count."""
-    return {link["input"].removeprefix("in_"): link["count"] for link in links}
-
-
 def _entry(key: str, name: str, design: dict, *, image: str, tagged: bool, library: bool) -> dict:
     shapes = drawing.canonical_shapes(design.get("shapes", []))
     is_drawing = design["kind"] == RescueTileDesign.Kind.DRAWING
@@ -58,8 +52,6 @@ def _entry(key: str, name: str, design: dict, *, image: str, tagged: bool, libra
         "links": sets.canonical_links(design.get("links", [])),
         "svg": drawing.to_svg(shapes) if is_drawing else "",
         "paths": document_paths(connections.design_paths({**design, "shapes": shapes})),
-        "attrs": _attrs(design.get("links", [])),
-        "drawing": {"size_mm": drawing.SIZE_MM, "strokes": shapes} if is_drawing else None,
         "tagged": tagged,
         "library": library,
     }
@@ -85,11 +77,8 @@ def entry(design: RescueTileDesign, *, tagged: bool = True) -> dict:
 
 def from_document(key: str, design: dict) -> dict:
     """The palette design of one a map file carries."""
-    shapes = design.get("shapes") or (design.get("drawing") or {}).get("strokes") or []
+    shapes = design.get("shapes") or []
     kind = "drawing" if shapes else "picture"
-    links = design.get("links") or [
-        {"input": f"in_{t}", "count": n} for t, n in design.get("attrs", {}).items()
-    ]
     return _entry(
         key,
         design.get("name") or key,
@@ -100,7 +89,7 @@ def from_document(key: str, design: dict) -> dict:
             "paths": {
                 connections.LEGACY[a]: connections.LEGACY[b] for a, b in design["paths"].items()
             },
-            "links": links,
+            "links": design.get("links") or [],
         },
         image=design.get("image", ""),
         tagged=False,

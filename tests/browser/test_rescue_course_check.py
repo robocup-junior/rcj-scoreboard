@@ -6,8 +6,8 @@ from playwright.sync_api import expect
 
 from rescue.maps import format as map_format
 from rescue.tests.factories import RescueMapFactory
-from rescue.tests.maze_map_editor_helpers import _maze_stage, maze_document
-from rescue.tests.views_helpers import _cms_maze_map_definition, _maps_url, _run_stage
+from rescue.tests.maze_map_editor_helpers import _maze_map_document, _maze_stage, maze_document
+from rescue.tests.views_helpers import _maps_url, _run_stage
 
 
 def open_check(page, stage, definition, **fields):
@@ -64,7 +64,7 @@ def test_line_check_covers_placed_tiles_across_floors(host_page, smoke):
 def test_maze_check_keeps_walls_fixed(host_page, smoke):
     """The Maze grid is drawn in JavaScript: tiles are buttons, walls are not."""
     page = host_page
-    open_check(page, _maze_stage(smoke.tournament), _cms_maze_map_definition())
+    open_check(page, _maze_stage(smoke.tournament), _maze_map_document())
     walls = page.locator(".maze-edge.is-wall:not(.is-border)")
     expect(
         walls.first

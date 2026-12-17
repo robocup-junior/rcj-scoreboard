@@ -2,7 +2,7 @@
 
 Like the rule set library (:mod:`rescue.rules.library`): a bundled file loaded, never touching a design
 an admin made. A bundled tile has a stable ``id`` and a ``version`` in the file (D91; the converter
-``scripts/convert_tile_pictures.py`` keeps them), and the row it becomes remembers them
+the conversion script in git history (commit da71a4ebe) keeps them), and the row it becomes remembers them
 (``bundled_id``, ``bundled_version``) with a hash of the content it was loaded with
 (``bundled_hash``). Nothing looks a tile up by name: names are the admin's to change.
 
@@ -12,7 +12,7 @@ tile is kept as it is. Tags (the rule sets a tile belongs to) are never part of 
 reset.
 
 A file entry with ``shapes`` is a drawing (the picture it was traced from stays as ``image``, with its
-``paths`` and the measured ``iou``, as the record of the conversion in ``scripts/convert_tile_pictures.py``);
+``paths`` and the measured ``iou``, as the record of the conversion by the script in git history (commit da71a4ebe));
 an entry without is a picture.
 """
 

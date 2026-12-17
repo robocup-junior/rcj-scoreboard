@@ -19,10 +19,10 @@ from rescue.rules.adapters import line, maze, simulation
 from rescue.rules.adapters.binds import inputs_by_binds
 from rescue.rules.models import RescueRuleSet
 from rescue.run_writes import InvalidJudgeLog
-from rescue.tests import cms_maps
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from rescue.tests.graph_builder import GraphBuilder
 from rescue.tests.line_map_helpers import ZONE_MARKS, ZONE_ROWS, ZONE_WALLS, line_doc
+from rescue.tests.maze_map_editor_helpers import maze_document
 from rescue.tests.views_helpers import _map_with_two_checkpoints, _run_stage
 
 ENTRIES = {
@@ -39,20 +39,14 @@ def layout_of(graph):
 
 
 def line_map(**changes):
-    """A Line map document: the helper's map with ``changes`` (in the editor's JSON shape) on top."""
-    return cms_maps.from_editor({**_map_with_two_checkpoints(), **changes}, None)
+    """A Line map document: the helper's map with ``changes`` on top."""
+    return {**_map_with_two_checkpoints(), **changes}
 
 
-def maze_map(cells, size=2):
-    """A maze document of ``cells`` (lattice cell key -> tile fields, the editor's JSON shape) on one
-    floor with a start tile in the corner."""
-    raw = {
-        "width": size,
-        "length": size,
-        "startTile": {"x": 1, "y": 1, "z": 0},
-        "cells": {key: {"tile": fields} for key, fields in cells.items()},
-    }
-    return cms_maps.from_editor(raw, None)
+def maze_map(*placed, size=2):
+    """A maze document of ``placed`` (``(type, x, y, z[, wall[, attrs]])``) on one floor with a start
+    tile in the corner."""
+    return maze_document(size=(size, size, 1), placed=placed)
 
 
 # --- row sources ----------------------------------------------------------------------------
@@ -91,11 +85,10 @@ def test_ticks_are_one_row_per_placed_element_and_a_weighted_item_repeats_per_co
 
 def test_blue_tiles_and_victims_are_rows_of_their_placed_elements_in_cell_key_order():
     definition = maze_map(
-        {
-            "3,1,0": {"blue": True},
-            "1,1,0": {"victims": {"top": "psi", "left": "omega"}},
-            "1,3,0": {"checkpoint": True},
-        }
+        ("psi", 0, 0, 0, "north"),
+        ("omega", 0, 0, 0, "west"),
+        ("checkpoint", 0, 1, 0),
+        ("blue", 1, 0, 0),
     )
     inputs = {
         "in_blue": {"blue@1,0,0#0": {"visits": 2}},
@@ -146,17 +139,18 @@ def test_time_is_the_clock_and_a_count_is_what_was_entered():
 
 
 def test_a_map_field_cannot_be_entered_by_the_judge_but_a_judge_field_can():
-    definition = maze_map({"1,1,0": {"victims": {"top": "phi"}}})
+    definition = maze_map(("phi", 0, 0, 0, "north"))
     entered = {"in_victims": {"phi@0,0,0#north": {"type": "other", "state": "stable", "kits": 2}}}
     (row,) = build_values(layout_of(MAZE), MAZE, definition, entered)["in_victims"]
     assert (row["type"], row["state"], row["kits"]) == ("smiley", "harmed", 2)
 
 
 def test_a_cognitive_target_takes_its_state_from_its_rings_and_the_tile_kind_from_the_walls():
-    rings = {f"ring{n}": "G" for n in range(1, 3)} | {f"ring{n}": "Y" for n in range(3, 6)}
-    cell = {"victims": {"top": "cognitive"}, "cognitiveTargets": {"top": {"rings": rings}}}
+    rings = {"rings": ["G", "G", "Y", "Y", "Y"]}
     # a 5 x 5 maze with the start in the corner: the tile beside the border is linear, the middle floats
-    definition = maze_map({"9,5,0": cell, "5,5,0": cell}, size=5)
+    definition = maze_map(
+        ("cognitive", 2, 2, 0, "north", rings), ("cognitive", 4, 2, 0, "north", rings), size=5
+    )
     rows = build_values(layout_of(MAZE), MAZE, definition, {})["in_victims"]
     assert [(r["type"], r["state"], r["tile"]) for r in rows] == [
         ("other", "harmed", "floating"),
@@ -167,13 +161,13 @@ def test_a_cognitive_target_takes_its_state_from_its_rings_and_the_tile_kind_fro
 def test_a_victims_list_without_a_tile_field_gets_no_tile_kind():
     layout = layout_of(MAZE)
     del layout["inputs"]["in_victims"]["fields"]["tile"]
-    definition = maze_map({"1,1,0": {"victims": {"top": "phi"}}})
+    definition = maze_map(("phi", 0, 0, 0, "north"))
     (row,) = build_values(layout, MAZE, definition, {})["in_victims"]
     assert "tile" not in row and row["state"] == "harmed"
 
 
 def test_a_smiley_row_takes_its_state_from_the_attribute_the_organizer_set():
-    definition = maze_map({"1,1,0": {"victims": {"top": "smiley"}}})
+    definition = maze_map(("smiley", 0, 0, 0, "north"))
     victim = next(e for e in definition["elements"] if e["type"] == "smiley")
     victim["attrs"]["state"] = "unharmed"
     (row,) = build_values(layout_of(MAZE), MAZE, definition, {})["in_victims"]
@@ -243,7 +237,7 @@ def test_a_type_that_fixes_values_of_a_victims_row_makes_rows_of_its_placed_elem
         "link": {"input": "in_victims", "values": {"type": "smiley", "state": "stable"}},
     }
     # a 5 x 5 maze: the middle (5, 5) floats and the tile beside the border (9, 5) is linear
-    definition = maze_map({"5,5,0": {"victims": {"top": "phi"}}}, size=5)
+    definition = maze_map(("phi", 2, 2, 0, "north"), size=5)
     definition = map_format.read(
         {
             **definition,
@@ -468,25 +462,29 @@ def test_line_values_score_as_the_old_adapter_does(name):
 
 
 def maze_definition(rng):
-    cells = {}
-    for x in (1, 3, 5):
-        for y in (1, 3):
-            fields = {}
+    placed = []
+    for x in range(3):
+        for y in range(2):
             kind = rng.random()
             if kind < 0.25:
-                fields[rng.choice(["checkpoint", "speedbump", "ramp", "blue", "black"])] = True
+                placed.append(
+                    (rng.choice(["checkpoint", "speedbump", "ramp", "blue", "black"]), x, y, 0)
+                )
             elif kind < 0.7:
-                for edge in rng.sample(["top", "right", "bottom", "left"], rng.randint(1, 3)):
-                    fields.setdefault("victims", {})[edge] = rng.choice(
-                        ["phi", "psi", "omega", "cognitive"]
+                for edge in rng.sample(["north", "east", "south", "west"], rng.randint(1, 3)):
+                    marker = rng.choice(["phi", "psi", "omega", "cognitive"])
+                    attrs = (
+                        {"rings": [rng.choice("KRYGB") for _ in range(5)]}
+                        if marker == "cognitive"
+                        else {}
                     )
-                    if fields["victims"][edge] == "cognitive":
-                        rings = {f"ring{n}": rng.choice("KRYGB") for n in range(1, 6)}
-                        fields.setdefault("cognitiveTargets", {})[edge] = {"rings": rings}
-            cells[f"{x},{y},0"] = {"tile": fields}
+                    placed.append((marker, x, y, 0, edge, attrs))
+    walls = set()
     for _ in range(rng.randint(2, 10)):
-        cells[f"{rng.choice([0, 2, 4, 6])},{rng.choice([1, 3])},0"] = {"isWall": True}
-    return {"width": 3, "length": 2, "startTile": {"x": 1, "y": 1, "z": 0}, "cells": cells}
+        x, y = rng.choice([0, 1, 2, 3]), rng.choice([0, 1])
+        if 0 < x < 3:  # the border is implicit
+            walls.add((x, y, 0, "west"))
+    return maze_document(size=(3, 2, 1), walls=sorted(walls), placed=placed)
 
 
 def own(key):
@@ -547,8 +545,7 @@ def test_maze_values_score_as_the_old_adapter_does():
     scores = set()
     for seed in range(120):
         rng = random.Random(seed)
-        raw = maze_definition(rng)
-        definition = cms_maps.from_editor(raw, None)
+        definition = maze_definition(rng)
         payload, inputs = maze_run(rng, legacy_editor.to_editor(definition))
         old, _ = maze.observe(SimpleNamespace(definition=definition), payload)
         new = build_values(layout, MAZE, definition, inputs)

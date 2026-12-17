@@ -67,7 +67,7 @@ This design makes the judge screen **data**:
 | **Element** | One placement of an element type on a map. |
 | **Page** | One of three fixed pages of the judge's screen: Start, Scoring, Summary and signing. |
 | **Round** | Inside the Scoring page, the sequence of one stretch (Line): its lack of progress and whether its checkpoint was reached. |
-| **Layout** | The document with the element types, the pages' settings and where each input appears. Element types belong to the rule-set version (D25, D31); the cosmetic rest is stored on the rule set and bumps nothing. |
+| **Layout** | The document with the element types, the pages' settings and where each input appears. Element types belong to the rule-set version (D60, D69); the cosmetic rest is stored on the rule set and bumps nothing. |
 | **Template** | A layout the app ships (committee) or somebody saved. |
 
 On screen the organizer never sees "link", "mode", "row source": one question per input, **"How does the judge enter it?"** (taps it on the map as *this element type*, or enters it in the panel).
@@ -80,7 +80,6 @@ Round 1 decisions are kept unless marked "changed" or "replaced".
 |---|---|---|
 | D1 | Element types, page settings and input placement are one **layout** document stored on the rule set version next to the graph, never inside the graph | #595: the graph holds rules only |
 | D2 | `binds` is replaced by the layout. The bundled graphs keep `binds` only as the starter-layout generator, then it is removed | One mechanism |
-| D3 | **Replaced in round 8 (D60 to D62) where it conflicts.** **Changed.** Element *types* are rule-set data (they carry input roles); element *placements* are map data. Built-in kinds keep their CMS-compatible tile fields (a ramp is `tile.items.rampPoints`), types the organizer adds are stored in `definition.elements[]` | Maps stay importable and exportable; all maps of a stage behave the same |
 | D4 | How the judge enters an input, by type: `ticks` on the map (an element type) or in the panel (a checklist); `tick` in the panel (or a marker element); `count`, `capped`, `time` in the panel only. Decided **only** in the Judge screen tab | Organizer decision 1 |
 | D5 | A `list` input has one row source and a source per field (from the map / entered by the judge); Elements assigns the map-side values (victim kinds), Pages the judge-side fields | Line stretches and Maze victims need exactly this |
 | D6 | **Changed.** The flow frame is fixed: run list → **Start** page → **Scoring** page → **Summary and signing** page. The designer edits what each page shows, never removes a page | Every judge learns one flow; signing cannot be removed |
@@ -102,18 +101,15 @@ Round 1 decisions are kept unless marked "changed" or "replaced".
 | D22 | **Replaced (organizer 1).** One tool decides: the rule set's **Judge screen** tab. The map builder only places elements and draws geometry; it has no inputs list, no links, no modes | One "done" state |
 | D23 | Plain wording on screen: no `tick`, link, mode, row source | Organizers think in what the judge does |
 | D24 | **Replaced (organizer 8, correction).** A rule change re-scores every run of the stage with the new rules, played and signed ones too; **the re-scored value is the official score of every run, rankings included**. The score at signing is kept only as an audit trail on the run | A clarification applies to everybody |
-| D25 | **Replaced in round 8 (D60) where it conflicts.** **New (organizer B, round 3: 8).** Element types are configurable in the Judge screen tab (Elements): scored types take their role from a graph input and assign its values; not-scored types carry flags. **They belong to the rule-set version; a template carries them** | Victim kinds with their values; black tiles |
 | D26 | **New (organizer C; round 5: docked).** The designer is the three fixed pages, each a live preview with an in-place editor: click an element in the preview and the **docked inspector panel** at the side shows what can be set (D34) | Edit what you see |
 | D27 | **New (organizer 9).** Layout templates: the app ships templates from the committee, everybody can make their own | Starting point without lock-in |
 | D28 | **New (organizer 5, 3).** "Not correct" on the start screen **blocks** the run until it is fixed (inspection, team name, robot photo, team photo). **Nobody can continue past a blocked check, not even the head judge**: it must be fixed (photo, team, inspection) before the run can start | The wrong robot must not be scored |
 | D30 | **New (review).** One rule for an input on no page: yes/no and numbers show under "Other inputs"; an input that needs an element and has no element type is 0 for every run; both are To dos with the same words everywhere | A to-do must lead to its fix; "score 0" for a penalty quietly favours teams |
-| D31 | **Replaced in round 8 (D69) where it conflicts.** **New (review).** The element types (which input a type fills, the values it assigns, the flags that change linear / floating) are part of the rule-set version (D25), as are the graph and its constants. The cosmetic rest of the layout (labels, order, which page an input is on) is saved with the rule set and carries no version of its own. A layout-only save bumps nothing and shows its own timestamp; a change the evaluator reads makes a rule version and re-scores (D24), after a dialog that counts the effect | "Rules changed" pills must mean something; routine saves need no dialog |
 | D32 | **New (review).** Limits and the Team name check are rules, shown read only in the designer | A screen setting must not change points |
-| D29 | **Replaced (round 7, D47 and D48).** `/service/` serves our own Line and Maze map builders without login or rule set, nothing stored on our server; the Simulation editor is a link, not a bundle | See "Round 7" |
 | D33 | **Dropped (round 7, D50).** The Erebus editor is not served by us; Simulation has no map builder | See "Round 7" |
 | D34 | **New (round 5, organizer).** The in-place editor is a **docked inspector panel** beside the preview (never a pop-up): clicking an element in the preview selects it in the panel, and so does a Check or a Not placed entry; Esc clears the selection. The Not placed and Checks cards stay visible | A pop-up covers what you edit and moves around; a docked panel is stable and keyboard friendly |
 | D35 | **New (round 5, organizer).** The Judge screen tab shows the **rule graph's Time input limit, read only** (e.g. "Run limit 08:00 · from the rules · change it in the rule builder"), on the Start page's clock card and the Scoring page's clock block, so the organizer sees what the judge's clock will do. It is never edited here (D9, D32) | One place decides the limit; the designer shows what the rules say |
-| D36 | **New (round 6, organizer).** **Controls and conditions.** A *control* is something the judge taps that is not a graph input: *Checkpoint reached* (✓ Yes / ✕ No) is the first. It is created and placed in the designer, stored in the layout, and **scores nothing by itself**. A control can carry a small list of rules, **"When <control> is <value> → <action>"**, with three actions: **advance** (go on to the next round), **add N to an input** (for example one Lack of progress), **set an input to a value** (for example 3). They are applied in the browser and **recalculated by the server from the judge log** (the log holds the control values, never the effects). Rules that touch a score are rule-version data (D31) | The organizer wants "not reached → one more lack of progress" without touching the graph |
+| D36 | **New (round 6, organizer).** **Controls and conditions.** A *control* is something the judge taps that is not a graph input: *Checkpoint reached* (✓ Yes / ✕ No) is the first. It is created and placed in the designer, stored in the layout, and **scores nothing by itself**. A control can carry a small list of rules, **"When <control> is <value> → <action>"**, with three actions: **advance** (go on to the next round), **add N to an input** (for example one Lack of progress), **set an input to a value** (for example 3). They are applied in the browser and **recalculated by the server from the judge log** (the log holds the control values, never the effects). Rules that touch a score are rule-version data (D69) | The organizer wants "not reached → one more lack of progress" without touching the graph |
 | D37 | **New (round 6, organizer).** **Showed up follows from the flow; no graph input is added.** The Start page's clock may be started although the team did not come. As long as the judge does not go on, the run has no scored result: it is a no show and scores 0 (the existing No show, locked). Advancing to the next page makes the run count as showed up. Line 2026 adds its 5 points to every run that is scored, as it does today (constant `fx_5.out` into `sum_raw`, no input), so the 5 points arrive when the judge advances and the run is scored. A graph that has a *Showed up* input of its own (Line Entry 2026, `in_showed`) gets it set to yes by Advance | The user does not want the rules changed; the flow already carries the meaning |
 
 ## The bundled graphs are not changed
@@ -161,7 +157,7 @@ Three fixed pages as a segmented control: **Start**, **Scoring**, **Summary and 
 - **Regions**: editable regions are outlined in accent dashes with a tag ("Lack of progress · change"), fixed ones in grey dots ("Fixed"), regions changed from the template carry a dot; the outlines are on by default. Fixed regions open plain text, no disabled controls. The preview is one Tab stop with arrow keys between regions; names carry the current value; the Undo button names what it undoes. `Fit | Actual size` and a `State` pick list (Normal, Offline, Blocked check, Run ended here, Server differs) test labels in the states that matter.
 - **Checks**: Must fix / To do / Note pills, folded passes, each a button that selects the region in the preview.
 - **Undo / Redo** (Ctrl+Z / Ctrl+Y), "Unsaved changes", **Save judge screen**, "Preview as the judge…", `⋯` menu with "Start again from a template…".
-- **Save** (D31): a layout-only save (labels, order, pages) saves directly with "Saved. No score changes.", shows "Judge screen saved 14:32" and does not bump the rules version. A change the evaluator reads (element values, score-affecting flags) opens a dialog titled "Save and re-score 31 runs?" in warn styling: what changed; the effect ("16 scores change: 9 signed, 2 corrected by hand (the correction is overwritten). Rankings of Round 1 and Round 2 change for 3 teams."); "Old scores stay in each run's history."; buttons "Show the 16 runs", "Cancel", "Re-score 31 runs".
+- **Save** (D69): a layout-only save (labels, order, pages) saves directly with "Saved. No score changes.", shows "Judge screen saved 14:32" and does not bump the rules version. A change the evaluator reads (element values, score-affecting flags) opens a dialog titled "Save and re-score 31 runs?" in warn styling: what changed; the effect ("16 scores change: 9 signed, 2 corrected by hand (the correction is overwritten). Rankings of Round 1 and Round 2 change for 3 teams."); "Old scores stay in each run's history."; buttons "Show the 16 runs", "Cancel", "Re-score 31 runs".
 - **What is a rule, not a screen setting (D32)**: limits (Lack of progress, the run limit), the **Time limit** (D35) and the Team name check are not editable here; they are shown read only with a link to the graph. The photo checks follow the tournament (shown when it has inspection photos). Element-type values that change points carry a "Changes scores" pill.
 - States: an input removed from the rules (a Note), a save conflict ("Someone saved after you opened it. Reload.").
 
@@ -193,7 +189,7 @@ Each rule is *when <control> is <value>* followed by an action (stored as `{is, 
 - A derived value is clamped to the input's limits like a typed one; an action that cannot produce a legal value is a **Must fix** at save.
 - *Advance* is a screen action: when the control is set from another device or a re-score, nothing moves.
 
-**Where it is stored and how it is versioned.** In the layout under `controls` (not in the graph). The rules that touch a score (*add*, *set*) are part of the score-affecting layout (D31): saving them bumps the rule version, shows a "Changes scores" pill on the control, and opens the "Save and re-score N runs?" dialog. A control's label, place and an *advance*-only rule are cosmetic.
+**Where it is stored and how it is versioned.** In the layout under `controls` (not in the graph). The rules that touch a score (*add*, *set*) are part of the score-affecting layout (D69): saving them bumps the rule version, shows a "Changes scores" pill on the control, and opens the "Save and re-score N runs?" dialog. A control's label, place and an *advance*-only rule are cosmetic.
 
 **Checks** (Must fix / To do / Note): the input of an action is not in the graph (Must fix); the value is outside the input's limits or not whole (Must fix); a control's rule targets a list field of a row source the control is not on (Must fix); two controls *set* the same input (Note: the later wins); an *advance*-only rule on the last round (Note). A control with no rules is fine.
 
@@ -271,7 +267,7 @@ The cases that are left, and what happens:
 ```jsonc
 {
   "graph_hash": "9f3c…",
-  "element_types": [                          // D25; built-ins ship with the library
+  "element_types": [                          // D60; built-ins ship with the library
     { "id": "ramp", "name": "Ramp", "symbol": "RMP", "colour": "#e8710a",
       "place": "tile", "builtin": true,
       "scored_by": { "input": "in_ramp" },                           // a ticks input: one row per element
@@ -373,18 +369,11 @@ Decisions of the organizer (round 7), then the design. **Calls** are mine and ma
 
 | # | Decision | Why |
 |---|---|---|
-| D38 | **Our own map format** (`rcj-rescue-map`, version 1, section "The map format"). **No CMS import or export any more.** A map exports to a JSON file and imports from one, and round-trips unchanged. Erebus's format is a model, not a target | The CMS format ties maps to CMS names (`PHI`, `isLinear`, `tileType`, `rampPoints`) and to a lattice nobody else uses |
+| D38 | **Our own map format** (`rcj-rescue-map`, version 2, section "The map format v2"). **No CMS import or export any more.** A map exports to a JSON file and imports from one, and round-trips unchanged. Erebus's format is a model, not a target | The CMS format ties maps to CMS names (`PHI`, `isLinear`, `tileType`, `rampPoints`) and to a lattice nobody else uses |
 | D39 | **Maze walls sit on grid edges only**, horizontal and vertical, as in the Erebus World Editor. **The field's border walls are set automatically** and cannot be removed; the lattice of odd and even coordinates goes away | One wall model; a border that is always right |
-| D40 | **Replaced in round 8 (D61 to D64) where it conflicts.** **Element types carry their attributes.** A type declares the attributes a placement has (`attributes[]`: key, label, kind, options, where the value comes from). The builder draws its inspector from them and knows no attribute by name. A rule set that adds, changes or drops an attribute changes the inspector with no code change | The rule set decides what an element is; the builder must stay universal (the user's requirement of round 7) |
-| D41 | **Replaced in round 8 (D64) where it conflicts.** **Linear / floating is a computed attribute of an element type** (`source: "computed:tile_kind"`, the M1 algorithm). The builder shows and stores it only on types that declare it; a rule set that drops it drops it from the builder, the map file and the judge rows | "It must stay changeable" |
-| D42 | **Replaced in round 8 (D63) where it conflicts.** **Map-only element types** (not linked to a rule set input): **Black tile** (no entry; counts as walled on all four sides) and the Start tile are the first. A type carries **flags the algorithms read** (`virtual_wall`, `no_entry`); `maze_linear` reads the flag instead of a hard-coded black tile | The black tile is geometry, not a score input; a variant may make another tile walled |
-| D43 | **Replaced in round 8 (R8-1) where it conflicts.** **Changed (organizer, round 7).** **Smiley and Cognitive are the 2027 rules; Maze 2026 keeps its letter victims.** The one bundled Maze graph is year-neutral (victim type and state) and stays unchanged. A second bundled rule set, **Rescue Maze 2027**, has the same graph with its own year, name and layout. The marker on the map is an element type of the rule set's layout: 2026 has the letter types Φ, Ψ, Ω (each assigns type "letter" and its state); 2027 has **Smiley** (state attribute: sad = harmed, neutral = stable, happy = unharmed, shown as faces with the words) and **Cognitive** (five rings, state read from them, or fake). **No marker is hard-coded:** `RESCUE_MAZE_VICTIM_*` and the adapters' fixed letters go; both years work through element types | Maze 2026 rules 3.6 and Maze 2027 rules 4.4.6 (section "Victims in the rules"); the scoring is the same in both, only the marker differs |
 | D44 | **Cognitive target generator, reused from the CMS.** The old Rescue CMS (robocup-junior/rcj-rescue-cms, MIT, Fredrik Lofgren) has a cognitive-target generator for its Maze map (`public/javascripts/cognitive_target.js` draws the five rings; the generator is in its Maze editor). It is **reused and credited as `mazeLinear.js` was** (MIT notice kept) and restyled to our design. The element type stays modifiable: the host adds an element, says it is a cognitive target and names it; the host **pre-selects a state or has one generated at random** (Harmed, Stable, Unharmed or Fake), then places it. The state name stays editable as part of the element type. The pattern is stored; Regenerate draws another; rings can be edited by hand and the state follows | Round 7 |
-| D45 | **Replaced in round 8 (D67, D68) where it conflicts.** **Line builder: elements from the rule set plus a tile library.** A **Line tile library on the admin side** (site level, like the other site libraries) holds tile designs; each design records the rule sets it belongs to. On a map the host **selects a tile set**. Inside a tournament, importing a set into a map checks every pre-configured tile that maps to a rule-set scoring element against the stage's rule set: available = linked; not available = the link is cleared with the note "not available with the current rule set". The **public builder** can select any tile set; there the rule set does not matter, every tile is usable, links stay empty and no note shows. A **tile editor** (a drawing area like a paint program plus attributes from the rule set) writes into that library. The shipped tiles keep the attributes they have today | Round 7 |
 | D46 | **The Line evacuation zone gets walls**, drawn with the same edge-wall tool as Maze, **only on edges that touch an evacuation-zone tile** (organizer) | Rule 5.6.8 (the evacuation zone) and the committee's zone builds |
-| D47 | **Replaced in round 8 (D71 (the standard set becomes the site library, read only)) where it conflicts.** **A map can be built without any rule set.** Links to rule-set inputs then stay empty; the palette is the app's **standard set** (the starter types of the bundled sets, links empty). Anything that cannot be linked stays empty, with no error and no warning on the map | Shape 23 must-haves 1 and 3 |
 | D48 | **`/service/` builders need no rule set**: pick Line or Maze and build; nothing is stored on the server; the map is a JSON download and import. Inside a tournament the same builder saves into the stage | Shape 23 must-haves 1, 2 |
-| D49 | **Replaced in round 8 (D65) where it conflicts.** **Erebus World Editor functionality is migrated, not served.** What the Maze and Line builders take from it is listed under "Erebus features: in and out". Styled like the scoreboard. **The licence question is deferred** (user's decision); the Erebus project is AGPL-3.0-or-later and the note below says so | Round 7 |
 | D50 | **D33 and the Simulation parts of P2 are dropped.** Simulation has no rule set and no map builder; the `/service/` page links to https://world.erebus.rcj.cloud/ (Shape 23 must-haves 7, 8). A Simulation run keeps its typed score and time. The Simulation rule sets are removed in a separate PR | Round 7: "we only then have one system where you could build the world and the map" |
 | D51 | **Element placements the rule set no longer knows stay on the map** (type kept, link empty, shown plainly as "not linked"). Nothing is deleted when a rule set changes | A map must outlive a rule change |
 | D52 | **Existing CMS-format maps are not converted.** Nothing is deployed; local demos are wiped or re-drawn | No production data (A6) |
@@ -396,46 +385,16 @@ Decisions of the organizer (round 7), then the design. **Calls** are mine and ma
 | D58 | **Path checks in the builders** (organizer). **Line:** the route reaches the evacuation zone and the exit, every placed tile is on the route or connected to it, and no dead end is left without a rule-conform way out. **Maze:** the reachability check is extended: from the start every checkpoint and every victim is reachable, and the way back to the start exists where the rules need it (the exit bonus asks the robot to stand on the start tile). Each problem is a Must fix in the Checks panel with the offending tiles highlighted | "Is the path possible" |
 | D59 | **Maximum score of a map is a perfect run** (organizer). For a map with a rule set the builder derives the values a judge would enter if everything succeeded (every element passed or identified, from the route and the placements) **through S2's `build_values`**, and evaluates the stage's rule graph with them: **the same code path the judge screen will use**, one implementation. It shows "Maximum score with <rule set>: N" with a breakdown on expand. The judge screen later reuses it ("tick everything" gives the same number). Without a rule set (the public builder) it is not shown; whether the public builder should get one is an open question on Shape 23 | One implementation of "what a run is worth" |
 
-D3 (element types carry input roles, placements are map data) and D16 (linear / floating computed) stand; D3 now also covers the attributes of D40. D29 is replaced by D47 and D48. D33 is dropped (D50).
+D16 (linear / floating computed) stands. Element types, their attributes and the standard palette are in D60 to D64 and D71; the public builders are D48. D33 is dropped (D50).
 
 ### Victims in the rules (cited)
 
 - **Maze 2027** ("RoboCupJunior Rescue Maze Rules 2027", final, last updated 2026-11-25, https://rescue.rcj.cloud/events/2027/Rules/RCJRescueMaze2027-final.pdf), section 4.4.6, rule 2: a victim is a smiley victim and/or a cognitive victim, in one of three states (harmed, stable, unharmed). Rule 3: smiley face emoji; **harmed = sad face, stable = neutral face, unharmed = happy face**. Rule 4: a cognitive victim is five concentric rings (innermost 1 cm, each next 1 cm larger), each coloured **black -2, red -1, yellow 0, green 1, blue 2**; the value is the sum of the five rings; **harmed = 2, stable = 1, unharmed = 0**. Rule 6: objects that look like victims but are not victims may be on the field. Section 6.7: victim on a linear tile 5 (smiley) / 10 (cognitive), on a floating tile 15 / 30. Rule 4.3.x: "For consideration of linear/floating tiles black tiles shall be considered a wall."
 - **Maze 2026** ("RoboCupJunior Rescue Maze Rules 2026", final, https://junior.robocup.org/wp-content/uploads/2026/02/RCJRescueMaze2026-final.pdf), section 3.6: **letter victims** (Phi harmed, Psi stable, Omega unharmed) and cognitive targets; rule 7: "Adjacent rings of the same color are not merged. The robot must always consider each of the 5 rings separately and sum the value for all 5 rings"; harmed = 2, stable = 1, unharmed = 0; rule 4: objects with "values that do not represent a health status" are not victims.
 - **"Fake".** Neither document names it. The bundled rule set and the code call a sum outside 0, 1 and 2 **dummy** (`RESCUE_MAZE_COGNITIVE_STATUS_DUMMY`). **Call:** the builder says **Fake** on screen (the organizer's word) and stores `"fake"`; the cited rules call it "an object that is not a victim".
-- **Decided (organizer):** Smiley and Cognitive are 2027; 2026 keeps the letters. Both rule sets share one graph: victim type and state, linear and floating, the same points (5 / 15 and 10 / 30), the same rescue kits (harmed 2, stable 1, unharmed 0), blue tile 30, speed bump 5, ramp 10, stair 10, checkpoint 10 in both sets of rules. Only the marker on the map differs (D43).
+- **Decided (organizer):** Smiley and Cognitive are 2027; 2026 keeps the letters. Both rule sets share one graph: victim type and state, linear and floating, the same points (5 / 15 and 10 / 30), the same rescue kits (harmed 2, stable 1, unharmed 0), blue tile 30, speed bump 5, ramp 10, stair 10, checkpoint 10 in both sets of rules. Only the marker on the map differs (R8-1).
 
-### The map format (`rcj-rescue-map`, version 1)
-
-One file format for Line and Maze, written by the builder and read by it, by the server on save and import, and by the judge code. A file is plain JSON, never executable, size-limited. **Call:** the shape is below; the exact field names are for the build to settle, the structure is the design.
-
-```jsonc
-{
-  "format": "rcj-rescue-map", "version": 1,
-  "league": "maze",                       // "line" | "maze"
-  "name": "R1 map", "duration": 480,      // duration: schedule fallback only
-  "size": { "width": 6, "length": 4, "floors": 2 },   // in tiles
-  "start": { "x": 0, "y": 0, "z": 0 },
-  "tiles": [                              // only tiles that exist (Line: every placed tile; Maze: every tile of the grid)
-    { "x": 0, "y": 0, "z": 0, "kind": "floor" | "black" | ... , "stairs_to": 1 }   // Maze: floor changes
-  ],
-  "walls": [ { "x": 1, "y": 0, "z": 0, "side": "east" } ],   // an edge belongs to the tile on its north or west side; the border is implicit
-  "elements": [
-    { "id": "smiley@1,2,0#north", "type": "smiley", "tile": [1,2,0], "edge": "north",
-      "attrs": { "state": "harmed" } },
-    { "id": "cognitive@3,1,0#east", "type": "cognitive", "tile": [3,1,0], "edge": "east",
-      "attrs": { "rings": ["R","Y","G","G","K"], "state": "stable" } }
-  ],
-  "tile_set": { ... }                     // Line only: the designs the tiles use (see below)
-}
-```
-
-- **Elements store what the organizer set, not what is computed.** `tile_kind` (linear / floating) is **not** in the file: it is computed from walls, black tiles and the start tile when needed, as M1 does (D41). A file written by the builder for a rule set without that attribute is identical.
-- **Element ids** stay stable (`<type>@x,y,z#<n or edge>`), never reused for another type on a map.
-- **Unknown types and attributes are kept** on import and export (D51) and shown as "not linked"; they cannot be linked until a rule set knows them. Values that break the format's shape (a wall off the map, a ring that is no colour) are refused with a plain sentence naming the first problem.
-- **What exports for Simulation:** nothing (D50).
-
-### Element types: attributes, map-only types, flags (D40, D41, D42, D47)
+### Element types: attributes, map-only types, flags (D61, D63, D64, D71)
 
 The element type of the layout (S1) gets three additions:
 
@@ -464,18 +423,18 @@ The element type of the layout (S1) gets three additions:
 - **Flags** (`virtual_wall`, `no_entry`) are read by the algorithms from the types in force: `maze_linear.recalculate(definition, types)` treats a tile whose type has `virtual_wall` as walled on all four sides (today: hard-coded black). Without a rule set the standard set's flags apply, so a public Maze map gets the same answer as a tournament map.
 - **The palette** of a map with a rule set is the rule set's element types **plus** the map-only standard types (Black tile, Start tile) the rule set does not define; of a map without one it is the **standard set** (the starter types of the bundled sets with `scored_by` empty). A rule set that adds a `ticks` input still adds a placeable marker, as now (S1). **Call:** a rule set may override a map-only type by id (to change its flags); it cannot delete Black tile, only flag it off.
 
-### Maze builder after the Erebus editor (D39, D40 to D44)
+### Maze builder after the Erebus editor (D39, D44)
 
 Geometry and Elements stay two modes; both draw on one edge-based grid.
 
 - **Grid.** Tiles are cells; walls are edges. Click or drag along an edge to set or clear a wall; a wall segment is one tile edge. The border is drawn from the size and cannot be edited. Floors as today; a tile may change floor (stairs / ramp tile attribute, as the Erebus "connection" idea). **Call:** the tool set is *Wall* (draw, drag along a line, Shift to erase), *Tile* (set a tile type: floor, black, start, stairs), *Element* (place an element type on a tile or edge), *Select* (move, copy, paste, rotate, delete a rectangle). Same shortcuts as the existing editors plus Erebus's undo / redo.
-- **Placing and the inspector.** Click a type in the palette then a tile or an edge. Selecting a placed element opens the **docked inspector** (D34) with its attributes by D40. A Smiley (2027) shows a three-way choice (sad, neutral, happy faces with the words); a letter victim (2026) shows its letter. A Cognitive target shows the five rings (click a ring to cycle the colour), the state read from them, and the **generator** (CMS code, D44): Harmed, Stable, Unharmed, Fake, plus Regenerate.
+- **Placing and the inspector.** Click a type in the palette then a tile or an edge. Selecting a placed element opens the **docked inspector** (D34) with its attributes by D61. A Smiley (2027) shows a three-way choice (sad, neutral, happy faces with the words); a letter victim (2026) shows its letter. A Cognitive target shows the five rings (click a ring to cycle the colour), the state read from them, and the **generator** (CMS code, D44): Harmed, Stable, Unharmed, Fake, plus Regenerate.
 - **Generator (D44).** Reused from the CMS and rewritten as a pure function (the ring drawing is the CMS's `cognitive_target.js`), `ring_pattern(state, rng)`: for Harmed, Stable, Unharmed pick five colours uniformly at random among the sequences whose values sum to 2, 1 or 0; for Fake pick uniformly among sequences whose sum is none of those (the sum range is -10 to 10). A pattern that equals the previous one is redrawn once. **Call:** the random source is the browser's; the pattern is stored, so a map file never changes on reload. Python holds the same ring-to-state function (`rings_state`) so the server reads the state of an imported file the same way; both are tested on one fixture of all 3,125 patterns.
 - **Live overlay.** As M1 describes, for the types that declare `tile_kind`: floating tiles hatched and labelled, counts, unreachable tiles crossed out.
 - **Checks** (Must fix / To do / Note, as S3): the start tile, unreachable tiles, a victim on an edge that faces a black / blue / red tile, a stair, a ramp or a speed bump tile (rule 4.4.6.1), a Cognitive target whose rings do not give its state (cannot happen through the inspector; imports), a victim on a wall that does not exist (an edge with no wall), the rules line "N inputs are not set up yet" only when a rule set is attached. **Call:** the victim-on-edge rule becomes a Must fix because the rules forbid it.
 - **Without a rule set.** Same builder, standard palette, victim points not shown (no graph), checks that need no rules stay.
 
-### Line builder: elements and a tile editor (D45, D46)
+### Line builder: elements and a tile editor (D46, D67, D68)
 
 - **Same approach as Maze** for elements: the palette is the rule set's types (or the standard set), placed on tiles, attributes in the docked inspector.
 - **The tile set.** A map's tile set is a list of **tile designs**. A design is `{ id, name, size_mm: 300, drawing, attrs }`.
@@ -485,7 +444,7 @@ Geometry and Elements stay two modes; both draw on one edge-based grid.
   - **Where tile sets live. Call (open question 3):** the designs a map uses are **embedded in the map's file**, so a file is self-contained and a public map takes its tile editor with it; inside a tournament a stage keeps **its own library** of designs the maps of that stage share (`RescueTileDesign`, per stage, copied into a map's file when placed). A map with locked runs keeps what it embeds.
 - **The evacuation zone with walls (D46).** The Line map's zone is a set of tiles as today (entrance, exit, lack-of-progress index); on top, the **same edge-wall tool** draws walls on the zone's edges, as in Maze. **Call (open question 4), replaced by D80:** walls are allowed on any edge of a Line map; the zone is just walls. The live / dead victim counts stay numbers (positions are not placed), as today.
 
-### Erebus features: in and out (D49)
+### Erebus features: in and out (D65)
 
 The Erebus World Editor (robocup-junior/erebus-world-editor, Vue 3, TypeScript, Vite, AGPL-3.0-or-later) is a Simulation editor; its Maze-like model (cells on a lattice, rooms, passages, a connection check) is the template for the Maze builder. **Call**, what we take:
 
@@ -540,10 +499,10 @@ Not in scope for us: rooms 1 to 4 and passages, the room 4 creator, obstacles wi
 
 **N2. The map's time field goes.** The time limit comes from the rule set (the rule graph's Time input `limit`), and only the judge screen shows it. Remove it from the map editors, the map model and the map format (`duration` in `rcj-rescue-map` v1, `RescueMap.duration_seconds`, the forms, the JSON export/import, the old editors' field). **Impact to settle first:** `RescueRun.length` (what a run holds its field, team and judge for) falls back to the map's duration when a run has no round (rescue/models.py `length`); with the field gone that fallback becomes the default 8 minutes (`DEFAULT_LENGTH`) or the rule graph's limit; the round's "Run length" stays the one source for the schedule. Folded into `0001_initial` (drop the column); the demo database needs a one-off `ALTER TABLE rescue_rescuemap DROP COLUMN duration_seconds`.
 
-### Public map builders (`/service/`) (D47, D48; Shape 23)
+### Public map builders (`/service/`) (D48, D71; Shape 23)
 
 - **`/service/`** lists: *Rescue Line map builder*, *Rescue Maze map builder* (ours, no login, no rule set) and a link to the **Erebus World Editor** (https://world.erebus.rcj.cloud/) for Simulation worlds (must-haves 1, 7). Nothing is stored on the server (must-have 2): the map lives in the browser; **Export** downloads `rcj-rescue-map` JSON, **Import** reads it. **Call:** the browser also keeps the map in `localStorage` ("your last map, in this browser only"), with a leave warning while a change is not exported, as D29 said.
-- **No rule set.** The standard palette (D47); no points, no "inputs not set up" line.
+- **No rule set.** The standard palette (D71); no points, no "inputs not set up" line.
 - **A page, not a copy of the tournament builder.** The tournament editors and the public page run **the same builder code** on the map model; they differ only in how the model is loaded and saved (server form POST of the file vs the browser) and which environment object (rule set types, or the standard set) is handed in.
 - **Maps from `/service/` into a tournament:** a stage's Maps page imports the file (a login is needed there); the links to inputs fill in from the stage's rule set by type id, anything unknown stays "not linked" (D51).
 
@@ -556,7 +515,7 @@ Not in scope for us: rooms 1 to 4 and passages, the room 4 creator, obstacles wi
 
 ## Round 8: one editor core, an element library, drawn Line tiles
 
-Decisions of the organizer (round 8), settled with the main session. **Calls** are mine. Items marked **proposal** wait for the organizer's confirmation and are not built until then. **Round 8 replaces what it contradicts in rounds 1 to 7; the list is under "What round 8 replaces".** Kept from before: once per direction (D57), our own JSON format (D38), no CMS import or export, maps without a rule set (D47), the PDF of cognitive targets (D53), the maximum score as a perfect run (D59), the browser keeps the public map (D54), the licence deferral.
+Decisions of the organizer (round 8), settled with the main session. **Calls** are mine. Items marked **proposal** wait for the organizer's confirmation and are not built until then. **Round 8 replaces what it contradicts in rounds 1 to 7; the list is under "What round 8 replaces".** Kept from before: once per direction (D57), our own JSON format (D38), no CMS import or export, maps without a rule set (D71), the PDF of cognitive targets (D53), the maximum score as a perfect run (D59), the browser keeps the public map (D54), the licence deferral.
 
 ### What round 8 replaces
 
@@ -651,7 +610,7 @@ Calls made building D81-D85 (flagged for the organizer): **D83** the league type
 
 - **Fields** of the linked input that the **map side** fills appear automatically; a field the link's `values` fixes is hidden. **Hand fields** are the ones above (`text`, `number`, `tick`, `choice`, plus `rings` as the cognitive widget). Values go to `element.attrs`. Hand fields never reach `build_values`.
 - **Validation** is one pure module (`rescue/elements/schema.py`), used by the library pages, the map format and the public builder: unknown kinds and unknown effects are kept and shown read only; a link needs `input`; a `wall` or `corner` placement needs a direction on each placed element.
-- **A type with no link** is map-only (Black tile, Start-like markers). Anything a type links to that the rule set lacks stays empty with the note, no error (D47).
+- **A type with no link** is map-only (Black tile, Start-like markers). Anything a type links to that the rule set lacks stays empty with the note, no error (D71).
 
 ### The map format v2 (`rcj-rescue-map`, version 2)
 
@@ -693,7 +652,7 @@ Walls anywhere (full-tile edges); the border is automatic and follows the holes.
 
 ## Public map designers (`/service/`): what was dropped
 
-Round 7 replaces the earlier text of this section. **Dropped:** the Erebus Simulation world editor served by us under `/service/simulation/` (D33), the host-mode bridge, Simulation worlds on a stage, the AGPL duties of serving the bundle, slices P2a and P2b. **Kept:** the old CMS offered its editors at `/service` without login; D47 and D48 give the committee that back with our own Line and Maze builders.
+Round 7 replaces the earlier text of this section. **Dropped:** the Erebus Simulation world editor served by us under `/service/simulation/` (D33), the host-mode bridge, Simulation worlds on a stage, the AGPL duties of serving the bundle, slices P2a and P2b. **Kept:** the old CMS offered its editors at `/service` without login; D48 gives the committee that back with our own Line and Maze builders.
 
 ## Accessibility
 
@@ -750,7 +709,7 @@ Not taken in round 1 and since decided by the organizer: starting the clock auto
 | MUST 2 One fact, three answers (limit, to-do count) | One count function for both tools; the map field is "Slot length (s)" with a hint (it is the schedule fallback, not the clock) |
 | MUST 3 Not placed: wrong consequence, a dead end for a new input | D30; the Scored by list offers every tick / ticks input; "Make an element type" |
 | MUST 4 A template silently replaced element types | Template rules in section B |
-| MUST 5 A dialog for every save; a version for every typo | D31 |
+| MUST 5 A dialog for every save; a version for every typo | D69 |
 | MUST 6 A browser-only public builder loses maps | "Your maps in this browser", honest status ("In this browser only · not exported yet"), persistent storage requested, import asks first, "Sign in to save it to a tournament" keeps the map |
 | SHOULD 7 Erebus embed: four year controls, two sets of file buttons, no source link in stage mode | One year control (the editor's), host mode hides the editor's New / Open / Save / .wbt, one Duplicate, the frame is inert when locked, source link everywhere (option B was chosen, D33) |
 | SHOULD 9, 10 Editable regions invisible until hover; nested buttons in regions; no leave warning | Outlines on by default, two styles, regions as one Tab stop with names and values, `beforeunload` |

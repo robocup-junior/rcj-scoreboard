@@ -6,10 +6,8 @@ from rescue.rules.adapters.binds import inputs_by_binds
 from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory
 from rescue.tests.graph_builder import GraphBuilder
 from rescue.tests.line_map_helpers import line_doc
-from rescue.tests.views_helpers import (
-    _cms_maze_map_definition,
-    _map_with_two_checkpoints,
-)
+from rescue.tests.maze_map_editor_helpers import _maze_map_document
+from rescue.tests.views_helpers import _map_with_two_checkpoints
 
 pytestmark = pytest.mark.django_db
 
@@ -136,7 +134,7 @@ def test_junk_payloads_still_clean_to_whole_numbers(junk):
 
 
 def test_maze_victim_rows_carry_type_state_kits_and_tile_type():
-    run_map = RescueMazeMapFactory(definition=_cms_maze_map_definition())
+    run_map = RescueMazeMapFactory(definition=_maze_map_document())
     payload = {
         "tiles": {
             "1,1,0": {"scored_checkpoint": True},

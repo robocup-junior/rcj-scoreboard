@@ -1,32 +1,15 @@
 """Neighbouring Line tiles meet at the same edge points, after rotation and mirror
 (``rescue.maps.tile_library.connections.neighbours_match``) and the pairs of a map that do not
-(``path_checks.mismatched_pairs``, the Checks card's "tiles don't meet"). The cases are in
-``fixtures/line_neighbours.json`` for the editor core's browser twin to answer the same way."""
-
-import json
-from pathlib import Path
+(``path_checks.mismatched_pairs``, the Checks card's "tiles don't meet"). The tile pairs
+(turned and mirrored) are made by the browser parity test; ``neighbours_match`` itself is tested in
+``test_tile_connections.py``. The documents are in ``fixtures/line_neighbours.json``."""
 
 from rescue.maps import path_checks
-from rescue.maps.tile_library import connections
 from rescue.rules.layout.check import MUST
+from rescue.tests import fixture_io
 from rescue.tests.line_map_helpers import line_doc
 
-FIXTURE = json.loads(
-    (Path(__file__).parent / "fixtures" / "line_neighbours.json").read_text("utf-8")
-)
-
-
-def test_neighbours_meet_when_their_turned_points_do():
-    designs = {k: connections.document_design(v) for k, v in FIXTURE["designs"].items()}
-    wrong = [
-        c
-        for c in FIXTURE["cases"]
-        if connections.neighbours_match(
-            designs[c["a"]], c["ra"], c["ma"], designs[c["b"]], c["rb"], c["mb"], c["direction"]
-        )
-        != c["match"]
-    ]
-    assert wrong == []
+FIXTURE = fixture_io.load("line_neighbours")
 
 
 def test_the_pairs_of_a_map_that_do_not_meet():

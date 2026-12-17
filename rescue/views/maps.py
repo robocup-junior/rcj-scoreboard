@@ -207,7 +207,7 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
         )
         if request.POST.get("action") == "elements_preview":
             # The builder's cards for the definition on screen: nothing is stored.
-            return self._elements_cards(request, stage, map_)
+            return self._elements_cards(request, stage)
         if _map_has_locked_runs(map_):
             if request.POST.get("action") == "duplicate":  # the saved map, never what is on screen
                 return self._duplicate(request, stage, map_)
@@ -240,7 +240,7 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
             map_pk=source.pk,
         )
 
-    def _elements_cards(self, request, stage, map_):
+    def _elements_cards(self, request, stage):
         raw = request.POST.get("definition_json") or ""
         try:
             document = map_format.read(json.loads(raw))

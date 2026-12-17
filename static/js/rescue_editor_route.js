@@ -39,10 +39,6 @@
       a.tile[2] - b.tile[2] || a.tile[1] - b.tile[1] || a.tile[0] - b.tile[0] || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   }
 
-  function isMark(type) {
-    return D.effect(type, ENTRANCE) || D.effect(type, EXIT);
-  }
-
   // Whether the zone has an exit gap: the map's types hold a zone exit and it is not an Entry map (D104).
   function expectsExit(doc) {
     return doc.league_type !== "entry" && doc.types.some((t) => D.effect(t, EXIT));

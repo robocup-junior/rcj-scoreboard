@@ -230,7 +230,7 @@ def _entry(doc: dict, types: dict) -> list[MapProblem]:
     return found
 
 
-def _unreachable(doc: dict, types: dict) -> list[MapProblem]:
+def _unreachable(doc: dict) -> list[MapProblem]:
     reachable = analyse(doc).reachable
     lost = [
         key
@@ -265,7 +265,7 @@ def check_maze(doc: dict, layout: dict | None, graph: dict | None) -> list[MapPr
             )
         ]
     else:
-        found = _unreachable(doc, types)
+        found = _unreachable(doc)
         if len(starts) > 1:
             found.append(
                 MapProblem(

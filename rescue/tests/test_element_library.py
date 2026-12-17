@@ -492,7 +492,7 @@ def test_a_locked_maps_types_change_only_through_the_rescore_step_which_is_audit
     stage = _run_stage()
     host_client(client, stage.league.tournament)
     gate, map_, run = _locked_map_with_a_gate_that_does_not_end_a_stretch(stage)
-    assert embed.map_is_locked(map_) and embed.rescore_candidates(stage) == []
+    assert embed.rescore_candidates(stage) == []
     changed(gate, effects={"ends_stretch": True})  # the host fixes the type: a gate cuts a stretch
     (candidate,) = embed.rescore_candidates(stage)
     assert candidate["map"] == map_ and candidate["changes"][0]["id"] == "gate"

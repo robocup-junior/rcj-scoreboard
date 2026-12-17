@@ -1,5 +1,4 @@
-"""Helpers shared between tests, moved out of ``test_maze_map_editor``
-(``_cms_maze_map_definition`` lives in ``views_helpers``)."""
+"""Helpers shared between tests, moved out of ``test_maze_map_editor``."""
 
 import json
 
@@ -13,17 +12,6 @@ from rescue.tests.views_helpers import _run_stage
 
 def _maze_stage(tournament=None):
     return _run_stage(tournament, stage_type=RESCUE_STAGE_TYPE_MAZE)
-
-
-def _editor_post_data(definition, **overrides):
-    data = {
-        "action": "save",
-        "name": definition["name"],
-        "league_type": definition["leagueType"],
-        "definition_json": json.dumps(definition),
-    }
-    data.update(overrides)
-    return data
 
 
 def maze_document(*, size=(3, 1, 1), start=(0, 0, 0), walls=(), placed=(), tiles=(), **extra):
@@ -69,6 +57,16 @@ def maze_document(*, size=(3, 1, 1), start=(0, 0, 0), walls=(), placed=(), tiles
             "elements": elements,
             **extra,
         }
+    )
+
+
+def _maze_map_document():
+    """A 2x2-tile maze: the start tile (0, 0) has the checkpoint, (1, 0) a victim on its north edge,
+    (0, 1) is black and joined to the start by the open edge between them; every other edge is walled."""
+    return maze_document(
+        size=(2, 2, 1),
+        walls=[(1, 0, 0, "west"), (1, 1, 0, "north"), (1, 1, 0, "west")],
+        placed=[("checkpoint", 0, 0, 0), ("black", 0, 1, 0), ("phi", 1, 0, 0, "north")],
     )
 
 

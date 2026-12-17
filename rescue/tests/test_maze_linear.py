@@ -24,7 +24,6 @@ from rescue.rules import library
 from rescue.rules.adapters import maze
 from rescue.rules.adapters.binds import inputs_by_binds
 from rescue.run_writes import InvalidJudgeLog
-from rescue.tests import cms_maps
 from rescue.tests.maze_map_editor_helpers import maze_document
 
 FIXTURES = json.loads((Path(__file__).parent / "fixtures" / "maze_linear.json").read_text("utf-8"))
@@ -202,23 +201,39 @@ def test_a_large_maze_does_not_run_out_of_recursion():
     assert len(analysis.linear) >= 4 * (side - 1)  # at least the ring of tiles along the outer wall
 
 
-def doc_of(definition):
-    """The map document of the editor-shaped ``definition`` (its border walls are implicit)."""
-    return cms_maps.from_editor(definition, None)
+def doc_of(floors, elevators=None, placed=()):
+    """The map document of the text rows (see ``drawn``): walls on edges, the border implicit."""
+    walls, black, start = [], [], None
+    for z, rows in enumerate(floors):
+        for y, row in enumerate(rows):
+            for x, char in enumerate(row):
+                if char == "-" and y % 2 == 0 and 0 < y < len(rows) - 1 and x % 2:
+                    walls.append(((x - 1) // 2, y // 2, z, "north"))
+                elif char == "|" and x % 2 == 0 and 0 < x < len(row) - 1 and y % 2:
+                    walls.append((x // 2, (y - 1) // 2, z, "west"))
+                elif char == "B":
+                    black.append(("black", (x - 1) // 2, (y - 1) // 2, z))
+                elif char == "S":
+                    start = ((x - 1) // 2, (y - 1) // 2, z)
+    tiles = []
+    for key, floor in (elevators or {}).items():
+        x, y, z = (int(part) for part in key.split(","))
+        if floor != z:
+            tiles.append(((x - 1) // 2, (y - 1) // 2, z, floor))
+    width, length = (len(floors[0][0]) - 1) // 2, (len(floors[0]) - 1) // 2
+    return maze_document(
+        size=(width, length, len(floors)),
+        start=start,
+        walls=walls,
+        placed=[*black, *placed],
+        tiles=tiles,
+    )
 
 
-def test_the_editor_gets_isLinear_from_the_walls_and_what_the_client_sent_is_not_kept():
-    definition = drawn([OPEN_5x5], tiles_at_own_floor=True)
-    definition["leagueType"] = "standard"
-    # The client claims the middle tile is linear and a corner is floating: the walls decide.
-    definition["cells"]["5,5,0"]["isLinear"] = True
-    definition["cells"]["1,3,0"]["isLinear"] = False
-    document = doc_of(definition)
-    assert "isLinear" not in json.dumps(document)  # computed, never stored
-    shown = legacy_editor.to_editor(document)
+def test_the_editor_gets_isLinear_from_the_walls():
+    shown = legacy_editor.to_editor(doc_of([OPEN_5x5]))
     assert shown["cells"]["5,5,0"]["isLinear"] is False
     assert shown["cells"]["1,3,0"]["isLinear"] is True
-    assert legacy_editor.to_editor(doc_of(shown)) == shown
 
 
 def own_rows(doc, keys, mark, z=0):
@@ -251,7 +266,7 @@ WITH_BORDER = [
 def test_a_map_document_gives_the_answer_the_cms_computes(case):
     """The same maps as documents: walls on edges, the border implied, black tiles and the start
     tile walled by the flag of their element types."""
-    doc = doc_of(drawn(case["floors"], case["elevators"]))
+    doc = doc_of(case["floors"], case["elevators"])
     found = analyse(doc)
     floors = range(len(case["floors"]))
     assert [own_rows(doc, found.linear, "L", z) for z in floors] == case["linear"]
@@ -267,13 +282,13 @@ def test_the_no_entry_effect_of_the_embedded_types_decides_which_tiles_count_as_
     without = linear_rows(definition, recalc(definition, black_is_plain))
     assert with_effect == ["LLLLL", "LLLLL", "L...L", "L...L", "LLLLL"]
     assert without == ["LLLLL", "LL..L", "L...L", "L...L", "LLLLL"]  # as if the tile were not black
-    doc = doc_of(definition)
+    doc = doc_of([rows])
     doc["types"] = [black_is_plain.get(t["id"], t) for t in doc["types"]]
     assert own_rows(doc, analyse(doc).linear, "L") == without
 
 
 def test_a_hole_takes_a_tile_out_and_the_border_runs_round_it():
-    doc = doc_of(drawn([OPEN_5x5], tiles_at_own_floor=True))
+    doc = doc_of([OPEN_5x5])
     plain = analyse(doc)
     doc["holes"] = [[4, 2]]
     found = analyse(doc)
@@ -291,24 +306,22 @@ def test_a_floor_change_leads_both_ways_and_a_chain_of_walls_continues_through_i
 
 
 def test_the_maze_adapter_reads_a_victims_tile_type_from_the_walls_not_from_the_judge():
-    definition = drawn([OPEN_5x5], tiles_at_own_floor=True)
-    definition["leagueType"] = "standard"
-    for key in ("1,5,0", "5,5,0"):  # next to the outer wall, and in the middle
-        definition["cells"][key]["tile"]["victims"] = {"top": "phi"}
+    # next to the outer wall, and in the middle
+    document = doc_of([OPEN_5x5], placed=[("phi", 0, 2, 0, "north"), ("phi", 2, 2, 0, "north")])
     payload = {
         "tiles": {
             "1,5,0": {"scored_victims": {"top": True}},
             "5,5,0": {"scored_victims": {"top": True}},
         }
     }
-    values, log = maze.observe(SimpleNamespace(definition=doc_of(definition)), payload)
+    values, log = maze.observe(SimpleNamespace(definition=document), payload)
     assert [row["tile"] for row in values["maze.victims"]] == ["linear", "floating"]
     assert log["tiles"]["1,5,0"] == {"scored_victims": {"top": True}}
     with pytest.raises(
         InvalidJudgeLog
     ):  # the judge's old per-tile tick is no longer a thing to send
         maze.observe(
-            SimpleNamespace(definition=doc_of(definition)),
+            SimpleNamespace(definition=document),
             {"tiles": {"1,5,0": {"is_linear": True}}},
         )
 
@@ -333,17 +346,16 @@ MAZE_2026 = next(
     ],
 )
 def test_a_victim_pays_by_the_tile_type_the_walls_give(victim, key, score):
-    definition = drawn([OPEN_5x5], tiles_at_own_floor=True)
-    definition["leagueType"] = "standard"
-    tile = definition["cells"][key]["tile"]
+    x, y, _ = (int(part) for part in key.split(","))
     if victim == "phi":
-        tile["victims"] = {"top": "phi"}
+        placed = ("phi", (x - 1) // 2, (y - 1) // 2, 0, "north")
     else:
-        rings = {f"ring{i}": c for i, c in enumerate(victim, 1)}
-        tile["victims"] = {"top": "cognitive"}
-        tile["cognitiveTargets"] = {"top": {"rings": rings}}
+        attrs = {"rings": list(victim)}
+        placed = ("cognitive", (x - 1) // 2, (y - 1) // 2, 0, "north", attrs)
     payload = {"tiles": {key: {"scored_victims": {"top": True}}}}
-    values, _log = maze.observe(SimpleNamespace(definition=doc_of(definition)), payload)
+    values, _log = maze.observe(
+        SimpleNamespace(definition=doc_of([OPEN_5x5], placed=[placed])), payload
+    )
     result = evaluate(MAZE_2026, inputs_by_binds(MAZE_2026, values))
     assert result.score == score
 

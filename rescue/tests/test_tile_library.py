@@ -4,7 +4,6 @@ design's links become under it, and the site admin page's actions."""
 import json
 import math
 import re
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -24,6 +23,7 @@ from rescue.maps.tile_library import (
 )
 from rescue.models import RescueTileDesign
 from rescue.rules import library as rule_library
+from rescue.tests import fixture_io
 
 pytestmark = pytest.mark.django_db
 
@@ -340,7 +340,7 @@ PICTURE_WINS = {"tile-41", "tile-55", "exit"}  # organizer's decision, see the c
 
 @pytest.mark.parametrize("entry", CONVERTED, ids=[e["name"] for e in CONVERTED])
 def test_a_converted_tile_meets_the_pictures_edge_points_and_routes_and_has_no_problem(entry):
-    """What scripts/convert_tile_pictures.py promises for every tile it turns into shapes."""
+    """What the conversion script (in git history, commit da71a4ebe) promises for every tile it turns into shapes."""
     shapes = drawing.canonical_shapes(entry["shapes"])
     assert shapes == entry["shapes"] and entry["iou"] >= 0.9
     design = {"kind": "drawing", "role": entry["role"], "shapes": shapes}
@@ -745,9 +745,7 @@ def test_the_preview_draws_the_shapes_and_reads_their_edge_points_joins_and_prob
 
 # --- the marker preview ---------------------------------------------------------------------------
 
-SNAP_CASES = json.loads(
-    (Path(__file__).parent / "fixtures" / "marker_snap.json").read_text(encoding="utf-8")
-)["cases"]
+SNAP_CASES = fixture_io.load("marker_snap")["cases"]
 
 
 @pytest.mark.parametrize("case", SNAP_CASES, ids=[c["name"] for c in SNAP_CASES])

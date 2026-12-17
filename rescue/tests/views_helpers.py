@@ -17,7 +17,10 @@ from rescue.constants import (
     RESCUE_STAGE_TYPE_MAZE,
     RESCUE_STAGE_TYPE_SIMULATION,
 )
+from rescue.elements.seeds import seed_types
+from rescue.maps import format as map_format
 from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
+from rescue.tests.line_map_helpers import line_doc
 from tests.helpers import give_permission
 
 JUDGE_URLS = {
@@ -146,68 +149,90 @@ def _run_stage(tournament=None, stage_type=RESCUE_STAGE_TYPE_LINE, **overrides):
     )
 
 
-def _cms_map_definition(**overrides):
-    definition = {
-        "tileSet": "line-2026",
-        "name": "CMS Final",
-        "width": 5,
-        "length": 6,
-        "height": 2,
-        "finished": True,
-        "startTile": {"x": 0, "y": 0, "z": 0},
-        "startTile2": {"x": 1, "y": 0, "z": 1},
-        "tiles": {
-            "0,0,0": {
-                "x": 0,
-                "y": 0,
-                "z": 0,
-                "rot": 90,
-                "tileType": {
-                    "_id": "straight",
-                    "image": "straight.png",
-                    "gaps": False,
-                    "intersections": 0,
-                    "seesaw": False,
-                    "paths": [[0, 2]],
+def _line_map_document(**overrides):
+    """A finished Line map document: a tile on each of two floors, with elements on them."""
+    return {
+        **map_format.read(
+            {
+                "format": map_format.FORMAT,
+                "version": map_format.VERSION,
+                "league": "line",
+                "name": "CMS Final",
+                "finished": True,
+                "size": {"width": 5, "length": 6, "floors": 2},
+                "start": {"x": 0, "y": 0, "z": 0},
+                "victims": {"live": 3, "dead": 2},
+                "types": list(seed_types("line").values()),
+                "tile_set": {
+                    "id": "line-2026",
+                    "designs": {
+                        "straight": {"image": "straight.png"},
+                        "corner": {
+                            "image": "corner.png",
+                            "links": [
+                                {"input": "in_gap", "count": 1},
+                                {"input": "in_intersection", "count": 1},
+                            ],
+                        },
+                    },
                 },
-                "items": {"obstacles": 1, "speedbumps": 0, "rampPoints": 2},
-                "checkPoint": True,
-                "levelUp": False,
-                "levelDown": False,
-                "index": [0],
-                "next": ["1,0,0"],
-                "evacEntrance": False,
-                "evacExit": False,
-            },
-            "1,0,1": {
-                "x": 1,
-                "y": 0,
-                "z": 1,
-                "rot": 180,
-                "tileType": {
-                    "_id": "corner",
-                    "image": "corner.png",
-                    "gaps": True,
-                    "intersections": 1,
-                    "seesaw": False,
-                    "paths": [[1, 2]],
-                },
-                "items": {"obstacles": 0, "speedbumps": 1, "rampPoints": 0},
-                "checkPoint": False,
-                "levelUp": True,
-                "levelDown": False,
-                "index": [1, 2],
-                "next": [],
-                "evacEntrance": True,
-                "evacExit": True,
-            },
-        },
-        "victims": {"live": 3, "dead": 2},
-        "indexCount": 7,
-        "EvacuationAreaLoPIndex": 4,
+                "tiles": [
+                    {"x": 0, "y": 0, "z": 0, "design": "straight", "rotation": 90},
+                    {"x": 1, "y": 0, "z": 1, "design": "corner", "rotation": 180},
+                ],
+                "elements": [
+                    {
+                        "id": "obstacle@0,0,0#0",
+                        "type": "obstacle",
+                        "tile": [0, 0, 0],
+                        "attrs": {"count": 1},
+                    },
+                    {"id": "ramp@0,0,0#0", "type": "ramp", "tile": [0, 0, 0], "attrs": {}},
+                    {
+                        "id": "checkpoint@0,0,0#0",
+                        "type": "checkpoint",
+                        "tile": [0, 0, 0],
+                        "attrs": {},
+                    },
+                    {
+                        "id": "speedbump@1,0,1#0",
+                        "type": "speedbump",
+                        "tile": [1, 0, 1],
+                        "attrs": {"count": 1},
+                    },
+                    {
+                        "id": "zone_entrance@1,0,1#south",
+                        "type": "zone_entrance",
+                        "tile": [1, 0, 1],
+                        "wall": "south",
+                        "attrs": {},
+                    },
+                    {
+                        "id": "zone_exit@1,0,1#south",
+                        "type": "zone_exit",
+                        "tile": [1, 0, 1],
+                        "wall": "south",
+                        "attrs": {},
+                    },
+                ],
+            }
+        ),
+        **overrides,
     }
-    definition.update(overrides)
-    return definition
+
+
+def _map_with_two_checkpoints():
+    """5 tiles in a row on the route (positions 0-4), checkpoints at 1 and 4; the evacuation zone is
+    one walled cell below the course (its door the north edge), entered from the first tile."""
+    marks = {(1, 0): {"checkpoint": True}, (4, 0): {"checkpoint": True}}
+    marks[0, 0] = {"zone_entrance": "south"}
+    document = line_doc(
+        ["t0* t1 t2 t3 t4", ". . . . .", ". . . . ."],
+        marks,
+        walls=[(1, 1, "west"), (0, 2, "north")],
+        extra_designs={f"t{n}": {"paths": {"west": "east", "east": "west"}} for n in range(5)},
+    )
+    return {**document, "name": "CMS Final", "finished": True, "victims": {"live": 0, "dead": 0}}
 
 
 def _edit_version(client, tournament, stage, run):
@@ -235,153 +260,6 @@ def _run_edit_data(run, version, **overrides):
 
 def _error_messages(resp):
     return [str(m) for m in get_messages(resp.wsgi_request) if m.level_tag == "error"]
-
-
-#: A tile that joins west and east: a row of them is a course the route follows from the start tile.
-STRAIGHT = {"left": "right", "right": "left"}
-
-
-def _map_with_two_checkpoints():
-    """5 tiles in a row on the route (positions 0-4), checkpoints at 1 and 4."""
-    definition = _cms_map_definition(
-        tiles={
-            "0,0,0": {
-                "x": 0,
-                "y": 0,
-                "z": 0,
-                "rot": 0,
-                "tileType": {
-                    "_id": "t0",
-                    "image": "t0.png",
-                    "gaps": 0,
-                    "intersections": 0,
-                    "seesaw": 0,
-                    "paths": STRAIGHT,
-                },
-                "items": {"obstacles": 0, "speedbumps": 0, "rampPoints": False},
-                "checkPoint": False,
-                "index": [0],
-                "next": [],
-                "next_dir": [],
-            },
-            "1,0,0": {
-                "x": 1,
-                "y": 0,
-                "z": 0,
-                "rot": 0,
-                "tileType": {
-                    "_id": "t1",
-                    "image": "t1.png",
-                    "gaps": 0,
-                    "intersections": 0,
-                    "seesaw": 0,
-                    "paths": STRAIGHT,
-                },
-                "items": {"obstacles": 0, "speedbumps": 0, "rampPoints": False},
-                "checkPoint": True,
-                "index": [1],
-                "next": [],
-                "next_dir": [],
-            },
-            "2,0,0": {
-                "x": 2,
-                "y": 0,
-                "z": 0,
-                "rot": 0,
-                "tileType": {
-                    "_id": "t2",
-                    "image": "t2.png",
-                    "gaps": 0,
-                    "intersections": 0,
-                    "seesaw": 0,
-                    "paths": STRAIGHT,
-                },
-                "items": {"obstacles": 0, "speedbumps": 0, "rampPoints": False},
-                "checkPoint": False,
-                "index": [2],
-                "next": [],
-                "next_dir": [],
-            },
-            "3,0,0": {
-                "x": 3,
-                "y": 0,
-                "z": 0,
-                "rot": 0,
-                "tileType": {
-                    "_id": "t3",
-                    "image": "t3.png",
-                    "gaps": 0,
-                    "intersections": 0,
-                    "seesaw": 0,
-                    "paths": STRAIGHT,
-                },
-                "items": {"obstacles": 0, "speedbumps": 0, "rampPoints": False},
-                "checkPoint": False,
-                "index": [3],
-                "next": [],
-                "next_dir": [],
-            },
-            "4,0,0": {
-                "x": 4,
-                "y": 0,
-                "z": 0,
-                "rot": 0,
-                "tileType": {
-                    "_id": "t4",
-                    "image": "t4.png",
-                    "gaps": 0,
-                    "intersections": 0,
-                    "seesaw": 0,
-                    "paths": STRAIGHT,
-                },
-                "items": {"obstacles": 0, "speedbumps": 0, "rampPoints": False},
-                "checkPoint": True,
-                "index": [4],
-                "next": [],
-                "next_dir": [],
-            },
-        },
-        victims={"live": 0, "dead": 0},
-        EvacuationAreaLoPIndex=1,
-        # the evacuation zone: one walled cell below the course (its door the north edge)
-        zoneCell={"x": 0, "y": 1, "z": 0},
-    )
-    return definition
-
-
-def _cms_maze_map_definition(**overrides):
-    """A 2x2-tile maze: (1,1) is the checkpointed start, (3,1) carries a
-    top-edge victim, (1,3) is black/impassable, connected to start via the
-    open wall at (1,2); every other edge is walled."""
-
-    definition = {
-        "name": "Maze Final",
-        "width": 2,
-        "length": 2,
-        "height": 1,
-        "finished": True,
-        "leagueType": "standard",
-        "startTile": {"x": 1, "y": 1, "z": 0},
-        "cells": {
-            "1,0,0": {"isWall": True},
-            "0,1,0": {"isWall": True},
-            "2,1,0": {"isWall": True},
-            "3,0,0": {"isWall": True},
-            "4,1,0": {"isWall": True},
-            "3,2,0": {"isWall": True},
-            "0,3,0": {"isWall": True},
-            "2,3,0": {"isWall": True},
-            "1,4,0": {"isWall": True},
-            "4,3,0": {"isWall": True},
-            "3,4,0": {"isWall": True},
-            "1,1,0": {"tile": {"checkpoint": True}},
-            "3,1,0": {"tile": {"victims": {"top": "phi"}}},
-            "1,3,0": {"tile": {"black": True}},
-            "3,3,0": {"tile": {}},
-        },
-    }
-    definition.update(overrides)
-    return definition
 
 
 def _simulation_stage(tournament=None):
