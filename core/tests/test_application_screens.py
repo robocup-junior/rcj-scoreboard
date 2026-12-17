@@ -187,10 +187,15 @@ def test_the_warnings_shown_when_accepting_are_kept_with_the_decision(tournament
     [decision] = person.application_decisions.all()
     assert decision.warnings == shown
     # The warnings quote the age, so the audit trail masks them as it masks the age.
+    # Only the warnings are searched for the age: ids and times elsewhere may hold "15" too.
     entries = LogEntry.objects.get_for_object(decision)
-    assert entries and all("15" not in json.dumps(e.changes.get("warnings")) for e in entries)
-    assert all(shown[0] not in json.dumps(e.changes, ensure_ascii=False) for e in entries)
-    assert all("15" not in json.dumps(e.additional_data) for e in entries)
+    assert entries
+    for entry in entries:
+        unchanged = (entry.additional_data or {}).get("unchanged") or {}
+        for warnings in (entry.changes.get("warnings"), unchanged.get("warnings")):
+            assert "15" not in json.dumps(warnings)
+        logged = json.dumps([entry.changes, entry.additional_data], ensure_ascii=False)
+        assert shown[0] not in logged
     export = host_client.get(_url("activity_csv", tournament))
     assert shown[0] not in b"".join(export.streaming_content).decode()
 
