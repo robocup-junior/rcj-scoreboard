@@ -1,6 +1,8 @@
 """Accommodation (Shape 4): the confirmers' overview and decision page, the Blocks tab, the
 volunteer's request page and the proof files. The rules are in ``core.people.accommodation``."""
 
+from urllib.parse import urlencode
+
 from django.contrib import messages
 from django.http import Http404
 from django.shortcuts import redirect
@@ -311,18 +313,23 @@ class AccommodationConfirmView(TournamentLockedPostMixin, BedConfirmersGate, Tem
     def _change_rule(self, bed, ledger, block_id) -> str:
         """What saving a change of a bed confirmed by all it needs does."""
         name = bed.person.first_name or bed.person.full_name
+        moved = (
+            f" A change of only the block is final at once and sends no e-mail; you can then "
+            f"write to {name} yourself."
+        )
         if ledger.loc_alone(bed, block_id):
             return (
                 f"{name}'s bed is confirmed. A change you save here is final at once. When the "
-                f'nights change, {name} gets the text "Accommodation confirmed" with the new ones.'
+                f'nights change, {name} gets the text "Accommodation confirmed" with the new '
+                f"ones.{moved}"
             )
         return (
-            f"{name}'s bed is confirmed by both sides. A change you save here takes its beds at "
-            "once and goes to the international side, which can confirm it early but cannot "
-            f"stop it. It is final on its own after the hold time "
+            f"{name}'s bed is confirmed by both sides. A change of its nights you save here "
+            "takes its beds at once and goes to the international side, which can confirm it "
+            f"early but cannot stop it. It is final on its own after the hold time "
             f"({self.tournament.approval_hold_hours} hours). Until then {name}'s own page shows "
-            f"the nights confirmed now. When the nights change, {name} then gets the text "
-            '"Accommodation confirmed" with the new ones.'
+            f'the nights confirmed now. {name} then gets the text "Accommodation confirmed" '
+            f"with the new ones.{moved}"
         )
 
     def locked_post(self, request, *args, **kwargs):
@@ -340,6 +347,7 @@ class AccommodationConfirmView(TournamentLockedPostMixin, BedConfirmersGate, Tem
                 send_back(bed, side=side, by=request.user, note=data["note"])
                 messages.success(request, f"Sent {name}'s request back.")
             elif data["decision"] == ConfirmForm.CHANGE:
+                was = bed.block_id
                 done = confirm(
                     bed,
                     side=side,
@@ -350,6 +358,8 @@ class AccommodationConfirmView(TournamentLockedPostMixin, BedConfirmersGate, Tem
                     ledger=ledger,
                     override=data["override"],
                 )
+                if done.moved:
+                    return self._moved(bed, was)
                 _said(request, done, name, side, hold_hours=hold_hours)
             else:
                 done = confirm(
@@ -373,6 +383,24 @@ class AccommodationConfirmView(TournamentLockedPostMixin, BedConfirmersGate, Tem
             form.add_error(None, str(exc))
             return self.render_to_response(self.get_context_data(bed=bed, ledger=ledger, form=form))
         return redirect(self.url("tournament:accommodation"))
+
+    def _moved(self, bed, was):
+        """After a change of only the block (final, no e-mail): to "Send a message" with a
+        message to the volunteer saying where the bed was and is now, for those who may mail
+        volunteers; the others tell them themselves."""
+        name, first = bed.person.full_name, bed.person.first_name or bed.person.full_name
+        if was is None or not self.staff.everything or Cap.MAIL_SEND not in self.staff.caps():
+            messages.success(
+                self.request, f"Moved {name}'s bed. No e-mail went out: tell {first} yourself."
+            )
+            return redirect(self.url("tournament:accommodation"))
+        messages.success(
+            self.request,
+            f"Moved {name}'s bed. No e-mail went out: send {first} the message below if you "
+            "like, or leave the page.",
+        )
+        query = urlencode({"bed_moved": bed.pk, "was": was})
+        return redirect(f"{self.url('tournament:mail_compose')}?{query}")
 
 
 def _beds_map(ledger, bed) -> dict:

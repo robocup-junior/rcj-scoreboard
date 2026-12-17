@@ -220,6 +220,25 @@ class MailComposeView(_MailScopeMixin, View):
             "reviews": {"leagues": scope_ids, "item": item},
         }
 
+    def _bed_moved_initial(self, request):
+        """``?bed_moved=<bed request pk>&was=<block pk>``: after the LOC moved a bed to another
+        block with the same nights (no e-mail goes out for it), a message to that volunteer
+        saying where it was and is now. Only those who may mail volunteers get it."""
+        from core import audience as aud
+        from core.people.accommodation_change import moved_message
+
+        found = self.staff.everything and moved_message(
+            self.tournament, parse_pk(request.GET["bed_moved"]), parse_pk(request.GET.get("was"))
+        )
+        if not found:
+            return {}
+        bed, subject, html_body = found
+        audience = aud.empty()
+        audience["sections"] = [
+            {"kind": "volunteers", "discipline": None, "all": False, "people": [bed.person_id]}
+        ]
+        return {"subject": subject, "html_body": html_body, "audience": audience, "handin": "any"}
+
     def _initial(self, request):
         draft = self._draft(request)
         if draft is not None:  # Drafts -> Open: the editor, filled in from the saved row
@@ -243,6 +262,8 @@ class MailComposeView(_MailScopeMixin, View):
             }
         if request.GET.getlist("reviewers"):
             return self._reviewers_initial(request)
+        if request.GET.get("bed_moved"):
+            return self._bed_moved_initial(request)
         if request.GET.get("purpose") in DEFAULTS:
             return self._purpose_initial(request, request.GET["purpose"])
         if request.GET.getlist("teams"):

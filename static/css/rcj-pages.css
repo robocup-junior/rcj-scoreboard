@@ -696,9 +696,10 @@
 .block-depth { padding-left: calc(var(--depth, 0) * 1.25rem); }
 .block-depth .tree-mark { color: var(--mute); margin-right: .25rem; }
 
-/* Accommodation, Overview: the nights asked for beside the beds taken, red once they go over. */
-.beds-asked { color: var(--warn); white-space: nowrap; }
-.beds-asked.over { color: var(--danger); font-weight: 600; }
+/* Accommodation, Overview: the beds pending confirmation beside the allocated ones, red once
+   they go over. */
+.beds-pending { color: var(--warn); white-space: nowrap; }
+.beds-pending.over { color: var(--danger); font-weight: 600; }
 
 /* Accommodation, Blocks tab: the beds on each night, shown while "Nights differ" is ticked. */
 .night-beds-wrap:not(:has([data-nights-differ]:checked)) .night-beds,

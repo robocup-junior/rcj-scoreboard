@@ -15,7 +15,7 @@
 {% for alert in alerts %}<div class="alert alert-warning small" role="alert">{{ alert }}</div>{% endfor %}
 
 {% card title="Beds per night" id="accommodation-beds" flush=True %}
-  <p class="card-intro px-3 pt-2">Taken beds of all beds, for each block and night. A bed is taken once the LOC or the international side confirmed it, and a change the LOC makes takes its new nights at once. A block counts the beds of the blocks inside it. + asked: nights asked for that no side has confirmed yet. They take no bed; they show the demand.</p>
+  <p class="card-intro px-3 pt-2">Allocated beds of all beds, for each block and night. A bed is allocated once it is confirmed by all it needs. + pending confirmation: beds asked for that are not final yet: asked, confirmed by one side only, or a change of the LOC that waits out its hold time (counted on its new nights). Free after: the beds still free once all pending beds are confirmed. A block counts the beds of the blocks inside it.</p>
   {% if ledger.nights %}
   <div class="table-wrap">
     <table class="table table-sm align-middle mb-0">
@@ -29,7 +29,7 @@
         {% for row in night_rows %}
         <tr{% if row.total %} class="fw-semibold"{% endif %}>
           <th scope="row">{% if row.total %}{{ row.name }}{% else %}<div class="block-depth" style="--depth:{{ row.depth }}">{% if row.depth %}<span class="tree-mark">↳</span>{% endif %}{{ row.name }}{% if row.default %} <small class="text-muted">(default)</small>{% endif %}</div>{% endif %}</th>
-          {% for cell in row.cells %}<td>{% if cell.over %}<span class="pill danger">{{ cell.taken }} of {{ cell.beds }}</span>{% elif cell.beds is None %}{{ cell.taken }}{% else %}{{ cell.taken }} of {{ cell.beds }}{% endif %}{% if cell.asked %} <small class="beds-asked{% if cell.asked_over %} over{% endif %}">+{{ cell.asked }} asked{% if cell.asked_over %}, {{ cell.asked_over }} over{% endif %}</small>{% endif %}</td>{% endfor %}
+          {% for cell in row.cells %}<td>{% if cell.full %}<span class="pill danger">{{ cell.allocated }} of {{ cell.beds }}</span>{% elif cell.beds is None %}{{ cell.allocated }}{% else %}{{ cell.allocated }} of {{ cell.beds }}{% endif %}{% if cell.pending %} <small class="beds-pending{% if cell.after_over %} over{% endif %}">+{{ cell.pending }} pending confirmation{% if cell.after_over %}, {{ cell.after_over }} over{% elif cell.beds is not None %}, {{ cell.free_after }} free after{% endif %}</small>{% endif %}</td>{% endfor %}
         </tr>
         {% endfor %}
       </tbody>

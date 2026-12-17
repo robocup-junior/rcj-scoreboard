@@ -17,7 +17,7 @@
     {% with field=settings_form.accommodation_enabled %}
     <div class="form-check mb-2">{{ field }}<label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label></div>
     {% endwith %}
-    <p class="small mb-2">Nights offered: {{ offered }} ({{ nights|length }} night{{ nights|length|pluralize }}): the night after each day volunteers can help. <a href="{{ rules_url }}">Change the days</a> under Volunteer applications.</p>
+    <p class="small mb-2">Nights offered: {{ offered }} ({{ nights|length }} night{{ nights|length|pluralize }}): the night after each day volunteers can help, so the night before the first day only with a day before it. <a href="{{ rules_url }}">Change the days</a> under Volunteer applications.</p>
     {% with field=settings_form.accommodation_total_beds %}
     <div class="mb-2 night-beds-wrap">
       <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>

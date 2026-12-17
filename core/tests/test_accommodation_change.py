@@ -1,7 +1,8 @@
 """Beds after the first yes (Shape 4, sheets 19 and 20): a change the LOC makes to a confirmed
 bed waits for the international side, which can only confirm it now, and is final on its own
-after the hold hours; nights with beds of their own; the nights asked beside the beds taken;
-and a bed the LOC confirmed whose roles move to another block."""
+after the hold hours, but a change of only the block is final at once and opens a message to
+the volunteer; nights with beds of their own; the beds pending confirmation beside the
+allocated ones; and a bed the LOC confirmed whose roles move to another block."""
 
 import datetime
 
@@ -169,14 +170,46 @@ def test_a_night_with_beds_of_its_own_holds_that_many_and_the_others_keep_the_us
     ]
 
 
-def test_the_overview_shows_the_nights_asked_beside_the_beds_taken(tour, host_client):
+def test_the_overview_shows_the_beds_pending_confirmation_beside_the_allocated_ones(
+    tour, host_client
+):
+    _confirmed(tour, [THU])
     confirm(_bed(_accepted(tour), nights=[THU]), side=Side.LOCAL, by=UserFactory())
-    for _ in range(2):
-        _bed(_accepted(tour), nights=[THU])
+    _bed(_accepted(tour), nights=[THU])
+    confirm(_confirmed(tour, [FRI]), side=Side.LOCAL, by=UserFactory(), nights=[SAT])
 
+    block = Ledger(tour).rows()[0]
     page = host_client.get(_url(tour, "accommodation")).content.decode()
 
-    assert "+2 asked, 1 over" in page
+    # Thu: one final bed, one confirmed by the LOC only and one asked; Sat: the waiting change.
+    assert [(cell.allocated, cell.pending, cell.free_after) for cell in block["cells"]] == [
+        (1, 2, -1),
+        (0, 0, 2),
+        (0, 1, 1),
+    ]
+    assert "+2 pending confirmation, 1 over" in page
+    assert "+1 pending confirmation, 1 free after" in page
+
+
+def test_a_change_of_only_the_block_is_final_at_once_and_opens_a_message_to_the_volunteer(
+    tour, host_client
+):
+    everyone = AccommodationBlock.objects.get(tournament=tour)
+    judges = AccommodationBlock.objects.create(tournament=tour, name="Judges", beds=2)
+    bed = _confirmed(tour, [THU, FRI])
+    post = {"decision": "change", "block": str(judges.pk), "nights": [THU, FRI]}
+
+    response = host_client.post(_url(tour, "accommodation_confirm", pk=bed.person.pk), post)
+
+    bed.refresh_from_db()
+    assert (bed.block_id, bed.confirmed_nights, bed.changed_at) == (judges.pk, [THU, FRI], None)
+    assert (mail.outbox, _change_mails(bed)) == ([], [])
+    assert response.url == f"{_url(tour, 'mail_compose')}?bed_moved={bed.pk}&was={everyone.pk}"
+    initial = host_client.get(response.url).context["form"].initial
+    assert initial["audience"]["sections"] == [
+        {"kind": "volunteers", "discipline": None, "all": False, "people": [bed.person.pk]}
+    ]
+    assert "was in Everyone else and is now in Judges" in initial["html_body"]
 
 
 @pytest.mark.parametrize("sides", [[Side.LOCAL], [Side.INTERNATIONAL, Side.LOCAL]])
