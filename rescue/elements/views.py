@@ -87,7 +87,13 @@ def _filtered(request, tournament, key, rows, *, with_league):
         [("league", "League", LEAGUES)] if with_league else []
     )
     bar = filter_bar_context(
-        spec, state, shown=len(shown), total=len(rows), noun="type", choices=tuple(choices)
+        spec,
+        state,
+        shown=len(shown),
+        total=len(rows),
+        noun="type",
+        choices=tuple(choices),
+        league_field=None,  # the league values are strings; the chip comes from choices
     )
     return shown, {
         **bar,
