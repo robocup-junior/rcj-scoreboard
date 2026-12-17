@@ -11,6 +11,40 @@ RENAMES = {
 }
 
 
+def _rename_wishes(apps, role, old, new):
+    # A wish names the role in its league first, falling back to the general role.
+    Role = apps.get_model("core", "Role")
+    Person = apps.get_model("core", "Person")
+    own_league = role.league.name.casefold() if role.league_id else None
+    if not own_league:
+        local_leagues = Role.objects.filter(
+            tournament_id=role.tournament_id, league__isnull=False, name__iexact=old
+        ).values_list("league__name", flat=True)
+        shadowed = {name.casefold() for name in local_leagues}
+    old_key = old.casefold()
+    people = (
+        Person.objects.filter(tournament_id=role.tournament_id)
+        .exclude(preferred_roles=[], application_decided={})
+        .only("preferred_roles", "application_decided")
+    )
+    for person in people.iterator():
+        changed = set()
+        for field, wishes in (
+            ("preferred_roles", person.preferred_roles),
+            ("application_decided", person.application_decided.get("wishes", [])),
+        ):
+            for wish in wishes:
+                if wish["role_name"].strip().casefold() != old_key:
+                    continue
+                league = (wish["league"] or "").strip().casefold()
+                ours = league == own_league if own_league else league not in shadowed
+                if ours:
+                    wish["role_name"] = new
+                    changed.add(field)
+        if changed:
+            person.save(update_fields=changed)
+
+
 def _rename(apps, renames):
     Role = apps.get_model("core", "Role")
     for permission, old, new in renames:
@@ -19,6 +53,7 @@ def _rename(apps, renames):
                 continue
             role.name = new
             role.save(update_fields=["name"])
+            _rename_wishes(apps, role, old, new)
             summary(
                 apps,
                 tournament_id=role.tournament_id,

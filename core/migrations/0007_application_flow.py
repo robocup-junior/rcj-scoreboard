@@ -8,7 +8,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0005_role_rules'),
+        ('core', '0006_merge_roles_and_displays'),
     ]
 
     operations = [

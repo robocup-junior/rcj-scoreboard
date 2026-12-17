@@ -89,13 +89,14 @@ from core.people.service import (
     without_roles,
 )
 from core.people.updates import note_unread, referee_updated_ids
-from core.roles import CAP_LABELS, REVIEWER_ROLES, ROLES, SPORTS_ORDERED, Cap, Sport
+from core.roles import REVIEWER_ROLES, ROLES, Cap, Sport
 from core.teams.csv_import import MAX_ROWS
 from core.views.auth import _get_or_create_user
 from core.views.badges import people_badge_context
 from core.views.onsite import onsite_context
 from core.views.role_gates import RoleEditGate, RoleRulesGate, RolesPageGate
 from core.views.role_requirements import RoleRequirementsMixin
+from core.views.role_tabs import RolesTabsMixin
 from core.views.team_import import failure_reason
 from core.web.crud import ConfirmDeleteView, FormPageMixin
 from core.web.nav import NextUrlMixin, append_next, safe_next_url
@@ -1297,12 +1298,12 @@ class PeopleImportConfirmView(_PeopleManagerMixin, View):
         return redirect(self.url("tournament:people_import"))
 
 
-class RolesView(RolesPageGate, TemplateView):
-    """The Roles page: the roles every form, import and the Everyone page resolve against,
-    and what each permission set may do. Past tournaments are on Volunteer applications,
-    Settings."""
+class RolesView(RolesPageGate, RolesTabsMixin, TemplateView):
+    """The Roles tab: the roles every form, import and the Everyone page resolve against. Past
+    tournaments are on Volunteer applications, Settings."""
 
     template_name = "people/setup.html"
+    active_tab = "roles"
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -1333,28 +1334,6 @@ class RolesView(RolesPageGate, TemplateView):
         ]
         # Roles carrying a permission, and the referee role, are the built-in roles above.
         ctx["volunteer_roles"] = roles.filter(permission="", is_referee=False)
-        ctx["qualifications"] = self.tournament.qualifications.all()
-        names = role_names(self.tournament)
-        role_groups = [
-            {
-                "sport": sport.label,
-                # By the name each has here (organizers may rename them above).
-                "roles": [
-                    {"name": names[r.key], "summary": r.summary, "caps": r.caps}
-                    for r in ROLES.values()
-                    if r.sport == sport
-                ],
-            }
-            for sport in SPORTS_ORDERED
-        ]
-        ctx["role_groups"] = role_groups
-        ctx["capability_rows"] = [
-            {
-                "label": CAP_LABELS[cap],
-                "cells": [cap in role["caps"] for group in role_groups for role in group["roles"]],
-            }
-            for cap in Cap
-        ]
         return ctx
 
 

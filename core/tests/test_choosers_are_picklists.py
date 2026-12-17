@@ -142,6 +142,10 @@ ALLOWED_ROW_TICKS: dict[str, str] = {
     f"{key}": f"{_D} D-10: ticks on the rows of a result table (mail the selected teams), not a chooser"
     for key in ("tpl:templates/mail/_compose_recipients.html:teams",)
 }
+ALLOWED_ROW_TICKS["route:tournament:screens.public"] = (
+    "Shape 28: a Public tick on the row of each ready-made display (Next matches, a room door), "
+    "saved together by step 3's Save; not a chooser"
+)
 ALLOWED_ROW_TICKS.update(
     {
         key: "documents port: ticks on the rows of the Status table (message the selected teams), not a chooser"

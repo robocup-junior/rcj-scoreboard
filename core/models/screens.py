@@ -1,6 +1,6 @@
-"""Saved venue screens: what a screen shows (``ScreenConfig``), screens that show the same
-(``ScreenGroup``) and one TV with its own link (``Screen``). ``core.calendar.screen_setting``
-turns a configuration into the ``Setting`` the renderer reads.
+"""Saved displays: what a TV shows (``ScreenConfig``, a "display" in the UI), TVs that show the
+same (``ScreenGroup``, a "TV group") and one TV with its own link (``Screen``).
+``core.calendar.screen_setting`` turns a configuration into the ``Setting`` the renderer reads.
 """
 
 import secrets
@@ -40,7 +40,7 @@ def generate_screen_code() -> str:
 
 
 class ScreenConfig(models.Model):
-    """What a screen shows: leagues, mode, panels and their options."""
+    """A display: what a TV shows (leagues, mode, panels and their options)."""
 
     tournament = models.ForeignKey(
         Tournament, on_delete=models.CASCADE, related_name="screen_configs"
@@ -69,6 +69,14 @@ class ScreenConfig(models.Model):
         default=Setting.standings_top,
     )
     qr = models.BooleanField("Show the QR code", default=True)
+    public = models.BooleanField(
+        "Show on the public tournament page",
+        default=True,
+        help_text=(
+            "Visitors can pick it on the tournament page. "
+            "Off: it leaves their list; TVs that show it keep working."
+        ),
+    )
     order = models.PositiveIntegerField(default=0)
 
     class Meta:
@@ -87,14 +95,14 @@ class ScreenConfig(models.Model):
 
 
 class ScreenGroup(models.Model):
-    """Screens that show the same configurations at the same moment."""
+    """A TV group: TVs that show the same displays at the same moment."""
 
     tournament = models.ForeignKey(
         Tournament, on_delete=models.CASCADE, related_name="screen_groups"
     )
     name = models.CharField(max_length=60)
     configs = models.ManyToManyField(
-        ScreenConfig, blank=True, related_name="groups", verbose_name="configurations"
+        ScreenConfig, blank=True, related_name="groups", verbose_name="displays"
     )
 
     class Meta:
@@ -123,10 +131,10 @@ class Screen(models.Model):
         null=True,
         blank=True,
         related_name="screens",
-        help_text="A screen in a group shows the group's configurations, not its own.",
+        help_text="A TV that follows a TV group shows the group's displays, not its own.",
     )
     configs = models.ManyToManyField(
-        ScreenConfig, blank=True, related_name="screens", verbose_name="configurations"
+        ScreenConfig, blank=True, related_name="screens", verbose_name="displays"
     )
 
     class Meta:
@@ -153,3 +161,25 @@ class Screen(models.Model):
 
     def shape(self) -> Shape:
         return Shape(self.size, self.orientation)
+
+
+class HiddenReadyDisplay(models.Model):
+    """A ready-made display (Next matches, a room door) an organizer took off the public
+    tournament page. It has no row of its own, so a ready-made display with no row here is
+    public: the tick starts on for rooms and leagues added later too.
+    ``core.calendar.ready_displays`` names the keys."""
+
+    tournament = models.ForeignKey(
+        Tournament, on_delete=models.CASCADE, related_name="hidden_ready_displays"
+    )
+    key = models.CharField(max_length=20)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tournament", "key"], name="core_hiddenreadydisplay_tournament_key_uniq"
+            )
+        ]
+
+    def __str__(self):
+        return self.key

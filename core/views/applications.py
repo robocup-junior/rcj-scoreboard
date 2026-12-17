@@ -1,10 +1,12 @@
-"""The Volunteer applications page (People): three tabs over the applications the caller may
-decide (``core.people.applications``), each its own URL, and the decision with its role picker.
+"""The Volunteer applications page (People): the tabs Waiting, Held, Accepted and Rejected over
+the applications the caller may decide (``core.people.applications``), and Drafts for those who
+manage volunteers (:func:`application_tabs`), each its own URL, and the decision with its role
+picker.
 
 Approving gives the picked roles in the same step: the picker starts with the first wish's role
 (and the join link's roles, or the tournament's default roles); the server gives only roles the
 picker offered. An approved person whose application was updated (Ruling G) is marked on the
-Approved tab and settled on the person's page (``core.views.person_page``): this page decides
+Accepted tab and settled on the person's page (``core.views.person_page``): this page decides
 only new applications.
 """
 
@@ -40,6 +42,7 @@ from core.people.applications import (
     GROUP,
     HOST_OR_COMMITTEE,
     PEER,
+    confirm_offer,
     decidable_applications,
     decidable_count,
     decider_kind,
@@ -50,7 +53,16 @@ from core.people.applications import (
     prefilled_roles,
     shown_wishes,
 )
-from core.people.approval import A, Move, Refused, give_picked_roles, plan, record
+from core.people.approval import (
+    A,
+    Move,
+    Refused,
+    give_picked_roles,
+    hold_roles,
+    hold_steps,
+    plan,
+    record,
+)
 from core.people.approval_models import ApprovalMode, PersonComment
 from core.people.approvers import (
     approver_move,
@@ -429,6 +441,9 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
     or the accepted text. An approval that starts a hold picks its roles the same way and needs
     at least one: they are kept on its step and given only if the hold runs out
     (``core.people.approval.expire_holds``). A hold and a veto mail the applicant nothing.
+    The confirmation is offered the roles the hold started with too, pre-ticked, even those the
+    confirmer could not give (``core.people.applications.confirm_offer``); those it keeps are
+    given as the first approver's.
     """
 
     http_method_names = ["post"]
@@ -452,8 +467,11 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
                     raise Refused(
                         f"The application from {self.target.full_name} was already decided."
                     )
-                move, held_roles = self._plan(person, action), []
-                if move.action == A.APPROVE and move.status == Person.Status.HELD:
+                move, held_roles, hold = self._plan(person, action), [], None
+                if move.action == A.CONFIRM:
+                    # Read before ``record`` accepts it: the step that started the hold.
+                    hold = hold_steps([person]).get(person.pk)
+                elif move.action == A.APPROVE and move.status == Person.Status.HELD:
                     # If nobody confirms or vetoes it, the hold runs out into this approval:
                     # its roles are given then.
                     held_roles = self._picked(person)
@@ -470,7 +488,7 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
                 )
                 accepted = person.status == Person.Status.APPROVED
                 if accepted:
-                    newly = self._approve(person)
+                    newly = self._approve(person, hold)
                     # A fellow volunteer sees no age, English level or qualification value.
                     shown = newly if self.decider != PEER else []
                     if warnings := role_warnings(person, shown):
@@ -514,9 +532,10 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
             hold_hours=tournament.approval_hold_hours,
         )
 
-    def _approve(self, person):
+    def _approve(self, person, hold=None):
         """Finish the acceptance of ``person`` and give the picked roles; returns the roles
-        newly given."""
+        newly given. ``hold``: on a confirmation, the approve step that held the application;
+        the roles it picked are offered too and, when kept, given as its approver's."""
         actor = self.request.user
         approve(
             person,
@@ -529,16 +548,26 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
             # Only organizers and the Soccer committee read the referee answers: a Rescue or
             # OnStage committee's decision leaves those rows for them.
             keep_decided(person)
-        roles = self._picked(person)
+        held = hold_roles(self.tournament, [hold]).get(person.pk, []) if hold else []
+        roles = self._picked(person, held)
+        kept = [role for role in roles if role in held]
+        added = [role for role in roles if role not in held]
         with audit_context(additional_data={"reason": "volunteer application approved"}):
-            return give_picked_roles(person, roles, by=actor)
+            newly = give_picked_roles(person, kept, by=hold.actor) if kept else []
+            return newly + give_picked_roles(person, added, by=actor)
 
-    def _picked(self, person):
-        """The posted roles the picker offered; without a posted picker, its pre-filled ones."""
+    def _picked(self, person, held=()):
+        """The posted roles the picker offered; without a posted picker, its pre-filled ones.
+        ``held``: on a confirmation, the roles the hold started with, offered and pre-filled
+        instead (``confirm_offer``)."""
         offered = offered_roles(self.request.user, self.tournament, self.decider, person)
+        if held:
+            offered = confirm_offer(offered, held)
         post = self.request.POST
         if post.get("roles_shown"):
             return picked_roles(post.getlist("roles"), offered)
+        if held:
+            return list(held)
         return prefilled_roles(person, offered, decision_defaults(self.tournament, self.decider))
 
     def _to_rejection(self, person):
