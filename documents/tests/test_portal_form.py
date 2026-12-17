@@ -36,14 +36,16 @@ BLOCKS = [
         "questions": [
             {
                 "question_id": "q_few",
-                "type": "select",
+                "type": "choice",
+                "max_choices": 1,
                 "title": "Few options",
                 "required": True,
                 "options": [{"key": "a", "label": "Alpha"}, {"key": "b", "label": "Beta"}],
             },
             {
                 "question_id": "q_many",
-                "type": "select",
+                "type": "choice",
+                "max_choices": 1,
                 "title": "Many options",
                 "options": [{"key": str(n), "label": f"Option {n}"} for n in range(6)],
             },
@@ -59,7 +61,7 @@ BLOCKS = [
         "block_id": "b3",
         "title": "Files",
         "questions": [
-            {"question_id": "q_pdf", "type": "pdf", "title": "Poster"},
+            {"question_id": "q_pdf", "type": "file", "formats": ["pdf"], "title": "Poster"},
             {"question_id": "q_note", "type": "explanationOnly", "title": "Read this first"},
         ],
     },
@@ -90,7 +92,7 @@ def _page(client, team):
 def test_the_outline_has_one_entry_per_block_with_counts(client, team, contact):
     config = Document.objects.get(league=team.league)
     submission = Submission.objects.create(team=team, document=config)
-    submission.answers = {"q_text": "<p>Fast</p>", "q_few": "a"}
+    submission.answers = {"q_text": "<p>Fast</p>", "q_few": ["a"]}
     submission.save()
 
     html = _page(client, team)
@@ -113,11 +115,11 @@ def test_each_type_gets_its_widget(client, team, contact):
     assert "data-word-count" in html and 'data-min="100"' in html and 'data-max="200"' in html
     assert 'type="url"' in html and "data-open-link" in html
     assert 'for="q-q_url"' in html and 'id="q-q_url"' in html  # the label is tied to its input
-    # Up to five options: buttons; more: a dropdown.
+    # Pick one of up to five options: buttons; more: the pick list.
     few = html[html.index('data-question-id="q_few"') : html.index('data-question-id="q_many"')]
     assert "portal-chip" in few and "<select" not in few
     many = html[html.index('data-question-id="q_many"') : html.index('data-question-id="q_scale"')]
-    assert 'data-widget="dropdown"' in many and "portal-chip" not in many
+    assert 'data-widget="picker"' in many and "portal-chip" not in many
     scale = html[html.index('data-question-id="q_scale"') : html.index('data-question-id="q_pdf"')]
     assert scale.count("portal-chip") >= 5
     # File question: choose, then an explicit Upload button; no Replace/Remove before a file.
@@ -126,6 +128,34 @@ def test_each_type_gets_its_widget(client, team, contact):
     assert "Read this first" in html
     # Submit is live on an editable page; its pop-up is portal_submit.js.
     assert re.search(r"data-submit-button>", html)
+
+
+@pytest.mark.parametrize(
+    ("question", "needle"),
+    [
+        ({"type": "input", "max_length": 50}, 'data-placeholder="Max 50 characters"'),
+        (
+            {"type": "input", "max_length": 50, "hint": "What it does"},
+            'data-placeholder="What it does"',
+        ),
+        ({"type": "url"}, 'placeholder="https://"'),
+        ({"type": "url", "hint": "Link to a video"}, 'placeholder="Link to a video"'),
+        # A placeholder attribute drops line breaks, so the lines are joined with a space.
+        ({"type": "url", "hint": "Public link\nUnlisted"}, 'placeholder="Public link Unlisted"'),
+    ],
+)
+def test_a_hint_is_the_placeholder_of_the_answer_field(client, team, contact, question, needle):
+    config = Document.objects.get(league=team.league)
+    config.blocks = [
+        {
+            "block_id": "b",
+            "title": "B",
+            "questions": [{"question_id": "q", "title": "Q", **question}],
+        }
+    ]
+    config.save()
+
+    assert needle in _page(client, team)
 
 
 def test_the_page_carries_the_users_autosave_delay(client, team, contact):
@@ -252,7 +282,7 @@ def test_a_choice_question_is_a_pick_list_that_saves_and_submits(
 ):
     tournament = TournamentFactory(is_public=False)
     team = TeamFactory(league=make_rescue_league(tournament), name="Voters")
-    keys = ["a", "b", "c"]
+    keys = list("abcdef")  # over five options a single pick is a pick list too
     blocks = [
         {
             "block_id": "b1",

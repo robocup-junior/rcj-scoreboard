@@ -1,8 +1,8 @@
 """No login shortcut ever ships: a "log in as X" page is for local reviews only, outside the repo.
 
 Local walkthroughs use a throwaway URLconf with /dev-login/<who>/ next to the project (never
-committed). These tests fail if such a route, or code naming it, reaches the repo, so a PR
-carrying one goes red and the deploy job (which needs lint-and-test) does not run.
+committed). These tests fail if such a route, or code naming it, reaches the repo: run them
+before asking for a review, since CI runs only nightly on main, after the deploy.
 """
 
 import os

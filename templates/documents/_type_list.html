@@ -43,19 +43,18 @@
   {% if types %}
   <div class="table-wrap">
     <table class="table table-sm table-borderless" aria-label="Document templates">
-      <thead><tr><th>Name</th><th>Year</th><th>Hand-in</th><th>Requirement</th><th>For</th><th></th></tr></thead>
+      <thead><tr><th>Name</th><th>Year</th><th>Requirement</th><th>For</th><th></th></tr></thead>
       <tbody>
         {% for row in types %}
         {% with t=row.type %}
         <tr>
           <td>{{ t.name }}{% if t.source_id %} <span class="muted">(copy of {{ t.source.name }})</span>{% endif %}</td>
           <td>{{ t.year|default:"" }}</td>
-          <td>{{ t.get_hand_in_display }}</td>
           <td>{{ t.get_requirement_display }}{% if t.unscored %}, not scored{% elif t.counts_toward_ranking %}, counts{% endif %}</td>
           <td>{{ t.get_audience_display }}</td>
           <td class="d-flex flex-wrap gap-2 align-items-center">
             <a class="btn btn-sm btn-outline-secondary" href="{{ row.url }}">Edit</a>
-            {% if type_scope and t.source_id and not archived %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'documents:tournament_type_update' slug=tournament.slug pk=t.pk %}">Update from library</a>{% endif %}
+            {% if row.update_url and not archived %}<a class="btn btn-sm btn-outline-secondary" href="{{ row.update_url }}">Update from library</a>{% endif %}
             {% if not type_scope %}{% include "_library_copy_form.html" with route="documents:type_copy" pk=t.pk %}{% endif %}
             {% if not archived %}
             {% if row.in_use %}
@@ -85,14 +84,13 @@
   {% if library %}
   <div class="table-wrap">
     <table class="table table-sm table-borderless" aria-label="Template library">
-      <thead><tr><th>Name</th><th>Year</th><th>Hand-in</th><th>For</th><th></th></tr></thead>
+      <thead><tr><th>Name</th><th>Year</th><th>For</th><th></th></tr></thead>
       <tbody>
         {% for row in library %}
         {% with t=row.type %}
         <tr>
           <td>{{ t.name }}</td>
           <td>{{ t.year|default:"" }}</td>
-          <td>{{ t.get_hand_in_display }}</td>
           <td>{{ t.get_audience_display }}</td>
           <td class="d-flex flex-wrap gap-2">
             {% if row.copy %}
