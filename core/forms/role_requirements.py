@@ -1,26 +1,25 @@
 """A role's requirements on its form (#683): one row per qualification of the tournament.
 
-The rows are fixed (every qualification, in its order), so the formset needs no add-row
-script and no management form in the request. Each row is named by its qualification's id, not
-its place, so a qualification added or deleted while the form is open moves no minimum to another
-row. A row left empty asks for nothing; saving writes, changes or deletes one
+The rows are fixed (every qualification, in its order), so there is no add-row script and no
+management form. Each row is named by its qualification's id, not its place, so a qualification
+added or deleted while the form is open moves no minimum to another row. A row left empty asks
+for nothing; saving writes, changes or deletes one
 :class:`~core.people.qualifications.RoleRequirement` per role and row.
 """
 
 from django import forms
-from django.forms.formsets import INITIAL_FORM_COUNT, TOTAL_FORM_COUNT, ManagementForm
 
 from core.models import Person, Qualification, RoleRequirement
 from core.people.qualifications import MAX_NUMBER
 from core.web.widgets import PickList
 
 
-def _age_validators():
-    return Person._meta.get_field("age").validators
-
-
 class RequirementForm(forms.Form):
-    """The minimum one role asks for one qualification (the field fits its kind)."""
+    """The minimum one role asks for one qualification (the field fits its kind).
+
+    ``core.forms.qualification_fields.value_field`` builds a person's value field from the same
+    kinds, but the stored text differs: a yes/no requirement is stored as ``""`` (any row means
+    required), a person's yes as ``"yes"``. A change to one kind's field belongs in both."""
 
     def __init__(self, *args, qualification, **kwargs):
         super().__init__(*args, **kwargs)
@@ -29,14 +28,15 @@ class RequirementForm(forms.Form):
         if qualification.kind == Qualification.Kind.YES_NO:
             field = forms.BooleanField(required=False, label=f"{name}: required")
         elif qualification.kind == Qualification.Kind.NUMBER:
-            builtin_age = qualification.person_field == Qualification.PersonField.AGE
+            if qualification.person_field == Qualification.PersonField.AGE:
+                bounds = {"validators": Person._meta.get_field("age").validators}
+            else:
+                bounds = {"min_value": 0, "max_value": MAX_NUMBER}
             field = forms.IntegerField(
                 required=False,
-                min_value=None if builtin_age else 0,
-                max_value=None if builtin_age else MAX_NUMBER,
-                validators=_age_validators() if builtin_age else (),
                 label=f"{name}: at least",
                 help_text="Empty: no requirement.",
+                **bounds,
             )
         else:
             field = forms.ChoiceField(
@@ -60,56 +60,46 @@ class RequirementForm(forms.Form):
         return str(value)
 
 
-class BaseRequirementFormSet(forms.BaseFormSet):
-    """``qualifications``: the tournament's, in order; ``role``: the role edited, or ``None`` on
-    create (its current minimums fill the rows)."""
+class RequirementFormSet:
+    """One :class:`RequirementForm` per qualification, iterated by the template.
 
-    def __init__(self, *args, qualifications, role=None, **kwargs):
-        self.qualifications = list(qualifications)
+    ``data``: the request's POST, or ``None``; ``qualifications``: the tournament's, in order;
+    ``role``: the role edited, or ``None`` on create (its current minimums fill the rows)."""
+
+    def __init__(self, data=None, *, qualifications, role=None):
         current = {}
         if role is not None:
             current = {r.qualification_id: r.minimum for r in role.requirements.all()}
-        initial = []
-        for qualification in self.qualifications:
+        self.is_bound = data is not None
+        self.forms = []
+        for qualification in qualifications:
             minimum = current.get(qualification.pk)
             if qualification.kind == Qualification.Kind.YES_NO:
-                initial.append({"minimum": minimum is not None})
+                initial = minimum is not None
             else:
-                initial.append({"minimum": minimum or ""})
-        kwargs.setdefault("prefix", "req")
-        super().__init__(*args, initial=initial, **kwargs)
+                initial = minimum or ""
+            self.forms.append(
+                RequirementForm(
+                    data,
+                    qualification=qualification,
+                    prefix=f"req-{qualification.pk}",
+                    initial={"minimum": initial},
+                )
+            )
 
-    @property
-    def management_form(self):
-        """Always the fixed counts: the rows come from the qualifications, not the request."""
-        count = len(self.qualifications)
-        form = ManagementForm(
-            {
-                f"{self.prefix}-{TOTAL_FORM_COUNT}": count,
-                f"{self.prefix}-{INITIAL_FORM_COUNT}": count,
-            },
-            auto_id=self.auto_id,
-            prefix=self.prefix,
-            renderer=self.renderer,
-        )
-        form.full_clean()
-        return form
+    def __iter__(self):
+        return iter(self.forms)
 
-    def total_form_count(self):
-        return len(self.qualifications)
-
-    def initial_form_count(self):
-        return len(self.qualifications)
-
-    def get_form_kwargs(self, index):
-        kwargs = super().get_form_kwargs(index)
-        qualification = self.qualifications[index]
-        kwargs["qualification"] = qualification
-        kwargs["prefix"] = self.add_prefix(qualification.pk)
-        return kwargs
+    def is_valid(self) -> bool:
+        """Every row is valid (each row is checked, so each shows its own errors)."""
+        return self.is_bound and all([form.is_valid() for form in self.forms])
 
     def save(self, roles) -> None:
-        """Store each row on every role of ``roles`` (a create may make one per league)."""
+        """Store each row on every role of ``roles`` (a create may make one per league).
+
+        The same diff-and-write loop as ``core.people.qualification_service.save_values``, but
+        here ``""`` is a stored minimum (a required yes/no) and ``None`` means none; there,
+        ``""`` means not given."""
         for role in roles:
             current = {r.qualification_id: r for r in role.requirements.all()}
             for form in self.forms:
@@ -125,6 +115,3 @@ class BaseRequirementFormSet(forms.BaseFormSet):
                 elif row.minimum != minimum:
                     row.minimum = minimum
                     row.save(update_fields=["minimum"])
-
-
-RequirementFormSet = forms.formset_factory(RequirementForm, formset=BaseRequirementFormSet, extra=0)
