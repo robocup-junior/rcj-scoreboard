@@ -555,6 +555,7 @@ def _copy_badge_kinds(source, target, report) -> None:
     target holds its name (``_save_kinds``)."""
     badge_kinds.ensure(target)
     existing = {kind.key: kind for kind in BadgeKind.objects.filter(tournament=target)}
+    holders = {kind.name.lower(): key for key, kind in existing.items()}
     kinds = BadgeKind.objects.filter(tournament=source).order_by("-built_in", "order", "pk")
     copies = []
     for kind in kinds:
@@ -570,14 +571,14 @@ def _copy_badge_kinds(source, target, report) -> None:
             copy.artwork = copy.artwork_original = copy.artwork_name = ""
             report.dropped.append(f"the artwork of the badge kind {kind.name} (file missing)")
         copies.append(copy)
-    _save_kinds(copies, existing.values(), report)
+    _save_kinds(copies, holders, report)
 
 
-def _save_kinds(copies, existing, report) -> None:
+def _save_kinds(copies, holders, report) -> None:
     """Save ``copies`` in an order that never gives two kinds of the target one name. Kinds
     whose names the source swapped wait on each other: one of them is parked under its key
-    first. A name held by a target kind the source does not have is dropped and reported."""
-    holders = {kind.name.lower(): kind.key for kind in existing}
+    first. A name held by a target kind the source does not have is dropped and reported.
+    ``holders`` maps each lower-cased name in the target to the key of the kind holding it."""
     pending = {copy.key: copy for copy in copies}
 
     def save(copy, name):
