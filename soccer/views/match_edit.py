@@ -24,7 +24,7 @@ from core.archive import lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin
 from core.models import League
-from core.roles import Cap, Sport
+from core.roles import Cap
 from inspection.gate_views import confirm_conditions_post
 from inspection.notices import notices_for_league
 from inspection.rules import block_message
@@ -180,7 +180,14 @@ class MatchEditView(MatchEditAccessMixin, View):
     """Per-match result entry form with optimistic-lock conflict handling."""
 
     match_select_related = ("stage__league__tournament", "home_team", "away_team", "field")
-    capability_sport = Sport.SOCCER  # the page's ``caps``: every match is a soccer match
+
+    def scope_context(self):
+        # The page's ``caps`` are those in the match's league, as its POST views check them, so
+        # a league organizer limited to that league sees the referee and Reopen controls.
+        context = super().scope_context()
+        league = self.get_match().stage.league
+        context["caps"] = SimpleLazyObject(lambda: self.staff.caps(league))
+        return context
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)

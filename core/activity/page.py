@@ -37,7 +37,7 @@ ACTIONS = {
 #: How an unset value (``None``, stored as ``"None"``, or blank) reads in a diff.
 BLANK = "—"
 #: Same format as the When column on the Activity page.
-DATETIME_FORMAT = "D j M H:i"
+DATETIME_FORMAT = "D j M H:i T"
 #: How many of a created object's values the Change column shows.
 SUMMARY_FIELDS = 3
 #: Values that say nothing about a created / deleted object (empty JSON included).

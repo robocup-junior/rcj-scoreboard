@@ -6,7 +6,10 @@
 // direction or type while dragging. What it adds on RuleGraph:
 //   RuleGraph.addNode(type, centre)  add a node of that palette type (defaults from the catalogue), select it
 //                                and return its id; it opens no pop-up. centre is a graph point to centre it on;
-//                                without it the node goes to the nearest free spot to the middle of the view
+//                                without it the node goes one column right of the selected node, else to the
+//                                nearest free spot to the middle of the view
+//   RuleGraph.tidy()             put every node in its column (left to right), one undo step, then fit the view
+//                                (the toolbar's [data-rg-tidy]); nothing is ever moved without being asked
 //   RuleGraph.say(text, bad)     write to the live region beside the canvas
 // A click selects a node or link (Shift/Ctrl/Cmd adds to the selection, a click on the empty canvas
 // clears it). It calls RuleGraph.open(kind, id) on a double click or Enter, and removes the selection
@@ -98,8 +101,17 @@
     return linkTypes[type] || { label: type, color: "#6b6361" };
   }
 
+  // What an input says about how many wires it takes: nothing when exactly one is needed.
   function cardinality(port) {
-    return port.min + ".." + (port.max == null ? "*" : port.max);
+    var words = [];
+    if (port.min === 0) words.push("optional");
+    if (port.max == null) words.push("several");
+    return words.join(", ");
+  }
+
+  var LABEL_CHARS = 20;
+  function shortLabel(text) {
+    return text.length > LABEL_CHARS ? text.slice(0, LABEL_CHARS - 1).trimEnd() + "…" : text;
   }
 
   // ---- what each node shows --------------------------------------------------------------------
@@ -118,6 +130,8 @@
     graph.links.forEach(function (link) {
       var key = link.to.node + "\n" + link.to.port;
       used[key] = (used[key] || 0) + 1;
+      var out = ">" + link.from.node + "\n" + link.from.port;
+      used[out] = (used[out] || 0) + 1;
     });
     return used;
   }
@@ -133,11 +147,13 @@
     button.dataset.type = port.type;
     button.style.setProperty("--c", linkInfo(port.type).color);
     var unmet = port.dir === "in" && (used[node.id + "\n" + port.id] || 0) < port.min;
+    var count = port.dir === "in" ? cardinality(port) : "";
     button.setAttribute("aria-label", port.label + ", " + (port.dir === "in" ? "input" : "output") + ", " +
-      linkInfo(port.type).label.toLowerCase() + (port.dir === "in" ? ", takes " + cardinality(port) + " links" : ""));
+      linkInfo(port.type).label.toLowerCase() + (count ? ", " + count : ""));
+    button.title = port.label + (port.hint ? ": " + port.hint : "");
     var dot = span("rg-dot", "");
-    var label = span("rg-port-label", port.label);
-    var card = span("rg-card" + (unmet ? " is-unmet" : ""), port.dir === "in" ? cardinality(port) : "");
+    var label = span("rg-port-label", shortLabel(port.label));
+    var card = span("rg-card" + (unmet ? " is-unmet" : ""), count);
     card.setAttribute("aria-hidden", "true");
     button.appendChild(dot);
     button.appendChild(label);
@@ -152,6 +168,20 @@
     return button;
   }
 
+  // The row that opens and closes a group of folded ports: "Questions (6) >".
+  function foldRow(node, folded) {
+    var group = folded[0].fold;
+    var name = group.charAt(0).toUpperCase() + group.slice(1);
+    var button = document.createElement("button");
+    button.type = "button";
+    button.className = "rg-fold";
+    button.dataset.rgFold = node.id;
+    button.setAttribute("aria-expanded", node.open ? "true" : "false");
+    button.textContent = name + " (" + folded.length + ") " + (node.open ? "▾" : "▸");
+    button.title = (node.open ? "Hide the " : "Show the ") + group + " of " + (node.label || typeInfo(node.type).label);
+    return button;
+  }
+
   function build(el, node, ports, found, used, line) {
     var info = typeInfo(node.type);
     el.textContent = "";
@@ -159,7 +189,7 @@
     el.style.setProperty("--c", info.color);
     var head = div("rg-node-head");
     head.appendChild(span("rg-node-title", node.label || info.label));
-    var sub = info.label;
+    var sub = (RG.state.typeLines && RG.state.typeLines[node.id]) || info.label;
     if (found.errors) sub += " · " + plural(found.errors, "problem");
     else if (found.notes) sub += " · " + plural(found.notes, "note");
     var kind = div("rg-node-type");
@@ -167,14 +197,23 @@
     if (line) kind.appendChild(span("rg-node-sum", line));
     head.appendChild(kind);
     el.appendChild(head);
-    var ins = ports.filter(function (p) { return p.dir === "in"; });
-    var outs = ports.filter(function (p) { return p.dir === "out"; });
+    // Ports of a fold group (a rubric's questions) stay hidden until wired or the node is opened.
+    var folded = ports.filter(function (p) { return p.fold; });
+    var shown = ports.filter(function (p) {
+      return !p.fold || node.open || (used[(p.dir === "in" ? "" : ">") + node.id + "\n" + p.id] || 0) > 0;
+    });
+    var ins = shown.filter(function (p) { return p.dir === "in"; });
+    var outs = shown.filter(function (p) { return p.dir === "out"; });
+    var fold = folded.length ? foldRow(node, folded) : null;
+    var foldAt = outs.filter(function (p) { return !p.fold; }).length;
     for (var i = 0; i < Math.max(ins.length, outs.length); i += 1) {
+      if (fold && i === foldAt) el.appendChild(fold);
       var row = div("rg-port-row");
       row.appendChild(ins[i] ? portButton(el, node, ins[i], used) : div("rg-port-gap"));
       if (outs[i]) row.appendChild(portButton(el, node, outs[i], used));
       el.appendChild(row);
     }
+    if (fold && !fold.parentNode) el.appendChild(fold);
     var problems = found.errors + found.notes;
     el._label = (node.label || info.label) + ", " + info.label + ", " + (line ? line + ", " : "") +
       (problems ? plural(problems, "problem") : "no problems");
@@ -185,8 +224,8 @@
     var ports = RG.state.ports[node.id] || [];
     var found = flags(node.id);
     var line = RG.state.summaries[node.id] || "";
-    var sign = JSON.stringify([node.label, node.type, line, ports, found, ports.map(function (p) {
-      return used[node.id + "\n" + p.id] || 0;
+    var sign = JSON.stringify([node.label, node.type, node.open === true, line, (RG.state.typeLines || {})[node.id], ports, found, ports.map(function (p) {
+      return (used[node.id + "\n" + p.id] || 0) + "/" + (used[">" + node.id + "\n" + p.id] || 0);
     })]);
     if (el._sign !== sign) {
       el._sign = sign;
@@ -360,15 +399,9 @@
     return { x: ax, y: ay };
   }
 
-  // A layered layout for nodes that have no position yet, like GraphBuilder.layout: inputs on the
-  // left, one column per step towards the Final score. Nodes that sit among placed ones take a free spot.
-  function layout(graph) {
-    var loose = graph.nodes.filter(function (n) { return !n.pos; });
-    if (!loose.length) return false;
-    if (loose.length < graph.nodes.length) {
-      loose.forEach(function (n) { n.pos = freeSpot(graph, estimate(n), { x: 24, y: 24 }); });
-      return true;
-    }
+  // The column of each node: longest path from the inputs; an input (or constant) sits in the column just left of
+  // its first user, so its wire stays short.
+  function depths(graph) {
     var depth = {};
     var visiting = {};
     var depthOf = function (id) {
@@ -379,22 +412,65 @@
       depth[id] = feeders.length ? 1 + Math.max.apply(null, feeders.map(function (l) { return depthOf(l.from.node); })) : 0;
       return depth[id];
     };
-    // Inputs and constants as late as their first user allows, so a wire stays short.
     graph.nodes.forEach(function (n) { depthOf(n.id); });
     graph.nodes.slice().sort(function (a, b) { return depth[b.id] - depth[a.id]; }).forEach(function (n) {
       var users = graph.links.filter(function (l) { return l.from.node === n.id; });
       var fed = graph.links.some(function (l) { return l.to.node === n.id; });
       if (!fed && users.length) depth[n.id] = Math.min.apply(null, users.map(function (l) { return depth[l.to.node]; })) - 1;
     });
+    return depth;
+  }
+
+  // Columns left to right; inside a column the nodes keep their current order (by y, then x), so a second
+  // pass over its own result changes nothing.
+  function columns(graph, nodes, height) {
+    var depth = depths(graph);
     var top = {};
-    graph.nodes.forEach(function (n) {
+    nodes.slice().sort(function (a, b) {
+      var pa = a.pos || { x: 0, y: 0 };
+      var pb = b.pos || { x: 0, y: 0 };
+      return depth[a.id] - depth[b.id] || pa.y - pb.y || pa.x - pb.x || graph.nodes.indexOf(a) - graph.nodes.indexOf(b);
+    }).forEach(function (n) {
       var d = depth[n.id];
       var y = top[d] || 0;
       n.pos = { x: d * LAYER_DX, y: y };
-      top[d] = y + estimate(n) + GAP;
+      top[d] = y + height(n) + GAP;
+    });
+  }
+
+  // Positions for the nodes that have none. A graph with no positions at all is laid out in columns; nodes
+  // that join a placed graph go by depth: one column right of the node that feeds them, else one left of the
+  // node that uses them, at a free spot.
+  function layout(graph) {
+    var loose = graph.nodes.filter(function (n) { return !n.pos; });
+    if (!loose.length) return false;
+    if (loose.length === graph.nodes.length) {
+      columns(graph, graph.nodes, estimate);
+      return true;
+    }
+    var depth = depths(graph);
+    loose.forEach(function (n) {
+      var feeder = graph.links.map(function (l) { return l.to.node === n.id ? findNode(graph, l.from.node) : null; })
+        .filter(function (m) { return m && m.pos; })[0];
+      var user = graph.links.map(function (l) { return l.from.node === n.id ? findNode(graph, l.to.node) : null; })
+        .filter(function (m) { return m && m.pos; })[0];
+      var want = feeder ? { x: feeder.pos.x + LAYER_DX, y: feeder.pos.y }
+        : user ? { x: user.pos.x - LAYER_DX, y: user.pos.y }
+        : { x: depth[n.id] * LAYER_DX, y: 24 };
+      n.pos = freeSpot(graph, estimate(n), want);
     });
     return true;
   }
+
+  // Tidy up: every node into its column, one undo step, then the whole graph in view.
+  RG.tidy = function () {
+    var before = {};
+    RG.state.graph.nodes.forEach(function (n) { if (n.pos) before[n.id] = { x: n.pos.x, y: n.pos.y }; });
+    RG.history.moved(before);
+    RG.update(function (graph) { columns(graph, graph.nodes, function (n) { return boxOf(n).h; }); });
+    RG.view.fit(true);
+    say("Put " + plural(RG.state.graph.nodes.length, "node") + " in columns, left to right.");
+  };
 
   RG.addNode = function (type, centre) {
     var spec = types[type];
@@ -412,6 +488,8 @@
     RG.update(function (graph) {
       var c = centre || RG.view.centre();
       var want = { x: c.x - NODE_W / 2, y: c.y - height / 2 };
+      var near = !centre && RG.state.selection.kind === "node" ? findNode(graph, RG.state.selection.id) : null;
+      if (near && near.pos) want = { x: near.pos.x + LAYER_DX, y: near.pos.y }; // beside the selected node, one column right
       node.pos = centre ? { x: Math.max(0, Math.round(want.x)), y: Math.max(0, Math.round(want.y)) } : freeSpot(graph, height, want);
       graph.nodes.push(node);
     });
@@ -449,7 +527,7 @@
 
   inner.addEventListener("pointerdown", function (ev) {
     suppressClick = false;
-    if (ev.button !== 0 || ev.isPrimary === false) return;
+    if (ev.button !== 0 || ev.isPrimary === false || ev.target.closest(".rg-fold")) return;
     var port = ev.target.closest(".rg-port");
     var node = ev.target.closest(".rg-node");
     if (port) drag = { kind: "wire", src: portInfo(port), x: ev.clientX, y: ev.clientY, active: false };
@@ -592,7 +670,24 @@
     });
   });
 
+  // Folding is view state kept in the node (like its position); it is no change to the rules.
+  function toggleFold(id) {
+    RG.update(function (graph) {
+      var node = findNode(graph, id);
+      if (!node) return;
+      if (node.open) delete node.open;
+      else node.open = true;
+    });
+    var again = nodeEls[id] && nodeEls[id].querySelector(".rg-fold");
+    if (again) again.focus({ preventScroll: true });
+  }
+
   canvas.addEventListener("click", function (ev) {
+    var fold = ev.target.closest && ev.target.closest(".rg-fold");
+    if (fold) {
+      toggleFold(fold.dataset.rgFold);
+      return;
+    }
     var swallowed = suppressClick || RG.view.swallowClick;
     suppressClick = false;
     RG.view.swallowClick = false;
@@ -609,6 +704,7 @@
   });
 
   canvas.addEventListener("dblclick", function (ev) {
+    if (ev.target.closest(".rg-fold")) return;
     var item = itemOf(ev.target);
     if (item) RG.open(item.dataset.rgKind, item.dataset.rgId);
   });
@@ -661,6 +757,11 @@
     });
   });
 
+  function isFinal(node) {
+    var spec = (RG.palette.types || {})[node.type];
+    return !!spec && spec.kind === "final";
+  }
+
   function remove(targets) {
     var graph = RG.state.graph;
     var nodes = {};
@@ -668,7 +769,7 @@
     var kept = false; // the Final score stays: it is what every run is scored by
     targets.forEach(function (t) {
       var node = t.kind === "node" ? findNode(graph, t.id) : null;
-      if (node && node.type === "final") kept = true;
+      if (node && isFinal(node)) kept = true;
       else (t.kind === "node" ? nodes : links)[t.id] = true;
     });
     var nodeCount = graph.nodes.filter(function (n) { return nodes[n.id]; }).length;
@@ -747,6 +848,8 @@
   }
 
   // ---- start ------------------------------------------------------------------------------------
+  var tidy = document.querySelector("[data-rg-tidy]");
+  if (tidy) tidy.addEventListener("click", function () { RG.tidy(); });
   RG.on("change", render);
   RG.on("problems", function () { render(); separate(); });
   RG.on("select", applySelection);

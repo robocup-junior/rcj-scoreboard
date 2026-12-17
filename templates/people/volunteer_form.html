@@ -50,7 +50,7 @@
           {% endif %}
         {% else %}
           <p class="mb-2">
-            Sent {{ volunteer_request.applied_at|date:"Y-m-d H:i" }}. The organizers
+            Sent {{ volunteer_request.applied_at|date:"j M Y H:i T" }}. The organizers
             have not decided yet. You will get an email at
             <strong>{{ request.user.email }}</strong> once they do.
           </p>

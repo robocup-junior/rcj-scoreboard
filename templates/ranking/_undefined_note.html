@@ -1,0 +1,2 @@
+{# The score of a league is undefined: nothing is wired into the Score node of its scoring graph (documents.graphs.overall.Evaluated.defined). Context: league, graph_url, error (the sentence when the graph could not be worked out, else empty). #}
+<div class="alert alert-warning mb-3" role="status" data-undefined-score>{% if error %}No score is worked out for {{ league.abbrev }}: {{ error }}{% else %}The scoring graph of {{ league.abbrev }} has no parts yet, so no score is worked out and no team has a rank.{% endif %} <a href="{{ graph_url }}">Open the scoring graph</a></div>
