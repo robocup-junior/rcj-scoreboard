@@ -299,15 +299,12 @@ Migration rescue `0003_run_numbers` adds the columns, numbers the existing runs 
 number their tournament has handed out, codes them per stage (both in creation order), and then
 makes the columns required. `migrate` at container start runs it; nothing to do by hand.
 
-To go back to an app version from before this change, first migrate rescue back while this
-version still runs, then deploy the older image:
-
-```bash
-docker exec <web> python manage.py migrate rescue 0002_map_builder_tiles_element_types_layouts
-```
-
-That drops the numbers, the codes and the stage counters and keeps the runs. Skip it and the
-older app cannot create runs (the new columns are required) or delete a stage that has a counter.
+To undo this change, roll forward as AGENTS.md § Migrations describes. Open a new PR that
+restores the old code and adds a rescue migration that removes `tournament_id`, `number` and
+`code` from `rescue_rescuerun` and drops the `RescueRunCounter` table. Keep `0003_run_numbers`
+on `main`; the deploy's forward `migrate` then applies the new migration with no manual step.
+Do not migrate rescue back by hand. The running app still reads and writes these columns, and
+the stack builds `main`, so it cannot be pointed at an older image.
 
 ## Notes for the Documents deadline bar (#650)
 
