@@ -11,8 +11,7 @@ from core.people.approval_models import ApprovalMode, PersonComment, Side
 from core.people.approvers import viewer_rights
 from core.people.comments import add_comment, comment_choices, visible_comments
 from core.scopes import staff_snapshot
-from core.tests.factories import make_applicant
-from core.tests.test_approval_rules import group_member
+from core.tests.factories import group_member, make_applicant
 from tests.helpers import make_caller
 
 SHARED = PersonComment.Visibility.SHARED.value
