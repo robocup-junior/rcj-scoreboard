@@ -220,7 +220,7 @@ def test_a_loop_driven_back_round_after_a_dead_end_is_a_way_out():
 MAZE = next(
     e["definition"]
     for e in json.loads(library.BUNDLED.read_text(encoding="utf-8"))["rule_sets"]
-    if e["name"] == "Rescue Maze 2026/2027"
+    if e["name"] == "Rescue Maze 2026"
 )
 
 

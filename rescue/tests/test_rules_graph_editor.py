@@ -220,7 +220,7 @@ def test_a_copy_of_another_leagues_rules_cannot_be_opened_from_this_stage(client
     stage = _run_stage()
     tournament = stage.league.tournament
     maze = library.copy_to_tournament(
-        [library.library_rows().get(name="Rescue Maze 2026/2027")], tournament
+        [library.library_rows().get(name="Rescue Maze 2026")], tournament
     )[0]
     host_client(client, tournament)
     assert client.get(edit_url(stage, maze)).status_code == 404

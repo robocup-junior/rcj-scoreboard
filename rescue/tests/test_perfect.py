@@ -149,7 +149,7 @@ def test_an_entry_map_ends_in_the_zone_so_the_course_after_it_scores_nothing():
 
 
 def test_a_perfect_maze_run_identifies_every_victim_with_the_kits_its_state_pays_for():
-    rules = rule_set("Rescue Maze 2026/2027")
+    rules = rule_set("Rescue Maze 2026")
     doc = maze_map(("phi", {}), ("psi", {}), ("omega", {}))
     log = perfect_inputs(rules.effective_layout(), rules.definition, doc)
     by_hand = {
@@ -169,7 +169,7 @@ def test_a_perfect_maze_run_identifies_every_victim_with_the_kits_its_state_pays
 
 
 def test_a_perfect_maze_run_covers_smileys_too_in_the_same_rule_set():
-    rules = rule_set("Rescue Maze 2026/2027")
+    rules = rule_set("Rescue Maze 2026")
     doc = maze_map(("smiley", {"state": "harmed"}), ("smiley", {"state": "stable"}))
     log = perfect_inputs(rules.effective_layout(), rules.definition, doc)
     kits = {k: v["kits"] for k, v in log["inputs"]["in_victims"].items()}
@@ -179,7 +179,7 @@ def test_a_perfect_maze_run_covers_smileys_too_in_the_same_rule_set():
 
 def test_an_unharmed_smiley_scores_its_identification_and_no_kit_points():
     # The bundled state field lists harmed and stable only: unharmed matches neither, with no error
-    rules = rule_set("Rescue Maze 2026/2027")
+    rules = rule_set("Rescue Maze 2026")
     doc = maze_map(("smiley", {"state": "unharmed"}))
     key = "smiley@0,0,0#north"
 
@@ -236,7 +236,7 @@ def test_a_rule_set_with_an_extra_ticks_input_adds_its_points():
 
 def test_the_judges_own_counts_are_the_best_case_not_the_lowest_or_highest_number():
     """Lack of progress 0; the same Maze map earns less when a victim is left unidentified."""
-    rules = rule_set("Rescue Maze 2026/2027")
+    rules = rule_set("Rescue Maze 2026")
     doc = maze_map(("phi", {}))
     perfect = maximum_score(rules, doc)["score"]
     inputs = perfect_inputs(rules.effective_layout(), rules.definition, doc)["inputs"]
@@ -248,9 +248,7 @@ def test_no_rule_set_or_a_league_without_a_map_has_no_maximum():
     assert maximum_score(None, line_map()) is None
     assert maximum_score(rule_set("Rescue Line 2026"), None) is None
     assert maximum_score(rule_set("Rescue Simulation 2026"), None) is None
-    assert (
-        maximum_score(rule_set("Rescue Maze 2026/2027"), line_map()) is None
-    )  # another league's map
+    assert maximum_score(rule_set("Rescue Maze 2026"), line_map()) is None  # another league's map
 
 
 def test_rules_that_cannot_score_raise_a_named_error():

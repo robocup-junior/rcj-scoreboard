@@ -21,7 +21,7 @@ def codes(layout, graph, level=None):
 
 
 def maze():
-    return next(e for e in ENTRIES if e["name"] == "Rescue Maze 2026/2027")["definition"]
+    return next(e for e in ENTRIES if e["name"] == "Rescue Maze 2026")["definition"]
 
 
 @pytest.mark.parametrize("entry", ENTRIES, ids=lambda e: e["name"])

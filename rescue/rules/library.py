@@ -75,7 +75,7 @@ def delete_row(row: RescueRuleSet) -> int:
 DEFAULTS = {
     ("line", ""): "Rescue Line 2026",
     ("line", "entry"): "Rescue Line Entry 2026",
-    ("maze", ""): "Rescue Maze 2026/2027",
+    ("maze", ""): "Rescue Maze 2026",
     ("simulation", ""): "Rescue Simulation 2026",
 }
 
