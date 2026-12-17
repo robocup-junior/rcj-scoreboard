@@ -354,7 +354,7 @@ def _changes(ctx: TodoContext, viewer: _Viewer):
             )
             if shown
         ]
-        # A change made before its time was kept (migration 0009) counts from the decision.
+        # A change made before its time was kept (migration 0012) counts from the decision.
         fallback = person.decided_at or person.applied_at
         times = [
             when or fallback
