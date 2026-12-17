@@ -75,11 +75,6 @@ class LeagueInspection(models.Model):
         help_text="Robots auto-created per team. Lowering never deletes.",
     )
     on_missing = models.CharField(max_length=8, choices=OnMissing.choices, default=OnMissing.BLOCK)
-    switched_off = models.JSONField(
-        default=list,
-        blank=True,
-        help_text="Keys of the checklist items not checked in this league (IN-034).",
-    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

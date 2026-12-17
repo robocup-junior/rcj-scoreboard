@@ -62,21 +62,15 @@
           <div class="alert alert-danger" role="alert" data-confirm="{{ confirm.kind }}">
             {% if confirm.kind == "change" %}
               <strong>{{ league.abbrev }} &middot; {{ confirm.point.name }}</strong> has {{ confirm.records }} inspection{{ confirm.records|pluralize }} recorded against <em>{{ confirm.old }}</em>. They stay as recorded. New inspections use <em>{{ confirm.new }}</em>.
-            {% elif confirm.kind == "switch_off" %}
-              Switch off <strong>{{ confirm.item }}</strong> for {{ league.abbrev }}? Inspectors of {{ league.abbrev }} no longer check it, at every inspection point. You can switch it on again here.
             {% else %}
               <strong>{{ league.abbrev }} &middot; {{ confirm.point.name }}</strong> has {{ confirm.records }} inspection{{ confirm.records|pluralize }} recorded. Removing the inspection point keeps {{ confirm.records|pluralize:"it,them" }} as recorded, visible on the teams' pages.
             {% endif %}
             <form method="post" class="mt-2 d-flex gap-2">
               {% csrf_token %}
               <input type="hidden" name="league" value="{{ league.abbrev }}">
-              {% if confirm.kind != "switch_off" %}<input type="hidden" name="point" value="{{ confirm.point.pk }}">{% endif %}
+              <input type="hidden" name="point" value="{{ confirm.point.pk }}">
               <input type="hidden" name="confirm" value="1">
-              {% if confirm.kind == "switch_off" %}
-                <input type="hidden" name="action" value="switch_off_item">
-                <input type="hidden" name="item" value="{{ confirm.key }}">
-                <button type="submit" class="btn btn-danger btn-sm" data-confirm-ok>Switch off</button>
-              {% elif confirm.kind == "change" %}
+              {% if confirm.kind == "change" %}
                 <input type="hidden" name="action" value="set_checklist">
                 <input type="hidden" name="checklist" value="{{ confirm.checklist }}">
                 <button type="submit" class="btn btn-danger btn-sm" data-confirm-ok>Change checklist</button>
@@ -127,33 +121,6 @@
           </table>
         {% else %}
           <p class="text-muted">No inspection points.</p>
-        {% endif %}
-
-        {% if block.items %}
-        <details class="mt-2" data-league-items{% if block.items_off or block.confirm.kind == "switch_off" %} open{% endif %}>
-          <summary class="btn btn-outline-secondary btn-sm">Checklist items{% if block.items_off %} ({{ block.items_off }} switched off){% endif %}</summary>
-          <p class="text-muted small mt-2 mb-1">Switch off an item {{ league.abbrev }} does not check. It stays on the checklist for other leagues.</p>
-          <table class="table table-sm align-middle mb-2">
-            <thead><tr><th scope="col">Item</th><th scope="col">Rule</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
-            <tbody>
-            {% for item in block.items %}
-              <tr data-item="{{ item.key }}"{% if item.off %} data-switched-off="{{ item.key }}"{% endif %}>
-                <td>{{ item.label }}{% if item.off %} <span class="pill warn">switched off for this league</span>{% endif %}</td>
-                <td class="text-muted small">{{ item.rule }}</td>
-                <td class="text-nowrap">
-                  <form method="post" class="d-inline">
-                    {% csrf_token %}
-                    <input type="hidden" name="action" value="{% if item.off %}switch_on_item{% else %}switch_off_item{% endif %}">
-                    <input type="hidden" name="league" value="{{ league.abbrev }}">
-                    <input type="hidden" name="item" value="{{ item.key }}">
-                    <button type="submit" class="btn btn-sm {% if item.off %}btn-outline-secondary{% else %}btn-outline-danger{% endif %}" aria-label="{% if item.off %}Switch on{% else %}Switch off{% endif %} {{ item.label }} for {{ league.abbrev }}">{% if item.off %}Switch on{% else %}Switch off{% endif %}</button>
-                  </form>
-                </td>
-              </tr>
-            {% endfor %}
-            </tbody>
-          </table>
-        </details>
         {% endif %}
 
         {% with add=block.add %}

@@ -7,13 +7,12 @@ from django.urls import reverse
 from core.tests.factories import TeamFactory
 from inspection.checklists import seed_checklist
 from inspection.library import import_bundled
-from inspection.models import ChecklistTemplate, Inspection, InspectionPoint, LeagueInspection
+from inspection.models import ChecklistTemplate, Inspection, InspectionPoint
 from inspection.tests.editor import editor_data
 from inspection.tests.factories import (
     FULL_PASS,
     InspectionPointFactory,
     LeagueInspectionFactory,
-    league_checklist,
     plain_checklist,
     robot_url,
 )
@@ -152,33 +151,6 @@ def test_versions_follow_edits_and_old_records_keep_theirs(host_client, tourname
     assert Inspection.objects.get(robot__team=team2).checklist_version.number == 2
     first.refresh_from_db()
     assert first.checklist_version.number == 1
-
-
-# IN-034
-def test_switching_an_item_off_for_a_league_asks_naming_it_is_logged_and_undone(
-    host_client, tournament, league
-):
-    profile = LeagueInspectionFactory(league=league)
-    label = league_checklist(league).items.get(key="handle").label
-    url = u("inspection_setup", tournament)
-    body = {"action": "switch_off_item", "league": league.abbrev, "item": "handle"}
-    asked = host_client.post(url, body)
-    profile.refresh_from_db()
-    assert profile.switched_off == []
-    assert asked.context["blocks"][0]["confirm"]["item"] == label
-    assert 'data-confirm="switch_off"' in asked.content.decode()
-    host_client.post(url, {**body, "confirm": "1"})
-    profile.refresh_from_db()
-    assert profile.switched_off == ["handle"]
-    assert (
-        LogEntry.objects.get_for_model(LeagueInspection)
-        .filter(object_pk=str(profile.pk), changes__has_key="switched_off")
-        .exists()
-    )
-    assert 'data-switched-off="handle"' in host_client.get(url).content.decode()
-    host_client.post(url, {"action": "switch_on_item", "league": league.abbrev, "item": "handle"})
-    profile.refresh_from_db()
-    assert profile.switched_off == []
 
 
 def _messages(response):

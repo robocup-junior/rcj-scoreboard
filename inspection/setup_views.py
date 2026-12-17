@@ -55,7 +55,6 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
         )
         checklist_ids = {p.checklist_id for p in all_points if p.checklist_id}
         users = points.users_of(checklist_ids, self.tournament)
-        items_of = points.checklist_items(checklist_ids)
         confirm = confirm or {}
         add = add or {}
         blocks = []
@@ -76,9 +75,6 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
                     }
                 )
             mine.sort(key=lambda row: (row["point"].order, row["point"].pk))
-            items = points.league_items(
-                [row["point"] for row in mine], items_of, profile.switched_off if profile else []
-            )
             blocks.append(
                 {
                     "league": league,
@@ -89,8 +85,6 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
                     "profile": profile,
                     "robots_fixed": defaults_for(league.league_type).robots_fixed,
                     "points": mine,
-                    "items": items,
-                    "items_off": sum(item["off"] for item in items),
                     "options": points.checklist_menu(self.tournament, league),
                     "confirm": confirm if confirm.get("abbrev") == league.abbrev else None,
                     "add": add if add.get("abbrev") == league.abbrev else None,
@@ -172,8 +166,6 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
             "add_point": self._add_point,
             "set_checklist": self._set_checklist,
             "remove_point": self._remove_point,
-            "switch_off_item": self._switch_off_item,
-            "switch_on_item": self._switch_on_item,
         }.get(action)
         if handler is None:
             return HttpResponseBadRequest("Unknown action.")
@@ -317,51 +309,6 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
             )
         else:
             messages.success(request, f"Removed the inspection point {name} from {league.abbrev}.")
-        return self._back(league)
-
-    def _league_item(self, request, league, *, off):
-        """The league's profile and the posted item's row in its "Checklist items" list, when
-        the item is there and is switched ``off`` (or on); else ``(profile, None)``."""
-        profile = getattr(league, "inspection_setup", None)
-        if profile is None:
-            return None, None
-        league_points = list(
-            InspectionPoint.objects.filter(league=league, active=True).order_by("order", "pk")
-        )
-        items_of = points.checklist_items({p.checklist_id for p in league_points})
-        key = request.POST.get("item", "")
-        rows = points.league_items(league_points, items_of, profile.switched_off)
-        return profile, next((r for r in rows if r["key"] == key and r["off"] == off), None)
-
-    def _switch_off_item(self, request, league):
-        """Switch an item off for the league (IN-034), after a red box naming it."""
-        profile, item = self._league_item(request, league, off=False)
-        if item is None:
-            return HttpResponseBadRequest("Unknown item.")
-        if not request.POST.get("confirm"):
-            return self._render(
-                confirm={
-                    "kind": "switch_off",
-                    "abbrev": league.abbrev,
-                    "key": item["key"],
-                    "item": item["label"],
-                }
-            )
-        points.switch_item(profile, item["key"], off=True)
-        messages.success(
-            request,
-            f"Switched off {item['label']} for {league.abbrev}: inspectors no longer check it.",
-        )
-        return self._back(league)
-
-    def _switch_on_item(self, request, league):
-        profile, item = self._league_item(request, league, off=True)
-        if item is None:
-            return HttpResponseBadRequest("Unknown item.")
-        points.switch_item(profile, item["key"], off=False)
-        messages.success(
-            request, f"Switched on {item['label']} for {league.abbrev}: inspectors check it again."
-        )
         return self._back(league)
 
     def _save_robots(self, request):

@@ -128,20 +128,6 @@ def test_notices_and_switched_off_items_need_no_answer(inspector_client, league)
     assert Inspection.objects.get().result == "pass"
 
 
-# IN-034: the league's inspection setup lists the items switched off for that league only.
-def test_an_item_switched_off_for_the_league_is_not_asked(inspector_client, profile, team):
-    profile.switched_off = ["handle"]
-    profile.save()
-    resp = inspector_client.post(robot_url(team), {"result": "pass"})
-    labels = [c.label for c in filter(None, criteria_for("infrared")) if c.key != "handle"]
-    assert form_errors(resp) == [needs_answers(*labels[:5], more=len(labels) - 5)]
-    page = resp.content.decode()
-    assert 'data-key="handle"' not in page and "data-league-off" in page
-    body = without(FULL_PASS, "crit_handle")
-    assert inspector_client.post(robot_url(team), body).status_code == 302
-    assert Inspection.objects.get().result == "pass"
-
-
 # clause: IN-04.q40-6
 def test_the_rule_holds_for_a_rescue_league_and_the_team_page_post(host_client, tournament):
     rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")

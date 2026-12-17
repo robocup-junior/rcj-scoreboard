@@ -245,9 +245,7 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
 
     def form_class(self, point):
         return build_inspection_form_class(
-            self.profile.category,
-            point.checklist if point is not None else None,
-            league_off=self.profile.switched_off,
+            self.profile.category, point.checklist if point is not None else None
         )
 
     def entry_label(self, inspection, *, full=False) -> str:
