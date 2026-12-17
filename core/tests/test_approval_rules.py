@@ -13,7 +13,7 @@ from core.mail.models import OutboundEmail
 from core.mail.volunteer_texts import Purpose
 from core.models import RoleAssignment
 from core.models.hours import tournament_tz
-from core.people.applications import record_application
+from core.people.applications import GROUP, add_role_picks, record_application
 from core.people.approval import Refused, Rejected, held_by, plan, record
 from core.people.approval_models import (
     ApplicationDecision,
@@ -47,6 +47,13 @@ def group_member(tournament, side):
         tournament=tournament, name=f"{side} approvers", defaults={"side": side}
     )
     ApprovalGroupMember.objects.create(group=group, user=user)
+    return user
+
+
+def junior_exec(tournament):
+    """An accepted volunteer of ``tournament`` in its junior execs group, who holds no role."""
+    user = make_caller("junior_exec", tournament)
+    PersonFactory(tournament=tournament, user=user, email=user.email, status=S.APPROVED)
     return user
 
 
@@ -283,11 +290,11 @@ class TournamentlessUser:
         return TournamentFactory(region=tournament.region)
 
 
-def _decide(client, tournament, person, decision):
+def _decide(client, tournament, person, decision, **data):
     url = reverse(
         "tournament:application_decide", kwargs={"slug": tournament.slug, "pk": person.pk}
     )
-    return client.post(url, {"decision": decision})
+    return client.post(url, {"decision": decision, **data})
 
 
 def _client(user):
@@ -327,6 +334,37 @@ class TestInternationalDecisions:
         steps = person.application_decisions.order_by("id").values_list("action", "side")
         assert list(steps) == [(A.APPROVE, LOCAL), (A.CONFIRM, INTL)]
         assert OutboundEmail.objects.filter(to_email=person.email).count() == 1
+
+    def test_a_confirmer_keeps_the_roles_of_the_hold_though_she_cannot_give_them(
+        self, host, host_client, tournament
+    ):
+        helper = RoleFactory(tournament=tournament, name="Helper")
+        mia = junior_exec(tournament)  # gives no role herself
+        person = make_applicant(tournament=tournament)
+        _decide(host_client, tournament, person, "approve", roles_shown="1", roles=[helper.pk])
+        person.refresh_from_db()
+
+        [row] = add_role_picks(mia, tournament, [person], {person.pk: GROUP})
+        assert [(tick.key, tick.checked) for tick in row.role_picks] == [(str(helper.pk), True)]
+        _decide(_client(mia), tournament, person, "approve", roles_shown="1", roles=[helper.pk])
+        person.refresh_from_db()
+        assert person.status == S.APPROVED
+        # Given as the approver's who picked it.
+        grants = RoleAssignment.objects.filter(person=person).values_list("role", "granted_by")
+        assert list(grants) == [(helper.pk, host.pk)]
+
+    def test_a_confirmation_gives_no_role_outside_its_offer(self, host_client, tournament):
+        helper = RoleFactory(tournament=tournament, name="Helper")
+        forged = RoleFactory(tournament=tournament, name="Gate")
+        person = make_applicant(tournament=tournament)
+        _decide(host_client, tournament, person, "approve", roles_shown="1", roles=[helper.pk])
+
+        client = _client(junior_exec(tournament))
+        _decide(
+            client, tournament, person, "approve", roles_shown="1", roles=[helper.pk, forged.pk]
+        )
+        given = RoleAssignment.objects.filter(person=person).values_list("role", flat=True)
+        assert list(given) == [helper.pk]
 
     def test_two_organizers_cannot_hold_and_confirm_between_them(self, host_client, tournament):
         person = make_applicant(tournament=tournament)
