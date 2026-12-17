@@ -338,6 +338,17 @@ the first production deploy the change lives in rescue `0001_initial`, not in a 
 Wipe it (`down -v`) and migrate fresh, or run
 `ALTER TABLE rescue_rescuerun DROP COLUMN external_ref;` once. Nothing is deployed yet.
 
+## Notes for the rescue map format (#666)
+
+`RescueMap.definition` holds the `rcj-rescue-map` document now; maps are not converted. A stored
+map in the old CMS shape is read as an empty map of its league and size (the Maps page still lists
+it, the editor opens blank): redraw it, or wipe the local demos. Map files import and export in the
+new format only; CMS exports are refused with a sentence. No data migration is involved for maps. The bundled
+library has the Maze rules as two sets, "Rescue Maze 2026" and "Rescue Maze 2027" (the same scoring
+graph, the 2027 victim markers). After this release is deployed, "Load the bundled rule sets" (Settings,
+Rescue rule sets) updates "Rescue Maze 2026" in place and adds "Rescue Maze 2027"; nothing else is
+needed, and tournament copies are untouched.
+
 ## Notes for the referee role release (#590)
 
 Availability moves from referees to people. Until the first production deploy the change lives in
@@ -348,6 +359,19 @@ the initial migrations, not in new ones: core `0001_initial` drops `Person.days_
 and the app then fails on the missing columns and table. Such a database (the Portainer test
 stack, local demos) is wiped (`down -v`) and migrated fresh; the days and referee availability
 entered in it before are not carried over.
+
+## Notes for the map builder release (#666)
+
+Rescue `0002_map_builder_tiles_element_types_layouts` drops `RescueMap.duration_seconds` (unused: a
+run's length comes from its round or its stage's rule set now) and adds `RescueMap.course_check`,
+`RescueRuleSet.layout` and `RescueRuleSetVersion.layout` (JSON, default empty: the judge-screen layout
+is generated from the rules until somebody stores one), the tile library (`RescueTileDesign`) and the
+element library (`RescueElementType`). The two layout columns have a database default (`{}`), so the
+release before this one, which knows no `layout`, can still create rule sets. `migrate` does all of it;
+there is no data step. The libraries start empty: the site admin presses "Load the bundled tiles" and
+"Load the bundled types". Reversing the migration removes the two tables and the three columns and
+re-adds `duration_seconds` at its default (480); the durations it held are not restored. Maps saved in
+map format v2 by this release look empty to the code before it: after a revert they are redrawn.
 
 ## Notes for the rounds-per-stage release (#582)
 

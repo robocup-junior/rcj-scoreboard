@@ -314,6 +314,9 @@ TAGS: dict[str, Tags] = {
     "rescue.RescueRound": Tags(SETUP, leagues=("stage__league_id",)),
     "rescue.RescueRuleSet": _none(SETUP, "a rule set is shared by the stages that score with it"),
     "rescue.RescueRuleSetVersion": _none(SETUP, "a frozen snapshot of a rule set"),
+    "rescue.RescueElementType": _none(
+        SETUP, "an element type is shared by the maps of a league's stages"
+    ),
     "rescue.RescueStageRules": Tags(SETUP, leagues=("stage__league_id",)),
     "rescue.RescueMap": Tags(SETUP, leagues=("stage__league_id",)),
     "rescue.RescueRun": Tags(GAMEPLAY, leagues=("stage__league_id",), teams=("team_id",)),

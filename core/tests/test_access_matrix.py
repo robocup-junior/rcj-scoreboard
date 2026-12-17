@@ -390,6 +390,10 @@ def _global_kwargs(route: Route, world: World) -> dict:
             "interviews:library_copy": world.site_interview_template.pk,
             "rescue_rules:library_edit": world.site_rule_set.pk,
             "rescue_rules:library_copy": world.site_rule_set.pk,
+            "rescue_tiles:library_edit": world.site_tile.pk,
+            "rescue_tiles:library_copy": world.site_tile.pk,
+            "rescue_elements:library_edit": world.site_element.pk,
+            "rescue_elements:library_copy": world.site_element.pk,
             "documents:scoring_library_edit": world.site_scoring_graph.pk,
             "documents:scoring_library_copy": world.site_scoring_graph.pk,
         }.get(route.name, world.shortlink.pk),
@@ -404,6 +408,7 @@ def _global_kwargs(route: Route, world: World) -> dict:
         "id": 1,
         "app_label": "core",
         "url": "nothing-here/",
+        "league": "line",  # the league of a new site element type
     }
     values["team_pk"] = world.team[SOCCER].pk
     if route.name == "core:ical_feed":

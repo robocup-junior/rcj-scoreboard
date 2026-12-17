@@ -10,6 +10,7 @@ from core.rule_graph.check import check, errors
 from core.rule_graph.dryrun import graph_problems
 from core.rule_graph.evaluate import NodeError, evaluate
 from core.rule_graph.units import MAX_DIGITS, parse_decimal
+from core.tests.factories import UserFactory
 from rescue.models import RescueRun
 from rescue.rules import preview, rescore
 from rescue.rules.service import NoRuleSet, rule_set_for, score_run
@@ -189,7 +190,7 @@ def test_re_scoring_and_try_say_the_rules_cannot_score_the_run_never_500(client)
     assert (
         "“Final score” gives a score of" in row.why
     )  # the node and the problem, not only the verdict
-    assert rescore.apply(stage) == 0
+    assert rescore.apply(stage, user=UserFactory(), reason="r") == 0
     run.refresh_from_db()
     assert run.score == 25
     tried = preview.try_it(rule_set, b.graph, str(run.pk))

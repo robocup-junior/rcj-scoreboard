@@ -106,6 +106,40 @@ def test_scoring_stores_the_breakdown_by_node_json_safe_with_exact_fractions_as_
     assert run.judge_log["earned"] == {"score": 68, "time_seconds": None}
 
 
+def test_a_rule_set_row_inserted_without_a_layout_gets_an_empty_one():
+    """The release before this one creates rule sets with no ``layout`` column: the database fills it."""
+    from django.db import connection
+
+    from rescue.rules.models import RescueRuleSet, RescueRuleSetVersion
+
+    table = RescueRuleSet._meta.db_table
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"INSERT INTO {table} (kind, year, name, variant, notes, definition, archived, "
+            "created_at, updated_at, league_type) "
+            "VALUES ('standard', 2026, 'Old release', '', '', '{}', false, now(), now(), 'line')"
+        )
+    assert RescueRuleSet.objects.get(name="Old release").layout == {}
+    assert RescueRuleSetVersion._meta.get_field("layout").db_default == {}
+
+
+def test_a_map_row_inserted_without_a_course_check_gets_an_empty_one():
+    """Likewise the release before this one: it knows no ``course_check`` on a map."""
+    from django.db import connection
+
+    from rescue.models import RescueMap
+
+    stage = _run_stage()
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"INSERT INTO {RescueMap._meta.db_table} (stage_id, name, width, length, height, "
+            "is_finished, live_victims, dead_victims, definition, created_at, updated_at) "
+            "VALUES (%s, 'Old release', 4, 4, 1, false, 2, 1, '{}', now(), now())",
+            [stage.pk],
+        )
+    assert RescueMap.objects.get(name="Old release").course_check == {}
+
+
 def test_try_it_scores_a_draft_and_stores_nothing():
     stage = rules_stage()
     run = scored_run(stage)
