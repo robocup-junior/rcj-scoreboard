@@ -60,8 +60,8 @@ def shown_join_links(user, tournament, staff) -> list[JoinLink]:
 
 def _sports_held(user, tournament, staff) -> frozenset[str] | None:
     """The sports ``user`` hands join links out for; None when they hold no seat at all."""
-    seats = bool(staff.held_keys or staff.reviewed)
-    sports = {ROLES[key].sport.value for key in staff.held_keys if key in ROLES}
+    seats = bool(staff.grants or staff.reviewed)
+    sports = {ROLES[key].sport.value for key in staff.grants if key in ROLES}
     sports |= staff.reviewed_sports
     if is_linked_referee(user, tournament.slug):
         seats = True

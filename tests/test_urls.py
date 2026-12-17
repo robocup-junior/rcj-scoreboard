@@ -78,19 +78,16 @@ EXPECTED_GATES = {
         "interviews:assignments",
         "interviews:status",
         "interviews:schedule",
+        "interviews:templates",
+        "interviews:template_new",
+        "interviews:template_edit",
+        "interviews:template_delete",
         "interviews:interview_add",
         "interviews:interview_edit",
         "interviews:interview_delete",
         "interviews:team",
         "interviews:score_reopen",
         "interviews:conflict_clear",
-    },
-    # A committee only sees and edits the templates of its own sports.
-    "CapabilityRequiredMixin(INTERVIEWS_CONFIGURE; has_required_role=_TournamentTemplates)": {
-        "interviews:templates",
-        "interviews:template_new",
-        "interviews:template_edit",
-        "interviews:template_delete",
     },
     "CapabilityRequiredMixin(LEAGUE_CONFIGURE)": {
         "tournament:todo_dismiss",

@@ -50,7 +50,7 @@ def seed_builtin_qualifications(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0004_league_limited_organizer'),
+        ('core', '0004_displays_public_tick'),
     ]
 
     operations = [
