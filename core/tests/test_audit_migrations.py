@@ -22,6 +22,10 @@ EXEMPT_DATA_MIGRATIONS = {
         "seeds the site-wide system mail templates of a new database (tournament=None: no "
         "tournament to log against) and builds two indexes"
     ),
+    "core/migrations/0012_artwork_files.py": (
+        "moves badge and standings artwork from database columns into files with the same bytes; "
+        "what a host sees does not change"
+    ),
 }
 
 
