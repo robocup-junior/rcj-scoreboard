@@ -1,4 +1,4 @@
-"""Migration 0012 moves the artwork blobs into files and back again (#748)."""
+"""Migration 0013 moves the artwork blobs into files and back again (#748)."""
 
 from io import BytesIO
 
@@ -11,8 +11,8 @@ from core.artwork_files import owned, read
 from core.models import BadgeKind, StandingsTemplate
 from core.tests.factories import TournamentFactory
 
-BEFORE = [("core", "0011_accommodation")]
-AFTER = [("core", "0012_artwork_files")]
+BEFORE = [("core", "0012_merge_0009_volunteer_todo_0011_accommodation")]
+AFTER = [("core", "0013_artwork_files")]
 
 
 def _png(colour):
