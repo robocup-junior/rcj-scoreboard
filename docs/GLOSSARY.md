@@ -85,6 +85,8 @@ How to write a Banned cell:
 | Element (judge screen) | One thing on the judge screen: a Checkbox, Counter, Yes/No question, Instruction text, or the list of victims in the order rescued. Not an element placed on a map (element type). | - | Shape 32 |
 | Control | A Yes/No question on the judge screen that fills no rule input (Checkpoint reached). It has rules: advance, add N to an input, or set an input. They belong to the rule set. | - | Shape 32 |
 | Not linked | An element or map chip of the judge screen that points at no rule input, control or element type; it shows to the judge and fills nothing. A To do. | - | Shape 32 |
+| Qualified | A team that moves on to the next stage or knockout round. | - | user ruling 2026-12-17 |
+| Eliminated | A team that is out and plays no further knockout matches. | - | user ruling 2026-12-17 |
 
 ## Naming conflicts still open
 - "Cabinet" and "Shared files": the same thing has an organizer-facing and a team-facing name (MAT-6); the rename to Documents is a separate change.
