@@ -70,10 +70,11 @@ def test_a_rule_set_in_an_old_format_never_500s(client, stored):
             run = RescueRunFactory(
                 stage=stage, map=RescueMapFactory(stage=stage), status=RescueRun.Status.PENDING
             )
-            data = {"judge_log_json": "{}"}
+            data = {}
         url = _judge_url(stage, run)
         assert client.get(url).status_code == 200
-        assert b"no scoring rules yet" in client.post(url, data, follow=True).content
+        if stage.stage_type == RESCUE_STAGE_TYPE_SIMULATION:
+            assert b"no scoring rules yet" in client.post(url, data, follow=True).content
         run.refresh_from_db()
         assert run.status == RescueRun.Status.PENDING
 
@@ -160,7 +161,7 @@ def test_a_garbled_stored_graph_is_no_rule_set_not_a_crash():
     with pytest.raises(NoRuleSet, match="version 9"):
         rule_set_for(stage)
     with pytest.raises(NoRuleSet, match="version 9"):
-        score_run(RescueRunFactory(stage=stage, map=RescueMapFactory(stage=stage)), {})
+        score_run(RescueRunFactory(stage=stage, map=RescueMapFactory(stage=stage)), {"v": 2})
 
 
 def test_a_node_that_fails_on_a_run_is_no_rule_set_not_a_crash():
@@ -173,4 +174,4 @@ def test_a_node_that_fails_on_a_run_is_no_rule_set_not_a_crash():
     use_definition(stage, b.graph)
     run = RescueRunFactory(stage=stage, map=RescueMapFactory(stage=stage))
     with pytest.raises(NoRuleSet, match="cannot score"):
-        score_run(run, {})
+        score_run(run, {"v": 2})

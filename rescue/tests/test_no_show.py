@@ -38,6 +38,12 @@ pytestmark = pytest.mark.django_db
 NO_SHOW = RescueRun.Status.NO_SHOW
 
 
+def _judge_world(**run):
+    """A world whose run is judged on the typed Simulation page, the one that still takes the judge's
+    no show as a form post (Line and Maze runs use ``rescue.judge``'s no-show endpoint)."""
+    return _world(RESCUE_STAGE_TYPE_SIMULATION, **run)
+
+
 def _world(stage_type=RESCUE_STAGE_TYPE_LINE, **run):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament, stage_type=stage_type)
@@ -96,7 +102,7 @@ def test_the_judges_no_show_never_wipes_a_run_with_a_result(client, stage_type, 
 
 @pytest.mark.parametrize("locked", [RescueRun.Status.SIGNED, RescueRun.Status.NO_SHOW])
 def test_a_signed_or_no_show_run_cannot_be_marked_no_show(client, locked):
-    tournament, stage, run = _world(status=locked, score=42, raw_score=42)
+    tournament, stage, run = _judge_world(status=locked, score=42, raw_score=42)
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
     client.post(_judge_url(stage, run), {"no_show": "1"})
@@ -239,7 +245,7 @@ def test_the_bulk_no_show_needs_the_right_to_enter_results(client, monkeypatch):
 
 
 def test_the_judges_no_show_follows_the_inspection_gate(client):
-    tournament, stage, run = _world(status=RescueRun.Status.PENDING, score=0)
+    tournament, stage, run = _judge_world(status=RescueRun.Status.PENDING, score=0)
     LeagueInspectionFactory(
         league=stage.league, mode="every_game", robots_per_team=1, on_missing="block"
     )
@@ -256,7 +262,7 @@ def test_the_judges_no_show_follows_the_inspection_gate(client):
 
 
 def test_a_judge_without_the_right_to_enter_results_is_not_offered_the_manual_edit(client):
-    tournament, stage, run = _world(status=RescueRun.Status.PENDING, score=0)
+    tournament, stage, run = _judge_world(status=RescueRun.Status.PENDING, score=0)
     url = _judge_url(stage, run)
     judge = UserFactory()
     give_permission(judge, tournament, "rescue.judge")

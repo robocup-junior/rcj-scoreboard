@@ -7,7 +7,9 @@ from types import SimpleNamespace
 
 from core.rule_graph.evaluate import NodeError, from_json
 from rescue.models import RescueMap, RescueRun
-from rescue.rules.service import NoRuleSet, compute, stored_payload
+from rescue.judge import log as judge_log
+from rescue.rules.layout import model as layout_model
+from rescue.rules.service import NoRuleSet, compute, score_log, stored_payload
 from rescue.run_writes import InvalidJudgeLog
 
 
@@ -67,12 +69,16 @@ def try_it(rule_set, graph, run_pk) -> dict | None:
         if stage.stage_type != "simulation" and run_map is None:
             return None
         run = SimpleNamespace(stage=stage, map=run_map, score=None, judge_log={})
-        payload = {"score": 0, "minutes": 0, "seconds": 0} if run_map is None else {}
+        payload = {"score": 0, "minutes": 0, "seconds": 0} if run_map is None else {"v": 2}
     try:
-        fields = compute(run, payload, graph, stored=True)
+        if judge_log.is_v2(payload):
+            layout = layout_model.effective(graph, rule_set.layout)
+            fields = score_log(run, payload, graph, layout)
+        else:
+            fields = compute(run, payload, graph)
     except NoRuleSet as error:  # a node that cannot score it: the sentence names the node
         return {"error": str(error)}
-    except InvalidJudgeLog, NodeError, KeyError, IndexError:
+    except InvalidJudgeLog, NodeError, KeyError, IndexError, layout_model.LayoutFormatError:
         return {"error": "These rules cannot score that run yet."}
     now = {b["node"]: b for b in fields["judge_log"]["breakdown"]}
     # Entries of a run scored by the old engine have no "node": nothing to compare with.

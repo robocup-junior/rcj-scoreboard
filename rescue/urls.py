@@ -11,8 +11,6 @@ from core.views.locations import OldFieldsPageView
 from core.views.people import RescuePeopleListView
 from core.views.sport import SportOverviewView
 from rescue import (
-    judging_line,
-    judging_maze,
     judging_simulation,
     ranking_page,
     run_page,
@@ -170,8 +168,8 @@ urlpatterns = [
     ),
     path(
         "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge/",
-        judging_line.RescueRunJudgeLineView.as_view(),
-        name="stage_run_judge_line",
+        judge_pages.JudgeEntryView.as_view(),
+        name="stage_run_judge",
     ),
     path(
         "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge-sim/",
@@ -180,71 +178,71 @@ urlpatterns = [
     ),
     path(
         "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge-maze/",
-        judging_maze.RescueRunJudgeMazeView.as_view(),
+        judge_pages.JudgeEntryView.as_view(),
         name="stage_run_judge_maze",
     ),
     path(
-        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge2/start/",
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge/start/",
         judge_pages.JudgeStartView.as_view(),
         name="stage_run_judge_start",
     ),
     path(
-        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge2/scoring/",
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge/scoring/",
         judge_pages.JudgeScoringView.as_view(),
         name="stage_run_judge_scoring",
     ),
     path(
-        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge2/review/",
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge/review/",
         judge_pages.JudgeReviewView.as_view(),
         name="stage_run_judge_review",
     ),
     path(
-        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge2/map.png",
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge/map.png",
         judge_pages.JudgeMapPngView.as_view(),
         name="stage_run_judge_map_png",
     ),
     path(
-        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge2/team-photo/",
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge/team-photo/",
         judge_pages.JudgePhotoView.as_view(),
         name="stage_run_judge_team_photo",
     ),
     path(
-        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge2/robot-photo/",
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge/robot-photo/",
         judge_pages.JudgeRobotPhotoView.as_view(),
         name="stage_run_judge_robot_photo",
     ),
     path(
-        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge2/draft/",
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge/draft/",
         judge_api.JudgeDraftView.as_view(),
         name="stage_run_judge_draft",
     ),
     path(
-        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge2/preview/",
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge/preview/",
         judge_api.JudgePreviewView.as_view(),
         name="stage_run_judge_preview",
     ),
     path(
-        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge2/advance/",
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge/advance/",
         judge_api.JudgeAdvanceView.as_view(),
         name="stage_run_judge_advance",
     ),
     path(
-        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge2/no-show/",
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge/no-show/",
         judge_api.JudgeNoShowView.as_view(),
         name="stage_run_judge_no_show",
     ),
     path(
-        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge2/sign/",
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge/sign/",
         judge_api.JudgeSignView.as_view(),
         name="stage_run_judge_sign",
     ),
     path(
-        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge2/unsign-captain/",
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge/unsign-captain/",
         judge_api.JudgeUnsignCaptainView.as_view(),
         name="stage_run_judge_unsign_captain",
     ),
     path(
-        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge2/submit/",
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge/submit/",
         judge_api.JudgeSubmitView.as_view(),
         name="stage_run_judge_submit",
     ),

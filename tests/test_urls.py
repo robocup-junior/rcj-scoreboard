@@ -202,7 +202,7 @@ EXPECTED_GATES = {
     },
     # Result staff or the judge seated on the run.
     "CapabilityRequiredMixin(RESULTS_ENTER; has_required_role=JudgeRunViewBase)": {
-        "rescue:stage_run_judge_line",
+        "rescue:stage_run_judge",
         "rescue:stage_run_judge_maze",
         "rescue:stage_run_judge_simulation",
     },

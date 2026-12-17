@@ -80,6 +80,11 @@ How to write a Banned cell:
 | small calendar | The window on a match's, run's or calendar item's page that shows where it sits among its neighbours; dragging in it changes its time. | - | calendar round 2, 2026-11-19 |
 | Active tournament | A tournament that is happening: today, on its own time zone's calendar, lies between its first and last day, and it isn't archived. No manual flag. The other tournaments' pages say it is running, to people who can change them. | - | #220 |
 | landing tournament | Where sign-in and every visit to Home from outside the site take a user (the logo and the Home link inside the site still show Home): for a host, a tournament they host (the active one, else the nearest upcoming, else the most recent past); else the one non-archived tournament they are linked to (admin rights are no link), active or not; else the active tournament (their own one when several are active). Archived ones never count. None: Home. | - | #220 |
+| Judge screen | What a Rescue stage's judge sees on the Start, Scoring and Review pages: which elements show where, with their labels and what each is linked to. Each stage has its own, started from a template. | - | Shape 32 |
+| Template (judge screen) | A judge screen in the site library, matched to a rule set by league, year and variant. It links nothing; a stage that copies it links what its rules and element types name. | - | Shape 32 |
+| Element (judge screen) | One thing on the judge screen: a Checkbox, Counter, Yes/No question, Instruction text, or the list of victims in the order rescued. Not an element placed on a map (element type). | - | Shape 32 |
+| Control | A Yes/No question on the judge screen that fills no rule input (Checkpoint reached). It has rules: advance, add N to an input, or set an input. They belong to the rule set. | - | Shape 32 |
+| Not linked | An element or map chip of the judge screen that points at no rule input, control or element type; it shows to the judge and fills nothing. A To do. | - | Shape 32 |
 
 ## Naming conflicts still open
 - "Cabinet" and "Shared files": the same thing has an organizer-facing and a team-facing name (MAT-6); the rename to Documents is a separate change.

@@ -1,22 +1,15 @@
 """Judge input to run values: each row source, map and judge fields, limits, the element types an
-organizer adds, the controls' rules, and parity with the old adapters (the oracle until they go)."""
+XX
 
 import copy
 import json
-import random
-from types import SimpleNamespace
 
 import pytest
 
-from core.rule_graph.evaluate import evaluate
 from rescue.judge.values import build_values
 from rescue.maps import format as map_format
-from rescue.maps import legacy_editor, line_route
-from rescue.maps import model as map_model
 from rescue.models import RescueRun
 from rescue.rules import library, service
-from rescue.rules.adapters import line, maze, simulation
-from rescue.rules.adapters.binds import inputs_by_binds
 from rescue.rules.models import RescueRuleSet
 from rescue.run_writes import InvalidJudgeLog
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
@@ -335,250 +328,6 @@ def test_a_control_the_layout_does_not_have_is_refused():
         build_values(layout_of(LINE), LINE, line_map(), {}, controls={"nope": {"cp:1": True}})
 
 
-# --- parity with the old adapters ------------------------------------------------------------
-
-
-def line_definition(rng, entry):
-    """A random Line map: 3-9 straight tiles with random items and checkpoints, ending at the goal
-    or at a dead end (then every tile is driven over again, the other way)."""
-    count = rng.randint(3, 9)
-    designs, elements, row = {}, {}, []
-    for x in range(count):
-        counts = (rng.choice([0, 0, 1]), rng.choice([0, 0, 1, 2]), rng.choice([0, 0, 1]))
-        name = "s{}{}{}".format(*counts)  # a design is its counts
-        designs[name] = {
-            "paths": {"west": "east", "east": "west"},
-            "links": [
-                {"input": f"in_{kind}", "count": n}
-                for kind, n in zip(("gap", "intersection", "seesaw"), counts, strict=True)
-                if n
-            ],
-        }
-        things = {
-            "obstacle": rng.choice([0, 0, 1, 2]),
-            "speedbump": rng.choice([0, 0, 1, 2]),
-            "ramp": rng.random() < 0.3 or 0,
-            "checkpoint": rng.random() < 0.25 or 0,
-        }
-        elements[x, 0] = {t: n for t, n in things.items() if n}
-        row.append(name + ("*" if x == 0 else ""))
-    row.append(rng.choice(["dead_w", "goal"]))
-    # an evacuation zone below the course: the row under it, walled off, the entrance on the
-    # start tile above its first cell
-    elements[0, 0] = {**elements.get((0, 0), {}), "zone_entrance": "south"}
-    below = ["."] * len(row)
-    walls = [(x, 1, "north") for x in range(1, len(row))]
-    doc = line_doc([" ".join(row), " ".join(below)], elements, walls=walls, extra_designs=designs)
-    doc["victims"] = {"live": rng.randint(0, 3), "dead": rng.randint(0, 2)}
-    return doc
-
-
-def line_run(rng, definition, entry, graph):
-    """A random Line payload for the old adapter and the same run as v2 inputs."""
-    path = line.build_line_path_tiles(definition, entry_rules=entry)
-    passages = definition["route"]["passages"]
-    visit_of = {
-        p["n"]: (map_model.tile_key(p["tile"]), d)
-        for p, d in zip(passages, line_route.directions(passages), strict=True)
-    }
-    row_of = {  # the item names of the old path and the rows of the new one
-        step["index"]: {it["item"]: it for it in step["items"]}
-        for step in map_model.line_path(definition, entry=entry)
-    }
-    done = {
-        str(step["index"]): [it["item"] for it in step["items"] if rng.random() < 0.5]
-        for step in path
-    }
-    done = {k: v for k, v in done.items() if v}
-    sections = line.checkpoint_count(path) + 1
-    lops = [rng.choice([0, 0, 1, 2, 5]) for _ in range(sections)]
-    live, dead = definition["victims"]["live"], definition["victims"]["dead"]
-    order = [{"victimType": "LIVE", "zoneType": rng.choice(["RED", "GREEN"])} for _ in range(live)]
-    order += [{"victimType": "DEAD", "zoneType": rng.choice(["RED", "GREEN"])} for _ in range(dead)]
-    rng.shuffle(order)
-    order = order[: rng.randint(0, len(order))]
-    payload = {
-        "tiles": done,
-        "LoPs": lops,
-        "rescueOrder": order,
-        "exitBonus": rng.random() < 0.5,
-        "showedUp": rng.random() < 0.5,
-    }
-
-    inputs = {}
-    for position, names in done.items():
-        key, visit = visit_of[int(position)]
-        for name in names:
-            if name != "checkpoint":
-                item = row_of[int(position)][name]
-                inputs.setdefault(item["input"], {})[
-                    f"{item['type'] or item['input']}@{key}#{visit}"
-                ] = True
-    reached, last = {}, 0
-    for step in path:
-        for it in step["items"]:
-            if it["item"] == "checkpoint":
-                last += 1
-                reached[f"cp:{last}"] = "checkpoint" in done.get(str(step["index"]), ())
-    stretch_fields = {
-        f["key"]
-        for n in graph["nodes"]
-        if n["id"] == "in_stretches"
-        for f in n["settings"]["fields"]
-    }
-    inputs["in_stretches"] = {
-        f"cp:{n}": {
-            "lop": lops[n - 1],
-            **({"reached": reached[f"cp:{n}"]} if "reached" in stretch_fields else {}),
-        }
-        for n in range(1, sections)
-    }
-    inputs["in_last" if entry else "list1"] = {"last": {"lop": lops[-1]}}
-    zone = entry
-    inputs["in_order"] = [
-        {"kind": o["victimType"].lower(), **({"zone": o["zoneType"].lower()} if zone else {})}
-        for o in order
-    ]
-    inputs["in_exit"] = payload["exitBonus"]
-    if entry:
-        inputs["in_showed"] = payload["showedUp"]
-    return payload, inputs
-
-
-def same_result(graph, old_values, new_values, scores):
-    old, new = evaluate(graph, old_values), evaluate(graph, new_values)
-    assert (new.score, new.raw_score, new.breakdown) == (old.score, old.raw_score, old.breakdown)
-    scores.add(new.score)
-
-
-@pytest.mark.parametrize("name", ["Rescue Line 2026", "Rescue Line Entry 2026"])
-def test_line_values_score_as_the_old_adapter_does(name):
-    """120 random maps and runs, each scored by both paths through the real graph."""
-    graph = ENTRIES[name]
-    entry = "Entry" in name
-    oracle = copy.deepcopy(graph)
-    for node in oracle["nodes"]:
-        if (
-            node["id"] == "list1"
-        ):  # unbound in the bundled graph; the starter feeds it the last stretch
-            node["binds"] = "line.last_stretch"
-    layout = layout_of(graph)
-    scores = set()
-    for seed in range(120):
-        rng = random.Random(seed)
-        definition = line_definition(rng, entry)
-        payload, inputs = line_run(rng, definition, entry, graph)
-        old, _ = line.observe(SimpleNamespace(definition=definition), payload, entry=entry)
-        new = build_values(layout, graph, definition, inputs, entry=entry)
-        same_result(oracle, inputs_by_binds(oracle, old), new, scores)
-    assert len(scores) > 20  # the runs differ: the comparison is not vacuous
-
-
-def maze_definition(rng):
-    placed = []
-    for x in range(3):
-        for y in range(2):
-            kind = rng.random()
-            if kind < 0.25:
-                placed.append(
-                    (rng.choice(["checkpoint", "speedbump", "ramp", "blue", "black"]), x, y, 0)
-                )
-            elif kind < 0.7:
-                for edge in rng.sample(["north", "east", "south", "west"], rng.randint(1, 3)):
-                    marker = rng.choice(["phi", "psi", "omega", "cognitive"])
-                    attrs = (
-                        {"rings": [rng.choice("KRYGB") for _ in range(5)]}
-                        if marker == "cognitive"
-                        else {}
-                    )
-                    placed.append((marker, x, y, 0, edge, attrs))
-    walls = set()
-    for _ in range(rng.randint(2, 10)):
-        x, y = rng.choice([0, 1, 2, 3]), rng.choice([0, 1])
-        if 0 < x < 3:  # the border is implicit
-            walls.add((x, y, 0, "west"))
-    return maze_document(size=(3, 2, 1), walls=sorted(walls), placed=placed)
-
-
-def own(key):
-    """The document's tile key of an editor cell key."""
-    x, y, z = (int(part) for part in key.split(","))
-    return f"{(x - 1) // 2},{(y - 1) // 2},{z}"
-
-
-def maze_run(rng, definition):
-    payload, inputs = {"tiles": {}}, {}
-    for key, cell in definition["cells"].items():
-        if not cell.get("isTile"):
-            continue
-        t = cell["tile"]
-        events = payload["tiles"].setdefault(key, {})
-        for flag, node in (
-            ("checkpoint", "in_checkpoint"),
-            ("speedbump", "in_speedbump"),
-            ("ramp", "in_ramp"),
-            ("steps", "in_steps"),
-        ):
-            if t.get(flag):
-                events[f"scored_{flag}"] = rng.random() < 0.5
-                kind = "stair" if flag == "steps" else flag  # the library's id for it
-                inputs.setdefault(node, {})[f"{kind}@{own(key)}#0"] = events[f"scored_{flag}"]
-        if t.get("blue"):
-            events["blue_visits"] = rng.randint(0, 3)
-            inputs.setdefault("in_blue", {})[f"blue@{own(key)}#0"] = {
-                "visits": events["blue_visits"]
-            }
-        for edge, marker in (t.get("victims") or {}).items():
-            if marker == "None":
-                continue
-            scored, kits = rng.random() < 0.6, rng.randint(0, 3)
-            events.setdefault("scored_victims", {})[edge] = scored
-            events.setdefault("rescue_kits", {})[edge] = kits
-            side = legacy_editor.SIDE[edge]
-            inputs.setdefault("in_victims", {})[f"{marker}@{own(key)}#{side}"] = {
-                "scored": scored,
-                "kits": kits,
-            }
-    payload |= {
-        "LoPs": rng.randint(0, 4),
-        "misidentification": rng.randint(0, 3),
-        "exitBonus": rng.random() < 0.5,
-    }
-    inputs |= {
-        "in_lop": payload["LoPs"],
-        "in_misid": payload["misidentification"],
-        "in_exit": payload["exitBonus"],
-    }
-    return payload, inputs
-
-
-def test_maze_values_score_as_the_old_adapter_does():
-    """120 random mazes and runs, each scored by both paths through the real graph."""
-    layout = layout_of(MAZE)
-    scores = set()
-    for seed in range(120):
-        rng = random.Random(seed)
-        definition = maze_definition(rng)
-        payload, inputs = maze_run(rng, legacy_editor.to_editor(definition))
-        old, _ = maze.observe(SimpleNamespace(definition=definition), payload)
-        new = build_values(layout, MAZE, definition, inputs)
-        same_result(MAZE, inputs_by_binds(MAZE, old), new, scores)
-    assert len(scores) > 20  # the runs differ: the comparison is not vacuous
-
-
-def test_simulation_values_score_as_the_old_adapter_does():
-    layout = layout_of(SIM)
-    scores = set()
-    for seed in range(120):
-        rng = random.Random(seed)
-        score, minutes, seconds = rng.randint(-1000, 900), rng.randint(0, 9), rng.randint(0, 59)
-        old, _ = simulation.observe(None, {"score": score, "minutes": minutes, "seconds": seconds})
-        clock = min(minutes * 60 + seconds, 600)
-        new = build_values(layout, SIM, None, {"in_score": score}, clock=clock)
-        same_result(SIM, inputs_by_binds(SIM, old), new, scores)
-    assert len(scores) > 20  # the runs differ: the comparison is not vacuous
-
-
 # --- the service ----------------------------------------------------------------------------
 
 
@@ -601,11 +350,6 @@ def test_compute_from_inputs_scores_under_the_current_version_and_stores_a_v2_lo
     assert fields["judge_log"]["earned"] == {"score": fields["score"], "time_seconds": 120}
     assert fields["judge_log"]["breakdown"]
     assert fields["time_seconds"] == 120
-    # the old path scores the same run alike (the oracle graph feeds the last stretch too)
-    oracle = copy.deepcopy(rule_set.definition)
-    next(n for n in oracle["nodes"] if n["id"] == "list1")["binds"] = "line.last_stretch"
-    payload = {"LoPs": [1, 0, 0], "exitBonus": True}
-    assert service.compute(run, payload, oracle)["score"] == fields["score"]
     with pytest.raises(InvalidJudgeLog):
         service.compute_from_inputs(run, {"v": 2, "inputs": {"in_stretches": {"cp:9": {}}}})
     assert run.status == RescueRun.Status.PENDING  # nothing was written

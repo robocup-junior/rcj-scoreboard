@@ -567,8 +567,6 @@ _PK_KINDS = [
 ]
 # Rescue views that only accept one kind of stage; every other stage is the sport's first one.
 _STAGE_KIND = {
-    "rescue:stage_run_judge_line": RESCUE_STAGE_TYPE_LINE,
-    "rescue:stage_run_judge_maze": RESCUE_STAGE_TYPE_MAZE,
     "rescue:stage_run_judge_simulation": RESCUE_STAGE_TYPE_SIMULATION,
     "rescue:stage_technical_challenge": RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE,
 }

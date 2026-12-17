@@ -7,7 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from django.db.models import F
-from django.urls import NoReverseMatch, reverse
+from django.urls import reverse
 
 from core.models import Stage
 from core.people.service import JUDGE
@@ -17,13 +17,6 @@ from rescue.models import RescueRun
 #: The tab's filter: the runs still to judge, the finished ones, or both.
 SHOWS = {"todo": "To do", "done": "Done", "all": "All"}
 DEFAULT_SHOW = "todo"
-
-#: Until the judge pages (``stage_run_judge_<page>``) exist, a run opens its stage type's judge page.
-OLD_ROUTES = {
-    "line": "rescue:stage_run_judge_line",
-    "maze": "rescue:stage_run_judge_maze",
-    "simulation": "rescue:stage_run_judge_simulation",
-}
 
 
 @dataclass(frozen=True)
@@ -45,17 +38,20 @@ class RunRow:
 
 
 def judge_url(run: RescueRun, page: str = "start") -> str:
-    """The address of ``page`` (``start``, ``scoring`` or ``review``) of ``run``'s judge screen."""
+    """The address of ``page`` (``start``, ``scoring`` or ``review``) of ``run``'s judge screen; a
+    Simulation run has its typed score page only."""
     kwargs = {
         "slug": run.stage.league.tournament.slug,
         "abbrev": run.stage.league.abbrev,
         "pk": run.stage_id,
         "run_pk": run.pk,
     }
-    try:
-        return reverse(f"rescue:stage_run_judge_{page}", kwargs=kwargs)
-    except NoReverseMatch:
-        return reverse(OLD_ROUTES[run.stage.stage_type], kwargs=kwargs)
+    name = (
+        "stage_run_judge_simulation"
+        if run.stage.stage_type == "simulation"
+        else f"stage_run_judge_{page}"
+    )
+    return reverse(f"rescue:{name}", kwargs=kwargs)
 
 
 def runs_of(user, tournament, *, editable_leagues=frozenset()) -> list[RunRow]:

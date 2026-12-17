@@ -37,7 +37,7 @@ from rescue.rules.service import (
     stored_payload,
     unusable_reason,
 )
-from rescue.run_writes import InvalidJudgeLog
+from rescue.run_writes import NO_SHOW_LOG, InvalidJudgeLog
 
 #: The longest reason a host may give for re-scoring.
 REASON_MAX = 500
@@ -125,10 +125,15 @@ def plan(stage, *, run_ids=None, judged=False, include_signed=False, maps=None) 
             continue
         log = run.judge_log or {}
         v2 = judge_log.is_v2(log)
-        payload = log if v2 else stored_payload(run)
+        payload = stored_payload(run)
         if payload is None:
             if run.score or run.time_seconds:
-                rows.append(Row(run, None, "No judge log: scored by hand or imported"))
+                why = (
+                    "Judged on a retired judge page: kept"
+                    if log and log != NO_SHOW_LOG
+                    else "No judge log: scored by hand or imported"
+                )
+                rows.append(Row(run, None, why))
             continue
         stale = not (run.rule_version_id and run.rule_version.content_hash == current)
         if not stale and not on_purpose:
@@ -146,9 +151,7 @@ def plan(stage, *, run_ids=None, judged=False, include_signed=False, maps=None) 
             run.map = maps[run.map_id]
         try:
             new = (
-                compute_from_inputs(run, log)
-                if v2
-                else compute(run, payload, rule_set.definition, stored=True)
+                compute_from_inputs(run, log) if v2 else compute(run, payload, rule_set.definition)
             )
         except InvalidJudgeLog:
             rows.append(Row(run, None, "Its judge log no longer fits the map"))

@@ -8,7 +8,7 @@ import io
 
 from django.http import FileResponse, Http404, HttpResponse, HttpResponseNotModified
 from django.middleware.csrf import get_token
-from django.shortcuts import render
+from django.shortcuts import redirect, render
 from django.views.generic import View
 
 from core.roles import Cap
@@ -54,6 +54,21 @@ class JudgePageView(JudgeRunAccess, View):
         except NoRuleSet:
             return render(request, "rescue/judge/notice.html", {**context, "notice": "no_rules"})
         return render(request, self.template_name, {**context, "bundle": data})
+
+
+class JudgeEntryView(JudgeRunAccess, View):
+    """The address the Runs page and old links open (``.../judge/`` and ``.../judge-maze/``): on to
+    the run's Start page."""
+
+    def get(self, request, *args, **kwargs):
+        stage = self.judge_stage
+        return redirect(
+            "rescue:stage_run_judge_start",
+            slug=self.tournament.slug,
+            abbrev=stage.league.abbrev,
+            pk=stage.pk,
+            run_pk=self.run.pk,
+        )
 
 
 class JudgeStartView(JudgePageView):

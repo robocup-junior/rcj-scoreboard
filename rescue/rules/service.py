@@ -25,18 +25,15 @@ from rescue.judge import log as judge_log
 from rescue.judge.values import build_values
 from rescue.maps import model as map_model
 from rescue.rules import library
-from rescue.rules.adapters import line, maze, simulation
+from rescue.rules.adapters import simulation
 from rescue.rules.adapters.binds import inputs_by_binds
 from rescue.rules.layout import model as layout_model
 from rescue.rules.models import RescueRuleSet, RescueStageRules
 
 logger = logging.getLogger(__name__)
 
-ADAPTERS = {
-    RESCUE_STAGE_TYPE_LINE: line.observe,
-    RESCUE_STAGE_TYPE_MAZE: maze.observe,
-    RESCUE_STAGE_TYPE_SIMULATION: simulation.observe,
-}
+#: The stage types that score with a rule set.
+RUN_STAGE_TYPES = (RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE, RESCUE_STAGE_TYPE_SIMULATION)
 
 
 class NoRuleSet(Exception):
@@ -102,7 +99,7 @@ def wanted_variant(stage) -> str:
 def ensure_stage_rules(stage) -> RescueStageRules | None:
     """Link a Rescue run stage to its tournament's copy of the default rule set (copying it from
     the library first if the tournament has none). Idempotent; None for other stage types."""
-    if stage.stage_type not in ADAPTERS:
+    if stage.stage_type not in RUN_STAGE_TYPES:
         return None
     link = RescueStageRules.objects.select_related("rule_set").filter(stage=stage).first()
     if link and link.rule_set.league_type == stage.stage_type:
@@ -172,20 +169,13 @@ def _scored(run, graph: dict, values: dict, log: dict) -> dict:
     return fields
 
 
-def compute(run, payload: dict, graph: dict, *, stored: bool = False) -> dict:
-    """The fields (score, raw_score, judge_log and, when the rules give one, time) ``payload``
-    earns ``run`` under the rule ``graph``, which the caller has found usable
-    (:func:`unusable_reason`: checked once, not per run). Raises ``InvalidJudgeLog`` for a payload
-    that does not fit the map. Writes nothing. ``stored``: ``payload`` is a log saved earlier and
-    scored again, which a Maze log is read leniently for (a judge's post is read strictly)."""
-    options = (
-        {"entry": wanted_variant(run.stage) == "entry"}
-        if run.stage.stage_type == RESCUE_STAGE_TYPE_LINE
-        else {"strict": False}
-        if stored and run.stage.stage_type == RESCUE_STAGE_TYPE_MAZE
-        else {}
-    )
-    values, log = ADAPTERS[run.stage.stage_type](run.map, payload, **options)
+def compute(run, payload: dict, graph: dict) -> dict:
+    """The fields (score, raw_score, judge_log and, when the rules give one, time) the typed
+    ``payload`` of a Simulation run (``score``, ``minutes``, ``seconds``) earns ``run`` under the rule
+    ``graph``, which the caller has found usable (:func:`unusable_reason`: checked once, not per
+    run). Writes nothing. Line and Maze runs are scored from a judge log
+    (:func:`compute_from_inputs`)."""
+    values, log = simulation.observe(run.map, payload)
     return _scored(run, graph, inputs_by_binds(graph, values), log)
 
 
@@ -203,19 +193,24 @@ def compute_from_inputs(run, log: dict) -> dict:
         layout = layout_model.effective(version.definition, version.layout)
     except layout_model.LayoutFormatError as error:
         raise RulesCannotScore(run.stage, error) from error
+    return {**score_log(run, log, version.definition, layout), "rule_version": version}
+
+
+def score_log(run, log: dict, graph: dict, layout: dict) -> dict:
+    """The fields a judge log v2 earns ``run`` under ``graph`` and its ``layout`` (what the stage's
+    rule set holds, or rules not saved yet: the editor's "Try it"). ``InvalidJudgeLog`` for a log
+    that does not fit the layout or the map. Writes nothing."""
     cleaned = judge_log.clean(log)
-    definition = _normalized_map(run)
     values = build_values(
         layout,
-        version.definition,
-        definition,
+        graph,
+        _normalized_map(run),
         cleaned["inputs"],
         clock=cleaned["clock"].get("seconds"),
         controls=cleaned["controls"],
         entry=wanted_variant(run.stage) == "entry",
     )
-    log_to_store = {**cleaned, **judge_log.server_part(run.judge_log)}
-    return {**_scored(run, version.definition, values, log_to_store), "rule_version": version}
+    return _scored(run, graph, values, {**cleaned, **judge_log.server_part(run.judge_log)})
 
 
 def _normalized_map(run) -> dict | None:
@@ -225,8 +220,12 @@ def _normalized_map(run) -> dict | None:
 
 
 def score_run(run, payload: dict) -> dict:
-    """:func:`compute` with the stage's rule set, plus the ``rule_version`` to store. Raises
-    :class:`NoRuleSet` for a stage without rules; writes nothing but the rule version."""
+    """The fields to store for ``run`` under its stage's rule set, plus the ``rule_version``: a judge
+    log v2 is scored from its entries (:func:`compute_from_inputs`), a Simulation run's typed score
+    by :func:`compute`. Raises :class:`NoRuleSet` for a stage without rules; writes nothing but the
+    rule version."""
+    if judge_log.is_v2(payload):
+        return compute_from_inputs(run, payload)
     rule_set = rule_set_for(run.stage)
     if reason := unusable_reason(rule_set.definition):  # before a version is written for it
         raise RulesCannotScore(run.stage, reason)
@@ -235,12 +234,13 @@ def score_run(run, payload: dict) -> dict:
 
 
 def stored_payload(run) -> dict | None:
-    """The judge payload to score ``run`` again, or None if it was not scored from a judge log."""
+    """The payload to score ``run`` again: its judge log v2, a Simulation run's typed score; None
+    when it was not scored from a judge log (typed by hand, imported, or judged on a retired page)."""
     log = run.judge_log or {}
+    if judge_log.is_v2(log):
+        return log
     if log.get("manual_entry"):
         return {k: log[k] for k in ("score", "minutes", "seconds")}
-    if run.stage.stage_type != RESCUE_STAGE_TYPE_SIMULATION and "LoPs" in log:
-        return log
     return None
 
 
