@@ -100,7 +100,7 @@ class TodoItem:
     @property
     def tournament_wide(self) -> bool:
         """It counts for no league: the dashboard's "Whole tournament" rows."""
-        return self.league is None and not self.leagues and not self.sports
+        return self.league is None and not self.leagues
 
     @property
     def league_ids(self) -> set[int]:

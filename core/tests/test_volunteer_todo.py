@@ -118,6 +118,19 @@ def test_a_changed_application_counts_for_its_decided_and_its_new_leagues(tour, 
     assert item.tags == [("RL", "Line"), ("RM", "Maze")]
 
 
+def test_narrowing_a_referee_wish_keeps_the_previous_leagues_on_the_change(tour, host, volunteer):
+    first = LeagueFactory(tournament=tour, league_type="soccer", name="First", order=1)
+    second = LeagueFactory(tournament=tour, league_type="soccer", name="Second", order=2)
+    any_league = {"role_name": "Referee", "league": None, "rank": 1}
+    volunteer.application_decided = {**volunteer.application_decided, "wishes": [any_league]}
+    volunteer.preferred_roles = [{**any_league, "league": first.name}]
+    volunteer.wishes_changed_at = timezone.now()
+    volunteer.save()
+
+    item = _volunteer_items(tour, host)[_key("changes", volunteer)]
+    assert {first.pk, second.pk} <= item.league_ids
+
+
 def test_each_application_is_an_item_for_those_who_decide_it(tournament, host):
     soccer = make_caller("soccer.committee", tournament)
     rescue = make_caller("rescue.committee", tournament)
@@ -256,6 +269,8 @@ def test_enquiries_are_items_for_those_who_answer_them_while_they_wait(tournamen
 
     mine = _volunteer_items(tournament, host)
     assert set(mine) == {_key("enquiries", q) for q in (league_soccer, league_rescue, general)}
+    # Without a Rescue league, the League picker can only find this under "No league".
+    assert mine[_key("enquiries", league_rescue)].tournament_wide
     assert mine[_key("enquiries", general)].title == (
         "Question from Ada Lovelace waits for a reply: Parking"
     )
@@ -417,6 +432,7 @@ def test_the_timed_job_frees_an_enquiry_whose_assignee_let_it_go_overdue(
 ):
     soccer = make_caller("soccer.committee", tournament)
     now = timezone.now()
+    tournament.timezone = "Asia/Tokyo"
     overdue, kept = _question(tournament, subject="Parking"), _question(tournament, subject="Lunch")
     for enquiry in (overdue, kept):
         message = enquiry.messages.get()
@@ -438,6 +454,7 @@ def test_the_timed_job_frees_an_enquiry_whose_assignee_let_it_go_overdue(
     assert kept.assignee == soccer
     [note] = overdue.messages.filter(kind=EnquiryMessage.Kind.NOTE)
     assert note.body.startswith(f"No longer assigned to {_name(soccer)}: the reply was due ")
+    assert "JST" in note.body
     [entry] = [
         entry
         for entry in LogEntry.objects.get_for_object(overdue)

@@ -130,11 +130,8 @@ class _Viewer:
         return list(self.tournament.leagues.order_by("order", "name"))
 
     def counts_for(self, leagues, sports) -> dict:
-        """``leagues`` and ``sports`` of an item (``TodoItem``) about ``leagues`` and ``sports``:
-        a sport one of ``leagues`` belongs to is no sport of its own; the others add their
-        leagues. In the tournament's league order."""
+        """Expand sport-wide wishes into all their leagues in tournament order."""
         ids = {league.pk for league in leagues}
-        sports = set(sports) - {league.league_type for league in leagues}
         return {
             "leagues": tuple(
                 league
@@ -150,8 +147,11 @@ class _Viewer:
         list of wishes in ``also`` names (the copy taken when they were accepted)."""
         leagues, sports = [], set()
         for wishes in (None, *also):
-            leagues += person.wish_leagues(wishes=wishes)
-            sports |= person.wished_sports(wishes=wishes)
+            # A named league narrows only its own snapshot. An earlier offer for the
+            # whole sport must still appear under every league it previously covered.
+            named = person.wish_leagues(wishes=wishes)
+            leagues.extend(named)
+            sports |= person.wished_sports(wishes=wishes) - {league.league_type for league in named}
         return self.counts_for(leagues, sports)
 
 

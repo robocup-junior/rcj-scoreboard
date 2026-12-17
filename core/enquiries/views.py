@@ -105,7 +105,7 @@ class EnquiryDetailView(CapabilityRequiredMixin, TemplateView):
             # Delivery may change status and awaits_staff outside the tournament lock.
             visible = visible.select_for_update(of=("self",))
         enquiry = (
-            visible.select_related("assignee", "person", "tournament")
+            visible.select_related("assignee", "unassigned_from", "person", "tournament")
             .filter(pk=self.kwargs["pk"])
             .first()
         )
