@@ -344,9 +344,12 @@ Wipe it (`down -v`) and migrate fresh, or run
 map in the old CMS shape is read as an empty map of its league and size (the Maps page still lists
 it, the editor opens blank): redraw it, or wipe the local demos. Map files import and export in the
 new format only; CMS exports are refused with a sentence. No data migration is involved for maps. The bundled
-library names its one Maze set "Rescue Maze 2026/2027" (the same scoring in both years): rescue
-`0002` renames a library row still called "Rescue Maze 2026" in place (its tournament copies stay
-linked; reversing renames it back), so "Load the bundled rule sets" adds no second row.
+library names its one Maze set "Rescue Maze 2026/2027" (the same scoring in both years). Rule sets
+are matched by name, so a site that has the library row "Rescue Maze 2026" needs one manual step after
+this release is deployed: a site admin deletes that old library row (Settings, Rescue rule sets) and
+presses "Load the bundled rule sets", which adds "Rescue Maze 2026/2027". Tournament copies of the old
+row keep their rules and lose only "Update from library" (as for every library delete); new Maze
+stages start with the new set.
 
 ## Notes for the referee role release (#590)
 
