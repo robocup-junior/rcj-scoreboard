@@ -15,7 +15,7 @@ class RoleRequirementsMixin:
     template_name = "people/role_form.html"
 
     @cached_property
-    def requirements(self):
+    def requirements(self) -> RequirementFormSet:
         formset = RequirementFormSet(
             self.request.POST if self.request.method == "POST" else None,
             qualifications=self.tournament.qualifications.all(),
