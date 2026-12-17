@@ -155,15 +155,19 @@ def test_a_graph_with_any_field_of_the_wrong_type_is_refused_or_read_without_rai
     assert seen > 100 and refused > 100
 
 
-def test_a_graph_with_any_field_of_the_wrong_type_never_500_in_the_editor(client):
+SHARDS = 16
+
+
+@pytest.mark.parametrize("shard", range(SHARDS))
+def test_a_graph_with_any_field_of_the_wrong_type_never_500_in_the_editor(client, shard):
+    """Each shard posts every SHARDS-th forgery, so the sweep spreads over the test workers."""
     _stage, _rule_set, url, _graph = editor(client)
-    sent = 0
-    for label, forged in _sweep(_seed(), one_per_type=True):
+    cases = list(_sweep(_seed(), one_per_type=True))
+    assert len(cases) > 100
+    for label, forged in cases[shard::SHARDS]:
         for action in ("check", "save"):
             resp = post(client, url, forged, action)
             assert resp.status_code in (200, 302, 400), (label, action, resp.status_code)
-            sent += 1
-    assert sent > 200
 
 
 @pytest.mark.parametrize(
