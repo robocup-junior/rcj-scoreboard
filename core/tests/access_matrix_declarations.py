@@ -241,6 +241,7 @@ CAPABILITIES = {
     "tournament:join_links": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     # Hosts and the committees; a committee manages the rows of its own leagues only.
     "tournament:screens": CapabilityRule(Cap.SCREENS_MANAGE, None),
+    "tournament:screen_ready_public": CapabilityRule(Cap.SCREENS_MANAGE, None),
     "tournament:screen_create": CapabilityRule(Cap.SCREENS_MANAGE, None),
     "tournament:screen_edit": CapabilityRule(Cap.SCREENS_MANAGE, None),
     "tournament:screen_delete": CapabilityRule(Cap.SCREENS_MANAGE, None),
@@ -423,6 +424,7 @@ PUBLIC = frozenset(
         "tournament:league_detail",
         "tournament:venue_screen",
         "tournament:saved_screen",
+        "tournament:show_display",
         "tournament:public_calendar",
         "tournament:team_schedule",
         "tournament:team_follow",
@@ -558,8 +560,8 @@ NEEDS_HUB_SPORT = frozenset(
 # an EXCEPTIONS rule instead.
 ANY_OF_CAPS = frozenset({"inspection:hub", "tournament:person_edit"})
 
-# Saved-screen rows read by their id. The world's configuration shows a soccer and a rescue league,
-# so past the gate it is a 404 for a caller who sets up screens in only one of those sports
+# Saved-screen rows read by their id. The world's display shows a soccer and a rescue league, so
+# past the gate it is a 404 for a caller who sets up screens in only one of those sports
 # (core.views.screens.ScreenScope).
 SCREEN_ROWS = frozenset(
     {
