@@ -1,9 +1,0 @@
-{% comment %}A rows field or a rows cell of a rule graph pop-up (editor_forms._rows_view): `r` carries label, columns, rows, template_row and token. [data-rows] holds the [data-row]s, [data-rows-add] adds one by cloning [data-row-template] and swapping data-token ("__i__" for a field, "__j__" for rows inside a row) for the next index in every name and id of the copy. A [data-row] belongs to the [data-rows] it sits in; a nested rows cell has its own.{% endcomment %}
-<div class="table-wrap">
-  <table class="table table-sm table-borderless mb-1 rg-rows" aria-label="{{ r.label }}">
-    <thead><tr>{% for c in r.columns %}<th scope="col">{{ c.label }}</th>{% endfor %}<th scope="col"><span class="visually-hidden">Remove</span></th></tr></thead>
-    <tbody data-rows data-token="{{ r.token }}">{% for row in r.rows %}{% include "rescue/_graph_row.html" %}{% endfor %}</tbody>
-  </table>
-</div>
-<button type="button" class="btn btn-sm btn-outline-secondary" data-rows-add>Add row</button>
-<template data-row-template>{% include "rescue/_graph_row.html" with row=r.template_row %}</template>

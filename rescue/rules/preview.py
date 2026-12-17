@@ -5,8 +5,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+from core.rule_graph.evaluate import NodeError, from_json
 from rescue.models import RescueMap, RescueRun
-from rescue.rules.graph.evaluate import NodeError, from_json
 from rescue.rules.service import NoRuleSet, compute, stored_payload
 from rescue.run_writes import InvalidJudgeLog
 
@@ -69,7 +69,7 @@ def try_it(rule_set, graph, run_pk) -> dict | None:
         run = SimpleNamespace(stage=stage, map=run_map, score=None, judge_log={})
         payload = {"score": 0, "minutes": 0, "seconds": 0} if run_map is None else {}
     try:
-        fields = compute(run, payload, graph)
+        fields = compute(run, payload, graph, stored=True)
     except NoRuleSet as error:  # a node that cannot score it: the sentence names the node
         return {"error": str(error)}
     except InvalidJudgeLog, NodeError, KeyError, IndexError:

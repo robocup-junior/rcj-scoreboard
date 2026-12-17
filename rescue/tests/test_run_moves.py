@@ -23,6 +23,14 @@ from tests.calendar_tokens import with_tokens
 pytestmark = pytest.mark.django_db
 
 
+def set_time_limit(stage, seconds):
+    rules = stage.rescue_rules.rule_set
+    for node in rules.definition["nodes"]:
+        if node["type"] == "time":
+            node["settings"]["limit"] = seconds
+    rules.save()
+
+
 def api(name, tournament):
     return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug})
 
@@ -235,15 +243,14 @@ def test_a_shift_beyond_two_weeks_is_refused_and_nothing_moves(host_client, w, m
     assert w.run.start_time == at(w.t, 9)
 
 
-@pytest.mark.parametrize("length_from", ["round slot", "map, no round"])
+@pytest.mark.parametrize("length_from", ["round slot", "rules time limit, no round"])
 def test_a_run_and_an_interview_side_by_side_warn_the_same_both_ways(host_client, w, length_from):
     """One run length everywhere (``RescueRun.length``): the round's slot, or with no round the
-    map's duration; either way 15 minutes here, so an interview at 10:12 clashes."""
+    rule set's time limit; either way 15 minutes here, so an interview at 10:12 clashes."""
     if length_from == "round slot":
         w.run.round = RescueRoundFactory(stage=w.run.stage, slot_minutes=15)
     else:
-        w.run.map.duration_seconds = 15 * 60
-        w.run.map.save()
+        set_time_limit(w.run.stage, 15 * 60)
     w.run.save()
     w.run.refresh_from_db()
     interview = TeamEvent.objects.create(
