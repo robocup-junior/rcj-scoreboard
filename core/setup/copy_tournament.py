@@ -10,10 +10,11 @@ On site switches are not copied), and the Rescue rounds, fields and run-counting
 settings (the Overall parts, how documents count, the soccer Table 1 conversion), the
 interview templates and each league's interview (settings and rubric), the role
 list (names, descriptions, sports, leagues, permission sets, the referee mark, which roles are
-defaults), the accommodation blocks with the roles that use them (not the switch, the total
-or General's beds), the qualifications with what each role asks for (never anyone's values), the
-badge kinds with their artwork, and the standings template. Artwork files are copied as new files
-in the target's own folders (``core.artwork_files``); one missing on the server is reported.
+defaults, whether the international side confirms beds first), the accommodation blocks
+(nesting and the default block kept) with the roles that use them (not the switch or the
+total), the qualifications with what each role asks for (never anyone's values), the badge
+kinds with their artwork, and the standings template. Artwork files are copied as new files in
+the target's own folders (``core.artwork_files``); one missing on the server is reported.
 Dates map by day index (the source's day 1 is the target's day 1); a window or block on
 a day the target does not have is dropped and reported.
 
@@ -646,6 +647,7 @@ def _copy_roles(source, target, leagues, report) -> dict[int, Role]:
                 "permission": role.permission,
                 "is_referee": role.is_referee,
                 "description": role.description,
+                "beds_international_first": role.beds_international_first,
             },
         )
         roles[role.pk] = copy
@@ -657,14 +659,21 @@ def _copy_roles(source, target, leagues, report) -> dict[int, Role]:
 
 
 def _copy_accommodation(source, target, roles, report) -> None:
-    """The accommodation blocks (name, beds) and which copied role uses which; never a request."""
+    """The accommodation blocks (name, beds, the default, which is inside which) and which copied
+    role uses which; never a request."""
     blocks = {}
-    for block in AccommodationBlock.objects.filter(tournament=source).order_by("pk"):
+    source_blocks = list(AccommodationBlock.objects.filter(tournament=source).order_by("pk"))
+    for block in source_blocks:
         blocks[block.pk] = AccommodationBlock.objects.create(
-            tournament=target, name=block.name, beds=block.beds
+            tournament=target, name=block.name, beds=block.beds, is_default=block.is_default
         )
     if not blocks:
         return
+    for block in source_blocks:
+        if block.parent_id is not None:
+            copy = blocks[block.pk]
+            copy.parent = blocks[block.parent_id]
+            copy.save(update_fields=["parent"])
     report.add("accommodation blocks")
     for role in source.roles.filter(accommodation_block__isnull=False).order_by("pk"):
         copy = roles.get(role.pk)

@@ -20,6 +20,7 @@ from core.forms.team import PinnedParentUniqueMixin
 from core.mail.models import MailTemplate
 from core.models import League, Person, Role, VolunteerEvent
 from core.people.applications import HOST_OR_COMMITTEE, offered_roles
+from core.people.approval_models import ApprovalMode
 from core.people.availability import availability_problems, save_days, uncovered_assignments
 from core.people.default_roles import default_keys_given_by, may_move_account
 from core.people.league_limits import (
@@ -159,7 +160,7 @@ class VolunteerRoleForm(_AcceptanceTextMixin, _TournamentPinnedForm):
 
     class Meta:
         model = Role
-        fields = ["league", "sport", "name", "position", "description"]
+        fields = ["league", "sport", "name", "position", "description", "beds_international_first"]
         help_texts = {"sport": SPORT_HELP}
         widgets = {
             "sport": PickList(single=True, label="Sport"),
@@ -169,6 +170,8 @@ class VolunteerRoleForm(_AcceptanceTextMixin, _TournamentPinnedForm):
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, tournament=tournament, **kwargs)
         self._add_acceptance_text()
+        if tournament.approval_mode != ApprovalMode.INTERNATIONAL:
+            del self.fields["beds_international_first"]  # only the international side waits
         if self.instance.is_referee or self.instance.permission:
             for name in ("league", "sport", "merge_into"):
                 del self.fields[name]

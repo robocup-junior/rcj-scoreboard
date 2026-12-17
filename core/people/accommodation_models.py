@@ -1,9 +1,10 @@
 """Accommodation (Shape 4): the beds a tournament offers its volunteers, and each volunteer's
 request for one.
 
-The beds come in blocks (``AccommodationBlock``); each role names the block its volunteers
-sleep in (``Role.accommodation_block``), and a role without one uses General, whose beds are the
-tournament's ``accommodation_general_beds``. An accepted volunteer asks for a bed on the nights
+The beds come in blocks (``AccommodationBlock``), which nest: a block inside another counts
+toward it too. Each role names the block its volunteers sleep in (``Role.accommodation_block``);
+a volunteer whose roles name none sleeps in the default block. An accepted volunteer asks for a
+bed on the nights
 they need one (``AccommodationRequest``) and shows they travel to the tournament: files
 (``ProofFile``), a link, or both. The rules live in ``core.people.accommodation``.
 
@@ -27,13 +28,20 @@ from core.storage import delete_storage_file_on_commit
 
 class AccommodationBlock(models.Model):
     """Beds kept for the volunteers of some roles (Soccer, Rescue, ...), the same number each
-    night."""
+    night. A block inside another (``parent``) counts toward it too, so the parent's beds cap
+    its whole subtree; a block without beds of its own (only inside another) has no limit but
+    its parent's."""
 
     tournament = models.ForeignKey(
         "core.Tournament", on_delete=models.CASCADE, related_name="accommodation_blocks"
     )
     name = models.CharField(max_length=60)
-    beds = models.PositiveIntegerField("Beds per night", default=0)
+    beds = models.PositiveIntegerField("Beds per night", null=True, blank=True)
+    parent = models.ForeignKey(
+        "self", on_delete=models.CASCADE, null=True, blank=True, related_name="children"
+    )
+    #: Where volunteers sleep whose roles name no block. Exactly one block has it.
+    is_default = models.BooleanField("Default", default=False)
 
     class Meta:
         ordering = ["name", "pk"]
@@ -66,8 +74,10 @@ class AccommodationRequest(models.Model):
     person = models.OneToOneField(
         "core.Person", on_delete=models.CASCADE, related_name="accommodation"
     )
-    #: ISO dates: the night that starts on each day.
+    #: ISO dates: the night that starts on each day, as the volunteer asked.
     nights = models.JSONField(default=list, blank=True)
+    #: The nights a confirmer gave (they can differ from ``nights``); empty until confirmed.
+    confirmed_nights = models.JSONField(default=list, blank=True)
     note = models.TextField(blank=True, default="")
     arrival_at = models.DateTimeField(null=True, blank=True)
     departure_at = models.DateTimeField(null=True, blank=True)

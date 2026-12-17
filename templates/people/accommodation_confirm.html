@@ -1,14 +1,15 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load ui tz %}
-{# One request for a bed and the decision on it (core.views.accommodation.AccommodationConfirmView). Needs bed, roles, nights, block, full (the nights its block is over, as words), files, proof, pill, frozen and form (core.forms.accommodation.ConfirmForm). #}
+{# One request for a bed and the decision on it (core.views.accommodation.AccommodationConfirmView). Needs bed, roles, nights, confirmed (the confirmed nights when not those asked), block, full (a sentence per block over its beds), waits (the LOC waits for the international side), files, proof, pill, frozen and form (core.forms.accommodation.ConfirmForm). #}
 
 {% block title %}Confirm accommodation: {{ bed.person.full_name }} · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
 {% block tournament_content %}
 <p class="small mb-1"><a href="{% url 'tournament:accommodation' slug=tournament.slug %}">Accommodation</a></p>
 <h2 class="h4 mb-2">Confirm accommodation: {{ bed.person.full_name }}</h2>
-<p class="mb-1">{% if roles %}{{ roles }}. {% endif %}Asked for {{ nights|default:"no night" }}. Block: {{ block }}. <span class="pill {{ pill.0 }}">{{ pill.1 }}</span></p>
-{% if full %}<div class="alert alert-warning small" role="alert">The {{ block }} block is full on {{ full|join:", " }}.</div>{% endif %}
+<p class="mb-1">{% if roles %}{{ roles }}. {% endif %}Asked for {{ nights|default:"no night" }}.{% if confirmed %} Confirmed: {{ confirmed }}.{% endif %}{% if block %} Block: {{ block }}.{% endif %} <span class="pill {{ pill.0 }}">{{ pill.1 }}</span></p>
+{% for sentence in full %}<div class="alert alert-warning small" role="alert">{{ sentence }}</div>{% endfor %}
+{% if waits %}<div class="alert alert-info small" role="status">The international side confirms this bed first. You can decline it.</div>{% endif %}
 {% if frozen %}<p class="small text-muted">The block is kept with the confirmation; a role change does not move this bed.</p>{% endif %}
 {% timezone tournament.timezone %}
 {% if bed.arrival_at or bed.departure_at %}<p class="small mb-1">{% if bed.arrival_at %}Arrives {{ bed.arrival_at|date:"D j M H:i" }}. {% endif %}{% if bed.departure_at %}Leaves {{ bed.departure_at|date:"D j M H:i" }}.{% endif %}</p>{% endif %}
@@ -41,11 +42,11 @@
       {% for choice in form.nights %}<div class="form-check">{{ choice.tag }}<label class="form-check-label" for="{{ choice.id_for_label }}">{{ choice.choice_label }}</label></div>{% endfor %}
       {% include "people/_field_errors.html" with field=form.nights %}
     </fieldset>
-    <div class="mb-2">
+    {% if form.block.field.choices %}<div class="mb-2">
       <label class="form-label" for="{{ form.block.id_for_label }}">{{ form.block.label }} <small class="text-muted">(for "Approve with changes")</small></label>
       <div>{{ form.block }}</div>
       {% include "people/_field_errors.html" with field=form.block %}
-    </div>
+    </div>{% endif %}
     <div class="mb-2">
       <label class="form-label" for="{{ form.note.id_for_label }}">{{ form.note.label }}</label>
       {{ form.note }}

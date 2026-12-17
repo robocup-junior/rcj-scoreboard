@@ -1,20 +1,24 @@
 """Accommodation (Shape 4, ``core.people.accommodation``): who confirms for which side, the beds
-a block and the total allow, the order of the confirmations and the e-mail, when a decided
-request is asked again, the proof of travel (its limits, who reads it, when it is deleted), the
-checklist step, the Blocks tab and the copied setup."""
+the blocks (nested, one the default) and the total allow, the order of the confirmations and the
+e-mail, the nights offered and first ticked, the confirmed nights, when a decided request is
+asked again, the proof of travel (its limits, who reads it, when it is deleted), the checklist
+step, the Blocks tab and the copied setup."""
 
 import datetime
 import zoneinfo
 from pathlib import Path
 
 import pytest
+from auditlog.models import LogEntry
 from django.core import mail
+from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.datastructures import MultiValueDict
 
 from core.forms.accommodation import VolunteerAccommodationForm
+from core.forms.volunteer import VolunteerRoleForm
 from core.people.accommodation import (
     MAX_FILES,
     Ledger,
@@ -23,12 +27,14 @@ from core.people.accommodation import (
     confirm_side,
     decline,
     offered_nights,
+    prefilled_nights,
     save_request,
     send_back,
     to_confirm,
 )
 from core.people.accommodation_models import AccommodationBlock, AccommodationRequest, ProofFile
 from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, ApprovalMode, Side
+from core.people.availability import check_window_in_tournament
 from core.people.checklist import checklist
 from core.people.models import Person, PersonAvailability
 from core.people.retention import blank_unretained_people
@@ -45,10 +51,18 @@ State = AccommodationRequest.State
 
 @pytest.fixture
 def tour(public_tournament):
+    """Beds offered, one default block of one bed per night."""
     public_tournament.accommodation_enabled = True
-    public_tournament.accommodation_general_beds = 1
-    public_tournament.save(update_fields=["accommodation_enabled", "accommodation_general_beds"])
+    public_tournament.save(update_fields=["accommodation_enabled"])
+    AccommodationBlock.objects.create(
+        tournament=public_tournament, name="Everyone else", beds=1, is_default=True
+    )
     return public_tournament
+
+
+@pytest.fixture
+def everyone(tour):
+    return AccommodationBlock.objects.get(tournament=tour, is_default=True)
 
 
 @pytest.fixture
@@ -102,6 +116,20 @@ def _url(tour, name, **kwargs):
     return reverse(f"tournament:{name}", kwargs={"slug": tour.slug, **kwargs})
 
 
+def _day(tour, offset):
+    return tour.start_date + datetime.timedelta(days=offset)
+
+
+def _keys_at(tour, *offsets):
+    return [_day(tour, offset).isoformat() for offset in offsets]
+
+
+def _member(tour, role):
+    person = _accepted(tour)
+    give_role(person, role)
+    return person
+
+
 # --- who confirms -----------------------------------------------------------------------------
 
 
@@ -131,9 +159,11 @@ def test_whoever_manages_all_volunteers_is_the_loc_even_without_beds(tournament,
 # --- beds -------------------------------------------------------------------------------------
 
 
-def test_asked_and_confirmed_requests_hold_beds_and_a_declined_one_none(tour):
-    tour.accommodation_general_beds = 5
-    tour.save(update_fields=["accommodation_general_beds"])
+def test_asked_and_confirmed_requests_hold_beds_in_the_default_block_and_a_declined_one_none(
+    tour, everyone
+):
+    everyone.beds = 5
+    everyone.save()
     night = _keys(tour)[0]
     by = UserFactory()
     _bed(_accepted(tour))
@@ -142,42 +172,53 @@ def test_asked_and_confirmed_requests_hold_beds_and_a_declined_one_none(tour):
 
     ledger = Ledger(tour)
 
-    assert (ledger.taken[None, night], ledger.total[night]) == (2, 2)
+    assert (ledger.taken[everyone.pk, night], ledger.total[night]) == (2, 2)
+
+
+def _soccer(tour):
+    """Soccer (2 beds) holds Referees (no beds of its own) and Field (2 beds); two referees
+    hold Soccer's beds on the first night, and a field volunteer asks for that night."""
+    soccer = AccommodationBlock.objects.create(tournament=tour, name="Soccer", beds=2)
+    referees = AccommodationBlock.objects.create(tournament=tour, name="Referees", parent=soccer)
+    field = AccommodationBlock.objects.create(tournament=tour, name="Field", beds=2, parent=soccer)
+    referee = RoleFactory(tournament=tour, accommodation_block=referees)
+    by = UserFactory()
+    for _ in range(2):
+        confirm(_bed(_member(tour, referee)), side=Side.LOCAL, by=by)
+    bed = _bed(_member(tour, RoleFactory(tournament=tour, accommodation_block=field)))
+    return soccer, field, bed
 
 
 @pytest.mark.parametrize(
     ("side", "total", "refused"),
     [
-        (Side.INTERNATIONAL, None, "Block Referees is full on"),
-        (Side.LOCAL, None, None),  # the LOC is warned; the total of 2 still has a bed
-        (Side.LOCAL, 1, "All beds are taken on"),
+        (Side.INTERNATIONAL, None, "Block Soccer is full on"),
+        (Side.LOCAL, None, None),  # warned; the top-level blocks add up to 3 beds
+        (Side.LOCAL, 2, "All beds are taken on"),
+        (Side.INTERNATIONAL, 2, "Block Soccer is full on"),
     ],
 )
-def test_a_full_block_stops_the_international_side_and_only_the_total_stops_the_loc(
+def test_a_full_block_around_stops_the_international_side_and_only_the_total_stops_the_loc(
     tour, side, total, refused
 ):
     tour.approval_mode, tour.accommodation_total_beds = ApprovalMode.INTERNATIONAL, total
     tour.save(update_fields=["approval_mode", "accommodation_total_beds"])
-    block = AccommodationBlock.objects.create(tournament=tour, name="Referees", beds=1)
-    role = RoleFactory(tournament=tour, accommodation_block=block)
-    first, second = _accepted(tour), _accepted(tour)
-    give_role(first, role)
-    give_role(second, role)
-    by = UserFactory()
-    confirm(_bed(first), side=Side.LOCAL, by=by)
-    bed = _bed(second)
+    soccer, field, bed = _soccer(tour)
 
     if refused:
         with pytest.raises(Refused, match=refused):
-            confirm(bed, side=side, by=by)
+            confirm(bed, side=side, by=UserFactory())
         bed.refresh_from_db()
         assert bed.state == State.ASKED
-    else:
-        done = confirm(bed, side=side, by=by)
-        assert done.final
-        assert done.warning.startswith("Block Referees is full on")
-        bed.refresh_from_db()
-        assert (bed.state, bed.block) == (State.CONFIRMED, block)
+        return
+    done = confirm(bed, side=side, by=UserFactory())
+
+    assert done.final
+    assert done.warning.startswith("Block Soccer is full on")
+    assert "(3 of 2, 1 bed over)" in done.warning
+    bed.refresh_from_db()
+    assert (bed.state, bed.block) == (State.CONFIRMED, field)
+    assert Ledger(tour).taken[soccer.pk, _keys(tour)[0]] == 3
 
 
 def test_the_loc_confirms_after_the_international_side_and_only_that_sends_the_email(tour):
@@ -189,7 +230,8 @@ def test_the_loc_confirms_after_the_international_side_and_only_that_sends_the_e
 
     assert not confirm(bed, side=Side.INTERNATIONAL, by=by).final
     assert (bed.state, mail.outbox) == (State.CONFIRMED_INTERNATIONAL, [])
-    assert (to_confirm([bed], Side.LOCAL), to_confirm([bed], Side.INTERNATIONAL)) == (1, 0)
+    ledger = Ledger(tour)
+    assert (to_confirm(ledger, Side.LOCAL), to_confirm(ledger, Side.INTERNATIONAL)) == (1, 0)
 
     assert confirm(bed, side=Side.LOCAL, by=by).mailed
     confirm(bed, side=Side.LOCAL, by=by, nights=_keys(tour)[:2])  # a later change sends none
@@ -201,22 +243,120 @@ def test_the_loc_confirms_after_the_international_side_and_only_that_sends_the_e
     ]
 
 
+@pytest.mark.parametrize(
+    ("mode", "first", "waits"),
+    [
+        (ApprovalMode.INTERNATIONAL, True, True),
+        (ApprovalMode.INTERNATIONAL, False, False),
+        (ApprovalMode.REGULAR, True, False),  # one side only: the setting does nothing
+    ],
+)
+def test_a_role_can_have_the_international_side_confirm_its_beds_before_the_loc(
+    tour, mode, first, waits
+):
+    tour.approval_mode = mode
+    tour.save(update_fields=["approval_mode"])
+    role = RoleFactory(tournament=tour, beds_international_first=first)
+    bed = _bed(_member(tour, role))
+    by = UserFactory()
+
+    ledger = Ledger(tour)
+    assert to_confirm(ledger, Side.LOCAL) == (0 if waits else 1)
+    if waits:
+        with pytest.raises(Refused, match="The international side confirms this bed first"):
+            confirm(bed, side=Side.LOCAL, by=by)
+        assert not confirm(bed, side=Side.INTERNATIONAL, by=by).final
+        assert to_confirm(Ledger(tour), Side.LOCAL) == 1
+    assert confirm(bed, side=Side.LOCAL, by=by).final
+    decline(bed, side=Side.LOCAL, by=by)  # the LOC can always decline
+
+
+@pytest.mark.parametrize(
+    ("mode", "shown"), [(ApprovalMode.INTERNATIONAL, True), (ApprovalMode.REGULAR, False)]
+)
+def test_the_role_form_offers_international_first_only_with_two_sides(tour, mode, shown):
+    tour.approval_mode = mode
+    tour.save(update_fields=["approval_mode"])
+
+    assert ("beds_international_first" in VolunteerRoleForm(tournament=tour).fields) is shown
+
+
+def test_the_loc_confirms_other_nights_than_asked_and_only_those_hold_beds(tour, everyone):
+    person = _accepted(tour)
+    asked = _keys(tour)[:2]
+    bed = _bed(person, nights=asked)
+
+    confirm(bed, side=Side.LOCAL, by=UserFactory(), nights=asked[:1])
+
+    bed.refresh_from_db()
+    assert (bed.nights, bed.confirmed_nights) == (asked, asked[:1])
+    ledger = Ledger(tour)
+    assert [ledger.taken[everyone.pk, night] for night in asked] == [1, 0]
+    changes = LogEntry.objects.get_for_object(bed).latest("timestamp").changes_dict
+    assert asked[0] in str(changes["confirmed_nights"])  # unmasked: beds are counted by night
+    assert "redacted" not in str(changes["confirmed_nights"])
+
+    bed, reopened = _ask(person, nights=_keys(tour)[1:2])
+
+    assert reopened
+    assert (bed.state, bed.confirmed_nights) == (State.ASKED, [])
+
+
 # --- the volunteer's request ------------------------------------------------------------------
 
 
-def test_the_nights_start_ticked_on_the_days_the_volunteer_can_help(tour):
+@pytest.mark.parametrize(("before", "after", "first", "last"), [(0, 0, -1, 2), (2, 1, -3, 3)])
+def test_the_nights_run_from_the_night_before_the_first_day_volunteers_help_to_the_last(
+    tour, before, after, first, last
+):
+    tour.availability_days_before, tour.availability_days_after = before, after
+    tour.save(update_fields=["availability_days_before", "availability_days_after"])
+
+    assert _keys(tour) == _keys_at(tour, *range(first, last + 1))
+
+
+@pytest.mark.parametrize(
+    ("days", "nights"),
+    [
+        ((0, 1, 2), (-1, 0, 1)),  # the night before, the nights between, home after the last
+        ((-1, 0, 2, 3), (-2, -1, 1, 2)),  # two runs of days
+        ((2,), (1,)),
+    ],
+)
+def test_the_nights_start_ticked_from_the_days_the_volunteer_can_help(tour, days, nights):
+    tour.availability_days_before = tour.availability_days_after = 1
+    tour.save(update_fields=["availability_days_before", "availability_days_after"])
     person = _accepted(tour)
-    day = offered_nights(tour)[1].day
     tz = zoneinfo.ZoneInfo(tour.timezone)
-    PersonAvailability.objects.create(
-        person=person,
-        starts_at=datetime.datetime.combine(day, datetime.time(9), tz),
-        ends_at=datetime.datetime.combine(day, datetime.time(12), tz),
+    for offset in days:
+        day = _day(tour, offset)
+        PersonAvailability.objects.create(
+            person=person,
+            starts_at=datetime.datetime.combine(day, datetime.time(9), tz),
+            ends_at=datetime.datetime.combine(day, datetime.time(12), tz),
+        )
+
+    assert prefilled_nights(person) == _keys_at(tour, *nights)
+
+
+@pytest.mark.parametrize(("before", "valid"), [(0, False), (1, True)])
+def test_volunteers_can_help_on_the_days_before_the_tournament_the_organizer_adds(
+    tour, before, valid
+):
+    tour.availability_days_before = before
+    tour.save(update_fields=["availability_days_before"])
+    tz = zoneinfo.ZoneInfo(tour.timezone)
+    day = _day(tour, -1)
+    window = (
+        datetime.datetime.combine(day, datetime.time(9), tz),
+        datetime.datetime.combine(day, datetime.time(12), tz),
     )
 
-    response = signed_in(person.user).get(_url(tour, "volunteer_accommodation"))
-
-    assert response.context["form"]["nights"].initial == [day.isoformat()]
+    if valid:
+        check_window_in_tournament(tour, *window)
+    else:
+        with pytest.raises(ValidationError):
+            check_window_in_tournament(tour, *window)
 
 
 def _decided(person, state):
@@ -393,10 +533,9 @@ def test_the_checklist_has_no_accommodation_step_without_beds(tournament):
 # --- the Blocks tab ---------------------------------------------------------------------------
 
 
-def _blocks_post(tour, blocks):
+def _blocks_post(blocks):
     data = {
         "accommodation_enabled": "on",
-        "accommodation_general_beds": "3",
         "accommodation_total_beds": "",
         "blocks-TOTAL_FORMS": str(len(blocks)),
         "blocks-INITIAL_FORMS": str(sum(1 for b in blocks if "id" in b)),
@@ -408,64 +547,152 @@ def _blocks_post(tour, blocks):
     return data
 
 
-@pytest.mark.parametrize(
-    ("names", "same_role"),
-    [(["general"], False), (["Referees", "referees"], False), (["Referees", "Judges"], True)],
-)
-def test_blocks_need_their_own_names_and_a_role_sleeps_in_one(tour, host_client, names, same_role):
-    role = RoleFactory(tournament=tour)
-    blocks = [
-        {"name": name, "beds": "2", **({"roles": [role.pk]} if same_role or not i else {})}
-        for i, name in enumerate(names)
-    ]
+def _row(block, **changes):
+    row = {
+        "id": block.pk,
+        "name": block.name,
+        "beds": "" if block.beds is None else block.beds,
+        "roles": list(block.roles.values_list("pk", flat=True)),
+    }
+    if block.parent_id:
+        row["parent"] = block.parent_id
+    if block.is_default:
+        row["is_default"] = "on"
+    return row | changes
 
-    response = host_client.post(_url(tour, "accommodation_blocks"), _blocks_post(tour, blocks))
+
+def _setup(tour):
+    return sorted(
+        AccommodationBlock.objects.filter(tournament=tour).values_list(
+            "name", "beds", "parent__name", "is_default"
+        ),
+        key=lambda row: row[0],
+    )
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "same name",
+        "role twice",
+        "top level without beds",
+        "more beds than around",
+        "inside itself",
+        "parent deleted",
+        "two defaults",
+        "no default",
+    ],
+)
+def test_the_blocks_are_refused_unless_they_make_one_tree_with_one_default(
+    tour, host_client, everyone, case
+):
+    soccer = AccommodationBlock.objects.create(tournament=tour, name="Soccer", beds=4)
+    field = AccommodationBlock.objects.create(tournament=tour, name="Field", beds=2, parent=soccer)
+    role = RoleFactory(tournament=tour)
+    rows = {"everyone": _row(everyone), "soccer": _row(soccer), "field": _row(field)}
+    rows |= {
+        "same name": {"field": _row(field, name="soccer")},
+        "role twice": {
+            "soccer": _row(soccer, roles=[role.pk]),
+            "field": _row(field, roles=[role.pk]),
+        },
+        "top level without beds": {"soccer": _row(soccer, beds="")},
+        "more beds than around": {"field": _row(field, beds="5")},
+        "inside itself": {"soccer": _row(soccer, parent=field.pk)},
+        "parent deleted": {"soccer": _row(soccer, DELETE="on")},
+        "two defaults": {"soccer": _row(soccer, is_default="on")},
+        "no default": {"everyone": _row(everyone, is_default="")},
+    }[case]
+    before = _setup(tour)
+
+    response = host_client.post(_url(tour, "accommodation_blocks"), _blocks_post(rows.values()))
 
     assert response.status_code == 200  # the form again, with the error
-    assert not AccommodationBlock.objects.exists()
+    assert _setup(tour) == before
 
 
-def test_saving_the_blocks_points_the_roles_and_a_deleted_block_frees_them(tour, host_client):
+def test_a_single_block_is_the_default_and_a_new_block_can_start_inside_another(
+    public_tournament, host_client
+):
+    url = _url(public_tournament, "accommodation_blocks")
+
+    host_client.post(url, _blocks_post([{"name": "Everyone", "beds": "4"}]))
+
+    block = AccommodationBlock.objects.get()
+    assert block.is_default
+    form = host_client.get(f"{url}?inside={block.pk}").context["formset"].forms[-1]
+    assert str(form["parent"].value()) == str(block.pk)
+
+
+def test_saving_the_blocks_points_the_roles_and_a_deleted_block_hands_on_its_beds(
+    tour, host_client, everyone
+):
     referee, judge = RoleFactory(tournament=tour), RoleFactory(tournament=tour)
     url = _url(tour, "accommodation_blocks")
     host_client.post(
-        url, _blocks_post(tour, [{"name": "Referees", "beds": "4", "roles": [referee.pk]}])
+        url,
+        _blocks_post(
+            [
+                _row(everyone),
+                {"name": "Soccer", "beds": "4"},
+                {"name": "Judges", "beds": "2", "roles": [judge.pk]},
+            ]
+        ),
     )
-    block = AccommodationBlock.objects.get()
+    soccer = AccommodationBlock.objects.get(name="Soccer")
+    host_client.post(
+        url,
+        _blocks_post(
+            [
+                *(_row(block) for block in AccommodationBlock.objects.order_by("pk")),
+                {"name": "Referees", "beds": "", "parent": soccer.pk, "roles": [referee.pk]},
+            ]
+        ),
+    )
+    referees = AccommodationBlock.objects.get(name="Referees")
     referee.refresh_from_db()
-    assert (block.beds, referee.accommodation_block) == (4, block)
+    assert (referees.parent, referee.accommodation_block) == (soccer, referees)
+    by = UserFactory()
+    refereeing, judging = _bed(_member(tour, referee)), _bed(_member(tour, judge))
+    confirm(refereeing, side=Side.LOCAL, by=by)
+    confirm(judging, side=Side.LOCAL, by=by)
+    judges = judging.block
 
     host_client.post(
         url,
         _blocks_post(
-            tour,
             [
-                {"id": block.pk, "name": "Referees", "beds": "4", "DELETE": "on"},
-                {"name": "Judges", "beds": "2", "roles": [judge.pk]},
-            ],
+                _row(everyone),
+                _row(soccer),
+                _row(judges, DELETE="on"),
+                _row(referees, DELETE="on"),
+            ]
         ),
     )
 
+    refereeing.refresh_from_db()
+    judging.refresh_from_db()
+    assert (refereeing.block, judging.block) == (soccer, everyone)  # around it, else the default
     referee.refresh_from_db()
-    judge.refresh_from_db()
     assert referee.accommodation_block is None
-    assert judge.accommodation_block.name == "Judges"
-    tour.refresh_from_db()
-    assert tour.accommodation_general_beds == 3
 
 
 def test_the_copied_setup_has_the_blocks_and_their_roles_but_no_request(tour):
-    block = AccommodationBlock.objects.create(tournament=tour, name="Referees", beds=6)
-    role = RoleFactory(tournament=tour, name="Referee", accommodation_block=block)
-    give_role(person := _accepted(tour), role)
-    _bed(person)
+    soccer = AccommodationBlock.objects.create(tournament=tour, name="Soccer", beds=6)
+    block = AccommodationBlock.objects.create(tournament=tour, name="Referees", parent=soccer)
+    role = RoleFactory(
+        tournament=tour, name="Referee", accommodation_block=block, beds_international_first=True
+    )
+    _bed(_member(tour, role))
     target = TournamentFactory(slug="next")
 
     copy_setup(tour, target)
 
-    [copied] = AccommodationBlock.objects.filter(tournament=target)
-    assert (copied.name, copied.beds) == ("Referees", 6)
-    assert target.roles.get(name="Referee").accommodation_block == copied
+    copied = AccommodationBlock.objects.filter(tournament=target)
+    assert _setup(target) == _setup(tour)
+    referee = target.roles.get(name="Referee")
+    assert referee.accommodation_block == copied.get(name="Referees")
+    assert referee.beds_international_first
     assert not AccommodationRequest.objects.filter(person__tournament=target).exists()
     target.refresh_from_db()
     assert not target.accommodation_enabled
