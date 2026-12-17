@@ -407,9 +407,8 @@ class _ApplicationDeciderMixin(RoleRequiredMixin):
 
     def permission_denied_message(self) -> str:
         return (
-            "Only the tournament's organizers, the league organizers of the wished league's sport "
-            "and (if the organizers allow it) its other volunteers can decide a volunteer "
-            "application."
+            "Only the tournament's organizers, the committee of the wished league's sport and "
+            "(if the organizers allow it) its other volunteers can decide a volunteer application."
         )
 
 

@@ -218,9 +218,6 @@ class _TournamentTemplates:
     """The tournament's templates the caller may see and edit: hosts every one, a committee
     those of its sports (everyone's are the hosts', as for document templates)."""
 
-    def has_required_role(self, user, tournament) -> bool:
-        return self.has_sport_access
-
     def form_sports(self):
         return None if self.staff.everything else set(self.configured_sports())
 
