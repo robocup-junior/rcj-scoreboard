@@ -12,7 +12,7 @@
   {% include "soccer/_match_edit_meta.html" %}
   {% if conflict %}
     <div class="alert alert-danger" role="alert">
-      The match or its review changed. We didn’t save your decisions.
+      The match, review or available checks changed. We didn’t save your decisions.
       {% if reviewable %}
         <a href="{{ request.path }}" target="_blank" rel="noopener">Open the latest review in a new tab</a> to compare and copy any notes you still need.
       {% else %}
@@ -23,7 +23,7 @@
     <h2 class="h4">Your unsaved decisions</h2>
     {% for draft in drafts %}
       <section class="panel mb-3">
-        <div class="panel-head"><h3 class="panel-title">{{ draft.team.name|default:"Former participant" }}</h3></div>
+        <div class="panel-head"><h3 class="panel-title">{{ draft.team }}</h3></div>
         <div class="panel-body text-break">
           {% if draft.decision == "none" %}Nothing from this match
           {% elif draft.decision == "note" %}Show a note to referees

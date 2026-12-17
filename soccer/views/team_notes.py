@@ -96,10 +96,17 @@ class MatchNoteReviewView(TournamentLockedPostMixin, MatchMixin, CapabilityRequi
             for team in teams
             if team and team.pk in reviews
         )
+        setup = getattr(match.stage.league, "inspection_setup", None)
+        conditions = next_conditions(teams) if setup and reviewable else {}
         if data is not None and (
             not reviewable
             or parse_version(data) != match.version
             or data.get("review_revision", "") != revision
+            or any(
+                (choice := data.get(f"{team.pk}-decision", "")).isdigit()
+                and all(pk != choice for pk, _ in conditions.get(team.pk, ()))
+                for team in teams
+            )
         ):
             # A team may have left the draw. Keep its draft without looking up
             # arbitrary team or condition IDs supplied by the browser.
@@ -113,7 +120,7 @@ class MatchNoteReviewView(TournamentLockedPostMixin, MatchMixin, CapabilityRequi
                 team = next((t for t in teams if t and str(t.pk) == prefix), None)
                 drafts.append(
                     {
-                        "team": team,
+                        "team": team.name if team else f"Former participant #{prefix}",
                         "decision": data.get(f"{prefix}-decision"),
                         "note": data.get(f"{prefix}-note"),
                         "saved": reviews.get(team.pk) if team else None,
@@ -128,8 +135,6 @@ class MatchNoteReviewView(TournamentLockedPostMixin, MatchMixin, CapabilityRequi
                 status=409,
             )
 
-        setup = getattr(match.stage.league, "inspection_setup", None)
-        conditions = next_conditions(teams) if setup else {}
         forms = [
             TeamDecision(
                 data,

@@ -34,9 +34,10 @@ def pending_reviews(tournament) -> list[Match]:
     if not pending:
         return []
     starts = {}
-    fixtures = matches.filter(status=Match.Status.SCHEDULED).order_by(
-        F("scheduled_start").asc(nulls_last=True)
-    )
+    teams = {pk for match in pending for pk in (match.home_team_id, match.away_team_id)}
+    fixtures = matches.filter(
+        Q(home_team_id__in=teams) | Q(away_team_id__in=teams), status=Match.Status.SCHEDULED
+    ).order_by(F("scheduled_start").asc(nulls_last=True))
     for home, away, start in fixtures.values_list(
         "home_team_id", "away_team_id", "scheduled_start"
     ):

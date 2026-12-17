@@ -22,7 +22,7 @@ class Migration(migrations.Migration):
                 ('reviewed_comment', models.TextField()),
                 ('note', models.TextField(blank=True)),
                 ('reviewed_at', models.DateTimeField(auto_now=True)),
-                ('condition', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to='inspection.inspectioncondition')),
+                ('condition', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.CASCADE, related_name='+', to='inspection.inspectioncondition')),
                 ('match', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='note_reviews', to='soccer.match')),
                 ('reviewed_by', models.ForeignKey(null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to=settings.AUTH_USER_MODEL)),
                 ('team', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='+', to='core.team')),

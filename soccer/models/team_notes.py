@@ -16,7 +16,7 @@ class MatchNoteReview(models.Model):
     reviewed_comment = models.TextField()
     note = models.TextField(blank=True)
     condition = models.ForeignKey(
-        InspectionCondition, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+        InspectionCondition, null=True, blank=True, on_delete=models.CASCADE, related_name="+"
     )
     reviewed_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+"

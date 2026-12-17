@@ -155,6 +155,8 @@ def test_only_link_an_open_condition_of_the_selected_team(host_client, result, l
     assert not result.note_reviews.exists()
     host_client.post(url, decision(result, home=condition.pk))
     assert result.note_reviews.get(team=result.home_team).condition == condition
+    condition.delete()
+    assert pending_reviews(tournament) == [result]
 
 
 @pytest.mark.parametrize("reason", ["later_game", "ignored"])
@@ -180,5 +182,9 @@ def test_cannot_link_checks_the_next_referee_will_not_see(
         result="conditional",
     )
     condition = inspection.conditions.create(text="Check the wheel")
-    host_client.post(match_url("match_note_review", result), decision(result, home=condition.pk))
+    response = host_client.post(
+        match_url("match_note_review", result), decision(result, home=condition.pk)
+    )
+    assert response.status_code == 409
+    assert response.context["drafts"][0]["decision"] == str(condition.pk)
     assert not result.note_reviews.exists()
