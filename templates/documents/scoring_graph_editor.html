@@ -1,0 +1,8 @@
+{% extends "rule_graph/editor.html" %}
+{# The editor of a site library graph. #}
+{% block page_title %}{{ rule_set.name }} · Scoring graphs · {% endblock %}
+{% block topbar_crumbs_extra %}{% endblock %}
+{% block editor_intro %}<p class="muted">{{ league_name }} &middot; {{ rule_set.year }}.
+  This is a library graph: saving changes it only. The {{ copies }} league{{ copies|pluralize }} started from it keep their own graph until an organizer uses Update from library. Its part nodes name roles (the first run stage, the first document) or a document template of the site library; a league that starts from it gets them bound to its own parts, a template to the league's document made from it.</p>
+{% if rule_set.notes %}<p class="muted">{{ rule_set.notes }}</p>{% endif %}
+{% endblock %}

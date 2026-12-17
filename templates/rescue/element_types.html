@@ -1,0 +1,128 @@
+{% extends base_template %}
+{% load ui picklist_tags %}
+{# The element types: the site library (scope None) or a stage's tournament copies (scope the tournament). #}
+{% block page_title %}Element types · {% endblock %}
+{% block topbar_crumbs_extra %}{% if scope %}<span class="sep">/</span><a href="{{ rules_url }}">Rules</a><span class="sep">/</span><span class="cur">Element types</span>{% endif %}{% endblock %}
+{% block tournament_heading %}{% if scope %}{{ stage.name }} &middot; {% endif %}Element types{% endblock %}
+
+{% block tournament_content %}
+{% if not scope %}
+{% card title="Library tools" %}
+  <div class="d-flex flex-wrap gap-2">
+    {% for league, url in new_links %}<a class="btn btn-primary btn-field" href="{{ url }}">New {{ league }} type</a>{% endfor %}
+    <form method="post" class="d-inline" aria-label="Load the bundled types">{% csrf_token %}
+      <input type="hidden" name="action" value="load">
+      <button type="submit" class="btn btn-outline-secondary btn-field">Load the bundled types</button>
+    </form>
+  </div>
+  <p class="muted mt-3 mb-0">"Load the bundled types" adds the committee's types that ship with the app (the victims of 2026 and 2027, the Maze and Line common types) and restores the ones you changed. Types you added or copied are never touched. Tournaments get their own copies; editing a type here never changes a copy, and nothing here changes a map or a score.</p>
+{% endcard %}
+{% elif not archived %}
+{% card title="New type" %}
+  <a class="btn btn-primary btn-field" href="{{ new_url }}">New {{ league_label }} type</a>
+  <p class="muted mt-3 mb-0">A map embeds the types it uses. Editing a copy here changes only maps that add or update the type afterwards; a map with judged runs changes its types only when you re-score.</p>
+{% endcard %}
+{% endif %}
+
+{% include "_saved_filter_bar.html" with controls="rescue/_element_filter_controls.html" live=1 %}
+
+{% card title=scope|yesno:"This tournament's types,Site library" count=entries|length flush=True %}
+  {% if scope and is_site_admin %}{% card_actions %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'rescue_elements:library' %}">Open the site library</a>{% endcard_actions %}{% endif %}
+  {% if entries %}
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless align-middle" data-sortable id="element-types" aria-label="Element types">
+      <thead><tr><th>Look</th><th>Name</th>{% if not scope %}<th>League</th>{% endif %}<th>Group</th><th>Placement</th><th>Link</th><th>Effects</th><th class="text-end">Fields</th><th></th></tr></thead>
+      <tbody>
+        {% for e in entries %}
+        <tr data-type="{{ e.row.pk }}">
+          <td style="width:3rem">{% include "rescue/_element_swatch.html" with colour=e.doc.colour icon_html=e.icon_html icon_text=e.icon_text %}</td>
+          <td>{{ e.row.name }}{% if scope and e.row.source_id %} <span class="muted">(copy from the library)</span>{% endif %}</td>
+          {% if not scope %}<td>{{ e.row.get_league_display }}</td>{% endif %}
+          <td>{{ e.row.group|default:"-" }}</td>
+          <td>{{ e.placement }}</td>
+          <td>{% if e.link %}{{ e.link }}{% else %}<span class="muted">map only</span>{% endif %}</td>
+          <td>{% for effect in e.effects %}{{ effect }}{% if not forloop.last %}; {% endif %}{% empty %}<span class="muted">none</span>{% endfor %}</td>
+          <td class="text-end mono">{{ e.fields }}</td>
+          <td class="d-flex flex-wrap gap-2 align-items-center">
+            {% if scope %}
+              <a class="btn btn-sm btn-outline-secondary" href="{{ e.edit_url }}">Edit</a>
+              {% if not archived %}
+              {% if e.row.source_id %}
+              <form method="post" class="d-inline" data-confirm="Replace {{ e.row.name }} with the library's current type? Maps are not changed." data-confirm-label="Update from library">{% csrf_token %}
+                <input type="hidden" name="action" value="update"><input type="hidden" name="type" value="{{ e.row.pk }}">
+                <button type="submit" class="btn btn-sm btn-outline-secondary">Update from library</button>
+              </form>
+              {% endif %}
+              <form method="post" class="d-inline">{% csrf_token %}
+                <input type="hidden" name="action" value="copy"><input type="hidden" name="type" value="{{ e.row.pk }}">
+                <button type="submit" class="btn btn-sm btn-outline-secondary">Copy</button>
+              </form>
+              <form method="post" class="d-inline" data-confirm="Delete {{ e.row.name }}? Maps keep the types they embed." data-confirm-label="Delete the type" data-confirm-danger>{% csrf_token %}
+                <input type="hidden" name="action" value="delete"><input type="hidden" name="type" value="{{ e.row.pk }}">
+                <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+              </form>
+              {% endif %}
+            {% else %}
+              <a class="btn btn-sm btn-outline-secondary" href="{% url 'rescue_elements:library_edit' pk=e.row.pk %}">Edit</a>
+              {% include "_library_copy_form.html" with route="rescue_elements:library_copy" pk=e.row.pk %}
+              <form method="post" action="{% url 'rescue_elements:library_edit' pk=e.row.pk %}" class="d-inline" data-confirm="Delete {{ e.row.name }} from the library? Tournament copies stay as they are." data-confirm-label="Delete the type" data-confirm-danger>{% csrf_token %}
+                <input type="hidden" name="action" value="delete">
+                <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+              </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}{% card_empty "No types match." %}{% endif %}
+{% endcard %}
+
+{% if scope %}
+{% card title="From the library" count=site_groups|length flush=True %}
+  <p class="card-intro">Copy a group of the library into this tournament. Nothing changes by itself: editing the library never changes a copy, and "Update from library" on a copy pulls the library's version in.</p>
+  {% if site_groups %}
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless align-middle" aria-label="Library groups">
+      <thead><tr><th>Group</th><th class="text-end">Types</th><th></th></tr></thead>
+      <tbody>
+        {% for g in site_groups %}
+        <tr>
+          <td>{{ g.group|default:"No group" }}</td>
+          <td class="text-end mono">{{ g.count }}</td>
+          <td>
+            {% if not g.missing %}<span class="muted">Copied</span>
+            {% elif not archived %}
+            <form method="post" class="d-inline">{% csrf_token %}
+              <input type="hidden" name="action" value="copy_group"><input type="hidden" name="group" value="{{ g.group }}">
+              <button type="submit" class="btn btn-sm btn-outline-secondary">Copy {% if g.missing != g.count %}{{ g.missing }} missing {% endif %}into this tournament</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}{% card_empty "The library has no types for this league." %}{% endif %}
+{% endcard %}
+{% endif %}
+
+{% card title="Built in" count=builtin|length flush=True %}
+  <p class="card-intro">Every map has these. They cannot be edited or deleted.</p>
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless align-middle" aria-label="Built-in types">
+      <thead><tr><th>Look</th><th>Name</th><th>Placement</th><th class="text-end">Fields</th></tr></thead>
+      <tbody>
+        {% for b in builtin %}
+        <tr>
+          <td style="width:3rem">{% include "rescue/_element_swatch.html" with colour=b.doc.colour icon_html=b.icon_html icon_text=b.icon_text %}</td>
+          <td>{{ b.doc.name }}</td><td>{{ b.placement }}</td><td class="text-end mono">{{ b.fields }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endcard %}
+{% endblock %}

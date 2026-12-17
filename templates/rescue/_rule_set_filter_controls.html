@@ -1,10 +1,8 @@
-{% load picklist_tags %}{# The filters of the Rule sets tab and the site library, inside templates/_saved_filter_bar.html. A tournament's list has no League pick list (its leagues are fixed); the site library, which has no leagues, has one of the kinds of league. #}
-{% if not scope %}
+{% load picklist_tags %}{# The filters of the Rule sets tab and the site library, inside templates/_saved_filter_bar.html. Only the site library has a filter bar (a League pick list and a name search): a stage's page lists its few rule sets under cards. #}
 <div>
   <span class="fbar-label">League</span>
   {% picklist "type" type_choices selected=selected_types popover="Leagues" noun="leagues selected" id="rule-sets-type" %}
 </div>
-{% endif %}
 <div>
   <label for="f-rule-set-q">Name</label>
   <input class="form-control form-control-sm{% if state.values.q %} set{% endif %}" id="f-rule-set-q" type="search" name="q" value="{{ state.values.q }}" placeholder="Search by name" autocomplete="off">

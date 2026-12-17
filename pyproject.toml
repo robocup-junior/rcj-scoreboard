@@ -37,7 +37,7 @@ backups = [
 [dependency-groups]
 dev = [
     "ruff",
-    "pre-commit",
+    "prek",
     "pytest",
     "pytest-django",
     "factory-boy",
