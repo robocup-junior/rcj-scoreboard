@@ -138,9 +138,9 @@
     <table class="table table-sm table-borderless stack" aria-label="Ready-made displays">
       <thead><tr><th scope="col">Display</th><th scope="col">Shows</th><th scope="col">Public</th><th scope="col" class="text-end">Actions</th></tr></thead>
       <tbody>
-        {% for rows, heading, hint in ready_groups %}
+        {% for rows, heading, hint, note in ready_groups %}
           {% if rows %}
-          <tr class="group-head"><td colspan="4">{{ heading }} <span class="muted">· {{ hint }}</span></td></tr>
+          <tr class="group-head"><td colspan="4">{{ heading }} <span class="muted">· {{ hint }}</span>{% if note %}<span class="cell-sub">{{ note }}</span>{% endif %}</td></tr>
           {% for row in rows %}
             <tr>
               <td class="stack-title" data-label="Display">{{ row.label }}</td>

@@ -176,11 +176,13 @@ class ScreensView(_ScopedMixin, TemplateView):
                     [r for r in ready if r.group == NEXT_MATCHES],
                     NEXT_MATCHES,
                     "a list of the next matches, by field",
+                    "",
                 ),
                 (
                     [r for r in ready if r.group == ROOM_DOORS],
                     ROOM_DOORS,
                     "the current and next interviews of a room",
+                    "A room door shows on the public tournament page only once its room has a public interview.",
                 ),
             ],
             open_groups=self.request.GET.get("open") == "groups",
