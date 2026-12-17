@@ -16,7 +16,7 @@ from core.roles import Cap
 from core.scopes import staff_snapshot
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from core.tests.item_people_helpers import _url
-from core.tests.person_page_helpers import person_url, post_person_page
+from core.tests.person_page_helpers import opened_page, person_url, post_person_page
 from documents.review_mail import docs_managers
 from interviews.assign import interviewer_users
 from interviews.interviewer import todo_count
@@ -236,6 +236,20 @@ def test_a_limited_organizer_finds_the_interviews_of_its_leagues(client, tournam
     url = reverse("interviews:my_interviews", kwargs={"slug": tournament.slug})
     assert "Alpha" in client.get(url).content.decode()
     assert todo_count(user, tournament) == 1
+
+
+def test_an_old_page_keeps_a_limit_set_after_it_was_opened(host_client, tournament, host):
+    league = LeagueFactory(tournament=tournament, league_type="soccer")
+    user = UserFactory()
+    assignment = give_permission(user, tournament, KEY, by=host)
+    old = opened_page(
+        host_client, tournament, assignment.person, **NAME, no_limit_soccer_committee="on"
+    )
+    set_league_limit(assignment, [league], limited=True, by=host)
+    response = host_client.post(person_url(tournament, assignment.person), old)
+    assert response.status_code == 302
+    assert list(assignment.leagues.all()) == [league]
+    assert Cap.RESULTS_ENTER not in staff_snapshot(user, tournament).caps(sport="soccer")
 
 
 def test_a_limit_needs_the_role_ticked():

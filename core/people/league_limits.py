@@ -60,6 +60,24 @@ def _limited(person) -> dict[str, list[int]]:
     }
 
 
+def shown_limits(person) -> str:
+    """The limits of ``person``'s committee roles as the person's page shows them (it posts them
+    back as ``shown_limits``): ``"soccer.committee:3,5"`` per limited role, space-separated; a
+    role with no limit is left out."""
+    return " ".join(
+        f"{key}:{','.join(map(str, sorted(ids)))}" for key, ids in sorted(_limited(person).items())
+    )
+
+
+def _read_shown(text: str) -> dict[str, set[int]]:
+    """The league ids per limited role in a posted :func:`shown_limits`."""
+    shown = {}
+    for token in text.split():
+        key, _, ids = token.partition(":")
+        shown[key] = {int(pk) for pk in ids.split(",") if pk.isdigit()}
+    return shown
+
+
 def empty_limits(person) -> list[str]:
     """The names of ``person``'s roles limited to leagues that were all deleted: they grant
     nothing until an organizer picks leagues or lifts the limit."""
@@ -152,10 +170,16 @@ def set_league_limit(assignment: RoleAssignment, leagues, *, limited: bool, by=N
         drop_lost_interview_assignments(assignment.person)
 
 
-def save_league_limits(person, data, *, by=None) -> None:
+def save_league_limits(person, data, *, shown=None, by=None) -> None:
     """Apply the limits picked in the form (``data``: its cleaned data, checked by
     :func:`limit_errors`) to ``person``'s committee roles: limited unless No limit is ticked.
-    Fields the form did not show (a non-organizer's) are left alone."""
+    Fields the form did not show (a non-organizer's) are left alone, and so is a limit the page
+    posts back as it showed it (``shown``: :func:`shown_limits` when the page was opened; None:
+    as stored now), so a page opened before another organizer changed it does not undo that."""
+    if shown is None:
+        before = {key: set(ids) for key, ids in _limited(person).items()}
+    else:
+        before = _read_shown(shown)
     assignments = (
         RoleAssignment.objects.filter(person=person, role__permission__in=_committee_keys())
         .select_related("role", "person__tournament")
@@ -169,6 +193,8 @@ def save_league_limits(person, data, *, by=None) -> None:
         limited = not data[no_limit_name(key)]
         picked = data[name] if limited else []
         wanted = {league.pk for league in picked}
+        if limited == (key in before) and (not limited or wanted == before[key]):
+            continue
         current = {league.pk for league in assignment.leagues.all()}
         if assignment.limited != limited or current != wanted:
             set_league_limit(assignment, picked, limited=limited, by=by)

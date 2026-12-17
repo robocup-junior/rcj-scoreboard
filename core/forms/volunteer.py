@@ -25,6 +25,7 @@ from core.people.league_limits import (
     limit_fields,
     no_limit_name,
     save_league_limits,
+    shown_limits,
 )
 from core.people.models import next_external_id
 from core.people.referee_loss import referee_loss_to_confirm
@@ -371,8 +372,15 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
             (group.label, [(o.token, o.label) for o in group.options])
             for group in group_options(self.options, self.leagues)
         ]
+        #: The league limits this page shows (posted back as ``shown_limits``): only a change
+        #: against these is saved (``save_league_limits``). A page shown again after an error
+        #: keeps the ones its first page posted.
+        self.shown_limits = None
         if self.organizer:
             self.fields.update(limit_fields(tournament, self.instance))
+            self.shown_limits = self.data.get("shown_limits") if self.is_bound else None
+            if self.shown_limits is None:
+                self.shown_limits = shown_limits(self.instance)
         self.fields["disciplines"].choices = list(League.Type.ordered_choices())
         self.fields["disciplines"].initial = self.instance.discipline_list
         if not self.organizer:
@@ -678,7 +686,7 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
         newly_granted = assign_roles(
             volunteer, data["assigned_roles"], by=granted_by, shown=self._shown, scope=self._scope
         )
-        save_league_limits(volunteer, data, by=granted_by)
+        save_league_limits(volunteer, data, shown=self.shown_limits, by=granted_by)
         if self._unlink and volunteer.user_id is not None:
             set_account(volunteer, None)
         return newly_granted
