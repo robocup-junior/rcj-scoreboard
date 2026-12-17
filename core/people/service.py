@@ -906,6 +906,13 @@ STAFF_LABEL = "Staff"
 #: A run needs one judge (built in, not stored).
 RUN_NEEDS = ({"role": JUDGE, "label": "Judge", "count": 1},)
 MAX_COUNT = 20
+#: The league organizer roles' names before core.0004: a need stored or typed with one keeps
+#: asking for that role.
+FORMER_LABELS = {
+    "rescue committee": "rescue.committee",
+    "onstage committee": "onstage.committee",
+    "soccer committee": "soccer.committee",
+}
 
 
 @dataclass(frozen=True)
@@ -930,6 +937,8 @@ def role_key(label: str) -> str:
     # The calendar's generic Interviewer seat predates the sport-specific scoring roles.
     if lowered == INTERVIEWER:
         return INTERVIEWER
+    if lowered in FORMER_LABELS:
+        return FORMER_LABELS[lowered]
     for key, role in ROLES.items():
         if lowered in (role.label.lower(), role.display_label.lower()):
             return key
