@@ -29,7 +29,7 @@
 {% if locked %}
   <div class="alert alert-warning">
     This run is <strong>{{ run.get_status_display }}</strong> and can no longer be scored from the
-    judge UI. {% if can_edit_run %}Use "Manual edit instead" above for corrections.{% else %}Ask the league organizers for a correction.{% endif %}
+    judge UI. {% if can_edit_run %}Use "Manual edit instead" above for corrections.{% else %}Ask the committee for a correction.{% endif %}
   </div>
 {% elif inspection_blocked %}
   {# The inspection panel above says why; the server refuses a save as well. #}

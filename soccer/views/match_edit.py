@@ -24,7 +24,7 @@ from core.archive import lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin
 from core.models import League
-from core.roles import Cap
+from core.roles import Cap, Sport
 from inspection.gate_views import confirm_conditions_post
 from inspection.notices import notices_for_league
 from inspection.rules import block_message
@@ -180,14 +180,7 @@ class MatchEditView(MatchEditAccessMixin, View):
     """Per-match result entry form with optimistic-lock conflict handling."""
 
     match_select_related = ("stage__league__tournament", "home_team", "away_team", "field")
-
-    def scope_context(self):
-        # The page's ``caps`` are those in the match's league, as its POST views check them, so
-        # a league organizer limited to that league sees the referee and Reopen controls.
-        context = super().scope_context()
-        league = self.get_match().stage.league
-        context["caps"] = SimpleLazyObject(lambda: self.staff.caps(league))
-        return context
+    capability_sport = Sport.SOCCER  # the page's ``caps``: every match is a soccer match
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -252,7 +245,7 @@ class MatchEditView(MatchEditAccessMixin, View):
             if stale:
                 return self._render_conflict(request, match, _raw_user_submission(request.POST))
             return self.dashboard(
-                f"{match.code} is {match.get_status_display()!s}. A league organizer or organizer "
+                f"{match.code} is {match.get_status_display()!s}. A committee member or host "
                 f"must reopen it before a new result can be entered."
             )
 
@@ -428,7 +421,7 @@ class MatchEditView(MatchEditAccessMixin, View):
 class _RefereeAssignmentView(MatchEditAccessMixin, View):
     """Referee assignment change on a scheduled match; always redirects to /edit/."""
 
-    required_role = "soccer league organizers and organizers"
+    required_role = "soccer committee and organizers"
 
     def has_required_role(self, user, tournament) -> bool:
         return Cap.REFEREES_MANAGE in self.staff.caps(self.get_match().stage.league)

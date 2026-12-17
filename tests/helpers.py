@@ -150,8 +150,6 @@ def make_caller(kind, tournament, *, match=None):
         Membership(user=user, tournament=tournament, role="host")
     elif kind in ROLES:
         give_permission(user, tournament, kind)
-    elif kind == "limited_league_organizer":
-        _limit_to_another_league(give_permission(user, tournament, "soccer.committee"))
     elif kind == "reviewer_row":
         _add_reviewer_rows(user, tournament)
     elif kind in ("referee", "assigned_referee"):
@@ -191,16 +189,6 @@ def _add_junior_exec(user, tournament):
     group.members.create(user=user)
 
 
-def _limit_to_another_league(assignment):
-    """Limit a Soccer league organizer to a soccer league made for it, which no test points at."""
-    from core.people.league_limits import set_league_limit
-    from core.tests.factories import LeagueFactory
-
-    tournament = assignment.person.tournament
-    league = LeagueFactory(tournament=tournament, league_type="soccer")
-    set_league_limit(assignment, [league], limited=True)
-
-
 def _link_referee(user, tournament, match):
     from soccer.tests.factories import MatchRefereeFactory, RefereeFactory
 
@@ -222,7 +210,6 @@ CALLER_KINDS = (
     "inactive_superuser",
     *ROLES,  # holds the role carrying that permission set
     "reviewer_row",  # a Reviewer row mirroring a grant
-    "limited_league_organizer",  # Soccer: League organizer, limited to another soccer league
     "referee",  # linked to a Referee of the tournament, assigned to no match
     "assigned_referee",  # the same, assigned to the ``match`` passed to make_caller
     "junior_exec",  # in the junior execs group (core.people.role_edit), no seat

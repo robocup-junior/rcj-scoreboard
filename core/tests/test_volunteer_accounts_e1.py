@@ -156,7 +156,7 @@ def test_role_ticks_carry_the_name_each_role_has_here(public_t):
     labels = {tick.key: tick.label for tick in role_ticks(public_t, None, allowed=frozenset())}
     assert labels["soccer.inspector"] == "Score desk"
     # Not renamed: the stored name, the sport in front (VA-06).
-    assert labels["soccer.committee"] == "Soccer: League organizer"
+    assert labels["soccer.committee"] == "Soccer committee"
     assert labels["rescue.judge"] == "Rescue judge"
     assert labels["rescue.reviewer"] == "Rescue: Document reviewer"
 

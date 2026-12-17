@@ -1,7 +1,7 @@
 """Who approves a volunteer application, and for which side (issue #686, shape 1).
 
 - Organizers approve any applicant, for the local side.
-- League organizers and committees approve the applicants of their sports
+- Organizers and committees approve the applicants of their sports
   (:func:`committee_decides`), for the international side.
 - Members of an approval group approve any applicant, for their group's side. In international
   mode the junior execs approve any applicant too, for the international side.
