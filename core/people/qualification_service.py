@@ -37,7 +37,11 @@ def save_values(person, values: dict, *, keep_blank: bool = False) -> None:
     """Store ``person``'s values of custom qualifications: ``{Qualification: text}``, where
     ``""`` means not given (the row is deleted, or kept when ``keep_blank``; an unticked yes/no
     is always a no, so it is deleted either way). One save or delete per changed row, so each
-    reaches the change log."""
+    reaches the change log.
+
+    The same diff-and-write loop as ``RequirementFormSet.save`` in
+    ``core.forms.role_requirements``, but there ``""`` is a stored minimum (a required yes/no)
+    and ``None`` means none."""
     current = {row.qualification_id: row for row in person.qualification_values.all()}
     for qualification, value in values.items():
         row = current.get(qualification.pk)

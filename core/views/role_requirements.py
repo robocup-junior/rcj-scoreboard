@@ -18,7 +18,7 @@ class RoleRequirementsMixin:
     edits_requirements = True
 
     @cached_property
-    def requirements(self):
+    def requirements(self) -> RequirementFormSet:
         formset = RequirementFormSet(
             self.request.POST if self.request.method == "POST" else None,
             qualifications=self.tournament.qualifications.all(),
