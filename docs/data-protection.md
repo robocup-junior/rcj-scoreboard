@@ -316,7 +316,8 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     audit log, blanked at the archive for those without "Retain my data", and deleted with the
     application.
   - The built-in privacy notice does not mention Cvent yet. The transfer happens only for
-    volunteers who ask, or whom the organizers add.
+    volunteers who ask, or whom the international side (the junior execs and the international
+    approvers) adds.
 
 ## Open
 

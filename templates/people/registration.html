@@ -19,7 +19,7 @@
     <form method="post" class="d-inline">
       {% csrf_token %}
       <input type="hidden" name="next" value="{{ request.get_full_path }}">
-      <button class="btn btn-sm btn-primary" type="submit" name="action" value="sent"{% if not file_requested %} disabled{% endif %}>Uploaded to Cvent / sent to the slot manager</button>
+      <button class="btn btn-sm btn-primary" type="submit" name="action" value="sent">Uploaded to Cvent / sent to the slot manager</button>
     </form>
   </div>
 {% endcard %}

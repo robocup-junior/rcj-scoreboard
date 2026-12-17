@@ -14,7 +14,7 @@ from core.mail.models import MailTemplate
 from core.mail.volunteer_texts import ensure_volunteer_texts
 from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, ApprovalMode, Side
 from core.people.checklist import checklist
-from core.people.cvent_export import HEADERS, cvent_league
+from core.people.cvent_export import HEADERS, cvent_league, person_league
 from core.people.models import Person
 from core.people.registration_models import RegistrationCase
 from core.people.service import give_role
@@ -147,6 +147,26 @@ def test_the_file_has_the_slot_managers_columns(intl, tour):
 )
 def test_league_names_take_cvents_form(name, expected):
     assert cvent_league(name) == expected
+
+
+def test_a_volunteer_with_roles_in_two_sports_has_no_one_league(tour):
+    rescue = LeagueFactory(tournament=tour, name="Rescue Line", league_type="rescue")
+    person = _accepted(tour)
+    give_role(person, RoleFactory(tournament=tour, league=rescue))
+    give_role(person, RoleFactory(tournament=tour, sport="soccer"))
+
+    assert person_league(person) == "RoboCupJunior"
+
+
+def test_recording_before_any_download_sends_nobody(intl, tour):
+    person = _accepted(tour, registration_support=True)
+
+    response = intl.post(_url(tour), {"action": "sent"})
+
+    assert [str(m) for m in get_messages(response.wsgi_request)] == [
+        "Download the Cvent file first."
+    ]
+    assert not RegistrationCase.objects.filter(person=person).exists()
 
 
 def test_confirming_sends_only_the_people_in_the_downloaded_file(intl, intl_user, tour):

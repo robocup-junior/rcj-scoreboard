@@ -1,10 +1,11 @@
 """Cvent system registration (Shape 7): where an accepted volunteer of an international
 tournament stands with their RoboCup registration in Cvent.
 
-A volunteer asks for it on the volunteer form (``Person.registration_support``), or someone
-who manages the volunteers adds them. A row is only made once someone works the case: a person
-who asked and has no row yet is still requested (``core.people.registration``). The row is a
-tournament record: archiving keeps it, and a retracted application takes it along
+A volunteer asks for it on the volunteer form (``Person.registration_support``), or the
+international side (``core.people.registration.works_cases``) adds them. A row is only made once
+someone works the case: a person who asked and has no row yet is still requested
+(``core.people.registration``). The row is a tournament record: archiving keeps it, and a
+retracted application takes it along
 (``core.people.retract.DELETED_WITH_APPLICATION``).
 
 Lives beside ``core.models`` (which imports it, so Django registers the model under the
