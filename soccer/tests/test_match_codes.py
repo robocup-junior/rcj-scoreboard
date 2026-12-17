@@ -13,7 +13,8 @@ from django.utils import timezone
 from core.activity.page import ActivityFilter, activity_queryset
 from core.forms.league import LeagueForm
 from core.models import League
-from core.tests.factories import LeagueFactory, StageEntryFactory
+from core.tests.factories import LeagueFactory, StageEntryFactory, StageFactory
+from rescue.tests.factories import RescueRunFactory
 from soccer.fixtures import generate_single_elim
 from soccer.fixtures.single_elim import plan_single_elim
 from soccer.match_codes import rename_league
@@ -250,6 +251,29 @@ def test_the_admin_refuses_a_code_the_matches_cannot_take(admin_client, league):
     league.refresh_from_db()
     assert league.abbrev == "IR"
     assert _codes(ours) == before
+
+
+def test_the_admin_refuses_a_code_a_rescue_run_holds(admin_client, league):
+    stage, _ = make_soccer_stage(STAGE_TYPE_ROUND_ROBIN, league=league)
+    match = MatchFactory(stage=stage, sequence=1)
+    rescue = LeagueFactory(tournament=league.tournament, abbrev="NEW", league_type="rescue")
+    run = RescueRunFactory(
+        stage=StageFactory(league=rescue, order=stage.order, league_app="rescue", stage_type="line")
+    )
+    # An earlier rename of the Rescue league: its run keeps the code it was printed with.
+    rescue.abbrev = "OLD"
+    rescue.save()
+
+    response = _admin_post(admin_client, league, "NEW")
+
+    assert response.status_code == 302
+    assert (
+        f"{run.code}, a code another match or Rescue run"
+        in admin_client.get(response.url).content.decode()
+    )
+    league.refresh_from_db()
+    match.refresh_from_db()
+    assert (league.abbrev, match.code) == ("IR", f"IR#{stage.order}:01")
 
 
 def test_the_edit_form_counts_the_matches_a_new_code_renames(league):

@@ -62,19 +62,20 @@
         {% endblock %}
 
         {% if request.user.is_authenticated %}
-          {# Editors only: match codes resolve to the edit page. Pages with their own jump field override this. #}
           {% block topbar_jump %}
-            {% if nav_show_results_desk %}
-              <form class="kbar" role="search" aria-label="Jump to match" method="get"
-                    action="{% url 'soccer:dashboard_jump_to_match' slug=current_tournament_slug %}"
-                    data-popup-url="{% url 'soccer:match_entry_row' slug=current_tournament_slug ref='__CODE__' %}">
+            {% if nav_show_results_desk or nav_jump_runs %}
+              {% url 'soccer:dashboard_jump_to_match' slug=current_tournament_slug as jump_url %}
+              <form class="kbar" role="search" aria-label="Jump to {{ nav_jump_target }}" method="get"
+                    action="{{ jump_url }}"
+                    {% if nav_show_results_desk and nav_jump_runs %}data-popup-url="{{ jump_url }}?popup=1&amp;code=__CODE__" data-jump-runs
+                    {% elif nav_show_results_desk %}data-popup-url="{% url 'soccer:match_entry_row' slug=current_tournament_slug ref='__CODE__' %}"{% endif %}>
                 {# A POST-rendered page's URL may be POST-only; a miss then falls back to the grid. #}
                 {% if request.method == "GET" %}
                   <input type="hidden" name="next" value="{{ request.get_full_path }}">
                 {% endif %}
                 <span class="kbar-prefix" aria-hidden="true">Jump to</span>
-                <input name="code" type="text" autocomplete="off" placeholder="match #"
-                       aria-label="Match number" required data-kbar-input>
+                <input name="code" type="text" autocomplete="off" placeholder="{{ nav_jump_target }} #"
+                       aria-label="{{ nav_jump_target|capfirst }} number{% if nav_jump_runs %} or code{% endif %}" required data-kbar-input>
                 {# kbar.js fills in the platform's shortcut (Ctrl K or ⌘K) and shows it. #}
                 <kbd class="kbar-hint" data-kbar-hint hidden></kbd>
                 <button type="submit">Go</button>
@@ -105,6 +106,17 @@
       {% block sidebar %}
       {% if request.user.is_authenticated and not nav_hide_sidebar %}
         <aside class="sidebar" id="app-sidebar" tabindex="-1" aria-label="Primary navigation">
+          {% if nav_jump_runs %}
+            {# The top bar has no room for Jump to on phones. #}
+            <form class="kbar side-jump" role="search" aria-label="Jump to {{ nav_jump_target }}" method="get"
+                  action="{% url 'soccer:dashboard_jump_to_match' slug=current_tournament_slug %}">
+              {% if request.method == "GET" %}<input type="hidden" name="next" value="{{ request.get_full_path }}">{% endif %}
+              <span class="kbar-prefix" aria-hidden="true">Jump to</span>
+              <input name="code" type="text" autocomplete="off" placeholder="{{ nav_jump_target }} #"
+                     aria-label="{{ nav_jump_target|capfirst }} number or code" required>
+              <button type="submit">Go</button>
+            </form>
+          {% endif %}
           {% include "_sidebar.html" %}
         </aside>
         <div class="nav-scrim"></div>
