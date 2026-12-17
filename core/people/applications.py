@@ -27,6 +27,7 @@ from django.utils import timezone
 from core.calendar.hours import day_label
 from core.models import Tournament
 from core.models.hours import tournament_tz
+from core.people.accommodation import block_choices
 from core.people.approval import Rejected
 from core.people.approval_models import ApplicationDecision, ApprovalMode
 from core.people.approvers import committee_decides, group_sides, may_move
@@ -419,11 +420,13 @@ def add_role_picks(user, tournament, people, kinds) -> list[Person]:
     dialog's pick list): the roles ``user`` may give (:func:`offered_roles`), pre-ticked by
     :func:`prefilled_roles`; ``role_warnings``, what the pre-ticked roles ask that the person
     falls short of (for the approvers: a fellow volunteer sees no age, English level or
-    qualification value); ``role_idp``, the ids' prefix; and ``accepts``
+    qualification value); ``role_idp``, the ids' prefix; ``block_picks``, the accommodation
+    blocks to pick from (none for a fellow volunteer); and ``accepts``
     (:func:`approval_accepts`: the picker is shown only on a step that accepts). ``kinds`` maps
     each person's pk to how ``user`` decides it; a peer's offer also depends on the person's
     wished sports."""
     offered, defaults = {}, {}
+    blocks = block_choices(tournament)
     prefetch_related_objects(list(people), "qualification_values")
     for person in people:
         kind = kinds[person.pk]
@@ -448,6 +451,7 @@ def add_role_picks(user, tournament, people, kinds) -> list[Person]:
         shown = [] if kind == PEER else [role for role in roles if role.pk in ticked]
         person.role_warnings = role_warnings(person, shown)
         person.role_idp = f"application-{person.pk}-role"
+        person.block_picks = [] if kind == PEER else blocks
         person.accepts = approval_accepts(person, tournament, kind)
     return list(people)
 

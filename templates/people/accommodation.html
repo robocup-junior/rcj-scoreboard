@@ -15,7 +15,7 @@
 {% for alert in alerts %}<div class="alert alert-warning small" role="alert">{{ alert }}</div>{% endfor %}
 
 {% card title="Beds per night" id="accommodation-beds" flush=True %}
-  <p class="card-intro px-3 pt-2">Allocated beds of all beds, for each block and night. Allocated means asked for or confirmed. A block counts the beds of the blocks inside it.</p>
+  <p class="card-intro px-3 pt-2">Taken beds of all beds, for each block and night. A bed is taken once the LOC or the international side confirmed it. A block counts the beds of the blocks inside it.</p>
   {% if ledger.nights %}
   <div class="table-wrap">
     <table class="table table-sm align-middle mb-0">
@@ -70,7 +70,7 @@
           <td data-label="State">
             <span class="pill {{ row.tone }}">{{ row.label }}</span>
             {% if row.full %}<div><span class="pill warn">full on {{ row.full }}</span></div>{% endif %}
-            {% if bed.state == "international" %}<div><small class="text-muted">waits for the LOC</small></div>{% endif %}
+            {% if row.waits %}<div><small class="text-muted">waits for {{ row.waits }}</small></div>{% endif %}
             {% if bed.decided_by and bed.decided_at %}<div><small class="text-muted">{{ bed.decided_by.get_full_name|default:bed.decided_by.email }}, {{ bed.decided_at|date:"j M" }}</small></div>{% endif %}
           </td>
           <td class="text-end stack-actions" data-label="">

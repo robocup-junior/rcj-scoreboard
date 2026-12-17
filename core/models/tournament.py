@@ -201,8 +201,8 @@ class Tournament(models.Model):
         "Total beds per night",
         null=True,
         blank=True,
-        help_text="The real beds: nobody can confirm more on a night, not even the LOC. Empty: "
-        "the beds of the top-level blocks added up.",
+        help_text="The real beds: only the LOC can confirm more on a night, after a warning. "
+        "Empty: the beds of the top-level blocks added up.",
     )
     pending_digest_sent_on = models.DateField(null=True, blank=True)
     external_ref = models.JSONField(default=dict, blank=True)

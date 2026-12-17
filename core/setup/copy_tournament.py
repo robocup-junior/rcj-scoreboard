@@ -648,7 +648,7 @@ def _copy_roles(source, target, leagues, report) -> dict[int, Role]:
                 "permission": role.permission,
                 "is_referee": role.is_referee,
                 "description": role.description,
-                "beds_international_first": role.beds_international_first,
+                "beds_loc_only": role.beds_loc_only,
             },
         )
         roles[role.pk] = copy

@@ -8,6 +8,7 @@ from django.views import View
 from django.views.generic import TemplateView
 
 from core.archive_views import TournamentLockedPostMixin
+from core.calendar.hours import day_label
 from core.forms.accommodation import (
     AccommodationSettingsForm,
     ConfirmForm,
@@ -21,11 +22,12 @@ from core.people.accommodation import (
     MAX_FILE_MB,
     MAX_FILES,
     Ledger,
+    NeedsConfirm,
     Refused,
     State,
     confirm,
     confirm_side,
-    counted_nights,
+    current_nights,
     decline,
     has_proof,
     may_ask,
@@ -52,6 +54,7 @@ from documents.file_serving import serve_file
 STATE_PILLS = {
     State.ASKED: ("mute", "asked"),
     State.CONFIRMED_INTERNATIONAL: ("warn", "confirmed by the international side"),
+    State.CONFIRMED_LOCAL: ("warn", "confirmed by the LOC"),
     State.CONFIRMED: ("ok", "confirmed"),
     State.REWORK: ("warn", "sent back"),
     State.DECLINED: ("danger", "declined"),
@@ -76,12 +79,18 @@ def _tabs(view, active):
     return tab_items(view.request, spec, active, slug=view.tournament.slug)
 
 
-def _said(request, done, name):
+def _waits(ledger, request) -> str:
+    """Whom a bed one side confirmed waits for; empty for any other."""
+    if request.state not in (State.CONFIRMED_LOCAL, State.CONFIRMED_INTERNATIONAL):
+        return ""
+    return "the LOC" if ledger.waits_for(request, Side.LOCAL) else "the international side"
+
+
+def _said(request, done, name, side):
     """Tell the confirmer what :func:`confirm` did."""
-    if done.warning:
-        messages.warning(request, f"{done.warning} You confirmed {name} anyway.")
     if not done.final:
-        messages.success(request, f"Confirmed {name}'s bed. It waits for the LOC.")
+        other = "the international side" if side == Side.LOCAL else "the LOC"
+        messages.success(request, f"Confirmed {name}'s bed. It waits for {other}.")
     elif done.mailed is False:
         messages.warning(request, f"Confirmed {name}'s bed, but the e-mail could not be sent.")
     else:
@@ -119,10 +128,7 @@ class AccommodationView(TournamentLockedPostMixin, BedConfirmersGate, TemplateVi
         for request in ledger.requests:
             tone, label = STATE_PILLS[request.state]
             locked = side != Side.LOCAL and request.state == State.CONFIRMED
-            waits = side == Side.LOCAL and ledger.waits_for_international(request)
-            if waits and request.state == State.ASKED:
-                tone, label = "warn", "waiting for the international side"
-            nights = counted_nights(request)
+            nights = current_nights(request)
             rows.append(
                 {
                     "request": request,
@@ -135,11 +141,18 @@ class AccommodationView(TournamentLockedPostMixin, BedConfirmersGate, TemplateVi
                     "tone": tone,
                     "label": label,
                     "full": night_words(ledger.full_nights(request))
-                    if request.state not in (State.DECLINED, State.CONFIRMED)
+                    if request.state != State.DECLINED
                     else "",
-                    "can_confirm": not (locked or waits) and request.state != State.CONFIRMED,
+                    "waits": _waits(ledger, request),
+                    "can_confirm": not locked
+                    and (
+                        ledger.waits_for(request, side)
+                        or request.state in (State.REWORK, State.DECLINED)
+                    ),
                     "can_decline": not locked and request.state != State.DECLINED,
-                    "can_undo": not locked and request.state != State.ASKED,
+                    "can_undo": not locked
+                    and request.state != State.ASKED
+                    and not (side != Side.LOCAL and request.state == State.CONFIRMED_LOCAL),
                 }
             )
         kwargs.update(
@@ -204,7 +217,7 @@ class AccommodationConfirmView(TournamentLockedPostMixin, BedConfirmersGate, Tem
         form = ConfirmForm(
             tournament=self.tournament,
             blocks=ledger.blocks,
-            initial={"nights": counted_nights(bed), "block": str(ledger.block_of[bed.pk] or "")},
+            initial={"nights": current_nights(bed), "block": str(ledger.block_of[bed.pk] or "")},
         )
         return self.render_to_response(self.get_context_data(bed=bed, ledger=ledger, form=form))
 
@@ -212,12 +225,9 @@ class AccommodationConfirmView(TournamentLockedPostMixin, BedConfirmersGate, Tem
         messages.info(self.request, "This volunteer has not asked for a bed.")
         return redirect(self.url("tournament:accommodation"))
 
-    def get_context_data(self, *, bed, ledger, **kwargs):
+    def get_context_data(self, *, bed, ledger, ask=(), **kwargs):
         block_id = ledger.block_of[bed.pk]
-        full = []
-        if bed.state not in (State.DECLINED, State.CONFIRMED):
-            in_blocks, _ = ledger.over(bed, block_id, counted_nights(bed))
-            full = [f"{name} is full on {', '.join(map(str, over))}." for name, over in in_blocks]
+        local = self.side == Side.LOCAL
         kwargs.update(
             bed=bed,
             roles=roles_label(bed.person),
@@ -226,8 +236,13 @@ class AccommodationConfirmView(TournamentLockedPostMixin, BedConfirmersGate, Tem
             if bed.state in CONFIRMED_STATES and bed.confirmed_nights != bed.nights
             else "",
             block=ledger.names.get(block_id, ""),
-            full=full,
-            waits=self.side == Side.LOCAL and ledger.waits_for_international(bed),
+            full=[]
+            if bed.state == State.CONFIRMED
+            else ledger.over(bed, block_id, current_nights(bed)),
+            local=local,
+            ask=ask,
+            beds_map=_beds_map(ledger, bed) if local and not ask else None,
+            waits=_waits(ledger, bed),
             files=list(bed.files.all()),
             proof=has_proof(bed),
             pill=STATE_PILLS[bed.state],
@@ -257,15 +272,51 @@ class AccommodationConfirmView(TournamentLockedPostMixin, BedConfirmersGate, Tem
                     block=form.block_id,
                     note=data["note"],
                     ledger=ledger,
+                    override=data["override"],
                 )
-                _said(request, done, name)
+                _said(request, done, name, side)
             else:
-                done = confirm(bed, side=side, by=request.user, note=data["note"], ledger=ledger)
-                _said(request, done, name)
+                done = confirm(
+                    bed,
+                    side=side,
+                    by=request.user,
+                    note=data["note"],
+                    ledger=ledger,
+                    override=data["override"],
+                )
+                _said(request, done, name, side)
+        except NeedsConfirm as exc:
+            # Nothing is saved: the same decision again, with the beds over to say yes to.
+            post = request.POST.copy()
+            post["override"] = exc.text
+            form = ConfirmForm(post, tournament=self.tournament, blocks=ledger.blocks)
+            form.is_valid()
+            context = self.get_context_data(bed=bed, ledger=ledger, form=form, ask=exc.lines)
+            return self.render_to_response(context)
         except Refused as exc:
             form.add_error(None, str(exc))
             return self.render_to_response(self.get_context_data(bed=bed, ledger=ledger, form=form))
         return redirect(self.url("tournament:accommodation"))
+
+
+def _beds_map(ledger, bed) -> dict:
+    """What ``js/accommodation_confirm.js`` needs to ask the LOC before ``bed`` goes over the
+    beds, counted as ``Ledger.over`` counts them."""
+    keys = [night.key for night in ledger.nights]
+    held = bed.confirmed_nights if bed.state in CONFIRMED_STATES else []
+    return {
+        "question": f"Confirming {bed.person.full_name}'s bed goes over the beds:",
+        "blocks": {
+            pk: {"name": name, "beds": ledger.beds[pk], "parent": ledger.parent[pk]}
+            for pk, name in ledger.names.items()
+        },
+        "taken": {f"{pk} {key}": ledger.taken[pk, key] for pk in ledger.names for key in keys},
+        "total": {key: ledger.total[key] for key in keys},
+        "totalBeds": ledger.total_beds,
+        "labels": {night.key: day_label(night.day) for night in ledger.nights},
+        "held": {"blocks": ledger.chain(bed.block_id) if held else [], "nights": held},
+        "asIs": {"block": ledger.block_of[bed.pk], "nights": current_nights(bed)},
+    }
 
 
 class AccommodationBlocksView(TournamentLockedPostMixin, CapabilityRequiredMixin, TemplateView):

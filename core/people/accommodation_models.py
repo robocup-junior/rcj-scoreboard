@@ -60,13 +60,16 @@ class AccommodationBlock(models.Model):
 class AccommodationRequest(models.Model):
     """One volunteer's request for a bed: the nights, the proof of travel and the decision.
 
-    The LOC's confirmation is final. A confirmation by the international side waits for the
-    LOC (``CONFIRMED_INTERNATIONAL``). ``block`` is set once the request is confirmed (or a
-    confirmer moves it); before that the volunteer's roles name it."""
+    In the regular approval mode the LOC's confirmation is final. In the international one a bed
+    needs both sides, in either order: the first is ``CONFIRMED_INTERNATIONAL`` or
+    ``CONFIRMED_LOCAL``, the last ``CONFIRMED`` (a role can let the LOC confirm alone). ``block``
+    is set once a side confirmed (or a confirmer moves it); before that the block picked for the
+    volunteer, else their roles name it."""
 
     class State(models.TextChoices):
         ASKED = "asked", "Asked"
         CONFIRMED_INTERNATIONAL = "international", "Confirmed by the international side"
+        CONFIRMED_LOCAL = "loc", "Confirmed by the LOC"
         CONFIRMED = "confirmed", "Confirmed"
         REWORK = "rework", "Sent back"
         DECLINED = "declined", "Declined"
@@ -108,7 +111,7 @@ class AccommodationRequest(models.Model):
         null=True,
         blank=True,
         related_name="+",
-        help_text="Who confirmed (the LOC), declined or sent the request back.",
+        help_text="Who confirmed for the LOC, declined or sent the request back.",
     )
     decided_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

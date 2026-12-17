@@ -1,5 +1,5 @@
 {% load picklist_tags %}
-{# The dialog of an approval that accepts: the roles to give with it. Needs person (role_picks, role_warnings, role_idp of core.people.applications.add_role_picks) and decide_action; the page loads js/dialogs.js. Only the ticked roles are given. An approval that starts a hold has no dialog: it gives no role. #}
+{# The dialog of an approval that accepts: the roles to give with it and, with accommodation on, the block. Needs person (role_picks, role_warnings, role_idp, block_picks of core.people.applications.add_role_picks) and decide_action; the page loads js/dialogs.js. Only the ticked roles are given. An approval that starts a hold has no dialog: it gives no role. #}
 <dialog class="wizard-dialog text-start" id="accept-{{ person.pk }}" aria-labelledby="accept-{{ person.pk }}-title">
   <form method="post" action="{{ decide_action }}">
     {% csrf_token %}
@@ -10,6 +10,7 @@
     {% picklist "roles" person.role_picks|tick_choices selected=person.role_picks|ticked popover="Roles" empty="none" noun="roles selected" submit=False label="Role on acceptance" id=person.role_idp %}
     {% include "people/_role_warnings.html" with warnings=person.role_warnings %}
     <p class="form-text">Only the ticked roles are given. Tick no role and the general acceptance text goes out. A role's own text goes out with that role. A warning never blocks a decision.</p>
+    {% if person.block_picks %}{% include "people/_block_pick.html" with picks=person.block_picks idp=person.role_idp|add:"-block" %}{% endif %}
     <div class="wizard-dialog-actions">
       <button type="button" class="btn" data-close-dialog>Cancel</button>
       <button type="submit" name="decision" value="approve" class="btn btn-primary">Accept</button>
