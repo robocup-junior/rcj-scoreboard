@@ -13,6 +13,10 @@
 
 - New filters and tables must follow docs/DESIGN.md § Filters and tables.
 
+## Dates and times
+
+- Dates and times must follow docs/DESIGN.md § Writing style: month names, the tournament's zone, and the zone named with every time.
+
 ## Code layout
 
 - docs/ARCHITECTURE.md says where code lives. Put a new module in its domain's package, not at the top level of an app.
@@ -31,7 +35,7 @@
 
 ## Text that agents post to GitHub or Prehistoriq
 
-- As an agent, run every text you post to GitHub or Prehistoriq through the writing skill that `p9q writing` names, and follow its instructions. `p9q` is the Prehistoriq command-line tool (CONTRIBUTING.md § Record your check run on Prehistoriq). The rule covers pull request and issue titles and bodies, comments, review comments, replies, the commit messages you push (they end up in the squash commit on `main`), and Prehistoriq reports, shapes and stone answers. No exceptions, not for a one-line reply or an edit of text already posted.
+- As an agent, run every text you post to GitHub or Prehistoriq through the writing skill that `p9q writing` names, and follow its instructions. `p9q` is the Prehistoriq command-line tool (CONTRIBUTING.md § Record your check run on Prehistoriq). The rule covers pull request and issue titles and bodies, comments, review comments, replies, the commit messages you push (they end up on `main`), and Prehistoriq reports, shapes and stone answers. No exceptions, not for a one-line reply or an edit of text already posted.
 - If the writing check cannot run, post nothing, even where `p9q` allows posting the text marked `unavailable`. Stop and tell the person who gave you the task, with the setup fix that `p9q` suggests. Unchecked text does not go where people are expected to read it.
 
 ## Tests in a feature PR
