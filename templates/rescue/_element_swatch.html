@@ -1,0 +1,2 @@
+{# A type's look: its colour with its icon or characters. Needs colour, icon_html, icon_text. #}
+<span class="d-inline-flex align-items-center justify-content-center rounded" style="width:1.75rem;height:1.75rem;background:{{ colour }};color:#fff;font-size:.8rem;line-height:1" aria-hidden="true">{% if icon_html %}<span class="d-inline-flex" style="width:1.1rem;height:1.1rem">{{ icon_html }}</span>{% else %}{{ icon_text }}{% endif %}</span>

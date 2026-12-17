@@ -17,8 +17,10 @@
 {% block tournament_content %}
 {% if "league.configure" in caps %}
 <p class="muted">
-  How runs count (best N, sum or normalized mean), which rounds and the Overall ranking are public
-  and the weight of this stage in the Overall ranking are set on the <a href="{% url 'rescue:ranking_runs' slug=tournament.slug %}?sport=rescue">Ranking page</a>.
+  How runs count (best N, sum or normalized mean) and which rounds and the Overall ranking are public
+  are set on the <a href="{% url 'rescue:ranking_runs' slug=tournament.slug %}?sport=rescue">Ranking page</a>;
+  the weight of this stage in the Overall ranking is set in the league's
+  <a href="{% url 'rescue:ranking_graph' slug=tournament.slug %}">scoring graph</a>.
 </p>
 {% endif %}
 

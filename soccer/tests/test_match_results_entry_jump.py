@@ -154,3 +154,36 @@ def test_grid_has_the_topbar_box_and_its_own_field_and_both_open_the_popup(
     assert f'data-popup-url="{template}"' in topbar
     assert content.count(f'data-popup-url="{template}"') == 2  # top-bar box + in-page field
     assert 'id="mre-jump-code"' in content
+
+
+@pytest.mark.parametrize("kind", ["line", "maze", "simulation"])
+def test_jump_opens_the_judge_screen_for_the_run_type(host_client, tournament, kind):
+    from rescue.tests.factories import RescueRunFactory
+    from rescue.tests.views_helpers import _judge_url, _run_stage
+
+    stage = _run_stage(tournament, stage_type=kind)
+    run = RescueRunFactory(stage=stage, **({"map": None} if kind == "simulation" else {}))
+    response = _jump(host_client, tournament, code=f"#{run.number}")
+    assert response["Location"] == _judge_url(stage, run)
+
+
+@pytest.mark.parametrize("field", ["number", "code"])
+def test_judge_can_only_jump_to_their_own_runs(client, tournament, stage, field):
+    from rescue.models import RunPerson
+    from rescue.tests.factories import RescueRunFactory
+    from rescue.tests.views_helpers import _judge_url, _run_stage, _staff
+
+    judge = _staff(tournament, "rescue.judge")
+    rescue = _run_stage(tournament)
+    seated, other = RescueRunFactory.create_batch(2, stage=rescue)
+    RunPerson.objects.create(run=seated, user=judge)
+    match = MatchFactory(stage=stage)
+    client.force_login(judge)
+
+    def jump_to(run):
+        return _jump(client, tournament, code=str(getattr(run, field)).lower())["Location"]
+
+    assert jump_to(seated) == _judge_url(rescue, seated)
+    dashboard = reverse("tournament:dashboard", args=[tournament.slug])
+    assert jump_to(other) == dashboard
+    assert _jump(client, tournament, code=match.number)["Location"] == dashboard
