@@ -186,7 +186,7 @@ class ScreensView(_ScopedMixin, TemplateView):
                 ),
             ],
             open_groups=self.request.GET.get("open") == "groups",
-            public_count=len(public_displays(tournament)),
+            public_count=len(public_displays(tournament, ready)),
             ready_tickable=any(r.can_tick for r in ready),
             ready_locked=any(not r.can_tick for r in ready),
             can_edit=not tournament.is_archived,
@@ -194,24 +194,35 @@ class ScreensView(_ScopedMixin, TemplateView):
         )
 
 
-class _RowMixin(TournamentLockedPostMixin, _ScopedMixin, FormPageMixin, UniqueRaceMixin):
-    """One of the Displays page's rows: a TV, a TV group or a display."""
+# Where a change lands on the Displays page: the card of its row; a TV group opens the fold.
+_LANDING = {
+    ScreenConfig: "#step-displays",
+    Screen: "#step-tvs",
+    ScreenGroup: "?open=groups#tv-groups",
+}
+
+
+class _RowScope(_ScopedMixin):
+    """A view of one row of the Displays page: the caller's rows of its model, and back to the
+    row's card after a change."""
 
     noun = ""
-    anchor = ""  # the card of the Displays page the change lands on
-    open_groups = False  # land on the Displays page with the TV groups fold open
-    integrity_error_field = "name"
-    integrity_error_message = "This name is already taken. Try a different one."
 
     def get_queryset(self):
         return self.scope.rows(self.model)
 
+    def get_success_url(self):
+        return self.url("tournament:screens") + _LANDING[self.model]
+
+
+class _RowMixin(TournamentLockedPostMixin, _RowScope, FormPageMixin, UniqueRaceMixin):
+    """One of the Displays page's rows: a TV, a TV group or a display."""
+
+    integrity_error_field = "name"
+    integrity_error_message = "This name is already taken. Try a different one."
+
     def get_form_kwargs(self):
         return {**super().get_form_kwargs(), "tournament": self.tournament, "scope": self.scope}
-
-    def get_success_url(self):
-        query = "?open=groups" if self.open_groups else ""
-        return self.url("tournament:screens") + query + self.anchor
 
 
 class _CreateMixin(_RowMixin):
@@ -240,18 +251,7 @@ class _UpdateMixin(_RowMixin):
         return response
 
 
-class _DeleteView(_ScopedMixin, ConfirmDeleteView):
-    noun = ""
-    anchor = ""
-    open_groups = False
-
-    def get_queryset(self):
-        return self.scope.rows(self.model)
-
-    def get_success_url(self):
-        query = "?open=groups" if self.open_groups else ""
-        return self.url("tournament:screens") + query + self.anchor
-
+class _DeleteView(_RowScope, ConfirmDeleteView):
     def get_confirm_heading(self):
         return f"Delete the {self.noun} {self.object.name}?"
 
@@ -310,7 +310,6 @@ class _ConfigPreviewMixin:
 
 
 class ScreenConfigCreateView(_ConfigPreviewMixin, _CreateMixin, CreateView):
-    anchor = "#step-displays"
     model = ScreenConfig
     form_class = ScreenConfigForm
     noun = "display"
@@ -322,14 +321,12 @@ class ScreenConfigCreateView(_ConfigPreviewMixin, _CreateMixin, CreateView):
 
 
 class ScreenConfigUpdateView(_ConfigPreviewMixin, _UpdateMixin, UpdateView):
-    anchor = "#step-displays"
     model = ScreenConfig
     form_class = ScreenConfigForm
     noun = "display"
 
 
 class ScreenConfigDeleteView(_DeleteView):
-    anchor = "#step-displays"
     model = ScreenConfig
     noun = "display"
 
@@ -338,26 +335,20 @@ class ScreenConfigDeleteView(_DeleteView):
 
 
 class ScreenGroupCreateView(_CreateMixin, CreateView):
-    open_groups = True
     template_name = "screens/group_form.html"
-    anchor = "#tv-groups"
     model = ScreenGroup
     form_class = ScreenGroupForm
     noun = "TV group"
 
 
 class ScreenGroupUpdateView(_UpdateMixin, UpdateView):
-    open_groups = True
     template_name = "screens/group_form.html"
-    anchor = "#tv-groups"
     model = ScreenGroup
     form_class = ScreenGroupForm
     noun = "TV group"
 
 
 class ScreenGroupDeleteView(_DeleteView):
-    open_groups = True
-    anchor = "#tv-groups"
     model = ScreenGroup
     noun = "TV group"
 
@@ -366,7 +357,6 @@ class ScreenGroupDeleteView(_DeleteView):
 
 
 class ScreenCreateView(_CreateMixin, CreateView):
-    anchor = "#step-tvs"
     model = Screen
     form_class = ScreenForm
     template_name = "screens/tv_form.html"
@@ -374,7 +364,6 @@ class ScreenCreateView(_CreateMixin, CreateView):
 
 
 class ScreenUpdateView(_UpdateMixin, UpdateView):
-    anchor = "#step-tvs"
     model = Screen
     form_class = ScreenForm
     template_name = "screens/tv_form.html"
@@ -382,7 +371,6 @@ class ScreenUpdateView(_UpdateMixin, UpdateView):
 
 
 class ScreenDeleteView(_DeleteView):
-    anchor = "#step-tvs"
     model = Screen
     noun = "TV"
 

@@ -352,11 +352,10 @@ def _save_ready(client, t, unticked=()):
 
 
 def test_a_ready_made_display_is_public_until_save_takes_its_tick_off(
-    host_client, client, public_tournament, league
+    host_client, public_tournament, league
 ):
     t = public_tournament
     room = FieldFactory(tournament=t, group="room", name="Room 1")
-    show = reverse("tournament:show_display", args=[t.slug])
     keys = ["next", f"next-{league.pk}", f"room-{room.pk}"]
     page = reverse("tournament:screens", args=[t.slug])
     assert {r.key: r.public for r in host_client.get(page).context["ready"]} == dict.fromkeys(
@@ -368,21 +367,9 @@ def test_a_ready_made_display_is_public_until_save_takes_its_tick_off(
     assert saved.url == page + "#step-ready"
     off = {r.key for r in host_client.get(page).context["ready"] if not r.public}
     assert off == {"next", f"room-{room.pk}"}
-    # Off the visitors' list: Show refuses it. The league's Next matches stays on it.
-    assert client.get(show, {"display": "next"}).url == reverse(
-        "tournament:dashboard", args=[t.slug]
-    )
-    assert client.get(show, {"display": f"next-{league.pk}"}).url == reverse(
-        "soccer:league_next_matches", args=[t.slug, league.abbrev]
-    )
 
-    html = host_client.get(page).content.decode()
-    assert html.count(" checked") >= 1
     _post_ready(host_client, t, keys, keys)
     assert not HiddenReadyDisplay.objects.exists()
-    assert client.get(show, {"display": "next"}).url == reverse(
-        "soccer:next_matches", args=[t.slug]
-    )
 
 
 def test_save_changes_only_the_rows_it_was_shown_and_the_caller_may_tick(

@@ -213,28 +213,8 @@ _LINKED_PUBLIC_VIEW = (
 # The public Displays card: a pick list and Show (a GET form to tournament:show_display), which the
 # crawl does not follow. Next matches is one of what a visitor may pick there (Shape 28, must-have 6).
 _DISPLAYS_CARD = (
-    tuple(
-        f"{caller}-public"
-        for caller in (
-            "anon",
-            "assigned_referee",
-            "foreign_admin",
-            "inactive_host",
-            "inactive_superuser",
-            "referee",
-            "viewer",
-            "reviewer_row",
-            "rescue.judge",
-            "rescue.inspector",
-            "rescue.interviewer",
-            "rescue.reviewer",
-            "soccer.inspector",
-            "soccer.interviewer",
-            "soccer.reviewer",
-            "onstage.judge",
-            "onstage.reviewer",
-        )
-    ),
+    # The public world's visitors and below-committee callers; a scorer is on the staff dashboard.
+    tuple(c for c in _PUBLIC_LEAGUE_CALLERS if c.endswith("-public") and c != "scorer-public"),
     "the Displays card's links to Next matches became a pick list and Show, a GET form the crawl "
     "does not follow (Shape 28, must-have 6); organizers reach them on the Displays page",
 )

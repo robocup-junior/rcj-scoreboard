@@ -146,7 +146,6 @@ class ScreenForm(_TournamentForm):
         if not self.scope.groups.exists():
             # No TV group to follow: the one choice is hidden and the TV shows its own displays.
             self.fields["shows"].widget = forms.HiddenInput()
-            self.fields["shows"].initial = "own"
 
     def clean(self):
         data = super().clean()

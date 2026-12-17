@@ -7,7 +7,6 @@ tick; ``HiddenReadyDisplay`` rows hold the ones that are off, so a new room or l
 
 from dataclasses import dataclass
 from typing import NamedTuple
-from urllib.parse import urlencode
 
 from django.urls import reverse
 
@@ -35,8 +34,9 @@ class ReadyDisplay:
 
 def display_path(slug: str, config) -> str:
     """The venue screen address of a saved display: what a visitor's Show opens."""
-    query = Setting.from_config(config).query()
-    return reverse("tournament:venue_screen", kwargs={"slug": slug}) + "?" + urlencode(query)
+    return reverse(
+        "tournament:venue_screen", kwargs={"slug": slug}, query=Setting.from_config(config).query()
+    )
 
 
 def ready_displays(tournament) -> list[ReadyDisplay]:
@@ -82,9 +82,7 @@ def ready_displays(tournament) -> list[ReadyDisplay]:
                 ROOM_DOORS,
                 room.name,
                 "Its interviews, now and next",
-                reverse("tournament:venue_screen", kwargs={"slug": slug})
-                + "?"
-                + urlencode({"room": room.pk}),
+                reverse("tournament:venue_screen", kwargs={"slug": slug}, query={"room": room.pk}),
                 key not in hidden,
                 everything,
             )
@@ -99,8 +97,8 @@ class PublicDisplay(NamedTuple):
     path: str
 
 
-def public_displays(tournament) -> list[PublicDisplay]:
-    """What a visitor may pick: the public saved displays, then the public ready-made ones. A
+def public_displays(tournament, ready=None) -> list[PublicDisplay]:
+    """What a visitor may pick (``ready``: the page's ``ready_displays`` rows, when it has them): the public saved displays, then the public ready-made ones. A
     display whose leagues were all deleted shows nothing, so it is left out. A room door is left
     out while its room has no public interview: the door hides the room's name then, because the
     room might only be known to staff (``core.calendar.screen.interview_door``)."""
@@ -117,7 +115,7 @@ def public_displays(tournament) -> list[PublicDisplay]:
             )
     # Rooms with a public interview, read only when a room door is public.
     rooms: set[int] | None = None
-    for row in ready_displays(tournament):
+    for row in ready_displays(tournament) if ready is None else ready:
         if not row.public:
             continue
         if row.group == ROOM_DOORS:
