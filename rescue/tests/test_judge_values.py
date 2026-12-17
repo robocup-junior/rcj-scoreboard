@@ -1,5 +1,5 @@
 """Judge input to run values: each row source, map and judge fields, limits, the element types an
-XX
+organizer adds and the controls' rules."""
 
 import copy
 import json

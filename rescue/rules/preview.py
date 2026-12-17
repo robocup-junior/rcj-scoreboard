@@ -6,8 +6,8 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from core.rule_graph.evaluate import NodeError, from_json
-from rescue.models import RescueMap, RescueRun
 from rescue.judge import log as judge_log
+from rescue.models import RescueMap, RescueRun
 from rescue.rules.layout import model as layout_model
 from rescue.rules.service import NoRuleSet, compute, score_log, stored_payload
 from rescue.run_writes import InvalidJudgeLog
