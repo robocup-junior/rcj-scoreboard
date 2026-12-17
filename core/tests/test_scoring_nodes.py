@@ -483,6 +483,9 @@ def test_palette_holds_only_the_scope_of_the_graph():
     assert "scores" in doc["linkTypes"]
     assert list(line["linkTypes"]) == ["number", "yesno", "number_rows", "yesno_rows"]
     assert list(doc["linkTypes"])[-1] == "scores"  # the legend ends with the judges' scores
+    assert (
+        "number_rows" in doc["linkTypes"] and "yesno_rows" not in doc["linkTypes"]
+    )  # nothing there gives it
     assert "scores" not in line["linkTypes"] and "assessed" not in line["types"]
     assert "Overall" not in line["groups"] and "Combine judges" in doc["groups"]
 

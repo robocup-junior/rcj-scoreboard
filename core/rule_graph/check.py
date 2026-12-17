@@ -132,7 +132,7 @@ def port_kinds(graph: dict, rows: list[str]) -> dict[str, dict[str, list[str]]]:
     through: set[str] = set()  # nodes whose outputs follow their inputs
     for i, n in nodes.items():
         spec, kind = NODE_TYPES[n["type"]], n["type"]
-        passing = spec.kind == "calc" and kind not in _COLUMN_IN + _SCALAR_ONLY + COMBINE_TYPES
+        passing = spec.kind == "calc" and kind not in _REDUCERS + _SCALAR_ONLY + COMBINE_TYPES
         if passing:
             through.add(i)
         for p in ports[i].values():
@@ -146,10 +146,8 @@ def port_kinds(graph: dict, rows: list[str]) -> dict[str, dict[str, list[str]]]:
                     if kind in _SCALAR_ONLY or spec.kind == "final"
                     else both
                 )
-            elif kind in ("sum", "product", "count_yes") or spec.kind == "input":
+            elif spec.kind == "input":
                 fixed = {ONE}
-            elif kind in _COLUMN_IN:
-                fixed = {ROWS}
             else:
                 fixed = both if passing else {ONE}
             form[i, p.id] = frozenset(fixed)
@@ -161,14 +159,6 @@ def port_kinds(graph: dict, rows: list[str]) -> dict[str, dict[str, list[str]]]:
         if pa and pb and pa.dir == "out" and pb.dir == "in":
             carries = pa.shape == "row" or a["node"] in row_ids
             links.append((a["node"], pa.id, b["node"], pb.id, ROWS if carries else ONE))
-    # A full input that gets one value from every link is a one-value input.
-    held: dict[tuple[str, str], list[str]] = {}
-    for _fn, _fp, tn, tp, how in links:
-        held.setdefault((tn, tp), []).append(how)
-    for (tn, tp), hows in held.items():
-        limit = ports[tn][tp].max
-        if limit is not None and len(hows) >= limit and ROWS not in hows and form[tn, tp] & {ONE}:
-            form[tn, tp] = frozenset((ONE,))
     near: dict[str, set[str]] = {}  # the pass-through nodes a node's forms can change
     for fn, _fp, tn, _tp, _how in links:
         near.setdefault(fn, set()).add(tn)
@@ -195,6 +185,24 @@ def port_kinds(graph: dict, rows: list[str]) -> dict[str, dict[str, list[str]]]:
         ):  # the input it feeds says what this output may be
             wanted[i, fp] = wanted.get((i, fp), both) & form[tn, tp]
         moved = False
+        held: dict[tuple, list] = {}
+        for link in into.get(i, ()):
+            held.setdefault((i, link[3]), []).append(link)
+        for (
+            q,
+            got,
+        ) in (
+            held.items()
+        ):  # a full input fed only by outputs that are one value is a one-value input
+            limit = ports[i][q[1]].max
+            if (
+                limit is not None
+                and len(got) >= limit
+                and all(form[g[0], g[1]] == {ONE} for g in got)
+            ):
+                new = form[q] & {ONE}
+                if new and new != form[q]:
+                    form[q], moved = new, True
         for o in outs:
             new = form[o] & wanted.get(o, both)
             if new and new != form[o]:
@@ -737,7 +745,8 @@ _FRAC_FROM = {
     "add": None, "subtract": None, "multiply": None, "min": None, "max": None, "sum": None,
     "product": None, "running_sum": None, "if": ("then", "else"), "power": ("base",),
 }  # fmt: skip
-_COLUMN_IN = ("sum", "product", "count_yes", "running_count", "running_sum")
+_REDUCERS = ("sum", "product", "count_yes")  # take a column, give one value
+_COLUMN_IN = (*_REDUCERS, "running_count", "running_sum")  # take a column
 
 
 def _decimals(value) -> bool:

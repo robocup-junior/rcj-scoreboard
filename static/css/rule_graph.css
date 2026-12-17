@@ -92,8 +92,7 @@ tr.rg-changed { outline: 0; }
 .rg-link-x { position: absolute; z-index: 3; width: 20px; height: 20px; margin: -10px 0 0 -10px; padding: 0; border: 1px solid var(--line-2); border-radius: 50%; background: var(--surface); color: var(--danger); font: 600 15px/1 sans-serif; cursor: pointer; box-shadow: 0 1px 3px rgb(44 26 16 / 20%); }
 .rg-link-x:hover { background: var(--danger-soft); }
 .rg-port.is-dim { opacity: .3; }
-.rg-port.is-ok .rg-dot svg { visibility: hidden; }
-.rg-port.is-ok .rg-dot { background: var(--ok); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ok) 35%, transparent); }
+.rg-port.is-ok .rg-dot { box-shadow: 0 0 0 4px color-mix(in srgb, var(--ok) 35%, transparent); }
 .rg-hint { min-height: 1.5em; margin: 6px 0 0; font-size: 12.5px; color: var(--ink-2); }
 .rg-hint.is-bad { color: var(--danger); font-weight: 600; }
 #rg-problems-card[hidden] { display: none; }

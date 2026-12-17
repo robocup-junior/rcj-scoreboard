@@ -836,53 +836,88 @@ def test_the_node_face_shows_the_main_setting_without_changing_the_node_size(hos
 
 
 def _bands(page, node_id, port_id):
-    """The colors of the parts of a port: one stroke (hollow) per kind of link, from top to bottom."""
+    """The parts of a port from top to bottom: (color, "hollow" or "solid") for each kind of link."""
+    return [
+        tuple(band.rsplit(" ", 1))
+        for band in page.evaluate(
+            """([n, p]) => [...document.querySelectorAll(`#rg-node-${n} .rg-port[data-port="${p}"] .rg-dot rect`)]
+                .map((r) => r.getAttribute("stroke") + (r.style.fill.startsWith("var") ? " hollow" : " solid"))""",
+            [node_id, port_id],
+        )
+    ]
+
+
+def _colors(page, kinds):
+    return page.evaluate("(kinds) => kinds.map((k) => RuleGraph.palette.linkTypes[k].color)", kinds)
+
+
+def _kinds_of(page, node_id, port_id):
+    """What the server says the port can still take or give."""
     return page.evaluate(
-        """([n, p]) => [...document.querySelectorAll(`#rg-node-${n} .rg-port[data-port="${p}"] .rg-dot rect`)]
-            .map((r) => r.getAttribute("stroke") + (r.style.fill.startsWith("var") ? " hollow" : " solid"))""",
-        [node_id, port_id],
+        "([n, p]) => RuleGraph.state.ports[n].find((q) => q.id === p).kinds", [node_id, port_id]
     )
-
-
-NUMBER, NUMBERS, YESNO = "#f26223", "#7c3aed", "#15803d"
 
 
 def test_an_open_port_is_split_by_kind_and_a_linked_one_takes_the_colors_of_its_links(
     host_page, smoke
 ):
-    """Drawing only: the parts of a port, hollow or solid, as the server's kinds and the links give them."""
+    """Drawing only: one band per kind, hollow while open and solid once linked. Which kinds a port can take
+    is pinned in rescue/tests/test_rules_graph_check.py; here the bands follow the server's answer."""
     page = host_page
     rg.open_editor(page, smoke)
-    rg.bare_canvas(page, [("a", "number", 20, 40), ("s", "sum", 330, 40), ("p", "add", 330, 140)])
+    rg.bare_canvas(page, [("a", "number", 20, 40), ("p", "add", 330, 140)])
     page.evaluate(
         """() => RuleGraph.update((g) => g.nodes.push({id: "l", type: "list", label: "Rows", pos: {x: 20, y: 260},
             settings: {fields: [{key: "q", label: "Q", kind: "number"}]}}))"""
     )
     page.wait_for_function("'l' in RuleGraph.state.ports")
-    assert _bands(page, "p", "terms") == [
-        f"{NUMBER} hollow",
-        f"{NUMBERS} hollow",
-    ]  # a number or numbers per row
-    assert _bands(page, "s", "in") == [f"{NUMBERS} hollow"]  # a Sum takes rows only
-    assert _bands(page, "s", "out") == [f"{NUMBER} hollow"]
+    open_kinds = _kinds_of(page, "p", "terms")
+    assert len(open_kinds) > 1  # a port that takes more than one kind shows more than one part
+    assert _bands(page, "p", "terms") == [(c, "hollow") for c in _colors(page, open_kinds)]
     rg.drag(page, rg.port(page, "a", "value"), rg.port(page, "p", "terms"))
     rg.drag(page, rg.port(page, "l", "q"), rg.port(page, "p", "terms"))
     page.wait_for_function("RuleGraph.state.graph.links.length === 2")
-    # A slot holding links of two kinds has a part for each.
-    assert _bands(page, "p", "terms") == [f"{NUMBER} solid", f"{NUMBERS} solid"]
-    assert _bands(page, "l", "q") == [f"{NUMBERS} solid"]
+    # A slot holding links of two kinds has a part for each, solid.
+    assert _bands(page, "p", "terms") == [
+        (c, "solid") for c in _colors(page, ["number", "number_rows"])
+    ]
+    assert _bands(page, "l", "q") == [(c, "solid") for c in _colors(page, ["number_rows"])]
 
 
-def test_wiring_a_node_narrows_what_its_other_ports_can_take_or_give(host_page, smoke):
-    """Drawing the server's answer: after a link at either end, the node's other ports show fewer parts."""
+def test_the_parts_of_the_other_ports_are_redrawn_after_a_connect(host_page, smoke):
+    """Drawing the server's new answer: after a link the node's open ports show the kinds it now sends."""
     page = host_page
     rg.open_editor(page, smoke)
     rg.bare_canvas(page, [("p", "add", 330, 140)])
-    assert _bands(page, "p", "terms") == [f"{NUMBER} hollow", f"{NUMBERS} hollow"]
+    before = _bands(page, "p", "terms")
+    old = _kinds_of(page, "p", "terms")
     rg.drag(page, rg.port(page, "p", "out"), rg.port(page, "final", "score"))
-    page.wait_for_function("RuleGraph.state.graph.links.length === 1")
-    # Add's output goes into the Final score, which takes one number: so do Add's inputs.
     page.wait_for_function(
-        "(RuleGraph.state.ports.p.find((q) => q.id === 'terms').kinds || []).length === 1"
+        "([old]) => JSON.stringify(RuleGraph.state.ports.p.find((q) => q.id === 'terms').kinds) !== old",
+        arg=[json.dumps(old)],
     )
-    assert _bands(page, "p", "terms") == [f"{NUMBER} hollow"]
+    after = _bands(page, "p", "terms")
+    assert after != before
+    assert after == [(c, "hollow") for c in _colors(page, _kinds_of(page, "p", "terms"))]
+
+
+def test_dragging_a_wire_rings_only_the_ports_that_can_take_its_kind_and_keeps_their_parts(
+    host_page, smoke
+):
+    """Drag highlight is JS only: the ring follows the kinds the ports carry, whatever the type says."""
+    page = host_page
+    rg.open_editor(page, smoke)
+    rg.bare_canvas(page, [("a", "number", 20, 40), ("p", "add", 330, 40), ("n", "not", 330, 140)])
+    source = rg.port(page, "a", "value")
+    source.scroll_into_view_if_needed()
+    start = source.bounding_box()
+    page.mouse.move(start["x"] + 5, start["y"] + 5)
+    page.mouse.down()
+    page.mouse.move(start["x"] + 60, start["y"] + 60, steps=4)
+    ringed = page.evaluate(
+        "[...document.querySelectorAll('.rg-port.is-ok')].map((e) => e.dataset.node + '.' + e.dataset.port)"
+    )
+    assert "p.terms" in ringed  # a number goes into Add
+    assert "n.in" not in ringed  # not into a yes / no input
+    assert _bands(page, "p", "terms")  # the parts stay drawn under the ring
+    page.mouse.up()

@@ -460,6 +460,22 @@ def can_connect(graph, from_node, from_port, to_node, to_port) -> tuple[bool, st
     return True, ""
 
 
+def _row_kinds(types: dict) -> set[str]:
+    """The per-row kinds a graph of these node types can produce: a column comes out of a port that says so
+    (a rubric's per-question output) or of a List (any field kind); a node that follows its inputs then
+    carries it on, and gives yes / no per row only when a node of these types makes a yes / no from its inputs."""
+    sources = {p["type"] for t in types.values() for p in t["ports"] if p.get("shape") == "row"}
+    if "list" in types:
+        sources |= {"number", "yesno"}
+    if not sources:
+        return set()
+    makes_yesno = any(
+        t["kind"] == "calc" and any(p["dir"] == "out" and p["type"] == "yesno" for p in t["ports"])
+        for t in types.values()
+    )
+    return {"number_rows"} | ({"yesno_rows"} if "yesno" in sources or makes_yesno else set())
+
+
 def describe(scope=None) -> dict:
     """JSON for the palette: the types, groups and link types of ``scope`` (everything when ``None``)."""
     from core.rule_graph.node_help import (
@@ -481,7 +497,7 @@ def describe(scope=None) -> dict:
         if scope is None or scope in t.scopes
     }
     wires = {p["type"] for t in types.values() for p in t["ports"]}
-    wires |= {f"{t}_rows" for t in ("number", "yesno") if t in wires}  # a column carries either
+    wires |= _row_kinds(types)
     return {
         "types": types,
         "groups": [g for g in GROUPS if any(t["group"] == g for t in types.values())],

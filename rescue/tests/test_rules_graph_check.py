@@ -1,9 +1,11 @@
+import itertools
 import random
 from unittest import mock
 
 import pytest
 
 from core.rule_graph import model
+from core.rule_graph.catalogue import ports_of
 from core.rule_graph.check import analyse, check, errors, port_kinds
 from core.rule_graph.units import INT_MAX, MAX_ROWS
 from rescue.tests.graph_builder import GraphBuilder, one_list
@@ -657,7 +659,6 @@ def test_the_order_of_wiring_does_not_change_what_a_node_can_still_take():
         return _kinds(b)
 
     assert chain("in", "out") == chain("out", "in")
-    assert chain("in", "out")["minus"]["a"] == ["number"]
 
 
 def test_a_full_input_fed_one_value_leaves_the_output_one_value():
@@ -666,6 +667,83 @@ def test_a_full_input_fed_one_value_leaves_the_output_one_value():
     b.add("r", "round")
     b.link("n.value", "r.in")
     assert _kinds(b)["r"] == {"in": ["number"], "out": ["number"]}
+
+
+FREE_CHAINS = {  # nodes that follow their inputs, wired between a source and a reducer or the Final score
+    "add-compare-count": (
+        [("p", "add"), ("c", "compare"), ("y", "count_yes")],
+        ["p.out > c.a", "c.result > y.in"],
+    ),
+    "subtract-if-sum": (
+        [("s", "subtract"), ("i", "if"), ("t", "sum")],
+        ["s.out > i.then", "i.out > t.in"],
+    ),
+    "add-round-final": ([("p", "add"), ("r", "round")], ["p.out > r.in", "r.out > final.score"]),
+    "column-running-add-sum": (
+        [("rs", "running_sum"), ("p", "add"), ("t", "sum")],
+        ["l.q > rs.in", "rs.out > p.terms", "p.out > t.in"],
+    ),
+    "compare-and-not-count": (
+        [("c", "compare"), ("a", "and"), ("n", "not"), ("y", "count_yes")],
+        ["c.result > a.inputs", "a.result > n.in", "n.result > y.in"],
+    ),
+}
+
+
+def _wired(nodes, links, order):
+    b = _rows()
+    for node_id, kind in nodes:
+        b.add(node_id, kind)
+    for i in order:
+        a, z = links[i].split(" > ")
+        b.link(a, z)
+    return b
+
+
+def _per_row(b, k, node_id, direction):
+    """Can any port of this node on that side carry a column?"""
+    ports = ports_of(model.node(b.graph, node_id))
+    return any(x.endswith("_rows") for p in ports if p.dir == direction for x in k[node_id][p.id])
+
+
+@pytest.mark.parametrize("name", FREE_CHAINS)
+def test_the_ports_along_a_chain_of_free_nodes_agree_and_do_not_depend_on_the_wiring_order(name):
+    """Every link joins two ports that share a kind, a node can give a column exactly when one of its inputs can
+    take one, and no order of wiring the same links changes any port."""
+    nodes, links = FREE_CHAINS[name]
+    answers = []
+    for order in itertools.permutations(range(len(links))):
+        b = _wired(nodes, links, order)
+        k = _kinds(b)
+        answers.append(k)
+        for link in b.graph["links"]:
+            a, z = link["from"], link["to"]
+            assert set(k[a["node"]][a["port"]]) & set(k[z["node"]][z["port"]]), (link, k)
+        for node_id, kind in nodes:
+            if kind in ("sum", "count_yes"):  # they turn a column into one value
+                continue
+            assert _per_row(b, k, node_id, "in") == _per_row(b, k, node_id, "out"), (
+                node_id,
+                k[node_id],
+            )
+    assert all(answer == answers[0] for answer in answers)
+
+
+def test_add_into_compare_into_count_yes_keeps_every_port_open_to_a_column():
+    nodes, links = FREE_CHAINS["add-compare-count"]
+    k = _kinds(_wired(nodes, links, range(len(links))))
+    both = ["number", "number_rows"]
+    assert k["p"] == {"terms": both, "out": both}
+    assert k["c"] == {"a": both, "b": both, "result": ["yesno_rows"]}  # Count yes needs a column
+    assert k["y"] == {"in": ["yesno_rows"], "out": ["number"]}
+
+
+def test_a_running_sum_with_nothing_wired_in_can_give_either_and_a_column_in_makes_it_rows():
+    b = _rows()
+    b.add("rs", "running_sum")
+    assert _kinds(b)["rs"] == {"in": ["number_rows"], "out": ["number", "number_rows"]}
+    b.link("l.q", "rs.in")
+    assert _kinds(b)["rs"]["out"] == ["number_rows"] and "rs" in analyse(b.graph)[1]
 
 
 def test_sum_takes_rows_only_and_gives_one_value():

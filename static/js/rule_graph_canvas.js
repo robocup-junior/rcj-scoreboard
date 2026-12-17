@@ -19,7 +19,7 @@
 // inside the content layer of [data-rg-canvas]:
 //   .rg-node#rg-node-<id>     role=group, tabindex=0, data-rg-kind=node, data-rg-id; aria-current when
 //                             selected; head .rg-node-head
-//   .rg-port[data-node][data-port][data-dir][data-type]   button inside the node, with a .rg-dot
+//   .rg-port[data-node][data-port][data-dir][data-type][data-kinds]   button inside the node, with a .rg-dot
 //   g.rg-link#rg-link-<id>    role=button, tabindex=0, aria-pressed=selected, data-rg-kind=link, data-rg-id; a selected
 //                             link has a button.rg-link-x (×) on it, just past its middle
 //   #rg-hint                  the live region beside the canvas: why a wire was refused
@@ -151,6 +151,7 @@
     button.dataset.port = port.id;
     button.dataset.dir = port.dir;
     button.dataset.type = port.type;
+    button.dataset.kinds = (port.kinds && port.kinds.length ? port.kinds : [port.type]).join(" "); // what it can still take or give
     var key = (port.dir === "out" ? ">" : "") + node.id + "\n" + port.id;
     var count = used[key] || 0;
     var kinds = kindsOf(used, key, port);
@@ -567,14 +568,15 @@
 
   function portInfo(button) {
     var d = button.dataset;
-    return { node: d.node, port: d.port, dir: d.dir, type: d.type, el: button };
+    return { node: d.node, port: d.port, dir: d.dir, type: d.type, kinds: (d.kinds || d.type).split(" "), el: button };
   }
 
   function dim(src) {
     Array.prototype.forEach.call(inner.querySelectorAll(".rg-port"), function (button) {
       if (button === src.el) return;
-      var ok = button.dataset.dir !== src.dir && button.dataset.type === src.type && button.dataset.node !== src.node &&
-        button.classList.contains("has-room"); // a full port fades
+      var shared = (button.dataset.kinds || button.dataset.type).split(" ").some(function (kind) { return src.kinds.indexOf(kind) !== -1; });
+      var ok = button.dataset.dir !== src.dir && shared && button.dataset.node !== src.node &&
+        button.classList.contains("has-room"); // a port of another kind, or a full one, fades
       button.classList.toggle("is-ok", ok);
       button.classList.toggle("is-dim", !ok);
     });
