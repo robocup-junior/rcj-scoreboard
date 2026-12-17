@@ -3,10 +3,63 @@
 import django.db.models.deletion
 from django.db import migrations, models
 
+from core.activity.migration_audit import summary
+
+OLD_MAZE, NEW_MAZE = "Rescue Maze 2026", "Rescue Maze 2026/2027"
+#: The notes the bundled library gives the Maze set under its new name (frozen here on purpose).
+NEW_MAZE_NOTES = (
+    "Scoring is the same in the 2026 and 2027 rules (point values and formulas); the 2027 rules only "
+    "changed how the exit bonus and misidentification are triggered and the victim markers (smileys "
+    "instead of letters). Maze Entry maps carry no terrain or victims, so the same rules apply."
+)
+
+
+def rename_maze_set(apps, schema_editor):
+    """The bundled Maze set is named "Rescue Maze 2026/2027" now. Loading the library matches by name,
+    so a site that has the library row under the old name would get a second row and a stage default
+    that skips the old one: rename the row in place (its tournament copies stay linked), set the
+    bundled notes and the graph's own name, and tell the tournaments whose copies came from it."""
+    RuleSet = apps.get_model("rescue", "RescueRuleSet")
+    library = RuleSet.objects.filter(tournament__isnull=True)
+    row = library.filter(name=OLD_MAZE, archived=False).first()
+    if row is None or library.filter(name=NEW_MAZE).exists():
+        return
+    row.name, row.notes = NEW_MAZE, NEW_MAZE_NOTES
+    if isinstance(row.definition, dict):
+        row.definition = {**row.definition, "name": NEW_MAZE}
+    row.save(update_fields=["name", "notes", "definition"])
+    for tournament_id in sorted(
+        set(row.copies.exclude(tournament__isnull=True).values_list("tournament_id", flat=True))
+    ):
+        summary(
+            apps,
+            tournament_id=tournament_id,
+            changes={"Library rule set the Maze copies came from": [OLD_MAZE, NEW_MAZE]},
+            note=(
+                f'The site library\'s Maze rule set "{OLD_MAZE}" was renamed "{NEW_MAZE}" (the same '
+                "scoring for both years). This tournament's copies keep their rules and stay linked."
+            ),
+            migration="rescue.0002_map_builder_tiles_element_types_layouts",
+        )
+
+
+def rename_maze_set_back(apps, schema_editor):
+    RuleSet = apps.get_model("rescue", "RescueRuleSet")
+    library = RuleSet.objects.filter(tournament__isnull=True)
+    row = library.filter(name=NEW_MAZE, archived=False).first()
+    if row is None or library.filter(name=OLD_MAZE).exists():
+        return
+    row.name = OLD_MAZE
+    if isinstance(row.definition, dict):
+        row.definition = {**row.definition, "name": OLD_MAZE}
+    row.save(update_fields=["name", "definition"])
+
 
 class Migration(migrations.Migration):
 
     dependencies = [
+        ('auditlog', '0017_add_actor_email'),
+        ('contenttypes', '0002_remove_content_type_name'),
         ('core', '0003_system_mail_templates_and_log_indexes'),
         ('rescue', '0001_initial'),
     ]
@@ -73,4 +126,5 @@ class Migration(migrations.Migration):
                 'constraints': [models.UniqueConstraint(condition=models.Q(('bundled_id', ''), _negated=True), fields=('bundled_id',), name='rescue_tiledesign_bundled_id_uniq')],
             },
         ),
+        migrations.RunPython(rename_maze_set, rename_maze_set_back),
     ]
