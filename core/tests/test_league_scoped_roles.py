@@ -14,11 +14,13 @@ from core.people.league_limits import NO_LEAGUE, field_name, no_limit_name, set_
 from core.people.service import grantable_keys, permission_role
 from core.roles import Cap
 from core.scopes import staff_snapshot
-from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
+from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from core.tests.item_people_helpers import _url
 from core.tests.person_page_helpers import person_url, post_person_page
 from documents.review_mail import docs_managers
 from interviews.assign import interviewer_users
+from interviews.models import InterviewAssignment
+from interviews.tests.factories import InterviewFactory
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory
 from tests.audit_guard import unlogged_writes
@@ -200,6 +202,24 @@ def test_limited_organizer_is_asked_only_about_its_leagues():
     assert user not in docs_managers(other)
     assert user in interviewer_users(mine, by_hand=True)
     assert user not in interviewer_users(other, by_hand=True)
+
+
+def test_narrowing_a_limit_drops_the_interview_assignments_outside_it():
+    tournament = TournamentFactory()
+    host = make_caller("host", tournament)
+    kept = LeagueFactory(tournament=tournament, league_type="soccer")
+    left = LeagueFactory(tournament=tournament, league_type="soccer")
+    user = UserFactory()
+    assignment = give_permission(user, tournament, KEY, by=host)
+    for league in (kept, left):
+        InterviewAssignment.objects.create(
+            interview=InterviewFactory(league=league),
+            team=TeamFactory(league=league),
+            interviewer=user,
+        )
+    set_league_limit(assignment, [kept], limited=True, by=host)
+    assigned = InterviewAssignment.objects.filter(interviewer=user)
+    assert set(assigned.values_list("interview__league", flat=True)) == {kept.pk}
 
 
 def test_a_limit_needs_the_role_ticked():

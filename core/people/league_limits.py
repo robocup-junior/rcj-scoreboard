@@ -128,7 +128,10 @@ def limit_errors(person, data, ticked) -> list[tuple[str, str]]:
 def set_league_limit(assignment: RoleAssignment, leagues, *, limited: bool, by=None) -> None:
     """Limit the committee role of ``assignment`` to ``leagues`` (``limited``: at least one), or
     lift its limit (not ``limited``: none). ``by``, the organizer making the change (None: code),
-    must be an organizer of the tournament."""
+    must be an organizer of the tournament. Interview assignments the person may no longer
+    hold go with a narrowed limit."""
+    from interviews.models import drop_lost_interview_assignments
+
     role = ROLES.get(assignment.role.permission)
     if role is None or not role.committee:
         raise ValidationError("Only a league organizer role can be limited to leagues.")
@@ -146,6 +149,7 @@ def set_league_limit(assignment: RoleAssignment, leagues, *, limited: bool, by=N
         assignment.limited = limited
         assignment.save(update_fields=["limited"])
         assignment.leagues.set(leagues)
+        drop_lost_interview_assignments(assignment.person)
 
 
 def save_league_limits(person, data, *, by=None) -> None:
