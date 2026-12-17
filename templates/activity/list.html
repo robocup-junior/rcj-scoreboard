@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load tz %}
+{% load tz artwork_tags %}
 {% block page_title %}Activity · {% endblock %}
 {% block tournament_heading %}Activity{% endblock %}
 
@@ -47,9 +47,9 @@
             {% elif row.digests %}
               {{ digest_label }}
             {% elif row.entry.action == 1 and row.changes %}
-              {% for field, old, new in row.changes %}{% if old|length > 120 or new|length > 120 %}<details class="row-disclosure long-change"><summary>{{ field }} changed (long text)</summary><div>Before: <span class="diff-old">{{ old }}</span></div><div>After: <span class="diff-new">{{ new }}</span></div></details>{% else %}{{ field }} <span class="diff-old">{{ old }}</span> → <span class="diff-new">{{ new }}</span>{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}
+              {% for field, old, new in row.changes %}{% if old|length > 120 or new|length > 120 %}<details class="row-disclosure long-change"><summary>{{ field }} changed (long text)</summary><div>Before: <span class="diff-old">{{ old }}</span></div><div>After: <span class="diff-new">{{ new }}</span></div></details>{% else %}{{ field }} <span class="diff-old">{{ old|artwork_link:artwork_tournament }}</span> → <span class="diff-new">{{ new|artwork_link:artwork_tournament }}</span>{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}
             {% elif row.summary %}
-              {% for field, value in row.summary %}{% if value|length > 120 %}<details class="row-disclosure long-change"><summary>{{ field }} (long text)</summary><span class="diff-new">{{ value }}</span></details>{% else %}{{ field }} <span class="diff-new">{{ value }}</span>{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}{% if row.more %} <span class="text-muted">+{{ row.more }} more</span>{% endif %}
+              {% for field, value in row.summary %}{% if value|length > 120 %}<details class="row-disclosure long-change"><summary>{{ field }} (long text)</summary><span class="diff-new">{{ value }}</span></details>{% else %}{{ field }} <span class="diff-new">{{ value|artwork_link:artwork_tournament }}</span>{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}{% if row.more %} <span class="text-muted">+{{ row.more }} more</span>{% endif %}
             {% else %}
               <span class="text-muted">&mdash;</span>
             {% endif %}

@@ -508,7 +508,12 @@ def build_world(public: bool) -> World:
         event_category=add_category(tournament, "Jury walk"),
         field_type=add_field_type(tournament, "Jury arena"),
         contact_kind=add_kind(tournament, "Coach"),
-        badge_kind=BadgeKind.objects.create(tournament=tournament, key="press", name="Press"),
+        badge_kind=BadgeKind.objects.create(
+            tournament=tournament,
+            key="press",
+            name="Press",
+            artwork=ContentFile(_PNG, name="artwork.png"),
+        ),
         custom_badge=CustomBadge.objects.create(tournament=tournament, name="Robin", kind="press"),
         item=item,
         doc_type=doc_type,
@@ -640,6 +645,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
         "module_pk": world.module.pk,
         "photo_pk": world.photo.pk,
         "key": world.answer_image.access_key,
+        "file": world.badge_kind.artwork.name,
     }
     kwargs = {}
     for name in route.kwarg_names:

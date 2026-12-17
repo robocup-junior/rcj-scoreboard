@@ -15,6 +15,7 @@ from core.views import (
     application_retract,
     application_settings,
     applications,
+    artwork_files,
     audience,
     badge_pdfs,
     badge_setup,
@@ -558,6 +559,7 @@ urlpatterns = [
     ),
     path("badges/", badge_setup.BadgeSetupView.as_view(), name="badge_setup"),
     path("badges/sample.pdf", badge_setup.BadgeSampleView.as_view(), name="badge_sample"),
+    path("artwork/<path:file>", artwork_files.ArtworkFileView.as_view(), name="artwork_file"),
     path("badges/kinds/new/", badge_setup.BadgeKindCreateView.as_view(), name="badge_kind_create"),
     path(
         "badges/kinds/<int:pk>/edit/",

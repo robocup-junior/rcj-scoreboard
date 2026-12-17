@@ -20,6 +20,7 @@ from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen.canvas import Canvas
 
 from core import pdf_text
+from core.artwork_files import read
 from core.pdf_text import BOLD, REGULAR
 
 MM = 72 / 25.4
@@ -126,7 +127,7 @@ class _Face:
 
     def __init__(self, kind):
         self.name = kind.name if kind else ""
-        artwork = bytes(kind.artwork) if kind and kind.artwork else b""
+        artwork = read(kind.artwork) if kind else b""
         self.artwork = ImageReader(BytesIO(artwork)) if artwork else None
         colour = kind.colour if kind else ""
         self.band = colour or (DEFAULT_COLOUR if self.artwork is None else "")

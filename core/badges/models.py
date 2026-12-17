@@ -15,6 +15,8 @@ from django.core.validators import MaxValueValidator, MinValueValidator, RegexVa
 from django.db import models
 from django.db.models.functions import Lower
 
+from core.artwork_files import badge_path
+
 COLOUR = RegexValidator(r"^#[0-9a-f]{6}$", "Use a colour like #1f6fb2.")
 
 
@@ -38,8 +40,12 @@ class BadgeKind(models.Model):
     name = models.CharField(max_length=60)
     #: The band colour; blank prints the default band (``core.badges.pdf.DEFAULT_COLOUR``).
     colour = models.CharField(max_length=7, blank=True, default="", validators=[COLOUR])
-    #: Artwork behind the whole badge, flattened to a PNG on upload; empty when none.
-    artwork = models.BinaryField(blank=True, default=b"")
+    #: Artwork behind the whole badge, flattened to a PNG on upload; empty when none. Replacing
+    #: it keeps the old file (``core.artwork_files``).
+    artwork = models.FileField(upload_to=badge_path, max_length=255, blank=True)
+    #: The upload as the host chose it (PDF, PNG or JPEG), only ever offered as a download;
+    #: empty for artwork stored before #748.
+    artwork_original = models.FileField(upload_to=badge_path, max_length=255, blank=True)
     artwork_name = models.CharField(max_length=200, blank=True, default="")
     order = models.PositiveSmallIntegerField(default=0)
     built_in = models.BooleanField(default=False)

@@ -2,14 +2,20 @@
 
 from django.db import models
 
+from core.artwork_files import standings_path
+
 
 class StandingsTemplate(models.Model):
     tournament = models.OneToOneField("core.Tournament", on_delete=models.CASCADE)
     filename = models.CharField(max_length=255)
-    # Store only the rendered page, never the source PDF or its interactive elements.
-    background = models.BinaryField()
-    # SHA-256 of ``background``: Activity shows a replaced sheet, and the editor sends the one it
-    # showed so a placement never lands on artwork its host did not see.
+    # The rendered page every PDF draws on. Replacing it keeps the old file
+    # (``core.artwork_files``).
+    background = models.FileField(upload_to=standings_path, max_length=255)
+    # The uploaded PDF, only ever offered as a download, never rendered again; empty for sheets
+    # stored before #748.
+    original = models.FileField(upload_to=standings_path, max_length=255, blank=True)
+    # SHA-256 of the rendered page: Activity shows a replaced sheet, and the editor sends the one
+    # it showed so a placement never lands on artwork its host did not see.
     digest = models.CharField(max_length=64)
     box = models.JSONField(help_text="Left, top, width and height in percent of the page.")
     updated_at = models.DateTimeField(auto_now=True)
