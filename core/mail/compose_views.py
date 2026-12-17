@@ -86,15 +86,17 @@ def _limit_reviews(view, rule):
 
 
 class _LocMailMixin:
-    """The LOC (``core.people.approvers.is_loc``) writes to one volunteer at a time, with or
-    without ``mail.send``: a message to a group of volunteers would need the sign-off of both
-    sides, so it stays with the organizers."""
+    """The LOC writes to volunteers, one or many, with or without ``mail.send``: those who
+    confirm beds for the local side (``core.people.accommodation.confirm_side``), so the one who
+    moves a bed may tell its volunteer. Teams, referees and other accounts stay with
+    ``mail.send``."""
 
     @cached_property
     def loc(self) -> bool:
-        from core.people.approvers import is_loc
+        from core.people.accommodation import confirm_side
+        from core.people.approval_models import Side
 
-        return is_loc(self.request.user, self.tournament, self.staff)
+        return confirm_side(self.request.user, self.tournament, self.staff) == Side.LOCAL
 
     @cached_property
     def mails_teams(self) -> bool:
@@ -111,7 +113,7 @@ class _LocMailMixin:
             "leagues": list(self.mail_leagues().values_list("pk", flat=True)),
             "referees": everything or "soccer" in self.mail_sports(),
             "people": everything,
-            "volunteers": "all" if everything else "one" if self.loc else "",
+            "volunteers": everything or self.loc,
         }
 
 
@@ -466,7 +468,6 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
                 "skipped": len(found.skipped_teams),
                 "recipients": recipients,
                 "other_emails": [r["email"] for r in rows if r["team_id"] is None],
-                "volunteer_group": found.volunteer_group,
             }
         teams = list(form.cleaned_data["teams"])
         recipients, skipped = _recipients(teams, mentors_only=form.cleaned_data["mentors_only"])
@@ -477,7 +478,6 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
             "skipped": skipped,
             "recipients": recipients,
             "other_emails": [],
-            "volunteer_group": 0,
         }
 
     def _send_at(self, request, action):
@@ -582,13 +582,6 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
                 request, draft, rule, found, subject_raw, html_raw, plain_override, form
             )
 
-        if found["volunteer_group"]:
-            form.add_error(
-                None,
-                f"You can write to one volunteer at a time, not {found['volunteer_group']}: a "
-                "message to a group of volunteers is for the organizers.",
-            )
-            return self._rerender(request, form)
         if not found["rows"]:
             form.add_error(None, "Nobody would get this message: pick who it is for first.")
             return self._rerender(request, form)
@@ -652,7 +645,7 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
         _report_compose_result(
             request, sent=sent, errors=errors, skipped=found["skipped"], unsent=unsent
         )
-        if not self.mails_teams:  # the LOC's one volunteer: Outgoing messages is not theirs
+        if not self.mails_teams:  # the LOC's volunteers: Outgoing messages is not theirs
             return redirect(request.path)
         return redirect("tournament:mail_outgoing", slug=self.tournament.slug)
 
@@ -840,8 +833,6 @@ class MailRecipientsView(_LocMailMixin, _MailScopeMixin, View):
             other.append(f"Referees ({len(found.referees)})")
         if found.volunteers:
             other.append(f"Volunteers ({len(found.volunteers)})")
-        if found.volunteer_group:
-            other.append(f"Not the {found.volunteer_group} volunteers: one at a time")
         other += [u["name"] for u in found.users if u["name"]]
         return render(
             request,

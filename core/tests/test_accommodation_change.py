@@ -15,6 +15,7 @@ from core.mail.models import Mailing, OutboundEmail
 from core.people.accommodation import Ledger, NeedsConfirm, Refused, confirm
 from core.people.accommodation_change import confirm_change, settle_changes
 from core.people.accommodation_models import AccommodationBlock, AccommodationRequest
+from core.people.applications import peer_sports
 from core.people.approval_models import ApprovalMode, Side
 from core.people.service import give_role, take_role
 from core.tests.factories import RoleFactory, UserFactory
@@ -222,7 +223,7 @@ def _to_volunteers(*people) -> dict:
         "audience": to_values({"sections": [section]}),
         "handin": "any",
         "action": "send_now",
-        "confirm_recipients": "1",
+        "confirm_recipients": str(len(people)),
     }
 
 
@@ -245,20 +246,43 @@ def test_the_loc_without_mail_rights_writes_to_the_volunteer_whose_bed_moved(tou
     assert [m.to for m in mail.outbox] == [[bed.person.email]]
 
 
-def test_the_loc_without_mail_rights_cannot_write_to_a_group_of_volunteers(tour):
+def test_the_loc_without_mail_rights_writes_to_a_group_of_volunteers_but_saves_no_draft(tour):
     loc = signed_in(_in_group(tour, Side.LOCAL))
-    people = [_accepted(tour).pk, _accepted(tour).pk]
+    first, second = _accepted(tour), _accepted(tour)
+    people = [first.pk, second.pk]
 
-    page = loc.post(_url(tour, "mail_compose"), _to_volunteers(*people))
+    sent = loc.post(_url(tour, "mail_compose"), _to_volunteers(*people))
 
-    assert "one volunteer at a time, not 2" in page.content.decode()
-    assert (mail.outbox, Mailing.objects.count()) == ([], 0)
+    assert sent.url == _url(tour, "mail_compose")
+    assert sorted(m.to[0] for m in mail.outbox) == sorted([first.email, second.email])
     assert (
         loc.post(
             _url(tour, "mail_compose"), _to_volunteers(people[0]) | {"action": "save_draft"}
         ).status_code
         == 403
     )
+    assert not Mailing.objects.filter(status=Mailing.Status.DRAFT).exists()
+
+
+@pytest.mark.parametrize("who", ["peer approver", "international approver", "loc without beds"])
+def test_nobody_else_without_mail_rights_opens_send_a_message(tour, who):
+    if who == "peer approver":
+        tour.volunteers_may_decide_requests = True
+        tour.save(update_fields=["volunteers_may_decide_requests"])
+        user = _member(tour, RoleFactory(tournament=tour, sport="soccer")).user
+        assert peer_sports(user, tour)
+    elif who == "international approver":
+        user = _in_group(tour, Side.INTERNATIONAL)
+    else:  # the LOC is those who confirm beds for the local side, so only while beds are offered
+        tour.accommodation_enabled = False
+        tour.save(update_fields=["accommodation_enabled"])
+        user = _in_group(tour, Side.LOCAL)
+    client, to_one = signed_in(user), _to_volunteers(_accepted(tour).pk)
+
+    assert client.get(_url(tour, "mail_compose")).status_code == 403
+    assert client.post(_url(tour, "mail_compose"), to_one).status_code == 403
+    assert client.post(_url(tour, "mail_recipients"), to_one).status_code == 403
+    assert mail.outbox == []
 
 
 @pytest.mark.parametrize("sides", [[Side.LOCAL], [Side.INTERNATIONAL, Side.LOCAL]])

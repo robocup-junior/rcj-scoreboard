@@ -609,11 +609,11 @@ _INSPECTION_HUB = Rule(
 )
 
 
-# mail.send, or the LOC writing to one volunteer (core.people.approvers.is_loc); no caller in
-# the world sits in a local approvers group (core/tests/test_accommodation_change.py has one).
+# mail.send, or the LOC writing to volunteers (core.mail.compose_views._LocMailMixin); no
+# caller in the world sits in a local approvers group (test_accommodation_change.py has one).
 _MAIL_COMPOSE = Rule(
     lambda c, w: holds(c, Cap.MAIL_SEND, None),
-    "mail.send holders, and the LOC for one volunteer at a time",
+    "mail.send holders, and the LOC for volunteers",
 )
 
 EXCEPTIONS: dict[str, Rule] = {

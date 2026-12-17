@@ -387,7 +387,7 @@ class AccommodationConfirmView(TournamentLockedPostMixin, BedConfirmersGate, Tem
     def _moved(self, bed, was):
         """After a change of only the block (final, no e-mail): to "Send a message" with a
         message to the volunteer saying where the bed was and is now. Only the LOC changes a
-        bed, and it may write to one volunteer (``core.mail.compose_views._LocMailMixin``)."""
+        bed, and it may write to volunteers (``core.mail.compose_views._LocMailMixin``)."""
         name, first = bed.person.full_name, bed.person.first_name or bed.person.full_name
         if was is None:
             messages.success(

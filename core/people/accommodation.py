@@ -51,7 +51,7 @@ from core.mail.models import MailTemplate, OutboundEmail
 from core.mail.volunteer_texts import address, send_now, volunteer_mail
 from core.people.accommodation_models import AccommodationBlock, AccommodationRequest, ProofFile
 from core.people.approval_models import ApprovalMode, Side
-from core.people.approvers import group_sides, local_sides
+from core.people.approvers import group_sides
 from core.people.models import Person, Role, RoleAssignment
 from core.roles import Cap
 
@@ -103,7 +103,9 @@ def confirm_side(user, tournament, staff) -> str | None:
     sides = group_sides(user, tournament)
     if not sides:
         return None
-    return Side.LOCAL if local_sides(tournament, sides) else Side.INTERNATIONAL
+    if tournament.approval_mode == ApprovalMode.REGULAR or Side.LOCAL in sides:
+        return Side.LOCAL
+    return Side.INTERNATIONAL
 
 
 def may_ask(person) -> bool:

@@ -89,20 +89,6 @@ def group_sides(user, tournament) -> frozenset[str]:
     )
 
 
-def local_sides(tournament, sides) -> bool:
-    """Whether the group ``sides`` (:func:`group_sides`) put their holder on the LOC: an
-    approvers group of the local side, or any approvers group in regular approval."""
-    return bool(sides) and (tournament.approval_mode == ApprovalMode.REGULAR or Side.LOCAL in sides)
-
-
-def is_loc(user, tournament, staff) -> bool:
-    """Whether ``user`` is on the LOC of ``tournament``: they manage all volunteers, or their
-    approvers groups are the local side's (:func:`local_sides`)."""
-    return Cap.TOURNAMENT_VOLUNTEERS_MANAGE in staff.caps() or local_sides(
-        tournament, group_sides(user, tournament)
-    )
-
-
 def approver_sides(user, tournament, staff, applicant, *, groups=None) -> frozenset[str]:
     """The sides (``Side`` values) ``user`` approves ``applicant`` for; empty for someone who is
     no approver of this application, and for the applicant themselves. An organizer holds the

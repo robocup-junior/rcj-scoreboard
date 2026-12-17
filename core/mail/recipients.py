@@ -40,8 +40,6 @@ class Recipients:
     volunteers: list[dict] = field(default_factory=list)
     users: list[dict] = field(default_factory=list)
     skipped_teams: list[Team] = field(default_factory=list)  # a team with no matching contact
-    #: How many volunteers were left out as a group: the caller writes to one at a time.
-    volunteer_group: int = 0
 
     @property
     def contacts(self) -> dict[str, list[tuple[str, int]]]:
@@ -198,12 +196,8 @@ def evaluate(rule, tournament=None, now=None) -> Recipients:
             out.referees = []
         if not scope.get("people"):
             out.users = []
-        # "all", "one" (the LOC, one volunteer at a time) or "". A rule saved before the key
-        # existed allowed volunteers with "people".
-        volunteers = scope.get("volunteers", "all" if scope.get("people") else "")
-        if volunteers == "one" and len(out.volunteers) > 1:
-            out.volunteer_group = len(out.volunteers)
-        if not volunteers or out.volunteer_group:
+        # A rule saved before the "volunteers" key existed allowed volunteers with "people".
+        if not scope.get("volunteers", scope.get("people")):
             out.volunteers = []
     # One person is one address: a referee who also volunteers is counted once, as a referee.
     seen: set[str] = set()
