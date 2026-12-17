@@ -60,6 +60,7 @@ pytestmark = pytest.mark.django_db
 READ_ONLY = frozenset(
     {
         "tournament:badge_sample",
+        "tournament:show_display",
         "soccer:match_entry_row",
         "soccer:referee_plan_preview",
         "tournament:referee_detail",  # forwards to the person's page, or the read-only page
@@ -180,6 +181,7 @@ READ_ONLY = frozenset(
 
 LOCKED = frozenset(
     {
+        "tournament:screen_ready_public",
         "tournament:screen_create",
         "tournament:screen_edit",
         "tournament:screen_delete",
