@@ -321,6 +321,10 @@ TAGS: dict[str, Tags] = {
         SETUP, "an element type is shared by the maps of a league's stages"
     ),
     "rescue.RescueStageRules": Tags(SETUP, leagues=("stage__league_id",)),
+    "rescue.RescueJudgeScreen": Tags(SETUP, leagues=("stage__league_id",)),
+    "rescue.RescueJudgeScreenTemplate": _none(
+        SETUP, "a template of the site library, shared by the stages that copy it"
+    ),
     "rescue.RescueMap": Tags(SETUP, leagues=("stage__league_id",)),
     "rescue.RescueRunCounter": Tags(GAMEPLAY, leagues=("stage__league_id",)),
     "rescue.RescueRun": Tags(GAMEPLAY, leagues=("stage__league_id",), teams=("team_id",)),
@@ -329,6 +333,9 @@ TAGS: dict[str, Tags] = {
         leagues=("run__stage__league_id",),
         teams=("run__team_id",),
         fields=("run__field_id",),
+    ),
+    "rescue.RunSignature": Tags(
+        GAMEPLAY, leagues=("run__stage__league_id",), teams=("run__team_id",)
     ),
     "rescue.RescuePublishing": Tags(SETUP, leagues=("league_id",)),
     "rescue.RescuePublishedRound": Tags(SETUP, leagues=("stage__league_id",)),
