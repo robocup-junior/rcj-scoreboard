@@ -10,7 +10,6 @@ from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.db.models import Max, Q
-from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.functional import cached_property
@@ -185,7 +184,9 @@ class ScreensView(_ScopedMixin, TemplateView):
                 ),
             ],
             open_groups=self.request.GET.get("open") == "groups",
-            public_names=[row.name for row in public_displays(tournament)],
+            public_count=len(public_displays(tournament)),
+            ready_tickable=any(r.can_tick for r in ready),
+            ready_locked=any(not r.can_tick for r in ready),
             can_edit=not tournament.is_archived,
             **kwargs,
         )
@@ -195,6 +196,7 @@ class _RowMixin(TournamentLockedPostMixin, _ScopedMixin, FormPageMixin, UniqueRa
     """One of the Displays page's rows: a TV, a TV group or a display."""
 
     noun = ""
+    anchor = ""  # the card of the Displays page the change lands on
     open_groups = False  # land on the Displays page with the TV groups fold open
     integrity_error_field = "name"
     integrity_error_message = "This name is already taken. Try a different one."
@@ -206,7 +208,8 @@ class _RowMixin(TournamentLockedPostMixin, _ScopedMixin, FormPageMixin, UniqueRa
         return {**super().get_form_kwargs(), "tournament": self.tournament, "scope": self.scope}
 
     def get_success_url(self):
-        return self.url("tournament:screens") + ("?open=groups" if self.open_groups else "")
+        query = "?open=groups" if self.open_groups else ""
+        return self.url("tournament:screens") + query + self.anchor
 
 
 class _CreateMixin(_RowMixin):
@@ -226,7 +229,7 @@ class _CreateMixin(_RowMixin):
 
 class _UpdateMixin(_RowMixin):
     def get_form_title(self):
-        return f"Edit {self.noun} {self.object.name}"
+        return f"Edit {self.noun}: {self.object.name}"
 
     def form_valid(self, form):
         response = super().form_valid(form)
@@ -237,13 +240,15 @@ class _UpdateMixin(_RowMixin):
 
 class _DeleteView(_ScopedMixin, ConfirmDeleteView):
     noun = ""
+    anchor = ""
     open_groups = False
 
     def get_queryset(self):
         return self.scope.rows(self.model)
 
     def get_success_url(self):
-        return self.url("tournament:screens") + ("?open=groups" if self.open_groups else "")
+        query = "?open=groups" if self.open_groups else ""
+        return self.url("tournament:screens") + query + self.anchor
 
     def get_confirm_heading(self):
         return f"Delete the {self.noun} {self.object.name}?"
@@ -303,6 +308,7 @@ class _ConfigPreviewMixin:
 
 
 class ScreenConfigCreateView(_ConfigPreviewMixin, _CreateMixin, CreateView):
+    anchor = "#step-displays"
     model = ScreenConfig
     form_class = ScreenConfigForm
     noun = "display"
@@ -314,12 +320,14 @@ class ScreenConfigCreateView(_ConfigPreviewMixin, _CreateMixin, CreateView):
 
 
 class ScreenConfigUpdateView(_ConfigPreviewMixin, _UpdateMixin, UpdateView):
+    anchor = "#step-displays"
     model = ScreenConfig
     form_class = ScreenConfigForm
     noun = "display"
 
 
 class ScreenConfigDeleteView(_DeleteView):
+    anchor = "#step-displays"
     model = ScreenConfig
     noun = "display"
 
@@ -329,6 +337,7 @@ class ScreenConfigDeleteView(_DeleteView):
 
 class ScreenGroupCreateView(_CreateMixin, CreateView):
     open_groups = True
+    anchor = "#tv-groups"
     model = ScreenGroup
     form_class = ScreenGroupForm
     noun = "TV group"
@@ -336,6 +345,7 @@ class ScreenGroupCreateView(_CreateMixin, CreateView):
 
 class ScreenGroupUpdateView(_UpdateMixin, UpdateView):
     open_groups = True
+    anchor = "#tv-groups"
     model = ScreenGroup
     form_class = ScreenGroupForm
     noun = "TV group"
@@ -343,6 +353,7 @@ class ScreenGroupUpdateView(_UpdateMixin, UpdateView):
 
 class ScreenGroupDeleteView(_DeleteView):
     open_groups = True
+    anchor = "#tv-groups"
     model = ScreenGroup
     noun = "TV group"
 
@@ -351,6 +362,7 @@ class ScreenGroupDeleteView(_DeleteView):
 
 
 class ScreenCreateView(_CreateMixin, CreateView):
+    anchor = "#step-tvs"
     model = Screen
     form_class = ScreenForm
     template_name = "screens/tv_form.html"
@@ -358,6 +370,7 @@ class ScreenCreateView(_CreateMixin, CreateView):
 
 
 class ScreenUpdateView(_UpdateMixin, UpdateView):
+    anchor = "#step-tvs"
     model = Screen
     form_class = ScreenForm
     template_name = "screens/tv_form.html"
@@ -365,6 +378,7 @@ class ScreenUpdateView(_UpdateMixin, UpdateView):
 
 
 class ScreenDeleteView(_DeleteView):
+    anchor = "#step-tvs"
     model = Screen
     noun = "TV"
 
@@ -373,26 +387,25 @@ class ScreenDeleteView(_DeleteView):
 
 
 class ReadyDisplayPublicView(TournamentLockedPostMixin, _ScopedMixin, View):
-    """Ticks a ready-made display (Next matches, a room door) on or off the public tournament
-    page. The caller must set up screens for every league it spans."""
+    """Step 3's Save: the Public ticks of the ready-made displays (Next matches, room doors).
+    A row is posted as ``shown`` and, when ticked, as ``public``. Only a row that was shown and
+    whose leagues the caller all sets up changes; any other key is left as it is."""
 
     http_method_names = ["post"]
 
     def locked_post(self, request, *args, **kwargs):
-        row = next(
-            (r for r in ready_displays(self.tournament) if r.key == kwargs["ready_key"]), None
-        )
-        # Like a row of the page: hidden from a caller who does not set up all its leagues.
-        if row is None or not row.league_pks <= {lg.pk for lg in self.scope.leagues}:
-            raise Http404
-        public = request.POST.get("public") == "1"
-        if public:
-            HiddenReadyDisplay.objects.filter(tournament=self.tournament, key=row.key).delete()
-        else:
-            HiddenReadyDisplay.objects.get_or_create(tournament=self.tournament, key=row.key)
-        words = "on" if public else "off"
-        messages.success(request, f"{row.name} is {words} the public tournament page.")
-        return redirect(self.url("tournament:screens"))
+        shown = set(request.POST.getlist("shown"))
+        public = set(request.POST.getlist("public"))
+        managed = {lg.pk for lg in self.scope.leagues}
+        for row in ready_displays(self.tournament):
+            if row.key not in shown or not row.league_pks <= managed:
+                continue
+            if row.key in public:
+                HiddenReadyDisplay.objects.filter(tournament=self.tournament, key=row.key).delete()
+            else:
+                HiddenReadyDisplay.objects.get_or_create(tournament=self.tournament, key=row.key)
+        messages.success(request, "Saved the ready-made displays.")
+        return redirect(self.url("tournament:screens") + "#step-ready")
 
 
 class ShowDisplayView(ScreenVisibleMixin, View):

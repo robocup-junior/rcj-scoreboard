@@ -140,8 +140,8 @@ ALLOWED_ROW_TICKS: dict[str, str] = {
     for key in ("tpl:templates/mail/_compose_recipients.html:teams",)
 }
 ALLOWED_ROW_TICKS["route:tournament:screens.public"] = (
-    "Shape 28: a Public tick on the row of each ready-made display (Next matches, a room door); "
-    "it saves that row on change, so it is not a chooser"
+    "Shape 28: a Public tick on the row of each ready-made display (Next matches, a room door), "
+    "saved together by step 3's Save; not a chooser"
 )
 ALLOWED_ROW_TICKS.update(
     {

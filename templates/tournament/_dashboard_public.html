@@ -87,15 +87,17 @@
 </div>
 
 {% if public_displays %}
-  {# The displays organizers made public. Picking one only fills the field; Show opens it in this window (GET, with or without JavaScript), so no tick moves the page (WCAG 3.2.2). #}
+  {# The displays organizers made public. Picking only fills the field; Show opens it in this window (GET, with or without JavaScript), so no tick moves the page (WCAG 3.2.2). Nothing picked: form_checks.js stops the click, and the server goes back to this page. #}
   <div class="panel" aria-labelledby="displays-title">
     <div class="panel-head"><div class="panel-title" id="displays-title">Displays</div></div>
-    <form method="get" action="{% url 'tournament:show_display' slug=tournament.slug %}" class="panel-body team-finder-form" data-pl-no-submit>
-      <p class="muted mb-2">The schedule and results as on the TVs at the venue. Pick one and press Show; it opens in this window.</p>
+    <form method="get" action="{% url 'tournament:show_display' slug=tournament.slug %}" class="panel-body team-finder-form" data-pl-no-submit data-checks novalidate>
+      <p class="text-muted mb-2">See what the TVs at the venue show: pick a display and press Show.</p>
       <div class="form-label" id="display-label">Display</div>
-      <div class="team-finder-row">
-        <div class="team-finder-pick">{% picklist "display" public_displays single=True rows=8 empty="Pick a display" label="Display" id="public-display" %}</div>
-        <button class="btn btn-outline-secondary show-go" type="submit">Show</button>
+      <div data-check="picked" data-check-name="display" data-check-message="Pick a display first.">
+        <div class="team-finder-row">
+          <div class="team-finder-pick">{% picklist "display" public_displays single=True rows=8 empty="Pick a display" label="Display" id="public-display" %}</div>
+          <button class="btn btn-outline-secondary show-go" type="submit">Show</button>
+        </div>
       </div>
     </form>
   </div>

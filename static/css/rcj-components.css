@@ -358,9 +358,9 @@ h2.panel-title, h3.panel-title, h4.panel-title { margin: 0; line-height: inherit
 .card-muted .panel-body { padding: 4px 16px 12px; font-size: 13px; color: var(--ink-2); }
 
 /* A collapsible card is a <details>; its head is the summary, with a chevron on the right (down when collapsed, up when open). */
-details.panel > summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; list-style: none; }
-details.panel > summary::-webkit-details-marker { display: none; }
-details.panel > summary::after {
+details.panel > summary, .tv-fold > summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; list-style: none; }
+details.panel > summary::-webkit-details-marker, .tv-fold > summary::-webkit-details-marker { display: none; }
+details.panel > summary::after, .tv-fold > summary::after {
   content: "";
   flex: none;
   width: 8px;
@@ -371,9 +371,9 @@ details.panel > summary::after {
   transform: rotate(45deg);
   transition: transform .15s;
 }
-details.panel[open] > summary::after { transform: rotate(-135deg); margin-bottom: -3px; }
+details.panel[open] > summary::after, .tv-fold[open] > summary::after { transform: rotate(-135deg); margin-bottom: -3px; }
 details.card-block:not([open]) > summary { border-bottom: 0; }
-@media (prefers-reduced-motion: reduce) { details.panel > summary::after { transition: none; } }
+@media (prefers-reduced-motion: reduce) { details.panel > summary::after, .tv-fold > summary::after { transition: none; } }
 /* Review form: the team's document left, the rubric right, each scrolling on its own, with a
    draggable divider (review_layout.js sets --doc-w); below 992 px two tabs, Document | Scores. */
 .review-panes { overflow-anchor: none; }
@@ -587,7 +587,7 @@ fieldset:disabled .score-reset { display: none; }
 
 /* The public Displays card: a pick list and Show, as in Find your team. */
 .panel:has(.show-go) { overflow: visible; }
-.show-go { flex: none; min-height: 42px; padding-left: 18px; padding-right: 18px; }
+.show-go { flex: none; min-height: 42px; padding-left: 18px; padding-right: 18px; display: inline-flex; align-items: center; justify-content: center; }
 
 .pub-league-grid {
   display: grid;
@@ -659,7 +659,7 @@ fieldset:disabled .score-reset { display: none; }
 .pub-tick .form-check-input { margin: 0; float: none; }
 /* The TV groups fold inside the TVs card, closed until a TV group is made or saved. */
 .tv-fold { border-top: 1px solid var(--line); }
-.tv-fold > summary { padding: 10px 14px; cursor: pointer; font-weight: 500; }
+.tv-fold > summary { padding: 10px 14px; font-size: 13px; font-weight: 500; color: var(--ink-2); }
 .tv-fold > summary .muted { font-weight: 400; }
 .tv-fold-body { padding: 0 14px 14px; }
 .tv-fold-body .table-wrap { border: 1px solid var(--line); border-radius: 8px; margin: 8px 0 10px; }

@@ -349,7 +349,7 @@ urlpatterns = [
     path("displays/show/", screens.ShowDisplayView.as_view(), name="show_display"),
     path("screens/", screens.ScreensView.as_view(), name="screens"),
     path(
-        "screens/ready/<slug:ready_key>/public/",
+        "screens/ready/public/",
         screens.ReadyDisplayPublicView.as_view(),
         name="screen_ready_public",
     ),

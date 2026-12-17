@@ -73,8 +73,8 @@ class ScreenConfig(models.Model):
         "Show on the public tournament page",
         default=True,
         help_text=(
-            "Visitors pick it from a list on the tournament page and see it in their window. "
-            "Off: only TVs with a link show it."
+            "Visitors can pick it on the tournament page. "
+            "Off: it leaves their list; TVs that show it keep working."
         ),
     )
     order = models.PositiveIntegerField(default=0)

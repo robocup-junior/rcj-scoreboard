@@ -16,7 +16,7 @@ from django.views.generic.edit import FormView, UpdateView
 from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.calendar.public import page_context, public_data
-from core.calendar.ready_displays import public_displays
+from core.calendar.ready_displays import public_choices
 from core.forms.schedule_template import ScheduleTemplateForm
 from core.forms.tournament import TournamentCreateForm, TournamentUpdateForm
 from core.mixins import (
@@ -273,10 +273,8 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
                 (SPORTS_BY_KEY[key], count) for key, count in chips.items() if key in SPORTS_BY_KEY
             ],
             "league_cards": leagues,
-            # The Displays card's pick list: (key, label) of the public displays; none: no card.
-            "public_displays": [(d.key, d.label) for d in public_displays(tournament)]
-            if tournament.is_public
-            else [],
+            # The Displays card's pick list: the public displays by group; none: no card.
+            "public_displays": public_choices(tournament) if tournament.is_public else [],
             "team_total": sum(league.team_count for league in leagues),
             # "Help at this tournament" is for people who hold no role or link here yet.
             "show_help": self.public_caller,

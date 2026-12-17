@@ -14,7 +14,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='screenconfig',
             name='public',
-            field=models.BooleanField(default=True, help_text='Visitors pick it from a list on the tournament page and see it in their window. Off: only TVs with a link show it.', verbose_name='Show on the public tournament page'),
+            field=models.BooleanField(default=True, help_text='Visitors can pick it on the tournament page. Off: it leaves their list; TVs that show it keep working.', verbose_name='Show on the public tournament page'),
         ),
         migrations.AlterField(
             model_name='screen',

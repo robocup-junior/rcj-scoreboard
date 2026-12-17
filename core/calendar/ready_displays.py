@@ -14,9 +14,9 @@ from django.urls import reverse
 from core.calendar.screen_setting import Setting
 from core.models import Field, HiddenReadyDisplay, League
 from core.numbering import natural_name_key
+from core.web.widgets import PickGroup
 
 NEXT_MATCHES, ROOM_DOORS = "Next matches", "Room doors"
-_PICK_LABEL = {NEXT_MATCHES: "Next matches", ROOM_DOORS: "Room door"}
 
 
 @dataclass
@@ -29,10 +29,6 @@ class ReadyDisplay:
     public: bool
     # The leagues it spans: whoever changes its tick must set up screens for all of them.
     league_pks: frozenset
-
-    @property
-    def name(self) -> str:
-        return f"{_PICK_LABEL[self.group]}: {self.label}"
 
 
 def display_path(slug: str, config) -> str:
@@ -96,8 +92,8 @@ def ready_displays(tournament) -> list[ReadyDisplay]:
 
 class PublicDisplay(NamedTuple):
     key: str
-    name: str  # in a sentence
-    label: str  # in the visitors' pick list
+    group: str  # the heading in the visitors' pick list
+    label: str
     path: str
 
 
@@ -112,13 +108,20 @@ def public_displays(tournament) -> list[PublicDisplay]:
             label = f"{config.name} · {', '.join(lg.abbrev for lg in leagues)}"
             shown.append(
                 PublicDisplay(
-                    f"display-{config.pk}",
-                    config.name,
-                    label,
-                    display_path(tournament.slug, config),
+                    f"display-{config.pk}", "Displays", label, display_path(tournament.slug, config)
                 )
             )
-    for row in ready_displays(tournament):
-        if row.public:
-            shown.append(PublicDisplay(row.key, row.name, row.name, row.path))
+    shown += [
+        PublicDisplay(row.key, row.group, row.label, row.path)
+        for row in ready_displays(tournament)
+        if row.public
+    ]
     return shown
+
+
+def public_choices(tournament) -> list[tuple]:
+    """``public_displays`` as grouped pick list choices: ``[(PickGroup, [(key, label)])]``."""
+    groups: dict[str, list] = {}
+    for display in public_displays(tournament):
+        groups.setdefault(display.group, []).append((display.key, display.label))
+    return [(PickGroup(heading), rows) for heading, rows in groups.items()]

@@ -91,9 +91,10 @@ def test_the_displays_card_lists_the_public_displays_and_shows_one_in_the_same_t
     html = client.get(_url(t)).content.decode()
     assert [(row[0], row[1]) for row in pick_rows(html, "display")] == [
         (f"display-{hall.pk}", "Soccer hall · SV"),
-        (f"next-{soccer.pk}", "Next matches: Soccer Vision"),
-        (f"room-{room.pk}", "Room door: Room 1"),
+        (f"next-{soccer.pk}", "Soccer Vision"),
+        (f"room-{room.pk}", "Room 1"),
     ]
+    assert ">Next matches<" in html and ">Room doors<" in html
     card = html[html.index('id="displays-title"') :]
     form = card[card.rindex("<form", 0, card.index("Show</button>")) : card.index("Show</button>")]
     assert f'action="{reverse("tournament:show_display", args=[t.slug])}"' in form

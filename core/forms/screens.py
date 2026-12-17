@@ -130,7 +130,10 @@ class ScreenForm(_TournamentForm):
         }
         help_texts = {
             "group": "Every TV of the group shows the same page at the same moment.",
-            "configs": "Several displays show one after another.",
+            "configs": (
+                "Several displays show one after another. "
+                "With none, the TV waits until you give it one."
+            ),
         }
 
     def __init__(self, *args, **kwargs):
@@ -140,6 +143,10 @@ class ScreenForm(_TournamentForm):
         group.queryset = self.scope.groups
         group.empty_label = None
         self.config_field("configs")
+        if not self.scope.groups.exists():
+            # No TV group to follow: the one choice is hidden and the TV shows its own displays.
+            self.fields["shows"].widget = forms.HiddenInput()
+            self.fields["shows"].initial = "own"
 
     def clean(self):
         data = super().clean()
@@ -149,7 +156,6 @@ class ScreenForm(_TournamentForm):
             # Its own displays stay as they are: they show again when the TV leaves the group.
             data.pop("configs", None)
         else:
+            # No display is allowed: the TV shows "nothing to show yet" until it gets one.
             data["group"] = None
-            if not data.get("configs"):
-                self.add_error("configs", "Pick at least one display.")
         return data

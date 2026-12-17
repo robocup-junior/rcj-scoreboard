@@ -298,8 +298,6 @@ def test_a_tv_shows_its_own_displays_or_a_tv_group_chosen_in_one_field(
     data = {"name": "Door", "size": "42", "orientation": "landscape"}
     create = reverse("tournament:screen_create", args=[t.slug])
 
-    own_nothing = host_client.post(create, {**data, "shows": "own"})
-    assert "configs" in own_nothing.context["form"].errors
     group_nothing = host_client.post(create, {**data, "shows": "group", "configs": [hall.pk]})
     assert "group" in group_nothing.context["form"].errors
     assert not Screen.objects.exists()
@@ -318,49 +316,81 @@ def test_a_tv_shows_its_own_displays_or_a_tv_group_chosen_in_one_field(
     assert tv.group is None and list(tv.shown_configs()) == [hall]
 
 
-def _ready(t, key):
-    return reverse("tournament:screen_ready_public", args=[t.slug, key])
+def test_a_tv_may_be_created_with_no_display_and_says_it_has_nothing_to_show(
+    host_client, client, public_tournament
+):
+    t = public_tournament
+    # No display and no TV group yet: the one choice is hidden, the TV shows its own (none).
+    create = reverse("tournament:screen_create", args=[t.slug])
+    form = host_client.get(create).context["form"]
+    assert form["shows"].is_hidden
+    response = host_client.post(
+        create, {"name": "Door", "size": "42", "orientation": "landscape", "shows": "own"}
+    )
+    assert response.status_code == 302 and response.url.endswith("/screens/#step-tvs")
+    tv = Screen.objects.get()
+    assert list(tv.shown_configs()) == []
+    assert "nothing to show yet" in _show(client, tv).content.decode()
 
 
-def test_a_ready_made_display_is_public_until_its_tick_is_taken_off(
+def _save_ready(client, t, shown, public):
+    return client.post(
+        reverse("tournament:screen_ready_public", args=[t.slug]),
+        {"shown": shown, "public": public},
+    )
+
+
+def test_a_ready_made_display_is_public_until_save_takes_its_tick_off(
     host_client, client, public_tournament, league
 ):
     t = public_tournament
     room = FieldFactory(tournament=t, group="room", name="Room 1")
     show = reverse("tournament:show_display", args=[t.slug])
-    new = {
-        row.key: row.public
-        for row in host_client.get(reverse("tournament:screens", args=[t.slug])).context["ready"]
-    }
-    assert new == {"next": True, f"next-{league.pk}": True, f"room-{room.pk}": True}
+    keys = ["next", f"next-{league.pk}", f"room-{room.pk}"]
+    page = reverse("tournament:screens", args=[t.slug])
+    assert {r.key: r.public for r in host_client.get(page).context["ready"]} == dict.fromkeys(
+        keys, True
+    )
 
-    host_client.post(_ready(t, "next"), {"public": "0"})
-    host_client.post(_ready(t, f"room-{room.pk}"), {"public": "0"})
-    listed = host_client.get(reverse("tournament:screens", args=[t.slug])).context["ready"]
-    assert {row.key for row in listed if not row.public} == {"next", f"room-{room.pk}"}
-    # Off the visitors' list: Show refuses it.
+    # One Save posts every row shown; an unticked one is off.
+    saved = _save_ready(host_client, t, keys, [f"next-{league.pk}"])
+    assert saved.url == page + "#step-ready"
+    off = {r.key for r in host_client.get(page).context["ready"] if not r.public}
+    assert off == {"next", f"room-{room.pk}"}
+    # Off the visitors' list: Show refuses it. The league's Next matches stays on it.
     assert client.get(show, {"display": "next"}).url == reverse(
         "tournament:dashboard", args=[t.slug]
     )
-    # Next matches of the league stays on it.
     assert client.get(show, {"display": f"next-{league.pk}"}).url == reverse(
         "soccer:league_next_matches", args=[t.slug, league.abbrev]
     )
 
-    host_client.post(_ready(t, "next"), {"public": "1"})
-    assert not HiddenReadyDisplay.objects.filter(key="next").exists()
+    _save_ready(host_client, t, keys, keys)
+    assert not HiddenReadyDisplay.objects.exists()
     assert client.get(show, {"display": "next"}).url == reverse(
         "soccer:next_matches", args=[t.slug]
     )
 
 
-def test_a_committee_ticks_a_ready_made_display_of_its_own_leagues(
-    client_for, public_tournament, league
+def test_save_changes_only_the_rows_it_was_shown_and_the_caller_may_tick(
+    client_for, host_client, public_tournament, league
 ):
     t = public_tournament
+    room = FieldFactory(tournament=t, group="room", name="Room 1")
+    LeagueFactory(tournament=t, league_type="rescue", abbrev="RL", name="Rescue Line")
+    league_key, room_key = f"next-{league.pk}", f"room-{room.pk}"
+    page = reverse("tournament:screens", args=[t.slug])
     committee = client_for("soccer.committee")
-    assert committee.post(_ready(t, f"next-{league.pk}"), {"public": "0"}).status_code == 302
-    assert HiddenReadyDisplay.objects.filter(key=f"next-{league.pk}").exists()
+    rows = {r.key: r.can_tick for r in committee.get(page).context["ready"]}
+    # A room door spans every league, so a committee of one sport gets a pill, not a tick.
+    assert rows == {"next": True, league_key: True, room_key: False}
+    # Its Save turns off what it was shown; the room door, posted anyway, and a row it was
+    # not shown are left as they are.
+    _save_ready(committee, t, [league_key, room_key], [])
+    assert set(HiddenReadyDisplay.objects.values_list("key", flat=True)) == {league_key}
+    # A host's Save with a row not shown leaves that row alone.
+    _save_ready(host_client, t, [room_key], [])
+    assert set(HiddenReadyDisplay.objects.values_list("key", flat=True)) == {league_key, room_key}
 
 
 def test_a_visitor_shows_a_public_display_and_a_tv_link_ignores_the_tick(
