@@ -155,6 +155,7 @@ LOGOUT_REDIRECT_URL = "accounts:login"
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="noreply@rcj-scoreboard.local")
 
 TIME_ZONE = "UTC"
+FORMAT_MODULE_PATH = "rcj_scoreboard.formats"
 
 # Fixture loads save with raw=True; don't audit them (the scope hook would walk FKs
 # that may not be loaded yet).

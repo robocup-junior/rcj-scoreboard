@@ -93,6 +93,8 @@ How to write a Banned cell:
 | allocated beds | The beds of a block and night that are asked for or confirmed; shown as allocated of all beds. | - | Shape 4 |
 | proof of travel | What shows a volunteer travels to the tournament: a ticket or a booking, as files, a link, or both. Only those who confirm beds see it; it is deleted when the request is withdrawn and at the archive. | - | Shape 4 |
 | Cvent file | The CSV of the accepted volunteers who need a registration and are not registered yet, in the columns the slot manager takes. Downloading it changes nothing; a separate button records that it was sent. | - | Shape 7 |
+| Qualified | A team that moves on to the next stage or knockout round. | - | user ruling 2026-12-17 |
+| Eliminated | A team that is out and plays no further knockout matches. | - | user ruling 2026-12-17 |
 
 ## Naming conflicts still open
 - "Cabinet" and "Shared files": the same thing has an organizer-facing and a team-facing name (MAT-6); the rename to Documents is a separate change.

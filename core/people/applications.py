@@ -409,7 +409,7 @@ def decision_defaults(tournament, kind) -> list[Role]:
 def approval_accepts(person, tournament, kind) -> bool:
     """Whether an approval of ``kind`` accepts ``person`` in that step, and so gives the picked
     roles: a peer's always, an approver's in regular mode or on a held application. Any other
-    approval starts the hold, which gives no role."""
+    approval starts the hold: its picked roles are given if the hold runs out."""
     return (
         kind == PEER
         or person.status == Person.Status.HELD
@@ -431,7 +431,7 @@ def add_role_picks(user, tournament, people, kinds) -> list[Person]:
     falls short of (for the approvers: a fellow volunteer sees no age, English level or
     qualification value); ``role_idp``, the ids' prefix; ``block_picks``, the accommodation
     blocks to pick from (none for a fellow volunteer); and ``accepts``
-    (:func:`approval_accepts`: the picker is shown only on a step that accepts). ``kinds`` maps
+    (:func:`approval_accepts`: false when the approval starts a hold). ``kinds`` maps
     each person's pk to how ``user`` decides it; a peer's offer also depends on the person's
     wished sports."""
     offered, defaults = {}, {}

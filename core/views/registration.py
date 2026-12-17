@@ -2,11 +2,12 @@
 who need a RoboCup registration, the Cvent file for the slot manager, and the buttons that move
 a case along. The rules are in ``core.people.registration``."""
 
+from functools import cached_property
+from uuid import uuid4
+
 from django.contrib import messages
 from django.http import HttpResponse
 from django.shortcuts import redirect
-from django.utils import timezone
-from django.utils.dateparse import parse_datetime
 from django.views import View
 from django.views.generic import TemplateView
 
@@ -44,14 +45,33 @@ class CventCasesGate(RoleRequiredMixin):
 
     required_role = "the junior execs and the international approvers"
 
+    @cached_property
+    def _works_cases(self) -> bool:
+        return self.request.user.is_active and works_cases(self.request.user, self.tournament)
+
+    def ensure_visible(self, request):
+        # Group membership opens these two views, not the rest of a private tournament.
+        if not self._works_cases:
+            super().ensure_visible(request)
+
     def has_required_role(self, user, tournament) -> bool:
-        return works_cases(user, tournament)
+        return self._works_cases
 
     @property
     def file_key(self) -> str:
-        """Where the session keeps the last Cvent file downloaded: ``{"ids", "at"}``. Recording
-        "sent" sends exactly those people, never someone who joined the list after it."""
-        return f"cvent_file:{self.tournament.pk}"
+        return f"cvent_downloads:{self.tournament.pk}"
+
+    def reserve_download(self) -> str:
+        """Pair the download link and the confirmation on this page. A CSV attachment
+        leaves the page in place, so the two must share an id before the download."""
+        files = self.request.session.get(self.file_key, {})
+        download_id = uuid4().hex
+        files[download_id] = None
+        # Bound the session even when pages or downloaded files are abandoned.
+        if len(files) > 20:
+            del files[next(iter(files))]
+        self.request.session[self.file_key] = files
+        return download_id
 
 
 class RegistrationView(TournamentLockedPostMixin, CventCasesGate, TemplateView):
@@ -62,26 +82,33 @@ class RegistrationView(TournamentLockedPostMixin, CventCasesGate, TemplateView):
 
     def get_context_data(self, **kwargs):
         tournament = self.tournament
-        context = {}
+        download_id = self.reserve_download()
         rows = case_rows(tournament)
         open_ids = {row.person.pk for row in rows if row.state != State.REGISTERED}
         requested = {row.person.pk for row in rows if row.state == State.REQUESTED}
-        downloaded = self.request.session.get(self.file_key)
-        if downloaded:
+        downloads = []
+        for key, downloaded in reversed(self.request.session[self.file_key].items()):
+            if not downloaded:
+                continue
             in_file = set(downloaded["ids"])
-            context.update(
-                file_at=parse_datetime(downloaded["at"]),
-                file_count=len(in_file),
-                file_requested=len(in_file & requested),
-                file_changed=bool(open_ids - in_file),
+            downloads.append(
+                {
+                    "download_id": key,
+                    "name": downloaded["name"],
+                    "file_count": len(in_file),
+                    "file_requested": len(in_file & requested),
+                    "file_changed": not open_ids <= in_file,
+                }
             )
-        context.update(
+        return super().get_context_data(
+            download_id=download_id,
+            downloads=downloads,
             rows=[(row, person_league(row.person)) for row in rows],
             open_count=len(open_ids),
             symposium=list(symposium_people(tournament)),
             addable=[(p.pk, p.full_name) for p in not_asking(tournament)],
+            **kwargs,
         )
-        return super().get_context_data(**context, **kwargs)
 
     def locked_post(self, request, *args, **kwargs):
         tournament = self.tournament
@@ -89,10 +116,13 @@ class RegistrationView(TournamentLockedPostMixin, CventCasesGate, TemplateView):
         action = post.get("action")
         back = redirect(safe_next_url(request) or self.url("tournament:registration"))
         if action == "sent":
-            downloaded = request.session.pop(self.file_key, None)
-            if not downloaded:
+            files = request.session.get(self.file_key, {})
+            download_id = post.get("download_id")
+            if not files.get(download_id):
                 messages.error(request, "Download the Cvent file first.")
                 return back
+            downloaded = files.pop(download_id)
+            request.session[self.file_key] = files
             changed = confirm_sent(tournament, downloaded["ids"], request.user)
             noun = "volunteer" if changed == 1 else "volunteers"
             messages.success(request, f"Recorded {changed} {noun} as sent to the slot manager.")
@@ -137,8 +167,14 @@ class RegistrationExportView(CventCasesGate, View):
     session keeps who it lists, for the button that records it was sent."""
 
     def get(self, request, *args, **kwargs):
+        download_id = request.GET.get("download_id") or self.reserve_download()
+        files = request.session.get(self.file_key, {})
+        if download_id not in files or files[download_id] is not None:
+            messages.error(request, "This download link has expired. Use the new link below.")
+            return redirect(self.url("tournament:registration"))
         name, content, ids = cvent_file(self.tournament)
-        request.session[self.file_key] = {"ids": ids, "at": timezone.now().isoformat()}
+        files[download_id] = {"ids": ids, "name": name}
+        request.session[self.file_key] = files
         response = HttpResponse(content, content_type="text/csv; charset=utf-8")
         response["Content-Disposition"] = f'attachment; filename="{name}"'
         return response

@@ -1,0 +1,11 @@
+{% load picklist_tags %}{# The filters of the element type pages, inside templates/_saved_filter_bar.html. The site page also filters by league; a tournament's list is for the stage's league. #}
+{% if with_league %}
+<div>
+  <span class="fbar-label">League</span>
+  {% picklist "league" league_choices selected=state.values.league popover="Leagues" noun="leagues selected" id="elements-league" %}
+</div>
+{% endif %}
+<div>
+  <span class="fbar-label">Group</span>
+  {% picklist "group" group_choices selected=state.values.group popover="Groups" noun="groups selected" id="elements-group" %}
+</div>

@@ -1,0 +1,32 @@
+{% extends "ranking/base.html" %}
+{% load ui %}{# The Scoring graph tab of a Ranking page: one row per league (``rows``), where its graph comes from, whether it checks out, and Edit. #}
+
+{% block ranking_title %}Scoring graph{% endblock %}
+
+{% block ranking_content %}
+{% if rows %}
+{% card title="Scoring graphs" count=rows|length flush=True %}
+  <p class="card-intro">A league's scoring graph says how its documents, interviews, run stages and typed-in scores add up to the ranking score. A league gets its graph when it is added: the site library's graph for its kind of league, or only the Score node when the library has none. Until something is wired into the Score node, no score is worked out.</p>
+  <div class="table-responsive">
+    <table class="table table-sm" data-sortable id="scoring-graphs" aria-label="Scoring graphs">
+      <thead><tr>
+        <th scope="col" data-sort-type="text">League</th>
+        <th scope="col" data-sort-type="text">Graph</th>
+        <th scope="col" class="text-nowrap">Check</th>
+        <th scope="col"><span class="visually-hidden">Actions</span></th>
+      </tr></thead>
+      <tbody>
+      {% for row in rows %}
+        <tr>
+          <th scope="row">{{ row.league.name }} <span class="muted">{{ row.league.abbrev }}</span></th>
+          <td>{{ row.graph }}</td>
+          <td data-sort-value="{{ row.problems }}">{% if row.problems %}<span class="pill warn">{{ row.problems }} problem{{ row.problems|pluralize }}</span>{% else %}<span class="pill ok">OK</span>{% endif %}</td>
+          <td class="text-end"><a class="btn btn-sm btn-outline-secondary" href="{{ row.edit_url }}" aria-label="Edit the scoring graph of {{ row.league.name }}">Edit</a></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endcard %}
+{% endif %}
+{% endblock %}
