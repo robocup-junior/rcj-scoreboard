@@ -205,4 +205,7 @@ def template_for(rule_set: RescueRuleSet):
 
     if rule_set.kind != RescueRuleSet.Kind.STANDARD:
         return None
-    return find() or (load_bundled_templates() and find()) or None
+    if (template := find()) is None and not RescueJudgeScreenTemplate.objects.exists():
+        load_bundled_templates()
+        template = find()
+    return template

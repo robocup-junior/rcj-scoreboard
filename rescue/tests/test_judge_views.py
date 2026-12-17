@@ -274,3 +274,13 @@ def test_a_draft_from_a_tablet_that_never_saw_advance_keeps_what_advance_counted
     run.save()
     flow.save_draft(run, {"v": 2, "inputs": {}}, ["in_showed"])
     assert saved(world.refresh())["inputs"]["in_showed"] is True
+
+
+def test_what_advance_counted_is_no_change_to_the_scores_for_the_captains_signature(client):
+    world = JudgedRun(client)
+    run = world.run
+    run.judge_log = {"v": 2, "start": {"advanced": True}, "inputs": {"in_showed": True}}
+    run.status = RUNNING
+    run.save()
+    tablet = flow.flow_log(run, {"v": 2, "inputs": {}}, ["in_showed"])
+    assert not flow.changes_scores(flow.current(run), tablet)

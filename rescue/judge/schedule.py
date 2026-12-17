@@ -11,6 +11,7 @@ from django.urls import reverse
 
 from core.models import Stage
 from core.people.service import JUDGE
+from rescue import run_writes
 from rescue.judge.models import RunSignature
 from rescue.models import RescueRun
 
@@ -34,7 +35,7 @@ class RunRow:
 
     @property
     def locked(self) -> bool:
-        return self.run.status in (RescueRun.Status.SCORED, RescueRun.Status.SIGNED)
+        return run_writes.judge_locked(self.run)
 
 
 def judge_url(run: RescueRun, page: str = "start") -> str:

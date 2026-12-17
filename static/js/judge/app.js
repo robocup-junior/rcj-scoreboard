@@ -263,6 +263,7 @@
   async function signJudge() {
     const [typed, text] = sigText("judge");
     const name = (typed ? text : ui.judgeName).trim();
+    if (!(await events.flush())) return toast("Your entries are not saved yet. Try again in a moment.");
     try {
       const result = await post(run.urls.sign, { role: "judge", name, image: typed ? "" : J.pads.judge.toDataURL() });
       state.signatures = result.signatures;
@@ -274,6 +275,7 @@
     const body = ui.capCannot
       ? { role: "captain", name: (ui.capName || "").trim(), cannot_sign_reason: (ui.capReason || "").trim() }
       : { role: "captain", name: (ui.capTyped ? ui.capTypedText : ui.capName || "").trim(), image: ui.capTyped ? "" : J.pads.captain.toDataURL(), agrees: ui.capAgrees === true, comment: (ui.capComment || "").trim() };
+    if (!(await events.flush())) return toast("Your entries are not saved yet. Try again in a moment.");
     try {
       const result = await post(run.urls.sign, body);
       state.signatures = result.signatures;

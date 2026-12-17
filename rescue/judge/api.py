@@ -35,9 +35,6 @@ def _no_constant(name):
 class JudgeJsonView(JudgeRunAccess, View):
     """Parses a strict JSON body, locks the run and turns refusals into JSON errors."""
 
-    #: The endpoint writes: it runs under the run's row lock and refuses a locked run.
-    writes = True
-
     def dispatch(self, request, *args, **kwargs):
         try:
             return super().dispatch(request, *args, **kwargs)
@@ -107,7 +104,9 @@ class JudgePreviewView(JudgeJsonView):
         run = self.run
         if run.map_id is None:
             raise flow.JudgeError("no_map", "This run has no map yet, so it cannot be scored.")
-        fields = compute_from_inputs(run, self.body().get("log"))
+        fields = compute_from_inputs(
+            run, flow.flow_log(run, self.body().get("log"), bundle.flow_inputs(self.judge_stage))
+        )
         return self.ok(
             score=fields["score"],
             raw_score=fields["raw_score"],

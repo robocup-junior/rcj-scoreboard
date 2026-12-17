@@ -441,7 +441,7 @@ class RescueRunForm(forms.ModelForm):
             # cleared in the form but not the raw score or judge log, the no-show marker).
             status_change(self.instance, self.instance.status, save=False)
         elif self.instance.status == RescueRun.Status.NO_SHOW:
-            set_no_show(self.instance, save=False)  # ``clean`` has already zeroed score and time
+            set_no_show(self.instance, save=False)  # ``clean`` has already zeroed the score
         else:
             clear_no_show(self.instance)
         return super().save(commit=commit)

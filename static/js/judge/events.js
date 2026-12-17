@@ -60,6 +60,7 @@
       } catch (e) { /* no storage, or not ours: the server's copy stands */ }
     }
     const state = Object.assign(start, { sync: { state: "saved" } });
+    const aheadOfServer = lastSeq(state.events) > lastSeq(normalise(run.draft).events);
 
     const log = () => ({ v: 2, start: state.start, clock: state.clock, inputs: state.inputs, controls: state.controls, events: state.events });
     function remember() {
@@ -186,6 +187,8 @@
     // The elapsed seconds the event happened at, or null before the clock started.
     const atSeconds = (e) => (state.clock.started_ms && e.at >= state.clock.started_ms ? Math.floor((e.at - state.clock.started_ms) / 1000) : null);
 
+    // A tablet that kept entries the server never got (a reload while offline) sends them now.
+    if (aheadOfServer) schedule(0);
     return { state, log, apply, note, undo, lastUndoable, adopt, flush, atSeconds, stopped: () => stopped };
   }
 

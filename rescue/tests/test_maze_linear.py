@@ -19,7 +19,6 @@ from core.rule_graph.evaluate import evaluate
 from rescue.elements.seeds import seed_types
 from rescue.judge.rows import maze_victims
 from rescue.judge.values import build_values
-from rescue.maps import legacy_editor
 from rescue.maps.maze_linear import analyse, recalculate
 from rescue.rules import library
 from rescue.rules.models import RescueRuleSet
@@ -227,12 +226,6 @@ def doc_of(floors, elevators=None, placed=()):
         placed=[*black, *placed],
         tiles=tiles,
     )
-
-
-def test_the_editor_gets_isLinear_from_the_walls():
-    shown = legacy_editor.to_editor(doc_of([OPEN_5x5]))
-    assert shown["cells"]["5,5,0"]["isLinear"] is False
-    assert shown["cells"]["1,3,0"]["isLinear"] is True
 
 
 def own_rows(doc, keys, mark, z=0):

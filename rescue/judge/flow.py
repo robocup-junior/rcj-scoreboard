@@ -87,6 +87,24 @@ def _write(run, log: dict, *fields: str, quiet: bool = False) -> None:
         run.save(update_fields=["judge_log", *fields])
 
 
+def _with_flow_inputs(old: dict, new: dict, flow_inputs) -> dict:
+    """``new`` (a cleaned browser log) with ``start.advanced`` and what Advance counted (Showed up)
+    as the server has them: a tablet that never saw Advance keeps them, and they are no change to
+    the scores for the captain's signature."""
+    advanced = old["start"].get("advanced")
+    start = {k: v for k, v in new["start"].items() if k != "advanced"}
+    inputs = new["inputs"]
+    if advanced:
+        start["advanced"] = True
+        inputs = {**inputs, **dict.fromkeys(flow_inputs, True)}
+    return {**new, "start": start, "inputs": inputs}
+
+
+def flow_log(run, raw, flow_inputs=()) -> dict:
+    """The browser's log ``raw`` as the server would score it: cleaned, with what Advance counted."""
+    return _with_flow_inputs(current(run), judge_log.clean(raw), flow_inputs)
+
+
 def save_draft(run, raw, flow_inputs=()) -> int:
     """Store the browser's log (``raw``) as the run's draft and return the stored event number.
 
@@ -99,16 +117,12 @@ def save_draft(run, raw, flow_inputs=()) -> int:
     seq = last_seq(old)
     if last_seq(new) < seq:
         return seq
+    new = _with_flow_inputs(old, new, flow_inputs)
     if changes_scores(old, new) and _captain_signed(run):
         raise JudgeError(
             "captain_signed",
             "The captain has signed, so the scores cannot change. Remove the captain's signature first.",
         )
-    new["start"] = {k: v for k, v in new["start"].items() if k != "advanced"}
-    if old["start"].get("advanced"):
-        new["start"]["advanced"] = True
-        # What Advance counted (Showed up) is the server's: a tablet that never saw it keeps it.
-        new["inputs"] = {**new["inputs"], **dict.fromkeys(flow_inputs, True)}
     merged = {**old, **new}
     if merged != run.judge_log:
         _write(run, merged, quiet=True)
@@ -181,8 +195,11 @@ def submit(run, raw, user, flow_inputs=()) -> dict:
     captain = signed[RunSignature.Role.CAPTAIN]
     if captain is None:
         raise JudgeError("signatures_missing", "The captain has not answered or signed yet.")
-    cleaned = judge_log.clean(raw)
     old = current(run)
+    # A run staff scored without Advance has no mark: its flow inputs count as they always did.
+    cleaned = _with_flow_inputs(
+        {**old, "start": {"advanced": True, **old["start"]}}, judge_log.clean(raw), flow_inputs
+    )
     if changes_scores(old, cleaned):
         raise JudgeError(
             "captain_signed",
@@ -190,8 +207,6 @@ def submit(run, raw, user, flow_inputs=()) -> dict:
             "and ask the captain to sign again.",
         )
     cleaned["start"] = {**cleaned["start"], "advanced": old["start"].get("advanced", True)}
-    if cleaned["start"]["advanced"]:
-        cleaned["inputs"] = {**cleaned["inputs"], **dict.fromkeys(flow_inputs, True)}
     fields = compute_from_inputs(run, cleaned)
     log = fields["judge_log"]
     if "rescored" in old:
