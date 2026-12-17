@@ -1,6 +1,6 @@
 """Reopening a submitted run (D115): the Rescue committee or an organizer hands it back to the judge.
 
-The reason is required and goes to the run's Activity; both signatures are deleted, the run is
+The reason is required and goes to the run's Activity; both signatures are withdrawn (kept, with who and why), the run is
 Running again and the server's ``submitted`` mark is replaced by a ``reopened`` entry (the log keeps
 the entries, so the judge corrects from where it was)."""
 
@@ -49,7 +49,7 @@ def reopen(run, user, reason: str) -> None:
         },
     ]
     with audit_context(actor=user, additional_data={"reason": reason}):
-        RunSignature.objects.filter(run=run).delete()
+        RunSignature.withdraw(run, f"Reopened: {reason}", user)
         run.status = RescueRun.Status.RUNNING
         run.judge_log = log
         run.save(update_fields=["status", "judge_log"])

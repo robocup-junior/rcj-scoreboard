@@ -132,3 +132,41 @@ def test_an_empty_screen_gets_a_section_and_a_chip_and_a_label_typed_during_a_sa
     expect(page.locator("#jd-status")).to_contain_text("Unsaved changes")
     expect(page.locator("#jd-notice")).to_be_hidden()
     expect(page.locator("#jd-save")).to_be_enabled()
+
+
+def add_last_stretch_question(page, label):
+    """A Yes/No question in the last stretch's section: asked once per run."""
+    region(page, "add:sc_last").click()
+    inspector = page.locator("#jd-insp")
+    inspector.get_by_label("Kind").select_option("yesno")
+    inspector.get_by_label("Label").fill(label)
+    inspector.get_by_role("button", name="Add element").click()
+
+
+def targets_after_moving_to_every_stretch(page):
+    """What the screen offers a rule of the chosen question to change once it sits in "Every stretch"."""
+    inspector = page.locator("#jd-insp")
+    inspector.get_by_label("Page and place").select_option("scoring/sc_stretch")
+    inspector.get_by_role("button", name="+ Add a rule").click()
+    inspector.get_by_label("What happens").select_option("add")
+    return inspector.get_by_label("What it changes")
+
+
+def test_moving_a_saved_question_keeps_the_rules_it_may_have_as_the_server_stores_them(designer):
+    """The server keeps the stored per-run / per-round of a saved question, whatever page it moves
+    to, and refuses a rule on a round's field for a per-run question: the screen must not offer it."""
+    page = designer
+    add_last_stretch_question(page, "Robot lifted")
+    page.locator("#jd-save").click()
+    expect(page.locator("#jd-status")).to_contain_text("No score changes")
+
+    targets = targets_after_moving_to_every_stretch(page)
+    expect(targets).to_be_visible()
+    expect(targets.locator("option", has_text="Lack of progress")).to_have_count(0)
+
+
+def test_moving_a_question_that_is_not_saved_yet_follows_its_place(designer):
+    page = designer
+    add_last_stretch_question(page, "Robot lifted")
+    targets = targets_after_moving_to_every_stretch(page)
+    expect(targets.locator("option", has_text="Lack of progress")).to_have_count(1)

@@ -39,11 +39,12 @@ _RESULT_FIELDS = [
 ]
 
 
-def _drop_signatures(run) -> None:
-    """Delete the run's signatures: a result that is wiped or replaced is no longer what was signed."""
+def _withdraw_signatures(run, reason: str) -> None:
+    """Withdraw the run's signatures (kept, not live): a result that is wiped or replaced is no longer
+    what was signed."""
     from rescue.judge.models import RunSignature
 
-    RunSignature.objects.filter(run=run).delete()
+    RunSignature.withdraw(run, reason)
 
 
 def set_no_show(run, *, save=True):
@@ -58,7 +59,7 @@ def set_no_show(run, *, save=True):
     run.time_seconds = time_limit(run.stage_id) or 0
     run.judge_log = dict(NO_SHOW_LOG)
     run.rule_version = None
-    _drop_signatures(run)
+    _withdraw_signatures(run, "The run was set to No show")
     if save:
         run.save(update_fields=_RESULT_FIELDS)
 
@@ -84,7 +85,7 @@ def reset_result(run) -> None:
     run.score = run.raw_score = run.time_seconds = 0
     run.judge_log = {}
     run.rule_version = None
-    _drop_signatures(run)
+    _withdraw_signatures(run, "The result was cleared (the run was set to Not started)")
 
 
 #: Moving a run to Not started wipes its result.

@@ -79,12 +79,24 @@
     <a class="btn btn-outline-secondary" href="{{ return_url }}">Cancel</a>
   </div>
 </form>
+{% if withdrawn_signatures %}
+<section class="panel item-card run-signature-history" aria-labelledby="card-sig-history">
+  <div class="panel-head"><h2 class="panel-title" id="card-sig-history">Withdrawn signatures</h2></div>
+  <div class="panel-body">
+    <ul class="mb-0">
+    {% for s in withdrawn_signatures %}
+      <li>{{ s.get_role_display }} {{ s.name }}{% if s.agrees is False %} (did not agree){% endif %}, signed {{ s.signed_at|date:"j M H:i" }}, withdrawn {{ s.withdrawn_at|date:"j M H:i" }}{% if s.withdrawn_by %} by {{ s.withdrawn_by }}{% endif %}: {{ s.withdrawn_reason }}</li>
+    {% endfor %}
+    </ul>
+  </div>
+</section>
+{% endif %}
 {% if can_reopen %}
 <form method="post" action="{% url 'rescue:stage_run_reopen' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}" class="panel item-card run-reopen" aria-labelledby="card-reopen" data-reopen-form>
   {% csrf_token %}
   <div class="panel-head"><h2 class="panel-title" id="card-reopen">Reopen run</h2></div>
   <div class="panel-body">
-    <p class="mb-2">Give the run back to its judge to correct. Both signatures are deleted, the run is Running again and the judge submits it again.</p>
+    <p class="mb-2">Give the run back to its judge to correct. Both signatures are withdrawn (kept in the signature history), the run is Running again and the judge submits it again.</p>
     <label class="form-label" for="reopen-reason">Why is it reopened?</label>
     <input class="form-control mb-2" type="text" id="reopen-reason" name="reason" required maxlength="500" autocomplete="off">
     <button class="btn btn-outline-danger" type="submit">Reopen run</button>

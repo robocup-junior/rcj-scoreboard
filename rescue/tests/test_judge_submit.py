@@ -4,6 +4,7 @@ path stores."""
 import copy
 
 import pytest
+from django.utils import timezone
 
 from core.rule_graph.evaluate import evaluate
 from rescue.constants import RESCUE_STAGE_TYPE_MAZE
@@ -106,7 +107,7 @@ def test_nobody_signs_a_run_that_has_not_started_or_is_locked(client):
     assert world.post("sign", JUDGE).json()["error"] == "locked"
 
 
-def test_taking_the_captains_signature_back_deletes_it_and_logs_it(client):
+def test_taking_the_captains_signature_back_withdraws_it_and_logs_it(client):
     world = JudgedRun(client)
     world.started()
     world.sign_both()
@@ -261,7 +262,7 @@ def test_sign_and_submit_need_the_run_time_when_the_rules_read_the_clock(client)
     assert world.put(LOG).status_code == 200
     world.sign_both()
     answer = world.post("submit", {"log": {**LOG, "clock": {}}})
-    assert answer.json()["error"] in ("no_time", "captain_signed")
+    assert answer.json()["error"] == "no_time"
 
 
 def test_a_bulk_not_started_takes_the_signatures_so_the_run_can_be_judged_again(client):
@@ -276,6 +277,7 @@ def test_a_bulk_not_started_takes_the_signatures_so_the_run_can_be_judged_again(
     status_change(run, RescueRun.Status.PENDING)
     run.save()
     assert not RunSignature.objects.filter(run=run).exists()
+    assert RunSignature.every.filter(run=run).count() == 2  # withdrawn, not deleted
     changed = {**LOG, "inputs": {**LOG["inputs"], "in_exit": False}}
     assert world.put(changed).status_code == 200
 
@@ -294,3 +296,37 @@ def test_the_map_picture_url_carries_a_version_that_changes_with_the_map(client)
     world.run.refresh_from_db()
     assert "?v=" in first
     assert run_part.urls(world.stage, world.run, set())["map_png"] != first
+
+
+def test_a_no_show_and_a_not_started_void_the_signatures_without_deleting_them(client):
+    from rescue.run_writes import set_no_show, status_change
+
+    world = JudgedRun(client, status=RescueRun.Status.PENDING)
+    world.started()
+    world.sign_both()
+    run = world.refresh()
+    set_no_show(run)
+    assert RunSignature.every.filter(run=run).count() == 2
+    assert RunSignature.objects.filter(run=run).count() == 0
+    status_change(run, RescueRun.Status.PENDING)
+    assert RunSignature.every.filter(run=run).count() == 2
+    assert RunSignature.objects.filter(run=run).count() == 0
+
+
+def test_taking_the_captains_signature_back_voids_it_and_the_captain_signs_again(client):
+    from django.db import IntegrityError, transaction
+
+    world = JudgedRun(client)
+    world.started()
+    world.sign_both()
+    world.post("unsign_captain")
+    captain = RunSignature.Role.CAPTAIN
+    taken = RunSignature.every.get(run=world.run, role=captain)
+    assert taken.withdrawn_by == world.judge and "removed" in taken.withdrawn_reason
+    assert RunSignature.every.filter(run=world.run, role=captain).count() == 1
+    assert not RunSignature.objects.filter(run=world.run, role=captain).exists()
+    world.post("sign", {"role": "captain", "name": "Cap Tain", "agrees": True})
+    assert RunSignature.every.filter(run=world.run, role=captain).count() == 2
+    assert RunSignature.objects.filter(run=world.run, role=captain).count() == 1
+    with pytest.raises(IntegrityError), transaction.atomic():
+        RunSignature.objects.create(run=world.run, role=captain, signed_at=timezone.now())

@@ -157,7 +157,7 @@ class JudgeUnsignCaptainView(JudgeJsonView):
     @locks_tournament
     def post(self, request, *args, **kwargs):
         run = self.locked_run()
-        draft = flow.unsign_captain(run)
+        draft = flow.unsign_captain(run, request.user)
         return self.ok(signatures=signing.dump_all(run), draft=draft)
 
 

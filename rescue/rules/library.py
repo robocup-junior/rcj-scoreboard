@@ -8,7 +8,7 @@ the frozen version they were scored with.
 import json
 from pathlib import Path
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 
 from core.rule_graph import check as graph_check
 from core.rule_graph import dryrun
@@ -183,8 +183,12 @@ def load_bundled_templates(only: str = "") -> int:
         }
         row = RescueJudgeScreenTemplate.objects.filter(name=entry["name"]).first()
         if row is None:
-            RescueJudgeScreenTemplate.objects.create(name=entry["name"], **fields)
-            written += 1
+            try:
+                with transaction.atomic():  # a savepoint: a concurrent creator may win the name
+                    RescueJudgeScreenTemplate.objects.create(name=entry["name"], **fields)
+                written += 1
+            except IntegrityError:
+                pass  # the other writer's row is the bundled one
         elif any(getattr(row, f) != v for f, v in fields.items()):
             for f, v in fields.items():
                 setattr(row, f, v)

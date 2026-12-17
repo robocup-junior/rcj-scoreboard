@@ -91,7 +91,7 @@ def clean_controls(posted, stored: dict, nodes: dict) -> dict:
             a.get("field")
             for r in rules
             if isinstance(r, dict)
-            for a in r.get("do") or []
+            for a in (r["do"] if isinstance(r.get("do"), list) else [])
             if isinstance(a, dict)
         ):
             raise Refused(
@@ -133,6 +133,8 @@ class Draft:
 
 def read_draft(stage, payload: dict) -> Draft:
     """The posted work as a :class:`Draft`, or :class:`Refused`."""
+    if not isinstance(payload, dict):
+        raise Refused("The judge screen is malformed.")
     targets = screen.targets_for(stage)
     controls = clean_controls(payload.get("controls"), targets.controls, targets.nodes)
     try:

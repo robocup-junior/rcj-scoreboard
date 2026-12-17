@@ -9,9 +9,10 @@
  * own (`undoes: <seq>`), so the list is the audit trail; events with `system` (the clock, the
  * start checks, the end of the run) are never undone this way; `server` events come from the server.
  *
- * Every change is written to sessionStorage at once (a reload loses nothing) and sent with
- * PUT urls.draft within about a second: one request in flight, retries with a growing wait, and a
- * 409 stops the sending with a plain message. The server's score is not computed here.
+ * Every change is written to sessionStorage at once (a reload loses nothing once the run has
+ * started) and sent with PUT urls.draft within about a second: one request in flight, retries with
+ * a growing wait, and a 409 stops the sending with a plain message. The server's score is not
+ * computed here.
  *
  * Browser: window.RCJJudge.Events.create(options).
  */
@@ -51,12 +52,19 @@
     const key = `rcj-judge-log:${run.id}`;
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-    // What the tablet remembers against what the server has: the one with more events wins.
+    // What the tablet remembers against what the server has: the one with more events wins. Not for a
+    // run the server shows as Not started: staff reset it (or nobody has begun), so a copy left from
+    // before the reset is not the judge's work to carry on with and would be sent back, undoing the
+    // reset. Only Start checks tapped offline, before the first save, are lost this way.
     let start = normalise(run.draft);
     if (!run.locked) {
       try {
-        const kept = JSON.parse(root.sessionStorage.getItem(key) || "null");
-        if (kept && kept.v === 2 && lastSeq(kept.events || []) >= lastSeq(start.events)) start = normalise(kept);
+        if (run.status === "pending") {
+          root.sessionStorage.removeItem(key);
+        } else {
+          const kept = JSON.parse(root.sessionStorage.getItem(key) || "null");
+          if (kept && kept.v === 2 && lastSeq(kept.events || []) >= lastSeq(start.events)) start = normalise(kept);
+        }
       } catch (e) { /* no storage, or not ours: the server's copy stands */ }
     }
     const state = Object.assign(start, { sync: { state: "saved" } });

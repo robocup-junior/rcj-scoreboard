@@ -10,8 +10,9 @@ from django.test import Client
 from playwright.sync_api import expect
 
 from rescue.judge.perfect import maximum_score
-from rescue.rules.service import rule_set_for
-from rescue.tests.judge_views_helpers import JudgedRun, judge_url
+from rescue.models import RescueRun
+from rescue.rules.service import rule_set_for, time_limit
+from rescue.tests.judge_views_helpers import JudgedRun, judge_url, saved
 from rescue.tests.line_map_helpers import line_doc
 
 #: What the judge has entered when a test starts: the checks done, the clock not started.
@@ -84,6 +85,24 @@ def test_a_tap_per_passage_direction_is_undone_and_a_reload_keeps_the_entries(pa
     expect(page.locator(".rj-chip", has_text="Speed bump").nth(1)).to_have_attribute(
         "aria-pressed", "false"
     )
+
+
+def test_the_tablets_copy_does_not_come_back_when_staff_reset_the_run(page, judged):
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    page.get_by_role("button", name="✓ Yes").first.click()
+    sync = page.locator(".rj-sync")
+    expect(sync).to_have_class(
+        re.compile("ok")
+    )  # the server has it: only the tablet's copy is left
+    # someone else finished the run and staff reset it to Not started: the server's draft is empty
+    run = judged.refresh()
+    run.status, run.judge_log = RescueRun.Status.PENDING, {}
+    run.save()
+
+    open_page(page, judged, "start")  # the tablet's copy has the checks done; the server's is empty
+    expect(page.get_by_role("button", name="Confirm all")).to_be_visible()
+    expect(page.get_by_role("button", name=re.compile("start scoring"))).to_be_disabled()
 
 
 def server_number(judged, **inputs):
@@ -203,3 +222,36 @@ def test_design_mode_regions_are_buttons_that_choose_and_move_with_the_arrow_key
     expect(page.locator("#design-holder .is-selected")).to_have_count(1)
     page.keyboard.press("Escape")
     assert page.evaluate("window.chosen.at(-1)") is None
+
+
+def test_no_show_asks_first_and_then_locks_the_run_with_the_limit_as_its_time(page, judged):
+    open_page(page, judged, "start")
+    page.get_by_role("button", name="No show").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_contain_text("Mark No show?")
+    dialog.get_by_role("button", name="Cancel").click()
+    assert judged.refresh().status == RescueRun.Status.PENDING  # a refusal changes nothing
+
+    page.get_by_role("button", name="No show").click()
+    page.get_by_role("dialog").get_by_role("button", name="Mark No show").click()
+    page.wait_for_url(lambda url: "/judge/start/" not in url, timeout=10000)
+    run = judged.refresh()
+    assert run.status == RescueRun.Status.NO_SHOW and run.score == 0
+    assert run.time_seconds == time_limit(run.stage_id)
+
+
+def test_the_scoring_page_offers_start_clock_until_it_runs_and_asks_first(page, judged):
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    start = page.get_by_role("button", name="Start clock")
+    expect(start).to_be_visible()
+    start.click()
+    page.get_by_role("dialog").get_by_role("button", name="Not yet").click()
+    expect(start).to_be_visible()  # a refusal starts nothing
+
+    start.click()
+    page.get_by_role("dialog").get_by_role("button", name="Start clock").click()
+    expect(page.get_by_role("button", name="Start clock")).to_have_count(0)
+    expect(page.get_by_text(re.compile(r"Saved"))).to_be_visible()
+    page.wait_for_timeout(1500)  # the draft goes out about a second after the tap
+    assert saved(judged.refresh())["clock"]["started_ms"]

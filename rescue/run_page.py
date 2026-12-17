@@ -334,6 +334,7 @@ class RescueRunView(CapabilityRequiredMixin, StageScopedMixin, View):
                 "status_pill": STATUS_PILL.get(run.status, "mute"),
                 "rescored": rescore.after_signing(run),
                 "disputed": signing.is_disputed(run),
+                "withdrawn_signatures": signing.withdrawn(run),
                 # The committee hands a finished run back to the judge (never the seated judge).
                 "can_reopen": Cap.LEAGUE_CONFIGURE in caps
                 and not self.tournament.is_archived

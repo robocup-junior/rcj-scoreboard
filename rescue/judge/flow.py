@@ -181,13 +181,18 @@ def advance(run, flow_inputs: list[str]) -> None:
         _write(run, log, "status")
 
 
-def unsign_captain(run) -> dict:
+def unsign_captain(run, user) -> dict:
     """Take the captain's signature back so the judge can correct (logged as an event); returns the
     stored log, which the page adopts so its next draft keeps the event."""
     row = RunSignature.objects.filter(run=run, role=RunSignature.Role.CAPTAIN).first()
     if row is None:
         raise JudgeError("not_signed", "The captain has not signed this run.")
-    row.delete()
+    RunSignature.withdraw(
+        run,
+        "The captain's signature was removed so the judge could correct",
+        user,
+        role=RunSignature.Role.CAPTAIN,
+    )
     log = current(run)
     log["events"].append(
         {

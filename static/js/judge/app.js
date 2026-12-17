@@ -100,7 +100,7 @@
       method: "POST", credentials: "same-origin",
       headers: { "Content-Type": "application/json", "X-CSRFToken": run.csrf },
       body: JSON.stringify(body || {}),
-    });
+    }).catch(() => { throw new Error("Could not reach the server. Check the connection and try again."); });
     const json = await response.json().catch(() => ({}));
     if (!response.ok) {
       const error = new Error(json.message || "That did not work. Try again.");
@@ -110,14 +110,15 @@
     return json;
   }
 
-  // The server's number after every change (about 400 ms after the last one). "…" while it is on
-  // its way; the last number stays when it fails.
+  // The server's number after every change (about 400 ms after the last one). Until it answers the
+  // page draws the score as pending, never the number of an earlier answer; when it fails the page
+  // says so and offers "Check again" (the "rescore" tap). Draws the page itself.
   let previewTimer = null, previewToken = 0;
   function refreshScore(wait) {
-    if (page === "start") return;
+    if (page === "start") { draw(); return; }
     const token = ++previewToken; // an older reply that lands during the wait is dropped
     state.score = { value: state.score.value, pending: true };
-    host.querySelectorAll("[data-score]").forEach((n) => { n.textContent = "…"; });
+    draw();
     clearTimeout(previewTimer);
     previewTimer = setTimeout(async () => {
       try {
@@ -168,7 +169,6 @@
       return false;
     }
     events.apply(change, Object.assign({ review: page === "review" }, flags));
-    draw();
     refreshScore();
     return true;
   }
@@ -229,7 +229,7 @@
     if (!(state.clock || {}).started_ms) return toast("Start the clock first.");
     const seconds = Math.floor(U.elapsed(bundle, state, clock.now()));
     if (!(await ask({ title: `End the run at ${U.mmss(seconds)}?`, body: "The time is recorded and scoring stops. You can still correct items in Review.", ok: "End of run", cancel: "Keep scoring" }))) return;
-    logged({ label: `Game ended at ${U.mmss(seconds)}`, edits: [{ path: ["clock", "seconds"], to: seconds }] });
+    logged({ label: `Run ended at ${U.mmss(seconds)}`, edits: [{ path: ["clock", "seconds"], to: seconds }] });
   }
 
   async function tickAll() {
@@ -294,7 +294,6 @@
       state.signatures = result.signatures;
       Object.assign(ui, { capAgrees: null, capComment: "", capCannot: false, capReason: "", capName: "", capTyped: false, capTypedText: "", capDrawn: false });
       J.pads.captain.clear();
-      draw();
       refreshScore();
     } catch (e) { toast(e.message); }
   }
@@ -361,7 +360,7 @@
         return;
       case "floor": state.floor = num(a.id); state.selected_row = null; draw(); return;
       case "undo":
-        if (scoringOpen() && !signed() && events.undo()) { draw(); refreshScore(); }
+        if (scoringOpen() && !signed() && events.undo()) refreshScore();
         return;
       case "history": showHistory(); return;
       case "tick-all": tickAll(); return;
@@ -394,7 +393,8 @@
       case "pad": ui[a.role === "judge" ? "judgeDrawn" : "capDrawn"] = !J.pads[a.role].isEmpty(); draw(); return;
       case "pad-clear": J.pads[a.role].clear(); ui[a.role === "judge" ? "judgeDrawn" : "capDrawn"] = false; draw(); return;
       case "sign-judge": signJudge(); return;
-      case "captain-open": ui.capOpen = true; ui.capStart = clock.now(); ui.capLeft = 60; refreshScore(0); draw(); return;
+      case "captain-open": ui.capOpen = true; ui.capStart = clock.now(); ui.capLeft = 60; refreshScore(0); return;
+      case "rescore": refreshScore(0); return;
       case "captain-close": ui.capOpen = false; draw(); return;
       case "cap-agree": ui.capAgrees = a.v === "1"; draw(); return;
       case "captain-sign": signCaptain(); return;

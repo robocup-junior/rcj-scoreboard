@@ -119,16 +119,26 @@
   const sig = (ctx, role) => ((ctx.s.signatures || ctx.run.signatures || {})[role]) || null;
   const locked = (ctx) => !!ctx.run.locked || !!sig(ctx, "captain");
 
+  // The big number: "…" while the server checks, a dash when it could not (an earlier answer is no
+  // longer what the run scores, and the captain must not read it as final).
+  const scoreText = (sc) => (sc.pending ? "…" : sc.error || sc.value == null ? "–" : sc.value);
+
+  // Why the check failed, with the way to ask again. Works on a locked run too.
+  const scoreFailed = (ctx, sc) => (sc.error
+    ? `<div class="rj-banner is-bad" role="alert"><div>${ctx.esc(sc.error)}</div><div class="rj-gap">${ctx.btn(ctx, "Check again", { a: "rescore" }, "rj-main", { always: true })}</div></div>`
+    : "");
+
   function scoreCard(ctx) {
     const sc = ctx.s.score || {};
     const rows = ctx.design
       ? [["Showed up", "5"], ["Points from elements", "40"], ["Stretch points", "45"], ["Score before the multiplier", "90"], ["Evacuation multiplier", "× 2.744"]]
       : ((ctx.s.result || {}).breakdown || []).map((x) => [x.label, num(x.value)]);
-    const value = ctx.design ? "112" : sc.pending ? "…" : sc.value == null ? "–" : sc.value;
+    const value = ctx.design ? "112" : scoreText(sc);
     const lines = (list) => `<table class="rj-lines">${list.map(([k, v]) => `<tr><td>${ctx.esc(k)}</td><td>${ctx.esc(v)}</td></tr>`).join("")}</table>`;
     // the build-up to the total comes last; the earlier steps of the rules are one click away
     const table = !rows.length ? "" : rows.length > 6 ? `${lines(rows.slice(-6))}<details class="rj-steps"><summary>Every step of the rules (${rows.length})</summary>${lines(rows)}</details>` : lines(rows);
-    return `<div class="rj-card"><div class="rj-k">${sc.error ? "The server could not score this run" : "Checked by the server"} ✓</div><div class="rj-big" role="status" aria-live="polite" aria-busy="${!!sc.pending}" data-score>${ctx.esc(value)}</div><div class="rj-k">points</div>${sc.error ? `<p class="rj-banner is-bad">${ctx.esc(sc.error)}</p>` : ""}${table}</div>`;
+    const head = sc.error ? "The server could not check this score" : sc.pending ? "Checking with the server…" : "Checked by the server ✓";
+    return `<div class="rj-card"><div class="rj-k">${head}</div><div class="rj-big${sc.pending ? " is-pending" : ""}" role="status" aria-live="polite" aria-busy="${!!sc.pending}" data-score>${ctx.esc(value)}</div><div class="rj-k">points</div>${scoreFailed(ctx, sc)}${table}</div>`;
   }
 
   // The drawn signature or the typed name of a pad, with the fallback switch.
@@ -185,13 +195,13 @@
   function captainView(ctx) {
     const ui = ctx.s.ui || {};
     const sc = ctx.s.score || {};
-    const lines = ((ctx.s.result || {}).breakdown || []).slice(-8).map((x) => `<li>${ctx.esc(x.label)}: ${ctx.esc(num(x.value))}</li>`).join("");
+    const scored = sc.value != null && !sc.pending && !sc.error; // a fresh answer from the server, not an earlier one
+    const lines = scored ? ((ctx.s.result || {}).breakdown || []).slice(-8).map((x) => `<li>${ctx.esc(x.label)}: ${ctx.esc(num(x.value))}</li>`).join("") : "";
     const left = Math.max(0, Math.ceil(ui.capLeft == null ? 60 : ui.capLeft));
     const agrees = ui.capAgrees;
     const needComment = agrees === false;
     const cannot = !!ui.capCannot;
     const named = !!(ui.capName || "").trim();
-    const scored = sc.value != null && !sc.pending && !sc.error;
     const ok = scored && (cannot ? named && !!(ui.capReason || "").trim() : agrees != null && (!needComment || !!(ui.capComment || "").trim()) && named && (ui.capTyped ? !!(ui.capTypedText || "").trim() : !!ui.capDrawn));
     const answer = `<h3>Does the team agree with the score?</h3><div class="rj-yn">${ctx.btn(ctx, "✓ I agree", { a: "cap-agree", v: 1 }, "rj-main is-yes", { pressed: agrees === true })}${ctx.btn(ctx, "✕ I do not agree", { a: "cap-agree", v: 0 }, "rj-main is-no", { pressed: agrees === false })}</div>
       <div class="rj-label" style="margin-top:12px">Comment ${needComment ? `<span class="rj-req">required</span>` : `<span class="rj-note">optional</span>`}</div><textarea class="rj-area" data-in="capComment" data-fk="capComment" aria-label="Comment">${ctx.esc(ui.capComment || "")}</textarea>
@@ -200,7 +210,7 @@
     const sign = cannot
       ? `${nameField}<div class="rj-label" style="margin-top:12px">Reason</div><input type="text" class="rj-input" data-in="capReason" data-fk="capReason" value="${ctx.esc(ui.capReason || "")}" placeholder="Why can the captain not sign?">`
       : `${nameField}<div class="rj-label" style="margin-top:12px">Captain's signature</div>${padBlock(ctx, "captain", "capTyped", "capTypedText", "capDrawn")}`;
-    return `<div class="rj-cap" role="dialog" aria-modal="true" aria-label="Captain: read the score and sign"><div class="rj-cap-in"><div class="rj-k">${ctx.esc(ctx.run.team_name)} · ${ctx.esc(ctx.run.round || "")}</div><div class="rj-big" role="status" data-score>${ctx.esc(sc.value == null ? "–" : sc.value)}</div><div class="rj-k">points</div><ol>${lines}</ol>
+    return `<div class="rj-cap" role="dialog" aria-modal="true" aria-label="Captain: read the score and sign"><div class="rj-cap-in"><div class="rj-k">${ctx.esc(ctx.run.team_name)} · ${ctx.esc(ctx.run.round || "")}</div><div class="rj-big${sc.pending ? " is-pending" : ""}" role="status" aria-busy="${!!sc.pending}" data-score>${ctx.esc(scoreText(sc))}</div><div class="rj-k">${sc.pending ? "Checking the score…" : "points"}</div>${scoreFailed(ctx, sc)}<ol>${lines}</ol>
       <div class="rj-banner${left ? "" : " is-bad"}">${left ? `You have 1 minute to read this and sign. <span data-cap>${left}</span> s left` : "Time is up. Hand the tablet back to the judge."}</div>
       <div class="rj-card">${answer}</div><div class="rj-card">${sign}</div>${ctx.btn(ctx, "Done · hand the tablet back", { a: "captain-sign" }, "rj-main rj-fill rj-wide", { disabled: !ok })}${ctx.btn(ctx, "Cancel", { a: "captain-close" }, "rj-link")}</div></div>`;
   }

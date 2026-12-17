@@ -54,6 +54,24 @@ def test_a_reopen_clears_both_signatures_hands_the_run_back_and_writes_to_activi
     run = world.refresh()
     assert run.status == RescueRun.Status.RUNNING
     assert not RunSignature.objects.filter(run=run).exists() and not signing.is_disputed(run)
+    assert RunSignature.every.filter(run=run).count() == 2  # withdrawn, not deleted
+    gone = RunSignature.every.filter(run=run).first()
+    assert (gone.withdrawn_by, gone.withdrawn_reason) == (
+        host,
+        "Reopened: The captain misread the score",
+    )
+    page = client.get(
+        reverse(
+            "rescue:stage_run",
+            kwargs={
+                "slug": world.tournament.slug,
+                "abbrev": world.stage.league.abbrev,
+                "pk": world.stage.pk,
+                "run_pk": world.run.pk,
+            },
+        )
+    ).content.decode()
+    assert "Withdrawn signatures" in page and "The captain misread the score" in page
     log = saved(run)
     assert "submitted" not in log
     assert [(r["by"]["id"], r["reason"]) for r in log["reopened"]] == [

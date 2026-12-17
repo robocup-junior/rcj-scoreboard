@@ -744,6 +744,7 @@ Decided by the builder where the agreed shape left it open; none changes a must-
 - The designer's No row offers *Set to N*, *Add N* and *Advance*; the starter's default is *Set Lack of progress to 3*. A rule that does nothing (an empty No) is the same rule as none, so saving a screen alone never rewrites the rule set.
 - A Scored run that staff entered and that never went through Advance counts as advanced for the flow inputs (Line Entry's Showed up) in draft, preview and Submit.
 - Re-scoring skips runs still Running; Reopen is for Line and Maze runs only; the rule version of a Line graph includes the starter's scoring controls.
+- A signature is never deleted: Not started, No show, a reopen and the judge removing the captain's signature **withdraw** it (`withdrawn_at`, `withdrawn_by`, `withdrawn_reason` on `RunSignature`; `objects` shows live rows, `every` all). The run page lists the withdrawn ones under "Withdrawn signatures".
 - `legacy_editor` and the Line and Maze judge adapters are deleted with their tests.
 
 **Site templates and My schedule** (`rescue/judge/template_views.py`, `rescue/judge/schedule.py`, `core/views/referee.py`).

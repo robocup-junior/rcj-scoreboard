@@ -174,3 +174,13 @@ def test_template_for_loads_a_missing_bundled_template_and_prefers_it_to_an_admi
     found.notes = "edited by the admin"
     found.save()
     assert library.template_for(rule_set).notes == "edited by the admin"
+
+
+def test_a_template_another_stage_just_created_is_not_an_error(monkeypatch):
+    from django.db.models import QuerySet
+
+    # the lookup runs before the other creator's row lands: it finds nothing, the insert collides
+    library.load_bundled_templates(only=LINE)
+    monkeypatch.setattr(QuerySet, "first", lambda self: None)
+    assert library.load_bundled_templates(only=LINE) == 0
+    assert RescueJudgeScreenTemplate.objects.filter(name=LINE).count() == 1

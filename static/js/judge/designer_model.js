@@ -14,6 +14,7 @@
       data: data,
       layout: clone(data.bundle.screen),
       controls: {},
+      stored: {}, // question id -> its `per` as the server stores it
       tokens: data.tokens,
       sel: null,
       adding: null, // {page, section, kind, label, link, error}: the add element form
@@ -28,6 +29,7 @@
         label: c.label, kind: "yesno", per: c.per, fills: c.fills || null,
         closes_later: !!c.closes_later, rules: D.Rules.flatten(c.when, data.rule_targets),
       };
+      S.stored[cid] = c.per;
     });
     S.savedSnap = snapshot();
     return S;
@@ -37,7 +39,13 @@
   function snapshot() { return JSON.stringify({ layout: S.layout, controls: S.controls }); }
   function dirty() { return snapshot() !== S.savedSnap; }
   // `snap` is the draft as the request left: what was typed while it was out stays unsaved.
-  function markSaved(tokens, snap) { S.tokens = tokens; S.savedSnap = snap; }
+  function markSaved(tokens, snap) {
+    var saved = JSON.parse(snap).controls, stored = {};
+    S.tokens = tokens;
+    S.savedSnap = snap;
+    Object.keys(saved).forEach(function (cid) { stored[cid] = cid in S.stored ? S.stored[cid] : saved[cid].per; });
+    S.stored = stored;
+  }
 
   // What the server is sent: the screen and the controls as the rule set stores them.
   function payload() {
@@ -159,14 +167,18 @@
 
   // --- changing the draft -------------------------------------------------------------------------
 
-  function perFor(page, sectionId) {
+  // Where a question is asked decides its `per` only until the server stores it: it keeps the stored
+  // `per` of a question that exists whatever is posted (clean_controls), so the draft does too, and
+  // the rule targets the screen offers are the ones a Save accepts.
+  function perFor(page, sectionId, cid) {
+    if (cid in S.stored) return S.stored[cid];
     var sec = findSection(sectionId, page);
     return S.data.rounds.length && page === "scoring" && sec && sec.show === "always" ? "round" : "run";
   }
 
   function makeControl(el) {
     var cid = S.controls[el.id] ? newId("ctl_") : el.id;
-    S.controls[cid] = { label: el.label || "Question", kind: "yesno", per: perFor(el.page, el.section), fills: null, closes_later: false, rules: [] };
+    S.controls[cid] = { label: el.label || "Question", kind: "yesno", per: perFor(el.page, el.section, cid), fills: null, closes_later: false, rules: [] };
     return cid;
   }
 
@@ -232,7 +244,7 @@
       S.layout.elements.splice(S.layout.elements.indexOf(el), 1);
       el.page = page;
       el.section = section;
-      if (el.link && el.link.control) S.controls[el.link.control].per = S.controls[el.link.control].fills ? S.controls[el.link.control].per : perFor(page, section);
+      if (el.link && el.link.control) S.controls[el.link.control].per = perFor(page, section, el.link.control);
       S.layout.elements.push(el);
     });
   }

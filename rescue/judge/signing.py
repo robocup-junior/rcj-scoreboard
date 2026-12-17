@@ -149,6 +149,15 @@ def dump_all(run) -> dict[str, dict | None]:
     return {role: dump(row) for role, row in rows(run).items()}
 
 
+def withdrawn(run) -> list[RunSignature]:
+    """The signatures taken back from ``run``, oldest first: the run page's signature history."""
+    return list(
+        RunSignature.every.filter(run=run, withdrawn_at__isnull=False)
+        .select_related("withdrawn_by")
+        .order_by("withdrawn_at", "role")
+    )
+
+
 def disputed_ids(runs) -> set[int]:
     """The ids of ``runs`` whose captain did not agree (*Disputed*): one query for all of them."""
     return set(
