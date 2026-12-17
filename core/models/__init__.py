@@ -299,7 +299,7 @@ audit_register(
     mask_callable="core.activity.audit.redact_for_audit",
 )
 audit_register(VolunteerEvent, tournament="tournament")
-audit_register(RoleAssignment, tournament="person__tournament", m2m_fields={"leagues"})
+audit_register(RoleAssignment, tournament="person__tournament")
 # When a volunteer can help is masked like the rest of their details (#692); its row reads as
 # the person's name alone (``PersonAvailability.__str__``).
 audit_register(
