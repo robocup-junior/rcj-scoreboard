@@ -31,6 +31,7 @@ from core.rule_graph.catalogue import (
     can_connect,
     describe,
     drop_vanished_links,
+    link_kinds,
     ports_of,
 )
 from core.rule_graph.check import Problem, analyse, errors, port_kinds
@@ -119,10 +120,10 @@ def read_posted(raw, scope: str, name: str) -> dict:
     return graph
 
 
-def ports_json(graph: dict, rows: list[str]) -> dict:
+def ports_json(graph: dict, rows: list[str], allowed: tuple[str, ...]) -> dict:
     """``{node id: [port as dict]}`` for every node, so the browser can type a new link. Each port carries
     the ``kinds`` of link it can still take or give (``check.port_kinds``); ``rows`` are the row nodes."""
-    kinds = port_kinds(graph, rows)
+    kinds = port_kinds(graph, rows, allowed)
     return {
         n["id"]: [
             {**dataclasses.asdict(p), "kinds": kinds.get(n["id"], {}).get(p.id, [p.type])}
@@ -267,7 +268,7 @@ class EditorMixin:
             rg_data={
                 "palette": describe(self.scope_of(rule_set)),
                 "problems": [p.as_json() for p in found],
-                "ports": ports_json(graph, rows),
+                "ports": ports_json(graph, rows, link_kinds(self.scope_of(rule_set))),
                 "rowNodes": rows,
                 "summaries": summaries_json(graph),
                 "typeLines": type_lines_json(graph),
@@ -301,7 +302,7 @@ class EditorMixin:
         return JsonResponse(
             {
                 "problems": [p.as_json() for p in found],
-                "ports": ports_json(graph, rows),
+                "ports": ports_json(graph, rows, link_kinds(self.scope_of(rule_set))),
                 "row_nodes": rows,
                 "summaries": summaries_json(graph),
                 "type_lines": type_lines_json(graph),

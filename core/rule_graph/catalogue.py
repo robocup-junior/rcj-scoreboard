@@ -5,6 +5,7 @@ is worked out by the check and the evaluator, not by the wire type (see the 2026
 """
 
 from dataclasses import asdict, dataclass, field, replace
+from functools import cache
 
 from core.rule_graph import model
 from core.rule_graph.units import decimal_text, parse_decimal
@@ -476,6 +477,19 @@ def _row_kinds(types: dict) -> set[str]:
     return {"number_rows"} | ({"yesno_rows"} if "yesno" in sources or makes_yesno else set())
 
 
+@cache
+def link_kinds(scope=None) -> tuple[str, ...]:
+    """The kinds of link (``LINK_TYPES`` keys, legend order) a graph of ``scope`` can produce. The legend
+    lists exactly these, and no port shows a kind outside them."""
+    types = {
+        t.type: {"kind": t.kind, "ports": [asdict(p) for p in t.ports({"settings": t.defaults})]}
+        for t in NODE_TYPES.values()
+        if scope is None or scope in t.scopes
+    }
+    wires = {p["type"] for t in types.values() for p in t["ports"]} | _row_kinds(types)
+    return tuple(k for k in LINK_TYPES if scope is None or k in wires)
+
+
 def describe(scope=None) -> dict:
     """JSON for the palette: the types, groups and link types of ``scope`` (everything when ``None``)."""
     from core.rule_graph.node_help import (
@@ -496,14 +510,11 @@ def describe(scope=None) -> dict:
         for t in NODE_TYPES.values()
         if scope is None or scope in t.scopes
     }
-    wires = {p["type"] for t in types.values() for p in t["ports"]}
-    wires |= _row_kinds(types)
     return {
         "types": types,
         "groups": [g for g in GROUPS if any(t["group"] == g for t in types.values())],
         "linkTypes": {
-            k: {"label": v.label, "color": v.color}
-            for k, v in LINK_TYPES.items()
-            if scope is None or k in wires
+            k: {"label": LINK_TYPES[k].label, "color": LINK_TYPES[k].color}
+            for k in link_kinds(scope)
         },
     }

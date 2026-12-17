@@ -370,6 +370,17 @@ def test_judges_scores_keep_one_kind_and_combine_gives_numbers_per_row():
     assert kinds["s"]["in"] == ["number_rows"] and kinds["r"]["score"] == ["number"]
 
 
+def test_a_port_shows_only_kinds_the_scoring_legend_has():
+    g = make("ranking", [("h", "hand", None), ("i", "if", None), ("r", "result", None)])
+    rows = analyse(g)[1]
+    allowed = catalogue.link_kinds("ranking")
+    assert "yesno_rows" not in allowed
+    kinds = port_kinds(g, rows, allowed)
+    assert kinds["i"]["condition"] == ["yesno"]  # without the filter it also says yesno_rows
+    assert "yesno_rows" in port_kinds(g, rows)["i"]["condition"]
+    assert {k for ports in kinds.values() for ks in ports.values() for k in ks} <= set(allowed)
+
+
 def test_column_into_result_is_refused():
     g = make(
         "ranking",

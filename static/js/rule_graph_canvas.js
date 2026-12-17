@@ -137,6 +137,8 @@
     var linked = Object.keys(used["~" + key] || {});
     var all = Object.keys(linkTypes);
     var kinds = linked.length ? linked : port.kinds && port.kinds.length ? port.kinds : [port.type];
+    kinds = kinds.filter(function (kind) { return linkTypes[kind]; }); // the server sends only kinds of the legend
+    if (!kinds.length) kinds = [port.type];
     return kinds.slice().sort(function (a, b) { return all.indexOf(a) - all.indexOf(b); });
   }
 

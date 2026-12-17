@@ -907,7 +907,15 @@ def test_dragging_a_wire_rings_only_the_ports_that_can_take_its_kind_and_keeps_t
     """Drag highlight is JS only: the ring follows the kinds the ports carry, whatever the type says."""
     page = host_page
     rg.open_editor(page, smoke)
-    rg.bare_canvas(page, [("a", "number", 20, 40), ("p", "add", 330, 40), ("n", "not", 330, 140)])
+    rg.bare_canvas(
+        page,
+        [
+            ("a", "number", 20, 40),
+            ("p", "add", 330, 40),
+            ("n", "not", 330, 140),
+            ("s", "sum", 330, 240),
+        ],
+    )
     source = rg.port(page, "a", "value")
     source.scroll_into_view_if_needed()
     start = source.bounding_box()
@@ -919,5 +927,14 @@ def test_dragging_a_wire_rings_only_the_ports_that_can_take_its_kind_and_keeps_t
     )
     assert "p.terms" in ringed  # a number goes into Add
     assert "n.in" not in ringed  # not into a yes / no input
+    assert (
+        "s.in" not in ringed
+    )  # nor into a Sum, which takes numbers per row only (same type, other kind)
     assert _bands(page, "p", "terms")  # the parts stay drawn under the ring
+    assert (
+        page.evaluate(
+            "getComputedStyle(document.querySelector('#rg-node-p .rg-port[data-port=terms] .rg-dot svg')).visibility"
+        )
+        == "visible"
+    )
     page.mouse.up()

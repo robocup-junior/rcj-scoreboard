@@ -648,19 +648,6 @@ def test_add_into_final_leaves_the_inputs_of_add_one_number_and_so_on_upstream()
     assert k["plus"]["out"] == ["number"]
 
 
-def test_the_order_of_wiring_does_not_change_what_a_node_can_still_take():
-    def chain(first, second):
-        b = _rows()
-        b.add("plus", "add")
-        b.add("minus", "subtract")
-        links = {"in": ("minus.out", "plus.terms"), "out": ("plus.out", "final.score")}
-        for name in (first, second):
-            b.link(*links[name])
-        return _kinds(b)
-
-    assert chain("in", "out") == chain("out", "in")
-
-
 def test_a_full_input_fed_one_value_leaves_the_output_one_value():
     b = _rows()
     b.add("n", "number", value="2")

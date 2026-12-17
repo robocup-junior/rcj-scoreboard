@@ -110,9 +110,12 @@ def analyse(graph: object) -> tuple[list[Problem], list[str]]:
     return found, [i for i, s in shape.items() if s is not None]
 
 
-def port_kinds(graph: dict, rows: list[str]) -> dict[str, dict[str, list[str]]]:
+def port_kinds(
+    graph: dict, rows: list[str], allowed: tuple[str, ...] | None = None
+) -> dict[str, dict[str, list[str]]]:
     """For every port of every node: the kinds of link it can still take (an input) or give (an output), as
-    ``LINK_TYPES`` keys in legend order, given how the graph is wired. ``rows`` are the row nodes ``analyse`` found.
+    ``LINK_TYPES`` keys in legend order, given how the graph is wired. ``rows`` are the row nodes ``analyse`` found; ``allowed`` (``catalogue.link_kinds(scope)``) drops the kinds a
+    graph of this kind cannot produce, so the editor never draws a kind its legend lacks.
 
     A value is one value or one per row. Statically: a column node (a List, Sum's inputs, ...) fixes it, a scalar
     node takes one value, any other node takes either and gives rows when any input is rows. Wiring narrows
@@ -230,7 +233,8 @@ def port_kinds(graph: dict, rows: list[str]) -> dict[str, dict[str, list[str]]]:
                 found = {"scores"}
             else:
                 found = {p.type if f == ONE else f"{p.type}_rows" for f in form[i, p.id]}
-            answer[i][p.id] = sorted((k for k in found if k in LINK_TYPES), key=order.index)
+            keep = LINK_TYPES if allowed is None else allowed
+            answer[i][p.id] = sorted((k for k in found if k in keep), key=order.index)
     return answer
 
 
