@@ -668,7 +668,7 @@ fieldset:disabled .score-reset { display: none; }
    its live preview card beside them on wide screens, sticking at the top while the fields scroll. */
 .screen-form--preview { display: grid; gap: 0 24px; }
 .screen-form-aside .panel { margin-left: 0; margin-right: 0; }
-@media (min-width: 1100px) {
+@media (min-width: 1400px) {
   .screen-form--preview { grid-template-columns: minmax(0, 760px) minmax(0, 1fr); align-items: start; }
-  .screen-form-aside { position: sticky; top: 12px; }
+  .screen-form-aside { position: sticky; top: calc(var(--head-h) + 12px); }
 }

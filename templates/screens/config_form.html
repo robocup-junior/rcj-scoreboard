@@ -36,7 +36,7 @@
 {% endblock %}
 
 {% block form_aside %}
-  <aside class="screen-form-aside">
+  <div class="screen-form-aside">
   {% card title="Preview" id="preview" heading=2 %}
     <div data-screen-preview data-form="screen-form" data-base="{{ preview_base }}">
       <div class="mb-2" data-preview-as>
@@ -54,7 +54,7 @@
       </p>
     </div>
   {% endcard %}
-  </aside>
+  </div>
 {% endblock %}
 
 {% block form_scripts %}<script src="{% static 'js/screen_preview.js' %}" defer></script>{% endblock %}
