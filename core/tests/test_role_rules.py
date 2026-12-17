@@ -456,6 +456,7 @@ def test_a_volunteer_can_untick_one_qualification_without_reversing_an_organizer
             "last_name": "Helper",
             f"wish_roles_{runner.pk}": "1",
             f"qualification_{licence.pk}": "on",
+            **TICK,
         },
     )
 
