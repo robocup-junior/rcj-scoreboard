@@ -10,7 +10,9 @@ class StandingsTemplate(models.Model):
     filename = models.CharField(max_length=255)
     # The rendered page every PDF draws on. Replacing it keeps the old file
     # (``core.artwork_files``).
-    background = models.FileField(upload_to=standings_path, max_length=255)
+    background = models.FileField(
+        upload_to=standings_path, max_length=255, db_column="background_file"
+    )
     # The uploaded PDF, only ever offered as a download, never rendered again; empty for sheets
     # stored before #748.
     original = models.FileField(upload_to=standings_path, max_length=255, blank=True)

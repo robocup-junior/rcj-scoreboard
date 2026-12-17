@@ -81,3 +81,20 @@ def test_artwork_whose_file_is_missing_is_left_out_and_reported():
         f"the artwork of the badge kind {mentor.name} (file missing)",
         "the standings template (file missing)",
     } <= set(report.dropped)
+
+
+def test_built_in_kinds_whose_names_were_swapped_copy_with_their_names():
+    source, target = TournamentFactory(), TournamentFactory()
+    kinds = {kind.key: kind for kind in source.badge_kinds.all()}
+    mentor, volunteer = kinds["mentor"].name, kinds["volunteer"].name
+    kinds["mentor"].name = "Swap"
+    kinds["mentor"].save()
+    kinds["volunteer"].name = mentor
+    kinds["volunteer"].save()
+    kinds["mentor"].name = volunteer
+    kinds["mentor"].save()
+
+    copy_setup(source, target)
+
+    names = dict(target.badge_kinds.values_list("key", "name"))
+    assert (names["mentor"], names["volunteer"]) == (volunteer, mentor)

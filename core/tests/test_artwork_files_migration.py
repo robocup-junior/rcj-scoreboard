@@ -53,6 +53,9 @@ def test_the_artwork_moves_into_files_and_back(settings, tmp_path):
         template = StandingsTemplate.objects.get(tournament=tournament)
         assert owned(template.background.name, tournament.pk) and read(template.background) == sheet
         assert template.original.name == ""
+        with connection.cursor() as cursor:
+            columns = connection.introspection.get_table_description(cursor, "core_badgekind")
+        assert {"artwork", "artwork_file"} <= {column.name for column in columns}
 
         old = _migrate(BEFORE)
 

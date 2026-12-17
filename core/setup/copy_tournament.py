@@ -549,11 +549,13 @@ def _copy_artwork_file(source_file, target_file, stem: str) -> bool:
 
 def _copy_badge_kinds(source, target, report) -> None:
     """The badge kinds: names, colours, order and artwork. A built-in kind, which the target
-    has already, is matched by key and takes the source's look; the others are added after the
-    built-in ones, so a name a renamed built-in kind gave up is free again."""
+    has already, is matched by key and takes the source's look; the others are added. Names are
+    unique per tournament (case-insensitive), so a kind is saved once no other kind of the
+    target holds its name (``_save_kinds``)."""
     badge_kinds.ensure(target)
     existing = {kind.key: kind for kind in BadgeKind.objects.filter(tournament=target)}
     kinds = BadgeKind.objects.filter(tournament=source).order_by("-built_in", "order", "pk")
+    copies = []
     for kind in kinds:
         copy = existing.get(kind.key) or BadgeKind(
             tournament=target, key=kind.key, built_in=kind.built_in
@@ -566,8 +568,38 @@ def _copy_badge_kinds(source, target, report) -> None:
         ):
             copy.artwork = copy.artwork_original = copy.artwork_name = ""
             report.dropped.append(f"the artwork of the badge kind {kind.name} (file missing)")
+        copies.append(copy)
+    _save_kinds(copies, existing.values(), report)
+
+
+def _save_kinds(copies, existing, report) -> None:
+    """Save ``copies`` in an order that never gives two kinds of the target one name. Kinds
+    whose names the source swapped wait on each other: one of them is parked under its key
+    first. A name held by a target kind the source does not have is dropped and reported."""
+    holders = {kind.name.lower(): kind.key for kind in existing}
+    pending = {copy.key: copy for copy in copies}
+
+    def save(copy, name):
+        holders.pop(next((n for n, key in holders.items() if key == copy.key), None), None)
+        copy.name, holders[name.lower()] = name, copy.key
         copy.save()
-        report.add("badge kinds")
+
+    while pending:
+        blocked = {key: holders.get(copy.name.lower(), key) for key, copy in pending.items()}
+        ready = [key for key, holder in blocked.items() if holder == key]
+        for key in ready:
+            copy = pending.pop(key)
+            save(copy, copy.name)
+            report.add("badge kinds")
+        if ready:
+            continue
+        key, holder = next(iter(blocked.items()))
+        if holder in pending:
+            name = pending[holder].name
+            save(pending[holder], f"~{holder}")
+            pending[holder].name = name
+        else:
+            report.dropped.append(f"the badge kind {pending.pop(key).name} (name taken)")
 
 
 def _copy_standings_template(source, target, report) -> None:

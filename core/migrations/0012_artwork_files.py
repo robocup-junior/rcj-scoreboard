@@ -2,8 +2,9 @@
 
 The PNG each row rendered with is written under MEDIA_ROOT with the name ``core.artwork_files``
 gives a new upload, and the row keeps that name. Rows stored before have no original upload:
-``artwork_original`` and ``original`` stay empty. Going back reads each file into the blob again;
-the files and the originals' columns are left out of that (the files stay on disk).
+``artwork_original`` and ``original`` stay empty. The blob columns stay in the
+database, unused, for a later merge to drop. Going back reads each file into the blob again; the
+files and the originals' columns are left out of that (the files stay on disk).
 """
 
 from django.core.files.base import ContentFile
@@ -89,14 +90,53 @@ class Migration(migrations.Migration):
             ),
         ),
         migrations.RunPython(_to_files, _to_blobs),
-        # Going back adds the blob column again, to rows that exist: it needs a default there.
-        migrations.AlterField(
-            model_name="standingstemplate", name="background", field=models.BinaryField(default=b"")
-        ),
-        migrations.RemoveField(model_name="badgekind", name="artwork"),
-        migrations.RemoveField(model_name="standingstemplate", name="background"),
-        migrations.RenameField(model_name="badgekind", old_name="artwork_file", new_name="artwork"),
-        migrations.RenameField(
-            model_name="standingstemplate", old_name="background_file", new_name="background"
+        # The blob columns stay, unused, until a later merge drops them (AGENTS.md: two merges),
+        # so the previous release still runs after a rollback. They get a database default,
+        # because the code no longer writes them, and leave the model state. The file fields
+        # take the old names and keep their own columns until that merge renames them.
+        migrations.SeparateDatabaseAndState(
+            database_operations=[
+                migrations.AlterField(
+                    model_name="badgekind",
+                    name="artwork",
+                    field=models.BinaryField(blank=True, default=b"", db_default=b""),
+                ),
+                migrations.AlterField(
+                    model_name="standingstemplate",
+                    name="background",
+                    field=models.BinaryField(db_default=b""),
+                ),
+            ],
+            state_operations=[
+                migrations.RemoveField(model_name="badgekind", name="artwork"),
+                migrations.RemoveField(model_name="standingstemplate", name="background"),
+                migrations.RenameField(
+                    model_name="badgekind", old_name="artwork_file", new_name="artwork"
+                ),
+                migrations.RenameField(
+                    model_name="standingstemplate",
+                    old_name="background_file",
+                    new_name="background",
+                ),
+                migrations.AlterField(
+                    model_name="badgekind",
+                    name="artwork",
+                    field=models.FileField(
+                        blank=True,
+                        db_column="artwork_file",
+                        max_length=255,
+                        upload_to=core.artwork_files.badge_path,
+                    ),
+                ),
+                migrations.AlterField(
+                    model_name="standingstemplate",
+                    name="background",
+                    field=models.FileField(
+                        db_column="background_file",
+                        max_length=255,
+                        upload_to=core.artwork_files.standings_path,
+                    ),
+                ),
+            ],
         ),
     ]
