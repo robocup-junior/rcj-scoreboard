@@ -57,7 +57,7 @@ def _own_sources(user: User) -> list[tuple[QuerySet, str | None]]:
             TournamentMembership.objects.filter(
                 user=user, role=TournamentMembership.Role.HOST
             ).values(tid=F("tournament")),
-            "Organizer",
+            "Host",
         ),
         (
             held_permissions(person__user=user).values(
@@ -136,7 +136,7 @@ def has_link_beyond_roles(user_or_token, tournament_pk: int) -> bool:
         return False
     other = Q()
     for rows, label in _own_sources(user):
-        if label not in (None, "Organizer", "Reviewer"):
+        if label not in (None, "Host", "Reviewer"):
             other |= Q(pk__in=rows.values("tid"))
     return Tournament.objects.filter(other, pk=tournament_pk).exists()
 
@@ -152,8 +152,8 @@ def _grant_label(role_key: str) -> str:
 
 def own_tournament_roles(user_or_token) -> dict[int, list[str]]:
     """``{tournament_id: [pill labels]}`` of the tournaments the caller is linked to
-    (:func:`is_linked_to`), e.g. ``["Organizer"]``,
-    ``["Soccer: League organizer", "Referee"]``."""
+    (:func:`is_linked_to`), e.g. ``["Host"]``,
+    ``["Soccer committee", "Referee"]``."""
     user = _resolve_principal(user_or_token)
     if user is None:
         return {}
@@ -196,9 +196,7 @@ def user_is_committee_anywhere(user_or_token) -> bool:
         or TournamentMembership.objects.filter(
             user=user, role=TournamentMembership.Role.HOST
         ).exists()
-        or held_permissions(person__user=user, role__permission__in=_COMMITTEE_KEYS)
-        .filter(Q(limited=False) | Q(leagues__isnull=False))
-        .exists()
+        or held_permissions(person__user=user, role__permission__in=_COMMITTEE_KEYS).exists()
     )
 
 
@@ -262,27 +260,18 @@ class StaffSnapshot:
     """
 
     everything: bool = False  # site admin, region admin or host
-    grants: frozenset[str] = frozenset()  # permission keys of their unlimited roles
-    league_grants: frozenset[tuple[int, str]] = frozenset()  # (league id, key) of limited roles
+    grants: frozenset[str] = frozenset()  # permission keys of their roles
     reviewed: frozenset[int] = frozenset()  # league ids with a Reviewer row
     reviewed_sports: frozenset[str] = frozenset()  # the sports of those leagues
 
-    @property
-    def held_keys(self) -> frozenset[str]:
-        """Every permission key they hold, unlimited or limited to some leagues."""
-        return self.grants | {key for _, key in self.league_grants}
-
     def caps(self, league: League | None = None, sport: str | None = None) -> frozenset[Cap]:
-        """Capabilities in ``league`` (or anywhere in ``sport``, or anywhere at all). A role
-        limited to some leagues counts only in those leagues."""
+        """Capabilities in ``league`` (or anywhere in ``sport``, or anywhere at all)."""
         if self.everything:
             return frozenset(Cap)
-        keys = self.grants
         if league is not None:
             sport = league.league_type
-            keys |= {key for league_id, key in self.league_grants if league_id == league.pk}
         caps: set[Cap] = set()
-        for role_key in keys:
+        for role_key in self.grants:
             role = ROLES.get(role_key)
             if role is not None and (sport is None or role.sport == sport):
                 caps |= role.caps
@@ -300,20 +289,19 @@ class StaffSnapshot:
             self.everything
             or sport in self.reviewed_sports
             or any(
-                (role := ROLES.get(key)) is not None and role.sport == sport
-                for key in self.held_keys
+                (role := ROLES.get(key)) is not None and role.sport == sport for key in self.grants
             )
         )
 
     @property
     def has_role(self) -> bool:
         """Any staff seat here: admin, host, a role grant or a reviewer row (not referees)."""
-        return self.everything or bool(self.held_keys) or bool(self.reviewed)
+        return self.everything or bool(self.grants) or bool(self.reviewed)
 
     def role_labels(self, names: dict[str, str] | None = None) -> list[str]:
         """The caller's roles here, by ``names`` (``core.people.service.role_names``: what each is
         called in the tournament) when given, else by their label in code."""
-        keys = set(self.held_keys)
+        keys = set(self.grants)
         keys |= {REVIEWER_ROLES[s] for s in self.reviewed_sports if s in REVIEWER_ROLES}
         names = names or {}
         return [names.get(key, role.label) for key, role in ROLES.items() if key in keys]
@@ -325,7 +313,7 @@ _EVERYTHING = StaffSnapshot(everything=True)
 
 def is_below_committee(snapshot: StaffSnapshot) -> bool:
     """Neither host nor admin here (``everything``) nor on a committee: the low-role view."""
-    return not snapshot.everything and not (snapshot.held_keys & _COMMITTEE_KEYS)
+    return not snapshot.everything and not (snapshot.grants & _COMMITTEE_KEYS)
 
 
 def staff_snapshot(
@@ -359,19 +347,10 @@ def staff_snapshot(
     if is_admin or membership_role == TournamentMembership.Role.HOST:
         return _EVERYTHING
     person = {f"person__{key}": value for key, value in where.items()}
-    rows = held_permissions(person__user=user, **person).values_list(
-        "role__permission", "limited", "leagues"
-    )
-    grants: set[str] = set()
-    league_grants: set[tuple[int, str]] = set()
-    for key, limited, league_id in rows:
-        if not limited:
-            grants.add(key)
-        elif league_id is not None:
-            league_grants.add((league_id, key))
     return StaffSnapshot(
-        grants=frozenset(grants),
-        league_grants=frozenset(league_grants),
+        grants=frozenset(
+            held_permissions(person__user=user, **person).values_list("role__permission", flat=True)
+        ),
         **(_reviewed_leagues(user, **where) if with_reviews else {}),
     )
 

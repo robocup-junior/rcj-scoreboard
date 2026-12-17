@@ -209,9 +209,6 @@ class Caller:
     anonymous: bool = False  # logged out, or an account Django treats as logged out
     everything: bool = False  # host, region admin of the tournament, site admin
     roles: tuple[str, ...] = ()
-    # Roles limited to a league of their sport the world's routes never name: a link to the
-    # tournament and its sport, but no capability in the world's leagues.
-    elsewhere: tuple[str, ...] = ()
     reviewer_rows: bool = False
     soccer_reviewer_rows: bool = False
     referee_linked: bool = False
@@ -220,15 +217,10 @@ class Caller:
     any_region_admin: bool = False
 
     @property
-    def held(self) -> tuple[str, ...]:
-        """Every role the caller holds, limited to some leagues or not."""
-        return (*self.roles, *self.elsewhere)
-
-    @property
     def linked(self) -> bool:
         """Linked to the tournament: a seat, a reviewer row or a referee record (or host / admin
         rights over it); admin rights elsewhere are no link. Everyone else is the public."""
-        linked = self.everything or self.held or self.reviewer_rows or self.soccer_reviewer_rows
+        linked = self.everything or self.roles or self.reviewer_rows or self.soccer_reviewer_rows
         return not self.anonymous and bool(linked or self.referee_linked)
 
     def in_sport(self, sport: str | None) -> bool:
@@ -236,7 +228,7 @@ class Caller:
         or a link that is no seat (a referee record). Another sport's staff are the public there."""
         if self.everything or self.referee_linked:
             return True
-        if any(ROLES[k].sport == sport for k in self.held):
+        if any(ROLES[k].sport == sport for k in self.roles):
             return True
         return self.soccer_reviewer_rows if sport == SOCCER else self.reviewer_rows
 
@@ -277,7 +269,6 @@ CALLERS = {
             for key in ROLES
         ),
         Caller("reviewer_row", reviewer_rows=True),
-        Caller("limited_league_organizer", elsewhere=("soccer.committee",)),
         Caller("referee", referee_linked=True),
         Caller("assigned_referee", referee_linked=True, assigned_referee=True),
         Caller("host", everything=True),

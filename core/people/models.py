@@ -326,14 +326,14 @@ class Person(models.Model):
             "What they answered on the referee card of the application: organizations, "
             "regions, leagues they can and want to referee, team conflicts and other "
             "conflicts. A new referee record is filled from it; for an existing one the "
-            "league organizers see what changed."
+            "committee sees what changed."
         ),
     )
     referee_answers_decided = models.JSONField(
         default=dict,
         blank=True,
         help_text=(
-            "The referee answers as they were when the Soccer league organizers or an organizer last "
+            "The referee answers as they were when the Soccer committee or an organizer last "
             "decided on this person (or made the referee record from them). What differs from "
             "this copy is shown as an update on their page."
         ),
@@ -602,7 +602,7 @@ def next_external_id(tournament) -> str:
 class RoleAssignment(models.Model):
     """A role a person was given. A role with a ``permission`` makes it what an approved
     person may change here; deleting it also drops the reviewer rows that permission made
-    (``documents.models``). A league organizer's role may be limited to ``leagues``."""
+    (``documents.models``)."""
 
     person = models.ForeignKey(Person, on_delete=models.CASCADE, related_name="assignments")
     role = models.ForeignKey(Role, on_delete=models.CASCADE, related_name="assignments")
@@ -614,10 +614,6 @@ class RoleAssignment(models.Model):
         related_name="+",
     )
     created_at = models.DateTimeField(auto_now_add=True)
-    # A committee role may be limited to some leagues of its sport (``core.people.league_limits``).
-    # Unlimited, it grants every league; limited, only the listed ones, so none once all are gone.
-    limited = models.BooleanField(default=False)
-    leagues = models.ManyToManyField("core.League", blank=True, related_name="limited_assignments")
 
     class Meta:
         ordering = ["role", "id"]

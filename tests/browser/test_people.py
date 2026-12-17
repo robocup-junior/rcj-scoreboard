@@ -97,9 +97,9 @@ def test_apply_with_ranked_roles_and_languages_then_the_approved_role_shows_in_t
     row = page.get_by_role("row").filter(has_text="Vera Newcomer")
     expect(row.locator("ol li")).to_have_text(["Soccer: Referee", "Runner"])
     expect(row.get_by_text("English, German", exact=True)).to_be_visible()
-    # A Referee wish pre-ticks the referee role; a league organizer role never is.
+    # A Referee wish pre-ticks the referee role; a committee role never is.
     expect(row.get_by_label(referee.label, exact=True)).to_be_checked()
-    expect(row.get_by_label("Soccer: League organizer", exact=True)).not_to_be_checked()
+    expect(row.get_by_label("Soccer committee", exact=True)).not_to_be_checked()
     # Only the first wish pre-ticks its role (the design: "pre-filled with the first wish"), so the
     # second, Runner, starts unticked. Closing the pick list after a change keeps the change
     # instead of submitting the form.

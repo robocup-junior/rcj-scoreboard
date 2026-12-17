@@ -26,10 +26,8 @@ from core.models import (
 from core.people.applications import record_application
 from core.people.assign_warnings import gained_warnings
 from core.people.join_links import discipline_label, discipline_roles
-from core.people.league_limits import set_league_limit
 from core.people.models import EnglishLevel, Person
 from core.people.qualifications import YES
-from core.people.role_edit import editable_role_ids
 from core.people.role_rules import warnings_for
 from core.people.service import assign_role, assigned_tokens
 from core.people.updates import shown_details
@@ -340,16 +338,6 @@ def test_a_new_role_in_several_leagues_asks_the_same_of_each(host_client, tourna
         (first.pk, "16"),
         (second.pk, "16"),
     ]
-
-
-def test_a_league_organizer_limited_to_some_leagues_cannot_edit_its_sports_roles(tournament, chair):
-    league = LeagueFactory(tournament=tournament, league_type="soccer")
-    user = UserFactory()
-    set_league_limit(give_permission(user, tournament, "soccer.committee"), [league], limited=True)
-    scorer = RoleFactory(tournament=tournament, sport="soccer", name="Scorer")
-
-    assert scorer.pk not in editable_role_ids(user, tournament)
-    assert scorer.pk in editable_role_ids(chair, tournament)
 
 
 def test_an_inline_assign_warns_only_for_a_role_newly_given(tournament, host):

@@ -20,20 +20,11 @@ from core.models import League, Person, Role, VolunteerEvent
 from core.people.applications import HOST_OR_COMMITTEE, offered_roles
 from core.people.availability import availability_problems, save_days, uncovered_assignments
 from core.people.default_roles import default_keys_given_by, may_move_account
-from core.people.league_limits import (
-    field_name,
-    limit_errors,
-    limit_fields,
-    no_limit_name,
-    save_league_limits,
-    shown_limits,
-)
 from core.people.models import next_external_id
 from core.people.qualification_service import save_values
 from core.people.referee_loss import referee_loss_to_confirm
 from core.people.service import (
     BUILTIN_BY_LABEL,
-    FORMER_LABELS,
     account_for_email,
     assign_roles,
     assigned_tokens,
@@ -75,7 +66,7 @@ def _sport_choices():
 
 
 SPORT_HELP = (
-    "For a general role: the sport whose league organizers may assign it, or none. A league role "
+    "For a general role: the sport whose committee may assign it, or none. A league role "
     "takes its league's sport."
 )
 
@@ -167,13 +158,12 @@ def _custom_name(name: str, tournament, *, exclude=None) -> str:
 
 def _builtin_name(name: str, tournament, *, exclude) -> str:
     """A built-in role (``exclude``: its pk) may be renamed, but never to the name of another
-    built-in role, which would make two look the same. Its own former name stays its own."""
+    built-in role, which would make two look the same."""
     own = Role.objects.get(pk=exclude)
     preset = ROLES[own.permission]
     taken = builtin_role_names(tournament, exclude=exclude) - {
         own_name.lower() for own_name in (preset.label, preset.display_label)
     }
-    taken -= {former for former, key in FORMER_LABELS.items() if key == own.permission}
     if name.strip().lower() in taken:
         raise forms.ValidationError(f"{name.strip()!r} is the name of another built-in role.")
     return name
@@ -399,15 +389,6 @@ class VolunteerForm(
             (group.label, [(o.token, o.label) for o in group.options])
             for group in group_options(self.options, self.leagues)
         ]
-        #: The league limits this page shows (posted back as ``shown_limits``): only a change
-        #: against these is saved (``save_league_limits``). A page shown again after an error
-        #: keeps the ones its first page posted.
-        self.shown_limits = None
-        if self.organizer:
-            self.fields.update(limit_fields(tournament, self.instance))
-            self.shown_limits = self.data.get("shown_limits") if self.is_bound else None
-            if self.shown_limits is None:
-                self.shown_limits = shown_limits(self.instance)
         self.fields["disciplines"].choices = list(League.Type.ordered_choices())
         self.fields["disciplines"].initial = self.instance.discipline_list
         if not self.organizer:
@@ -520,9 +501,6 @@ class VolunteerForm(
         self.clean_availability(cleaned)
         self._clean_availability_change(cleaned)
         self._clean_referee_loss(cleaned)
-        if self.organizer and "assigned_roles" in cleaned:
-            for name, message in limit_errors(self.instance, cleaned, cleaned["assigned_roles"]):
-                self.add_error(name, message)
         return cleaned
 
     def _clean_referee_loss(self, cleaned) -> None:
@@ -590,7 +568,7 @@ class VolunteerForm(
         if problems and not self.referee_hours:
             self.add_error(
                 DAYS_FIELD,
-                f"{'; '.join(problems[:3])}. Only organizers and Soccer league organizers take "
+                f"{'; '.join(problems[:3])}. Only the organizers and the Soccer committee take "
                 "hours from under an assigned match: keep those hours.",
             )
             return
@@ -688,16 +666,6 @@ class VolunteerForm(
             set_account(saved, account)
         return saved
 
-    @property
-    def league_limit_fields(self):
-        """``(No limit tick, league pick)`` of each committee role an organizer may limit
-        (``limit_fields``)."""
-        return [
-            (self[no_limit_name(key)], self[field_name(key)])
-            for key in ROLES
-            if field_name(key) in self.fields
-        ]
-
     def sync_related(self, volunteer, *, granted_by) -> list[str]:
         """Write the proxy fields; called inside the view's transaction.
 
@@ -716,8 +684,6 @@ class VolunteerForm(
         newly_granted = assign_roles(
             volunteer, data["assigned_roles"], by=granted_by, shown=self._shown, scope=self._scope
         )
-        if self.shown_limits is not None:
-            save_league_limits(volunteer, data, shown=self.shown_limits, by=granted_by)
         if self._unlink and volunteer.user_id is not None:
             set_account(volunteer, None)
         return newly_granted

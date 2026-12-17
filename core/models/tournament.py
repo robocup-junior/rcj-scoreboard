@@ -113,7 +113,7 @@ class Tournament(models.Model):
         "Volunteers may decide volunteer requests",
         default=True,
         help_text=(
-            "Besides organizers and the league organizers of the requested leagues' sports, the "
+            "Besides organizers and the committees of the requested leagues' sports, the "
             "tournament's other volunteers may accept or decline a volunteer request, only for "
             "applications of their own sport."
         ),
@@ -189,7 +189,7 @@ class TournamentMembership(models.Model):
     """A tournament host. Every narrower right comes from a role with a ``permission``."""
 
     class Role(models.TextChoices):
-        HOST = "host", "Organizer"
+        HOST = "host", "Host"
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="tournament_memberships")
     tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="memberships")

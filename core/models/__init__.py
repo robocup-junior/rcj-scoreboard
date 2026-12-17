@@ -255,7 +255,7 @@ audit_register(
     mask_callable="core.activity.audit.redact_for_audit",
 )
 audit_register(VolunteerEvent, tournament="tournament")
-audit_register(RoleAssignment, tournament="person__tournament", m2m_fields={"leagues"})
+audit_register(RoleAssignment, tournament="person__tournament")
 audit_register(PersonAvailability, tournament="person__tournament")
 # The marker of a deleted application: its reason is masked like a person's notes.
 audit_register(
