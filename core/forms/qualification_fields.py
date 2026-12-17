@@ -11,7 +11,11 @@ from core.web.widgets import PickList
 
 
 def value_field(qualification: Qualification) -> forms.Field:
-    """The form field for a person's value of ``qualification``; empty means not given."""
+    """The form field for a person's value of ``qualification``; empty means not given.
+
+    ``core.forms.role_requirements.RequirementForm`` builds a role's minimum from the same kinds,
+    but the stored text differs: a person's yes is stored as ``"yes"`` (see :func:`_stored`), a
+    yes/no requirement as ``""``. A change to one kind's field belongs in both."""
     name = qualification.name
     if qualification.kind == Qualification.Kind.YES_NO:
         return forms.BooleanField(required=False, label=name)
@@ -58,7 +62,8 @@ class QualificationFieldsMixin:
     """Adds ``qualification_<pk>`` per custom qualification of the tournament, filled from
     ``person``'s values unless the form's ``initial`` names it."""
 
-    qualification_names: list[str] = []
+    #: Set by :meth:`add_qualification_fields`; a form that never called it fails on first use.
+    qualification_names: list[str]
 
     def add_qualification_fields(self, tournament, person=None) -> None:
         self.custom_qualifications = list(tournament.qualifications.filter(person_field=""))
