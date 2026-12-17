@@ -1,14 +1,12 @@
-{% extends "tournament/_base_tournament.html" %}
+{% extends "people/_roles_base.html" %}
 {% comment %} The tournament's qualifications (core.views.qualifications.QualificationsView). {% endcomment %}
 
-{% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">Qualifications</span>{% endblock %}
+{% block page_title %}Qualifications · Roles · {% endblock %}
 
-{% block tournament_content %}
-{% include "_back_link.html" %}
-<h2 class="h4 mb-3">Qualifications</h2>
+{% block roles_tab %}
 <p class="text-muted">
-  What a role can ask of the people given it: set a role's minimums on its Edit page under
-  <a href="{% url 'tournament:roles' slug=tournament.slug %}">Roles</a>. Giving a role to someone
+  What a role can ask of the people given it: set a role's minimums on its Edit page on the
+  <a href="{% url 'tournament:roles' slug=tournament.slug %}">Roles</a> tab. Giving a role to someone
   who falls short only shows a warning: people often gain a qualification later, and whoever
   gives the role decides. Each person's values are on their page. Age and English are built in:
   they are the person's own age and English fields.

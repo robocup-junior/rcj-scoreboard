@@ -358,6 +358,7 @@ EXPECTED_GATES = {
     },
     "RolesPageGate": {
         "tournament:roles",
+        "tournament:role_permissions",
     },
     "CapabilityRequiredMixin(TOURNAMENT_VOLUNTEERS_MANAGE; has_required_role=RoleEditGate)": {
         "tournament:qualification_create",
