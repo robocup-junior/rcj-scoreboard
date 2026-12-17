@@ -59,6 +59,7 @@ CAPABILITIES = {
         )
     },
     "tournament:applications_rules": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:applications_response_times": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:applications_groups": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:applications_notice": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:applications_notice_mail": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),

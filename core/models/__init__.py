@@ -317,7 +317,7 @@ audit_register(
     mask_fields=["starts_at", "ends_at"],
     mask_callable="core.activity.audit.redact_for_audit",
 )
-audit_register(ApplicationDecision, tournament="person__tournament")
+audit_register(ApplicationDecision, tournament="person__tournament", exclude_fields=["skip_note"])
 audit_register(PersonComment, tournament="person__tournament", exclude_fields=["body"])
 audit_register(ApprovalGroup, tournament="tournament")
 audit_register(ApprovalGroupMember, tournament="group__tournament")

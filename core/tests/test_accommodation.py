@@ -1,6 +1,7 @@
 """Accommodation (Shape 4, ``core.people.accommodation``): who confirms for which side, the beds
 the blocks (nested, one the default) and the total allow and the LOC's yes to more, the two
-confirmations in either order and the e-mail, the block picked on acceptance, the nights offered
+confirmations in either order and the e-mail, the block picked on acceptance (and the LOC's
+to-do when a role change leaves it matching no role), the nights offered
 and first ticked, the confirmed nights, when a decided request is asked again, the proof of
 travel (its limits, who reads it, when it is deleted), the checklist step, the Blocks tab and
 the copied setup."""
@@ -11,6 +12,7 @@ from pathlib import Path
 
 import pytest
 from auditlog.models import LogEntry
+from django.contrib.messages import get_messages
 from django.core import mail
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -43,9 +45,10 @@ from core.people.availability import check_window_in_tournament
 from core.people.checklist import checklist
 from core.people.models import Person, PersonAvailability
 from core.people.retention import blank_unretained_people
-from core.people.service import give_role
+from core.people.service import give_role, take_role
 from core.scopes import staff_snapshot
 from core.setup.copy_tournament import copy_setup
+from core.setup.todo import tournament_todo
 from core.tests.factories import (
     PersonFactory,
     RoleFactory,
@@ -53,6 +56,7 @@ from core.tests.factories import (
     UserFactory,
     make_applicant,
 )
+from core.tests.person_page_helpers import post_person_page
 from core.tests.retract_helpers import signed_in
 
 pytestmark = pytest.mark.django_db
@@ -341,6 +345,83 @@ def test_the_approval_that_accepts_a_volunteer_picks_the_block_of_their_bed(
     assert getattr(person.accommodation_block, "name", None) == block
 
 
+def _astray(tour):
+    """Mia, accepted into the Soccer block by hand with the Soccer role, asks for a bed; then
+    her role becomes Rescue."""
+    soccer = AccommodationBlock.objects.create(tournament=tour, name="Soccer", beds=3)
+    rescue = AccommodationBlock.objects.create(tournament=tour, name="Rescue", beds=3)
+    referees = AccommodationBlock.objects.create(tournament=tour, name="Referees", parent=soccer)
+    roles = {
+        block.name: RoleFactory(tournament=tour, name=block.name, accommodation_block=block)
+        for block in (soccer, rescue, referees)
+    }
+    person = _member(tour, roles["Soccer"])
+    person.first_name = "Mia"
+    person.save(update_fields=["first_name"])
+    set_block(person, soccer.pk)
+    bed = _bed(person)
+    take_role(person, roles["Soccer"])
+    give_role(person, roles["Rescue"])
+    return person, bed, roles
+
+
+def _block_items(tour, user):
+    staff = staff_snapshot(user, tour)
+    return {
+        item.key: item
+        for items in tournament_todo(tour, staff=staff, user=user).values()
+        for item in items
+        if item.key.startswith("volunteers:blocks:")
+    }
+
+
+def test_a_role_change_that_leaves_a_picked_block_astray_is_a_to_do_for_the_loc_alone(
+    tour, host, host_client
+):
+    tour.approval_mode = ApprovalMode.INTERNATIONAL
+    tour.save(update_fields=["approval_mode"])
+    person, bed, roles = _astray(tour)
+    key = f"volunteers:blocks:{person.pk}"
+
+    [item] = _block_items(tour, host).values()
+    assert item.key == key and "Soccer" in item.hint and "Rescue" in item.hint
+    assert _block_items(tour, _in_group(tour, Side.INTERNATIONAL)) == {}
+    page = host_client.get(_url(tour, "accommodation_confirm", pk=person.pk))
+    assert "now name Rescue" in page.content.decode()
+
+    # A role inside the picked block matches it; so does one around it.
+    give_role(person, roles["Referees"])
+    assert _block_items(tour, host) == {}
+    take_role(person, roles["Referees"])
+    assert key in _block_items(tour, host)
+
+    # The LOC's yes keeps the block: nothing is left to check.
+    confirm(bed, side=Side.LOCAL, by=host)
+    assert _block_items(tour, host) == {}
+
+
+@pytest.mark.parametrize("page", ["people list", "person page"])
+def test_a_role_change_warns_that_the_picked_block_is_astray(tour, host_client, page):
+    soccer = AccommodationBlock.objects.create(tournament=tour, name="Soccer", beds=3)
+    role = RoleFactory(tournament=tour, name="Soccer", accommodation_block=soccer)
+    person = _member(tour, role)
+    set_block(person, soccer.pk)
+    _bed(person)
+
+    if page == "people list":
+        response = host_client.post(
+            _url(tour, "people_inline_assign"),
+            {"row": [person.pk], f"row_type_{person.pk}": person.league_type},
+            headers={"X-Requested-With": "fetch"},
+        )
+        said = [response.json()["message"]]
+    else:
+        response = post_person_page(host_client, tour, person, assigned_roles=[])
+        said = [str(message) for message in get_messages(response.wsgi_request)]
+
+    assert any("a block picked by hand, but their roles now name Everyone else" in s for s in said)
+
+
 @pytest.mark.parametrize("override", ["", "Everyone else, an older question"])
 def test_the_loc_is_asked_before_going_over_the_beds_and_an_unconfirmed_post_saves_nothing(
     tour, host_client, everyone, override
@@ -360,6 +441,16 @@ def test_the_loc_is_asked_before_going_over_the_beds_and_an_unconfirmed_post_sav
 
     bed.refresh_from_db()
     assert (bed.state, len(mail.outbox)) == (State.CONFIRMED, 2)
+
+
+def test_the_confirm_page_names_the_block_the_bed_counts_in(tour, host_client, everyone):
+    bed = _bed(_accepted(tour))
+
+    response = host_client.get(_url(tour, "accommodation_confirm", pk=bed.person.pk))
+
+    text = response.content.decode()
+    assert "Block: Everyone else." in text
+    assert "Block Node" not in text
 
 
 def test_the_loc_confirms_other_nights_than_asked_and_only_those_hold_beds(tour, everyone):
