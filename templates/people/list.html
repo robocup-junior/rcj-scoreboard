@@ -16,8 +16,11 @@
   </div>
 </div>
 
-{# The Table/Grid switch (in the filter bar) swaps only this part in place (tab_swap.js). #}
+{# The Table/Grid/On site switch (in the filter bar) swaps only this part in place (tab_swap.js). #}
 <div data-swap-part="people-list">
+{% if layout == "onsite" %}
+{% include "people/_onsite.html" %}
+{% else %}
 {# The filter bar stays visible on an empty result, or a bad filter cannot be cleared. #}
 {% include "_saved_filter_bar.html" with controls="people/_filter_controls.html" bar_actions="people/_list_actions.html" live=1 %}
 
@@ -134,6 +137,7 @@
     Nobody here yet.
     <a href="{{ create_url }}">Add person.</a>
   </p>
+{% endif %}
 {% endif %}
 </div>
 {% endblock %}
