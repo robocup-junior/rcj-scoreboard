@@ -1,4 +1,4 @@
-{% load ui picklist_tags %}{# The rule set list: a New card, the saved filter bar, this tournament's rule sets and the library (scope is the tournament), or the site library (scope None). On a stage's Templates tab usable_type adds "Use for this stage". #}
+{% load ui picklist_tags %}{# The rule set list: a New card, the saved filter bar, this tournament's rule sets and the library (scope is the tournament), or the site library (scope None). On a stage's Rules page usable_type adds "Use for this stage". #}
 {% if scope %}
 {% if not archived %}
 {% card title="New rule set" %}
@@ -30,10 +30,10 @@
 {% endcard %}
 {% endif %}
 
-{% include "_saved_filter_bar.html" with controls="rescue/_rule_set_filter_controls.html" live=1 %}
+{% if not scope %}{% include "_saved_filter_bar.html" with controls="rescue/_rule_set_filter_controls.html" live=1 %}{% endif %}
 
 {% if scope %}
-{% card title="This tournament's rule sets" count=rows|length flush=True %}
+{% card title=tournament_title|default:"This tournament's rule sets" count=rows|length flush=True %}
   {% if rows %}
   <div class="table-wrap">
     <table class="table table-sm table-borderless" aria-label="Rule sets">
@@ -89,7 +89,7 @@
   {% else %}{% card_empty "No rule sets match." %}{% endif %}
 {% endcard %}
 
-{% card title="Library" count=library|length flush=True %}
+{% card title=library_title|default:"Library" count=library|length flush=True %}
   {% if is_site_admin %}{% card_actions %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'rescue_rules:library' %}">Open the site library</a>{% endcard_actions %}{% endif %}
   <p class="card-intro">Library rule sets are starting points, one per league, kind and year. Copy one to this tournament, edit the copy, and choose it on a stage's Rules page. Nothing changes by itself: editing a library rule set never changes a copy, and editing a copy never changes a score already given. Use "Update from library" on a copy to pull the new rules in.</p>
   {% if library %}

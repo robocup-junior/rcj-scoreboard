@@ -8,6 +8,7 @@ import pytest
 from core.rule_graph import model
 from core.rule_graph.evaluate import NodeError
 from core.rule_graph.nodes import NODE_FUNCS, RuleError
+from core.tests.factories import UserFactory
 from rescue.models import RescueRun
 from rescue.rules import rescore
 from rescue.rules.models import RescueRuleSetVersion
@@ -47,7 +48,7 @@ def test_re_score_lists_every_run_with_the_reason_and_writes_nothing():
     rows = rescore.plan(stage)
     assert len(rows) == 2 and all(row.new is None for row in rows)
     assert all(row.why.startswith("The rules cannot score this run: ") for row in rows)
-    assert rescore.apply(stage) == 0
+    assert rescore.apply(stage, user=UserFactory(), reason="r") == 0
     assert rescore.stale_count(stage) == 0
     for run, score in zip(runs, scores, strict=True):
         run.refresh_from_db()

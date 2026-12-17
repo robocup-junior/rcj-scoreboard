@@ -8,10 +8,15 @@
 - If you forget to claim one, `.github/workflows/assign-linked-issues.yml` assigns a PR's linked issues to its author (see the file for when it runs). It never unassigns anyone.
 - CI does not run on pull requests, so before asking for a review, run what the nightly CI would run: the checks in CONTRIBUTING.md § Run the checks yourself. Prehistoriq (prehistoriq.com) shows each pull request with a set of answers called stones; the Proof stone shows what ran and what passed. Save your check run there (CONTRIBUTING.md § Record your check run on Prehistoriq).
 - If you do not use Prehistoriq, comment on the pull request which checks you ran and the commit they ran on. After you push more commits, run the checks again and post a new comment.
+- Effects that cannot be taken back by nature (emails sent, files downloaded) are always marked as accepted on the Undo stone. They do not block a PR from going ahead.
 
 ## Filters and tables
 
 - New filters and tables must follow docs/DESIGN.md § Filters and tables.
+
+## Dates and times
+
+- Dates and times must follow docs/DESIGN.md § Writing style: month names, the tournament's zone, and the zone named with every time.
 
 ## Code layout
 
@@ -31,7 +36,7 @@
 
 ## Text that agents post to GitHub or Prehistoriq
 
-- As an agent, run every text you post to GitHub or Prehistoriq through the writing skill that `p9q writing` names, and follow its instructions. `p9q` is the Prehistoriq command-line tool (CONTRIBUTING.md § Record your check run on Prehistoriq). The rule covers pull request and issue titles and bodies, comments, review comments, replies, the commit messages you push (they end up in the squash commit on `main`), and Prehistoriq reports, shapes and stone answers. No exceptions, not for a one-line reply or an edit of text already posted.
+- As an agent, run every text you post to GitHub or Prehistoriq through the writing skill that `p9q writing` names, and follow its instructions. `p9q` is the Prehistoriq command-line tool (CONTRIBUTING.md § Record your check run on Prehistoriq). The rule covers pull request and issue titles and bodies, comments, review comments, replies, the commit messages you push (they end up on `main`), and Prehistoriq reports, shapes and stone answers. No exceptions, not for a one-line reply or an edit of text already posted.
 - If the writing check cannot run, post nothing, even where `p9q` allows posting the text marked `unavailable`. Stop and tell the person who gave you the task, with the setup fix that `p9q` suggests. Unchecked text does not go where people are expected to read it.
 
 ## Tests in a feature PR

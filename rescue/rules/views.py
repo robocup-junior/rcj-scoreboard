@@ -1,4 +1,4 @@
-"""Pages of the rule sets: the tournament's Rule sets tab, the site library, the editor, and a
+"""Pages of the rule sets: the tournament's rule set list, the site library, the editor, and a
 stage's rules (choose another rule set, re-score).
 
 Library and copies share one list template and one editor, as in the other template libraries
@@ -7,6 +7,7 @@ Library and copies share one list template and one editor, as in the other templ
 from __future__ import annotations
 
 import datetime
+from functools import cached_property
 
 from django.contrib import messages
 from django.db.models import Count
@@ -21,7 +22,6 @@ from core.roles import Cap
 from core.rule_graph import model as graph_model
 from core.rule_graph.catalogue import NODE_TYPES
 from core.rule_graph.editor_views import EditorMixin
-from core.rule_graph.model import content_hash
 from core.shorturl import SiteAdminRequiredMixin
 from core.web.library_copy import LibraryCopyView
 from core.web.nav import append_next
@@ -32,11 +32,11 @@ from core.web.saved_filters import (
     multi_cleaner,
     resolve_filters,
 )
-from core.web.ui import tab_list
+from rescue.elements import embed
 from rescue.models import RescueRun
 from rescue.rules import library, preview, rescore
 from rescue.rules.library import library_rows
-from rescue.rules.models import RescueRuleSet, RescueStageRules
+from rescue.rules.models import RescueRuleSet, RescueStageRules, version_hash
 from rescue.rules.service import NoRuleSet, rule_set_for, unusable_reason, wanted_variant
 from rescue.views.guards import _require_rescue_stage, _require_run_stage
 
@@ -56,7 +56,7 @@ def posted_pk(request) -> int:
 
 
 class RuleSetListMixin:
-    """The list of the Rule sets tab (this tournament's copies and the library, shaped like the
+    """The rule set list (this tournament's copies and the library, shaped like the
     Checklists tab) and of the site library page (``tournament_scope`` None)."""
 
     template_name = "rescue/rule_sets.html"
@@ -96,15 +96,10 @@ class RuleSetListMixin:
         """This tournament's rule sets and the library, narrowed to ``self.fixed``: the league
         type, variant and kind of the stage the page is for."""
         tournament = self.tournament_scope
-        spec = FilterSpec(key=RULE_SETS_LIST, fields={"q": clean_text}, carry=self.carry)
-        state = resolve_filters(self.request, tournament, spec)
         everything = RescueRuleSet.objects.filter(
             tournament=tournament, archived=False, **self.fixed
         )
         shown, library = everything, library_rows().filter(**self.fixed)
-        if "q" in state.values:
-            shown = shown.filter(name__icontains=state.values["q"])
-            library = library.filter(name__icontains=state.values["q"])
         copies = {r.source_id: r for r in everything if r.source_id}
         rows = list(shown.select_related("source"))
         used = self.used_by(rows)
@@ -136,9 +131,6 @@ class RuleSetListMixin:
                 }
                 for r in library
             ],
-            **filter_bar_context(
-                spec, state, shown=len(rows), total=everything.count(), noun="rule set"
-            ),
         }
 
     def site_context(self):
@@ -351,7 +343,7 @@ class RuleSetEditView(
         )
 
     def list_url(self):
-        return self.rules_url() + "?tab=templates"
+        return self.rules_url()
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -396,13 +388,13 @@ class StageRulesView(
     StageScopedMixin,
     TemplateView,
 ):
-    """A run stage's rules, in two tabs: the active rule set (its elements, version status, Edit,
-    Re-score) and the templates (this tournament's rule sets and the library, with "Use for this
-    stage")."""
+    """A run stage's rules on one page, three cards: In use (the active rule set, its inputs, Edit,
+    Re-score), From this tournament (its rule sets that fit, with "Use for this stage") and From
+    the library. An old ``?tab=`` is ignored."""
 
     required_caps = Cap.LEAGUE_CONFIGURE
     template_name = "rescue/stage_rules.html"
-    carry = ("tab",)
+    with_lists = True  # the re-score page needs no rule set lists
 
     @property
     def tournament_scope(self):
@@ -421,17 +413,12 @@ class StageRulesView(
     def _stage(self):
         return _require_run_stage(_require_rescue_stage(self.stage))
 
-    @property
-    def tab(self):
-        return "templates" if self.request.GET.get("tab") == "templates" else "active"
-
-    def page_url(self, tab="active"):
+    def page_url(self):
         stage = self._stage()
-        url = reverse(
+        return reverse(
             "rescue:stage_rules",
             kwargs={"slug": self.tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk},
         )
-        return url if tab == "active" else f"{url}?tab={tab}"
 
     def edit_url(self, row):
         stage = self._stage()
@@ -459,21 +446,21 @@ class StageRulesView(
             league=stage.league,
             stage=stage,
             active_rule_set=current,
-            tab=self.tab,
-            tabs=tab_list(
-                self.tab,
-                [
-                    ("active", "Active rule set", self.page_url()),
-                    ("templates", "Rule sets", self.page_url("templates")),
-                ],
-            ),
             is_site_admin=self.request.user.is_superuser,
         )
-        if self.tab == "templates":
-            ctx.update(self.list_context(), usable_type=stage.stage_type)
-        elif current:
+        if self.with_lists:
+            ctx.update(
+                self.list_context(),
+                tournament_title="From this tournament",
+                library_title="From the library",
+                usable_type=stage.stage_type,
+            )
+        if current:
             stale = rescore.stale_count(stage)
             ctx.update(
+                version=current.versions.filter(
+                    content_hash=version_hash(current.definition, current.layout)
+                ).first(),
                 stale=stale,
                 kept=rescore.older_counts(stage) - stale,
                 inputs=judge_inputs(graph_model.read(current.definition)),
@@ -484,7 +471,7 @@ class StageRulesView(
     def locked_post(self, request, *args, **kwargs):
         stage = self._stage()
         if request.POST.get("action") != "use":
-            return self.apply_action(request, redirect(self.page_url("templates")))
+            return self.apply_action(request, redirect(self.page_url()))
         row = get_object_or_404(
             RescueRuleSet,
             pk=posted_pk(request),
@@ -497,7 +484,7 @@ class StageRulesView(
                 request,
                 f"{row.name} cannot score runs yet: {reason}. Open it in the editor and fix it first.",
             )
-            return redirect(self.page_url("templates"))
+            return redirect(self.page_url())
         RescueStageRules.objects.update_or_create(stage=stage, defaults={"rule_set": row})
         messages.success(
             request, f"{stage.name} now scores with {row.name}. Nothing was re-scored."
@@ -506,32 +493,96 @@ class StageRulesView(
 
 
 class StageRescoreView(StageRulesView):
-    """Confirm page of "Re-score with the current rules": old and new score per run."""
+    """Confirm page of re-scoring: old and new score per run, a required reason, and the choice to
+    include signed runs. ``?judged=1`` lists every judged run of the stage, ``?runs=<id>`` (the
+    runs ticked on the Runs page) only those; neither: the runs scored with other rules."""
 
     template_name = "rescue/stage_rescore.html"
+    with_lists = False
+
+    def _data(self):
+        return self.request.POST if self.request.method == "POST" else self.request.GET
+
+    @cached_property
+    def map_updates(self) -> list[dict]:
+        """The stage's locked maps whose embedded types changed at their source: ``{"map", "changes",
+        "chosen"}``; ``chosen`` is the host's "Update this map's types too, for re-scoring" tick."""
+        ticked = {int(i) for i in self._data().getlist("update_maps") if i.isdigit()}
+        return [
+            {**c, "chosen": c["map"].pk in ticked} for c in embed.rescore_candidates(self._stage())
+        ]
+
+    def _options(self) -> dict:
+        data = self._data()
+        ids = data.getlist("runs")
+        return {
+            "run_ids": [int(i) for i in ids if i.isdigit()] if ids else None,
+            "judged": data.get("judged") == "1",
+            "include_signed": data.get("include_signed") == "1",
+            # the ticked maps, scored with their types brought up to date (in memory; saved on apply)
+            "maps": {
+                u["map"].pk: embed.updated_map_for_rescoring(u["map"])
+                for u in self.map_updates
+                if u["chosen"]
+            },
+        }
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["rows"] = rescore.plan(self._stage()) if ctx["active_rule_set"] else []
-        ctx["writable"] = sum(1 for r in ctx["rows"] if r.new is not None)
+        options = self._options()
+        ctx["rows"] = rescore.plan(self._stage(), **options) if ctx["active_rule_set"] else []
+        writable = [r for r in ctx["rows"] if r.writable]
+        ctx["writable"] = len(writable)
+        ctx["changing"] = sum(1 for r in writable if r.changed)
+        ctx["changing_teams"] = len({r.run.team_id for r in writable if r.changed})
+        ctx["map_updates"] = self.map_updates
+        ctx["chosen_maps"] = len(options["maps"])
+        ctx["on_purpose"] = options["judged"] or options["run_ids"] is not None
+        ctx["include_signed"] = options["include_signed"]
+        ctx["judged"] = options["judged"]
+        ctx["run_ids"] = options["run_ids"] or []
+        ctx["reason_max"] = rescore.REASON_MAX
         if ctx["active_rule_set"]:
-            ctx["rules_hash"] = content_hash(ctx["active_rule_set"].definition)
+            rule_set = ctx["active_rule_set"]
+            ctx["rules_hash"] = version_hash(rule_set.definition, rule_set.layout)
         return ctx
 
     def locked_post(self, request, *args, **kwargs):
         stage = self._stage()
         try:
-            if request.POST.get("rules_hash") != content_hash(rule_set_for(stage).definition):
+            current = rule_set_for(stage)
+            if request.POST.get("rules_hash") != version_hash(current.definition, current.layout):
                 messages.error(
                     request,
                     "The rules changed since this page was opened; check the list again.",
                 )
                 return redirect(request.path)
-            count = rescore.apply(stage)
+            reason = request.POST.get("reason", "").strip()
+            if not reason or len(reason) > rescore.REASON_MAX:
+                return self.render_to_response(
+                    self.get_context_data(
+                        reason=reason,
+                        reason_error=f"Say why, in at most {rescore.REASON_MAX} characters.",
+                    ),
+                    status=400,
+                )
+            options = self._options()
+            count = rescore.apply(stage, user=request.user, reason=reason, **options)
         except NoRuleSet:
             messages.error(request, "This stage has no scoring rules yet.")
             return redirect(self.page_url())
-        messages.success(request, f"Re-scored {count} run{'s' if count != 1 else ''}.")
+        updated = [u["map"] for u in self.map_updates if u["chosen"]]
+        for map_row in updated:  # the map keeps its geometry and elements; only its types change
+            embed.save_updated_types(map_row, user=request.user, reason=reason)
+        messages.success(
+            request,
+            f"Re-scored {count} run{'s' if count != 1 else ''}."
+            + (
+                f" Updated the types of {len(updated)} map{'s' if len(updated) != 1 else ''}."
+                if updated
+                else ""
+            ),
+        )
         return redirect(
             "rescue:stage", slug=self.tournament.slug, abbrev=stage.league.abbrev, pk=stage.pk
         )

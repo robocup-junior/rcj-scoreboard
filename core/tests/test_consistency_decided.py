@@ -27,8 +27,7 @@ def test_mail_detail_shows_the_tournament_time_zone_not_utc(host_client, tournam
     )
     url = reverse("tournament:mail_detail", kwargs={"slug": tournament.slug, "pk": row.pk})
     html = host_client.get(url).content.decode()
-    assert "2027-04-10 05:30" in html
-    assert "2027-04-09 20:30" not in html
+    assert "10 Apr 2027 05:30 JST" in html
 
 
 def test_event_form_offers_the_categories_as_a_pick_list(host_client, tournament):

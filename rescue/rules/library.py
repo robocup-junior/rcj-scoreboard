@@ -16,7 +16,7 @@ from core.web.library_copy import library_copy_name
 from rescue.rules.models import RescueRuleSet
 
 BUNDLED = Path(__file__).with_name("library") / "rcj-rule-sets.json"
-COPY_FIELDS = ("league_type", "kind", "year", "variant", "notes", "definition")
+COPY_FIELDS = ("league_type", "kind", "year", "variant", "notes", "definition", "layout")
 
 
 def bundled_names() -> list[str]:
@@ -43,7 +43,7 @@ def load_bundled(only: str = "") -> int:
         )
         if found:
             raise ValueError(f"{entry['name']}: {found[0].message}")
-        fields = {f: entry[f] for f in COPY_FIELDS}
+        fields = {f: entry.get(f, {} if f == "layout" else None) for f in COPY_FIELDS}
         row = RescueRuleSet.objects.filter(
             tournament__isnull=True, name=entry["name"], archived=False
         ).first()

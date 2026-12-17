@@ -1,9 +1,8 @@
-"""Match numbers: one per match, unique in the tournament (#37), never renumbered.
+"""Tournament numbers shared by soccer matches and Rescue runs.
 
-``Match.save()`` gives a match the tournament's next free number; the bulk writers
-(``assign_numbers``) do the same, counting on ``ScheduleTemplate.last_match_number`` for rows they insert without ``save()``. Byes have no
-number. Deleting or regenerating a stage frees nothing, so holes are fine and printed
-sheets, QR codes and bookmarks stay valid.
+Both sports reserve numbers on creation, individually or in batches. Byes have no
+number. Deleting or regenerating a stage frees nothing, so printed sheets, QR codes
+and bookmarks stay valid.
 
 ``find_match`` is the one lookup: a number (``37`` or ``#37``) or, for old links and
 typed codes, a stage-local code such as ``SE#2:07``.
@@ -24,6 +23,7 @@ def reserve_numbers(tournament_id, count: int = 1) -> int:
     lock is held until it ends (the callers that generate fixtures hold the tournament lock).
     The highest number in use counts too, for rows that were numbered by hand.
     """
+    from rescue.models import RescueRun
     from soccer.models.schedule import ScheduleTemplate
 
     with transaction.atomic():
@@ -32,10 +32,11 @@ def reserve_numbers(tournament_id, count: int = 1) -> int:
         if template is None:  # a tournament that predates its template
             ScheduleTemplate.objects.get_or_create(tournament_id=tournament_id)
             template = locked.get()
-        top = Match._base_manager.filter(stage__league__tournament_id=tournament_id).aggregate(
-            top=Max("number")
-        )["top"]
-        first = max(template.last_match_number, top or 0) + 1
+        top = template.last_match_number
+        for model in (Match, RescueRun):
+            rows = model._base_manager.filter(stage__league__tournament_id=tournament_id)
+            top = max(top, rows.aggregate(top=Max("number"))["top"] or 0)
+        first = top + 1
         # Not ``save()``: the counter is not audited, and the lock is already held.
         locked.update(last_match_number=first + count - 1)
     return first
