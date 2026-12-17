@@ -1,18 +1,18 @@
 """The tile designs a Line map builder offers, as the page's data (D67, D68).
 
 A **palette design** is what the browser places and embeds in a map's file: ``{id, name, kind, role,
-image, shapes, edges, links, svg, paths, tagged, library}``. ``id`` is the key the document's
-``tile_set.designs`` keeps it under (``lib-<pk>`` for a library design); ``shapes``, ``edges`` and
-``links`` are the design as :mod:`rescue.maps.tile_library.connections` reads it; ``paths`` use the
-document's sides (north, east, south, west) and ``tagged`` says whether the stage's rule set is one of
-the design's tags (always true without a rule set). A design a map file carries that the library does
-not have (an imported map) is listed too, with ``library`` false, so its tiles can still be drawn.
+image, shapes, edges, links, svg, paths, labels, lost_links, library}``. ``id`` is the key the
+document's ``tile_set.designs`` keeps it under (``lib-<pk>``; a stage's copy of a library tile takes
+its source's pk, so a map saved before the stage had copies finds the copy under the id it embeds);
+``shapes``, ``edges`` and ``links`` are the design as :mod:`rescue.maps.tile_library.connections`
+reads it; ``paths`` use the document's sides (north, east, south, west); ``labels`` are what the
+builder's label filter reads. A builder in a tournament offers the stage's own tiles, the public one
+the site library's. A design a map file carries that the tiles do not have (an imported map) is listed
+too, with ``library`` false, so its tiles can still be drawn.
 
-The tile **set** is a library subset: ``all`` (every design is usable) or ``tagged`` (the designs
-tagged for the stage's rule set). A map keeps its choice in ``tile_set.id``. Inside a tournament an
-embedded design's links are checked against the rule set's layout with
+An embedded design's links are checked against the stage's rule set layout with
 :func:`rescue.maps.tile_library.sets.link_attrs`; the public builder has no rule set, so every link
-stays and there are no notes.
+stays and there are no notes. A tile whose links the rules lost (``lost_links``) asks to be relinked.
 """
 
 from __future__ import annotations
@@ -21,16 +21,15 @@ import copy
 import functools
 import json
 
-from rescue.maps.tile_library import connections, drawing, library, sets
+from rescue.maps.tile_library import connections, drawing, library, sets, stage_tiles
 from rescue.models import RescueTileDesign
 
-ALL, TAGGED = "all", "tagged"
 SIDE = {"left": "west", "top": "north", "right": "east", "bottom": "south"}
 TILE_PICTURES = "images/rescue/line/tiles/"
 
 
 def key_of(design: RescueTileDesign) -> str:
-    return f"lib-{design.pk}"
+    return f"lib-{design.source_id or design.pk}"
 
 
 def document_paths(paths: dict) -> dict:
@@ -38,7 +37,9 @@ def document_paths(paths: dict) -> dict:
     return {SIDE[a]: SIDE[b] for a, b in paths.items() if a in SIDE and b in SIDE}
 
 
-def _entry(key: str, name: str, design: dict, *, image: str, tagged: bool, library: bool) -> dict:
+def _entry(
+    key: str, name: str, design: dict, *, image: str, library: bool, labels=(), lost_links=()
+) -> dict:
     shapes = drawing.canonical_shapes(design.get("shapes", []))
     is_drawing = design["kind"] == RescueTileDesign.Kind.DRAWING
     return {
@@ -52,13 +53,14 @@ def _entry(key: str, name: str, design: dict, *, image: str, tagged: bool, libra
         "links": sets.canonical_links(design.get("links", [])),
         "svg": drawing.to_svg(shapes) if is_drawing else "",
         "paths": document_paths(connections.design_paths({**design, "shapes": shapes})),
-        "tagged": tagged,
+        "labels": list(labels),
+        "lost_links": list(lost_links),
         "library": library,
     }
 
 
-def entry(design: RescueTileDesign, *, tagged: bool = True) -> dict:
-    """The palette design of a library row."""
+def entry(design: RescueTileDesign) -> dict:
+    """The palette design of a tile row (the site library's or a stage's)."""
     return _entry(
         key_of(design),
         design.name,
@@ -70,8 +72,9 @@ def entry(design: RescueTileDesign, *, tagged: bool = True) -> dict:
             "links": design.links,
         },
         image=design.image,
-        tagged=tagged,
         library=True,
+        labels=design.labels,
+        lost_links=design.lost_links,
     )
 
 
@@ -92,17 +95,8 @@ def from_document(key: str, design: dict) -> dict:
             "links": design.get("links") or [],
         },
         image=design.get("image", ""),
-        tagged=False,
         library=False,
     )
-
-
-def chosen(doc: dict, rule_set) -> str:
-    """The tile set a map uses: its own choice, ``tagged`` by default inside a tournament, always
-    ``all`` without a rule set."""
-    if rule_set is None:
-        return ALL
-    return doc["tile_set"]["id"] if doc["tile_set"]["id"] in (ALL, TAGGED) else TAGGED
 
 
 @functools.cache
@@ -136,33 +130,36 @@ def _read_bundled() -> list[dict]:
                 tile["name"],
                 design,
                 image="" if drawn else tile["image"],
-                tagged=True,
                 library=True,
+                labels=data["rule_sets"],
             )
         )
     return found
 
 
-def designs_for(doc: dict, rule_set) -> list[dict]:
-    """The palette designs of a builder page: the library's (each marked ``tagged`` for ``rule_set``)
-    and those the map's own file carries that the library lacks."""
-    rows = list(RescueTileDesign.objects.prefetch_related("rule_sets"))
-    tagged = {d.pk for d in sets.usable_designs(rows, rule_set)}
-    found = [entry(d, tagged=d.pk in tagged) for d in rows]
+def designs_for(doc: dict, stage) -> list[dict]:
+    """The palette designs of a builder page: the ``stage``'s own tiles (the site library's when
+    ``stage`` is None) and those the map's own file carries that they lack."""
+    rows = stage_tiles.rows(stage) if stage is not None else library.library_rows()
+    found = [entry(d) for d in rows]
     known = {d["id"] for d in found}
     found += [from_document(k, v) for k, v in doc["tile_set"]["designs"].items() if k not in known]
     return found
 
 
 def notes_for(designs: list[dict], layout: dict | None) -> dict[str, list[str]]:
-    """``{design id: [note, ...]}`` of the designs with a link to an input ``layout`` lacks:
-    ``"<name>: not available with the current rule set"``. ``layout`` None (no rule set, or the
-    public builder): no notes."""
+    """``{design id: [note, ...]}`` of the designs the rules cannot fully use: a link to an input
+    ``layout`` lacks (``"<name>: not available with the current rule set"``) and a link the rules lost
+    earlier (``"<name>: no link to <inputs> any more; relink it on the Tile set tab"``). ``layout``
+    None (no rule set, or the public builder): no notes."""
     if layout is None:
         return {}
     out = {}
     for d in designs:
-        linked = sets.link_attrs({"links": d["links"]}, layout)
-        if linked.cleared:
-            out[d["id"]] = linked.notes
+        notes = sets.link_attrs({"links": d["links"]}, layout).notes
+        if d["lost_links"]:
+            names = ", ".join(sets.input_name(k["input"], layout) for k in d["lost_links"])
+            notes.append(f"{d['name']}: no link to {names} any more; relink it on the Tile set tab")
+        if notes:
+            out[d["id"]] = notes
     return out

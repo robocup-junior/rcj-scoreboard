@@ -16,7 +16,7 @@ from rescue.maps import format as map_format
 from rescue.maps import line_placement, line_route
 from rescue.maps import model as map_model
 from rescue.maps.checks import check_line
-from rescue.maps.tile_library import palette, sets
+from rescue.maps.tile_library import palette, sets, stage_tiles
 from rescue.models import RescueMap, RescueTileDesign
 from rescue.tests.factories import RescueMapFactory
 from rescue.tests.line_map_helpers import (
@@ -72,7 +72,8 @@ def test_a_library_design_becomes_a_palette_design_with_the_documents_sides():
         "links": [],
         "svg": "",
         "paths": {"west": "south", "south": "west"},
-        "tagged": True,
+        "labels": [],
+        "lost_links": [],
         "library": True,
     }
 
@@ -115,44 +116,66 @@ def test_a_placed_drawn_design_is_embedded_with_its_strokes_and_paths_and_the_fi
     ]
 
 
-def test_the_palette_marks_the_designs_tagged_for_the_stages_rule_set(host_client, tournament):
+def test_the_palette_offers_the_stages_own_tiles_and_its_filter_starts_on_their_label(
+    host_client, tournament
+):
     stage = _run_stage(tournament)
     mine = library_designs(stage)
-    other = RescueTileDesign.objects.create(
-        name="Untagged", kind=RescueTileDesign.Kind.PICTURE, image="tile-0.png"
+    elsewhere = RescueTileDesign.objects.create(
+        name="Library only",
+        kind=RescueTileDesign.Kind.PICTURE,
+        image="tile-0.png",
+        labels=["Other"],
     )
     resp = line_page(host_client, tournament, stage=stage)[3]
     env = resp.context["builder_environment"]
-    tagged = {d["name"]: d["tagged"] for d in env["palette"].values()}
-    assert tagged[other.name] is False
-    assert all(tagged[d.name] for d in mine.values())
-    assert [value for value, _label in resp.context["tile_set_choices"]] == ["all", "tagged"]
-    assert env["tileSet"] == "tagged"
+    offered = {d["name"] for d in env["palette"].values()}
+    assert {d.name for d in mine.values()} <= offered and elsewhere.name not in offered
+    label = stage_tiles.stage_label(stage)
+    assert label and env["tileLabels"] == resp.context["tile_labels"] == [label]
+    assert resp.context["tile_label_choices"] == [(label, label)]
+    own = {d.name for d in mine.values()}
+    assert all(d["labels"] == [label] for d in env["palette"].values() if d["name"] in own)
     assert ("Line common", "Line common") in resp.context["palette_group_choices"]
+
+
+def test_a_map_that_stored_the_tagged_tile_set_reads_as_every_tile(host_client, tournament):
+    stage = _run_stage(tournament)
+    mine = library_designs(stage)
+    doc = line_doc(["h* h"])
+    doc["tile_set"]["id"] = "tagged"
+    env = line_page(host_client, tournament, doc, stage=stage)[3].context["builder_environment"]
+    assert {d.name for d in mine.values()} <= {d["name"] for d in env["palette"].values()}
+
+
+def test_a_map_embedding_a_library_tile_finds_the_stages_copy_under_the_same_id(
+    host_client, tournament
+):
+    stage = _run_stage(tournament)
+    site = RescueTileDesign.objects.create(
+        name="Corner",
+        kind=RescueTileDesign.Kind.PICTURE,
+        image="tile-3.png",
+        labels=["L"],
+        paths={"left": "bottom", "bottom": "left"},
+    )
+    stage_tiles.load(stage, "L")
+    copy = RescueTileDesign.objects.get(stage=stage)
+    assert copy.source == site and palette.key_of(copy) == palette.key_of(site) == f"lib-{site.pk}"
+    doc = line_doc(["h* h"], extra_designs={palette.key_of(site): {"name": "Corner"}})
+    env = line_page(host_client, tournament, doc, stage=stage)[3].context["builder_environment"]
+    assert [d["name"] for d in env["palette"].values()].count("Corner") == 1
 
 
 def test_a_design_the_map_carries_that_the_library_lacks_is_still_offered(host_client, tournament):
     doc = line_doc(["h* h"], extra_designs={"h": {"paths": {"west": "east", "east": "west"}}})
     env = line_page(host_client, tournament, doc)[3].context["builder_environment"]
     carried = env["palette"]["h"]
-    assert (carried["tagged"], carried["paths"]) == (False, {"east": "west", "west": "east"})
+    assert (carried["labels"], carried["paths"]) == ([], {"east": "west", "west": "east"})
     assert carried["routes"]  # the ways through the tile, which the browser walks
 
 
-@pytest.mark.parametrize(
-    ("rule_set", "chosen", "expected"),
-    [(None, "tagged", "all"), (object(), "", "tagged"), (object(), "all", "all")],
-    ids=[
-        "no rule set: everything is usable",
-        "default inside a tournament",
-        "the map's own choice",
-    ],
-)
-def test_the_chosen_tile_set(rule_set, chosen, expected):
-    assert palette.chosen({"tile_set": {"id": chosen}}, rule_set) == expected
-
-
-def test_a_rule_set_without_a_gap_input_clears_the_gap_with_the_note_and_public_mode_keeps_it(
+def test_a_rule_set_without_a_gap_input_makes_the_gap_link_none_and_the_tile_asks_to_be_relinked(
     host_client, tournament
 ):
     stage = _run_stage(tournament)
@@ -161,14 +184,16 @@ def test_a_rule_set_without_a_gap_input_clears_the_gap_with_the_note_and_public_
         "builder_environment"
     ]["notes"]
     assert notes() == {}
-    without_input(stage, "in_gap")
-    shown = notes()
     gap = RescueTileDesign.objects.get(name="Gap tile")
-    assert shown == {palette.key_of(gap): ["Gap: not available with the current rule set"]}
-    # the public builder has no rule set to check against: every attribute stays linked, no note
-    designs = [palette.entry(gap)]
-    assert palette.notes_for(designs, None) == {}
-    assert sets.link_attrs(designs[0], None).kept == [{"input": "in_gap", "count": 1}]
+    without_input(stage, "in_gap")
+    gap.refresh_from_db()
+    assert (gap.links, gap.lost_links) == ([], [{"input": "in_gap", "count": 1}])
+    assert notes() == {
+        palette.key_of(gap): ["Gap tile: no link to Gap any more; relink it on the Tile set tab"]
+    }
+    # the public builder has no rule set to check against: no note
+    assert palette.notes_for([palette.entry(gap)], None) == {}
+    assert sets.link_attrs({"links": [{"input": "in_gap", "count": 1}]}, None).kept
 
 
 def test_the_checks_name_the_tiles_of_a_design_with_an_attribute_the_rules_lack(

@@ -76,6 +76,10 @@ LINKS_EXACT = "links_exact"
 #: ``event`` may be set, to one of ``core.activity.tags.SOURCES`` / ``EVENTS``.
 _RESERVED = ("tournament_id", "scope", LINKS_EXACT, "involves", "category", "tag_v")
 
+#: Set inside :func:`summarized`: the reason the bulk writes of the block log one summary entry in
+#: place of one entry per row. Read by ``tests/audit_guard.py`` only.
+_SUMMARIZED: ContextVar[str | None] = ContextVar("audit_summarized", default=None)
+
 # Markers from the enclosing ``audit_context`` blocks, merged into every entry's
 # ``additional_data`` under the stamped ``tournament_id``. Kept apart from auditlog's own
 # context: its ``pre_save`` receiver would overwrite the whole ``additional_data``.
@@ -446,6 +450,21 @@ def audit_context(*, additional_data: dict | None = None, **context):
     finally:
         _MARKERS.reset(markers_reset)
         auditlog_value.reset(context_reset)
+
+
+@contextmanager
+def summarized(reason: str):
+    """The bulk writes in this block (``bulk_create``, ``bulk_update``, ``update``) skip the per-row
+    entries on purpose: the caller writes one summary entry for the whole change (``log_change``).
+    ``reason`` says why one entry is the right record; the test guard of signal-free writes
+    (``tests/audit_guard.py``) leaves the block alone."""
+    if not reason.strip():
+        raise TypeError("summarized() needs a reason")
+    token = _SUMMARIZED.set(reason)
+    try:
+        yield
+    finally:
+        _SUMMARIZED.reset(token)
 
 
 def import_context(kind: str, *, source: str = "import"):
