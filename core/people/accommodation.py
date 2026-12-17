@@ -28,7 +28,8 @@ A volunteer who changes their nights or times after a decision asks again; one w
 sent back asks again with their next save. Proof of travel never changes the state.
 
 The proof is deleted with the request (the volunteer unticks "I need a bed", or the application
-is deleted) and, for everyone, when the tournament is archived (:func:`delete_proofs`).
+is deleted) and, for everyone, when the tournament is archived with ``ARCHIVE_DELETES_DATA`` on
+or later through "Delete kept data" (:func:`delete_proofs`).
 """
 
 import datetime

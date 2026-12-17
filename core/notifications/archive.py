@@ -1,9 +1,11 @@
 """What archiving a tournament does to notifications (called inside the archive transaction).
 
-Queued mail (notifications and composed mail) is dropped. Opt-ins and the mail log stay.
-Visitors' follows and the planner's bookkeeping (item and recipient state) are deleted, and
-a follower's address is blanked in the mail rows that were sent to it (a stranger's address
-must not outlive the follow; an address that also has an opt-in stays, as the opt-in does).
+Queued mail (notifications and composed mail) is dropped (``drop_queued_mail``), always.
+Opt-ins and the mail log stay. ``forget_followers`` deletes visitors' follows and the
+planner's bookkeeping (item and recipient state) and blanks a follower's address in the mail
+rows that were sent to it (a stranger's address must not outlive the follow; an address that
+also has an opt-in stays, as the opt-in does). It runs only while deleting personal data is
+switched on (``core.retention_switch``), through ``core.teams.contact_retention``.
 """
 
 from auditlog.models import LogEntry
@@ -18,10 +20,16 @@ from core.models import (
     OutboundEmail,
     TeamFollow,
 )
+from core.retention_switch import deletes_data
 
 
 def redact_action_addresses(mails, email: str) -> None:
-    """Remove a visitor address from these mail actions while retaining the action trail."""
+    """Remove a visitor address from these mail actions while retaining the action trail.
+
+    Does nothing while deleting personal data is switched off: then no audit entry is
+    rewritten (#692)."""
+    if not deletes_data():
+        return
     entries = LogEntry.objects.filter(
         content_type=ContentType.objects.get_for_model(OutboundEmail),
         object_id__in=mails.values("pk"),
@@ -35,21 +43,28 @@ def redact_action_addresses(mails, email: str) -> None:
         )
 
 
-def purge_for_archive(tournament) -> dict:
-    dropped = OutboundEmail.objects.filter(
+def drop_queued_mail(tournament) -> int:
+    """Drop the tournament's unsent mail; returns how many were dropped."""
+    return OutboundEmail.objects.filter(
         tournament=tournament,
         status__in=["queued", "sending"],
     ).update(status="dropped", reason="Tournament archived.")
+
+
+def _followers(tournament) -> tuple[set[str], set[str]]:
+    """``(follows, strangers)``: the addresses following a team, and the followers' addresses
+    without an opt-in, which the mail rows must not keep. Lowercased."""
     opted = {
         e.lower()
         for e in NotificationOptIn.objects.filter(tournament=tournament).values_list(
             "email", flat=True
         )
     }
-    followers = {
+    follows = {
         e.lower()
         for e in TeamFollow.objects.filter(tournament=tournament).values_list("email", flat=True)
     }
+    followers = set(follows)
     # Follow rows may already have cascaded away with a deleted team. Mail keeps its origin.
     followers.update(
         e.lower()
@@ -64,7 +79,19 @@ def purge_for_archive(tournament) -> dict:
         .values_list("to_email", flat=True)
         if e
     )
-    strangers = followers - opted
+    return follows, followers - opted
+
+
+def followers_to_forget(tournament) -> set[str]:
+    """The addresses ``forget_followers`` would remove from ``tournament``."""
+    follows, strangers = _followers(tournament)
+    return follows | strangers
+
+
+def forget_followers(tournament) -> int:
+    """Delete the follows and the planner's bookkeeping and blank the strangers' addresses in
+    the mail rows. Returns how many addresses were forgotten."""
+    follows, strangers = _followers(tournament)
     for email in strangers:
         mails = OutboundEmail.objects.filter(
             tournament=tournament,
@@ -73,7 +100,7 @@ def purge_for_archive(tournament) -> dict:
         )
         redact_action_addresses(mails, email)
         mails.update(to_email="", dedupe_key=None)
-    follows = TeamFollow.objects.filter(tournament=tournament).delete()[0]
+    TeamFollow.objects.filter(tournament=tournament).delete()
     NotifiedItemState.objects.filter(tournament=tournament).delete()
     NotificationRecipientState.objects.filter(tournament=tournament).delete()
-    return {"dropped": dropped, "follows": follows}
+    return len(follows | strangers)

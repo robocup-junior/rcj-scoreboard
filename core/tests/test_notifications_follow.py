@@ -218,10 +218,11 @@ def test_an_archive_that_lands_first_answers_the_signed_in_follow(
 
 
 def test_archiving_deletes_follows_and_item_state(world):
-    from core.notifications.archive import purge_for_archive
+    from core.notifications.archive import drop_queued_mail, forget_followers
 
     TeamFollow.objects.create(tournament=world.tournament, team=world.team, email="v@example.test")
-    purge_for_archive(world.tournament)
+    drop_queued_mail(world.tournament)
+    forget_followers(world.tournament)
     assert not TeamFollow.objects.exists()
 
 
@@ -440,7 +441,7 @@ def test_an_old_confirm_link_does_not_resubscribe_after_unsubscribe(client, worl
 def test_archiving_blanks_a_followers_address_in_mail_rows_but_not_an_opted_in_one(world):
     """V2-16."""
     from core.models import NotificationOptIn
-    from core.notifications.archive import purge_for_archive
+    from core.notifications.archive import drop_queued_mail, forget_followers
 
     t = world.tournament
     for email in ("v@example.test", "both@example.test"):
@@ -450,7 +451,8 @@ def test_archiving_blanks_a_followers_address_in_mail_rows_but_not_an_opted_in_o
         OutboundEmail.objects.create(
             tournament=t, to_email=email, kind="reminder", subject="r", status="sent"
         )
-    purge_for_archive(t)
+    drop_queued_mail(t)
+    forget_followers(t)
     assert sorted(OutboundEmail.objects.values_list("to_email", flat=True)) == [
         "",
         "both@example.test",

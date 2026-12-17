@@ -5,17 +5,27 @@ Both the Archive page and the Django admin archive a tournament by calling
 so the purge and the ``is_archived`` flip commit together and no contact edit can slip in
 between. The writes are normal saves: the audit log records that each value was cleared
 (``[redacted]`` before, blank after) and who did it.
+
+Archiving deletes personal data only while ``ARCHIVE_DELETES_DATA`` is on
+(``core.retention_switch``, #692); "Delete kept data" on the Archive page runs the same
+``purge_kept_data`` on a tournament archived while it was off.
 """
 
 from typing import NamedTuple
 
 from django.db.models import Q
 from django.template.defaultfilters import pluralize
+from django.utils.text import get_text_list
 
 from core.activity.audit import audit_context
 from core.archive import lock_tournament
 from core.models import TeamContact
-from core.people.retention import blank_unretained_people
+from core.notifications.archive import drop_queued_mail, followers_to_forget, forget_followers
+from core.people.accommodation import proofs_to_delete
+from core.people.retention import blank_unretained_people, drafts_to_delete, people_to_blank
+from core.retention_switch import deletes_data
+
+NOTHING_DELETED = "Deleting personal data is switched off, so nothing was deleted."
 
 
 def contacts_to_purge(tournament):
@@ -51,13 +61,40 @@ def purge_unconsented_messaging(tournament, actor=None) -> int:
 
 
 class Purged(NamedTuple):
-    """What archiving removed: contacts' Discord and phone, volunteers' personal details, the
-    application drafts nobody sent and the proofs of travel."""
+    """What archiving removed (or, from ``kept_data``, would remove): contacts' Discord and
+    phone, volunteers' personal details, the application drafts nobody sent, the proofs of
+    travel and the addresses of visitors who followed teams."""
 
     contacts: int = 0
     people: int = 0
     drafts: int = 0
     proofs: int = 0
+    follows: int = 0
+
+    def listing(self) -> str:
+        """The counted data as one phrase ("the Discord handles ... and 2 unsent application
+        drafts"); empty when there is none."""
+        said = []
+        if self.contacts:
+            said.append(
+                "the Discord handles and phone numbers of"
+                f" {self.contacts} team contact{pluralize(self.contacts)}"
+            )
+        if self.people:
+            said.append(
+                f"the personal details of {self.people} volunteer{pluralize(self.people)}"
+                ' without "Retain my data"'
+            )
+        if self.drafts:
+            said.append(f"{self.drafts} unsent application draft{pluralize(self.drafts)}")
+        if self.proofs:
+            said.append(f"the proof of travel of {self.proofs} volunteer{pluralize(self.proofs)}")
+        if self.follows:
+            said.append(
+                f"the e-mail addresses of {self.follows} visitor{pluralize(self.follows)}"
+                " who follow teams"
+            )
+        return str(get_text_list(said, "and"))
 
     def summary(self) -> str:
         """What archiving removed, a sentence for each kind; empty when it removed nothing."""
@@ -77,13 +114,43 @@ class Purged(NamedTuple):
             said.append(
                 f"Deleted the proof of travel of {self.proofs} volunteer{pluralize(self.proofs)}."
             )
+        if self.follows:
+            said.append(
+                f"Deleted the e-mail addresses of {self.follows}"
+                f" visitor{pluralize(self.follows)} who followed teams."
+            )
         return " ".join(said)
 
 
+def kept_data(tournament) -> Purged:
+    """What ``purge_kept_data`` would delete from ``tournament`` now."""
+    return Purged(
+        contacts_to_purge(tournament).count(),
+        people_to_blank(tournament).count(),
+        drafts_to_delete(tournament).count(),
+        proofs_to_delete(tournament).count(),
+        len(followers_to_forget(tournament)),
+    )
+
+
+def purge_kept_data(tournament, actor=None) -> Purged:
+    """Purge contacts, blank the volunteers who did not ask to be retained, delete the unsent
+    application drafts and proofs of travel (``core.people.retention``) and forget the
+    visitors who followed teams (``core.notifications.archive``). Deletes nothing while
+    deleting personal data is switched off.
+
+    The caller holds the tournament row lock (``lock_tournament``) in its transaction.
+    """
+    if not deletes_data():
+        return Purged()
+    contacts = purge_unconsented_messaging(tournament, actor)
+    blanked = blank_unretained_people(tournament, actor)
+    return Purged(contacts, *blanked, follows=forget_followers(tournament))
+
+
 def archive_tournament(tournament_id, *, actor=None, archived=True, refuse_archived=False):
-    """Set ``is_archived`` under the tournament lock; archiving also purges contacts, blanks
-    the volunteers who did not ask to be retained and deletes the unsent application drafts
-    (``core.people.retention``).
+    """Set ``is_archived`` under the tournament lock; archiving also drops the queued mail
+    and runs ``purge_kept_data``.
 
     Returns ``(tournament, purged)``; ``purged`` counts nothing unless this call archived it.
     """
@@ -93,8 +160,8 @@ def archive_tournament(tournament_id, *, actor=None, archived=True, refuse_archi
     tournament.archive_changed = tournament.is_archived != archived
     if tournament.archive_changed:
         if archived:
-            contacts = purge_unconsented_messaging(tournament, actor)
-            purged = Purged(contacts, *blank_unretained_people(tournament, actor))
+            drop_queued_mail(tournament)
+            purged = purge_kept_data(tournament, actor)
         tournament.is_archived = archived
         tournament.save(update_fields=["is_archived", "updated_at"])
     return tournament, purged

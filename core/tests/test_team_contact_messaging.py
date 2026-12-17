@@ -177,6 +177,7 @@ def test_purge_leaves_other_tournaments_alone(tournament, team):
     assert theirs.discord_handle == "theirs"
 
 
+@pytest.mark.usefixtures("archive_deletes_data")
 def test_archive_page_purges_counts_and_unarchive_restores_nothing(host_client, tournament, team):
     _contact(team, "p@example.test", discord_handle="plainname")
     _contact(team, "k@example.test", phone="+436601111111", keep_after_archive=True)
@@ -200,6 +201,7 @@ def test_confirm_page_is_quiet_without_data(host_client, tournament, team):
     assert "Archiving deletes the Discord" not in host_client.get(url).content.decode()
 
 
+@pytest.mark.usefixtures("archive_deletes_data")
 def test_archive_purge_runs_under_the_tournament_lock(tournament, team, monkeypatch, host):
     _contact(team, discord_handle="plainname")
     calls = []
@@ -232,6 +234,7 @@ def test_unarchive_does_not_purge(tournament, team, host):
     assert team.contacts.get().discord_handle == "plainname"
 
 
+@pytest.mark.usefixtures("archive_deletes_data")
 def test_admin_archive_toggle_also_purges(admin_client, tournament, team):
     _contact(team, discord_handle="plainname")
     url = reverse("admin:core_tournament_change", args=[tournament.pk])
