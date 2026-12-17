@@ -151,7 +151,9 @@ class TestAcceptanceMail:
             html_body="<p>Bring a whistle</p>",
         )
         league = LeagueFactory(tournament=tournament, name="Lightweight")
-        referee = RoleFactory(tournament=tournament, league=league, acceptance_template=own)
+        referee = RoleFactory(
+            tournament=tournament, league=league, is_referee=True, acceptance_template=own
+        )
         helper, runner = RoleFactory(tournament=tournament), RoleFactory(tournament=tournament)
         person = make_applicant(tournament=tournament)
 
