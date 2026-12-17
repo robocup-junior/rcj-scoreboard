@@ -86,9 +86,11 @@
     return g ? g.prefix : 'Field';
   }
 
-  /* The new names, numbered on from the highest number in use. */
+  /* The new names, numbered on from the highest number in use; from a calendar item (exact) the
+     one name as typed. */
   function names() {
     const prefix = el.prefix.value.trim().replace(/\s+/g, ' ');
+    if (DATA.exact) return prefix ? [prefix] : null;
     const n = parseInt(el.count.value, 10);
     if (!prefix || !(n >= 1 && n <= DATA.maxBulk)) return null;
     const re = new RegExp('^' + prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' (\\d+)$', 'i');
@@ -101,7 +103,7 @@
     const list = names();
     const group = groupValue();
     if (!list) {
-      el.preview.textContent = 'Enter a name start and how many (1 to ' + DATA.maxBulk + ').';
+      el.preview.textContent = DATA.exact ? 'Enter a name.' : 'Enter a name start and how many (1 to ' + DATA.maxBulk + ').';
       if (cal()) cal().setProposedColumns(group, []);
       return;
     }
@@ -165,6 +167,13 @@
     const url = new URL(cancel.href);
     url.searchParams.set('day', day);
     cancel.href = url.toString();
+  });
+  // From a calendar item: the tab that item's page opened closes; one opened some other way
+  // (no opener) cannot, so it goes back to that page.
+  const closeTab = document.querySelector('[data-loc-close-tab]');
+  if (closeTab) closeTab.addEventListener('click', () => {
+    if (window.opener && !window.opener.closed) { window.close(); return; }
+    location.href = closeTab.dataset.back;
   });
 
   /* --- the first state (a refused add: what was typed). After every deferred script ran, so the
