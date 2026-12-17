@@ -670,7 +670,10 @@ def parse_diff(text):
 
 
 def git(root, *args, check=True):
-    result = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=False)
+    # Text mode would translate carriage returns even inside NUL-delimited paths.
+    result = subprocess.run(["git", *args], cwd=root, capture_output=True, check=False)
+    result.stdout = result.stdout.decode()
+    result.stderr = result.stderr.decode(errors="replace")
     if check and result.returncode:
         raise RuntimeError(f"git {' '.join(args)}: {result.stderr.strip()}")
     return result

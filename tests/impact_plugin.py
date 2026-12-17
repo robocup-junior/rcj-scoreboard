@@ -198,14 +198,16 @@ class Recorder:
             return
         self.current = item.nodeid
         self.ran.append(item.nodeid)
-        info = getattr(item, "_fixtureinfo", None)
-        for defs in (info.name2fixturedefs if info else {}).values():
-            if defs and defs[-1].scope != "function":
-                self.uses[item.nodeid].add(_fixture_context(defs[-1]))
+        # Pytest clears item._request after teardown. Keep the live mapping until then
+        # so getfixturevalue() calls during the test count as well as declared fixtures.
+        fixtures = getattr(getattr(item, "_request", None), "_fixture_defs", {})
         self.cov.switch_context(item.nodeid)
         yield
         self.cov.switch_context("")
         self.current = None
+        for fixture in fixtures.values():
+            if fixture.scope != "function":
+                self.uses[item.nodeid].add(_fixture_context(fixture))
 
     @pytest.hookimpl(hookwrapper=True)
     def pytest_fixture_setup(self, fixturedef, request):

@@ -54,11 +54,13 @@ common=(--dist loadgroup -q -p no:cacheprovider --create-db)
 # Path options below use "=": pytest finds its rootdir (and so the Django settings) before it
 # knows plugin options, and would take a separate path value for a test path.
 
-# `pgrep -f pytest` would also match any process that merely mentions pytest in an argument
-# (an agent's prompt), so look at the first arguments.
+# Match the executable or Python entry point, not shell commands that mention pytest.
 pytest_running() {
   ps -Aww -o args= | awk '
-    { for (i = 1; i <= 6 && i <= NF; i++) if ($i ~ /(^|\/)(pytest|py\.test)$/) busy = 1 }
+    $1 ~ /(^|\/)(pytest|py\.test)$/ { busy = 1 }
+    $1 ~ /(^|\/)[Pp]ython[0-9.]*$/ {
+      if ($2 ~ /(^|\/)(pytest|py\.test)$/ || ($2 == "-m" && $3 == "pytest")) busy = 1
+    }
     END { exit !busy }
   '
 }

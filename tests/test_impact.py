@@ -547,7 +547,7 @@ def repo(tmp_path, monkeypatch):
 
 
 def test_changes_use_git_paths_even_with_quotes_and_custom_prefixes(repo):
-    name = 'a/á "notice"\t b/logic.py'
+    name = 'a/á "notice"\t b/log\ric.py'
     path = repo / name
     path.parent.mkdir()
     path.write_text(LOGIC_OLD)
@@ -661,11 +661,14 @@ def test_recording_credits_a_module_scoped_fixture_to_every_test_that_uses_it(tm
         def test_two(loaded):
             assert loaded == 1
 
+        def test_dynamic(request):
+            assert request.getfixturevalue("loaded") == 1
+
         def test_three():
             assert True
         """,
     )
-    users = {"test_m.py::test_one", "test_m.py::test_two"}
+    users = {"test_m.py::test_one", "test_m.py::test_two", "test_m.py::test_dynamic"}
     assert loaded.tests_for_key("helper.py::load") == users
     assert loaded.tests_for_template("notice.html") == users
 
