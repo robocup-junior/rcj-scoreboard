@@ -774,7 +774,11 @@ def _gate_outcome(
         return Outcome.NOT_FOUND
     if not caller.sees(public):
         return Outcome.LOGIN if caller.anonymous else Outcome.NOT_FOUND
-    if route.name in ("tournament:venue_screen", "tournament:saved_screen") and not public:
+    if (
+        route.name
+        in ("tournament:venue_screen", "tournament:saved_screen", "tournament:show_display")
+        and not public
+    ):
         # Even a TV signed in as a host stops showing a tournament that goes private.
         return Outcome.NOT_FOUND
     if klass == "member" and not caller.linked:
