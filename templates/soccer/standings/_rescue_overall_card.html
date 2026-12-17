@@ -10,7 +10,7 @@
           <tr>
             <td class="text-end">{{ row.rank|default_if_none:"&mdash;" }}</td>
             <th scope="row">{{ row.team.name }}</th>
-            <td class="text-end">{{ row.total|floatformat:2 }}</td>
+            <td class="text-end">{% if row.total is None %}&mdash;{% else %}{{ row.total|floatformat:2 }}{% endif %}</td>
           </tr>
         {% empty %}
           <tr><td colspan="3" class="muted">This league has no teams.</td></tr>
