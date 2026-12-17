@@ -19,8 +19,8 @@
 # It runs everything when the change touches a file that the `run = "all"` rule in
 # tests/impact_rules.toml lists, or a non-Python file that no rule there covers. The map holds no
 # sweep tests: they are deselected as in a plain run, and `-m ""` runs all of them.
-# Browser tests (tests/browser) never run here. A selected run is a progress signal; the full
-# suite in CI is the gate.
+# Browser tests (tests/browser) never run here. A selected run is a progress signal, not a gate:
+# run the full suite before a review (CONTRIBUTING.md § Run the checks yourself).
 #
 # Only one pytest runs at a time: the script waits while another pytest runs on this machine.
 #

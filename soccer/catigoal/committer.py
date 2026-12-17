@@ -31,11 +31,13 @@ from core.people import service as people
 from core.regions import region_for_country
 from core.team_events.catigoal import write_imported_event
 from core.visibility import Visibility
+from rescue.models import RescueRun
 from soccer.catigoal.dto import parse_duration
 from soccer.catigoal.plan import FIELD_NOT_USABLE, Action, ImportWarning, field_not_usable_message
 from soccer.catigoal.stages import ROUND_ROBIN, SINGLE_ELIM, SWISS
 from soccer.match_numbers import assign_numbers
 from soccer.models import Match, MatchReferee, SoccerStageConfig
+from soccer.models.config import SOCCER_LEAGUE_APP
 from soccer.publish.snapshot import snapshot_of
 
 _CONFIG_FIELD = {SWISS: "swiss_rounds", ROUND_ROBIN: "rr_legs", SINGLE_ELIM: "se_bracket_size"}
@@ -52,6 +54,7 @@ class ImportResult:
     skipped: dict = field(default_factory=dict)
     warnings: list = field(default_factory=list)  # ImportWarning, for what the plan missed
     tournament_slug: str = ""  # local slug; may differ from the CatiGoal code after a rename
+    new_locations: list = field(default_factory=list)  # names of the rooms the entries created
 
 
 def _parse_dt(value, tzname):
@@ -206,7 +209,16 @@ def _sync_stages(plan, league_by_abbrev):
         if stage is None:
             order = ps.order if ps.order not in taken else max(taken) + 1
             stage = Stage.objects.create(
-                league=lg, name=ps.name, order=order, league_app="soccer", stage_type=ps.stage_type
+                league=lg,
+                name=ps.name,
+                order=order,
+                league_app=SOCCER_LEAGUE_APP,
+                stage_type=ps.stage_type,
+            )
+        if stage.league_app != SOCCER_LEAGUE_APP:
+            # bulk_create skips Match.clean, which keeps matches on soccer stages.
+            raise ImportConflict(
+                f"Stage {ps.name!r} of league {lg.abbrev!r} is not a soccer stage."
             )
         taken.add(stage.order)
         stage_by_key[ps.key] = stage
@@ -470,7 +482,22 @@ def commit_plan(plan, params, *, actor):
         new_objs.append(imported)
         counts[Action.CREATE] += 1
     if new_objs:
-        assign_numbers(new_objs, new_objs[0].stage.league.tournament_id)
+        # bulk_create skips Match.clean: a run keeps its code when its league is renamed, so
+        # a soccer league that took the old code must not import a match onto it.
+        held = (
+            RescueRun.objects.filter(
+                tournament_id=tournament.pk, code__in=[m.code for m in new_objs]
+            )
+            .order_by("code")
+            .values_list("code", flat=True)
+            .first()
+        )
+        if held is not None:
+            raise ImportConflict(
+                f"Match code {held!r} is held by a Rescue run of this tournament; "
+                "rename the league and import again."
+            )
+        assign_numbers(new_objs, tournament.pk)
     Match.objects.bulk_create(new_objs, batch_size=500)
     log_bulk(new_objs, action=LogEntry.Action.CREATE, actor=actor, changes_for=created_changes)
 
@@ -482,7 +509,15 @@ def commit_plan(plan, params, *, actor):
     counts[Action.UPDATE] += promoted
     counts[Action.SKIP] -= promoted
 
+    known = set(Field.objects.filter(tournament=tournament).values_list("pk", flat=True))
     event_counts = _sync_events(plan, tournament, team_by_cid, cat_slug, warnings)
+    # An entry naming a place this tournament has no location for adds it as a room.
+    new_locations = list(
+        Field.objects.filter(tournament=tournament)
+        .exclude(pk__in=known)
+        .order_by("pk")
+        .values_list("name", flat=True)
+    )
 
     return ImportResult(
         created={"matches": counts[Action.CREATE], "events": event_counts["created"]},
@@ -493,6 +528,7 @@ def commit_plan(plan, params, *, actor):
         },
         warnings=warnings,
         tournament_slug=tournament.slug,
+        new_locations=new_locations,
     )
 
 

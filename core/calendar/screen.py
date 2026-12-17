@@ -13,6 +13,7 @@ from core.calendar.page import hhmm, list_days
 from core.calendar.public import public_items
 from core.calendar.screen_setting import COMBINED, INTERVIEWS, NEXT, RESULTS, STANDINGS, Setting
 from core.models import League, TeamEvent, tournament_tz
+from core.team_events.display import public_events
 from core.teams.schedule import published_runs
 
 LIST, SOCCER, RANKING, RESCUE = "list", "soccer", "ranking", "rescue"
@@ -26,6 +27,41 @@ class Page:
     setting: Setting
     league: League | None
     sections: list
+
+
+def interview_door(tournament, room, now):
+    """One room across leagues. Use the published times, rooms and teams even after
+    a draft move. A gap leaves Now empty, and a group slot names all its teams."""
+    talks = [
+        event
+        for event in public_events(tournament)
+        if event.kind == TeamEvent.Kind.INTERVIEW and room.pk in event.field_ids
+    ]
+    # The query orders by working times, which can differ from the snapshot.
+    talks.sort(key=lambda event: (event.starts_at, event.pk))
+    current, upcoming = [], []
+    for event in talks:
+        if event.ends_at <= now:
+            continue
+        if event.starts_at > now:
+            if upcoming and event.starts_at != upcoming[0]["start"]:
+                break
+            slot = upcoming
+        else:
+            slot = current
+        slot.append(
+            {
+                "start": timezone.localtime(event.starts_at, now.tzinfo),
+                "end": timezone.localtime(event.ends_at, now.tzinfo),
+                "teams": ", ".join(team.name for team in event.teams.all()) or event.name,
+            }
+        )
+    return {
+        # A room without public interviews might only be known to staff.
+        "room": room.name if talks else "",
+        "current": current,
+        "upcoming": upcoming,
+    }
 
 
 def _interview_details(data, days):
@@ -268,7 +304,7 @@ def _standings(leagues, top) -> dict:
                     {
                         "place": "" if row.rank is None else row.rank,
                         "team": row.team.name,
-                        "score": floatformat(row.total, 2),
+                        "score": "—" if row.total is None else floatformat(row.total, 2),
                     }
                     for row in rows[:top]
                 ],

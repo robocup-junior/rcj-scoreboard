@@ -854,6 +854,21 @@ def rescue_map_writes(w, name):
     assert map_.name == "Original"
 
 
+@writers("stage_map_check_tick", "stage_map_ready")
+def rescue_map_check_writes(w, name):
+    stage = _rescue_stage(w.tournament, name.removeprefix("stage_map_").upper())
+    map_ = RescueMapFactory(stage=stage, name="Original")
+    yield w.tournament
+    url = _rescue_url(name, stage, map_pk=map_.pk)
+    if name == "stage_map_check_tick":  # JSON in, so JSON out
+        body = json.dumps({"tiles": ["0,0,0"], "ticked": True})
+        _assert_locked_json(w.client.post(url, body, content_type="application/json"))
+    else:
+        _assert_locked_page(w.client.post(url, {"action": "draft"}))
+    map_.refresh_from_db()
+    assert not map_.course_check and not map_.is_finished
+
+
 # -- Writers that answer differently, one test each -------------------------------------
 
 

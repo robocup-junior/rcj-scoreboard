@@ -65,11 +65,11 @@ def test_the_most_urgent_change_is_the_one_starting_soonest_with_its_minutes_whe
     close = bar(soon.scheduled_start - dt.timedelta(minutes=15))
     assert close.changes_by_stage == {world.stage.pk: 2}
     assert close.urgent.key == f"match:{soon.pk}" and close.urgent_minutes == 15
-    assert close.urgent_text == "02, Thu 15:00 (starts in 15 min)"
+    assert close.urgent_text == "02, Thu 15:00 UTC (starts in 15 min)"
     # Outside the short-notice warning time it is still named, without the countdown.
     early = bar(soon.scheduled_start - dt.timedelta(hours=3))
     assert early.urgent.key == f"match:{soon.pk}" and early.urgent_minutes is None
-    assert early.urgent_text == "02, Thu 15:00"
+    assert early.urgent_text == "02, Thu 15:00 UTC"
     # Once both started, the one that started last.
     assert bar(late.scheduled_start + dt.timedelta(minutes=5)).urgent.key == f"match:{late.pk}"
 
@@ -85,7 +85,7 @@ def test_the_bar_says_when_the_newest_change_came_in(world):
     now = second.updated_at + dt.timedelta(minutes=9)
     bar = publish_bar.build(world.t, [world.league.pk], now=now)
     assert bar.newest == second.updated_at
-    assert bar.newest_text == f"newest came in 9 min ago ({second.updated_at:%a %H:%M})"
+    assert bar.newest_text == f"newest came in 9 min ago ({second.updated_at:%a %H:%M} UTC)"
     assert [publish_bar.ago(dt.timedelta(minutes=m)) for m in (0, 59, 61, 60 * 49)] == [
         "just now",
         "59 min ago",
@@ -135,7 +135,7 @@ def test_the_bar_links_the_most_urgent_item_and_review_to_the_calendar_and_goes_
     review = f"{calendar}?review=1&amp;focus=match%3A{m.pk}"
     assert "data-publish-bar-newest" in html and "newest came in" in html
     urgent = html.split("data-publish-bar-urgent>")[1].split("</span>")[0]
-    assert f'<a href="{review}">01, Thu 16:00</a>' in urgent
+    assert f'<a href="{review}">01, Thu 16:00 UTC</a>' in urgent
     assert f'href="{review}">Review on the calendar</a>' in html
     publish(world, m)
     assert "data-publish-bar" not in _page(host_client, world, "dashboard")
@@ -188,7 +188,7 @@ def test_events_count_with_the_real_publish_state(world):
     assert (bar.draft_events, bar.changed_events) == (1, 1)
     assert bar.parts == ["1 change not published", "1 calendar item not published"]
     # Calendar items are urgent items too: the changed one starts first.
-    assert bar.urgent.key == f"event:{moved.pk}" and bar.urgent_text == "Moved, Thu 11:00"
+    assert bar.urgent.key == f"event:{moved.pk}" and bar.urgent_text == "Moved, Thu 11:00 UTC"
     draft.refresh_from_db()
     assert bar.newest == max(draft.updated_at, moved.updated_at)
 

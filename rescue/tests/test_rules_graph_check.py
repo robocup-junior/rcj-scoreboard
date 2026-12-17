@@ -3,9 +3,9 @@ from unittest import mock
 
 import pytest
 
-from rescue.rules.graph import model
-from rescue.rules.graph.check import check, errors
-from rescue.rules.graph.units import INT_MAX, MAX_ROWS
+from core.rule_graph import model
+from core.rule_graph.check import check, errors
+from core.rule_graph.units import INT_MAX, MAX_ROWS
 from rescue.tests.graph_builder import GraphBuilder, one_list
 
 
@@ -586,9 +586,7 @@ def _wide(fields, links):
 @pytest.mark.parametrize("fields, links", [(4000, 400), (30000, 1199)])
 def test_the_check_computes_each_nodes_ports_once_and_refuses_a_huge_list(fields, links):
     graph = _wide(fields, links)
-    with mock.patch(
-        "rescue.rules.graph.check.ports_of", wraps=check.__globals__["ports_of"]
-    ) as spy:
+    with mock.patch("core.rule_graph.check.ports_of", wraps=check.__globals__["ports_of"]) as spy:
         found = check(graph)
     assert spy.call_count <= 2 * len(graph["nodes"])
     assert any(p.code == "too-many-fields" for p in found)

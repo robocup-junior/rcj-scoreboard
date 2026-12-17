@@ -42,7 +42,8 @@ def fill_team_options(blocks, league) -> list[dict]:
 
 @transaction.atomic
 def copy_to_tournament(site_types, tournament) -> list[DocumentType]:
-    """Editable copies of ``site_types`` for ``tournament``, linked to their source."""
+    """Editable copies of ``site_types`` for ``tournament``, linked to their source and carrying
+    its ``uid`` (so a document made from a copy still traces to the template)."""
     copies = []
     done = set(
         DocumentType.objects.filter(tournament=tournament, source__isnull=False).values_list(
@@ -52,7 +53,7 @@ def copy_to_tournament(site_types, tournament) -> list[DocumentType]:
     for site in site_types:
         if site.pk in done:
             continue
-        copy = DocumentType(tournament=tournament, source=site)
+        copy = DocumentType(tournament=tournament, source=site, uid=site.uid)
         _take_from(copy, site)
         copy.save()
         copies.append(copy)
@@ -137,6 +138,9 @@ def new_document(league, type=None, name=None, *, deadline=None) -> Document:
         fields = _blank_fields(name)
     else:
         fields = {**_fields_of(type, league), "name": name or free_name(league, type.name)}
+    if deadline is None and league.document_deadline:
+        deadline = league.document_deadline
+        fields["deadline_zone"] = league.document_deadline_zone
     return Document(
         league=league,
         tournament=league.tournament,

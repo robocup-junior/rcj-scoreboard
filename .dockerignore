@@ -61,3 +61,7 @@ Dockerfile
 .claude-rc/
 .superpowers/
 .review-anvil/
+
+# Local reports and database backups
+.p9q/
+*.dump
