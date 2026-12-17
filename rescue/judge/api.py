@@ -16,7 +16,6 @@ from core.archive import locks_tournament
 from rescue.judge import bundle, flow, signing
 from rescue.judge.access import JudgeRunAccess
 from rescue.judge.run_part import route, schedule_url
-from rescue.models import RescueRun
 from rescue.rules.service import NoRuleSet, RulesCannotScore, compute_from_inputs
 from rescue.run_writes import (
     InvalidJudgeLog,
@@ -102,8 +101,7 @@ class JudgePreviewView(JudgeJsonView):
 
     def post(self, request, *args, **kwargs):
         run = self.run
-        if run.map_id is None:
-            raise flow.JudgeError("no_map", "This run has no map yet, so it cannot be scored.")
+        flow.require_map(run)
         fields = compute_from_inputs(
             run, flow.flow_log(run, self.body().get("log"), bundle.flow_inputs(self.judge_stage))
         )
@@ -121,8 +119,7 @@ class JudgeAdvanceView(JudgeJsonView):
     @locks_tournament
     def post(self, request, *args, **kwargs):
         run = self.locked_run()
-        if run.map_id is None:
-            raise flow.JudgeError("no_map", "This run has no map yet, so it cannot be scored.")
+        flow.require_map(run)
         flow.advance(run, bundle.flow_inputs(self.judge_stage))
         return self.ok(next=self.url(run, "scoring"))
 
@@ -148,10 +145,7 @@ class JudgeSignView(JudgeJsonView):
     def post(self, request, *args, **kwargs):
         body = self.body()
         run = self.locked_run()
-        if run.status not in (RescueRun.Status.RUNNING, RescueRun.Status.SCORED):
-            raise flow.JudgeError(
-                "not_started", "Start the run first: the team must be marked as here."
-            )
+        flow.require_started(run)
         signing.sign(run, body)
         return self.ok(signatures=signing.dump_all(run))
 

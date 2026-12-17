@@ -118,6 +118,50 @@ def _element(e: dict) -> dict:
     return out
 
 
+def _check_sections(pages: dict) -> dict:
+    sections = {}
+    for page, body in pages.items():
+        for s in (body or {}).get("sections", []):
+            if not isinstance(s, dict) or not isinstance(s.get("id"), str) or not s["id"]:
+                raise ScreenFormatError("A section of the judge screen has no id.")
+            if s.get("show", "always") not in SHOWS:
+                raise ScreenFormatError(
+                    f"The section “{s['id']}” is shown at a time we do not know."
+                )
+            sections[(page, s["id"])] = s
+    if len(sections) != sum(len((b or {}).get("sections", [])) for b in pages.values()):
+        raise ScreenFormatError("Two sections of a page have the same id.")
+    return sections
+
+
+def _check_elements(elements: list, sections: dict) -> None:
+    seen = set()
+    for e in elements:
+        if not isinstance(e, dict) or not isinstance(e.get("id"), str) or not e["id"]:
+            raise ScreenFormatError("An element of the judge screen has no id.")
+        if e["id"] in seen:
+            raise ScreenFormatError(f"Two elements of the judge screen are called “{e['id']}”.")
+        seen.add(e["id"])
+        if e.get("kind") not in KINDS:
+            raise ScreenFormatError(f"The element “{e['id']}” is of a kind we do not know.")
+        if (e.get("page"), e.get("section")) not in sections:
+            raise ScreenFormatError(f"The element “{e['id']}” is in a section that does not exist.")
+        if e.get("enter") and e["enter"] not in ENTRIES[e["kind"]]:
+            raise ScreenFormatError(f"The element “{e['id']}” is entered in a way it cannot be.")
+        if not isinstance(e.get("label", ""), str) or len(e.get("label", "")) > LABEL_MAX:
+            raise ScreenFormatError(f"The label of “{e['id']}” is too long.")
+        _check_link(e.get("link"), f"The link of “{e['id']}”")
+
+
+def _check_chips(chips_data: list) -> None:
+    chips = set()
+    for c in chips_data:
+        if not isinstance(c, dict) or not isinstance(c.get("id"), str) or c["id"] in chips:
+            raise ScreenFormatError("A map chip of the judge screen has no id of its own.")
+        chips.add(c["id"])
+        _check_link(c.get("link"), f"The link of the chip “{c['id']}”")
+
+
 def read(data) -> dict:
     """``data`` as a judge screen, or :class:`ScreenFormatError` (a higher version is refused, like
     the graph's and the layout's)."""
@@ -133,42 +177,8 @@ def read(data) -> dict:
         raise ScreenFormatError("The judge screen's pages are malformed.")
     if not all(body is None or isinstance(body, dict) for body in pages.values()):
         raise ScreenFormatError("The judge screen's pages are malformed.")
-    sections = {}
-    for page, body in pages.items():
-        for s in (body or {}).get("sections", []):
-            if not isinstance(s, dict) or not isinstance(s.get("id"), str) or not s["id"]:
-                raise ScreenFormatError("A section of the judge screen has no id.")
-            if s.get("show", "always") not in SHOWS:
-                raise ScreenFormatError(
-                    f"The section “{s['id']}” is shown at a time we do not know."
-                )
-            sections[(page, s["id"])] = s
-    if len({k for k in sections}) != sum(
-        len((b or {}).get("sections", [])) for b in pages.values()
-    ):
-        raise ScreenFormatError("Two sections of a page have the same id.")
-    seen = set()
-    for e in data.get("elements", []):
-        if not isinstance(e, dict) or not isinstance(e.get("id"), str) or not e["id"]:
-            raise ScreenFormatError("An element of the judge screen has no id.")
-        if e["id"] in seen:
-            raise ScreenFormatError(f"Two elements of the judge screen are called “{e['id']}”.")
-        seen.add(e["id"])
-        if e.get("kind") not in KINDS:
-            raise ScreenFormatError(f"The element “{e['id']}” is of a kind we do not know.")
-        if (e.get("page"), e.get("section")) not in sections:
-            raise ScreenFormatError(f"The element “{e['id']}” is in a section that does not exist.")
-        if e.get("enter") and e["enter"] not in ENTRIES[e["kind"]]:
-            raise ScreenFormatError(f"The element “{e['id']}” is entered in a way it cannot be.")
-        if not isinstance(e.get("label", ""), str) or len(e.get("label", "")) > LABEL_MAX:
-            raise ScreenFormatError(f"The label of “{e['id']}” is too long.")
-        _check_link(e.get("link"), f"The link of “{e['id']}”")
-    chips = set()
-    for c in data.get("chips", []):
-        if not isinstance(c, dict) or not isinstance(c.get("id"), str) or c["id"] in chips:
-            raise ScreenFormatError("A map chip of the judge screen has no id of its own.")
-        chips.add(c["id"])
-        _check_link(c.get("link"), f"The link of the chip “{c['id']}”")
+    _check_elements(data.get("elements", []), _check_sections(pages))
+    _check_chips(data.get("chips", []))
     return canonical(data)
 
 

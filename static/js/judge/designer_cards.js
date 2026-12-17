@@ -6,11 +6,7 @@
   var D = (window.RCJDesigner = window.RCJDesigner || {});
   var PILL = { must: ["danger", "Must fix"], todo: ["warn", "To do"], note: ["mute", "Note"] };
 
-  function esc(s) {
-    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
-    });
-  }
+  var esc = window.RCJJudge.util.esc;
 
   function isSel(sel, text) { return !!sel && sel.t + ":" + sel.id === text; }
 

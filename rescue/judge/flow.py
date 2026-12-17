@@ -129,6 +129,16 @@ def save_draft(run, raw, flow_inputs=()) -> int:
     return last_seq(merged)
 
 
+def require_map(run) -> None:
+    if run.map_id is None:
+        raise JudgeError("no_map", "This run has no map yet, so it cannot be scored.")
+
+
+def require_started(run) -> None:
+    if run.status not in (RescueRun.Status.RUNNING, RescueRun.Status.SCORED):
+        raise JudgeError("not_started", "Start the run first: the team must be marked as here.")
+
+
 def advance(run, flow_inputs: list[str]) -> None:
     """The team is here: the run is Running, counts as showed up (every ``flow_inputs`` is yes) and
     the start page is done. Refused while a start check is not correct or the inspection gate
@@ -185,10 +195,8 @@ def submit(run, raw, user, flow_inputs=()) -> dict:
     """Score ``raw`` (the browser's final log) with the stage's rules, store the result with the
     server's ``submitted`` mark and lock the run: Signed when the captain signed (agreeing or
     not: a disagreement is *Disputed*), Scored when the captain could not. Returns the result."""
-    if run.map_id is None:
-        raise JudgeError("no_map", "This run has no map yet, so it cannot be scored.")
-    if run.status not in (RescueRun.Status.RUNNING, RescueRun.Status.SCORED):
-        raise JudgeError("not_started", "Start the run first: the team must be marked as here.")
+    require_map(run)
+    require_started(run)
     signed = signing.rows(run)
     if signed[RunSignature.Role.JUDGE] is None:
         raise JudgeError("signatures_missing", "The judge has not signed yet.")
