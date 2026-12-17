@@ -151,7 +151,7 @@ class TournamentSettingsForm(forms.ModelForm):
         help_text=(
             "Applies to every person added to this tournament. They come pre-ticked; whoever "
             "adds a person can untick any, and can only give roles they may grant. Organizer, "
-            "the league organizer roles and Referee are never a default: they are given by hand."
+            "the committee roles and Referee are never a default: they are given by hand."
         ),
     )
 

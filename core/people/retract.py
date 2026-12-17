@@ -39,7 +39,6 @@ DELETED_WITH_APPLICATION = frozenset(
         "core.Person",
         "core.Person_experience",
         "core.RoleAssignment",
-        "core.RoleAssignment_leagues",
         "core.PersonAvailability",
         "core.ApplicationDecision",
         "core.PersonComment",
@@ -183,8 +182,7 @@ def can_retract(person) -> bool:
 
 def retraction_recipients(person):
     """Who is told: the active hosts and the committees of the sports the person helped with
-    (their disciplines, wishes and roles; a referee: soccer). A league organizer limited to some
-    leagues decides applications as a volunteer of the sport does, and is not told either."""
+    (their disciplines, wishes and roles; a referee: soccer)."""
     from core.models import TournamentMembership, User
     from core.people.applications import person_sports
     from core.people.service import held_permissions
@@ -197,7 +195,7 @@ def retraction_recipients(person):
         tournament=tournament, role=TournamentMembership.Role.HOST
     ).values_list("user_id", flat=True)
     committee_ids = held_permissions(
-        person__tournament=tournament, role__permission__in=keys, limited=False
+        person__tournament=tournament, role__permission__in=keys
     ).values_list("person__user_id", flat=True)
     return User.objects.filter(is_active=True, pk__in=[*host_ids, *committee_ids]).exclude(
         pk=person.user_id

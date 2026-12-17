@@ -20,7 +20,6 @@ from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
 
 from core.models import PendingToast, TournamentMembership
-from core.people.league_limits import held_in_league
 from core.people.service import held_permissions
 from core.roles import ROLES, Cap, Sport
 from soccer.models import Match, MatchReferee
@@ -87,9 +86,8 @@ def referee_notices(referee, match_ids=None) -> list[str]:
     ]
 
 
-def referee_managers(tournament, league=None):
-    """Active hosts and users with the Soccer referee-management capability: in ``league`` when
-    given, else in every soccer league (a league organizer limited to some leagues is left out)."""
+def referee_managers(tournament):
+    """Active hosts and users with the Soccer referee-management capability."""
     from core.models import User
 
     roles = [
@@ -100,11 +98,9 @@ def referee_managers(tournament, league=None):
     host_ids = TournamentMembership.objects.filter(
         tournament=tournament, role=TournamentMembership.Role.HOST
     ).values_list("user_id", flat=True)
-    if league is None:
-        grants = held_permissions(person__tournament=tournament, limited=False)
-    else:
-        grants = held_in_league(league)
-    grant_ids = grants.filter(role__permission__in=roles).values_list("person__user_id", flat=True)
+    grant_ids = held_permissions(
+        person__tournament=tournament, role__permission__in=roles
+    ).values_list("person__user_id", flat=True)
     return User.objects.filter(is_active=True, pk__in=[*host_ids, *grant_ids])
 
 
@@ -116,8 +112,7 @@ def toast_text(conflict: OpenConflict) -> str:
 
 
 def notify_new_conflicts(tournament) -> int:
-    """Toast the referee managers of each open conflict's league about it, unless they were
-    told already.
+    """Toast the referee managers about each open conflict they were not told about yet.
 
     Idempotent: the same text is never sent to the same person twice. Returns the number of
     toasts created. Call it after a change that can create conflicts.
@@ -125,25 +120,18 @@ def notify_new_conflicts(tournament) -> int:
     conflicts = open_conflicts(tournament_id=tournament.pk)
     if not conflicts:
         return 0
-    by_league: dict = {}
-    for conflict in conflicts:
-        by_league.setdefault(conflict.match.stage.league, set()).add(toast_text(conflict))
-    wanted = {
-        (user.pk, text): user
-        for league, texts in by_league.items()
-        for user in referee_managers(tournament, league)
-        for text in texts
-    }
+    recipients = list(referee_managers(tournament))
+    texts = {toast_text(c) for c in conflicts}
     seen = set(
-        PendingToast.objects.filter(
-            recipient_id__in={pk for pk, _text in wanted},
-            text__in={text for _pk, text in wanted},
-        ).values_list("recipient_id", "text")
+        PendingToast.objects.filter(recipient__in=recipients, text__in=texts).values_list(
+            "recipient_id", "text"
+        )
     )
     new = [
         PendingToast(recipient=user, level=PendingToast.Level.WARNING, text=text)
-        for (pk, text), user in sorted(wanted.items(), key=lambda item: item[0])
-        if (pk, text) not in seen
+        for user in recipients
+        for text in sorted(texts)
+        if (user.pk, text) not in seen
     ]
     PendingToast.objects.bulk_create(new)
     return len(new)
