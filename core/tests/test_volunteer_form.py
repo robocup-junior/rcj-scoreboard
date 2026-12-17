@@ -143,7 +143,7 @@ class TestForm:
         labels = [label for _, label in form.fields["wish_roles"].choices]
         assert "Runner" in labels and "IR Judge" in labels and "Soccer: Referee" in labels
         # Committee seats are not something to apply for.
-        assert "Soccer: League organizer" not in labels
+        assert "Soccer committee" not in labels
         assert form.fields["wish_roles"].required
         assert [value for value, _ in form.fields["available_days"].choices] == [
             _day(public_tournament, n) for n in range(3)

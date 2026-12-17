@@ -8,7 +8,7 @@ from django.conf import settings
 from django.core.mail import send_mail
 
 from core.models import PendingToast, TournamentMembership, User
-from core.people.league_limits import held_in_league
+from core.people.service import held_permissions
 from core.roles import ROLES, Cap
 
 logger = logging.getLogger(__name__)
@@ -41,17 +41,16 @@ def send_reopened(request, review, team, config, review_url) -> bool:
 
 def docs_managers(league, cap=Cap.DOCS_CONFIGURE):
     """Active users who set up this league's documents (or, with another ``cap``, what that cap
-    covers): the tournament's hosts and holders of a role of the league's sport with ``cap``
-    that counts in this league."""
+    covers): the tournament's hosts and holders of a role of the league's sport with ``cap``."""
     roles = [
         key for key, role in ROLES.items() if role.sport == league.league_type and cap in role.caps
     ]
     host_ids = TournamentMembership.objects.filter(
         tournament=league.tournament, role=TournamentMembership.Role.HOST
     ).values_list("user_id", flat=True)
-    grant_ids = held_in_league(league, role__permission__in=roles).values_list(
-        "person__user_id", flat=True
-    )
+    grant_ids = held_permissions(
+        person__tournament=league.tournament, role__permission__in=roles
+    ).values_list("person__user_id", flat=True)
     return User.objects.filter(is_active=True, pk__in=[*host_ids, *grant_ids])
 
 

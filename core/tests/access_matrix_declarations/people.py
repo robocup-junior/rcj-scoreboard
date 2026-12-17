@@ -89,7 +89,7 @@ _APPLICATION_DECIDER = Rule(
     lambda c, w: (
         (
             w.tournament.volunteers_may_decide_requests
-            and any(ROLES[key].sport == SOCCER for key in c.held)
+            and any(ROLES[key].sport == SOCCER for key in c.roles)
         )
         or _approves_soccer(c, w)
     ),
@@ -144,7 +144,7 @@ EXCEPTIONS: dict[str, Rule] = {
     "tournament:application_rejection": _APPLICATION_APPROVER,
     "tournament:people_peer_roles": Rule(
         lambda c, w: (
-            (w.tournament.volunteers_may_decide_requests and any(ROLES[k].sport for k in c.held))
+            (w.tournament.volunteers_may_decide_requests and any(ROLES[k].sport for k in c.roles))
             or any(
                 {Cap.TOURNAMENT_SETTINGS, Cap.VOLUNTEERS_MANAGE} & c.caps(sport)
                 for sport in (SOCCER, RESCUE, ONSTAGE)
@@ -154,10 +154,14 @@ EXCEPTIONS: dict[str, Rule] = {
         "volunteers and the take-back rule are tested in test_volunteer_peers.py",
     ),
     "tournament:volunteer_form": Rule(
-        lambda c, w: (w.tournament.is_public and not w.tournament.is_archived) or c.referee_linked,
-        "the tournament is public and not archived, or the caller already is its referee (who "
-        'keeps their application page); else a 404 "closed" page for all signed in, holders of '
-        "a role too (core/views/volunteer_form.py, M01)",
+        lambda c, w: (
+            (w.tournament.is_public and not w.tournament.is_archived)
+            or c.referee_linked
+            or bool(c.roles)
+        ),
+        "the tournament is public and not archived, or the caller already is its referee or "
+        "holds a role (an approved volunteer keeps their application page when requests are "
+        'closed); else a 404 "closed" page for all signed in',
         denied=Outcome.NOT_FOUND,
     ),
     "tournament:person_edit": Rule(

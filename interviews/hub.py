@@ -37,16 +37,11 @@ class InterviewsScopeMixin(CapabilityRequiredMixin):
     required_caps = Cap.INTERVIEWS_CONFIGURE
 
     def has_required_role(self, user, tournament) -> bool:
-        return self.has_sport_access or bool(self.staff.league_grants and self.leagues())
-
-    @cached_property
-    def has_sport_access(self) -> bool:
-        """A league-limited grant does not cover shared templates for a whole sport."""
         sports = self.configured_sports()
         return bool(sports) and (not self.sport or self.sport in sports)
 
     def configured_sports(self) -> list[str]:
-        """The interview sports the caller can configure in full."""
+        """The interview sports the caller configures interviews in."""
         return [
             sport
             for sport in HUB_SPORTS
@@ -62,14 +57,14 @@ class InterviewsScopeMixin(CapabilityRequiredMixin):
         """The leagues the caller configures interviews in (of ``?sport=``, unless
         ``all_sports``); looked up once per request."""
         cache = self.__dict__.setdefault("_leagues", {})
-        sport = None if all_sports else self.sport or None
-        if sport not in cache:
-            cache[sport] = list(
+        if all_sports not in cache:
+            sport = None if all_sports else self.sport or None
+            cache[all_sports] = list(
                 leagues_for(self.request.user, self.tournament, Cap.INTERVIEWS_CONFIGURE, sport)
                 .filter(league_type__in=HUB_SPORTS)
                 .order_by("order", "name")
             )
-        return cache[sport]
+        return cache[all_sports]
 
     def interview(self, pk) -> Interview:
         """The interview ``pk`` of a league the caller configures (else 404)."""
@@ -101,12 +96,9 @@ class InterviewsTabMixin(InterviewsScopeMixin):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        tabs = INTERVIEW_TABS
-        if not self.has_sport_access:
-            tabs = [tab for tab in tabs if tab[0] != "templates"]
         ctx["tabs"] = tab_items(
             self.request,
-            tabs,
+            INTERVIEW_TABS,
             self.active_tab,
             keep=("sport",),
             slug=self.tournament.slug,
@@ -160,6 +152,7 @@ class HubView(InterviewsTabMixin, TemplateView):
         ctx.update(
             rows=rows,
             add_url=self.url("interviews:interview_add"),
+            templates_url=self.url("interviews:templates"),
             # An organizer who also interviews: the sidebar hides My interviews for a sport
             # they configure, so the page links it.
             my_interviews_url=reverse(
