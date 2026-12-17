@@ -97,6 +97,14 @@ class Role(models.Model):
         related_name="+",
         help_text="The text an accepted volunteer gets for this role; empty: the default text.",
     )
+    accommodation_block = models.ForeignKey(
+        "core.AccommodationBlock",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="roles",
+        help_text="The beds its volunteers sleep in (Accommodation); empty: General.",
+    )
 
     class Meta:
         # nulls_first pinned explicitly so SQLite and PostgreSQL order alike: general
