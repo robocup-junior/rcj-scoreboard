@@ -80,44 +80,6 @@ def _hhmm(moment, tz) -> str:
     return f"{moment.astimezone(tz):%H:%M}"
 
 
-def _other_runs(tournament, start, end, exclude):
-    """Scheduled runs of ``tournament`` overlapping ``[start, end)``."""
-    rows = (
-        RescueRun.objects.filter(
-            stage__league__tournament=tournament,
-            start_time__isnull=False,
-            start_time__lt=end,
-            # No run is longer than a day: a cheap lower bound before the exact length check.
-            start_time__gt=start - datetime.timedelta(days=1),
-        )
-        .exclude(pk__in=list(exclude))
-        .select_related("team", "field", "map", "round")
-    )
-    return [r for r in rows if r.start_time + r.length > start]
-
-
-def _matches(tournament, start, end):
-    from soccer.models import Match
-    from soccer.schedule.timing import effective_match_duration
-
-    rows = (
-        Match.objects.filter(
-            stage__league__tournament=tournament,
-            scheduled_start__isnull=False,
-            scheduled_start__lt=end,
-            scheduled_start__gt=start - datetime.timedelta(days=1),
-            is_bye=False,
-        )
-        .exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
-        .select_related(
-            "stage__league__tournament__schedule_template",
-            "stage__league__schedule_overrides",
-        )
-        .prefetch_related("match_referees__referee")
-    )
-    return [m for m in rows if m.scheduled_start + effective_match_duration(m) > start]
-
-
 def tournament_span(days, tz):
     """``(first moment, moment after the last)`` of the tournament's ``days``, aware in ``tz``: the
     bound the generator and the move check share."""
@@ -206,8 +168,6 @@ def evaluate_run_move(run, start, location, *, moving=(), judges=None, resized=F
         return verdict
     end = start + run.length
     when = f"{_hhmm(start, tz)}-{_hhmm(end, tz)}"
-    others = _other_runs(tournament, start, end, {run.pk, *moving})
-    matches = _matches(tournament, start, end)
 
     def amber(kind, line):
         verdict.kinds.add(kind)
@@ -226,11 +186,13 @@ def evaluate_run_move(run, start, location, *, moving=(), judges=None, resized=F
             for seat in RunPerson.objects.filter(run=run).select_related("user")
         }
     )
+    # The location, the team and the judges (core.calendar.busy, the check every move shares).
     held = holds(
         tournament,
         start,
         end,
         location_ids=[location.pk],
+        team_ids=[run.team_id] if run.team_id else (),
         user_ids=users,
         exclude_runs={run.pk, *moving},
     )
@@ -248,12 +210,19 @@ def evaluate_run_move(run, start, location, *, moving=(), judges=None, resized=F
 
     if run.team_id:
         team = run.team
-        for other in others:
-            if other.team_id == team.pk:
-                amber(TEAM, f"{team.name} already has run {other.pk} on {other.field.name}.")
-        for match in matches:
-            if team.pk in (match.home_team_id, match.away_team_id):
-                amber(TEAM, f"{team.name} already plays {match.code} then.")
+        busy = [hold for hold in held if team.pk in hold.team_ids]
+        runs = [hold for hold in busy if hold.kind == "run"]
+        if runs:
+            booked = RescueRun.objects.select_related("field").in_bulk({hold.pk for hold in runs})
+            for hold in runs:
+                other = booked[hold.pk]
+                amber(
+                    TEAM,
+                    f"{team.name} already has run {other.reference} on {other.field.name}.",
+                )
+        for hold in busy:
+            if hold.kind == "match":
+                amber(TEAM, f"{team.name} already plays {hold.label} then.")
         for event in events_overlapping(tournament, [team.pk], start, end):
             amber(TEAM, f"{team.name} is in the calendar item {event.name} then.")
 
@@ -272,7 +241,7 @@ def judge_lines(tournament, users, start, end, held) -> list[str]:
         for user_id in sorted(hold.user_ids & set(users)):
             name = _name(users[user_id])
             if hold.kind == "run":
-                lines.append(f"{name} is already on run {hold.pk} then.")
+                lines.append(f"{name} is already on {hold.label} then.")
             else:
                 lines.append(f"{name} referees {hold.label} then.")
     for name, user_id in seats_overlapping(tournament, users, start, end):
@@ -366,7 +335,7 @@ def _write(request, run, version, start, location, confirm):
         return refuse(verdict.refused)
     if ask:
         return ask_confirm(
-            [f"Run {run.pk}: {line}" for line in ask["lines"]],
+            [f"Run {run.reference}: {line}" for line in ask["lines"]],
             strong=ask["strong"],
             kinds=ask["kinds"],
         )
@@ -377,8 +346,8 @@ def _write(request, run, version, start, location, confirm):
     except ValidationError as exc:
         return refuse(exc.messages)
     if start is None:
-        return json_reply({"ok": True, "message": f"Run {run.pk} is unscheduled."})
-    return json_reply({"ok": True, "message": f"Moved run {run.pk}."})
+        return json_reply({"ok": True, "message": f"Run {run.reference} is unscheduled."})
+    return json_reply({"ok": True, "message": f"Moved run {run.reference}."})
 
 
 def move(api, request, body):
@@ -428,9 +397,9 @@ def shift(api, request, body, minutes):
         if run.pk in versions:
             raise BadRequest("Each run only once.")
         if not _may_move(api, run):
-            return json_reply({"error": f"You may not move run {run.pk}."}, 403)
+            return json_reply({"error": "You may not move this run."}, 403)
         if run.start_time is None:
-            raise BadRequest(f"Run {run.pk} has no start to shift.")
+            raise BadRequest(f"Run {run.reference} has no start to shift.")
         versions[run.pk] = row["version"]
         runs.append(run)
     # Every changed run is named at once (``run:<id>`` tokens), nothing is written.
@@ -440,7 +409,7 @@ def shift(api, request, body, minutes):
         run.pk: evaluate_run_move(run, run.start_time + delta, run.field, moving=versions)
         for run in runs
     }
-    refused = [f"Run {pk}: {line}" for pk, v in verdicts.items() for line in v.refused]
+    refused = [f"Run {run.reference}: {line}" for run in runs for line in verdicts[run.pk].refused]
     if refused:
         return refuse(refused)
     if body.get("preview"):
@@ -449,7 +418,7 @@ def shift(api, request, body, minutes):
             for pk, v in verdicts.items()
         }
         return json_reply({"ok": True, "levels": levels})
-    warnings = [f"Run {pk}: {line}" for pk, v in verdicts.items() for line in v.lines]
+    warnings = [f"Run {run.reference}: {line}" for run in runs for line in verdicts[run.pk].lines]
     strong = any(v.played for v in verdicts.values())
     token = hashlib.sha256(
         json.dumps([minutes, sorted(versions.items()), warnings]).encode()

@@ -14,18 +14,16 @@ from core.numbering import order_choices_naturally
 from core.teams.csv_import import JSON_NUL_ERROR, ParsedImport, contains_nul, decode_upload
 from core.web.widgets import PickList
 from rescue.constants import (
-    RESCUE_MAZE_COGNITIVE_COLOR_VALUES,
-    RESCUE_MAZE_COGNITIVE_RING_COLORS,
-    RESCUE_MAZE_COGNITIVE_RING_KEYS,
-    RESCUE_MAZE_COGNITIVE_STATUS_BY_TOTAL,
-    RESCUE_MAZE_COGNITIVE_STATUS_DUMMY,
-    RESCUE_MAZE_LEAGUE_TYPE_CHOICES,
-    RESCUE_MAZE_LEAGUE_TYPE_ENTRY,
-    RESCUE_MAZE_LEAGUE_TYPE_STANDARD,
-    RESCUE_MAZE_VICTIM_EDGES,
-    RESCUE_MAZE_VICTIM_TYPES,
+    RESCUE_LEAGUE_TYPE_CHOICES,
+    RESCUE_LEAGUE_TYPE_ENTRY,
+    RESCUE_LEAGUE_TYPE_STANDARD,
     RESCUE_STAGE_TYPE_CHOICES,
 )
+from rescue.elements.schema import role_tiles
+from rescue.maps import format as map_format
+from rescue.maps import line_route
+from rescue.maps import model as map_model
+from rescue.maps.format import MapFormatError
 from rescue.models import (
     MAP_STAGE_TYPES,
     ROUND_MINUTES,
@@ -181,446 +179,37 @@ class RescueMapCreateForm(ModelForm):
         return super().save(commit=commit)
 
 
-LEGACY_TILE_NAMES = frozenset(
-    {"straight", "corner", "t_junction", "cross", "dead_end", "checkpoint", "start", "wall"}
-)
+class _MapEditorForm(forms.ModelForm):
+    """Save what a map builder posts: ``definition_json``, the ``rcj-rescue-map`` document the
+    builder holds, with the size and name of the form's own fields on top."""
 
-
-def _line_tile_type(payload):
-    if isinstance(payload, dict) and payload.get("_id"):
-        return {
-            "_id": str(payload["_id"]),
-            "image": payload.get("image") or "tile-0.png",
-            "gaps": payload.get("gaps", 0),
-            "intersections": payload.get("intersections", 0),
-            "seesaw": payload.get("seesaw", 0),
-            "paths": payload.get("paths") if payload.get("paths") is not None else {},
-        }
-    name = payload if isinstance(payload, str) and payload in LEGACY_TILE_NAMES else "straight"
-    return {
-        "_id": name,
-        "image": name,
-        "gaps": 0,
-        "intersections": 0,
-        "seesaw": 0,
-        "paths": {"left": "right", "right": "left"},
-    }
-
-
-def normalize_line_map_definition(data, *, instance=None):
-    """Normalize CMS and legacy scoreboard map JSON into the editor contract."""
-
-    if not isinstance(data, dict):
-        raise forms.ValidationError("Map data must be a JSON object.")
-
-    width = int(data.get("width") or getattr(instance, "width", 1) or 1)
-    length = int(data.get("length") or getattr(instance, "length", 1) or 1)
-    height = int(data.get("height") or getattr(instance, "height", 1) or 1)
-    duration = int(
-        data.get("duration")
-        or data.get("duration_seconds")
-        or getattr(instance, "duration_seconds", 480)
-        or 480
-    )
-    victims = data.get("victims") if isinstance(data.get("victims"), dict) else {}
-    definition = {
-        "tileSet": data.get("tileSet") or "5c19d2439590f2d68b15b302",
-        "name": data.get("name") or getattr(instance, "name", ""),
-        "width": max(width, 1),
-        "length": max(length, 1),
-        "height": max(height, 1),
-        "duration": max(duration, 0),
-        "finished": bool(data.get("finished") or data.get("is_finished")),
-        "startTile": data.get("startTile")
-        if isinstance(data.get("startTile"), dict)
-        else {"x": -1, "y": -1, "z": -1},
-        "startTile2": data.get("startTile2")
-        if isinstance(data.get("startTile2"), dict)
-        else {"x": -1, "y": -1, "z": -1},
-        "tiles": {},
-        "victims": {
-            "live": max(int(victims.get("live", getattr(instance, "live_victims", 2) or 0)), 0),
-            "dead": max(int(victims.get("dead", getattr(instance, "dead_victims", 1) or 0)), 0),
-        },
-        "indexCount": max(int(data.get("indexCount") or 0), 0),
-        "EvacuationAreaLoPIndex": max(int(data.get("EvacuationAreaLoPIndex") or 0), 0),
-    }
-
-    if isinstance(data.get("tiles"), dict):
-        for tile_key, raw_tile in data["tiles"].items():
-            coords = [int(part) for part in str(tile_key).split(",")]
-            if len(coords) != 3 or not isinstance(raw_tile, dict):
-                continue
-            x, y, z = coords
-            items = raw_tile.get("items") if isinstance(raw_tile.get("items"), dict) else {}
-            definition["tiles"][f"{x},{y},{z}"] = {
-                "x": x,
-                "y": y,
-                "z": z,
-                "rot": int(raw_tile.get("rot") or 0) % 360,
-                "tileType": _line_tile_type(raw_tile.get("tileType")),
-                "items": {
-                    "obstacles": max(int(items.get("obstacles") or 0), 0),
-                    "speedbumps": max(int(items.get("speedbumps") or 0), 0),
-                    "rampPoints": items.get("rampPoints", False),
-                },
-                "checkPoint": bool(raw_tile.get("checkPoint")),
-                "index": raw_tile.get("index") if isinstance(raw_tile.get("index"), list) else [],
-                "next": raw_tile.get("next") if isinstance(raw_tile.get("next"), list) else [],
-                "next_dir": raw_tile.get("next_dir")
-                if isinstance(raw_tile.get("next_dir"), list)
-                else [],
-                "levelUp": raw_tile.get("levelUp") or None,
-                "levelDown": raw_tile.get("levelDown") or None,
-                "evacEntrance": raw_tile.get("evacEntrance", -1),
-                "evacExit": raw_tile.get("evacExit", -1),
-            }
-    elif isinstance(data.get("cells"), dict):
-        for cell_key, raw_cell in data["cells"].items():
-            coords = [int(part) for part in str(cell_key).split(",")]
-            if len(coords) < 2 or not isinstance(raw_cell, dict):
-                continue
-            x, y = coords[:2]
-            z = 0
-            tile_name = raw_cell.get("tile") or "straight"
-            definition["tiles"][f"{x},{y},{z}"] = {
-                "x": x,
-                "y": y,
-                "z": z,
-                "rot": int(raw_cell.get("rot") or 0) % 360,
-                "tileType": _line_tile_type(tile_name),
-                "items": {"obstacles": 0, "speedbumps": 0, "rampPoints": False},
-                "checkPoint": tile_name == "checkpoint",
-                "index": [],
-                "next": [],
-                "next_dir": [],
-                "levelUp": None,
-                "levelDown": None,
-                "evacEntrance": -1,
-                "evacExit": -1,
-            }
-            if tile_name == "start":
-                definition["startTile"] = {"x": x, "y": y, "z": z}
-    return definition
-
-
-class RescueMapEditorForm(ModelForm):
-    """Save CMS-compatible Line editor metadata and tile JSON."""
-
-    token_extra_fields = ("definition",)
-    definition_json = forms.CharField(
-        required=False, widget=forms.HiddenInput(attrs={"data-map-definition-input": "true"})
-    )
-
-    class Meta:
-        model = RescueMap
-        fields = [
-            "name",
-            "width",
-            "length",
-            "height",
-            "duration_seconds",
-            "is_finished",
-            "live_victims",
-            "dead_victims",
-        ]
-        widgets = {
-            "width": forms.NumberInput(attrs={"data-map-width": "true", "min": 1}),
-            "length": forms.NumberInput(attrs={"data-map-length": "true", "min": 1}),
-            "height": forms.NumberInput(attrs={"data-map-height": "true", "min": 1}),
-            "duration_seconds": forms.NumberInput(attrs={"data-map-duration": "true", "min": 0}),
-            "live_victims": forms.NumberInput(attrs={"data-map-live-victims": "true", "min": 0}),
-            "dead_victims": forms.NumberInput(attrs={"data-map-dead-victims": "true", "min": 0}),
-        }
-
-    def clean_definition_json(self):
-        raw = self.cleaned_data.get("definition_json") or "{}"
-        try:
-            data = json.loads(raw)
-        except (TypeError, ValueError) as exc:
-            raise forms.ValidationError("Map data is not valid JSON.") from exc
-        return normalize_line_map_definition(data, instance=self.instance)
-
-    def save(self, commit=True):
-        definition = self.cleaned_data.get("definition_json", {})
-        definition.update(
-            {
-                "name": self.instance.name,
-                "width": self.instance.width,
-                "length": self.instance.length,
-                "height": self.instance.height,
-                "duration": self.instance.duration_seconds,
-                "finished": self.instance.is_finished,
-                "victims": {
-                    "live": self.instance.live_victims,
-                    "dead": self.instance.dead_victims,
-                },
-            }
-        )
-        self.instance.definition = definition
-        return super().save(commit=commit)
-
-
-def _load_map_json(upload):
-    """The decoded map export, or a ``ValidationError``; NUL is refused like in the CSV imports."""
-    text = decode_upload(upload, nul_error=JSON_NUL_ERROR)
-    if isinstance(text, ParsedImport):
-        raise forms.ValidationError(" ".join(text.file_errors))
-    try:
-        data = json.loads(text)
-    except (ValueError, RecursionError) as exc:  # RecursionError: nested too deeply
-        raise forms.ValidationError("Upload a valid map JSON export.") from exc
-    # A "\u0000" escape decodes to the NUL the raw-text check already refuses.
-    if contains_nul(data):
-        raise forms.ValidationError(JSON_NUL_ERROR)
-    return data
-
-
-class RescueMapImportForm(forms.Form):
-    """Import a CMS LineMap JSON export or a legacy scoreboard cells export."""
-
-    file = forms.FileField()
-
-    def __init__(self, *args, instance=None, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.instance = instance
-
-    def clean_file(self):
-        upload = self.cleaned_data["file"]
-        data = _load_map_json(upload)
-        if not isinstance(data, dict) or not ("tiles" in data or "cells" in data):
-            raise forms.ValidationError("This file is not a map export.")
-        try:
-            return normalize_line_map_definition(data, instance=self.instance)
-        except (TypeError, ValueError) as exc:
-            raise forms.ValidationError("This file is not a valid Line map export.") from exc
-
-
-MAZE_TILE_FLAGS = ("checkpoint", "black", "speedbump", "blue", "red", "ramp", "steps")
-
-
-def _maze_victim(value):
-    return value if value in RESCUE_MAZE_VICTIM_TYPES else "None"
-
-
-def _maze_cognitive_rings(raw_rings):
-    raw_rings = raw_rings if isinstance(raw_rings, dict) else {}
-    return {
-        ring: raw_rings.get(ring)
-        if raw_rings.get(ring) in RESCUE_MAZE_COGNITIVE_RING_COLORS
-        else "Y"
-        for ring in RESCUE_MAZE_COGNITIVE_RING_KEYS
-    }
-
-
-def cognitive_ring_status(rings):
-    """Map a set of 5 ring colors to a victim status per the 2026 rules:
-    2=harmed, 1=stable, 0=unharmed, anything else=dummy (source:
-    ``helper/mazeMapPDF.js`` ``getVictimStatus``)."""
-    total = sum(
-        RESCUE_MAZE_COGNITIVE_COLOR_VALUES.get(rings.get(k), 0)
-        for k in RESCUE_MAZE_COGNITIVE_RING_KEYS
-    )
-    return RESCUE_MAZE_COGNITIVE_STATUS_BY_TOTAL.get(total, RESCUE_MAZE_COGNITIVE_STATUS_DUMMY)
-
-
-def normalize_maze_map_definition(data, *, instance=None):
-    """Normalize CMS ``MazeMap`` JSON (or our own export) into the editor
-    contract.
-
-    Grid coordinates follow the CMS convention exactly: a ``width`` x
-    ``length`` maze occupies a ``(2*width+1)`` x ``(2*length+1)`` coordinate
-    space where odd/odd positions are tiles, one-odd-one-even positions are
-    walls, and even/even positions are illegal (unused post corners).
-
-    Victims and cognitive targets follow the *current* (2026) source
-    (``rcj-rescue-cms-1``, not the older ``rcj-rescue-cms-migration``
-    snapshot): PHI/PSI/OMEGA letter victims and 5-ring "Cognitive" targets.
-    Legacy H/S/U/Red/Yellow/Green values are still accepted so an older CMS
-    export round-trips, but are not offered by the editor UI.
-    """
-
-    if not isinstance(data, dict):
-        raise forms.ValidationError("Map data must be a JSON object.")
-
-    width = max(int(data.get("width") or getattr(instance, "width", 1) or 1), 1)
-    length = max(int(data.get("length") or getattr(instance, "length", 1) or 1), 1)
-    height = max(int(data.get("height") or getattr(instance, "height", 1) or 1), 1)
-    duration = max(
-        int(
-            data.get("duration")
-            or data.get("duration_seconds")
-            or getattr(instance, "duration_seconds", 480)
-            or 480
-        ),
-        0,
-    )
-    league_type = data.get("leagueType")
-    if league_type not in (RESCUE_MAZE_LEAGUE_TYPE_STANDARD, RESCUE_MAZE_LEAGUE_TYPE_ENTRY):
-        league_type = RESCUE_MAZE_LEAGUE_TYPE_STANDARD
-
-    raw_start = data.get("startTile") if isinstance(data.get("startTile"), dict) else {}
-    try:
-        start_tile = {
-            "x": int(raw_start.get("x", 0) or 0),
-            "y": int(raw_start.get("y", 0) or 0),
-            "z": int(raw_start.get("z", 0) or 0),
-        }
-    except TypeError, ValueError:
-        start_tile = {"x": 0, "y": 0, "z": 0}
-    max_x, max_y = 2 * width, 2 * length
-    start_valid = (
-        start_tile["x"] % 2 == 1
-        and start_tile["y"] % 2 == 1
-        and 0 <= start_tile["x"] <= max_x
-        and 0 <= start_tile["y"] <= max_y
-        and 0 <= start_tile["z"] < height
-    )
-    if not start_valid:
-        start_tile = {"x": 0, "y": 0, "z": 0}  # "not set yet" sentinel, matches CMS
-
-    definition = {
-        "name": data.get("name") or getattr(instance, "name", ""),
-        "width": width,
-        "length": length,
-        "height": height,
-        "duration": duration,
-        "finished": bool(data.get("finished") or data.get("is_finished")),
-        "leagueType": league_type,
-        "startTile": start_tile,
-        "cells": {},
-    }
-
-    raw_cells = data.get("cells")
-    entries = []
-    if isinstance(raw_cells, dict):
-        for cell_key, raw_cell in raw_cells.items():
-            if not isinstance(raw_cell, dict):
-                continue
-            try:
-                coords = tuple(int(part) for part in str(cell_key).split(","))
-            except ValueError:
-                continue
-            if len(coords) != 3:
-                continue
-            entries.append((coords, raw_cell))
-    elif isinstance(raw_cells, list):
-        for raw_cell in raw_cells:
-            if not isinstance(raw_cell, dict):
-                continue
-            try:
-                coords = (
-                    int(raw_cell.get("x")),
-                    int(raw_cell.get("y")),
-                    int(raw_cell.get("z", 0) or 0),
-                )
-            except TypeError, ValueError:
-                continue
-            entries.append((coords, raw_cell))
-
-    for (x, y, z), raw_cell in entries:
-        if x < 0 or y < 0 or z < 0 or x > max_x or y > max_y or z >= height:
-            continue  # out of bounds for the current dimensions
-        odd_x, odd_y = x % 2 == 1, y % 2 == 1
-        if not odd_x and not odd_y:
-            continue  # illegal placement: neither a tile spot nor a wall spot
-        cell_key = f"{x},{y},{z}"
-        if odd_x and odd_y:
-            raw_tile = raw_cell.get("tile") if isinstance(raw_cell.get("tile"), dict) else raw_cell
-            raw_victims = (
-                raw_tile.get("victims") if isinstance(raw_tile.get("victims"), dict) else {}
-            )
-            raw_cognitive = (
-                raw_tile.get("cognitiveTargets")
-                if isinstance(raw_tile.get("cognitiveTargets"), dict)
-                else {}
-            )
-            change_floor_to = raw_tile.get("changeFloorTo")
-            try:
-                change_floor_to = int(change_floor_to) if change_floor_to is not None else None
-            except TypeError, ValueError:
-                change_floor_to = None
-            if change_floor_to is not None and not (0 <= change_floor_to < height):
-                change_floor_to = None
-            victims = {
-                edge: _maze_victim(raw_victims.get(edge)) for edge in RESCUE_MAZE_VICTIM_EDGES
-            }
-            cognitive_targets = {}
-            for edge in RESCUE_MAZE_VICTIM_EDGES:
-                if victims[edge] != "Cognitive":
-                    cognitive_targets[edge] = None
-                    continue
-                raw_edge_target = (
-                    raw_cognitive.get(edge) if isinstance(raw_cognitive.get(edge), dict) else {}
-                )
-                cognitive_targets[edge] = {
-                    "rings": _maze_cognitive_rings(raw_edge_target.get("rings"))
-                }
-            tile = {
-                **{flag: bool(raw_tile.get(flag)) for flag in MAZE_TILE_FLAGS},
-                "victims": victims,
-                "cognitiveTargets": cognitive_targets,
-                "changeFloorTo": change_floor_to,
-            }
-            if league_type == RESCUE_MAZE_LEAGUE_TYPE_ENTRY:
-                # Rescue Maze Entry drops elevated terrain *and* the whole
-                # victim/cognitive-target placement UI (source: mazeMap.js
-                # pre-save hook + maze_editor_modal_2026.html's
-                # `ng-if="leagueType == 'standard'"` around the victim
-                # table), silently clearing rather than rejecting.
-                tile["steps"] = False
-                tile["ramp"] = False
-                tile["blue"] = False
-                tile["victims"] = {edge: "None" for edge in RESCUE_MAZE_VICTIM_EDGES}
-                tile["cognitiveTargets"] = {edge: None for edge in RESCUE_MAZE_VICTIM_EDGES}
-            definition["cells"][cell_key] = {"isTile": True, "isWall": False, "tile": tile}
-        else:
-            if not raw_cell.get("isWall"):
-                continue  # an absent wall spot carries no data worth keeping
-            definition["cells"][cell_key] = {
-                "isTile": False,
-                "isWall": True,
-                "halfWall": int(raw_cell.get("halfWall") or 0),
-            }
-
-    return definition
-
-
-class RescueMazeMapEditorForm(ModelForm):
-    """Save CMS-compatible Maze editor metadata and cell/wall JSON.
-
-    Maze maps don't use the Line-only live/dead victim capsule columns --
-    victims are placed per-cell inside ``definition``, so those columns are
-    simply excluded here and stay at their unused model defaults.
-    """
+    def _document(self, cleaned) -> dict:
+        """What the builder posted as a map document; a post with none keeps the stored map."""
+        return cleaned["definition_json"] or map_model.load(self.instance)
 
     token_extra_fields = ("definition",)
     definition_json = forms.CharField(
         required=False, widget=forms.HiddenInput(attrs={"data-map-definition-input": "true"})
     )
     league_type = forms.ChoiceField(
-        choices=RESCUE_MAZE_LEAGUE_TYPE_CHOICES,
-        initial=RESCUE_MAZE_LEAGUE_TYPE_STANDARD,
+        choices=RESCUE_LEAGUE_TYPE_CHOICES,
+        initial=RESCUE_LEAGUE_TYPE_STANDARD,
         widget=PickList(
             single=True, label="League type", option_attrs={"data-map-league-type": "true"}
         ),
     )
 
-    class Meta:
-        model = RescueMap
-        fields = ["name", "width", "length", "height", "duration_seconds", "is_finished"]
-        widgets = {
-            "width": forms.NumberInput(attrs={"data-map-width": "true", "min": 1}),
-            "length": forms.NumberInput(attrs={"data-map-length": "true", "min": 1}),
-            "height": forms.NumberInput(attrs={"data-map-height": "true", "min": 1}),
-            "duration_seconds": forms.NumberInput(attrs={"data-map-duration": "true", "min": 0}),
-        }
-
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         existing = self.instance.definition if self.instance.pk else {}
-        if isinstance(existing, dict) and existing.get("leagueType"):
-            self.fields["league_type"].initial = existing["leagueType"]
+        if isinstance(existing, dict) and existing.get("league_type"):
+            self.fields["league_type"].initial = existing["league_type"]
+        elif self.instance.stage_id and self._league_is_entry():  # a new map: its league's type
+            self.fields["league_type"].initial = RESCUE_LEAGUE_TYPE_ENTRY
+
+    def _league_is_entry(self) -> bool:
+        config = getattr(self.instance.stage.league, "rescue_config", None)
+        return bool(config) and config.subleague.endswith("_entry")
 
     def clean_definition_json(self):
         raw = self.cleaned_data.get("definition_json") or "{}"
@@ -628,59 +217,98 @@ class RescueMazeMapEditorForm(ModelForm):
             data = json.loads(raw)
         except (TypeError, ValueError) as exc:
             raise forms.ValidationError("Map data is not valid JSON.") from exc
-        data["leagueType"] = self.data.get("league_type") or data.get("leagueType")
-        definition = normalize_maze_map_definition(data, instance=self.instance)
-        for coord, cell in definition["cells"].items():
-            tile = cell.get("tile")
-            if not tile:
-                continue
-            z = int(coord.split(",")[2])
-            has_elevator = tile["changeFloorTo"] is not None and tile["changeFloorTo"] != z
-            has_special = has_elevator or any(tile[flag] for flag in MAZE_TILE_FLAGS)
-            has_victim = any(tile["victims"][edge] != "None" for edge in RESCUE_MAZE_VICTIM_EDGES)
-            if has_special and has_victim:
-                raise forms.ValidationError(
-                    f"Tile {coord}: a victim marker can't share a cell with "
-                    "checkpoint/black/steps/speedbump/ramp/blue/red/an active floor transition."
-                )
-            if tile["black"] and tile["checkpoint"]:
-                raise forms.ValidationError(
-                    f"Tile {coord}: a tile can't be both black and a checkpoint."
-                )
-            if tile["black"] and tile["steps"]:
-                raise forms.ValidationError(f"Tile {coord}: a tile can't be both black and steps.")
-        return definition
+        if not isinstance(data, dict):
+            raise forms.ValidationError("Map data must be a JSON object.")
+        return data
 
-    def clean(self):
-        cleaned = super().clean()
-        definition = cleaned.get("definition_json")
-        if definition and definition["startTile"] == {"x": 0, "y": 0, "z": 0}:
-            raise forms.ValidationError(
-                'Set a starting tile (click a tile, then check "Start") before saving.'
-            )
-        return cleaned
+    def _take_size(self, document) -> None:
+        """The row's size columns follow the document's size (the builder has no size fields)."""
+        size = document["size"]
+        self.instance.width, self.instance.length, self.instance.height = (
+            size["width"],
+            size["length"],
+            size["floors"],
+        )
 
     def save(self, commit=True):
-        definition = self.cleaned_data.get("definition_json", {})
-        definition.update(
-            {
-                "name": self.instance.name,
-                "width": self.instance.width,
-                "length": self.instance.length,
-                "height": self.instance.height,
-                "duration": self.instance.duration_seconds,
-                "finished": self.instance.is_finished,
-                "leagueType": self.cleaned_data.get(
-                    "league_type", RESCUE_MAZE_LEAGUE_TYPE_STANDARD
-                ),
-            }
-        )
-        self.instance.definition = definition
+        self.instance.definition = self.cleaned_data.get("definition_json", {})
         return super().save(commit=commit)
 
 
-class RescueMazeMapImportForm(forms.Form):
-    """Import a CMS MazeMap JSON export or a scoreboard-native maze export."""
+class RescueMapEditorForm(_MapEditorForm):
+    """Save the Line builder's map document. The form's own fields (name, league type, live and dead
+    victims) are authoritative and replace the document's; the size is the document's (the row's width,
+    length and height follow it); the path summary (how many
+    passages, the stretch the evacuation zone's lack of progress counts) is worked out from the
+    route. The document embeds its element types."""
+
+    class Meta:
+        model = RescueMap
+        fields = [
+            "name",
+            "live_victims",
+            "dead_victims",
+        ]
+        widgets = {
+            "live_victims": forms.NumberInput(attrs={"data-map-live-victims": "true", "min": 0}),
+            "dead_victims": forms.NumberInput(attrs={"data-map-dead-victims": "true", "min": 0}),
+        }
+
+    def clean(self):
+        cleaned = super().clean()
+        if (
+            "definition_json" not in cleaned
+            or "name" not in cleaned
+            or "live_victims" not in cleaned
+            or "dead_victims" not in cleaned
+            or "league_type" not in cleaned
+        ):
+            return cleaned
+        try:
+            document = map_format.read(
+                {
+                    **self._document(cleaned),
+                    "league": "line",
+                    "name": cleaned["name"],
+                    "finished": False,
+                    "league_type": cleaned["league_type"],
+                    "victims": {"live": cleaned["live_victims"], "dead": cleaned["dead_victims"]},
+                }
+            )
+            document["path"] = line_route.path_summary(document["route"]["passages"])
+            document = map_format.read(document)
+        except MapFormatError as exc:
+            self.add_error("definition_json", str(exc))
+            return cleaned
+        cleaned["definition_json"] = document
+        self._take_size(document)
+        return cleaned
+
+
+def read_map_upload(upload) -> dict:
+    """The map document in an uploaded file, or a ``ValidationError`` naming the first problem;
+    NUL is refused like in the CSV imports."""
+    text = decode_upload(upload, nul_error=JSON_NUL_ERROR)
+    if isinstance(text, ParsedImport):
+        raise forms.ValidationError(" ".join(text.file_errors))
+    try:
+        data = json.loads(text) if len(text) <= map_format.MAX_BYTES else None
+    except (ValueError, RecursionError) as exc:  # RecursionError: nested too deeply
+        raise forms.ValidationError("This file is not a map file: it is not valid JSON.") from exc
+    if data is None:
+        raise forms.ValidationError("This map file is too large to read.")
+    # A "\u0000" escape decodes to the NUL the raw-text check already refuses.
+    if contains_nul(data):
+        raise forms.ValidationError(JSON_NUL_ERROR)
+    try:
+        return map_format.read(data)
+    except MapFormatError as exc:
+        raise forms.ValidationError(str(exc)) from exc
+
+
+class RescueMapImportForm(forms.Form):
+    """Import a map file (``rcj-rescue-map``, the format the Export button writes) into a map of
+    the same league."""
 
     file = forms.FileField()
 
@@ -689,14 +317,47 @@ class RescueMazeMapImportForm(forms.Form):
         self.instance = instance
 
     def clean_file(self):
-        upload = self.cleaned_data["file"]
-        data = _load_map_json(upload)
-        if not isinstance(data, dict) or "cells" not in data:
-            raise forms.ValidationError("This file is not a maze map export.")
+        doc = read_map_upload(self.cleaned_data["file"])
+        league = self.instance.stage.stage_type if self.instance is not None else doc["league"]
+        if doc["league"] != league:
+            raise forms.ValidationError(f"This is a {doc['league']} map; this stage is {league}.")
+        return doc
+
+
+class RescueMazeMapEditorForm(_MapEditorForm):
+    """Save the Maze builder's map document (``definition_json``, an ``rcj-rescue-map`` document).
+
+    The form's own fields (name, league type) are authoritative and replace the document's; the
+    size is the document's (the row's width, length and height follow it). Maze maps don't use the Line-only live/dead victim capsule columns:
+    victims are elements of the document, so those columns stay at their unused model defaults."""
+
+    class Meta:
+        model = RescueMap
+        fields = ["name"]
+
+    def clean(self):
+        cleaned = super().clean()
+        fields = ("name", "league_type")
+        if "definition_json" not in cleaned or any(f not in cleaned for f in fields):
+            return cleaned
         try:
-            return normalize_maze_map_definition(data, instance=self.instance)
-        except (TypeError, ValueError) as exc:
-            raise forms.ValidationError("This file is not a valid Maze map export.") from exc
+            document = map_format.read(
+                {
+                    **self._document(cleaned),
+                    "league": "maze",
+                    "name": cleaned["name"],
+                    "finished": False,
+                    "league_type": cleaned["league_type"],
+                }
+            )
+        except MapFormatError as exc:
+            self.add_error("definition_json", str(exc))
+            return cleaned
+        if not role_tiles(document, "start"):
+            raise forms.ValidationError("Set a starting tile before saving.")
+        cleaned["definition_json"] = document
+        self._take_size(document)
+        return cleaned
 
 
 class RescueRunForm(TokenFormMixin, forms.ModelForm):

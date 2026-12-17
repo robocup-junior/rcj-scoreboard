@@ -16,6 +16,7 @@ from django.views.generic.edit import FormView, UpdateView
 from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.calendar.public import page_context, public_data
+from core.calendar.ready_displays import public_choices
 from core.forms.schedule_template import ScheduleTemplateForm
 from core.forms.tournament import TournamentCreateForm, TournamentUpdateForm
 from core.mixins import (
@@ -25,7 +26,6 @@ from core.mixins import (
     archived_response,
 )
 from core.models import (
-    League,
     NotificationSettings,
     Team,
     Tournament,
@@ -273,8 +273,8 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
                 (SPORTS_BY_KEY[key], count) for key, count in chips.items() if key in SPORTS_BY_KEY
             ],
             "league_cards": leagues,
-            # The Displays card's Next matches menu (Soccer only), as in the sidebar.
-            "next_matches_leagues": [lg for lg in leagues if lg.league_type == League.Type.SOCCER],
+            # The Displays card's pick list: the public displays by group; none: no card.
+            "public_displays": public_choices(tournament) if tournament.is_public else [],
             "team_total": sum(league.team_count for league in leagues),
             # "Help at this tournament" is for people who hold no role or link here yet.
             "show_help": self.public_caller,

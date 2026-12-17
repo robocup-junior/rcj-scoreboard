@@ -530,8 +530,9 @@
   const peopleTitle = (list) => (list || []).filter((p) => p.names.length || p.missing)
     .map((p) => ' · ' + p.label + ': ' + p.names.concat(Array(p.missing).fill('? (nobody yet)')).join(', ')).join('');
   function cardBody(it, start, title, px, w = 99) {
-    // A run reads "R2 · Line Followers" (its code is the round, never its number) on one line.
-    const run = it.kind === 'run', tm = hhmm(start), teams = run ? title + ' · ' + teamsText(it) : teamsText(it), ppl = peopleLine(it.people);
+    // A run reads "Line Followers · #37 · RL#1:05 · R2" on one line: the team first, so a narrow
+    // card clips the reference, not the team.
+    const run = it.kind === 'run', tm = hhmm(start), teams = run ? teamsText(it) + ' · ' + title : teamsText(it), ppl = peopleLine(it.people);
     if (run) title = '';
     const line = (cls, ...kids) => h('div', { class: cls }, ...kids);
     const first = w < 50 ? [line('c1 solo', h('b', {}, tm))] : null;

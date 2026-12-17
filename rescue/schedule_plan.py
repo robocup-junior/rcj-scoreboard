@@ -26,6 +26,7 @@ from core.models import Field, Team, User, tournament_tz
 from core.people import service as people
 from rescue.calendar_moves import AVOID_PERIOD, LOCATION, RunVerdict, evaluate_run_move
 from rescue.models import MAP_STAGE_TYPES, RescueMap, RescueRound, RescueRun, RunPerson
+from rescue.rules.service import time_limit, time_limits
 
 UNREADABLE = "The proposed runs could not be read. Generate again."
 #: The run move check's kinds the calendar draws red: the field is taken or the time is avoided.
@@ -48,6 +49,8 @@ class Planned:
     group: str = ""
     judge: User | None = None
     verdict: RunVerdict = field(default_factory=RunVerdict)
+    #: The stage's time limit (``time_limits``): a planned run with no round ends as the saved one.
+    limit: int | None = None
 
     def run(self, stage) -> RescueRun:
         return RescueRun(
@@ -62,7 +65,7 @@ class Planned:
 
     @property
     def end(self) -> datetime.datetime:
-        return self.start + RescueRun(round=self.round, map=self.map).length
+        return self.start + RescueRun(round=self.round).length_with(self.limit)
 
     @property
     def label(self) -> str:
@@ -99,15 +102,18 @@ def label_of(run) -> str:
 def double_booked(tournament) -> set[int]:
     """The scheduled runs of ``tournament`` whose judge is on another run at the same time."""
     spans: dict[int, list] = {}
-    seats = RunPerson.objects.filter(
-        role=people.JUDGE,
-        run__stage__league__tournament=tournament,
-        run__start_time__isnull=False,
-    ).select_related("run__round", "run__map")
+    seats = list(
+        RunPerson.objects.filter(
+            role=people.JUDGE,
+            run__stage__league__tournament=tournament,
+            run__start_time__isnull=False,
+        ).select_related("run__round", "run__map")
+    )
+    limits = time_limits({seat.run.stage_id for seat in seats})
     for seat in seats:
         run = seat.run
         spans.setdefault(seat.user_id, []).append(
-            (run.start_time, run.start_time + run.length, run.pk)
+            (run.start_time, run.start_time + run.length_with(limits[run.stage_id]), run.pk)
         )
     busy = set()
     for rows in spans.values():
@@ -139,6 +145,7 @@ def from_generated(stage, generated, judges_by_field: dict[str, User]) -> list[P
     """The generator's runs (``schedule_generator.GeneratedRun``), each field's run judged by
     ``judges_by_field[field name]`` when given."""
     names = _Names(stage)
+    limit = time_limit(stage.pk)
     return [
         Planned(
             round=names.rounds[g.round_name],
@@ -148,6 +155,7 @@ def from_generated(stage, generated, judges_by_field: dict[str, User]) -> list[P
             start=g.start_time,
             group=str(g.normalization_group),
             judge=judges_by_field.get(g.field_name),
+            limit=limit,
         )
         for g in generated
     ]
@@ -159,6 +167,7 @@ def from_rows(stage, rows: list[tuple[int, dict]]) -> tuple[list[Planned], list[
     names = _Names(stage)
     needs_map = stage.stage_type in MAP_STAGE_TYPES
     planned, errors = [], []
+    limit = time_limit(stage.pk)
     for number, row in rows:
         field_ = names.fields.get(row["field"])
         round_ = names.rounds.get(row["round"]) if row["round"] else None
@@ -177,12 +186,16 @@ def from_rows(stage, rows: list[tuple[int, dict]]) -> tuple[list[Planned], list[
         if missing:
             errors.append(f"Row {number}: {', '.join(missing)}.")
             continue
-        planned.append(Planned(round_, team, field_, map_, row["start"], row["group"]))
+        planned.append(Planned(round_, team, field_, map_, row["start"], row["group"], limit=limit))
     return planned, errors
 
 
 def _create(stage, planned: list[Planned], actor=None) -> list[RescueRun]:
-    runs = RescueRun.objects.bulk_create([p.run(stage) for p in planned])
+    if not planned:
+        return []
+    runs = [p.run(stage) for p in planned]
+    RescueRun.assign_references(stage, runs)
+    RescueRun.objects.bulk_create(runs)
     log_bulk(runs, action=LogEntry.Action.CREATE, actor=actor, changes_for=created_changes)
     seats = RunPerson.objects.bulk_create(
         RunPerson(run=run, user=p.judge, role=people.JUDGE)
@@ -193,13 +206,13 @@ def _create(stage, planned: list[Planned], actor=None) -> list[RescueRun]:
     return runs
 
 
-_RUN_REF = re.compile(r"\brun (\d+)(?: \([^)]*\))?")
+_RUN_REF = re.compile(r"\brun (\d+) · \S+(?: \([^)]*\))?")
 
 
 def _mark(planned: list[Planned], runs: list[RescueRun]) -> None:
     """Each proposed run's check, with every other one on the calendar too. The check names a
     run by its number; a proposed run has none worth showing, so it is named by its label."""
-    labels = {run.pk: p.label for run, p in zip(runs, planned, strict=True)}
+    labels = {run.number: p.label for run, p in zip(runs, planned, strict=True)}
 
     def named(text):
         return _RUN_REF.sub(lambda m: labels.get(int(m[1]), m[0]), text)
@@ -271,6 +284,7 @@ def parse(stage, raw: str) -> list[Planned]:
         return table[int(value)]
 
     planned = []
+    limit = time_limit(stage.pk)
     for row in rows:
         try:
             item = Planned(
@@ -281,6 +295,7 @@ def parse(stage, raw: str) -> list[Planned]:
                 start=datetime.datetime.fromisoformat(row["start"]).replace(tzinfo=tz),
                 group=str(row.get("group") or "")[:80],
                 judge=pick(judges, row.get("judge")),
+                limit=limit,
             )
         except KeyError, TypeError, ValueError:
             raise PlanError(UNREADABLE) from None

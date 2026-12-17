@@ -440,7 +440,7 @@ class TeamEventUpdateView(
         event = self.event
         tz = zoneinfo.ZoneInfo(self.tournament.timezone)
         starts = event.starts_at.astimezone(tz)
-        lead = f"{starts:%A} {starts.day} {starts:%B, %H:%M} \u00b7 {event.get_kind_display()}"
+        lead = f"{starts:%A} {starts.day} {starts:%B, %H:%M %Z} \u00b7 {event.get_kind_display()}"
         if event.place_label:
             lead += f" \u00b7 {event.place_label}"
         foreign = unschedulable_leagues(

@@ -11,6 +11,7 @@ import hashlib
 import json
 from dataclasses import dataclass, field
 
+from django.core.exceptions import ValidationError
 from django.utils import timezone
 
 from core.models import StageRound
@@ -346,7 +347,11 @@ def write_matches(stage, proposal: FixtureProposal) -> GeneratedBracket:
         match.home_team, match.away_team = home, away
         match.home_placeholder = m.home_placeholder
         match.away_placeholder = m.away_placeholder
-        match.save()
+        try:
+            match.save()
+        except ValidationError as exc:
+            # A code a Rescue run kept after a league rename refuses here; show it, not a 500.
+            raise FixtureGenerationError(exc.messages) from exc
         result.append(match)
         if is_new:
             new_rows.append(match)

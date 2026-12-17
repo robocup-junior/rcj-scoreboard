@@ -140,6 +140,8 @@ def test_each_type_gets_its_widget(client, team, contact):
         ),
         ({"type": "url"}, 'placeholder="https://"'),
         ({"type": "url", "hint": "Link to a video"}, 'placeholder="Link to a video"'),
+        # A placeholder attribute drops line breaks, so the lines are joined with a space.
+        ({"type": "url", "hint": "Public link\nUnlisted"}, 'placeholder="Public link Unlisted"'),
     ],
 )
 def test_a_hint_is_the_placeholder_of_the_answer_field(client, team, contact, question, needle):

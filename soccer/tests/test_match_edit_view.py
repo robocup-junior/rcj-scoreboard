@@ -82,8 +82,7 @@ def test_scheduled_start_renders_in_tournament_timezone(scorer_client, tournamen
     with unlogged_writes("test data: a scheduled start"):
         Match.objects.filter(pk=match.pk).update(**fields)
     content = scorer_client.get(_url(match)).content
-    assert b"Scheduled: 2026-06-28 08:30" in content
-    assert b"2026-06-27 23:30" not in content
+    assert b"Scheduled: Sun 28 Jun 08:30 JST" in content
 
 
 def test_get_completed_match_shows_per_team_confirmation(scorer_client, scorer, match):

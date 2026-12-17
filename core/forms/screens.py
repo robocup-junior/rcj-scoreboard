@@ -1,4 +1,4 @@
-"""Forms of the Screens pages: configurations, screen groups and screens."""
+"""Forms of the Displays pages: displays (``ScreenConfig``), TV groups and TVs (``Screen``)."""
 
 from django import forms
 
@@ -10,7 +10,7 @@ from core.web.widgets import PickGroup, PickList
 
 class LeaguePicker(PickList):
     """Leagues grouped under their sport, one tick per sport; each box carries the league's
-    code (``data-abbrev``), which the live preview puts in the screen's link."""
+    code (``data-abbrev``), which the live preview puts in the TV's link."""
 
     def create_option(self, name, value, label, selected, index, subindex=None, attrs=None):
         option = super().create_option(name, value, label, selected, index, subindex, attrs)
@@ -24,7 +24,7 @@ def _sport_group(league) -> PickGroup:
 
 class _TournamentForm(ModelForm):
     """Pins the row to ``tournament`` and refuses a name another row of it already has. Its
-    choices are the leagues, configurations and groups of ``scope``
+    choices are the leagues, displays and TV groups of ``scope``
     (``core.views.screens.ScreenScope``): those the caller may manage."""
 
     def __init__(self, *args, tournament, scope, **kwargs):
@@ -45,7 +45,7 @@ class _TournamentForm(ModelForm):
 
 
 def _config_picker():
-    return PickList(noun="configurations selected", rows=8)
+    return PickList(noun="displays selected", rows=8)
 
 
 class ScreenConfigForm(_TournamentForm):
@@ -69,6 +69,7 @@ class ScreenConfigForm(_TournamentForm):
             "standings_top",
             "now_mark",
             "qr",
+            "public",
         ]
         widgets = {
             "mode": forms.RadioSelect,
@@ -100,7 +101,10 @@ class ScreenGroupForm(_TournamentForm):
         model = ScreenGroup
         fields = ["name", "configs"]
         widgets = {"configs": _config_picker()}
-        help_texts = {"configs": "Several configurations show one after another."}
+        labels = {"configs": "Shows"}
+        help_texts = {
+            "configs": "Several displays show one after another, on every TV of the group at once."
+        }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -108,9 +112,17 @@ class ScreenGroupForm(_TournamentForm):
 
 
 class ScreenForm(_TournamentForm):
+    """One TV. "Shows" is the one choice between its own displays and a TV group; the model
+    keeps both (``group`` set or not), so the displays a TV had wait while it follows a group."""
+
+    SHOWS = (("own", "Its own displays"), ("group", "The same as a TV group"))
+    shows = forms.ChoiceField(choices=SHOWS, widget=forms.RadioSelect)
+    field_order = ["name", "size", "orientation", "shows", "configs", "group"]
+
     class Meta:
         model = Screen
         fields = ["name", "size", "orientation", "group", "configs"]
+        labels = {"group": "TV group", "configs": "Displays"}
         widgets = {
             "size": forms.RadioSelect,
             "orientation": forms.RadioSelect,
@@ -118,15 +130,32 @@ class ScreenForm(_TournamentForm):
             "configs": _config_picker(),
         }
         help_texts = {
+            "group": "Every TV of the group shows the same page at the same moment.",
             "configs": (
-                "Shown when the screen is in no group. "
-                "Several configurations show one after another."
-            )
+                "Several displays show one after another. "
+                "With none, the TV waits until you give it one."
+            ),
         }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields["shows"].initial = "group" if self.instance.group_id else "own"
         group = self.fields["group"]
         group.queryset = self.scope.groups
-        group.empty_label = "No group"
+        group.empty_label = None
         self.config_field("configs")
+        if not self.scope.groups.exists():
+            # No TV group to follow: the one choice is hidden and the TV shows its own displays.
+            self.fields["shows"].widget = forms.HiddenInput()
+
+    def clean(self):
+        data = super().clean()
+        if data.get("shows") == "group":
+            if not data.get("group"):
+                self.add_error("group", "Pick a TV group.")
+            # Its own displays stay as they are: they show again when the TV leaves the group.
+            data.pop("configs", None)
+        else:
+            # No display is allowed: the TV shows "nothing to show yet" until it gets one.
+            data["group"] = None
+        return data
