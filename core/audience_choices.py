@@ -136,9 +136,7 @@ def people_choices(directory: Directory) -> list:
         if rows:
             groups.append(
                 (
-                    PickGroup(
-                        f"{discipline_name(discipline)} league organizers and roles · {len(rows)}"
-                    ),
+                    PickGroup(f"{discipline_name(discipline)} committee and roles · {len(rows)}"),
                     rows,
                 )
             )

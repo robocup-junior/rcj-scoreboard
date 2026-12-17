@@ -29,7 +29,7 @@ from documents.conflicts import conflict_reasons
 from documents.review import ReviewRejected, missing_required, save_review_item
 from documents.review_mail import docs_managers
 from documents.review_todo import neighbours, next_unfinished
-from interviews.interviewer import interview_cards, rows_for, score_url
+from interviews.interviewer import interview_cards, interview_sports, rows_for, score_url
 from interviews.models import Interview, InterviewAssignment, InterviewBlock, InterviewScore
 
 NOT_ASSIGNED_MESSAGE = "You are not assigned to interview this team."
@@ -64,7 +64,9 @@ class MyInterviewsView(TournamentScopedMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["cards"] = interview_cards(self.request.user, self.tournament, self.staff)
+        ctx["cards"] = interview_cards(
+            self.request.user, self.tournament, interview_sports(self.staff)
+        )
         return ctx
 
 

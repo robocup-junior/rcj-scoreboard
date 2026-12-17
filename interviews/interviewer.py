@@ -14,6 +14,7 @@ from core.roles import Cap
 from documents.conflicts import conflict_reasons
 from documents.review_todo import IN_PROGRESS, NOT_STARTED, SUBMITTED, next_unfinished
 from documents.scoring import document_max_points, is_scored, question_top
+from inspection.nav import sports_holding
 from interviews.models import Interview, InterviewAssignment, InterviewQuestion, InterviewScore
 
 
@@ -97,21 +98,25 @@ def _card(user, interview) -> InterviewCard:
     return InterviewCard(interview=interview, rows=rows, done=done, max_points=max_points)
 
 
-def interview_cards(user, tournament, staff) -> list[InterviewCard]:
-    """A card per interview in ``tournament`` with a team assigned to ``user`` whose league they
-    score interviews in (``staff``: their ``core.scopes`` snapshot, so a role limited to some
-    leagues counts only there, as on the score page), in league order."""
+def interview_sports(staff) -> list[str]:
+    """The sports in which the caller (a ``core.scopes`` staff snapshot) scores interviews."""
+    return sports_holding(staff, (Cap.INTERVIEW_SCORE,))
+
+
+def interview_cards(user, tournament, sports) -> list[InterviewCard]:
+    """A card per interview of ``sports``' leagues in ``tournament`` with a team assigned to
+    ``user``, in league order."""
     interviews = (
-        Interview.objects.filter(league__tournament=tournament, assignments__interviewer=user)
+        Interview.objects.filter(
+            league__tournament=tournament,
+            league__league_type__in=sports,
+            assignments__interviewer=user,
+        )
         .distinct()
         .select_related("league", "league__tournament")
         .order_by("league__order", "league__name")
     )
-    return [
-        _card(user, interview)
-        for interview in interviews
-        if Cap.INTERVIEW_SCORE in staff.caps(interview.league)
-    ]
+    return [_card(user, interview) for interview in interviews]
 
 
 def rows_for(user, interview) -> list[InterviewRow]:
@@ -123,9 +128,10 @@ def todo_count(user, tournament) -> int:
     """The teams ``user`` still has to score in ``tournament``."""
     from core.scopes import staff_snapshot
 
+    sports = interview_sports(staff_snapshot(user, tournament))
     return sum(
         1
-        for card in interview_cards(user, tournament, staff_snapshot(user, tournament))
+        for card in interview_cards(user, tournament, sports)
         for row in card.rows
         if row.state != SUBMITTED
     )

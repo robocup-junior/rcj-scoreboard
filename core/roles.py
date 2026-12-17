@@ -143,7 +143,7 @@ class Role:
     @property
     def display_label(self) -> str:
         """The label with its sport in front ("Rescue: Document reviewer"), unless the label
-        already starts with the sport's name."""
+        already starts with the sport's name ("Soccer committee")."""
         sport = self.sport.label
         return self.label if self.label.startswith(sport) else f"{sport}: {self.label}"
 
@@ -165,7 +165,7 @@ ROLES: dict[str, Role] = {
         Role(
             "rescue.committee",
             Sport.RESCUE,
-            "Rescue: League organizer",
+            "Rescue committee",
             "Runs rescue: leagues, schedules, maps, documents, cabinet, "
             "results; grants rescue roles.",
             _RESCUE_ALL,
@@ -204,7 +204,7 @@ ROLES: dict[str, Role] = {
         Role(
             "onstage.committee",
             Sport.ONSTAGE,
-            "OnStage: League organizer",
+            "OnStage committee",
             "Runs OnStage: leagues, documents, cabinet, volunteers, results; grants OnStage roles.",
             _ONSTAGE_ALL,
             committee=True,
@@ -226,7 +226,7 @@ ROLES: dict[str, Role] = {
         Role(
             "soccer.committee",
             Sport.SOCCER,
-            "Soccer: League organizer",
+            "Soccer committee",
             "Runs soccer: leagues, fixtures, referees, inspection, module registry; the results "
             "desk (results for every match, how to reach a team); grants soccer roles.",
             _SOCCER_ALL,
