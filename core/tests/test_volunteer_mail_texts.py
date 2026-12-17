@@ -33,6 +33,7 @@ from core.tests.factories import (
     UserFactory,
     make_applicant,
 )
+from core.tests.volunteer_form_helpers import TICK
 from tests.audit_guard import unlogged_writes
 from tests.helpers import give_permission
 
@@ -306,7 +307,9 @@ class TestMailRecord:
         code = JoinLink.create_for(tournament, label="Helpers Saturday").code
         joiner = UserFactory()
         client.force_login(joiner)
-        client.post(reverse("core:join_code", args=[code]), {"first_name": "G", "last_name": "H"})
+        client.post(
+            reverse("core:join_code", args=[code]), {"first_name": "G", "last_name": "H", **TICK}
+        )
         # The same text as an application from the volunteer form, sent at once.
         [received] = OutboundEmail.objects.filter(tournament=tournament)
         assert Purpose.APPLICATION_RECEIVED in received.types
