@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from rescue.rules.graph.units import whole
+from core.rule_graph.units import whole
 
 
 def observe(run_map, payload):

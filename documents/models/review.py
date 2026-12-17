@@ -181,7 +181,7 @@ class Review(models.Model):
     """One reviewer's scoring of one team's document submission, upserted on save: one row per
     (submission, reviewer). ``scores`` maps question ids to the reviewer's raw numeric rating
     of a ``scale`` question. ``submitted_at`` stays empty while the reviewer saves partial
-    progress; only submitted reviews count toward ``compute_document_scores``. The penalty is
+    progress; only submitted reviews count toward the document's score. The penalty is
     ``Submission.penalty_percent``, applied once per team, never per reviewer.
     """
 

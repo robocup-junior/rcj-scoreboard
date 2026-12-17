@@ -1504,7 +1504,8 @@ def test_an_organizer_renames_a_built_in_role_but_not_what_it_carries(
     [message] = mail.outbox  # the mail names the role as this tournament calls it
     assert "You have a role at" in message.subject and "Score desk" in message.body
 
-    for taken in ("RESCUE JUDGE", "Soccer: League organizer", "Referee", "soccer: referee"):
+    taken_names = ("RESCUE JUDGE", "Soccer: League organizer", "Soccer committee", "Referee")
+    for taken in (*taken_names, "soccer: referee"):
         response = host_client.post(url, {"name": taken, "position": 0})
         assert response.status_code == 400, taken
         assert "name" in response.context["form"].errors, taken
@@ -1515,6 +1516,11 @@ def test_an_organizer_renames_a_built_in_role_but_not_what_it_carries(
     assert (
         host_client.post(url, {"name": "Soccer: Robot inspector", "position": 0}).status_code == 302
     )
+    # The league organizer role may keep or take back the name it had before the rename.
+    committee = permission_role(tournament, "soccer.committee")
+    committee_url = _url("role_edit", tournament, pk=committee.pk)
+    response = host_client.post(committee_url, {"name": "Soccer committee", "position": 0})
+    assert response.status_code == 302
 
     _committee(client, tournament, "soccer")
     desk.refresh_from_db()

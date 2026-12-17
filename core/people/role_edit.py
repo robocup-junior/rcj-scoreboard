@@ -6,6 +6,8 @@ roles. Junior execs (:func:`is_junior_exec`) edit only the description, of every
 and deleting roles stays with organizers (:func:`core.people.service.may_edit_roles`).
 """
 
+from collections.abc import Callable
+
 from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, ApprovalMode
 from core.roles import Cap, Sport
 from core.scopes import staff_snapshot
@@ -39,10 +41,10 @@ def is_junior_exec(user, tournament) -> bool:
     )
 
 
-def _edits_requirements(snapshot):
-    """The one rule for who changes a role's requirements, as a test of a role: an organizer
-    (every role), or the committee of the role's sport. ``snapshot``: the caller's
-    (``core.scopes.staff_snapshot``)."""
+def _role_editor(snapshot) -> Callable[[object], bool]:
+    """The test of whether the holder of ``snapshot`` may change a role's requirements: every
+    role for an organizer (:func:`core.people.service.may_edit_roles`), else the roles of the
+    sports whose committee they sit on. A role of no sport is the organizers' alone."""
     if snapshot.everything:
         return lambda role: True
     sports = committee_sports(snapshot)
@@ -50,8 +52,8 @@ def _edits_requirements(snapshot):
 
 
 def may_edit_requirements(user, tournament, role) -> bool:
-    """Whether ``user`` may change ``role``'s requirements (:func:`_edits_requirements`)."""
-    return _edits_requirements(staff_snapshot(user, tournament))(role)
+    """Whether ``user`` may change ``role``'s requirements (:func:`_role_editor`)."""
+    return _role_editor(staff_snapshot(user, tournament))(role)
 
 
 def may_edit_role(user, tournament, role) -> bool:
@@ -64,7 +66,7 @@ def editable_role_ids(user, tournament) -> set[int]:
     """The ids of the roles ``user`` may edit (:func:`may_edit_role` for each): all of them for
     a junior exec, else those whose requirements they change."""
     roles = list(tournament.roles.select_related("league"))
-    edits = _edits_requirements(staff_snapshot(user, tournament))
+    edits = _role_editor(staff_snapshot(user, tournament))
     ids = {role.pk for role in roles if edits(role)}
     if len(ids) < len(roles) and is_junior_exec(user, tournament):
         return {role.pk for role in roles}

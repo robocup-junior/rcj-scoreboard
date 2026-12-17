@@ -106,9 +106,12 @@ WRITERS: dict[str, str] = {
     "soccer.LeagueScheduleOverrides": "tournament:league_edit",
     "rescue.RescueLeagueConfig": "tournament:league_create",  # provisioning of a Rescue league
     "rescue.RescueTechnicalChallengeScore": "rescue:stage_technical_challenge",
+    "rescue.RescueRunCounter": "rescue:stage_runs",  # saving the schedule assigns codes
     "rescue.RunPerson": "rescue:stage_run",  # the run page's Judge picker
     "rescue.RescuePublishedRound": "rescue:ranking_runs",
     "rescue.RescueRuleSet": "rescue:rule_set_edit",
+    "rescue.RescueElementType": "rescue:stage_element_type_edit",
+    "rescue.RescueTileDesign": "rescue_tiles:library_edit",
     "rescue.RescueStageRules": "rescue:stage_rules",
 }
 

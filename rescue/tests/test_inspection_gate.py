@@ -17,9 +17,8 @@ from rescue.inspection_gate import KIND
 from rescue.models import RescueRun
 from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory, RescueRunFactory
 from rescue.tests.judging_simulation_helpers import _judge_url
-from rescue.tests.maze_map_editor_helpers import _maze_stage
+from rescue.tests.maze_map_editor_helpers import _maze_map_document, _maze_stage
 from rescue.tests.views_helpers import (
-    _cms_maze_map_definition,
     _map_with_two_checkpoints,
     _member,
     _run_stage,
@@ -205,12 +204,12 @@ def test_run_label_names_the_stage_only_when_the_team_runs_in_several():
     from rescue.inspection_gate import run_label
 
     _tournament, stage, team, run = _setup()
-    assert run_label(run) == "run 1"
+    assert run_label(run) == f"run #{run.reference} (team run 1)"
     other = StageFactory(
         league=stage.league, league_app=RESCUE_APP_LABEL, stage_type=RESCUE_STAGE_TYPE_SIMULATION
     )
     _simulation_run(other, team=team)
-    assert run_label(run) == f"{stage.name} run 1"
+    assert run_label(run) == f"{stage.name} run #{run.reference} (team run 1)"
 
 
 def test_deleting_a_run_marks_its_inspections_removed_with_run():
@@ -274,7 +273,7 @@ def test_a_pre_run_inspection_is_gameplay_and_names_its_run_in_the_log():
     ).get()
     assert entry.additional_data["context"] == "gameplay"
     assert entry.additional_data["involves"]["match_id"] == run.pk
-    assert entry.additional_data["involves"]["match_code"] == "run 1"
+    assert entry.additional_data["involves"]["match_code"] == f"run #{run.reference} (team run 1)"
 
 
 def _line_run(on_missing):
@@ -296,7 +295,7 @@ def _maze_run(on_missing):
     LeagueInspectionFactory(
         league=stage.league, mode="every_game", robots_per_team=1, on_missing=on_missing
     )
-    map_ = RescueMazeMapFactory(stage=stage, definition=_cms_maze_map_definition())
+    map_ = RescueMazeMapFactory(stage=stage, definition=_maze_map_document())
     run = RescueRunFactory(
         stage=stage, map=map_, team=TeamFactory(league=stage.league), status="pending"
     )

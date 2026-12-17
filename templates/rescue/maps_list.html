@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load form_extras picklist_tags %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -13,12 +14,11 @@
   <div class="panel-head">
     <div class="panel-title">Create a new map</div>
   </div>
-  <form method="post" class="panel-body d-flex gap-2 align-items-end" novalidate>
+  <form method="post" class="panel-body d-flex flex-wrap gap-2 align-items-end" aria-label="Create a new map" novalidate>
     {% csrf_token %}
-    <div class="flex-grow-1">
-      {% include "tournament/_form_field.html" with field=create_form.name %}
-    </div>
-    <button type="submit" class="btn btn-primary">Create &amp; open editor</button>
+    <div class="flex-grow-1"><label class="form-label" for="{{ create_form.name.id_for_label }}">{{ create_form.name.label }}</label>
+      {% if create_form.name.errors %}{{ create_form.name|render_with_error_aria }}{% else %}{{ create_form.name }}{% endif %}</div>
+    <button type="submit" class="btn btn-primary btn-field">Create &amp; open editor</button>
   </form>
 </div>
 
@@ -29,23 +29,20 @@
       {% if ready_count %}
         <a class="btn btn-sm" href="{% url 'rescue:stage_maps_pdf' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Download PDF</a>
       {% endif %}
-      {% if ready_count < maps|length %}
-        <a class="btn btn-sm" href="{% url 'rescue:stage_maps_pdf' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}?drafts=1">PDF with drafts</a>
-      {% endif %}
     </div>
   </div>
   {% if maps %}
     <div class="table-wrap">
       <table class="table table-sm table-borderless stack" aria-label="Maps">
         <thead>
-          <tr><th>Name</th><th>Size</th><th>Duration</th><th>Finished</th><th>Runs</th><th style="text-align:right">Actions</th></tr>
+          <tr><th scope="col"><input type="checkbox" data-select-rows="maps" aria-label="Tick every map"></th><th>Name</th><th>Size</th><th>Finished</th><th>Runs</th><th style="text-align:right">Actions</th></tr>
         </thead>
         <tbody>
           {% for map in maps %}
             <tr>
+              <td><input type="checkbox" name="maps" value="{{ map.pk }}" form="maps-bulk" aria-label="Tick {{ map.name }}"></td>
               <td class="stack-title">{{ map.name }}</td>
               <td>{{ map.width }}&times;{{ map.length }}</td>
-              <td>{{ map.duration_seconds }}s</td>
               <td>{% if map.is_finished %}<span class="pill ok">Ready</span>{% else %}<span class="pill mute">Draft</span>{% endif %}</td>
               <td>{{ map.run_count }}</td>
               <td class="stack-actions" style="text-align:right">
@@ -61,6 +58,18 @@
         </tbody>
       </table>
     </div>
+    <noscript><style>[data-bulk-bar][hidden] { display: flex !important; } [data-bulk-hint] { display: none; }</style></noscript>
+    <p class="panel-body muted mb-0 bulk-hint" data-bulk-hint="maps">Tick the maps to print.</p>
+    <form id="maps-bulk" method="get" action="{% url 'rescue:stage_maps_pdf' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}" class="bulk-bar" role="region" aria-label="Actions for the ticked maps" data-bulk-bar="maps" hidden>
+      <div class="bulk-sel">
+        <strong class="bulk-count" role="status" aria-live="polite" data-bulk-count>0 selected</strong>
+        <button type="button" class="btn btn-field btn-outline-secondary" data-bulk-clear>Unselect all</button>
+      </div>
+      <div class="bulk-pair">
+        <div class="bulk-field">{% picklist "paper" paper_choices selected="a4" single=True submit=False label="Paper" id="maps-paper" %}</div>
+        <button type="submit" class="btn btn-field btn-primary">PDF of selected</button>
+      </div>
+    </form>
   {% else %}
     <div class="panel-empty">No maps yet.</div>
   {% endif %}

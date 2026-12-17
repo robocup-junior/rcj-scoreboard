@@ -53,10 +53,18 @@ REFEREE_SUMMARY = (
 )
 
 GENERAL_GROUP_LABEL = "General roles"
-# By label ("Rescue judge") and by the name of the role carrying it ("Rescue: Robot inspector").
+#: The league organizer roles' names before core.0004: an import row, a custom role's name or a
+#: calendar need that uses one still names that role.
+FORMER_LABELS = {
+    "rescue committee": "rescue.committee",
+    "onstage committee": "onstage.committee",
+    "soccer committee": "soccer.committee",
+}
+# By label ("Rescue judge"), by the name of the role carrying it ("Rescue: Robot inspector") and
+# by a former name ("Soccer committee").
 BUILTIN_BY_LABEL = {
     name.lower(): role for role in ROLES.values() for name in (role.label, role.display_label)
-}
+} | {name: ROLES[key] for name, key in FORMER_LABELS.items()}
 LINKED_ELSEWHERE = "{email}'s sign-in account is already linked to another volunteer here."
 DEACTIVATED = "{email} is deactivated, so they cannot be given staff roles."
 
@@ -891,6 +899,8 @@ def role_key(label: str) -> str:
     # The calendar's generic Interviewer seat predates the sport-specific scoring roles.
     if lowered == INTERVIEWER:
         return INTERVIEWER
+    if lowered in FORMER_LABELS:
+        return FORMER_LABELS[lowered]
     for key, role in ROLES.items():
         if lowered in (role.label.lower(), role.display_label.lower()):
             return key
