@@ -293,7 +293,8 @@ def test_a_dragged_run_saves_where_it_was_dropped(client):
     moved["table"] = next(f.pk for f in w.fields if f.pk != moved["table"])
 
     checked = client.post(w.url, {"action": "save", "probe": "1", "items": json.dumps(items)})
-    assert checked.status_code == 200 and checked.json()["items"][0]["when"].endswith("15:00-15:12")
+    assert checked.status_code == 200
+    assert checked.json()["items"][0]["when"].endswith("15:00-15:12 BST")  # July in London
     assert not RescueRun.objects.exists()  # a check writes nothing
 
     w.save(items)
