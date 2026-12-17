@@ -1,7 +1,7 @@
 """Scoring a Rescue run with its stage's rule set.
 
-``ensure_stage_rules`` gives a run stage its tournament copy of the matching library rule set and its own copies of the element library
-(called when the stage is made, never while scoring). ``score_run`` turns a judge payload into the
+``ensure_stage_rules`` gives a run stage its tournament copy of the matching library rule set
+and its own copies of the element library (called when the stage is made, never while scoring). ``score_run`` turns a judge payload into the
 fields to store on the run; ``rescore`` does the same from the stored judge log.
 """
 

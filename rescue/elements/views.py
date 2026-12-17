@@ -333,7 +333,8 @@ class StageElementTypesView(StageElementMixin, TemplateView):
             extra_groups=[g["group"] for g in site],
         )
         names = {c["id"]: c["name"] for c in library.link_choices(league, self.tournament)}
-        have = {r.source_id: r for r in rows if r.source_id}
+        state = {r.pk: (copies.changed_here(r), copies.library_newer(r)) for r in rows}
+        have = {r.source_id: state[r.pk] for r in rows if r.source_id}
         picked = bar["picked_groups"]
         plan = copies.plan(stage, picked)
         return super().get_context_data(
@@ -345,8 +346,8 @@ class StageElementTypesView(StageElementMixin, TemplateView):
                 {
                     **_row(r, names),
                     "edit_url": self.page_url("rescue:stage_map_element_type_edit", element=r.pk),
-                    "changed": copies.changed_here(r),
-                    "newer": copies.library_newer(r),
+                    "changed": state[r.pk][0],
+                    "newer": state[r.pk][1],
                 }
                 for r in shown
             ],
@@ -356,16 +357,8 @@ class StageElementTypesView(StageElementMixin, TemplateView):
                     "group": g["group"],
                     "count": len(g["rows"]),
                     "missing": sum(1 for r in g["rows"] if r.pk not in have),
-                    "newer": sum(
-                        1 for r in g["rows"] if r.pk in have and copies.library_newer(have[r.pk])
-                    ),
-                    "changed": sum(
-                        1
-                        for r in g["rows"]
-                        if r.pk in have
-                        and copies.library_newer(have[r.pk])
-                        and copies.changed_here(have[r.pk])
-                    ),
+                    "newer": sum(1 for r in g["rows"] if r.pk in have and have[r.pk][1]),
+                    "changed": sum(1 for r in g["rows"] if r.pk in have and all(have[r.pk])),
                 }
                 for g in site
             ],

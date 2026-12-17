@@ -1,6 +1,7 @@
 """The element library: the site rows, a stage's own types, the type form, what a map embeds and
 how it is updated, and the re-score step that updates a locked map's types."""
 
+import importlib
 import json
 
 import pytest
@@ -143,6 +144,14 @@ def test_update_from_library_replaces_the_copy_keeps_its_id_and_changes_no_map()
     )
     with pytest.raises(ValueError, match="no library original"):
         copies.update_from_library(own)
+
+
+def test_the_migration_hash_is_the_schemas_content_hash():
+    """Migration 0004 freezes ``content_hash`` so it needs no schema check; they must agree."""
+    migration = importlib.import_module("rescue.migrations.0004_stage_element_types")
+    for league in ("line", "maze"):
+        for doc in seed_types(league).values():
+            assert migration.content_hash(doc) == content_hash(doc)
 
 
 def test_the_update_adds_missing_types_and_updates_unchanged_copies_but_keeps_those_changed_here():

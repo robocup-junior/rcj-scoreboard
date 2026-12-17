@@ -1,11 +1,22 @@
+import hashlib
+import json
+
 import django.db.models.deletion
 from django.db import migrations, models
 
 from core.activity.migration_audit import summary
-from rescue.elements.schema import content_hash
 
 LEAGUES = ("line", "maze")
 MIGRATION = "rescue.0004_stage_element_types"
+
+
+def content_hash(doc: dict) -> str:
+    """``rescue.elements.schema.content_hash`` as of writing, frozen here: stored documents are
+    already canonical, so no schema check is needed (a test holds the two equal)."""
+    body = {k: v for k, v in doc.items() if k not in ("source", "hash")}
+    return hashlib.sha256(
+        json.dumps(body, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()[:16]
 
 
 def _repointed(maps, changed_ids: dict[str, str], prefix_from: str, prefix_to: str) -> None:
@@ -62,7 +73,8 @@ def to_stages(apps, schema_editor):
                     name=row.name,
                     document=row.document,
                     synced_hash=content_hash(row.document) if same else "",
-                    library_hash=content_hash(site.document) if site else "",
+                    # "": the copy differs from the library, so the library reads as newer
+                    library_hash=content_hash(site.document) if same else "",
                 )
             )
         Type.objects.bulk_create(new)
