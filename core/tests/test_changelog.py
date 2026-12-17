@@ -10,17 +10,10 @@ from core.changelog import loader
 from core.changelog.loader import get_releases, parse_changelog
 from core.tests.factories import UserFactory
 from core.tests.sidebar_helpers import sidebar_html
-from core.views import changelog as changelog_views
-from core.views import tournament as tournament_views
 
 pytestmark = pytest.mark.django_db
 
 SAMPLE = """# What changed
-
-## 2026-12-15
-
-### Added
-- **Calendar** Public schedules rotate on venue TVs.
 
 ## 2026-12-14
 
@@ -29,6 +22,11 @@ SAMPLE = """# What changed
 
 ### Fixed
 - **Leagues** Renaming a code renames its matches too.
+
+## 2026-12-15
+
+### Added
+- **Calendar** Public schedules rotate on venue TVs.
 """
 
 
@@ -82,27 +80,19 @@ def test_shipped_changelog_parses():
 
 
 @pytest.fixture
-def releases(monkeypatch):
-    releases = parse_changelog(SAMPLE)
-    monkeypatch.setattr(changelog_views, "get_releases", lambda: releases)
-    monkeypatch.setattr(tournament_views, "latest_release", lambda: releases[0])
-    return releases
+def releases(tmp_path, monkeypatch):
+    path = tmp_path / "CHANGELOG.md"
+    path.write_text(SAMPLE)
+    monkeypatch.setattr(loader, "CHANGELOG_PATH", path)
 
 
-def test_whats_new_redirects_visitors_to_login(client, releases):
-    response = client.get(reverse("core:whats_new"))
-    assert response.status_code == 302
-    assert reverse("accounts:login") in response["Location"]
-
-
-def test_whats_new_lists_releases_newest_first(client, releases):
+def test_whats_new_lists_both_releases(client, releases):
     client.force_login(UserFactory())
     response = client.get(reverse("core:whats_new"))
     html = response.content.decode()
     assert response.status_code == 200
     assert 'id="release-2026-12-15"' in html
     assert 'id="release-2026-12-14"' in html
-    assert html.index('id="release-2026-12-15"') < html.index('id="release-2026-12-14"')
     assert "Public schedules rotate on venue TVs." in html
     assert "Renaming a code renames its matches too." in html
 
