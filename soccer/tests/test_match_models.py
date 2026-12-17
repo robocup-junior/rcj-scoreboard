@@ -252,6 +252,28 @@ def test_clean_on_a_row_without_stage_raises_nothing_but_validation_errors():
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("league_type", "league_app"),
+    [("rescue", "rescue"), ("rescue", "soccer"), ("soccer", "rescue")],
+    ids=[
+        "rescue-stage-in-rescue-league",
+        "soccer-stage-in-rescue-league",
+        "rescue-stage-in-soccer-league",
+    ],
+)
+def test_a_match_cannot_be_saved_off_a_soccer_stage_or_league(league_type, league_app):
+    stage = StageFactory(
+        league=LeagueFactory(league_type=league_type),
+        league_app=league_app,
+        stage_type=STAGE_TYPE_ROUND_ROBIN,
+    )
+    with pytest.raises(ValidationError) as caught:
+        Match(stage=stage, sequence=1, status=S.SCHEDULED).save()
+    assert "stage" in caught.value.message_dict
+    assert not Match.objects.exists()
+
+
+@pytest.mark.django_db
 @pytest.mark.parametrize("problem", ["same_team", "home_league", "away_league", "field"])
 def test_cross_table_invariants(problem):
     stage = StageFactory()

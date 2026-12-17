@@ -89,6 +89,8 @@ How to write a Banned cell:
 | Cvent system registration | The RoboCup registration of an accepted volunteer of an international tournament in Cvent, the RoboCup registration system. A volunteer asks for it on the volunteer form, or the international side (the junior execs and the international approvers) adds them. Requested, then sent (the Cvent file went to the slot manager), then registered (the volunteer gets the text Registered in Cvent). Also the name of the step on the volunteer's checklist. | `event registration` | Shape 7 |
 | registration support | Help with the RoboCup registration that a volunteer asks for on the volunteer form ("Do you need help with your RoboCup registration?"). Free registration may be available for accepted volunteers. | - | Shape 7 |
 | Cvent file | The CSV of the accepted volunteers who need a registration and are not registered yet, in the columns the slot manager takes. Downloading it changes nothing; a separate button records that it was sent. | - | Shape 7 |
+| Qualified | A team that moves on to the next stage or knockout round. | - | user ruling 2026-12-17 |
+| Eliminated | A team that is out and plays no further knockout matches. | - | user ruling 2026-12-17 |
 
 ## Naming conflicts still open
 - "Cabinet" and "Shared files": the same thing has an organizer-facing and a team-facing name (MAT-6); the rename to Documents is a separate change.

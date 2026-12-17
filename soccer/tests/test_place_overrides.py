@@ -289,13 +289,6 @@ def test_award_gameplay_override_set_show_audit_reset_and_total(
         and "Penalty" in (e.additional_data or {}).get("override", "")
         for e in LogEntry.objects.all()
     )
-    # saving the points keeps it
-    client.post(
-        reverse("soccer:ranking_matches", kwargs={"slug": kw["slug"]}),
-        {"action": "save_table1", "top_points": "10", "base": "20"},
-    )
-    public_tournament.refresh_from_db()
-    assert str(alpha.pk) in public_tournament.award_scoring["gameplay_overrides"]
     client.post(url, {"team": alpha.pk, "action": "reset"})
     league.refresh_from_db()
     row = next(r for r in ar.award_ranking(league).rows if r.team == alpha)

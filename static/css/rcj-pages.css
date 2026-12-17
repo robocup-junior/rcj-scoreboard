@@ -444,6 +444,13 @@
   .table.stack > tbody > tr > td.shortlink-actions .btn { min-height: 44px; }
 }
 
+/* The Rescue Runs table: tighter cells make room for the Run column, so at 1280 px the
+   badges, the field and the Start header stay on one line. Phones get the cards above. */
+@media screen and (min-width: 761px) {
+  #runs .table-sm > :not(caption) > * > * { padding-inline: 6px; }
+  #runs .pill { white-space: nowrap; }
+}
+
 .st-footnote { margin: 0; padding: .5rem 1rem; }
 
 /* Standings mobile card */
