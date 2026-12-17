@@ -36,7 +36,8 @@
   function state() { return S; }
   function snapshot() { return JSON.stringify({ layout: S.layout, controls: S.controls }); }
   function dirty() { return snapshot() !== S.savedSnap; }
-  function markSaved(tokens) { S.tokens = tokens; S.savedSnap = snapshot(); }
+  // `snap` is the draft as the request left: what was typed while it was out stays unsaved.
+  function markSaved(tokens, snap) { S.tokens = tokens; S.savedSnap = snap; }
 
   // What the server is sent: the screen and the controls as the rule set stores them.
   function payload() {
@@ -262,6 +263,32 @@
     }, patch.name !== undefined ? "section:" + id : "");
   }
 
+  function addSection(page) {
+    var id = null;
+    commit("add a section", function () {
+      for (var n = 1; sections().some(function (s) { return s.id === "sec_" + n; }); n++);
+      id = "sec_" + n;
+      S.layout.pages[page].sections.push({ id: id, name: "Section " + n, show: "always" });
+    });
+    return id;
+  }
+
+  // The element types of the stage's map that no chip taps yet: the judge's map shows a chip's own type only.
+  function chipless() {
+    var used = S.layout.chips.map(function (c) { return linkKey(c.link); });
+    return S.data.choices.filter(function (c) { return c.group === "types" && c.what === "type" && used.indexOf(c.key) < 0; });
+  }
+
+  function addChip(key) {
+    var id = null, c = choice(key);
+    commit("add a map chip", function () {
+      for (var n = 1; findChip("chip_" + n); n++);
+      id = "chip_" + n;
+      S.layout.chips.push({ id: id, label: c.title, link: clone(c.link) });
+    });
+    return id;
+  }
+
   function setChip(id, patch) {
     commit("map chip", function () {
       var c = findChip(id);
@@ -271,6 +298,11 @@
   }
 
   // --- control rules ------------------------------------------------------------------------------
+
+  // What a rule of this question may change: a field of a round only on a per-round question.
+  function targetsFor(cid) {
+    return S.data.rule_targets.filter(function (t) { return !t.per_round_only || S.controls[cid].per === "round"; });
+  }
 
   function addRule(cid) {
     commit("rule", function () {
@@ -288,9 +320,10 @@
         row.field = parts[1] || null;
       }
       ["is", "op", "n"].forEach(function (k) { if (patch[k] !== undefined) row[k] = patch[k]; });
-      if (row.op !== "advance" && !row.input && S.data.rule_targets.length) {
-        row.input = S.data.rule_targets[0].input;
-        row.field = S.data.rule_targets[0].field || null;
+      var first = targetsFor(cid)[0];
+      if (row.op !== "advance" && !row.input && first) {
+        row.input = first.input;
+        row.field = first.field || null;
         if (row.n === "") row.n = "1";
       }
     }, key);
@@ -309,7 +342,7 @@
     controlOf: controlOf, linkKey: linkKey, choice: choice, choicesFor: choicesFor, scoresOf: scoresOf,
     usedBy: usedBy, removable: removable, orphaned: orphaned, setLink: setLink, setLabel: setLabel,
     setEnter: setEnter, setShowPoints: setShowPoints, move: move, moveTo: moveTo, remove: remove,
-    addElement: addElement, setSection: setSection, setChip: setChip, addRule: addRule, setRule: setRule,
+    addElement: addElement, addSection: addSection, addChip: addChip, chipless: chipless, setSection: setSection, setChip: setChip, addRule: addRule, targetsFor: targetsFor, setRule: setRule,
     delRule: delRule,
   };
 })();

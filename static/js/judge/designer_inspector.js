@@ -68,7 +68,7 @@
   // --- rules of a control -------------------------------------------------------------------------
 
   function targetSelect(rule, extra) {
-    var targets = M.state().data.rule_targets, key = rule.input ? R.targetKey({ input: rule.input, field: rule.field }) : "";
+    var targets = M.targetsFor(extra.cid), key = rule.input ? R.targetKey({ input: rule.input, field: rule.field }) : "";
     return '<select class="form-select" data-f="rule-target" data-c="' + extra.cid + '" data-r="' + rule.id + '" aria-label="What it changes">'
       + option("", "Choose…", !key, true)
       + targets.map(function (t) { return option(R.targetKey(t), t.label, R.targetKey(t) === key); }).join("") + "</select>";
@@ -197,6 +197,7 @@
     }
     var np = M.state().np || (M.state().np = {}), pick = np[id] || {};
     var secs = M.sections().filter(function (s) { return s.page !== "review"; });
+    if (!secs.length) return out + '<p>On no page, and the screen has no section to put it in. Use “Add a section” under Checks first.</p>';
     return out + "<p>On no page, so the judge cannot enter it.</p>"
       + field("Add to", "jd-np-sec", '<select class="form-select" id="jd-np-sec" data-f="np-sec">' + secs.map(function (s) { return option(s.page + "/" + s.id, PAGE[s.page] + " · " + s.name, (s.page + "/" + s.id) === pick.sec); }).join("") + "</select>")
       + (links.length > 1 ? field("As", "jd-np-link", '<select class="form-select" id="jd-np-link" data-f="np-link">' + links.map(function (c) { return option(c.key, c.label, c.key === pick.link); }).join("") + "</select>") : "")
@@ -293,6 +294,7 @@
     var links = M.choicesFor("counter").concat(M.choicesFor("checkbox"), M.choicesFor("list")).filter(function (c) { return c.group === "inputs" && c.link.input === input; });
     var link = links.filter(function (c) { return c.key === pick.link; })[0] || links[0];
     var secs = M.sections().filter(function (s) { return s.page !== "review"; });
+    if (!secs.length) return;
     var place = splitPlace(pick.sec || secs[0].page + "/" + secs[0].id);
     var kind = link.what === "number" ? "counter" : link.what === "added" ? "list" : "checkbox";
     var id = M.addElement({ page: place[0], section: place[1], kind: kind, label: link.title, link: link.key });

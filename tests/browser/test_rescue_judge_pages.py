@@ -9,6 +9,8 @@ from django.conf import settings
 from django.test import Client
 from playwright.sync_api import expect
 
+from rescue.judge.perfect import maximum_score
+from rescue.rules.service import rule_set_for
 from rescue.tests.judge_views_helpers import JudgedRun, judge_url
 from rescue.tests.line_map_helpers import line_doc
 
@@ -116,6 +118,15 @@ def test_checkpoint_not_reached_shows_the_set_lack_of_progress_and_reached_takes
     expect(stepper.get_by_role("button", name="One more")).to_be_disabled()  # Yes made it final
     expect(page.get_by_text("Final: the checkpoint was reached")).to_be_visible()
     expect(score(page)).to_have_text(before)
+
+
+def test_tick_everything_scores_the_maximum_the_rules_give_the_map(page, judged):
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    page.get_by_role("button", name="Tick everything").click()
+    page.get_by_role("dialog").get_by_role("button", name="Tick everything").click()
+    best = maximum_score(rule_set_for(judged.stage), judged.map.definition)["score"]
+    expect(score(page)).to_have_text(str(best))
 
 
 def test_a_check_that_is_not_correct_blocks_the_run_until_it_is_fixed(page, judged):

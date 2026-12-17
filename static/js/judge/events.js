@@ -184,12 +184,19 @@
       remember();
     }
 
+    // The run is over (Submit, No show): the tablet's copy must not come back if staff reset it.
+    function forget() {
+      stopped = true;
+      clearTimeout(timer);
+      try { root.sessionStorage.removeItem(key); } catch (e) { /* storage off */ }
+    }
+
     // The elapsed seconds the event happened at, or null before the clock started.
     const atSeconds = (e) => (state.clock.started_ms && e.at >= state.clock.started_ms ? Math.floor((e.at - state.clock.started_ms) / 1000) : null);
 
     // A tablet that kept entries the server never got (a reload while offline) sends them now.
     if (aheadOfServer) schedule(0);
-    return { state, log, apply, note, undo, lastUndoable, adopt, flush, atSeconds, stopped: () => stopped };
+    return { state, log, apply, note, undo, lastUndoable, adopt, flush, forget, atSeconds, stopped: () => stopped };
   }
 
   J.Events = { create, lastSeq };

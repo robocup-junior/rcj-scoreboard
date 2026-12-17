@@ -190,13 +190,16 @@
     const agrees = ui.capAgrees;
     const needComment = agrees === false;
     const cannot = !!ui.capCannot;
-    const ok = cannot ? !!(ui.capReason || "").trim() : agrees != null && (!needComment || !!(ui.capComment || "").trim()) && !!(ui.capName || "").trim() && (ui.capTyped ? !!(ui.capTypedText || "").trim() : !!ui.capDrawn);
+    const named = !!(ui.capName || "").trim();
+    const scored = sc.value != null && !sc.pending && !sc.error;
+    const ok = scored && (cannot ? named && !!(ui.capReason || "").trim() : agrees != null && (!needComment || !!(ui.capComment || "").trim()) && named && (ui.capTyped ? !!(ui.capTypedText || "").trim() : !!ui.capDrawn));
     const answer = `<h3>Does the team agree with the score?</h3><div class="rj-yn">${ctx.btn(ctx, "✓ I agree", { a: "cap-agree", v: 1 }, "rj-main is-yes", { pressed: agrees === true })}${ctx.btn(ctx, "✕ I do not agree", { a: "cap-agree", v: 0 }, "rj-main is-no", { pressed: agrees === false })}</div>
       <div class="rj-label" style="margin-top:12px">Comment ${needComment ? `<span class="rj-req">required</span>` : `<span class="rj-note">optional</span>`}</div><textarea class="rj-area" data-in="capComment" data-fk="capComment" aria-label="Comment">${ctx.esc(ui.capComment || "")}</textarea>
       <label class="rj-check"><input type="checkbox" data-in="capCannot" data-fk="capCannot"${cannot ? " checked" : ""}> Captain cannot sign</label>`;
+    const nameField = `<div class="rj-label">${cannot ? "Name of the person speaking for the team" : "Captain's name"}</div><input type="text" class="rj-input" data-in="capName" data-fk="capName" value="${ctx.esc(ui.capName || "")}" autocomplete="off">`;
     const sign = cannot
-      ? `<div class="rj-label">Reason</div><input type="text" class="rj-input" data-in="capReason" data-fk="capReason" value="${ctx.esc(ui.capReason || "")}" placeholder="Why can the captain not sign?">`
-      : `<div class="rj-label">Captain's name</div><input type="text" class="rj-input" data-in="capName" data-fk="capName" value="${ctx.esc(ui.capName || "")}" autocomplete="off"><div class="rj-label" style="margin-top:12px">Captain's signature</div>${padBlock(ctx, "captain", "capTyped", "capTypedText", "capDrawn")}`;
+      ? `${nameField}<div class="rj-label" style="margin-top:12px">Reason</div><input type="text" class="rj-input" data-in="capReason" data-fk="capReason" value="${ctx.esc(ui.capReason || "")}" placeholder="Why can the captain not sign?">`
+      : `${nameField}<div class="rj-label" style="margin-top:12px">Captain's signature</div>${padBlock(ctx, "captain", "capTyped", "capTypedText", "capDrawn")}`;
     return `<div class="rj-cap" role="dialog" aria-modal="true" aria-label="Captain: read the score and sign"><div class="rj-cap-in"><div class="rj-k">${ctx.esc(ctx.run.team_name)} · ${ctx.esc(ctx.run.round || "")}</div><div class="rj-big" role="status" data-score>${ctx.esc(sc.value == null ? "–" : sc.value)}</div><div class="rj-k">points</div><ol>${lines}</ol>
       <div class="rj-banner${left ? "" : " is-bad"}">${left ? `You have 1 minute to read this and sign. <span data-cap>${left}</span> s left` : "Time is up. Hand the tablet back to the judge."}</div>
       <div class="rj-card">${answer}</div><div class="rj-card">${sign}</div>${ctx.btn(ctx, "Done · hand the tablet back", { a: "captain-sign" }, "rj-main rj-fill rj-wide", { disabled: !ok })}${ctx.btn(ctx, "Cancel", { a: "captain-close" }, "rj-link")}</div></div>`;

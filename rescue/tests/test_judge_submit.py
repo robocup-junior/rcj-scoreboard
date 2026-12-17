@@ -50,6 +50,7 @@ def test_a_drawn_signature_is_a_png_within_the_cap_and_a_typed_name_has_no_image
 
 def test_the_judge_signs_with_a_drawing_or_a_typed_name_and_signs_again_in_place(client):
     world = JudgedRun(client, status=RescueRun.Status.RUNNING)
+    world.put(LOG)
     drawn = world.post("sign", {**JUDGE, "image": png_url()}).json()["signatures"]["judge"]
     assert drawn["typed"] is False and drawn["image_url"].startswith("data:image/png;base64,")
     typed = world.post("sign", JUDGE).json()["signatures"]["judge"]
@@ -76,12 +77,14 @@ def test_the_judge_signs_with_a_drawing_or_a_typed_name_and_signs_again_in_place
 )
 def test_a_signature_that_breaks_the_rules_is_refused(client, body, code):
     world = JudgedRun(client, status=RescueRun.Status.RUNNING)
+    world.put(LOG)
     assert error_of(world.post("sign", body)) == code
     assert not RunSignature.objects.filter(run=world.run).exists()
 
 
 def test_the_captain_agrees_disagrees_with_a_comment_or_cannot_sign(client):
     world = JudgedRun(client, status=RescueRun.Status.RUNNING)
+    world.put(LOG)
     disagree = {**CAPTAIN, "agrees": False, "comment": "We lost a point on the ramp."}
     row = world.post("sign", disagree).json()["signatures"]["captain"]
     assert (row["agrees"], row["comment"]) == (False, "We lost a point on the ramp.")
@@ -245,3 +248,49 @@ def test_a_maze_run_scores_through_the_same_pages_as_build_values_and_evaluate(c
         result.raw_score,
         75,
     )
+
+
+# --- the run time, signatures of a wiped result, the map picture's version ---------------------
+
+
+def test_sign_and_submit_need_the_run_time_when_the_rules_read_the_clock(client):
+    world = JudgedRun(client, status=RescueRun.Status.PENDING)
+    world.started({**LOG, "clock": {}})
+    assert world.post("sign", JUDGE).json()["error"] == "no_time"
+    assert not RunSignature.objects.filter(run=world.run).exists()
+    assert world.put(LOG).status_code == 200
+    world.sign_both()
+    answer = world.post("submit", {"log": {**LOG, "clock": {}}})
+    assert answer.json()["error"] in ("no_time", "captain_signed")
+
+
+def test_a_bulk_not_started_takes_the_signatures_so_the_run_can_be_judged_again(client):
+    from rescue.run_writes import status_change
+
+    world = JudgedRun(client, status=RescueRun.Status.PENDING)
+    world.started()
+    world.sign_both()
+    assert RunSignature.objects.filter(run=world.run).count() == 2
+    run = world.refresh()
+    run.status = RescueRun.Status.SCORED  # signed -> bulk Scored keeps the signatures
+    status_change(run, RescueRun.Status.PENDING)
+    run.save()
+    assert not RunSignature.objects.filter(run=run).exists()
+    changed = {**LOG, "inputs": {**LOG["inputs"], "in_exit": False}}
+    assert world.put(changed).status_code == 200
+
+
+def test_the_map_picture_url_carries_a_version_that_changes_with_the_map(client):
+    from datetime import timedelta
+
+    from rescue.judge import run_part
+    from rescue.models import RescueMap
+
+    world = JudgedRun(client)
+    first = run_part.urls(world.stage, world.run, set())["map_png"]
+    RescueMap.objects.filter(pk=world.map.pk).update(
+        updated_at=world.map.updated_at + timedelta(seconds=5)
+    )
+    world.run.refresh_from_db()
+    assert "?v=" in first
+    assert run_part.urls(world.stage, world.run, set())["map_png"] != first

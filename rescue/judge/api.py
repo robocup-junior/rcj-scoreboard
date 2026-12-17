@@ -146,6 +146,7 @@ class JudgeSignView(JudgeJsonView):
         body = self.body()
         run = self.locked_run()
         flow.require_started(run)
+        flow.require_time(run, flow.current(run))
         signing.sign(run, body)
         return self.ok(signatures=signing.dump_all(run))
 

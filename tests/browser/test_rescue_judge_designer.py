@@ -10,6 +10,7 @@ from django.test import Client
 from playwright.sync_api import expect
 
 from core.models import TournamentMembership
+from rescue.rules.service import rule_set_for
 from rescue.tests.factories import RescueMapFactory
 from rescue.tests.rules_helpers import stage_url
 from rescue.tests.views_helpers import _map_with_two_checkpoints, _member, _run_stage
@@ -18,9 +19,12 @@ LOP = "Lack of progress · Stretches between checkpoints"
 LAST_LOP = "Lack of Progress · Stretch from last checkpoint"
 
 
-@pytest.fixture
-def designer(db, context, live_server, page):
+def open_designer(context, live_server, page, year=None):
     stage = _run_stage()
+    if year:  # a rule set no template matches: the screen starts empty
+        rules = rule_set_for(stage)
+        rules.year = year
+        rules.save()
     RescueMapFactory(stage=stage, definition=_map_with_two_checkpoints())
     client = Client()
     client.force_login(_member(stage.league.tournament, TournamentMembership.Role.HOST))
@@ -31,6 +35,16 @@ def designer(db, context, live_server, page):
     page.goto(stage_url("rescue:stage_judge_screen", stage))
     expect(page.locator("#jd-preview [data-sel]").first).to_be_visible()
     return page
+
+
+@pytest.fixture
+def designer(db, context, live_server, page):
+    return open_designer(context, live_server, page)
+
+
+@pytest.fixture
+def empty_designer(db, context, live_server, page):
+    return open_designer(context, live_server, page, year=2031)
 
 
 def region(page, selector):
@@ -77,7 +91,7 @@ def test_a_yes_no_question_that_fills_nothing_shows_its_rules_and_saving_it_says
     designer,
 ):
     page = designer
-    region(page, "add:sc_last").click()
+    region(page, "add:sc_stretch").click()
     inspector = page.locator("#jd-insp")
     inspector.get_by_label("Kind").select_option("yesno")
     inspector.get_by_label("Label").fill("Robot lifted")
@@ -95,3 +109,26 @@ def test_a_yes_no_question_that_fills_nothing_shows_its_rules_and_saving_it_says
     page.locator("#jd-save").click()
     expect(page.locator("#jd-rescore")).to_be_visible()
     expect(page.locator("#jd-status")).to_contain_text("Scores change")
+
+
+def test_an_empty_screen_gets_a_section_and_a_chip_and_a_label_typed_during_a_save_stays_unsaved(
+    empty_designer,
+):
+    page = empty_designer
+    cards = page.locator("#jd-cards")
+    cards.get_by_role("button", name="Add a section to Scoring").click()
+    expect(page.locator("#jd-insp").get_by_label("Name")).to_have_value("Section 1")
+    cards.get_by_role("button", name=re.compile("Add a chip for")).first.click()
+    expect(page.locator("#jd-insp").get_by_label("Label")).not_to_have_value("")
+
+    page.evaluate(
+        """() => { const f = window.fetch; window.fetch = (u, o) => /"save"/.test(o.body)
+        ? new Promise(r => setTimeout(r, 600)).then(() => f(u, o)) : f(u, o); }"""
+    )
+    page.locator("#jd-save").click()
+    expect(page.locator("#jd-save")).to_be_disabled()  # one Save at a time
+    page.wait_for_timeout(250)  # the preview round trip is over: the Save request is out
+    page.locator("#jd-insp").get_by_label("Label").fill("Typed while saving")
+    expect(page.locator("#jd-status")).to_contain_text("Unsaved changes")
+    expect(page.locator("#jd-notice")).to_be_hidden()
+    expect(page.locator("#jd-save")).to_be_enabled()

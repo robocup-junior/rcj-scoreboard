@@ -7,12 +7,13 @@ import json
 
 import pytest
 
-from rescue.judge import designer_state, screen
+from rescue.judge import bundle, designer_state, screen
 from rescue.judge.models import RescueJudgeScreen
 from rescue.rules.models import RescueStageRules
 from rescue.rules.service import rule_set_for
+from rescue.tests.factories import RescueMapFactory
 from rescue.tests.rules_helpers import host_client, messages, stage_url
-from rescue.tests.views_helpers import _run_stage, _staff
+from rescue.tests.views_helpers import _map_with_two_checkpoints, _run_stage, _staff
 
 pytestmark = pytest.mark.django_db
 
@@ -255,3 +256,43 @@ def test_a_field_every_stretch_has_is_one_target_for_a_rule_and_a_rule_is_writte
     assert {c["what"] for c in designer_state.link_choices(targets) if c["group"] == "types"} == {
         "type"
     }
+
+
+def test_an_empty_screen_takes_a_new_section_and_a_chip_for_an_element_type_of_our_own(client):
+    stage = _run_stage()
+    RescueMapFactory(stage=stage, definition=_map_with_two_checkpoints())
+    rule_set = rule_set_for(stage)
+    rule_set.year = 2031  # matches no template: the screen starts empty
+    rule_set.save()
+    design = opened(client, stage)
+    layout = design["bundle"]["screen"]
+    assert layout["chips"] == [] and not any(p["sections"] for p in layout["pages"].values())
+    types = [c for c in design["choices"] if c["group"] == "types"]
+    assert types
+    layout["pages"]["scoring"]["sections"].append(
+        {"id": "sec_1", "name": "Section 1", "show": "always"}
+    )
+    layout["chips"] = [{"id": "chip_1", "label": types[0]["title"], "link": types[0]["link"]}]
+    resp = post_json(client, stage, save_body(design, layout=layout))
+    assert resp.status_code == 200
+    stored = RescueJudgeScreen.objects.get(stage=stage).layout
+    assert stored["pages"]["scoring"]["sections"][0]["id"] == "sec_1"
+    assert stored["chips"][0]["link"] == types[0]["link"]
+    assert bundle.build(stage)["map"]["chips"]
+
+
+def test_a_rule_of_a_per_run_question_cannot_change_a_field_of_a_round(client):
+    stage = _run_stage()
+    design = opened(client, stage)
+    body = save_body(design)
+    body["controls"]["asked_once"] = {
+        "label": "Asked once",
+        "kind": "yesno",
+        "per": "run",
+        "when": [
+            {"is": True, "do": [{"op": "add", "input": "in_stretches", "field": "lop", "n": 1}]}
+        ],
+    }
+    resp = post_json(client, stage, body)
+    assert resp.status_code == 400 and "once per run" in resp.json()["error"]
+    assert all(t["per_round_only"] == bool(t["field"]) for t in design["rule_targets"])

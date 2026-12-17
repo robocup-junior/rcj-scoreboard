@@ -39,6 +39,13 @@ _RESULT_FIELDS = [
 ]
 
 
+def _drop_signatures(run) -> None:
+    """Delete the run's signatures: a result that is wiped or replaced is no longer what was signed."""
+    from rescue.judge.models import RunSignature
+
+    RunSignature.objects.filter(run=run).delete()
+
+
 def set_no_show(run, *, save=True):
     """Mark ``run`` a no-show: a played run with score 0 that took the whole run time (the rules'
     limit; 0 when they set none), locked for the judge UIs like a signed one. The caller holds the
@@ -51,6 +58,7 @@ def set_no_show(run, *, save=True):
     run.time_seconds = time_limit(run.stage_id) or 0
     run.judge_log = dict(NO_SHOW_LOG)
     run.rule_version = None
+    _drop_signatures(run)
     if save:
         run.save(update_fields=_RESULT_FIELDS)
 
@@ -76,6 +84,7 @@ def reset_result(run) -> None:
     run.score = run.raw_score = run.time_seconds = 0
     run.judge_log = {}
     run.rule_version = None
+    _drop_signatures(run)
 
 
 #: Moving a run to Not started wipes its result.

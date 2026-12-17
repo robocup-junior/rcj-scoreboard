@@ -38,5 +38,17 @@
       + (rows || '<p class="jd-hint">Nothing to fix.</p>') + "</div></div>";
   }
 
-  D.Cards = { html: function (S) { return notPlaced(S) + checks(S); } };
+  // What an empty screen needs: somewhere to put elements, and a chip for each element type of the map.
+  function build(S) {
+    if (S.data.readonly) return "";
+    var chips = D.Model.chipless().map(function (c) {
+      return '<button type="button" class="btn btn-sm" data-act="chip-add" data-k="' + esc(c.key) + '">Add a chip for ' + esc(c.label) + "</button>";
+    }).join("");
+    return '<div class="panel jd-card"><div class="panel-head"><div class="panel-title">Add</div></div><div class="panel-body jd-actions">'
+      + '<button type="button" class="btn btn-sm" data-act="sec-add" data-p="start">Add a section to Start</button>'
+      + '<button type="button" class="btn btn-sm" data-act="sec-add" data-p="scoring">Add a section to Scoring</button>'
+      + chips + "</div></div>";
+  }
+
+  D.Cards = { html: function (S) { return notPlaced(S) + checks(S) + build(S); } };
 })();

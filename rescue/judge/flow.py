@@ -140,6 +140,24 @@ def require_started(run) -> None:
         raise JudgeError("not_started", "Start the run first: the team must be marked as here.")
 
 
+def require_time(run, log: dict) -> None:
+    """Refuse when the rules read the run time (a Time input the clock fills) and ``log``'s clock
+    has no recorded end."""
+    from rescue.judge import screen
+    from rescue.rules.service import NoRuleSet
+
+    try:
+        targets = screen.targets_for(run.stage)
+    except NoRuleSet:
+        return
+    reads_clock = any(
+        node["type"] == "time" and targets.inputs.get(ident, {}).get("enter") == "clock"
+        for ident, node in targets.nodes.items()
+    )
+    if reads_clock and (log.get("clock") or {}).get("seconds") is None:
+        raise JudgeError("no_time", "Record the run time first: press End of run.")
+
+
 def advance(run, flow_inputs: list[str]) -> None:
     """The team is here: the run is Running, counts as showed up (every ``flow_inputs`` is yes) and
     the start page is done. Refused while a start check is not correct or the inspection gate
@@ -206,6 +224,7 @@ def submit(run, raw, user, flow_inputs=()) -> dict:
         raise JudgeError("signatures_missing", "The captain has not answered or signed yet.")
     old = current(run)
     cleaned = _with_flow_inputs(run, old, judge_log.clean(raw), flow_inputs)
+    require_time(run, cleaned)
     if changes_scores(old, cleaned):
         raise JudgeError(
             "captain_signed",

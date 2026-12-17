@@ -5,7 +5,7 @@
 (function () {
   "use strict";
   var D = (window.RCJDesigner = window.RCJDesigner || {});
-  var M, S, view, csrf, url, timer = null, seq = 0, page = "scoring", device = "land", saved = null;
+  var M, S, view, csrf, url, timer = null, seq = 0, page = "scoring", device = "land", saved = null, saving = false;
   var $ = function (id) { return document.getElementById(id); };
 
   function post(body) {
@@ -35,7 +35,7 @@
     $("jd-undo").textContent = undo ? "↶ Undo · " + undo : "↶ Undo";
     $("jd-redo").disabled = !redo;
     $("jd-redo").textContent = redo ? "↷ Redo · " + redo : "↷ Redo";
-    $("jd-save").disabled = !dirty;
+    $("jd-save").disabled = !dirty || saving;
     if (dirty) status = '<span class="pill warn">Unsaved changes</span>';
     else if (saved) status = '<span class="pill ok">Saved ' + saved.at + (saved.scores ? " · Scores change" : " · No score changes") + "</span>";
     else status = '<span class="pill mute">No changes</span>';
@@ -106,9 +106,12 @@
   }
 
   function save() {
-    if (S.data.readonly) return Promise.resolve();
+    if (S.data.readonly || saving) return Promise.resolve();
+    saving = true;
+    renderToolbar();
     return sync().then(function () {
       if (S.problem) { notice(S.problem, "danger"); return; }
+      var snap = M.snapshot();
       return post(Object.assign({ action: "save", tokens: S.tokens }, M.payload())).then(function (r) {
         if (!r.ok) {
           var reload = null;
@@ -121,13 +124,13 @@
           notice(r.json.error || "The judge screen could not be saved.", "danger", reload);
           return;
         }
-        M.markSaved(r.json.tokens);
+        M.markSaved(r.json.tokens, snap);
         saved = { at: r.json.saved_at, scores: r.json.scores_changed };
         notice("", "info");
         showRescore(r.json.rescore || []);
         renderToolbar();
       });
-    }).catch(function () { notice("Could not reach the server. Nothing was saved.", "danger"); });
+    }).catch(function () { notice("Could not reach the server. Nothing was saved.", "danger"); }).then(function () { saving = false; renderToolbar(); });
   }
 
   // --- changes ------------------------------------------------------------------------------------
@@ -192,6 +195,16 @@
     view = window.RCJJudge.Renderer.create($("jd-preview"), { bundle: data.bundle, mode: "design", device: device, onSelect: function (sel) { select(sel); } });
     D.Inspector.bind($("jd-insp"), { changed: changed, select: select });
     $("jd-cards").addEventListener("click", function (e) {
+      var a = e.target.closest("[data-act]");
+      if (a) {
+        var id = a.dataset.act === "sec-add" ? M.addSection(a.dataset.p) : M.addChip(a.dataset.k);
+        if (a.dataset.act === "sec-add") { setPage(a.dataset.p); S.sel = { t: "sec", id: id, page: a.dataset.p }; } else S.sel = { t: "chip", id: id };
+        S.adding = null;
+        view.setScreen(S.layout);
+        refresh();
+        scheduleSync();
+        return;
+      }
       var b = e.target.closest("[data-sel]");
       if (!b) return;
       var i = b.dataset.sel.indexOf(":");

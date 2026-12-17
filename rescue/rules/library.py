@@ -198,14 +198,19 @@ def template_for(rule_set: RescueRuleSet):
     bundled templates when none does yet; None when no template matches."""
     from rescue.judge.models import RescueJudgeScreenTemplate
 
-    def find():
-        return RescueJudgeScreenTemplate.objects.filter(
-            league_type=rule_set.league_type, year=rule_set.year, variant=rule_set.variant
-        ).first()
-
     if rule_set.kind != RescueRuleSet.Kind.STANDARD:
         return None
-    if (template := find()) is None and not RescueJudgeScreenTemplate.objects.exists():
-        load_bundled_templates()
-        template = find()
+    key = (rule_set.league_type, rule_set.year, rule_set.variant)
+    rows = RescueJudgeScreenTemplate.objects.filter(league_type=key[0], year=key[1], variant=key[2])
+    entries = json.loads(BUNDLED_TEMPLATES.read_text(encoding="utf-8"))["templates"]
+    bundled = [
+        e["name"] for e in entries if (e["league_type"], e["year"], e.get("variant", "")) == key
+    ]
+    have = set(
+        RescueJudgeScreenTemplate.objects.filter(name__in=bundled).values_list("name", flat=True)
+    )
+    for name in bundled:
+        if name not in have:  # never rewrites a row a site admin edited
+            load_bundled_templates(only=name)
+    template = rows.filter(name__in=bundled).first() or rows.first()
     return template

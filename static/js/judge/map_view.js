@@ -132,7 +132,7 @@
         const aria = `Column ${x + 1}, row ${y + 1}: ${all - open} of ${all} done`;
         return `<button type="button" class="rj-tilebtn${open ? "" : " is-on"}${s.selected_row === key ? " is-seltile" : ""}" style="left:${pct(r.l + r.w / 2)};top:${pct(r.t + r.h / 2)}" data-a="select-tile" data-id="${key}" aria-label="${aria}" aria-pressed="${s.selected_row === key}"><span aria-hidden="true">${text}</span></button>`;
       }).join("");
-      const img = `<img class="rj-img" src="${ctx.esc(ctx.run.urls.map_png)}?floor=${z}" alt="The map${(map.floors || 1) > 1 ? `, floor ${z + 1}` : ""}" draggable="false">`;
+      const img = `<img class="rj-img" src="${ctx.esc(ctx.run.urls.map_png)}${ctx.run.urls.map_png.includes("?") ? "&" : "?"}floor=${z}" alt="The map${(map.floors || 1) > 1 ? `, floor ${z + 1}` : ""}" draggable="false">`;
       layer = `${img}${geo.overlay ? geo.overlay(ctx, map, z) : ""}${chipsHtml}${tiles}`;
       legend = `<div class="rj-legend"><span class="rj-leg-chip">☐ tap = scored ✓</span><span class="rj-leg-dot">Tap a tile; the number is what is left to score</span>${b.league === "line" ? `<span class="rj-legend-frame">Orange frame: current stretch</span>` : ""}</div>`;
     }

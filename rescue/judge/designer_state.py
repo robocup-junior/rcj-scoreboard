@@ -87,6 +87,7 @@ def rule_targets(targets: screen.Targets) -> list[dict]:
                     "inputs": [ident],
                     "min": settings.get("min"),
                     "max": settings.get("max"),
+                    "per_round_only": False,
                 }
             )
         elif node["type"] == "list":
@@ -108,7 +109,14 @@ def rule_targets(targets: screen.Targets) -> list[dict]:
                 else:
                     entry = {"label": f"{label} · {_name(node)}", "round": False, "inputs": [ident]}
                 out.append(
-                    {"input": ident, "field": f["key"], "min": f.get("min"), "max": f.get("max")}
+                    {
+                        "input": ident,
+                        "field": f["key"],
+                        "min": f.get("min"),
+                        "max": f.get("max"),
+                        # a field belongs to a stretch's row: only a question asked per round reaches it
+                        "per_round_only": True,
+                    }
                     | entry
                 )
     return out

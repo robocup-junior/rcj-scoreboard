@@ -87,6 +87,17 @@ def clean_controls(posted, stored: dict, nodes: dict) -> dict:
         per = old.get("per") if old else raw.get("per")
         if per not in ("round", "run"):
             raise Refused(f"“{label}” is neither per round nor per run.")
+        if per == "run" and any(
+            a.get("field")
+            for r in rules
+            if isinstance(r, dict)
+            for a in r.get("do") or []
+            if isinstance(a, dict)
+        ):
+            raise Refused(
+                f"“{label}” is asked once per run, so its rules cannot change a field of a "
+                "round. Ask it per round, or change a count."
+            )
         out[cid] = {
             # a new question fills nothing; the rules own what an old one fills
             **(old or {"fills": None, "closes_later": False}),

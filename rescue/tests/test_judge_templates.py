@@ -156,3 +156,21 @@ def test_deleting_a_template_leaves_the_stages_that_copied_it_their_screens(admi
     mine.refresh_from_db()
     assert not RescueJudgeScreenTemplate.objects.filter(pk=row.pk).exists()
     assert mine.template is None and mine.layout == row.layout
+
+
+def test_template_for_loads_a_missing_bundled_template_and_prefers_it_to_an_admins(admin_client):
+    from rescue.rules.service import rule_set_for
+
+    rule_set = rule_set_for(_run_stage())
+    mine = RescueJudgeScreenTemplate.objects.create(
+        name="Our own",
+        league_type=rule_set.league_type,
+        year=rule_set.year,
+        variant=rule_set.variant,
+        layout=screen.empty(),
+    )
+    found = library.template_for(rule_set)  # the table is not empty, the bundled one is missing
+    assert found.name == LINE and found.pk != mine.pk
+    found.notes = "edited by the admin"
+    found.save()
+    assert library.template_for(rule_set).notes == "edited by the admin"

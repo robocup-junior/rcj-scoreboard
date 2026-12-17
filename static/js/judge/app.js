@@ -115,11 +115,11 @@
   let previewTimer = null, previewToken = 0;
   function refreshScore(wait) {
     if (page === "start") return;
-    state.score.pending = true;
+    const token = ++previewToken; // an older reply that lands during the wait is dropped
+    state.score = { value: state.score.value, pending: true };
     host.querySelectorAll("[data-score]").forEach((n) => { n.textContent = "…"; });
     clearTimeout(previewTimer);
     previewTimer = setTimeout(async () => {
-      const token = ++previewToken;
       try {
         const result = await post(run.urls.preview, { log: events.log() });
         if (token !== previewToken) return;
@@ -215,6 +215,7 @@
     await events.flush();
     try {
       const result = await post(run.urls.no_show, {});
+      events.forget();
       await navigate(result.next || run.urls.schedule);
     } catch (e) { toast(e.message); }
   }
@@ -303,6 +304,7 @@
     if (!(await events.flush())) return toast("Your entries are not saved yet. Try again in a moment.");
     try {
       await post(run.urls.submit, { log: events.log() });
+      events.forget();
       await navigate(run.urls.review);
     } catch (e) { toast(e.message); }
   }
@@ -392,7 +394,7 @@
       case "pad": ui[a.role === "judge" ? "judgeDrawn" : "capDrawn"] = !J.pads[a.role].isEmpty(); draw(); return;
       case "pad-clear": J.pads[a.role].clear(); ui[a.role === "judge" ? "judgeDrawn" : "capDrawn"] = false; draw(); return;
       case "sign-judge": signJudge(); return;
-      case "captain-open": ui.capOpen = true; ui.capStart = clock.now(); ui.capLeft = 60; draw(); return;
+      case "captain-open": ui.capOpen = true; ui.capStart = clock.now(); ui.capLeft = 60; refreshScore(0); draw(); return;
       case "captain-close": ui.capOpen = false; draw(); return;
       case "cap-agree": ui.capAgrees = a.v === "1"; draw(); return;
       case "captain-sign": signCaptain(); return;
@@ -405,7 +407,8 @@
   const checkName = (k) => ({ name: "Team name", team: "Team photo", robot: "Robot photo" })[k];
 
   function input(a) {
-    if (UI_TEXT.includes(a.key)) { ui[a.key] = a.value; draw(); return; }
+    // Typing already stored the text; the "change" a redraw triggers by blurring the field must not redraw again, inside the redraw.
+    if (UI_TEXT.includes(a.key)) { if (a.kind === "input") { ui[a.key] = a.value; draw(); } return; }
     if (a.key === "capCannot") { ui.capCannot = a.value; draw(); return; }
     if (a.key === "time" && a.kind === "change") {
       const seconds = parseTime(a.value);
