@@ -81,12 +81,14 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the apps, the packages insi
 
 ## Getting started (local development)
 
-Requirements: Python 3.14 and [uv](https://docs.astral.sh/uv/getting-started/installation/).
+Requirements: Python 3.14, [uv](https://docs.astral.sh/uv/getting-started/installation/) and
+PostgreSQL 16. Some migrations use Postgres functions, so SQLite does not work.
 
 ```sh
 git clone https://github.com/robocup-junior/rcj-scoreboard.git
 cd rcj-scoreboard
-cp .env.example .env        # dev defaults: DEBUG=1, SQLite, console email
+cp .env.example .env        # dev defaults: DEBUG=1, the compose Postgres, console email
+docker compose up -d db     # or point DATABASE_URL in .env at your own Postgres
 uv sync
 uv run python manage.py migrate
 uv run python manage.py createsuperuser
@@ -209,8 +211,8 @@ test secret key, `testserver` host, and the plain static-files backend
 (the WhiteNoise manifest backend needs a `collectstatic` run that test
 environments don't have).
 
-Without `DATABASE_URL` the tests use SQLite in `test_db.sqlite3*` files
-(one per xdist worker), kept between runs by `--reuse-db`. New
+The tests use the Postgres in `DATABASE_URL`, with one `test_*` database
+per xdist worker, kept between runs by `--reuse-db`. New
 migrations apply on their own; add `--create-db` after editing or
 rolling back a migration, or when a flushed database misses
 data-migration rows. A test database kept from before the migration reset (#556) fails with
