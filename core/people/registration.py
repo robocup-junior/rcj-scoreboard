@@ -9,8 +9,8 @@ requested → sent (the Cvent file went to the slot manager: :func:`confirm_sent
 (``RegistrationCase``) is made the first time someone works it; until then the volunteer who
 asked is requested. Switching the answer off later leaves a case that was worked in place.
 
-Who works the cases is :data:`WORKS_CASES`, in this one place: the owner has not decided yet
-whether that is the host's side, the international side, or both.
+The international side works the cases (:func:`works_cases`): the junior execs and the members
+of an international approvers group. The LOC, organizers included, does not.
 """
 
 from dataclasses import dataclass
@@ -20,13 +20,9 @@ from django.utils import timezone
 
 from core.mail.models import MailTemplate
 from core.mail.volunteer_texts import address, send_now, volunteer_mail
-from core.people.approval_models import ApprovalMode
+from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, ApprovalMode, Side
 from core.people.models import Person, RoleAssignment
 from core.people.registration_models import RegistrationCase
-from core.roles import Cap
-
-#: The capability that works the cases: the page, the file and its buttons.
-WORKS_CASES = Cap.TOURNAMENT_VOLUNTEERS_MANAGE
 
 State = RegistrationCase.State
 
@@ -34,6 +30,26 @@ State = RegistrationCase.State
 def offered(tournament) -> bool:
     """Whether ``tournament`` has Cvent system registration: international ones only."""
     return tournament.approval_mode == ApprovalMode.INTERNATIONAL
+
+
+def on_international_side(user, tournament) -> bool:
+    """Whether ``user`` sits in a junior execs group or an international approvers group of
+    ``tournament`` (the tournament or its pk)."""
+    return (
+        user.is_authenticated
+        and ApprovalGroupMember.objects.filter(user=user, group__tournament=tournament)
+        .filter(
+            Q(group__kind=ApprovalGroup.Kind.JUNIOR_EXECS)
+            | Q(group__kind=ApprovalGroup.Kind.APPROVERS, group__side=Side.INTERNATIONAL)
+        )
+        .exists()
+    )
+
+
+def works_cases(user, tournament) -> bool:
+    """Whether ``user`` works ``tournament``'s cases (the page, the file and its buttons): the
+    international side (:func:`on_international_side`) of an international tournament."""
+    return offered(tournament) and on_international_side(user, tournament)
 
 
 def case_of(person) -> RegistrationCase | None:

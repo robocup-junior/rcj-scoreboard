@@ -1,12 +1,9 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load ui picklist_tags tz %}
-{# Cvent system registration (core.views.registration.RegistrationView): the accepted volunteers who need a RoboCup registration, the Cvent file and the buttons that move a case along. Needs offered, rows ((core.people.registration.CaseRow, league) pairs), open_count, symposium (the people attending), addable and, after a download in this session, file_at, file_count, file_requested and file_changed. #}
+{# Cvent system registration (core.views.registration.RegistrationView): the accepted volunteers who need a RoboCup registration, the Cvent file and the buttons that move a case along. Needs rows ((core.people.registration.CaseRow, league) pairs), open_count, symposium (the people attending), addable and, after a download in this session, file_at, file_count, file_requested and file_changed. #}
 
 {% block tournament_content %}
 <h2 class="h4 mb-3">Cvent registration</h2>
-{% if not offered %}
-<p class="small">Only an international tournament registers its volunteers in Cvent, the RoboCup registration system. This tournament's approvals are regular.</p>
-{% else %}
 <p class="small mb-2">Accepted volunteers who asked for help with their RoboCup registration, and those added here. {{ open_count }} not registered yet, {{ symposium|length }} said they will attend the RoboCup Symposium.</p>
 
 {% card title="Cvent file" id="registration-file" %}
@@ -104,5 +101,4 @@
   <p class="small text-muted mb-0">No accepted volunteer left to add.</p>
   {% endif %}
 {% endcard %}
-{% endif %}
 {% endblock %}

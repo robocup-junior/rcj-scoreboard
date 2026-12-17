@@ -11,20 +11,19 @@ from django.views import View
 from django.views.generic import TemplateView
 
 from core.archive_views import TournamentLockedPostMixin
-from core.mixins import CapabilityRequiredMixin
+from core.mixins import RoleRequiredMixin
 from core.people.cvent_export import cvent_file, person_league
 from core.people.models import Person
 from core.people.registration import (
-    WORKS_CASES,
     add,
     asked_or_added,
     case_rows,
     confirm_sent,
     mark_registered,
     not_asking,
-    offered,
     remove,
     symposium_people,
+    works_cases,
 )
 from core.people.registration_models import RegistrationCase
 from core.web.nav import safe_next_url
@@ -39,8 +38,14 @@ def _int(value) -> int | None:
         return None
 
 
-class _RegistrationMixin(CapabilityRequiredMixin):
-    required_caps = WORKS_CASES
+class CventCasesGate(RoleRequiredMixin):
+    """The international side of an international tournament: the junior execs and the
+    international approvers (``core.people.registration.works_cases``). The LOC does not."""
+
+    required_role = "the junior execs and the international approvers"
+
+    def has_required_role(self, user, tournament) -> bool:
+        return works_cases(user, tournament)
 
     @property
     def file_key(self) -> str:
@@ -49,7 +54,7 @@ class _RegistrationMixin(CapabilityRequiredMixin):
         return f"cvent_file:{self.tournament.pk}"
 
 
-class RegistrationView(TournamentLockedPostMixin, _RegistrationMixin, TemplateView):
+class RegistrationView(TournamentLockedPostMixin, CventCasesGate, TemplateView):
     """``people/registration/``: the cases with their state, the accepted volunteers to add, the
     Cvent file to download and the button that records it went to the slot manager."""
 
@@ -57,26 +62,25 @@ class RegistrationView(TournamentLockedPostMixin, _RegistrationMixin, TemplateVi
 
     def get_context_data(self, **kwargs):
         tournament = self.tournament
-        context = {"offered": offered(tournament)}
-        if context["offered"]:
-            rows = case_rows(tournament)
-            open_ids = {row.person.pk for row in rows if row.state != State.REGISTERED}
-            requested = {row.person.pk for row in rows if row.state == State.REQUESTED}
-            downloaded = self.request.session.get(self.file_key)
-            if downloaded:
-                in_file = set(downloaded["ids"])
-                context.update(
-                    file_at=parse_datetime(downloaded["at"]),
-                    file_count=len(in_file),
-                    file_requested=len(in_file & requested),
-                    file_changed=bool(open_ids - in_file),
-                )
+        context = {}
+        rows = case_rows(tournament)
+        open_ids = {row.person.pk for row in rows if row.state != State.REGISTERED}
+        requested = {row.person.pk for row in rows if row.state == State.REQUESTED}
+        downloaded = self.request.session.get(self.file_key)
+        if downloaded:
+            in_file = set(downloaded["ids"])
             context.update(
-                rows=[(row, person_league(row.person)) for row in rows],
-                open_count=len(open_ids),
-                symposium=list(symposium_people(tournament)),
-                addable=[(p.pk, p.full_name) for p in not_asking(tournament)],
+                file_at=parse_datetime(downloaded["at"]),
+                file_count=len(in_file),
+                file_requested=len(in_file & requested),
+                file_changed=bool(open_ids - in_file),
             )
+        context.update(
+            rows=[(row, person_league(row.person)) for row in rows],
+            open_count=len(open_ids),
+            symposium=list(symposium_people(tournament)),
+            addable=[(p.pk, p.full_name) for p in not_asking(tournament)],
+        )
         return super().get_context_data(**context, **kwargs)
 
     def locked_post(self, request, *args, **kwargs):
@@ -84,9 +88,6 @@ class RegistrationView(TournamentLockedPostMixin, _RegistrationMixin, TemplateVi
         post = request.POST
         action = post.get("action")
         back = redirect(safe_next_url(request) or self.url("tournament:registration"))
-        if not offered(tournament):
-            messages.error(request, "Only an international tournament registers volunteers.")
-            return back
         if action == "sent":
             downloaded = request.session.pop(self.file_key, None)
             if not downloaded:
@@ -131,14 +132,11 @@ class RegistrationView(TournamentLockedPostMixin, _RegistrationMixin, TemplateVi
         return back
 
 
-class RegistrationExportView(_RegistrationMixin, View):
+class RegistrationExportView(CventCasesGate, View):
     """``people/registration/export/``: the Cvent file. Downloading it changes no case; the
     session keeps who it lists, for the button that records it was sent."""
 
     def get(self, request, *args, **kwargs):
-        if not offered(self.tournament):
-            messages.error(request, "Only an international tournament registers volunteers.")
-            return redirect(self.url("tournament:registration"))
         name, content, ids = cvent_file(self.tournament)
         request.session[self.file_key] = {"ids": ids, "at": timezone.now().isoformat()}
         response = HttpResponse(content, content_type="text/csv; charset=utf-8")
