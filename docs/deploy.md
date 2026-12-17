@@ -292,7 +292,8 @@ code like `RL#1:05` (`RescueRun.code`: league code, stage order, the stage's nex
 `RescueRunCounter`). A run carries its tournament (`rescue_rescuerun.tournament_id`, copied from
 its stage), and two unique constraints keep numbers and codes unique per tournament, as for
 soccer matches. A new code skips one that another run or match of the tournament already holds.
-Both identifiers work in Jump to.
+A run keeps its code when its league is renamed, so a match code a run holds is refused: on a
+match save, on a league rename and on a CatiGoal import. Both identifiers work in Jump to.
 
 Migration rescue `0003_run_numbers` adds the columns, numbers the existing runs after the highest
 number their tournament has handed out, codes them per stage (both in creation order), and then

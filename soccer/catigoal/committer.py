@@ -31,6 +31,7 @@ from core.people import service as people
 from core.regions import region_for_country
 from core.team_events.catigoal import write_imported_event
 from core.visibility import Visibility
+from rescue.models import RescueRun
 from soccer.catigoal.dto import parse_duration
 from soccer.catigoal.plan import FIELD_NOT_USABLE, Action, ImportWarning, field_not_usable_message
 from soccer.catigoal.stages import ROUND_ROBIN, SINGLE_ELIM, SWISS
@@ -470,7 +471,22 @@ def commit_plan(plan, params, *, actor):
         new_objs.append(imported)
         counts[Action.CREATE] += 1
     if new_objs:
-        assign_numbers(new_objs, new_objs[0].stage.league.tournament_id)
+        # bulk_create skips Match.clean: a run keeps its code when its league is renamed, so
+        # a soccer league that took the old code must not import a match onto it.
+        held = (
+            RescueRun.objects.filter(
+                tournament_id=tournament.pk, code__in=[m.code for m in new_objs]
+            )
+            .order_by("code")
+            .values_list("code", flat=True)
+            .first()
+        )
+        if held is not None:
+            raise ImportConflict(
+                f"Match code {held!r} is held by a Rescue run of this tournament; "
+                "rename the league and import again."
+            )
+        assign_numbers(new_objs, tournament.pk)
     Match.objects.bulk_create(new_objs, batch_size=500)
     log_bulk(new_objs, action=LogEntry.Action.CREATE, actor=actor, changes_for=created_changes)
 

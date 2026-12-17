@@ -135,6 +135,23 @@ class TestRescueRun:
         MatchFactory(stage=stage, code=code)  # typed by hand, or left by an admin rename
         assert RescueRunFactory(stage=run_stage).code.endswith(":02")
 
+    def test_a_match_cannot_take_the_code_of_a_run_printed_under_an_old_league_code(
+        self, tournament
+    ):
+        rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
+        RescueRunFactory(
+            stage=StageFactory(league=rescue, league_app="rescue", stage_type="line", order=1)
+        )
+        # The admin renames the Rescue league; its run keeps the code it was printed with.
+        rescue.abbrev = "RX"
+        rescue.save()
+        soccer = StageFactory(league=LeagueFactory(tournament=tournament, abbrev="RL"), order=1)
+        with pytest.raises(ValidationError) as caught:
+            MatchFactory(stage=soccer, sequence=1)
+        assert caught.value.message_dict["code"] == [
+            "Match code 'RL#1:01' is held by a Rescue run of this tournament."
+        ]
+
     def test_round_must_belong_to_the_runs_stage(self):
         stage = _run_stage()
         other_round = RescueRoundFactory(stage=_run_stage(stage.league.tournament))

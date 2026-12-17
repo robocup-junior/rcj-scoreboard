@@ -642,7 +642,10 @@ class Match(models.Model):
                 err("stage_round", "stage_round must belong to the same stage as the match.")
 
     def _record_code_uniqueness(self, err, stage):
-        """Codes are unique per tournament (a database constraint too); this names the field."""
+        """Codes are unique per tournament (a database constraint too); this names the field.
+
+        Rescue runs share the code space: a run keeps the code it was printed with when its
+        league is renamed, so a league that takes the old code next must not reuse it."""
         code = self.code or self._generate_code()
         qs = type(self)._base_manager.filter(
             stage__league__tournament_id=stage.league.tournament_id, code=code
@@ -651,6 +654,11 @@ class Match(models.Model):
             qs = qs.exclude(pk=self.pk)
         if qs.exists():
             err("code", f"Match code {code!r} already exists in this tournament.")
+            return
+        from rescue.models import RescueRun
+
+        if RescueRun.objects.filter(tournament_id=stage.league.tournament_id, code=code).exists():
+            err("code", f"Match code {code!r} is held by a Rescue run of this tournament.")
 
     def _record_number_uniqueness(self, err, stage):
         """Numbers are unique per tournament (a database constraint too); this names the field."""
