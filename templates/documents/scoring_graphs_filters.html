@@ -1,0 +1,9 @@
+{% load picklist_tags %}{# The filters of the site library of scoring graphs, inside templates/_saved_filter_bar.html. #}
+<div>
+  <span class="fbar-label">League</span>
+  {% picklist "catalog" catalog_choices selected=selected_catalog popover="Leagues" noun="leagues selected" id="scoring-graphs-league" %}
+</div>
+<div>
+  <label for="f-scoring-graph-q">Name</label>
+  <input class="form-control form-control-sm{% if state.values.q %} set{% endif %}" id="f-scoring-graph-q" type="search" name="q" value="{{ state.values.q }}" placeholder="Search by name" autocomplete="off">
+</div>

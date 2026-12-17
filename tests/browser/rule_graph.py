@@ -84,6 +84,17 @@ def stripped(draft: dict) -> dict:
     return draft
 
 
+def palette_row(page, label: str):
+    """The palette button of a node type: every kind is always on show."""
+    return page.locator("[data-rg-palette]").get_by_role("button", name=label, exact=True)
+
+
+def add_from_palette(page, label: str) -> str:
+    """Add a node of the type called ``label`` from the palette; returns the new node's id."""
+    palette_row(page, label).click()
+    return graph(page)["nodes"][-1]["id"]
+
+
 def node(node_id: str):
     """A node's element; ids may hold a dot, which a #id selector cannot."""
     return f'[id="rg-node-{node_id}"]'
