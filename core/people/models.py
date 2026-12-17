@@ -374,8 +374,11 @@ class Person(models.Model):
     dietary_note = models.CharField(
         "Other dietary requirements", max_length=200, blank=True, default=""
     )
+    # db_default: the previous release, which doesn't know these columns, can still add
+    # people after a rollback (docs/deploy.md).
     registration_support = models.BooleanField(
         default=False,
+        db_default=False,
         help_text=(
             "They asked for help with their RoboCup registration in Cvent (international "
             "tournaments only, core.people.registration)."
@@ -383,6 +386,7 @@ class Person(models.Model):
     )
     symposium_attending = models.BooleanField(
         default=False,
+        db_default=False,
         help_text="They said they will attend the RoboCup Symposium (international tournaments).",
     )
     application_note = models.TextField(
