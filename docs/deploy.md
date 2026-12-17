@@ -177,13 +177,15 @@ stay as they are (AGENTS.md § Migrations).
 
 Migration core `0010_registration` adds the `core_registrationcase` table and two columns on
 `core_person` (`registration_support`, `symposium_attending`). Both columns default to false in
-the database, so the previous version can still add people after a rollback.
+the database, so code that does not know them can still add people.
 
-To go back: the old code leaves the table in place, and a person with a Cvent case then cannot be
-deleted, nor their application or their tournament (the database refuses because of the case's
-row). Before deploying the revert, run `docker exec <web> python manage.py migrate core
-0009_onsite` on the new release. It drops the table with the cases and the two columns with the
-volunteers' answers.
+To go back, roll forward (AGENTS.md § Migrations). The revert PR restores the old code and adds a
+core migration that drops the table and the two columns; `makemigrations core` on the restored
+models writes it. The deploy's `migrate` runs it before gunicorn starts, and it deletes the cases
+and the volunteers' two answers. Do not revert without that migration. Django deletes a person's
+case in Python (`on_delete=CASCADE`), and the foreign key in the database has no `ON DELETE`, so
+the old code, which does not know about cases, cannot delete a person who has one, nor their
+application or their tournament.
 
 ## Notes for the backups release (#644)
 

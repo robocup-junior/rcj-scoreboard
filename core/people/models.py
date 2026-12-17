@@ -374,8 +374,8 @@ class Person(models.Model):
     dietary_note = models.CharField(
         "Other dietary requirements", max_length=200, blank=True, default=""
     )
-    # db_default: the previous release, which doesn't know these columns, can still add
-    # people after a rollback (docs/deploy.md).
+    # db_default: code that doesn't know these columns (the previous release) can still add
+    # people (docs/deploy.md).
     registration_support = models.BooleanField(
         default=False,
         db_default=False,
