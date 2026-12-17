@@ -236,9 +236,12 @@ def notify_grant(recipient, tournament, roles) -> None:
 
 
 def acceptance_mails(person, roles) -> list[OutboundEmail]:
-    """The unsaved mails for an accepted application: the texts of the ``roles`` newly given
-    with it, or the ``accepted`` text when none was."""
-    if roles:
+    """A plain referee role the applicant offered to take needs only the acceptance text.
+    An explicit briefing or any other grant takes precedence."""
+    if roles and (
+        any(role.acceptance_template_id or not role.is_referee for role in roles)
+        or not person.offers_to_referee
+    ):
         return grant_mails(person, person.tournament, roles)
     return [
         volunteer_mail(person.tournament, Purpose.ACCEPTED, to=address(person), applicant=person)
