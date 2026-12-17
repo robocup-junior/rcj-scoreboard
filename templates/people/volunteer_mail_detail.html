@@ -15,9 +15,9 @@
     <dt class="col-sm-2">State</dt>
     <dd class="col-sm-10"><span class="pill {{ email.pill_class }}">{{ email.get_status_display|lower }}</span>{% if email.reason %} <small class="text-muted">{{ email.reason }}</small>{% endif %}</dd>
     <dt class="col-sm-2">Written</dt>
-    <dd class="col-sm-10">{{ email.created_at|date:"j M Y, H:i" }}</dd>
+    <dd class="col-sm-10">{{ email.created_at|date:"j M Y, H:i T" }}</dd>
     <dt class="col-sm-2">Sent</dt>
-    <dd class="col-sm-10">{{ email.sent_at|date:"j M Y, H:i"|default:"—" }}</dd>
+    <dd class="col-sm-10">{{ email.sent_at|date:"j M Y, H:i T"|default:"—" }}</dd>
   </dl>
 {% endcard %}
 {% card title="Text" %}

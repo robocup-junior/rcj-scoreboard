@@ -16,6 +16,7 @@ from core.models import Qualification
 from core.people.qualification_service import apply_level_changes, held_or_asked
 from core.views.people import _SetupDeleteMixin, _SetupFormMixin, _SetupObjectMixin
 from core.views.role_gates import RoleEditGate
+from core.views.role_tabs import RolesTabsMixin
 from core.web.crud import ConfirmDeleteView
 
 
@@ -31,8 +32,9 @@ class _QualificationMixin(RoleEditGate, _SetupObjectMixin):
         return self.url("tournament:qualifications")
 
 
-class QualificationsView(_QualificationMixin, TemplateView):
+class QualificationsView(_QualificationMixin, RolesTabsMixin, TemplateView):
     template_name = "people/qualifications.html"
+    active_tab = "qualifications"
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)

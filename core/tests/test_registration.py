@@ -1,6 +1,6 @@
 """Cvent system registration (Shape 7, ``core.people.registration``): who is in the Cvent file and
 in which columns, the button that records the file was sent, marking someone registered with
-the saved text, the checklist step and the form's two questions."""
+the saved text, the checklist step, the form's two questions and the way back from a revert."""
 
 import csv
 import io
@@ -9,6 +9,8 @@ import re
 import pytest
 from django.contrib.messages import get_messages
 from django.core import mail
+from django.db import IntegrityError, connection
+from django.db.migrations.executor import MigrationExecutor
 from django.urls import reverse
 
 from core.forms.join import REGISTRATION_FIELDS
@@ -412,3 +414,31 @@ def test_a_join_link_keeps_an_accepted_volunteers_answers(client, auto):
     assert sent.status_code == 302
     person.refresh_from_db()
     assert (person.registration_support, person.symposium_attending) == (True, True)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_the_roll_forward_revert_lets_the_old_code_delete_a_person_with_a_case(tour):
+    """The way back is a migration that drops what ``0011_registration`` added (docs/deploy.md),
+    the same schema change as unapplying it. Before it, the old code, which does not know about
+    cases, cannot delete a person who has one: Django cascades in Python, and the foreign key in
+    the database has no ``ON DELETE``. After it, the delete goes through.
+
+    Slow (real transactions, core migrated back and forth): it checks the schema on a database
+    with rows, as a deploy does."""
+    person = _accepted(tour)
+    RegistrationCase.objects.create(person=person)
+    latest = MigrationExecutor(connection).loader.graph.leaf_nodes("core")
+    before = [("core", "0010_onsite")]
+
+    def old_person():
+        apps = MigrationExecutor(connection).loader.project_state(before).apps
+        return apps.get_model("core", "Person").objects.filter(pk=person.pk)
+
+    with pytest.raises(IntegrityError):
+        old_person().delete()
+    try:
+        MigrationExecutor(connection).migrate(before)
+        old_person().delete()
+        assert not old_person().exists()
+    finally:
+        MigrationExecutor(connection).migrate(latest)

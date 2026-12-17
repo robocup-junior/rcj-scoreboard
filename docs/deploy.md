@@ -178,17 +178,23 @@ Some of the release notes below say a change lives in core `0001_initial` until 
 That was the old practice. Now a PR with model changes adds one new migration per app, and migrations on `main`
 stay as they are (AGENTS.md § Migrations).
 
-## Notes for the Cvent registration release (Shape 7)
+## Notes for the Cvent registration release (Prehistoriq shape 7)
 
-Migration core `0010_registration` adds the `core_registrationcase` table and two columns on
-`core_person` (`registration_support`, `symposium_attending`). Both columns default to false in
-the database, so the previous version can still add people after a rollback.
+This release tracks where an accepted volunteer of an international tournament stands with their
+RoboCup registration in Cvent, one registration case per volunteer. Migration core
+`0011_registration` adds the `core_registrationcase` table and two columns on `core_person`
+(`registration_support`, `symposium_attending`). Both columns default to false in the database,
+so code that does not know them can still add people.
 
-To go back: the old code leaves the table in place, and a person with a Cvent case then cannot be
-deleted, nor their application or their tournament (the database refuses because of the case's
-row). Before deploying the revert, run `docker exec <web> python manage.py migrate core
-0009_onsite` on the new release. It drops the table with the cases and the two columns with the
-volunteers' answers.
+To go back, roll forward (AGENTS.md § Migrations). A revert PR restores the old code and adds a
+core migration that drops the table and the two columns; `makemigrations core` on the restored
+models writes it. The `migrate` that `scripts/start-web.sh` runs at container start applies it
+before gunicorn starts, and it deletes the registration cases (rows in `core_registrationcase`)
+and the volunteers' answers in `registration_support` and `symposium_attending`. Do not revert
+without that migration. Django deletes a person's registration case in Python
+(`on_delete=CASCADE`), and the foreign key in the database has no `ON DELETE`, so the code from
+before this release, which does not know about registration cases, cannot delete a person who has
+one, nor delete their volunteer application or the tournament they belong to.
 
 ## Notes for the backups release (#644)
 
@@ -532,9 +538,9 @@ pytest once with `--create-db`.
   longer public after deploy: the committee ticks the rounds to publish on the Ranking page's
   Runs tab and publishes the Overall ranking on its Overall tab.
 
-## Notes for the volunteer to-dos release (#721, migration core 0011)
+## Notes for the volunteer to-dos release (#721, migration core 0012)
 
-- **Deploy:** core `0011` adds the response times, the skip notes, the change times and the
+- **Deploy:** core `0012` adds the response times, the skip notes, the change times and the
   enquiry assignment times. It dates the enquiries assigned before the deploy to the deploy, so
   the timed work frees only those whose reply falls due after it.
 - **Revert:** keep this release's `templates/enquiries/detail.html` in the revert. The timed work
@@ -550,8 +556,22 @@ pytest once with `--create-db`.
   ```
 
   To drop the columns as well, run `docker exec <web> python manage.py migrate core
-  0010_registration` on this release's image before the revert is deployed. That loses the
+  0011_registration` on this release's image before the revert is deployed. That loses the
   skip notes, the change times and the response times; the previous version reads none of them.
+
+## Notes for the volunteer applications release (migration core 0007)
+
+- **Mail:** volunteers get mail when they apply, are accepted, are rejected or get a role,
+  and approvers get a daily digest. Going back does not recall mail already sent.
+- **Going back:** roll forward, as AGENTS.md § Migrations says. A revert PR restores the old
+  code and adds one core migration. `makemigrations` writes the drop of what `0007` added (the
+  approval groups, group members, comments, decisions and drafts tables, and the new columns on
+  person, role and tournament). Add by hand, as its first operation, a `RunPython` step that
+  moves every Held person back to Waiting (`held` to `applied`) and writes its audit entry.
+  Container-start `migrate` applies it. The revert loses what those tables and columns hold:
+  approval groups and their members, comments, decisions, drafts, the late flag on each person
+  and each tournament's approval settings. Mail templates with the new purposes and outbound
+  mail of kind `volunteer` stay in the database, with values the old code does not list.
 
 ## Prometheus metrics
 

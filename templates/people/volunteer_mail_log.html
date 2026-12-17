@@ -25,7 +25,7 @@
     <tbody>
       {% for email in emails %}
         <tr>
-          <td class="stack-title">{% firstof email.sent_at|date:"j M, H:i" email.created_at|date:"j M, H:i" %}</td>
+          <td class="stack-title">{% firstof email.sent_at|date:"j M, H:i T" email.created_at|date:"j M, H:i T" %}</td>
           <td data-label="To">{{ email.to_email }}</td>
           <td data-label="Kind">{{ email.kind_label|default:"—" }}</td>
           <td data-label="Subject">{{ email.subject }}</td>

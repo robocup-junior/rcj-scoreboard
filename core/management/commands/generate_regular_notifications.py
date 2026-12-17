@@ -38,15 +38,16 @@ logger = logging.getLogger(__name__)
 
 def run_timed_work(tournament, now) -> None:
     """One pass over ``tournament`` (locked by the caller) as of ``now``. Holds expire first, so
-    the digest no longer counts them."""
+    the digest no longer counts them. The digest day is stamped only when a digest was queued,
+    so the activity log records only days one went out, and an application that arrives later
+    on a quiet day still gets one."""
     for decision, roles in expire_holds(tournament, now):
         for n, mail in enumerate(acceptance_mails(decision.person, roles)):
             mail.dedupe_key = f"hold-expired:{decision.pk}:{n}"
             queue(mail)
     settle_changes(tournament, now)
     today = timezone.localdate(now, timezone=tournament_tz(tournament))
-    if tournament.pending_digest_sent_on != today:
-        queue_pending_digest(tournament, now)
+    if tournament.pending_digest_sent_on != today and queue_pending_digest(tournament, now):
         tournament.pending_digest_sent_on = today
         tournament.save(update_fields=["pending_digest_sent_on"])
     remind_due_drafts(tournament, now)

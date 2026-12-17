@@ -66,6 +66,7 @@ READ_ONLY = frozenset(
         "tournament:qualifications",
         "tournament:onsite_catering",  # the caterer's counts
         "tournament:badge_sample",
+        "tournament:show_display",
         "soccer:match_entry_row",
         "soccer:referee_plan_preview",
         "tournament:referee_detail",  # forwards to the person's page, or the read-only page
@@ -139,6 +140,7 @@ READ_ONLY = frozenset(
         "tournament:team_import_example",
         "tournament:referee_import_template",
         "tournament:roles",
+        "tournament:role_permissions",
         "tournament:applications",
         "tournament:applications_approved",
         "tournament:applications_declined",
@@ -190,6 +192,7 @@ LOCKED = frozenset(
         "tournament:accommodation_blocks",
         "tournament:accommodation_confirm",
         "tournament:volunteer_accommodation",
+        "tournament:screen_ready_public",
         "tournament:screen_create",
         "tournament:screen_edit",
         "tournament:screen_delete",

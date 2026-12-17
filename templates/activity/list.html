@@ -43,7 +43,7 @@
           <td class="stack-title">{{ row.kind|capfirst }} <span>{{ row.entry.object_repr }}</span> <span class="pill {{ row.action.1 }}">{{ row.action.0 }}</span>{% if row.removed_with %} <span class="small text-muted text-nowrap">{{ row.removed_with }}</span>{% endif %}</td>
           <td data-label="Change"><span class="activity-change">
             {% if row.digests|length > 1 %}
-              <details class="row-disclosure" data-digest-run><summary>{{ digest_label }}, {{ row.digests|length }} times</summary>{% for entry in row.digests %}<span class="mono text-nowrap">{{ entry.timestamp|date:"D j M H:i" }}</span>{% if not forloop.last %}, {% endif %}{% endfor %}</details>
+              <details class="row-disclosure" data-digest-run><summary>{{ digest_label }}, {{ row.digests|length }} times</summary>{% for entry in row.digests %}<span class="mono text-nowrap">{{ entry.timestamp|date:"D j M H:i T" }}</span>{% if not forloop.last %}, {% endif %}{% endfor %}</details>
             {% elif row.digests %}
               {{ digest_label }}
             {% elif row.entry.action == 1 and row.changes %}

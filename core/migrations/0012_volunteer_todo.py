@@ -18,7 +18,7 @@ def date_earlier_assignments(apps, schema_editor):
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("core", "0010_registration"),
+        ("core", "0011_registration"),
     ]
 
     operations = [
