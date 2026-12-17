@@ -53,30 +53,34 @@ def parse_changelog(text: str) -> tuple[Release, ...]:
     section: dict | None = None
     entry_lines: list[str] | None = None
 
-    def close_entry(line_no: int) -> None:
+    def close_entry() -> None:
         nonlocal entry_lines
         if entry_lines is None:
             return
-        if not entry_lines:
-            raise ValueError(f"line {line_no}: entry has no text")
-        if section is None:
-            raise ValueError(f"line {line_no}: entry outside a section")
+        assert section is not None
         section["entries"].append(Entry(html=_MARKDOWN.renderInline(" ".join(entry_lines))))
         entry_lines = None
+
+    def close_section(line_no: int, *, end_release: bool = False) -> None:
+        close_entry()
+        if section is not None and not section["entries"]:
+            raise ValueError(f"line {line_no}: category has no entries")
+        if end_release and current is not None and not current:
+            raise ValueError(f"line {line_no}: release has no categories")
 
     lines = text.splitlines()
     for line_no, raw in enumerate(lines, start=1):
         line = raw.strip()
         if not line:
-            close_entry(line_no)
+            close_entry()
             continue
         if line.startswith("# "):
-            close_entry(line_no)
+            close_entry()
             if releases:
                 raise ValueError(f"line {line_no}: document title after a release")
             continue
         if match := _DATE_LINE.match(line):
-            close_entry(line_no)
+            close_section(line_no, end_release=True)
             try:
                 day = date.fromisoformat(match.group(1))
             except ValueError as exc:
@@ -90,7 +94,7 @@ def parse_changelog(text: str) -> tuple[Release, ...]:
         if line.startswith("## "):
             raise ValueError(f"line {line_no}: expected '## YYYY-MM-DD', got {line!r}")
         if match := _CATEGORY_LINE.match(line):
-            close_entry(line_no)
+            close_section(line_no)
             if current is None:
                 raise ValueError(f"line {line_no}: section before the first release")
             title = match.group(1)
@@ -100,23 +104,23 @@ def parse_changelog(text: str) -> tuple[Release, ...]:
             section = {"title": title, "kind": kind, "entries": []}
             current.append(section)
             continue
-        if line.startswith("### "):
-            raise ValueError(f"line {line_no}: empty category heading")
+        if line.startswith("#") and not line.strip("#"):
+            raise ValueError(f"line {line_no}: empty heading")
         if line.startswith("#### "):
             raise ValueError(f"line {line_no}: headings deeper than ### are not supported")
         if match := _ENTRY_LINE.match(line):
-            close_entry(line_no)
+            close_entry()
             if section is None:
                 raise ValueError(f"line {line_no}: entry outside a section")
             entry_lines = [match.group(1)]
             continue
-        if line.startswith(("-", "*", "+")) and len(line) > 1 and line[1].isspace():
-            raise ValueError(f"line {line_no}: use '- ' for entries")
+        if line[0] in "-*+" and (len(line) == 1 or line[1].isspace()):
+            raise ValueError(f"line {line_no}: expected '- ' followed by entry text")
         if entry_lines is not None:
             entry_lines.append(line)
             continue
         raise ValueError(f"line {line_no}: unexpected text {line!r}")
-    close_entry(len(lines) or 1)
+    close_section(len(lines) or 1, end_release=True)
 
     if not releases:
         return ()
