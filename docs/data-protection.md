@@ -194,8 +194,11 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     stay until the tournament is deleted. No automatic deletion yet.
   - *Audit log:* the sender's name, address and subject are masked; the text of a message is
     never logged.
-  - *The mailbox's password* is a deployment setting (`ENQUIRY_MAILBOXES`). It is not in the
-    database, the audit log or any page.
+  - *Mailbox access:* the server operator names the tournaments that may use each address in
+    `ENQUIRY_MAILBOXES`. Only those tournaments can choose or share the inbox. The password
+    stays in the deployment settings. It is not in the database, the audit log or any page.
+    To avoid importing the same message twice, the app keeps its Message-ID or, if missing,
+    its IMAP UID with a hash that identifies the mailbox and folder generation.
 
 - **Volunteer privacy notice and the two opt-in boxes** (#692, proposed 2026-12-14; archive
   blanking, the start from earlier answers, the notice draft and who must tick it decided by
@@ -241,8 +244,9 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   - *The next tournament:* the answers are stored per tournament. A volunteer's first form
     at another tournament starts with the boxes as they answered them last (the record whose
     answers changed last, where withdrawing a box is a change); they can change them before
-    sending, and the answer is stored for that tournament only. A saved draft starts from its
-    own boxes.
+    sending, and the answer is stored for that tournament only. Leaving both boxes clear
+    on the first submission counts as an answer even if there is no notice. A saved draft
+    starts from its own boxes.
   - *"Notify me" is a record only:* nobody can read a list of these people or write to them
     yet (see Open).
   - *Minors:* no guardian step; the organizers review each application. The age field allows
@@ -258,7 +262,8 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     A tournament's organizers may replace it with their own text
     (Volunteer applications, Settings). A blank site text with no tournament text means no
     notice is shown and none is confirmed.
-  - *A changed notice:* nobody is blocked. The volunteer's page "Your data" and their
+  - *A changed notice:* nobody is blocked. Volunteers can read the exact text they confirmed
+    under "What is recorded" on "Your data". That page and their
     checklist say that the text changed since they confirmed it, and they can confirm the new
     one there. An organizer can send one e-mail about it (Volunteer applications, Settings,
     with the number of recipients shown before sending; the owner decided this 2026-12-15): to

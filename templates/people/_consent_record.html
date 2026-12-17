@@ -9,15 +9,19 @@
     <dt>Privacy notice</dt>
     <dd data-consent="notice">
       {% if consent.notice %}
-        confirmed on {{ consent.notice_at|date:"j M Y, H:i" }} (the text of {{ consent.notice.created_at|date:"j M Y" }})
+        confirmed on {{ consent.notice_at|date:"j M Y, H:i T" }}
         {% if consent.newer %}<span class="pill warn">newer text not confirmed</span>{% endif %}
+        <details>
+          <summary>Confirmed notice #{{ consent.notice.pk }} ({{ consent.notice.created_at|date:"j M Y, H:i T" }})</summary>
+          <div class="border rounded p-2 text-break">{{ consent.notice.body|linebreaksbr }}</div>
+        </details>
       {% else %}
         not confirmed
       {% endif %}
     </dd>
     {% for label, since in consent.boxes %}
       <dt>{{ label }}</dt>
-      <dd data-consent="box">{% if since %}yes, since {{ since|date:"j M Y, H:i" }}{% else %}no{% endif %}</dd>
+      <dd data-consent="box">{% if since %}yes, since {{ since|date:"j M Y, H:i T" }}{% else %}no{% endif %}</dd>
     {% endfor %}
   </dl>
   {% endtimezone %}

@@ -22,6 +22,7 @@ from core.people.onsite import (
     give_voucher,
     load_bundled,
     next_position,
+    no_show_ids,
     no_show_offered,
     pick_day,
     points_of_day,
@@ -82,9 +83,10 @@ def onsite_context(view) -> dict:
     tournament, request = view.tournament, view.request
     day = pick_day(tournament, request.GET.get("day"))
     points = points_of_day(tournament, day)
+    desk = registration_desk(tournament)
     rows = []
     if tournament.checkin_enabled or tournament.vouchers_enabled:
-        rows = desk_rows(tournament, points, day)
+        rows = desk_rows(tournament, points, day, desk=desk)
     names = {  # the e-mail tells two of the same name apart
         str(row.person.pk): f"{row.person.full_name} ({row.person.email})" for row in rows
     }
@@ -115,7 +117,7 @@ def onsite_context(view) -> dict:
     ]
     show_texts = {key: label for key, (label, _) in SHOW.items()}
     leagues = tournament.leagues.order_by("order", "abbrev")
-    desk = registration_desk(tournament)
+    offer = no_show_offered(tournament)
     bar = filter_bar_context(
         spec,
         state,
@@ -144,7 +146,8 @@ def onsite_context(view) -> dict:
             for i, point in enumerate(points)
         ],
         "vouchers": sum(row.voucher is not None for row in rows),
-        "no_show_offered": no_show_offered(tournament),
+        "no_show_offered": offer,
+        "no_show_ids": no_show_ids(shown) if offer else set(),
     }
 
 
@@ -174,8 +177,8 @@ class OnsiteDeskView(TournamentLockedPostMixin, _OnsiteMixin, View):
         tournament = self.tournament
         post = request.POST
         action = post.get("action")
-        person = Person.objects.filter(
-            tournament=tournament, status=Person.Status.APPROVED, pk=_int(post.get("person"))
+        person = tournament.people.filter(
+            status=Person.Status.APPROVED, pk=_int(post.get("person"))
         ).first()
         point = None
         if tournament.checkin_enabled:
@@ -201,7 +204,7 @@ class OnsiteDeskView(TournamentLockedPostMixin, _OnsiteMixin, View):
             elif action in ("voucher", "undo_voucher") and not tournament.vouchers_enabled:
                 messages.error(request, "Food vouchers are off for this tournament.")
             elif action == "voucher":
-                give_voucher(person, day, request.user, desk=registration_desk(tournament))
+                give_voucher(person, day, request.user)
                 messages.success(request, f"{name} got the voucher of {day_label(day)}.")
             elif action == "undo_voucher":
                 if take_voucher_back(person, day):

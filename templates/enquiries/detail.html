@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load static %}
 {# One enquiry (core.enquiries.views.EnquiryDetailView). Every text a person wrote is shown as text (escaped, line breaks kept), never as HTML: an e-mail is not trusted. #}
 
 {% block title %}{{ enquiry.subject }} · Enquiries · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
@@ -37,7 +38,7 @@
       <dt class="col-sm-3">Assigned to</dt>
       <dd class="col-sm-9">{% if enquiry.assignee %}{{ enquiry.assignee.get_full_name|default:enquiry.assignee.email }}{% else %}Nobody{% endif %}</dd>
       <dt class="col-sm-3">Opened</dt>
-      <dd class="col-sm-9">{{ enquiry.created_at|date:"j M Y, H:i" }}, {{ enquiry.get_source_display|lower }}</dd>
+      <dd class="col-sm-9">{{ enquiry.created_at|date:"j M Y, H:i T" }}, {{ enquiry.get_source_display|lower }}</dd>
     </dl>
   </div>
 </div>
@@ -52,13 +53,13 @@
           <span class="pill mute">{% if message.by_email %}e-mail in{% elif enquiry.source == "question" %}from the checklist{% else %}from the contact form{% endif %}</span>
         {% elif message.kind == "out" %}
           <strong>{{ message.author.get_full_name|default:message.author.email|default:"Staff" }}</strong>
-          {% if message.outbound and message.outbound.status == "error" %}<span class="pill danger">reply, not sent</span>{% elif message.outbound and message.outbound.status == "sending" or message.outbound.status == "queued" %}<span class="pill mute">reply, being sent</span>{% else %}<span class="pill ok">reply by e-mail</span>{% endif %}
+          {% if message.outbound.status == "error" or message.outbound.status == "dropped" %}<span class="pill danger">reply, not sent</span>{% elif message.outbound and message.outbound.status == "sending" or message.outbound.status == "queued" %}<span class="pill mute">reply, being sent</span>{% else %}<span class="pill ok">reply by e-mail</span>{% endif %}
         {% else %}
           <strong>{{ message.author.get_full_name|default:message.author.email|default:"Staff" }}</strong>
           <span class="pill warn">staff note, not sent</span>
         {% endif %}
         {% if message.attachments_dropped %}<span class="pill warn">{{ message.attachments_dropped }} attachment{{ message.attachments_dropped|pluralize }} not kept</span>{% endif %}
-        <span class="muted">{{ message.created_at|date:"j M Y, H:i" }}</span>
+        <span class="muted">{{ message.created_at|date:"j M Y, H:i T" }}</span>
       </p>
       <p class="mb-0">{{ message.body|linebreaksbr }}</p>
     </div>
@@ -101,9 +102,11 @@
           {% csrf_token %}
           {% include "_error_summary.html" with form=update_form %}
           {% include "tournament/_form_field.html" with field=update_form.status %}
-          {% include "tournament/_form_field.html" with field=update_form.assignee %}
           {% include "tournament/_form_field.html" with field=update_form.category %}
           {% include "tournament/_form_field.html" with field=update_form.sport %}
+          {% include "tournament/_form_field.html" with field=update_form.assignee %}
+          {{ update_form.assignee_scopes|json_script:"assignee-scopes" }}
+          <script src="{% static 'js/enquiry_assignment.js' %}" defer></script>
           <p class="form-text">A league enquiry is seen by the people who manage volunteers in that league, and by the organizers. A volunteer's question is seen by everyone who manages volunteers.</p>
           <button type="submit" name="action" value="update" class="btn btn-primary">Save</button>
         </form>

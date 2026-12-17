@@ -10,6 +10,7 @@ keyword of our own or a folder is not there on each of them. The command reads t
 e-mails without the flag, so it skips an unread e-mail a person flagged by hand as well.
 """
 
+import hashlib
 import imaplib
 import ssl
 from contextlib import contextmanager, suppress
@@ -30,8 +31,18 @@ class MailboxError(Exception):
 class Mailbox:
     """An open, signed-in mailbox."""
 
-    def __init__(self, connection):
+    def __init__(self, connection, account: Account):
         self._connection = connection
+        _, data = connection.response("UIDVALIDITY")
+        if not data or not data[0] or not data[0].isdigit():
+            raise MailboxError("The mailbox did not supply a valid UIDVALIDITY.")
+        # UIDs are unique only within this mailbox, folder and generation. Never store the
+        # sign-in, and keep the key outside the syntax of a Message-ID that we might send.
+        scope = (account.address, account.host, account.port, account.user, account.folder, data[0])
+        self._scope = hashlib.sha256(repr(scope).encode()).hexdigest()
+
+    def uid_key(self, uid: str) -> str:
+        return f"imap:{self._scope}:{uid}"
 
     def _search(self, *criteria: str) -> list[bytes]:
         status, data = self._connection.uid("SEARCH", None, *criteria)
@@ -66,8 +77,9 @@ class Mailbox:
             )
         return found
 
-    def mark_read(self, uid: str) -> None:
-        self._connection.uid("STORE", uid, "+FLAGS", "(\\Seen)")
+    def mark_read(self, uid: str) -> bool:
+        status, _ = self._connection.uid("STORE", uid, "+FLAGS", "(\\Seen)")
+        return status == "OK"
 
     def set_aside(self, uid: str) -> bool:
         """Flag the e-mail so that later runs skip it. It stays unread. False when the mailbox
@@ -86,7 +98,7 @@ def open_mailbox(account: Account):
             account.host, account.port, ssl_context=ssl.create_default_context(), timeout=TIMEOUT
         )
     except OSError, imaplib.IMAP4.error:
-        raise MailboxError(f"Could not reach the e-mail server {account.host}.") from None
+        raise MailboxError("Could not reach the e-mail server.") from None
     try:
         try:
             connection.login(account.user, account.password)
@@ -97,9 +109,9 @@ def open_mailbox(account: Account):
         except OSError, imaplib.IMAP4.error:
             status = "NO"
         if status != "OK":
-            raise MailboxError(f"The mailbox has no folder {account.folder}.")
+            raise MailboxError("The configured folder could not be opened.")
         try:
-            yield Mailbox(connection)
+            yield Mailbox(connection, account)
         except OSError, imaplib.IMAP4.error:
             raise MailboxError("The e-mail server stopped answering.") from None
     finally:
