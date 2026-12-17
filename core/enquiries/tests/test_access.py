@@ -207,9 +207,24 @@ def test_handing_an_enquiry_to_another_league_needs_an_assignee_there(
     assert "does not see this enquiry" in page.content.decode()
     enquiry.refresh_from_db()
     assert (enquiry.sport, enquiry.assignee) == ("soccer", keeper)
-    soccer.post(detail, post | {"assignee": ""})
+    recipient = make_caller("rescue.committee", tournament)
+    soccer.post(detail, post | {"assignee": recipient.pk})
     enquiry.refresh_from_db()
-    assert (enquiry.sport, enquiry.assignee) == ("rescue", None)
+    assert (enquiry.sport, enquiry.assignee) == ("rescue", recipient)
+
+
+def test_the_newest_enquiries_make_the_cut_even_when_message_times_tie(
+    host_client, tournament, enquiries, monkeypatch
+):
+    monkeypatch.setattr("core.enquiries.views.PAGE", 2)
+    first, second = enquiries["soccer"], enquiries["rescue"]
+    for enquiry in (first, second, enquiries["question"]):
+        enquiry.last_message_at = enquiries["question"].last_message_at
+        enquiry.save(update_fields=["last_message_at"])
+
+    page = host_client.get(_url("mail_enquiries", tournament))
+
+    assert page.context["enquiries"] == [enquiries["question"], second]
 
 
 def test_a_staff_note_is_kept_and_never_sent(host_client, host, tournament, enquiries):
