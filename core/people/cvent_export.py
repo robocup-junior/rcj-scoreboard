@@ -42,7 +42,6 @@ NO_LEAGUE = "RoboCupJunior"
 CVENT_STATUS = {
     RegistrationCase.State.REQUESTED: "Pending",
     RegistrationCase.State.SENT: "Processing",
-    RegistrationCase.State.REGISTERED: "Confirmed",
 }
 #: Where Cvent's country name differs from the one the site shows (the volunteer manager's
 #: ``rename_countries_to_cvent.sql``).

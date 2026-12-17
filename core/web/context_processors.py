@@ -26,7 +26,7 @@ from core.models import (
 from core.people.applications import decidable_count
 from core.people.approval_models import ApprovalMode
 from core.people.models import Person
-from core.people.registration import on_international_side
+from core.people.registration import works_cases
 from core.people.role_edit import is_junior_exec, opens_roles_page
 from core.people.service import role_names
 from core.roles import Cap
@@ -384,8 +384,10 @@ def _tournament_context(user, slug, is_region_admin, request, match):
             and is_junior_exec(user, tournament_id),
             on_site=any(on_site),
             on_site_view=request.GET.get("view") == "onsite",
-            registration=approval_mode == ApprovalMode.INTERNATIONAL
-            and on_international_side(user, tournament_id),
+            # The page's own rule, on the mode loaded above: a regular tournament needs no lookup.
+            registration=works_cases(
+                user, Tournament(pk=tournament_id, approval_mode=approval_mode)
+            ),
         ),
         "nav_application_count": application_count,
         # Sport-wide: a committee member has the results desk before the first soccer league
