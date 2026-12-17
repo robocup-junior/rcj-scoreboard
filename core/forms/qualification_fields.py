@@ -66,8 +66,7 @@ class QualificationFieldsMixin:
     qualification_names: list[str]
 
     def add_qualification_fields(self, tournament, person=None, *, changes_only=False) -> None:
-        """Applications post the values shown when the page opened alongside the edits.
-        The organizer's person form checks its own ``shown_details`` token instead."""
+        """Applications post the values shown when the page opened alongside the edits."""
         self.custom_qualifications = list(tournament.qualifications.filter(person_field=""))
         stored = initial_values(person) if person is not None and person.pk else {}
         self.qualification_names = []
