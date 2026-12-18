@@ -1,5 +1,5 @@
-"""The previous release still runs against the database after ``0015_artwork_files``: while a
-deploy or a rollback runs, it writes the artwork blob columns and leaves the file columns 0015
+"""The previous release still runs against the database after ``0014_artwork_files``: while a
+deploy or a rollback runs, it writes the artwork blob columns and leaves the file columns 0014
 adds out of its INSERT (AGENTS.md § Migrations)."""
 
 from importlib import import_module
@@ -13,14 +13,14 @@ from core.tests.factories import TournamentFactory
 
 ADDED = [
     op
-    for op in import_module("core.migrations.0015_artwork_files").Migration.operations
+    for op in import_module("core.migrations.0014_artwork_files").Migration.operations
     if isinstance(op, AddField)
 ]
 
 
 def _insert_copy(model, blob, pk, replace):
     """Copy row ``pk`` of ``model`` with a raw INSERT of the previous release's columns: the
-    ``blob`` column, not the file columns 0015 adds; ``replace`` maps a column to the SQL that
+    ``blob`` column, not the file columns 0014 adds; ``replace`` maps a column to the SQL that
     keeps it unique."""
     added = {op.name for op in ADDED if op.model_name == model._meta.model_name}
     fields = [f for f in model._meta.concrete_fields if f.column in added]
