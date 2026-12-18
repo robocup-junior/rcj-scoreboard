@@ -28,7 +28,7 @@ EXEMPT_DATA_MIGRATIONS = {
         "seeds the site-wide system mail templates of a new database (tournament=None: no "
         "tournament to log against) and builds two indexes"
     ),
-    "core/migrations/0010_volunteer_todo.py": (
+    "core/migrations/0012_volunteer_todo.py": (
         "dates the enquiries assigned before it to the migration in the new assigned_at, which "
         "no page shows"
     ),

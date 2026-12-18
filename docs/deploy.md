@@ -532,15 +532,15 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   and each tournament's approval settings. Mail templates with the new purposes and outbound
   mail of kind `volunteer` stay in the database, with values the old code does not list.
 
-## Notes for the volunteer to-dos release (#723, migration core 0010)
+## Notes for the volunteer to-dos release (#723, migration core 0012)
 
-- **Deploy:** core `0010` adds response times, skip notes and timestamps for changes and
+- **Deploy:** core `0012_volunteer_todo` adds response times, skip notes and timestamps for changes and
   assignments. It dates existing assignments to the deploy. The scheduled job releases an
   assignment only if the reply falls due after that time.
 - **Going back:** roll forward (AGENTS.md § Migrations). A revert PR restores the old code but
   keeps this release's `templates/enquiries/detail.html`: the scheduled job writes staff notes
   without an author, and the previous template fails on those notes. The revert also adds a
-  core migration that drops the columns `0010` adds; `makemigrations core` on the restored
+  core migration that drops the columns `0012_volunteer_todo` adds; `makemigrations core` on the restored
   models writes it. The `migrate` that `scripts/start-web.sh` runs at container start applies
   it before gunicorn starts. It deletes the skip notes, the change and assignment times and the
   tournaments' response times. The old code also runs before that migration, while the deploy

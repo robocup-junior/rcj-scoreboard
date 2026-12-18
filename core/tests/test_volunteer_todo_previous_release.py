@@ -1,5 +1,5 @@
-"""The previous release still runs against the database after ``0010_volunteer_todo``: while a
-deploy or a rollback runs, it leaves the columns 0010 adds out of its INSERT (docs/deploy.md)."""
+"""The previous release still runs against the database after ``0012_volunteer_todo``: while a
+deploy or a rollback runs, it leaves the columns 0012 adds out of its INSERT (docs/deploy.md)."""
 
 from importlib import import_module
 
@@ -13,13 +13,13 @@ from core.tests.factories import make_applicant
 
 ADDED = [
     op
-    for op in import_module("core.migrations.0010_volunteer_todo").Migration.operations
+    for op in import_module("core.migrations.0012_volunteer_todo").Migration.operations
     if isinstance(op, AddField)
 ]
 
 
 def _insert_copy(model, pk, replace):
-    """Copy row ``pk`` of ``model`` with a raw INSERT that leaves out the columns 0010 adds, as
+    """Copy row ``pk`` of ``model`` with a raw INSERT that leaves out the columns 0012 adds, as
     the previous release writes it; ``replace`` maps a column to the SQL that keeps it unique.
     Returns the added fields' values on the copy and the database default of each (NULL when it
     has none)."""
@@ -46,7 +46,7 @@ def _insert_copy(model, pk, replace):
 
 
 @pytest.mark.django_db
-def test_the_previous_release_still_adds_tournaments_without_the_columns_0010_adds(tournament):
+def test_the_previous_release_still_adds_tournaments_without_the_columns_0012_adds(tournament):
     got, defaults = _insert_copy(
         Tournament, tournament.pk, {"slug": "slug || '-old'", "name": "name || ' (old)'"}
     )
@@ -61,7 +61,7 @@ def test_the_previous_release_still_adds_tournaments_without_the_columns_0010_ad
 
 
 @pytest.mark.django_db
-def test_the_previous_release_still_adds_decisions_without_the_columns_0010_adds(tournament):
+def test_the_previous_release_still_adds_decisions_without_the_columns_0012_adds(tournament):
     decision = ApplicationDecision.objects.create(
         person=make_applicant(tournament=tournament), action="veto"
     )
