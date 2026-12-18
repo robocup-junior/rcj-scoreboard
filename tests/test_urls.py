@@ -449,6 +449,7 @@ EXPECTED_GATES = {
         "tournament:custom_badge_delete",
         "tournament:contact_kind_delete",
         "tournament:archive",
+        "tournament:export",
         "tournament:delete",
         "tournament:edit",
         "tournament:ical_link_revoke",
