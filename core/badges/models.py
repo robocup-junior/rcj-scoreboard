@@ -41,13 +41,22 @@ class BadgeKind(models.Model):
     #: The band colour; blank prints the default band (``core.badges.pdf.DEFAULT_COLOUR``).
     colour = models.CharField(max_length=7, blank=True, default="", validators=[COLOUR])
     #: Artwork behind the whole badge, flattened to a PNG on upload; empty when none. Replacing
-    #: it keeps the old file (``core.artwork_files``).
+    #: it keeps the old file (``core.artwork_files``). db_default here and on
+    #: ``artwork_original``: the previous release leaves these columns out of its INSERT while a
+    #: deploy or a rollback runs.
     artwork = models.FileField(
-        upload_to=badge_path, max_length=255, blank=True, db_column="artwork_file"
+        upload_to=badge_path,
+        max_length=255,
+        blank=True,
+        default="",
+        db_default="",
+        db_column="artwork_file",
     )
     #: The upload as the host chose it (PDF, PNG or JPEG), only ever offered as a download;
     #: empty for artwork stored before #748.
-    artwork_original = models.FileField(upload_to=badge_path, max_length=255, blank=True)
+    artwork_original = models.FileField(
+        upload_to=badge_path, max_length=255, blank=True, default="", db_default=""
+    )
     artwork_name = models.CharField(max_length=200, blank=True, default="")
     order = models.PositiveSmallIntegerField(default=0)
     built_in = models.BooleanField(default=False)

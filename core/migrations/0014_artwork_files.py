@@ -59,34 +59,49 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        # db_default on the four file columns: the previous release leaves them out of its
+        # INSERT while a deploy or a rollback runs. _to_files fills in each existing row's file.
         migrations.AddField(
             model_name="badgekind",
             name="artwork_file",
             field=models.FileField(
-                blank=True, max_length=255, upload_to=core.artwork_files.badge_path
+                blank=True,
+                db_default="",
+                default="",
+                max_length=255,
+                upload_to=core.artwork_files.badge_path,
             ),
         ),
         migrations.AddField(
             model_name="badgekind",
             name="artwork_original",
             field=models.FileField(
-                blank=True, max_length=255, upload_to=core.artwork_files.badge_path
+                blank=True,
+                db_default="",
+                default="",
+                max_length=255,
+                upload_to=core.artwork_files.badge_path,
             ),
         ),
         migrations.AddField(
             model_name="standingstemplate",
             name="background_file",
-            # The default only adds the column to existing rows; _to_files fills each one in.
             field=models.FileField(
-                default="", max_length=255, upload_to=core.artwork_files.standings_path
+                db_default="",
+                default="",
+                max_length=255,
+                upload_to=core.artwork_files.standings_path,
             ),
-            preserve_default=False,
         ),
         migrations.AddField(
             model_name="standingstemplate",
             name="original",
             field=models.FileField(
-                blank=True, max_length=255, upload_to=core.artwork_files.standings_path
+                blank=True,
+                db_default="",
+                default="",
+                max_length=255,
+                upload_to=core.artwork_files.standings_path,
             ),
         ),
         migrations.RunPython(_to_files, _to_blobs),
@@ -124,6 +139,8 @@ class Migration(migrations.Migration):
                     field=models.FileField(
                         blank=True,
                         db_column="artwork_file",
+                        db_default="",
+                        default="",
                         max_length=255,
                         upload_to=core.artwork_files.badge_path,
                     ),
@@ -133,6 +150,8 @@ class Migration(migrations.Migration):
                     name="background",
                     field=models.FileField(
                         db_column="background_file",
+                        db_default="",
+                        default="",
                         max_length=255,
                         upload_to=core.artwork_files.standings_path,
                     ),
