@@ -1,7 +1,8 @@
 /*
  * The Review and sign page: what was scored in the Scoring page's order with Edit per group, the
  * server's number and its breakdown, the judge's signature, the captain's full-screen step and
- * Submit (spec D13, D115). Registers RCJJudge.pages.review; renderer.js draws and routes the taps.
+ * Submit (spec D13, D115). Registers RCJJudge.pages.review and the fixed tiles "f:rv_list" (what was
+ * scored), "f:rv_score" and "f:rv_sign"; renderer.js draws the grid and routes the taps.
  *
  * State it reads: state.score ({value, pending}), state.result (the preview: {breakdown}),
  * state.signatures ({judge, captain}, as the server gives them), state.ui (edit groups, the
@@ -12,7 +13,7 @@
 
   const J = (root.RCJJudge = root.RCJJudge || {});
   const M = J.Model;
-  const R = J.Renderer || {};
+  const U = J.util;
 
   const num = (v) => {
     if (v && typeof v === "object" && "n" in v) {
@@ -93,21 +94,39 @@
     }).join("")}</div>`, !locked(ctx));
   }
 
-  function sectionGroup(ctx, section) {
+  // The entries of the Scoring page's tiles, in the order of its landscape arrangement: one card per
+  // group (its members, per stretch where they are asked per stretch) or per block.
+  function blockItems(ctx, els, open, last) {
     const { b, s } = ctx;
-    const els = b.screen.elements.filter((e) => e.page === "scoring" && e.section === section.id && e.kind !== "text");
-    if (!els.length) return null;
     const all = M.rounds(b);
-    return group(ctx, `sec:${section.id}`, section.name, (open) => els.map((el) => {
-      const rounds = !ctx.design && perRound(b, el) ? (section.show === "last_round" ? all.slice(-1) : all) : [null];
+    return els.map((el) => {
+      const rounds = !ctx.design && perRound(b, el) ? (last ? all.slice(-1) : all) : [null];
       return rounds.map((r) => {
         const c2 = r ? { ...ctx, s: { ...s, round: r.id } } : ctx;
         const name = `${el.label}${r ? ` · stretch ${M.roundNumber(b, r)}` : ""}`;
         const mark = badge(!ctx.design && corrected(ctx, M.elementPath(b, el, r)));
-        if (open && !ctx.design) return `<div class="rj-item"><span class="rj-item-t"><b>${ctx.esc(name)}</b> ${mark}</span></div><div class="rj-el">${R.elementBody ? R.elementBody(c2, el) : ""}</div>`;
+        if (open && !ctx.design) return `<div class="rj-item"><span class="rj-item-t"><b>${ctx.esc(name)}</b> ${mark}</span></div><div class="rj-el">${J.blocks.elementBody(c2, el, r)}</div>`;
         return `<div class="rj-item"><span class="rj-item-t">${ctx.esc(name)} ${mark}</span><b>${ctx.esc(valueText(c2, el, r))}</b></div>`;
       }).join("");
-    }).join(""), !locked(ctx));
+    }).join("");
+  }
+
+  function tileGroups(ctx) {
+    const { b } = ctx;
+    const land = ((b.screen.layouts.scoring || {}).land || []).slice().sort((p, q) => p.y - q.y || p.x - q.x);
+    const out = [];
+    land.forEach((t) => {
+      const [kind, id] = [t.ref.slice(0, 1), t.ref.slice(2)];
+      if (kind === "g") {
+        const g = M.group(b, id);
+        const els = g ? g.members.map((m) => M.block(b, m)).filter((e) => e && e.kind !== "text") : [];
+        if (els.length) out.push(group(ctx, `grp:${id}`, g.label, (open) => blockItems(ctx, els, open, g.show === "last_round"), !locked(ctx)));
+      } else if (kind === "b") {
+        const el = M.block(b, id);
+        if (el && el.kind !== "text") out.push(group(ctx, `blk:${id}`, el.label, (open) => blockItems(ctx, [el], open, false), !locked(ctx)));
+      }
+    });
+    return out;
   }
 
   function timeGroup(ctx) {
@@ -219,17 +238,18 @@
       <div class="rj-card">${answer}</div><div class="rj-card">${sign}</div>${ctx.btn(ctx, "Done · hand the tablet back", { a: "captain-sign" }, "rj-main rj-fill rj-wide", { disabled: !ok })}${ctx.btn(ctx, "Cancel", { a: "captain-close" }, "rj-link")}</div></div>`;
   }
 
+  J.tiles["f:rv_list"] = (ctx) => [mapGroup(ctx), ...tileGroups(ctx), timeGroup(ctx)].filter(Boolean).map((g) => g.html).join("");
+  J.tiles["f:rv_score"] = (ctx) => scoreCard(ctx);
+  J.tiles["f:rv_sign"] = (ctx) => signCard(ctx);
+
   function pageReview(ctx) {
-    const { b, run } = ctx;
-    const groups = [mapGroup(ctx), ...b.screen.pages.scoring.sections.map((s) => sectionGroup(ctx, s)), timeGroup(ctx)].filter(Boolean);
-    const list = ctx.fixed(ctx, "rv_list", groups.map((g) => g.html).join(""));
+    const { run } = ctx;
     const cap = !ctx.design && sig(ctx, "captain") && !run.locked
       ? `<div class="rj-banner">The captain's signature is on this run, so editing is off. ${ctx.btn(ctx, "Remove captain's signature", { a: "unsign-captain" }, "rj-link")}</div>` : "";
-    const back = !ctx.design && (run.locked ? run.urls.schedule : run.urls.scoring)
+    const back = !ctx.design && !ctx.frame && (run.locked ? run.urls.schedule : run.urls.scoring)
       ? ctx.linkBtn(ctx, run.locked ? "← My schedule" : "← Scoring page", run.locked ? run.urls.schedule : run.urls.scoring, "") : "";
-    const right = `${ctx.fixed(ctx, "rv_score", scoreCard(ctx))}${ctx.fixed(ctx, "rv_sign", signCard(ctx), "rj-gap")}`;
     const open = !ctx.design && ctx.s.ui && ctx.s.ui.capOpen && !run.locked;
-    return `${ctx.head(ctx, "Review and sign", `${run.team_name} · ${ctx.runSub(run)}`, ctx.syncPill(ctx), back)}${ctx.lockedBanner(ctx)}${cap}<div class="rj-split"><div>${list}</div><div>${right}</div></div>${open ? captainView(ctx) : ""}`;
+    return `${ctx.head(ctx, "Review and sign", `${run.team_name} · ${ctx.runSub(run)}`, ctx.syncPill(ctx), back)}${ctx.lockedBanner(ctx)}${cap}${ctx.grid(ctx)}${open ? captainView(ctx) : ""}`;
   }
 
   // Signature pads are canvases: mounted after every draw, strokes live in RCJJudge.pads.

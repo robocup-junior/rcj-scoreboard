@@ -14,8 +14,13 @@
 </div>
 {{ bundle|json_script:"judge-bundle" }}
 <script src="{% static 'js/judge/model.js' %}" defer></script>
+<script src="{% static 'js/judge/renderer_ui.js' %}" defer></script>
 <script src="{% static 'js/judge/renderer.js' %}" defer></script>
+<script src="{% static 'js/judge/renderer_blocks.js' %}" defer></script>
+<script src="{% static 'js/judge/renderer_start.js' %}" defer></script>
+<script src="{% static 'js/judge/renderer_scoring.js' %}" defer></script>
 <script src="{% static 'js/judge/renderer_review.js' %}" defer></script>
+<script src="{% static 'js/judge/renderer_try.js' %}" defer></script>
 <script src="{% static 'js/judge/map_view.js' %}" defer></script>
 <script src="{% static 'js/judge/map_line.js' %}" defer></script>
 <script src="{% static 'js/judge/map_maze.js' %}" defer></script>

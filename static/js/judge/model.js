@@ -40,9 +40,23 @@
     const all = rounds(b);
     return !all.length || (r && all[all.length - 1].id === r.id);
   };
-  // The sections a page shows: `last_round` ones only on the last round.
-  const sectionShown = (b, s, section) =>
-    section.show !== "last_round" || isLastRound(b, round(b, s));
+
+  // --- blocks, groups and the grid ----------------------------------------------------------------
+
+  const block = (b, id) => b.screen.blocks.find((x) => x.id === id) || null;
+  const group = (b, id) => b.screen.groups.find((x) => x.id === id) || null;
+  // A group made for the evacuation zone is drawn on the last stretch only (the tile stays, its cells free).
+  const groupShown = (b, s, g) => g.show !== "last_round" || isLastRound(b, round(b, s));
+
+  // The tiles of `page` for `device`: the stored arrangement, or (the device has none) the landscape
+  // one stacked full width in reading order, top to bottom, left to right.
+  function arrangement(b, page, device) {
+    const all = (b.screen.layouts || {})[page] || {};
+    if (all[device]) return { tiles: all[device], stacked: false };
+    const land = (all.land || []).slice().sort((p, q) => p.y - q.y || p.x - q.x);
+    let y = 0;
+    return { stacked: true, tiles: land.map((t) => { const o = { ref: t.ref, x: 0, y, w: 12, h: t.h }; y += t.h; return o; }) };
+  }
 
   const input = (b, id) => b.inputs[id] || null;
   const isRoundInput = (b, id) => ["stretches", "last_stretch"].includes((input(b, id) || {}).rows);
@@ -327,6 +341,22 @@
     return out;
   }
 
+  const tileRows = (b, key) => chipRows(b).filter((x) => x.row.tile === key);
+
+  // What a map tile shows and does: its rows, how many of its ticks are done, the count entered on it.
+  // `lone` is the one-tap case: exactly one row and it is a plain tick (no numbers to enter).
+  function tileSummary(b, s, key) {
+    const rows = tileRows(b, key);
+    let ticks = 0, done = 0, count = 0, numbers = false;
+    rows.forEach(({ row }) => {
+      const f = rowFields(b, row);
+      const st = rowState(b, s, row);
+      if (f.kind === "ticks" || f.tick) { ticks += 1; if (st.done) done += 1; }
+      if (f.numbers.length) { numbers = true; count += st.values[f.numbers[0].key]; }
+    });
+    return { rows, ticks, done, count, numbers, lone: rows.length === 1 && ticks === 1 && !numbers };
+  }
+
   const chipLabel = (b, id) => (b.screen.chips.find((c) => c.id === id) || {}).label || id;
 
   // The name a row goes by: its chip's word, with the direction on a Line tile passed both ways.
@@ -361,10 +391,55 @@
     return out;
   }
 
+
+  // --- what a tap does ------------------------------------------------------------------------------
+
+  // The effect of a tap `a` ({ type, id, op, ... } from the renderer): { change, set, after, toast },
+  // or null when the tap is not about the screen's entries. `change` is a Model change to log,
+  // `set` page state to set at once ({ round, selected_row, floor }), `after` page state to set only
+  // when the change was accepted (Yes on a control that advances moves on to the next stretch).
+  function tap(b, s, a, page) {
+    const r = (id) => rounds(b).find((x) => x.id === id) || round(b, s);
+    switch (a.type) {
+      case "el": {
+        const el = block(b, a.id);
+        const cur = r(a.round);
+        const change = el ? elementEdit(b, s, el, cur, a.op) : null;
+        const next = cur && rounds(b)[rounds(b).findIndex((x) => x.id === cur.id) + 1];
+        const adv = !!el && a.op === "yes" && el.link && el.link.control && advances(b, el.link.control, true) && page === "scoring" && next;
+        return { change, after: adv ? { round: next.id } : null };
+      }
+      case "clear-answer": return { change: clearAnswer(b, s, a.id, r(a.round)) };
+      case "ended": return { change: endedEdit(b, s, r(a.round), a.how) };
+      case "round": return a.id ? { set: { round: a.id } } : null;
+      case "floor": return { set: { floor: Number(a.id), selected_row: null } };
+      case "select-tile": return { set: { selected_row: a.id || null } };
+      case "tile": {
+        const sum = tileSummary(b, s, a.id);
+        if (!sum.rows.length) return null;
+        if (!sum.lone) return { set: { selected_row: s.selected_row === a.id ? null : a.id } };
+        const { chip, row } = sum.rows[0];
+        const name = rowName(b, chip, row);
+        const change = rowToggle(b, s, row, name);
+        const cur = round(b, s);
+        const away = change && cur && row.round && row.round !== cur.id;
+        const on = change && change.edits[0].to;
+        return {
+          change, set: { selected_row: null },
+          toast: away ? `${name} is in stretch ${roundNumber(b, rounds(b).find((x) => x.id === row.round))}. ${on ? "Counted" : "Removed"}.` : null,
+        };
+      }
+      case "row": { const { chip, row } = rowById(b, a.id, a.chip); return { change: rowToggle(b, s, row, rowName(b, chip, row)) }; }
+      case "row-step": { const { chip, row } = rowById(b, a.id, a.chip); return { change: rowStep(b, s, row, a.key, Number(a.d), rowName(b, chip, row)) }; }
+      default: return null;
+    }
+  }
+  const rowById = (b, id, chip) => ({ chip, row: b.map.chips[chip].find((x) => x.id === id) });
+
   J.Model = {
-    get, set, copy, rounds, round, isLastRound, sectionShown, input, label, control, controlRow,
-    controlValue, controlEffect, resolveEntry, clearAnswer, closesLater, advances, elementPath, elementValue, elementEdit, endedEdit, bounds,
+    get, set, copy, rounds, round, isLastRound, input, label, control, controlRow,
+    block, group, groupShown, arrangement, controlValue, controlEffect, resolveEntry, clearAnswer, closesLater, advances, elementPath, elementValue, elementEdit, endedEdit, bounds,
     listChoice, countOf, optionLabel, roundNumber, rowFields, rowEntry, rowState, rowToggle, rowStep,
-    chipRows, chipLabel, rowName, perfectChange, correctedPaths, isRoundInput,
+    chipRows, tileRows, tileSummary, chipLabel, rowName, perfectChange, correctedPaths, isRoundInput, tap,
   };
 })(window);

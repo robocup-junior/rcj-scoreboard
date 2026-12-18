@@ -1,0 +1,485 @@
+/* The judge screen designer: the Screen tab. A palette of the blocks and groups that are not placed
+ * yet, the live preview (RCJJudge.Renderer in design mode) with an editing overlay on its grid, and
+ * the inspector of the selected tile. Every page (Start, Scoring, Review and sign) has its own
+ * arrangement per device (Tablet landscape, Tablet portrait, Phone); a change touches only the one
+ * on show and always leaves it valid: inside the grid, no overlap, inside the limits of the tile.
+ *
+ *   D.Grid.mount(el, api) -> { render(), destroy() }    (`api` as designer.js builds it)
+ *
+ * The overlay is drawn on top of the renderer's `.rj-grid` after each of its draws (`onRender`):
+ * one `.jd-ot` per `.rj-tile`, placed with the same CSS grid lines, so a tile is dragged, resized
+ * and focused without any pixel arithmetic beyond the size of one cell. Tiles move by pointer
+ * (drag, corner handle) or keyboard (arrows, Shift + arrows, Delete); the palette places by drag or
+ * Enter. A change that would overlap is refused and nothing changes. */
+(function () {
+  "use strict";
+  var D = (window.RCJDesigner = window.RCJDesigner || {});
+  var L = D.Layouts;
+  var esc = window.RCJJudge.util.esc;
+  var PAGES = { start: "Start", scoring: "Scoring", review: "Review and sign" };
+  var DEVICES = { land: "Tablet landscape", port: "Tablet portrait", phone: "Phone" };
+  var BADGE = { counter: "1,2,3", yesno: "Y/N", checkbox: "☐", list: "list", text: "Aa" };
+  var COLS = L.COLS;
+
+  function mount(el, api) {
+    var page = "scoring", device = window.innerWidth < 700 ? "phone" : "land", zoom = "fit", mode = "edit";
+    var view = null, lastBundle = null, lastDoc = null, lastRev = -1, shown = {};
+    var drag = null, pdrag = null, deferred = false, pendingFocus = null, error = "", swallow = false;
+    var preview, pal, insp, tools;
+    var clamp = function (n, lo, hi) { return Math.max(lo, Math.min(n, hi)); };
+
+    // --- reading the draft ------------------------------------------------------------------------
+
+    function info() { return api.data().bundle.tiles; }
+    function arr() { return L.arrangement(api.doc(), page, device); }
+    function rows() { return info().grid.rows[device]; }
+    function readonly() { return api.readonly(); }
+
+    function item(ref) {
+      var id = ref.slice(2);
+      return (ref[0] === "b" ? api.doc().blocks : ref[0] === "g" ? api.doc().groups : []).filter(function (x) { return x.id === id; })[0] || null;
+    }
+
+    function nameOf(ref) {
+      var f, x;
+      if (ref[0] === "f") { f = info().fixed[ref.slice(2)]; return f ? f.name : ref; }
+      x = item(ref);
+      return (x && x.label && x.label.trim()) || (ref[0] === "g" ? "Untitled group" : "Untitled block");
+    }
+
+    function tileName(ref) { return ref[0] === "g" ? nameOf(ref) + " (group)" : nameOf(ref); }
+
+    function grouped(id) { return api.doc().groups.some(function (g) { return g.members.indexOf(id) >= 0; }); }
+
+    function placedHere(ref) { var a = arr(); return !!a && !!L.find(a, ref); }
+
+    function selTile() {
+      var s = api.sel(), a = arr();
+      return s && s.t === "tile" && a ? L.find(a, s.id) : null;
+    }
+
+    // --- the skeleton ------------------------------------------------------------------------------
+
+    function seg(label, key, values, current) {
+      return '<div class="jd-seg" role="group" aria-label="' + label + '">' + Object.keys(values).map(function (k) {
+        return '<button type="button" class="btn" data-' + key + '="' + k + '" aria-pressed="' + (k === current) + '">' + values[k] + "</button>";
+      }).join("") + "</div>";
+    }
+
+    function skeleton() {
+      el.innerHTML = '<div class="jd-tools" role="toolbar" aria-label="Screen"></div>'
+        + '<div class="jd-split"><div class="jd-col">'
+        + '<div class="jd-pal" id="jd-pal" aria-label="Blocks and groups to place"></div>'
+        + '<div class="jd-pvbox"><div class="jd-preview" id="jd-preview" aria-label="Preview of the judge screen"></div></div></div>'
+        + '<aside class="jd-insp panel" aria-label="Inspector"><div class="panel-head"><div class="panel-title">Inspector</div></div><div class="panel-body" id="jd-insp"></div></aside></div>';
+      tools = el.querySelector(".jd-tools");
+      pal = el.querySelector("#jd-pal");
+      preview = el.querySelector("#jd-preview");
+      insp = el.querySelector("#jd-insp");
+    }
+
+    function renderTools() {
+      var landscape = device === "land", a = arr(), ae = document.activeElement, keep = null;
+      if (ae && tools.contains(ae)) keep = Object.keys(ae.dataset).map(function (k) { return "[data-" + k + '="' + ae.dataset[k] + '"]'; }).join("");
+      var from = el.closest("[data-jd]").dataset.template;
+      tools.innerHTML = '<div class="jd-trow"><span class="jd-lbl">Page</span>' + seg("Page", "page", PAGES, page) + "</div>"
+        + '<div class="jd-trow"><span class="jd-lbl">Device</span>' + seg("Device", "device", DEVICES, device)
+        + (landscape || readonly() ? "" : '<button type="button" class="btn" data-act="copy">Copy from tablet landscape</button>') + "</div>"
+        + '<div class="jd-trow">' + seg("Mode", "mode", { edit: "Edit layout", try: "Try it" }, mode)
+        + seg("Preview size", "zoom", { fit: "Fit", full: "100%" }, zoom) + "</div>"
+        + '<span class="jd-tpl">' + esc((from ? "From template " + from : "Started empty") + " · stage copy") + "</span>"
+        + (a ? "" : '<p class="jd-hint jd-stack-note">The ' + PAGES[page] + " page has no arrangement for " + DEVICES[device]
+          + ": the judge sees the tablet landscape tiles one under the other. Copy it to arrange this device.</p>");
+      var again = keep && tools.querySelector("button" + keep.replace(/\[data-(aria-pressed)[^\]]*\]/g, ""));
+      if (again) again.focus({ preventScroll: true });
+    }
+
+    function chip(ref) {
+      var g = ref[0] === "g", x = item(ref), here = placedHere(ref), warn = !g && x.kind !== "text" && !x.link;
+      var from = x.origin === "stage" ? "Added in this stage" : "From template";
+      return '<button type="button" class="jd-pchip' + (g ? " grp" : "") + (here ? " is-placed" : "") + '" data-pal="' + esc(ref) + '" aria-label="' + esc(nameOf(ref)) + (g ? ", group" : "")
+        + (here ? ", on this arrangement already" : ", place it") + '" title="' + (here ? "On this arrangement already" : "Drag onto the grid, or press Enter to place it") + " · " + from + '">'
+        + '<span class="jd-k">' + (g ? "▦" : BADGE[x.kind]) + "</span>" + esc(nameOf(ref))
+        + (warn ? ' <span class="pill warn">Not linked</span>' : "") + '<span class="jd-src">' + (x.origin === "stage" ? "Added in this stage" : "From template") + "</span></button>";
+    }
+
+    function renderPalette() {
+      var doc = api.doc(), blocks = doc.blocks.filter(function (b) { return !grouped(b.id); });
+      var ae = document.activeElement, keep = ae && ae.dataset && ae.dataset.pal && pal.contains(ae) ? ae.dataset.pal : null;
+      pal.hidden = mode === "try";
+      pal.innerHTML = '<span class="jd-pal-t">Blocks</span>' + (blocks.map(function (b) { return chip("b:" + b.id); }).join("") || '<span class="jd-hint">None yet: make one in the Blocks tab.</span>')
+        + '<span class="jd-pal-t">Groups</span>' + (doc.groups.map(function (g) { return chip("g:" + g.id); }).join("") || '<span class="jd-hint">None yet.</span>');
+      if (keep) { var n = pal.querySelector('[data-pal="' + keep + '"]'); if (n) n.focus({ preventScroll: true }); }
+    }
+
+    function renderInspector() {
+      var t = selTile(), s = api.sel(), body;
+      if (mode === "try") {
+        insp.innerHTML = '<h3 class="jd-h">Try it</h3><p class="jd-hint">Tap, count and answer as a judge would. Nothing here is saved and no run changes. Switch back to Edit layout to move tiles.</p>';
+        return;
+      }
+      if (!t) { insp.innerHTML = D.Inspector.none(); return; }
+      var ref = s.id, kind = ref[0], fixedInfo = kind === "f" ? info().fixed[ref.slice(2)] : null;
+      body = D.Inspector.html({
+        name: nameOf(ref), why: fixedInfo ? fixedInfo.why : "", locked: kind === "f", kind: kind, item: kind === "f" ? null : item(ref),
+        template: el.closest("[data-jd]").dataset.template, tile: t, lim: api.limits(ref), rows: rows(),
+        pageName: PAGES[page], deviceName: DEVICES[device], error: error,
+      });
+      insp.innerHTML = '<fieldset class="jd-fields"' + (readonly() ? " disabled" : "") + ">" + body + "</fieldset>";
+    }
+
+    // --- the preview -------------------------------------------------------------------------------
+
+    function visibleHeight() {
+      var box = preview.getBoundingClientRect();
+      return Math.max(260, window.innerHeight - (box.top + window.scrollY) - 12);
+    }
+
+    function bundleNow() { return Object.assign({}, api.data().bundle, { screen: api.doc(), page: page }); }
+
+    function syncView() {
+      var b = api.data().bundle;
+      if (!view) {
+        view = window.RCJJudge.Renderer.create(preview, { bundle: bundleNow(), mode: "design", device: device, fitHeight: visibleHeight, onRender: decorate });
+        view.setZoom(zoom);
+        shown = { page: page, device: device, mode: "design" };
+        lastBundle = b; lastDoc = api.doc(); lastRev = api.rev();
+        return;
+      }
+      if (shown.page !== page) { view.setPage(page); shown.page = page; }
+      if (shown.device !== device) { view.setDevice(device); shown.device = device; }
+      var m = mode === "try" ? "try" : "design";
+      if (shown.mode !== m) { view.setMode(m); shown.mode = m; }
+      if (b !== lastBundle) { lastBundle = b; lastDoc = api.doc(); lastRev = api.rev(); view.setBundle(bundleNow()); }
+      else if (api.doc() !== lastDoc || api.rev() !== lastRev) { lastDoc = api.doc(); lastRev = api.rev(); view.setScreen(api.doc()); }
+      else view.refit();
+    }
+
+    // The editing overlay: the cells (their rectangles are the only geometry read) and one handle
+    // layer per tile, over the renderer's own grid.
+    function decorate() {
+      var grid = preview.querySelector(".rj-grid"), a = arr();
+      if (!grid) return;
+      var old = grid.querySelector(":scope > .jd-ov");
+      if (old) old.remove();
+      if (mode !== "edit" || grid.dataset.stacked || !a) return;
+      var ov = document.createElement("div");
+      ov.className = "jd-ov";
+      ov.innerHTML = '<div class="jd-cells">' + new Array(COLS * rows() + 1).join("<i></i>") + '</div><div class="jd-ots">' + a.map(otHtml).join("") + "</div>";
+      grid.appendChild(ov);
+      markSelection();
+      if (pendingFocus) {
+        var n = ov.querySelector('.jd-ot[data-ref="' + pendingFocus + '"]');
+        if (n) n.focus({ preventScroll: true });
+        pendingFocus = null;
+      }
+    }
+
+    function place(t) { return "grid-column:" + (t.x + 1) + " / span " + t.w + ";grid-row:" + (t.y + 1) + " / span " + t.h; }
+
+    function otHtml(t) {
+      var lock = t.ref[0] === "f", name = tileName(t.ref), b = t.ref[0] === "b" ? item(t.ref) : null, warn = b && b.kind !== "text" && !b.link;
+      return '<div class="jd-ot' + (lock ? " lock" : "") + (warn ? " warn" : "") + '" data-ref="' + esc(t.ref) + '" style="' + place(t) + '" tabindex="0" role="button" aria-label="'
+        + esc(name) + (lock ? ", locked" : "") + ", column " + (t.x + 1) + ", row " + (t.y + 1) + ", " + t.w + " by " + t.h + '. Arrows move, Shift and arrows resize.">'
+        + '<span class="jd-ttag">' + (lock ? "🔒 " : "") + esc(name) + (warn ? " · Not linked" : "") + "</span>"
+        + (lock ? "" : '<button type="button" class="jd-rm" data-rm aria-label="Remove ' + esc(name) + ' from this screen">✕</button>')
+        + '<i class="jd-rh" data-rh></i></div>';
+    }
+
+    function markSelection() {
+      var s = api.sel();
+      preview.querySelectorAll(".jd-ot").forEach(function (n) { n.classList.toggle("is-selected", !!s && s.t === "tile" && s.id === n.dataset.ref); });
+    }
+
+    // The size of one cell step on screen (the grid may be scaled): read off the cells themselves.
+    function geometry() {
+      var cells = preview.querySelectorAll(".jd-cells > i");
+      if (cells.length < COLS + 1) return null;
+      var c0 = cells[0].getBoundingClientRect(), c1 = cells[1].getBoundingClientRect(), c12 = cells[COLS].getBoundingClientRect(), box = cells[0].parentNode.getBoundingClientRect();
+      return { left: c0.left, top: c0.top, sx: c1.left - c0.left, sy: c12.top - c0.top, box: box };
+    }
+
+    function cellAt(g, x, y) {
+      if (!g || x < g.box.left || x > g.box.right || y < g.box.top || y > g.box.bottom) return null;
+      return { col: clamp(Math.floor((x - g.left) / g.sx), 0, COLS - 1), row: clamp(Math.floor((y - g.top) / g.sy), 0, rows() - 1) };
+    }
+
+    function lines(on) {
+      var ov = preview.querySelector(".jd-ov");
+      if (ov) ov.classList.toggle("gl", on);
+    }
+
+    // --- changes -----------------------------------------------------------------------------------
+
+    function refuse(text) { error = text; api.say(text); renderInspector(); }
+
+    function limitText(ref, lim) {
+      return tileName(ref) + " can be " + lim.min[0] + " to " + lim.max[0] + " columns wide and " + lim.min[1] + " to " + lim.max[1] + " rows tall.";
+    }
+
+    // Try a new rectangle for the tile `ref`; true when it was applied.
+    function setRect(ref, c, label) {
+      var a = arr(), t = a && L.find(a, ref), lim = api.limits(ref);
+      if (!t || readonly()) { if (readonly()) refuse("This tournament is archived: nothing can be changed."); return false; }
+      if (c.w < lim.min[0] || c.w > lim.max[0] || c.h < lim.min[1] || c.h > lim.max[1]) { refuse(limitText(ref, lim)); return false; }
+      if (c.x < 0 || c.y < 0 || c.x + c.w > COLS || c.y + c.h > rows()) { refuse("That is outside the grid."); return false; }
+      if (L.blocked(a, c, rows(), ref)) { refuse("Another tile is in the way. Nothing changed."); return false; }
+      error = "";
+      pendingFocus = ref;
+      return api.commit(label + " " + nameOf(ref), function () { var t2 = L.find(arr(), ref); t2.x = c.x; t2.y = c.y; t2.w = c.w; t2.h = c.h; });
+    }
+
+    function nudge(ref, dx, dy, resize) {
+      var t = L.find(arr(), ref), c = { x: t.x, y: t.y, w: t.w, h: t.h };
+      if (resize) { c.w += dx; c.h += dy; } else { c.x += dx; c.y += dy; }
+      if (setRect(ref, c, resize ? "Resize" : "Move")) api.say(tileName(ref) + ", column " + (c.x + 1) + ", row " + (c.y + 1) + ", " + c.w + " by " + c.h + ".");
+    }
+
+    function removeTile(ref) {
+      if (readonly()) return refuse("This tournament is archived: nothing can be changed.");
+      if (ref[0] === "f") return refuse("This tile is locked. It can be moved and resized, not removed.");
+      var name = tileName(ref), plain = nameOf(ref);
+      error = "";
+      api.commit("Remove " + plain, function () {
+        var a = arr();
+        a.splice(a.indexOf(L.find(a, ref)), 1);
+      });
+      api.select(null);
+      api.say(name + " is no longer on this screen. " + (ref[0] === "g" ? "Its blocks are still in the group." : "It is still a block."));
+    }
+
+    // A new tile of `ref` on the arrangement on show: at `at` ({col, row}) or in the first free spot.
+    function placeRef(ref, at) {
+      var a = arr(), lim = api.limits(ref), c;
+      if (readonly()) return refuse("This tournament is archived: nothing can be changed.");
+      if (!a) return refuse("This device has no arrangement yet. Copy from tablet landscape first.");
+      if (L.find(a, ref)) return refuse(nameOf(ref) + " is on this arrangement already. Remove its tile to place it again.");
+      c = at ? dropRect(a, lim, at) : L.spot(a, lim, rows());
+      if (!c || c.bad) return refuse(at ? "That spot is taken. Drop it on free cells." : "There is no free room on this grid. Remove or shrink a tile first.");
+      error = "";
+      api.commit("Place " + nameOf(ref), function () { arr().push({ ref: ref, x: c.x, y: c.y, w: c.w, h: c.h }); });
+      pendingFocus = ref;
+      api.select({ t: "tile", id: ref });
+      api.say(tileName(ref) + " placed on " + PAGES[page] + ", " + DEVICES[device] + ".");
+    }
+
+    // Where a dropped palette chip goes: its default size at the cell, else its smallest.
+    function dropRect(a, lim, at) {
+      var w = lim.def[0], h = lim.def[1], c = { x: clamp(at.col, 0, COLS - w), y: clamp(at.row, 0, rows() - h), w: w, h: h };
+      if (!L.blocked(a, c, rows())) return c;
+      c = { x: clamp(at.col, 0, COLS - lim.min[0]), y: clamp(at.row, 0, rows() - lim.min[1]), w: lim.min[0], h: lim.min[1] };
+      if (!L.blocked(a, c, rows())) return c;
+      c.bad = true;
+      return c;
+    }
+
+    function copyFromLand() {
+      var land = L.arrangement(api.doc(), page, "land");
+      if (readonly() || device === "land" || !land) return;
+      var result = L.reflow(land, device, rows(), function (ref) { return api.limits(ref); });
+      api.commit("Copy " + PAGES[page] + " from tablet landscape to " + DEVICES[device].toLowerCase(), function () { api.doc().layouts[page][device] = result.tiles; });
+      error = "";
+      api.say("Copied the tablet landscape arrangement into " + DEVICES[device] + "." + (result.left.length ? " No room for " + result.left.map(nameOf).join(", ") + "." : ""));
+    }
+
+    // --- pointer: tiles ----------------------------------------------------------------------------
+
+    function onPointerDown(e) {
+      var ot = e.target.closest && e.target.closest(".jd-ot");
+      if (mode !== "edit" || !ot || e.target.closest("[data-rm]") || e.button > 0) return;
+      var ref = ot.dataset.ref, t = L.find(arr(), ref), g = geometry();
+      if (!t || !g || readonly()) { api.select({ t: "tile", id: ref }); return; }
+      api.select({ t: "tile", id: ref });
+      drag = { ref: ref, rh: !!e.target.closest("[data-rh]"), sx: e.clientX, sy: e.clientY, o: { x: t.x, y: t.y, w: t.w, h: t.h }, g: g, moved: false, el: ot, cand: null, bad: false, id: e.pointerId };
+      ot.setPointerCapture(e.pointerId);
+      ot.focus({ preventScroll: true });
+      e.preventDefault();
+    }
+
+    function onPointerMove(e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 4) return;
+      drag.moved = true;
+      lines(true);
+      var o = drag.o, lim = api.limits(drag.ref), dx = Math.round((e.clientX - drag.sx) / drag.g.sx), dy = Math.round((e.clientY - drag.sy) / drag.g.sy), c;
+      if (drag.rh) {
+        c = { x: o.x, y: o.y, w: clamp(o.w + dx, lim.min[0], Math.min(lim.max[0], COLS - o.x)), h: clamp(o.h + dy, lim.min[1], Math.min(lim.max[1], rows() - o.y)) };
+      } else {
+        c = { w: o.w, h: o.h, x: clamp(o.x + dx, 0, COLS - o.w), y: clamp(o.y + dy, 0, rows() - o.h) };
+      }
+      drag.cand = c;
+      drag.bad = L.blocked(arr(), c, rows(), drag.ref);
+      drag.el.style.cssText = place(c);
+      drag.el.classList.add("drag");
+      drag.el.classList.toggle("bad", drag.bad);
+    }
+
+    function onPointerEnd(e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      var d = drag, o = d.o;
+      drag = null;
+      lines(false);
+      d.el.classList.remove("drag", "bad");
+      if (d.moved && d.cand && !d.bad && (d.cand.x !== o.x || d.cand.y !== o.y || d.cand.w !== o.w || d.cand.h !== o.h) && e.type === "pointerup") {
+        setRect(d.ref, d.cand, d.rh ? "Resize" : "Move");
+      } else {
+        d.el.style.cssText = place(o);
+        if (d.moved && d.bad) refuse("That spot is taken. The tile went back. Nothing changed.");
+      }
+      if (deferred) { deferred = false; render(); }
+    }
+
+    // --- pointer: the palette ----------------------------------------------------------------------
+
+    function onPalDown(e) {
+      var c = e.target.closest("[data-pal]");
+      if (!c || e.button > 0 || mode !== "edit") return;
+      pdrag = { ref: c.dataset.pal, sx: e.clientX, sy: e.clientY, moved: false, chip: c, cell: null, id: e.pointerId };
+      document.addEventListener("pointermove", onPalMove);
+      document.addEventListener("pointerup", onPalUp);
+      document.addEventListener("pointercancel", onPalUp);
+    }
+
+    function ghostTile(c) {
+      var ots = preview.querySelector(".jd-ots"), gg = ots && ots.querySelector(".jd-ghost");
+      if (!c) { if (gg) gg.remove(); return; }
+      if (!gg) { gg = document.createElement("div"); gg.className = "jd-ghost"; ots.appendChild(gg); }
+      gg.style.cssText = place(c);
+      gg.classList.toggle("bad", !!c.bad);
+    }
+
+    function onPalMove(e) {
+      if (!pdrag || e.pointerId !== pdrag.id) return;
+      if (!pdrag.moved && Math.hypot(e.clientX - pdrag.sx, e.clientY - pdrag.sy) < 5) return;
+      if (!pdrag.moved) {
+        pdrag.moved = true;
+        pdrag.ghost = document.createElement("div");
+        pdrag.ghost.className = "jd-pchip jd-pghost" + (pdrag.ref[0] === "g" ? " grp" : "");
+        pdrag.ghost.textContent = nameOf(pdrag.ref);
+        document.body.appendChild(pdrag.ghost);
+        pdrag.chip.classList.add("drag");
+      }
+      pdrag.ghost.style.left = e.clientX + 10 + "px";
+      pdrag.ghost.style.top = e.clientY + 6 + "px";
+      lines(true);
+      var at = cellAt(geometry(), e.clientX, e.clientY), a = arr();
+      pdrag.cell = at;
+      pdrag.rect = at && a ? dropRect(a, api.limits(pdrag.ref), at) : null;
+      if (at && a && L.find(a, pdrag.ref)) pdrag.rect = Object.assign({}, pdrag.rect, { bad: true });
+      ghostTile(pdrag.rect);
+    }
+
+    function onPalUp(e) {
+      if (!pdrag || e.pointerId !== pdrag.id) return;
+      var d = pdrag;
+      pdrag = null;
+      document.removeEventListener("pointermove", onPalMove);
+      document.removeEventListener("pointerup", onPalUp);
+      document.removeEventListener("pointercancel", onPalUp);
+      if (d.ghost) d.ghost.remove();
+      d.chip.classList.remove("drag");
+      ghostTile(null);
+      lines(false);
+      if (!d.moved) return; // a click: the click handler places it in the first free spot
+      swallow = true;
+      setTimeout(function () { swallow = false; }, 0);
+      if (d.cell && e.type === "pointerup") placeRef(d.ref, d.cell);
+    }
+
+    // --- keyboard and clicks -----------------------------------------------------------------------
+
+    function onKeyDown(e) {
+      var ot = e.target.closest && e.target.closest(".jd-ot");
+      if (!ot || mode !== "edit" || e.target.closest("[data-rm]")) return;
+      var ref = ot.dataset.ref, k = e.key;
+      var dx = k === "ArrowRight" ? 1 : k === "ArrowLeft" ? -1 : 0, dy = k === "ArrowDown" ? 1 : k === "ArrowUp" ? -1 : 0;
+      if (dx || dy) { e.preventDefault(); lines(true); nudge(ref, dx, dy, e.shiftKey); setTimeout(function () { lines(false); }, 1100); }
+      else if (k === "Delete" || k === "Backspace") { e.preventDefault(); removeTile(ref); }
+    }
+
+    function onClick(e) {
+      var rm = e.target.closest("[data-rm]");
+      if (rm && mode === "edit") removeTile(rm.closest(".jd-ot").dataset.ref);
+    }
+
+    function onFocusIn(e) {
+      var ot = e.target.closest && e.target.closest(".jd-ot"), s = api.sel();
+      if (ot && mode === "edit" && !(s && s.t === "tile" && s.id === ot.dataset.ref)) api.select({ t: "tile", id: ot.dataset.ref });
+    }
+
+    function onToolsClick(e) {
+      var b = e.target.closest("button");
+      if (!b) return;
+      if (b.dataset.page) page = b.dataset.page;
+      else if (b.dataset.device) device = b.dataset.device;
+      else if (b.dataset.zoom) { zoom = b.dataset.zoom; view.setZoom(zoom); }
+      else if (b.dataset.mode) mode = b.dataset.mode;
+      else if (b.dataset.act === "copy") return copyFromLand();
+      else return;
+      error = "";
+      if (mode === "try") api.select(null);
+      render();
+    }
+
+    function onPalClick(e) {
+      var c = e.target.closest("[data-pal]");
+      if (!c || swallow || mode !== "edit") return;
+      placeRef(c.dataset.pal, null);
+    }
+
+    // --- drawing -----------------------------------------------------------------------------------
+
+    function render() {
+      if (drag || pdrag) { deferred = true; return; }
+      renderTools();
+      renderPalette();
+      syncView();
+      markSelection();
+      renderInspector();
+    }
+
+    skeleton();
+    tools.addEventListener("click", onToolsClick);
+    pal.addEventListener("pointerdown", onPalDown);
+    pal.addEventListener("click", onPalClick);
+    preview.addEventListener("pointerdown", onPointerDown);
+    preview.addEventListener("pointermove", onPointerMove);
+    preview.addEventListener("pointerup", onPointerEnd);
+    preview.addEventListener("pointercancel", onPointerEnd);
+    preview.addEventListener("keydown", onKeyDown);
+    preview.addEventListener("click", onClick);
+    preview.addEventListener("focusin", onFocusIn);
+    D.Inspector.bind(insp, {
+      refresh: function () { error = ""; renderInspector(); },
+      rect: function (patch) {
+        var s = api.sel(), t = L.find(arr() || [], s && s.id), lim = t && api.limits(s.id), c;
+        if (!t) return;
+        c = Object.assign({ x: t.x, y: t.y, w: t.w, h: t.h }, patch);
+        c.w = clamp(c.w, lim.min[0], lim.max[0]);
+        c.h = clamp(c.h, lim.min[1], lim.max[1]);
+        c.x = clamp(c.x, 0, COLS - c.w);
+        c.y = clamp(c.y, 0, rows() - c.h);
+        if (!setRect(s.id, c, c.w !== t.w || c.h !== t.h ? "Resize" : "Move")) renderInspector();
+      },
+      remove: function () { var s = api.sel(); if (s) removeTile(s.id); },
+      open: function () {
+        var s = api.sel();
+        if (s) api.select({ t: s.id[0] === "g" ? "grp" : "blk", id: s.id.slice(2) });
+      },
+    });
+    window.addEventListener("resize", function () { if (view) view.refit(); });
+    render();
+
+    return {
+      render: render,
+      destroy: function () {
+        document.removeEventListener("pointermove", onPalMove);
+        document.removeEventListener("pointerup", onPalUp);
+        document.removeEventListener("pointercancel", onPalUp);
+        el.innerHTML = "";
+      },
+    };
+  }
+
+  D.Grid = { mount: mount };
+})();

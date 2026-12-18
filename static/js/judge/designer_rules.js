@@ -1,7 +1,8 @@
-/* The judge screen designer: a control's rules (a Yes/No question that fills nothing).
+/* The judge screen designer: a control's rules (a Yes/No question that fills nothing) between the form
+ * the rule set stores and the rows the draft and the Conditions graph work with.
  *
  * The rule set stores them as `when: [{is: true|false, do: [{op: "advance"} | {op: "add", input,
- * field?, n} | {op: "at_least" | "set", input, field?, value}]}]`. The inspector lists one row per action:
+ * field?, n} | {op: "at_least" | "set", input, field?, value}]}]`. The draft holds one row per action:
  * `{id, is, op, input, field, n}`. A field every stretch list has (Lack of progress) is one row
  * (`target.round`) and is written for each of the lists that have it. */
 (function () {
@@ -78,15 +79,6 @@
     return t ? t.label : row.input;
   }
 
-  // One rule in words, as the inspector's list and the Review of a changed rule say it.
-  function sentence(row, targets, label) {
-    var what = row.op === "advance" ? "Advance to the next round"
-      : row.op === "add" ? "Add " + row.n + " to " + targetLabel(targets, row)
-        : row.op === "at_least" ? "Raise " + targetLabel(targets, row) + " to at least " + row.n
-          : "Set " + targetLabel(targets, row) + " to " + row.n;
-    return "When " + label + " is " + (row.is ? "Yes" : "No") + " → " + what;
-  }
-
   // What is wrong with a row, in a plain sentence, or "".
   function problem(row, targets) {
     if (row.op === "advance") return "";
@@ -100,5 +92,5 @@
     return "";
   }
 
-  D.Rules = { newId: newId, flatten: flatten, compile: compile, sentence: sentence, problem: problem, findTarget: findTarget, targetKey: targetKey };
+  D.Rules = { newId: newId, flatten: flatten, compile: compile, problem: problem, findTarget: findTarget, targetKey: targetKey };
 })();

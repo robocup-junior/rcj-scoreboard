@@ -1,0 +1,43 @@
+/* The judge screen designer's Blocks and Conditions tabs (static/js/judge/designer_blocks.js,
+   designer_conditions.js). The graph's nodes, ports and lines are rule_graph.css (`rg-*`), loaded
+   with this file; the panels and fields are the designer's (rescue-designer.css). */
+.bk, .cg { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 14px; align-items: start; }
+.bk-main, .cg-main { display: grid; gap: 12px; min-width: 0; align-content: start; }
+.bk-main .panel, .cg-main .panel { margin: 0; }
+.bk-insp, .cg-insp { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; margin: 0; }
+@media (max-width: 1100px) {
+  .bk, .cg { grid-template-columns: minmax(0, 1fr); }
+  .bk-insp, .cg-insp { position: static; max-height: none; overflow: visible; }
+}
+
+.bk-table { margin: 0; font-size: 13px; }
+.bk-table th { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-2); white-space: nowrap; }
+.bk-table td { vertical-align: top; }
+.bk-table tbody tr { cursor: pointer; }
+.bk-table tbody tr:hover { background: var(--surface-2); }
+.bk-table tr.is-selected { background: var(--accent-soft); }
+.bk-pick { min-height: 32px; padding: 0; border: 0; background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.bk-pick:focus-visible, .bk-table :focus-visible, .cg :focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
+.bk-chip { display: inline-block; margin: 1px 4px 1px 0; padding: 1px 8px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--surface-2); font-size: 12px; }
+.bk-src { display: inline-block; padding: 1px 6px; border: 1px solid #b9cfe4; border-radius: 4px; background: #e6eef7; color: #24527a; font: 500 10.5px "Geist Mono", monospace; }
+.bk-src.is-own { border-color: var(--line-2); background: var(--surface-2); color: var(--ink-2); }
+.bk-member { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); font-size: 13px; }
+.bk-member-btns { display: inline-flex; gap: 4px; flex: none; }
+.bk .jd-field legend { float: none; width: auto; padding: 0; }
+
+.cg-canvas { height: 480px; min-height: 12rem; }
+.cg-nodes, .cg-lx { position: absolute; left: 0; top: 0; }
+.cg .rg-links { width: 1px; height: 1px; overflow: visible; }
+.cg .rg-link-hit { pointer-events: stroke; }
+.cg .rg-dot { background: var(--c); border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--c); box-sizing: border-box; }
+.cg .rg-node { cursor: grab; }
+.cg .rg-node.rg-note { border-color: var(--warn); border-top-color: var(--c); }
+.cg-sub { padding: 0 9px 6px; }
+.cg .rg-palette { margin: 0; }
+.cg .rg-chip { min-height: 32px; }
+.cg .rg-link-x { color: var(--danger); }
+.cg .rg-node { width: 170px; }
+.cg .rg-node.cg-act { width: 230px; }
+.cg .rg-node-head { height: auto; min-height: 36px; padding: 4px 9px; }
+.cg .rg-node-title { white-space: normal; overflow-wrap: anywhere; }
+.cg { grid-template-columns: minmax(0, 1fr) 300px; }

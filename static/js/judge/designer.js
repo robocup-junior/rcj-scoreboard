@@ -1,12 +1,28 @@
-/* The judge screen designer page: wires the live preview (RCJJudge.Renderer in design mode), the
- * docked inspector, the Not placed and Checks cards, Undo and Redo, and Save. The draft lives in
- * designer_model.js; the server draws what a draft looks like (`preview`: the bundle, the links an
- * id names, the Checks) and is the judge of what may be saved. */
+/* The judge screen designer page: the shell around three tabs (Screen, Blocks, Conditions), the top
+ * bar (Undo, Redo, Save, the More menu), the Not placed and Checks cards and the talk to the server.
+ * The draft and its history live in designer_model.js; the server draws what a draft looks like
+ * (`preview`: the bundle, the links an id names, the Checks) and is the judge of what may be saved.
+ *
+ * Each tab is a module `mount(el, api) -> {render(), destroy(), dataChanged?()}` (D.Grid, D.Blocks,
+ * D.Conditions). It is mounted the first time it opens, drawn again on every change while it is
+ * the open one, and given this `api`:
+ *   doc()        the screen document (version 2), live: change it only inside commit
+ *   controls()   the rule set's controls as the draft holds them (rules flattened by D.Rules)
+ *   data()       what the server sent: bundle, choices, fits, entries, rule_targets, todos, checks...
+ *   commit(label, fn, key?)  fn changes doc/controls; one named Undo step (the same key within two
+ *                seconds is one step), marks the draft unsaved, draws again, asks the server for a preview
+ *   select(sel) / sel()      {t: "blk"|"grp"|"tile"|"chip"|"node"|"np", id}; selecting opens the tab it lives in
+ *   newId(prefix), limits(ref), say(text), setTab(name), rev(), readonly()
+ * `dataChanged()` (optional) is called instead of render() when the server's answer arrives while
+ * the organizer is typing in a field of the tab: it must not redraw that field. */
 (function () {
   "use strict";
   var D = (window.RCJDesigner = window.RCJDesigner || {});
-  var M, S, view, csrf, url, timer = null, seq = 0, page = "scoring", device = "land", zoom = "fit", saved = null, saving = false;
+  var M, S, csrf, url, timer = null, seq = 0, saved = null, saving = false, sayTimer = null;
+  var tab = "screen", tabs = {};
   var $ = function (id) { return document.getElementById(id); };
+  var TAB_OF = { tile: "screen", blk: "blocks", grp: "blocks", chip: "blocks", np: "blocks", node: "conditions" };
+  var MODULE = { screen: "Grid", blocks: "Blocks", conditions: "Conditions" };
 
   function post(body) {
     return fetch(url, {
@@ -16,16 +32,35 @@
     }).then(function (r) { return r.json().then(function (json) { return { ok: r.ok, status: r.status, json: json }; }); });
   }
 
+  // --- the api the tabs get -----------------------------------------------------------------------
+
+  var api = {
+    doc: function () { return S.doc; },
+    controls: function () { return S.controls; },
+    data: function () { return S.data; },
+    rev: function () { return S.rev; },
+    readonly: function () { return !!S.data.readonly; },
+    sel: function () { return S.sel; },
+    newId: function (prefix) { return M.newId(prefix); },
+    limits: function (ref) { return D.Layouts.limits(S.doc, S.data.bundle.tiles, ref); },
+    say: say,
+    setTab: setTab,
+    commit: function (label, fn, key) {
+      if (S.data.readonly || !M.commit(label, fn, key)) return false;
+      changed();
+      return true;
+    },
+    select: select,
+  };
+
+  function say(text) {
+    var box = $("jd-say");
+    box.textContent = text;
+    clearTimeout(sayTimer);
+    sayTimer = setTimeout(function () { box.textContent = ""; }, 9000);
+  }
+
   // --- drawing ------------------------------------------------------------------------------------
-
-  function rendererSel(sel) {
-    return sel && sel.t !== "np" ? { t: sel.t === "add" ? "sec" : sel.t, id: sel.id } : null;
-  }
-
-  function renderInspector() {
-    var box = $("jd-insp");
-    box.innerHTML = '<fieldset class="jd-fields"' + (S.data.readonly ? " disabled" : "") + ">" + D.Inspector.html() + "</fieldset>";
-  }
 
   function renderCards() { $("jd-cards").innerHTML = D.Cards.html(S); }
 
@@ -40,23 +75,20 @@
     else if (saved) status = '<span class="pill ok">Saved ' + saved.at + (saved.scores ? " · Scores change" : " · No score changes") + "</span>";
     else status = '<span class="pill mute">No changes</span>';
     $("jd-status").innerHTML = status;
-    document.querySelectorAll("[data-page]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.page === page)); });
-    document.querySelectorAll("[data-device]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.device === device)); });
-    document.querySelectorAll("[data-zoom]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.zoom === zoom)); });
   }
 
-  // The height from the top of the preview to the bottom of the window, measured as if the page were
-  // not scrolled: Fit then shows the whole device frame without the judge or organizer scrolling.
-  function visibleHeight() {
-    var box = $("jd-preview").getBoundingClientRect();
-    return Math.max(260, window.innerHeight - (box.top + window.scrollY) - 12);
+  function renderTab(afterServer) {
+    var t = tabs[tab], active = document.activeElement, typing;
+    if (!t || !t.inst) return;
+    typing = afterServer && t.el.contains(active) && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName);
+    if (typing) { if (t.inst.dataChanged) t.inst.dataChanged(); }
+    else t.inst.render();
   }
 
   function refresh() {
-    renderInspector();
+    renderTab(false);
     renderCards();
     renderToolbar();
-    view.setSelection(rendererSel(S.sel));
   }
 
   function notice(text, tone, extra) {
@@ -83,6 +115,27 @@
     });
   }
 
+  // --- tabs ---------------------------------------------------------------------------------------
+
+  function setTab(name, quiet) {
+    if (!tabs[name]) return;
+    tab = name;
+    Object.keys(tabs).forEach(function (k) {
+      var on = k === name;
+      tabs[k].el.hidden = !on;
+      tabs[k].button.setAttribute("aria-selected", String(on));
+      tabs[k].button.tabIndex = on ? 0 : -1;
+    });
+    var t = tabs[name], mod = D[MODULE[name]];
+    if (!t.inst) {
+      if (!mod) { t.el.innerHTML = '<p class="jd-hint">This tab did not load. Reload the page.</p>'; return; }
+      t.inst = mod.mount(t.el, api);
+    } else t.inst.render();
+    if (!quiet) {
+      try { history.replaceState(null, "", "#" + name); } catch (e) { /* a frame without history: the tab stays in memory */ }
+    }
+  }
+
   // --- the server ---------------------------------------------------------------------------------
 
   function scheduleSync() {
@@ -99,14 +152,11 @@
       if (!r.ok) { S.problem = r.json.error || "The server could not draw this change."; renderCards(); renderToolbar(); return; }
       S.problem = "";
       S.data = Object.assign({}, S.data, r.json);
-      var same = JSON.stringify(r.json.bundle.screen) === JSON.stringify(S.layout);
-      if (rev === S.rev && !same) { S.layout = JSON.parse(JSON.stringify(r.json.bundle.screen)); }
-      r.json.bundle.page = page;
-      view.setBundle(r.json.bundle);
-      view.setSelection(rendererSel(S.sel));
+      var same = JSON.stringify(r.json.bundle.screen) === JSON.stringify(S.doc);
+      if (rev === S.rev && !same) S.doc = JSON.parse(JSON.stringify(r.json.bundle.screen));
+      renderTab(rev === S.rev && same);
       renderCards();
       renderToolbar();
-      if (rev === S.rev && !same || !$("jd-insp").contains(document.activeElement)) renderInspector();
     }).catch(function () {
       S.problem = "Could not reach the server. Your changes are kept on this page.";
       renderCards();
@@ -143,43 +193,24 @@
 
   // --- changes ------------------------------------------------------------------------------------
 
-  function changed(full) {
-    view.setScreen(S.layout);
-    if (full) renderInspector();
-    renderCards();
-    renderToolbar();
-    view.setSelection(rendererSel(S.sel));
+  function changed() {
+    refresh();
     scheduleSync();
   }
 
-  function setPage(p) {
-    page = p;
-    view.setPage(p);
-    renderToolbar();
-  }
-
-  function select(sel, adding) {
-    if (sel && sel.t === "add") {
-      var s = M.findSection(sel.id, page);
-      if (!s) return;
-      S.sel = { t: "sec", id: s.id, page: s.page };
-      S.adding = { page: s.page, section: s.id, kind: "checkbox", label: "", link: "__pick", error: "" };
-    } else {
-      S.sel = sel;
-      if (!adding) S.adding = null;
-      if (sel && sel.t === "sec" && !sel.page) sel.page = page;
-    }
-    var sel2 = S.sel, owner = sel2 && sel2.t === "el" && M.findEl(sel2.id);
-    if (owner && owner.page !== page && owner.page !== "review") setPage(owner.page);
-    if (sel2 && sel2.t === "chip" && page !== "scoring") setPage("scoring");
-    refresh();
-    if (sel2 && window.innerWidth < 1100) $("jd-insp").scrollIntoView({ behavior: "smooth", block: "start" });
+  function select(sel) {
+    S.sel = sel;
+    var want = sel && TAB_OF[sel.t];
+    if (want && want !== tab) setTab(want);
+    else renderTab(false);
+    renderCards();
   }
 
   function undoRedo(redo) {
     if (S.data.readonly) return;
-    if (!(redo ? M.redo() : M.undo())) return;
-    view.setScreen(S.layout);
+    var label = redo ? M.redo() : M.undo();
+    if (!label) return;
+    say((redo ? "Redone: " : "Undone: ") + label + ".");
     refresh();
     scheduleSync();
   }
@@ -192,54 +223,48 @@
     else if (key === "escape" && S.sel) { select(null); }
   }
 
+  function onTabKey(e) {
+    var names = Object.keys(tabs), i = names.indexOf(tab), step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    setTab(names[(i + step + names.length) % names.length]);
+    tabs[tab].button.focus();
+  }
+
   function start() {
     var data = JSON.parse($("jd-data").textContent);
     M = D.Model;
+    data.template_name = document.querySelector("[data-jd]").dataset.template || "";
     S = M.init(data);
     csrf = data.csrf;
     url = data.urls.data;
-    device = window.innerWidth < 700 ? "phone" : "land";
-    data.bundle.page = page;
-    view = window.RCJJudge.Renderer.create($("jd-preview"), { bundle: data.bundle, mode: "design", device: device, fitHeight: visibleHeight, onSelect: function (sel) { select(sel); } });
-    D.Inspector.bind($("jd-insp"), { changed: changed, select: select });
+    document.querySelectorAll("[data-tab]").forEach(function (b) {
+      tabs[b.dataset.tab] = { button: b, el: $("jd-panel-" + b.dataset.tab), inst: null };
+      b.addEventListener("click", function () { setTab(b.dataset.tab); });
+      b.addEventListener("keydown", onTabKey);
+    });
     $("jd-cards").addEventListener("click", function (e) {
-      var a = e.target.closest("[data-act]");
-      if (a) {
-        D.Cards.remember("add", true); // the organizer is building: the Add card stays open
-        var id = a.dataset.act === "sec-add" ? M.addSection(a.dataset.p) : M.addChip(a.dataset.k);
-        if (a.dataset.act === "sec-add") { setPage(a.dataset.p); S.sel = { t: "sec", id: id, page: a.dataset.p }; } else S.sel = { t: "chip", id: id };
-        S.adding = null;
-        view.setScreen(S.layout);
-        refresh();
-        scheduleSync();
-        return;
-      }
       var b = e.target.closest("[data-sel]");
       if (!b) return;
       var i = b.dataset.sel.indexOf(":");
       select({ t: b.dataset.sel.slice(0, i), id: b.dataset.sel.slice(i + 1) });
-    });
-    document.querySelectorAll("[data-page]").forEach(function (b) { b.addEventListener("click", function () { setPage(b.dataset.page); }); });
-    document.querySelectorAll("[data-zoom]").forEach(function (b) {
-      b.addEventListener("click", function () { zoom = b.dataset.zoom; view.setZoom(zoom); renderToolbar(); });
     });
     // Only the organizer's own click on a card's title is remembered: a card drawn open by a redraw is not a choice.
     $("jd-cards").addEventListener("click", function (e) {
       var summary = e.target.closest("summary"), card = summary && summary.parentElement;
       if (card && card.dataset.card) D.Cards.remember(card.dataset.card, !card.open);
     });
-    document.querySelectorAll("[data-device]").forEach(function (b) {
-      b.addEventListener("click", function () { device = b.dataset.device; view.setDevice(device); renderToolbar(); });
-    });
     $("jd-undo").addEventListener("click", function () { undoRedo(false); });
     $("jd-redo").addEventListener("click", function () { undoRedo(true); });
     $("jd-save").addEventListener("click", save);
     document.addEventListener("keydown", onKey);
-    window.addEventListener("resize", function () { view.refit(); });
+    window.addEventListener("hashchange", function () { var h = location.hash.slice(1); if (tabs[h] && h !== tab) setTab(h, true); });
     window.addEventListener("beforeunload", function (e) { if (M.dirty()) { e.preventDefault(); e.returnValue = ""; } });
     if (data.readonly) document.querySelectorAll("[data-jd-edit]").forEach(function (n) { n.hidden = true; });
-    refresh();
-    D.App = { select: select, state: function () { return S; } };
+    setTab(tabs[location.hash.slice(1)] ? location.hash.slice(1) : "screen", true);
+    renderCards();
+    renderToolbar();
+    D.App = { select: select, state: function () { return S; }, api: api };
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);

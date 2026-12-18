@@ -1,6 +1,6 @@
-"""The judge screen designer's JavaScript: choosing a region of the live preview and changing what it
-is linked to, adding a counter, Undo, and a question with rules. What Save writes and refuses is
-tested beside the views (rescue/tests/test_judge_designer.py)."""
+"""The judge screen designer's JavaScript: the tabs, and the Screen tab's grid editor (placing, moving,
+resizing and removing tiles by pointer and keyboard, copying the tablet arrangement, Save and reload).
+What Save writes and refuses is tested beside the views (rescue/tests/test_judge_designer.py)."""
 
 import re
 
@@ -10,21 +10,17 @@ from django.test import Client
 from playwright.sync_api import expect
 
 from core.models import TournamentMembership
-from rescue.rules.service import rule_set_for
 from rescue.tests.factories import RescueMapFactory
 from rescue.tests.rules_helpers import stage_url
 from rescue.tests.views_helpers import _map_with_two_checkpoints, _member, _run_stage
 
-LOP = "Lack of progress · Stretches between checkpoints"
-LAST_LOP = "Lack of Progress · Stretch from last checkpoint"
+# The tile a test grabs: a locked one that always exists on the Scoring page.
+CLOCK = "f:sc_clock"
+MAP = "f:sc_map"
 
 
-def open_designer(context, live_server, page, year=None):
+def open_designer(context, live_server, page):
     stage = _run_stage()
-    if year:  # a rule set no template matches: the screen starts empty
-        rules = rule_set_for(stage)
-        rules.year = year
-        rules.save()
     RescueMapFactory(stage=stage, definition=_map_with_two_checkpoints())
     client = Client()
     client.force_login(_member(stage.league.tournament, TournamentMembership.Role.HOST))
@@ -33,7 +29,7 @@ def open_designer(context, live_server, page, year=None):
         [{"name": settings.SESSION_COOKIE_NAME, "value": cookie, "url": live_server.url}]
     )
     page.goto(stage_url("rescue:stage_judge_screen", stage))
-    expect(page.locator("#jd-preview [data-sel]").first).to_be_visible()
+    expect(page.locator("#jd-preview .jd-ot").first).to_be_visible()
     return page
 
 
@@ -42,85 +38,180 @@ def designer(db, context, live_server, page):
     return open_designer(context, live_server, page)
 
 
-@pytest.fixture
-def empty_designer(db, context, live_server, page):
-    return open_designer(context, live_server, page, year=2031)
+def tile(page, ref):
+    return page.locator(f'#jd-preview .jd-ot[data-ref="{ref}"]')
 
 
-def region(page, selector):
-    return page.locator(f'#jd-preview [data-sel="{selector}"]')
+def arrangement(page):
+    """What the preview draws: {ref: (x, y, w, h)} of the page and device on show."""
+    return page.evaluate(
+        """() => Object.fromEntries([...document.querySelectorAll('#jd-preview .rj-tile')].map(
+            t => [t.dataset.ref, ['x', 'y', 'w', 'h'].map(k => Number(t.dataset[k]))]))"""
+    )
 
 
-def add_counter(page, label):
-    region(page, "add:sc_stretch").click()
-    inspector = page.locator("#jd-insp")
-    inspector.get_by_label("Kind").select_option("counter")
-    inspector.get_by_label("Label").fill(label)
-    inspector.get_by_label("Linked to").select_option(label=LOP)
-    inspector.get_by_role("button", name="Add element").click()
+def problems(page):
+    """Why the draft's arrangements would be refused by the server (an empty list when none)."""
+    return page.evaluate(
+        """() => {
+        const D = window.RCJDesigner, S = D.App.state(), info = S.data.bundle.tiles, out = [];
+        Object.entries(S.doc.layouts).forEach(([pg, devices]) => Object.entries(devices).forEach(([dev, arr]) => {
+          const rows = info.grid.rows[dev];
+          arr.forEach((t, i) => {
+            const lim = D.Layouts.limits(S.doc, info, t.ref);
+            if (t.x < 0 || t.y < 0 || t.x + t.w > 12 || t.y + t.h > rows) out.push(pg + dev + ' outside ' + t.ref);
+            if (t.w < lim.min[0] || t.w > lim.max[0] || t.h < lim.min[1] || t.h > lim.max[1]) out.push(pg + dev + ' limits ' + t.ref);
+            arr.slice(i + 1).forEach(o => { if (D.Layouts.overlap(t, o)) out.push(pg + dev + ' overlap ' + t.ref + ' ' + o.ref); });
+          });
+        }));
+        return out;
+      }"""
+    )
 
 
-def test_a_region_chosen_in_the_preview_opens_in_the_inspector_and_a_new_counter_can_be_undone(
-    designer,
-):
+def cell_step(page):
+    """Pixels between two cells, across and down (the preview may be scaled)."""
+    boxes = [page.locator("#jd-preview .jd-cells > i").nth(i).bounding_box() for i in (0, 1, 12)]
+    return boxes[1]["x"] - boxes[0]["x"], boxes[2]["y"] - boxes[0]["y"]
+
+
+def drag(page, source, dx, dy, steps=6):
+    """Press on `source` (a locator or a point) and release `dx` cells across and `dy` down."""
+    sx, sy = cell_step(page)
+    box = source.bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + dx * sx, y + dy * sy, steps=steps)
+    page.mouse.up()
+
+
+def first_group(page):
+    return page.locator("#jd-pal .jd-pchip.grp").first.get_attribute("data-pal")
+
+
+def test_the_tab_in_the_address_stays_on_a_reload(designer):
     page = designer
-    region(page, "el:in_exit").click()
-    inspector = page.locator("#jd-insp")
-    expect(inspector.get_by_label("Label")).to_have_value("Exit bonus reached")
-    page.keyboard.press("Escape")
-    expect(inspector.get_by_text("Nothing selected")).to_be_visible()
+    page.get_by_role("tab", name="Blocks").click()
+    expect(page.get_by_role("tab", name="Blocks")).to_have_attribute("aria-selected", "true")
+    assert page.url.endswith("#blocks")
+    page.reload()
+    expect(page.get_by_role("tab", name="Blocks")).to_have_attribute("aria-selected", "true")
+    expect(page.locator("#jd-panel-screen")).to_be_hidden()
+    page.get_by_role("tab", name="Screen").click()
+    expect(page.locator("#jd-preview .jd-ot").first).to_be_visible()
 
-    add_counter(page, "Robot touched the wall")
-    new = region(page, "el:el_1")
-    expect(new).to_contain_text("Robot touched the wall")
-    expect(page.locator("#jd-save")).to_be_enabled()
 
-    inspector.get_by_label("Linked to").select_option(
-        label=LAST_LOP
-    )  # relink: the preview is drawn again
-    expect(inspector.get_by_label("Linked to")).to_have_value("list1|lop||")
-    expect(region(page, "el:el_1")).to_have_class(re.compile("is-selected"))
+def test_a_dragged_chip_places_a_group_where_it_is_dropped_and_undo_takes_it_back(designer):
+    page = designer
+    ref = first_group(page)
+    free = arrangement(page)[ref]
+    tile(page, ref).focus()
+    page.keyboard.press("Delete")
+    expect(tile(page, ref)).to_have_count(0)
+    chip = page.locator(f'#jd-pal [data-pal="{ref}"]')
+    expect(chip).not_to_have_class(re.compile("is-placed"))
 
-    page.locator("#jd-undo").click()  # the relink
-    page.keyboard.press("Control+z")  # the counter
-    expect(region(page, "el:el_1")).to_have_count(0)
+    sx, sy = cell_step(page)
+    cell = page.locator("#jd-preview .jd-cells > i").nth(free[1] * 12 + free[0]).bounding_box()
+    box = chip.bounding_box()
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(cell["x"] + 4, cell["y"] + 4, steps=8)
+    page.mouse.up()
+
+    expect(tile(page, ref)).to_have_count(1)
+    expect(chip).to_have_class(re.compile("is-placed"))
+    assert arrangement(page)[ref][:2] == free[:2]
+    assert problems(page) == []
+    expect(page.locator("#jd-undo")).to_contain_text("Place")
+    page.locator("#jd-undo").click()
+    expect(tile(page, ref)).to_have_count(0)
+
+
+def test_enter_on_a_palette_chip_places_it_in_the_first_free_spot(designer):
+    page = designer
+    ref = first_group(page)
+    tile(page, ref).focus()
+    page.keyboard.press("Delete")
+    page.locator(f'#jd-pal [data-pal="{ref}"]').focus()
+    page.keyboard.press("Enter")
+    expect(tile(page, ref)).to_have_count(1)
+    assert problems(page) == []
+
+
+def test_a_move_onto_another_tile_is_refused_and_nothing_changes(designer):
+    page = designer
+    before = arrangement(page)
+    (cx, cy, *_), (mx, my, *_) = before[CLOCK], before[MAP]
+    drag(page, tile(page, CLOCK), mx - cx, my - cy)
+    assert arrangement(page) == before
+    expect(page.locator("#jd-say")).to_contain_text("taken")
+    expect(page.locator("#jd-undo")).to_be_disabled()
     expect(page.locator("#jd-save")).to_be_disabled()
 
 
-def test_a_yes_no_question_that_fills_nothing_shows_its_rules_and_saving_it_says_scores_are_unchanged(
-    designer,
-):
+def test_a_resize_snaps_to_the_limits_of_the_tile_and_never_overlaps(designer):
     page = designer
-    region(page, "add:sc_stretch").click()
-    inspector = page.locator("#jd-insp")
-    inspector.get_by_label("Kind").select_option("yesno")
-    inspector.get_by_label("Label").fill("Robot lifted")
-    inspector.get_by_role("button", name="Add element").click()
-    inspector.get_by_role("button", name="+ Add a rule").click()
-    expect(inspector.get_by_text("Shared by", exact=False)).to_have_count(
-        0
-    )  # one stage on the rules
+    handle = tile(page, CLOCK).locator("[data-rh]")
+    drag(page, handle, -20, -20)  # far below the smallest size
+    assert arrangement(page)[CLOCK][2:] == [3, 2]
+    drag(page, handle, 20, 20)  # far above the largest, and into the tiles around it
+    w, h = arrangement(page)[CLOCK][2:]
+    assert w <= 6 and h <= 3
+    assert problems(page) == []
+
+
+def test_shift_arrows_resize_a_tile_and_delete_removes_a_group_but_never_a_locked_tile(designer):
+    page = designer
+    before = arrangement(page)[MAP]
+    tile(page, MAP).focus()
+    page.keyboard.press("Shift+ArrowLeft")
+    assert arrangement(page)[MAP][2] == before[2] - 1
+    expect(page.locator("#jd-undo")).to_contain_text("Resize")
+
+    page.keyboard.press("Delete")
+    expect(tile(page, MAP)).to_have_count(1)
+    expect(page.locator("#jd-say")).to_contain_text("locked")
+    page.keyboard.press("ArrowRight")  # a move into the tile beside it is refused, nothing changes
+    assert problems(page) == []
+
+    ref = first_group(page)
+    tile(page, ref).focus()
+    page.keyboard.press("Delete")
+    expect(tile(page, ref)).to_have_count(0)
+    expect(page.locator("#jd-undo")).to_contain_text("Remove")
+
+
+def test_copying_the_tablet_landscape_arrangement_gives_a_valid_phone_arrangement(designer):
+    page = designer
+    page.get_by_role("button", name="Phone").click()
+    page.get_by_role("button", name="Copy from tablet landscape").click()
+    expect(page.locator('#jd-preview .rj-grid[data-device="phone"]')).to_be_visible()
+    placed = arrangement(page)
+    assert {CLOCK, MAP, "f:sc_runctl"} <= set(placed)
+    assert problems(page) == []
+    assert all(w >= 1 and x + w <= 12 for x, y, w, h in placed.values())
+    page.locator("#jd-undo").click()
+    expect(page.locator("#jd-undo")).to_be_disabled()
+
+
+def test_a_saved_arrangement_is_the_one_a_reload_shows(designer):
+    page = designer
+    tile(page, MAP).focus()
+    page.keyboard.press("Shift+ArrowLeft")
+    arranged = arrangement(page)
     page.locator("#jd-save").click()
     expect(page.locator("#jd-status")).to_contain_text("No score changes")
-
-    inspector.get_by_label("Answer").select_option("no")
-    inspector.get_by_label("What happens").select_option("add")
-    expect(inspector.get_by_text("Changes scores").first).to_be_visible()
-    page.locator("#jd-save").click()
-    expect(page.locator("#jd-rescore")).to_be_visible()
-    expect(page.locator("#jd-status")).to_contain_text("Scores change")
+    page.reload()
+    expect(page.locator("#jd-preview .jd-ot").first).to_be_visible()
+    assert arrangement(page) == arranged
 
 
-def test_an_empty_screen_gets_a_section_and_a_chip_and_a_label_typed_during_a_save_stays_unsaved(
-    empty_designer,
-):
-    page = empty_designer
-    cards = page.locator("#jd-cards")
-    cards.get_by_role("button", name="Add a section to Scoring").click()
-    expect(page.locator("#jd-insp").get_by_label("Name")).to_have_value("Section 1")
-    cards.get_by_role("button", name=re.compile("Add a chip for")).first.click()
-    expect(page.locator("#jd-insp").get_by_label("Label")).not_to_have_value("")
-
+def test_a_change_made_while_a_save_is_out_stays_unsaved(designer):
+    page = designer
+    tile(page, MAP).focus()
+    page.keyboard.press("Shift+ArrowLeft")
     page.evaluate(
         """() => { const f = window.fetch; window.fetch = (u, o) => /"save"/.test(o.body)
         ? new Promise(r => setTimeout(r, 600)).then(() => f(u, o)) : f(u, o); }"""
@@ -128,48 +219,11 @@ def test_an_empty_screen_gets_a_section_and_a_chip_and_a_label_typed_during_a_sa
     page.locator("#jd-save").click()
     expect(page.locator("#jd-save")).to_be_disabled()  # one Save at a time
     page.wait_for_timeout(250)  # the preview round trip is over: the Save request is out
-    page.locator("#jd-insp").get_by_label("Label").fill("Typed while saving")
+    tile(page, MAP).focus()
+    page.keyboard.press("Shift+ArrowLeft")
     expect(page.locator("#jd-status")).to_contain_text("Unsaved changes")
     expect(page.locator("#jd-notice")).to_be_hidden()
     expect(page.locator("#jd-save")).to_be_enabled()
-
-
-def add_last_stretch_question(page, label):
-    """A Yes/No question in the last stretch's section: asked once per run."""
-    region(page, "add:sc_last").click()
-    inspector = page.locator("#jd-insp")
-    inspector.get_by_label("Kind").select_option("yesno")
-    inspector.get_by_label("Label").fill(label)
-    inspector.get_by_role("button", name="Add element").click()
-
-
-def targets_after_moving_to_every_stretch(page):
-    """What the screen offers a rule of the chosen question to change once it sits in "Every stretch"."""
-    inspector = page.locator("#jd-insp")
-    inspector.get_by_label("Page and place").select_option("scoring/sc_stretch")
-    inspector.get_by_role("button", name="+ Add a rule").click()
-    inspector.get_by_label("What happens").select_option("add")
-    return inspector.get_by_label("What it changes")
-
-
-def test_moving_a_saved_question_keeps_the_rules_it_may_have_as_the_server_stores_them(designer):
-    """The server keeps the stored per-run / per-round of a saved question, whatever page it moves
-    to, and refuses a rule on a round's field for a per-run question: the screen must not offer it."""
-    page = designer
-    add_last_stretch_question(page, "Robot lifted")
-    page.locator("#jd-save").click()
-    expect(page.locator("#jd-status")).to_contain_text("No score changes")
-
-    targets = targets_after_moving_to_every_stretch(page)
-    expect(targets).to_be_visible()
-    expect(targets.locator("option", has_text="Lack of progress")).to_have_count(0)
-
-
-def test_moving_a_question_that_is_not_saved_yet_follows_its_place(designer):
-    page = designer
-    add_last_stretch_question(page, "Robot lifted")
-    targets = targets_after_moving_to_every_stretch(page)
-    expect(targets.locator("option", has_text="Lack of progress")).to_have_count(1)
 
 
 def test_a_card_the_organizer_closed_stays_closed_and_one_with_no_work_starts_closed(designer):
@@ -178,10 +232,9 @@ def test_a_card_the_organizer_closed_stays_closed_and_one_with_no_work_starts_cl
     expect(checks).not_to_have_attribute("open", "")  # nothing to fix: closed
     page.locator("details[data-card=checks] > summary").click()
     expect(checks).to_have_attribute("open", "")
-    region(page, "el:in_exit").click()  # a redraw keeps what the organizer chose
+    tile(page, MAP).click()  # a redraw keeps what the organizer chose
     expect(checks).to_have_attribute("open", "")
     page.locator("details[data-card=checks] > summary").click()  # the organizer closes it again
     expect(checks).not_to_have_attribute("open", "")
-    region(page, "el:in_exit").click()  # a redraw of the cards
-    expect(checks).not_to_have_attribute("open", "")
+    tile(page, MAP).click()  # a redraw of the cards
     expect(checks).not_to_have_attribute("open", "")

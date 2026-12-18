@@ -21,7 +21,7 @@
   const run = bundle.run;
   const page = host.dataset.page || bundle.page || "start";
   const clock = J.Clock.create(run.now_ms);
-  const events = J.Events.create({ run, nowMs: clock.now, onSync: (sync) => J.Renderer.patchSync(host, sync) });
+  const events = J.Events.create({ run, nowMs: clock.now, onSync: (sync) => U.patchSync(host, sync) });
   const state = events.state;
   J.pads = { judge: J.SignaturePad.create(), captain: J.SignaturePad.create() };
 
@@ -193,9 +193,22 @@
     return true;
   }
 
-  const roundOf = (id) => rounds.find((r) => r.id === id) || M.round(bundle, state);
-  const row = (id, chip) => ((bundle.map || {}).chips || {})[chip].find((r) => r.id === id);
   const num = (v) => Number(v);
+
+  // The taps that change what the judge entered or what the page shows of it (Model.tap): the change is
+  // logged, page state (stretch, open tile, floor) is set, a toast says what happened.
+  const ENTRY_TAPS = ["el", "clear-answer", "ended", "tile", "row", "row-step"];
+  function tapped(a) {
+    const t = M.tap(bundle, state, a, page);
+    if (!t) return false;
+    if (ENTRY_TAPS.includes(a.type) && !scoringOpen()) return true;
+    if (t.set) Object.assign(state, t.set);
+    const done = commit(t.change);
+    if (done && t.toast) toast(t.toast);
+    if (done && t.after) Object.assign(state, t.after);
+    if (!done || t.after || !t.change) draw();
+    return true;
+  }
 
   function setChecks(edits, label) {
     return logged({ label, edits });
@@ -319,52 +332,8 @@
   // --- every tap --------------------------------------------------------------------------------
 
   function handle(a) {
-    const b = bundle;
+    if (tapped(a)) return;
     switch (a.type) {
-      case "el": {
-        if (!scoringOpen()) return;
-        const el = b.screen.elements.find((e) => e.id === a.id);
-        const r = roundOf(a.round);
-        if (commit(M.elementEdit(b, state, el, r, a.op)) && a.op === "yes" && el.link && el.link.control && M.advances(b, el.link.control, true) && page === "scoring") {
-          const next = rounds[rounds.findIndex((x) => x.id === r.id) + 1];
-          if (next) { state.round = next.id; draw(); }
-        }
-        return;
-      }
-      case "clear-answer":
-        if (scoringOpen()) commit(M.clearAnswer(b, state, a.id, roundOf(a.round)));
-        return;
-      case "ended":
-        if (scoringOpen()) commit(M.endedEdit(b, state, roundOf(a.round), a.how));
-        return;
-      case "round":
-        if (a.id) { state.round = a.id; draw(); }
-        return;
-      case "chip": {
-        if (!scoringOpen()) return;
-        const r = row(a.id, a.chip);
-        const name = M.rowName(b, a.chip, r);
-        const change = M.rowToggle(b, state, r, name);
-        const cur = M.round(b, state);
-        if (change) commit(change);
-        if (!change || M.rowFields(b, r).numbers.length || b.league === "maze") { state.selected_row = r.tile; draw(); }
-        if (change && cur && r.round && r.round !== cur.id) {
-          const on = change.edits[0].to;
-          toast(`${name} is in stretch ${M.roundNumber(b, rounds.find((x) => x.id === r.round))}. ${on ? "Counted" : "Removed"}.`);
-        }
-        return;
-      }
-      case "row":
-        if (scoringOpen()) { const r = row(a.id, a.chip); commit(M.rowToggle(b, state, r, M.rowName(b, a.chip, r))); }
-        return;
-      case "row-step":
-        if (scoringOpen()) { const r = row(a.id, a.chip); commit(M.rowStep(b, state, r, a.key, num(a.d), M.rowName(b, a.chip, r))); }
-        return;
-      case "select-tile":
-        state.selected_row = a.id || null;
-        draw();
-        return;
-      case "floor": state.floor = num(a.id); state.selected_row = null; draw(); return;
       case "undo":
         if (scoringOpen() && !signed() && events.undo()) refreshScore();
         return;
@@ -378,13 +347,13 @@
       case "check-undo": setChecks(checkEdits(a.k, null), `${checkName(a.k)}: confirmation taken back`); return;
       case "check-ask": ui.asking = a.k || null; draw(); return;
       case "check-bad": {
-        const reason = J.Renderer.REASONS[a.k][num(a.i)];
+        const reason = J.start.REASONS[a.k][num(a.i)];
         ui.asking = null;
         setChecks(checkEdits(a.k, "bad", reason), `${checkName(a.k)}: not correct (${reason})`);
         return;
       }
       case "check-all": {
-        const edits = J.Renderer.checksFor(run).map(([k]) => k).filter((k) => state.start.checks[k] !== "bad" && state.start.checks[k] !== "ok" && !J.Renderer.photoMissing(run, k)).flatMap((k) => checkEdits(k, "ok"));
+        const edits = J.start.checksFor(run).map(([k]) => k).filter((k) => state.start.checks[k] !== "bad" && state.start.checks[k] !== "ok" && !J.start.photoMissing(run, k)).flatMap((k) => checkEdits(k, "ok"));
         if (edits.length) setChecks(edits, "All checks: correct");
         return;
       }

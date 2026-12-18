@@ -1,6 +1,6 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load static %}
-{# The stage's judge screen designer. static/js/judge/designer*.js draw the toolbar state, the inspector, the cards and the live preview (judge/renderer.js) from #jd-data; the server draws the rest. #}
+{# The stage's judge screen designer. static/js/judge/designer*.js draw the tabs (Screen, Blocks, Conditions), the cards and the live preview (judge/renderer.js) from #jd-data; the server draws the rest. #}
 {% block page_title %}{{ stage.name }} · Judge screen · {% endblock %}
 {% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">Judge screen</span>{% endblock %}
 {% block tournament_heading %}{{ stage.name }} &middot; Judge screen{% endblock %}
@@ -11,7 +11,9 @@
 {% else %}
 <link rel="stylesheet" href="{% static 'css/rescue-judge.css' %}">
 <link rel="stylesheet" href="{% static 'css/rescue-designer.css' %}">
-<div class="jd" data-jd>
+<link rel="stylesheet" href="{% static 'css/rule_graph.css' %}">
+<link rel="stylesheet" href="{% static 'css/rescue-designer-blocks.css' %}">
+<div class="jd" data-jd data-template="{{ template.name|default:'' }}">
   <p class="jd-sub">Rules: <a href="{{ rules_url }}">{{ rule_set.name }}</a>.
     {% if template %}Started from <strong>{{ template.name }}</strong> (site library); this stage's screen is its own copy.{% else %}Started empty: no library template fits these rules.{% endif %}</p>
   {% if update_available %}
@@ -30,20 +32,6 @@
   {% endif %}
 
   <div class="jd-toolbar" role="toolbar" aria-label="Judge screen">
-    <div class="jd-seg" role="group" aria-label="Page">
-      <button type="button" class="btn" data-page="start" aria-pressed="false">Start</button>
-      <button type="button" class="btn" data-page="scoring" aria-pressed="true">Scoring</button>
-      <button type="button" class="btn" data-page="review" aria-pressed="false">Review and sign</button>
-    </div>
-    <div class="jd-seg" role="group" aria-label="Device">
-      <button type="button" class="btn" data-device="land" aria-pressed="true">Tablet landscape</button>
-      <button type="button" class="btn" data-device="port" aria-pressed="false">Tablet portrait</button>
-      <button type="button" class="btn" data-device="phone" aria-pressed="false">Phone</button>
-    </div>
-    <div class="jd-seg" role="group" aria-label="Preview size">
-      <button type="button" class="btn" data-zoom="fit" aria-pressed="true" title="Scale the preview to the width available">Fit</button>
-      <button type="button" class="btn" data-zoom="full" aria-pressed="false" title="Show the preview at its real size">100%</button>
-    </div>
     <span class="jd-grow"></span>
     {% if not tournament.is_archived %}
     <span data-jd-edit class="jd-edit-tools">
@@ -56,7 +44,7 @@
         <div class="jd-menu-body">
           <p class="jd-menu-h">Start again from a library template…</p>
           {% for t in templates %}
-          <form method="post" data-confirm="Replaces this stage's judge screen with {{ t.name }}. Elements are linked again by id; what the rules do not have stays Not linked. Changes you have not saved are lost." data-confirm-label="Start again from {{ t.name }}">
+          <form method="post" data-confirm="Replaces this stage's judge screen with {{ t.name }}. Blocks, groups and arrangements come back from the template, linked again by id; what the rules do not have stays Not linked. Changes you have not saved are lost." data-confirm-label="Start again from {{ t.name }}">
             {% csrf_token %}<input type="hidden" name="action" value="apply"><input type="hidden" name="template" value="{{ t.pk }}">
             <button type="submit" class="btn btn-sm">{{ t.name }}</button>
           </form>
@@ -74,25 +62,42 @@
   <div class="alert" id="jd-notice" hidden></div>
   <div class="alert alert-warning" id="jd-rescore" role="status" hidden></div>
 
-  <div class="jd-grid">
-    <div class="jd-preview" id="jd-preview" aria-label="Preview of the judge screen"></div>
-    <div class="jd-side">
-      <aside class="jd-insp panel" aria-label="Inspector"><div class="panel-head"><div class="panel-title">Inspector</div></div><div class="panel-body" id="jd-insp"></div></aside>
-      <div class="jd-cards" id="jd-cards"></div>
-    </div>
+  <p class="jd-say" id="jd-say" role="status" aria-live="polite"></p>
+  <div class="jd-tabs" role="tablist" aria-label="Judge screen">
+    <button type="button" role="tab" class="jd-tab" id="jd-tab-screen" data-tab="screen" aria-controls="jd-panel-screen" aria-selected="true">Screen</button>
+    <button type="button" role="tab" class="jd-tab" id="jd-tab-blocks" data-tab="blocks" aria-controls="jd-panel-blocks" aria-selected="false" tabindex="-1">Blocks</button>
+    <button type="button" role="tab" class="jd-tab" id="jd-tab-conditions" data-tab="conditions" aria-controls="jd-panel-conditions" aria-selected="false" tabindex="-1">Conditions</button>
   </div>
+  <div class="jd-panel" id="jd-panel-screen" role="tabpanel" aria-labelledby="jd-tab-screen"></div>
+  <div class="jd-panel" id="jd-panel-blocks" role="tabpanel" aria-labelledby="jd-tab-blocks" hidden></div>
+  <div class="jd-panel" id="jd-panel-conditions" role="tabpanel" aria-labelledby="jd-tab-conditions" hidden></div>
+  <div class="jd-cards" id="jd-cards"></div>
 </div>
 {{ design|json_script:"jd-data" }}
 <script src="{% static 'js/judge/model.js' %}"></script>
+<script src="{% static 'js/judge/renderer_ui.js' %}"></script>
 <script src="{% static 'js/judge/renderer.js' %}"></script>
+<script src="{% static 'js/judge/renderer_blocks.js' %}"></script>
+<script src="{% static 'js/judge/renderer_start.js' %}"></script>
+<script src="{% static 'js/judge/renderer_scoring.js' %}"></script>
 <script src="{% static 'js/judge/renderer_review.js' %}"></script>
+<script src="{% static 'js/judge/renderer_try.js' %}"></script>
 <script src="{% static 'js/judge/map_view.js' %}"></script>
 <script src="{% static 'js/judge/map_line.js' %}"></script>
 <script src="{% static 'js/judge/map_maze.js' %}"></script>
 <script src="{% static 'js/judge/designer_rules.js' %}"></script>
 <script src="{% static 'js/judge/designer_model.js' %}"></script>
+<script src="{% static 'js/judge/designer_layouts.js' %}"></script>
 <script src="{% static 'js/judge/designer_inspector.js' %}"></script>
 <script src="{% static 'js/judge/designer_cards.js' %}"></script>
+<script src="{% static 'js/judge/designer_grid.js' %}"></script>
+<script src="{% static 'js/judge/designer_blocks_ui.js' %}"></script>
+<script src="{% static 'js/judge/designer_block_ops.js' %}"></script>
+<script src="{% static 'js/judge/designer_block_inspector.js' %}"></script>
+<script src="{% static 'js/judge/designer_blocks.js' %}"></script>
+<script src="{% static 'js/judge/designer_graph.js' %}"></script>
+<script src="{% static 'js/judge/designer_cond_inspector.js' %}"></script>
+<script src="{% static 'js/judge/designer_conditions.js' %}"></script>
 <script src="{% static 'js/judge/designer.js' %}"></script>
 {% endif %}
 {% endblock %}

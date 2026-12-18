@@ -1,22 +1,21 @@
 /*
- * The map of the Scoring page, shared by Line and Maze: the run's picture (rescue/map_render.py)
- * with one chip per thing the judge taps, placed by tile (and wall) over it. A league's file
- * (map_line.js, map_maze.js) gives the geometry: where a tile and a wall lie in the picture.
+ * The map of the Scoring page, shared by Line and Maze: the run's picture (rescue/map_render.py) with
+ * one tap target per tile that holds something to score. A league's file (map_line.js, map_maze.js)
+ * gives the geometry: where a tile lies in the picture.
  *
  *   geo = {
  *     aspect(map) -> { w, h }            the picture's shape (any unit)
  *     rect(map, x, y) -> { l, t, w, h }  a tile in the picture, as fractions 0..1
- *     anchor(map, row) -> { x, y }       where a row's chip sits, as fractions (the tile centre, or
- *                                        the wall of a Maze victim)
- *     minPitch                           the smallest tile (px) that still holds chips
  *     overlay(ctx, map, floor) -> html   what the league draws over the picture (the stretch frame)
  *   }
  *
- * Chips (52 px tall, a check mark and a word) when a tile is wide enough; otherwise one tile button
- * per tile with something on it, and the tile card (renderer.js) carries the toggles. The choice is
- * made from the real width after every draw and on every resize (fitMap), so a phone gets tile
- * buttons and a tablet gets chips from the same markup. Design mode draws a grid instead of the
- * picture and one sample chip per chip of the screen.
+ * What a tap does (Model.tap, "tile"): a tile with one plain yes/no row is scored by the tap and shows
+ * a check mark (tap again takes it back); any other tile (several rows, one element passed in two
+ * directions, a row with numbers or fields such as a blue tile's visits or a victim's entry) opens a
+ * small list anchored to the tile (a bottom sheet on a phone) with one row per element and direction:
+ * a check box, and a stepper for each number. The tile shows ticked/total (e.g. "2/3 ✓") and the
+ * count entered. Tiles are real buttons: Enter and Space tap, Esc closes the list and gives the tile
+ * the focus back (renderer.js). The design preview draws a sample tile per chip and no taps.
  *
  * Browser: window.RCJJudge.maps.view.
  */
@@ -29,58 +28,96 @@
 
   const pct = (f) => `${(f * 100).toFixed(3)}%`;
   const tileOf = (key) => key.split(",").map(Number);
-  const short = (text) => String(text).replace(/[^A-Za-z0-9]/g, "").slice(0, 3);
 
-  // The map used when the stage has none yet, so the designer can still show chips.
+  // The map used when the stage has none yet, so the designer can still show tiles.
   const FAKE = { id: 0, name: "", width: 8, length: 5, floors: 1, rounds: [], chips: {} };
+  const ARROWS = ["→", "←", "↑", "↓"];
 
-  // Where the chips of one tile sit relative to each other (several rows on a tile are offset).
-  function groupByAnchor(items) {
-    const groups = {};
-    items.forEach((it) => {
-      const k = it.at.x.toFixed(4) + "," + it.at.y.toFixed(4);
-      (groups[k] = groups[k] || []).push(it);
-    });
-    return Object.values(groups).forEach((g) => g.forEach((it, i) => (it.o = i - (g.length - 1) / 2)));
+  // --- what a tile says ---------------------------------------------------------------------------
+
+  // The lines of a tile's badge: ticked/total, and what was counted (a zero count is told only on a tile with no tick).
+  function badge(sum) {
+    if (sum.lone) return [];
+    const parts = [];
+    if (sum.ticks) parts.push(`${sum.done}/${sum.ticks} ✓`);
+    if (sum.numbers && (sum.count > 0 || !sum.ticks)) parts.push(`×${sum.count}`);
+    return parts;
   }
 
-  function chipHtml(ctx, it) {
-    const { row, label, on, count, other, selTile } = it;
-    const pos = `left:${pct(it.at.x)};top:${pct(it.at.y)};--o:${it.o}`;
-    const mark = on ? "✓" : "";
-    const times = count ? `<small>×${count}</small>` : it.times > 1 ? `<small>×${it.times}</small>` : "";
-    const cls = `rj-chip${on ? " is-on" : ""}${other ? " is-other" : ""}${selTile ? " is-seltile" : ""}`;
-    const inner = `<span class="rj-box" aria-hidden="true">${mark}</span><span class="rj-chip-t">${ctx.esc(label)}${times}${it.sub ? `<small>${ctx.esc(it.sub)}</small>` : ""}</span><span class="rj-chip-s" aria-hidden="true">${ctx.esc(short(label))}</span>`;
-    return `<button type="button" class="${cls}" style="${pos}" data-a="chip" data-id="${ctx.esc(row.id)}" data-chip="${ctx.esc(it.chip)}" aria-pressed="${on}"${ctx.ro ? " disabled" : ""}>${inner}</button>`;
+  function tileLabel(ctx, key, sum) {
+    const [x, y, z] = tileOf(key);
+    const names = sum.rows.map(({ chip, row }) => M.rowName(ctx.b, chip, row)).join(", ");
+    const where = `column ${x + 1}, row ${y + 1}${(ctx.map.floors || 1) > 1 ? `, floor ${z + 1}` : ""}`;
+    const state = sum.lone ? (sum.done ? "scored" : "not scored") : badge(sum).join(", ") || "nothing yet";
+    return `${names}, ${where}: ${state}${sum.lone ? ", tap to change" : ", tap to open"}`;
   }
 
-  function designChips(ctx, map, geo) {
+  function tileHtml(ctx, geo, map, key, cur) {
+    const { b, s } = ctx;
+    const [x, y] = tileOf(key);
+    const r = geo.rect(map, x, y);
+    const sum = M.tileSummary(b, s, key);
+    const all = sum.ticks > 0 && sum.done === sum.ticks;
+    const other = !!cur && sum.rows.every(({ row }) => row.round && row.round !== cur.id);
+    const open = s.selected_row === key;
+    const cls = `rj-maptile${all ? " is-on" : ""}${other ? " is-other" : ""}${open ? " is-seltile" : ""}`;
+    const pos = `left:${pct(r.l)};top:${pct(r.t)};width:${pct(r.w)};height:${pct(r.h)}`;
+    const mark = sum.lone ? `<span class="rj-box" aria-hidden="true">${all ? "✓" : ""}</span>` : (badge(sum).length ? badge(sum) : ["+"]).map((p) => `<span class="rj-badge" aria-hidden="true">${ctx.esc(p)}</span>`).join("");
+    const state = sum.lone ? ` aria-pressed="${all}"` : ` aria-haspopup="dialog" aria-expanded="${open}"`;
+    return `<button type="button" class="${cls}" style="${pos}" data-a="tile" data-id="${key}" aria-label="${ctx.esc(tileLabel(ctx, key, sum))}"${state}${ctx.ro ? " disabled" : ""}>${mark}</button>`;
+  }
+
+  // --- the list of a tile ---------------------------------------------------------------------------
+
+  // The name of a row with the way the route passes the tile (an arrow) when one element is on it twice.
+  function rowTitle(ctx, chip, row, same) {
+    const name = ctx.esc(M.rowName(ctx.b, chip, row));
+    const dir = /#(\d+)$/.exec(row.id);
+    return dir && same > 1 && ctx.b.league === "line" ? `<span class="rj-dir" aria-hidden="true">${ARROWS[Number(dir[1])] || "↔"}</span> ${name}` : name;
+  }
+
+  function popup(ctx, sel) {
+    const { b, s } = ctx;
+    const sum = M.tileSummary(b, s, sel);
+    if (!sum.rows.length) return "";
+    const [x, y, z] = tileOf(sel);
+    const items = sum.rows.map(({ chip, row }) => {
+      const st = M.rowState(b, s, row);
+      const f = M.rowFields(b, row);
+      const same = sum.rows.filter((o) => o.chip === chip).length;
+      const title = rowTitle(ctx, chip, row, same);
+      const toggle = f.kind === "ticks" || f.tick
+        ? ctx.btn(ctx, `<span class="rj-box" aria-hidden="true">${st.done ? "✓" : ""}</span> ${title}`, { a: "row", id: row.id, chip }, `rj-toggle ${st.done ? "is-on" : ""}`, { pressed: st.done, aria: `${M.rowName(b, chip, row)}: ${st.done ? "scored" : "not scored"}` })
+        : `<div class="rj-label">${title}</div>`;
+      const steps = f.numbers.map((n) => {
+        const v = st.values[n.key];
+        const act = (op) => ({ a: "row-step", id: row.id, chip, key: n.key, d: op === "inc" ? 1 : -1 });
+        return `<div class="rj-row rj-between"><span>${ctx.esc(n.label)}</span>${J.util.stepper(ctx, n.label, v, { min: n.min || 0, max: n.max == null ? null : n.max }, act, true)}</div>`;
+      }).join("");
+      return `<div class="rj-tile-row">${toggle}${steps}</div>`;
+    }).join("");
+    const title = `Column ${x + 1}, row ${y + 1}${(ctx.map.floors || 1) > 1 ? `, floor ${z + 1}` : ""}`;
+    return `<section class="rj-tilepop" role="dialog" aria-label="${ctx.esc(title)}" data-tile="${sel}"><div class="rj-row rj-between"><h3>${ctx.esc(title)}</h3>${ctx.btn(ctx, "Close", { a: "select-tile", id: "" }, "rj-link", { always: true })}</div>${items}</section>`;
+  }
+
+  // --- the design preview ---------------------------------------------------------------------------
+
+  // One sample tile per chip of the screen, on the tile its first row is on (or the next free one).
+  function designTiles(ctx, map, geo) {
     const chips = ctx.b.screen.chips;
     const cols = map.width;
-    const items = chips.map((c, i) => {
+    const used = new Set();
+    return chips.map((c, i) => {
       const rows = (map.chips || {})[c.id] || [];
-      let at;
-      if (rows.length) at = geo.anchor(map, rows[0]);
-      else {
-        const x = (i * 2 + 1) % cols;
-        const y = 1 + 2 * Math.floor((i * 2 + 1) / cols);
-        const r = geo.rect(map, x, Math.min(y, map.length - 1));
-        at = { x: r.l + r.w / 2, y: r.t + r.h / 2 };
-      }
-      return { c, at, on: i % 2 === 0, rows };
-    });
-    groupByAnchor(items);
-    return items.map((it) => {
-      const unlinked = !it.c.link;
-      const label = it.c.label || "Chip";
-      const pos = `left:${pct(it.at.x)};top:${pct(it.at.y)};--o:${it.o}`;
-      const sel = ctx.isSel(ctx, "chip", it.c.id);
-      return `<button type="button" class="rj-chip${it.on && !unlinked ? " is-on" : ""}${unlinked ? " is-unlinked" : ""}${sel ? " is-selected" : ""}" style="${pos}"${ctx.selAttrs(ctx, "chip", it.c.id, `${label}${unlinked ? ", not linked" : ""}, map chip, change what it shows`)}><span class="rj-box" aria-hidden="true">${it.on && !unlinked ? "✓" : unlinked ? "?" : ""}</span><span class="rj-chip-t">${ctx.esc(label)}${unlinked ? "<small>Not linked</small>" : ""}</span><span class="rj-chip-s" aria-hidden="true">${ctx.esc(short(label))}</span></button>`;
+      let [x, y] = rows.length ? tileOf(rows[0].tile) : [0, 0];
+      if (!rows.length) { x = (i * 2 + 1) % cols; y = Math.min(1 + 2 * Math.floor((i * 2 + 1) / cols), map.length - 1); }
+      while (used.has(`${x},${y}`)) x = (x + 1) % cols;
+      used.add(`${x},${y}`);
+      const r = geo.rect(map, x, y);
+      const unlinked = !c.link;
+      const on = i % 2 === 0 && !unlinked;
+      return `<span class="rj-maptile${on ? " is-on" : ""}${unlinked ? " is-unlinked" : ""}" style="left:${pct(r.l)};top:${pct(r.t)};width:${pct(r.w)};height:${pct(r.h)}"><span class="rj-box" aria-hidden="true">${on ? "✓" : unlinked ? "?" : ""}</span><span class="rj-maptile-t">${ctx.esc(c.label || "Tile")}</span></span>`;
     }).join("");
-  }
-
-  function gridSvg(map) {
-    return `<div class="rj-grid" style="--w:${map.width};--h:${map.length}" aria-hidden="true"></div>`;
   }
 
   function floorBar(ctx, map, z) {
@@ -96,79 +133,56 @@
     const map = ctx.map;
     const z = design ? 0 : s.floor || 0;
     const { w, h } = geo.aspect(map);
-    let layer, legend = "";
+    const overlay = geo.overlay ? geo.overlay(ctx, map, z) : "";
+    const lines = `<div class="rj-maplines" style="--w:${map.width};--h:${map.length}" aria-hidden="true"></div>`;
+    let layer, pop = "";
     if (design) {
-      layer = `${gridSvg(map)}${geo.overlay ? geo.overlay(ctx, map, z) : ""}${designChips(ctx, map, geo)}`;
+      layer = `${lines}${overlay}${designTiles(ctx, map, geo)}`;
     } else {
       const cur = M.round(b, s);
-      const items = [];
-      M.chipRows(b).forEach(({ chip, row }) => {
-        const [x, y, rz] = tileOf(row.tile);
-        if (rz !== z) return;
-        const st = M.rowState(b, s, row);
-        const fields = M.rowFields(b, row);
-        const first = fields.numbers[0];
-        items.push({
-          row, chip, at: geo.anchor(map, row), on: st.done, label: row.name || M.chipLabel(b, chip),
-          sub: "", count: first && !fields.tick ? st.values[first.key] : 0, times: row.weight,
-          other: !!cur && !!row.round && row.round !== cur.id, selTile: s.selected_row === row.tile, tile: [x, y],
-        });
-      });
-      groupByAnchor(items);
-      items.forEach((it) => {
-        const same = items.filter((o) => o.chip === it.chip && o.row.tile === it.row.tile);
-        it.sub = same.length > 1 ? M.rowName(b, it.chip, it.row).split(" · ")[1] || "" : "";
-      });
-      const chipsHtml = items.map((it) => chipHtml(ctx, it)).join("");
-      const byTile = {};
-      items.forEach((it) => (byTile[it.row.tile] = byTile[it.row.tile] || []).push(it));
-      const tiles = Object.keys(byTile).map((key) => {
-        const [x, y] = tileOf(key);
-        const r = geo.rect(map, x, y);
-        const list = byTile[key];
-        const open = list.filter((it) => !it.on).length;
-        const all = list.length;
-        const text = open ? open : "✓";
-        const aria = `Column ${x + 1}, row ${y + 1}: ${all - open} of ${all} done`;
-        return `<button type="button" class="rj-tilebtn${open ? "" : " is-on"}${s.selected_row === key ? " is-seltile" : ""}" style="left:${pct(r.l + r.w / 2)};top:${pct(r.t + r.h / 2)}" data-a="select-tile" data-id="${key}" aria-label="${aria}" aria-pressed="${s.selected_row === key}"><span aria-hidden="true">${text}</span></button>`;
-      }).join("");
-      const img = `<img class="rj-img" src="${ctx.esc(ctx.run.urls.map_png)}${ctx.run.urls.map_png.includes("?") ? "&" : "?"}floor=${z}" alt="The map${(map.floors || 1) > 1 ? `, floor ${z + 1}` : ""}" draggable="false">`;
-      layer = `${img}${geo.overlay ? geo.overlay(ctx, map, z) : ""}${chipsHtml}${tiles}`;
-      legend = `<div class="rj-legend"><span class="rj-leg-chip">☐ tap = scored ✓</span><span class="rj-leg-dot">Tap a tile; the number is what is left to score</span>${b.league === "line" ? `<span class="rj-legend-frame">Orange frame: current stretch</span>` : ""}</div>`;
+      const keys = [...new Set(M.chipRows(b).map((x) => x.row.tile))].filter((k) => tileOf(k)[2] === z);
+      const png = ctx.run.urls.map_png;
+      const img = png ? `<img class="rj-img" src="${ctx.esc(png)}${png.includes("?") ? "&" : "?"}floor=${z}" alt="The map${(map.floors || 1) > 1 ? `, floor ${z + 1}` : ""}" draggable="false">` : lines;
+      layer = `${img}${overlay}${keys.map((k) => tileHtml(ctx, geo, map, k, cur)).join("")}`;
+      if (s.selected_row && tileOf(s.selected_row)[2] === z) pop = popup(ctx, s.selected_row);
     }
-    return `${floorBar(ctx, map, z)}<div class="rj-mapscroll" data-min-pitch="${geo.minPitch}" data-cols="${map.width}"><div class="rj-map" style="aspect-ratio:${w}/${h};--ar:${(w / h).toFixed(4)}">${layer}</div></div>${legend}`;
+    const legend = design ? "" : `<div class="rj-legend"><span>Tap a tile to score it. A tile with several things opens a list.</span>${b.league === "line" ? `<span class="rj-legend-frame">Orange frame: current stretch</span>` : ""}</div>`;
+    return `${floorBar(ctx, map, z)}<div class="rj-mapwrap"><div class="rj-mapscroll" data-cols="${map.width}" data-tile="${geo.rect(map, 0, 0).w}"><div class="rj-map" style="aspect-ratio:${w}/${h};--ar:${(w / h).toFixed(4)}">${layer}</div></div>${pop}</div>${legend}`;
   }
 
-  // Chips when a tile is wide enough to hold them, else one button per tile (and a scrolling map).
-  const watchers = [];
+  // --- after a draw -------------------------------------------------------------------------------
+
+  // A tile stays at least 52 px wide: the map scrolls sideways before it shrinks below that.
   function fitMap(rootEl) {
-    watchers.splice(0).forEach((o) => o.disconnect());
     rootEl.querySelectorAll(".rj-mapscroll").forEach((scroll) => {
-      const cols = Number(scroll.dataset.cols) || 1;
-      const min = Number(scroll.dataset.minPitch) || 84;
-      const map = scroll.firstElementChild;
-      const apply = () => {
-        // the map is as wide as the page allows or as tall as the screen allows
-        const ar = parseFloat(map.style.getPropertyValue("--ar")) || 1.6;
-        const room = Math.min(scroll.clientWidth - 16, (root.innerHeight - 300) * ar);
-        const dots = room / cols < min && !rootEl.querySelector(".rj-design");
-        scroll.classList.toggle("rj-dotmode", dots);
-        map.style.setProperty("--pitch", `${Math.floor(room / cols)}px`);
-        map.style.minWidth = dots ? `${cols * 56}px` : "";
-      };
-      apply();
-      if (root.ResizeObserver) {
-        const o = new ResizeObserver(apply);
-        o.observe(scroll);
-        watchers.push(o);
-      }
+      const frac = Number(scroll.dataset.tile) || 0.1;
+      scroll.firstElementChild.style.minWidth = `${Math.ceil(52 / frac)}px`;
     });
+  }
+
+  // The open list sits under its tile (above it when there is no room), inside the map's box; on a
+  // phone CSS makes it a bottom sheet.
+  function placePopup(rootEl, ctx) {
+    const pop = rootEl.querySelector(".rj-tilepop");
+    if (!pop || ctx.device === "phone") return;
+    const wrap = pop.parentElement;
+    const tile = rootEl.querySelector(`[data-a="tile"][data-id="${pop.dataset.tile}"]`);
+    if (!tile) return;
+    const wr = wrap.getBoundingClientRect(), tr = tile.getBoundingClientRect();
+    const k = wr.width / wrap.offsetWidth || 1; // the designer's frame is scaled
+    const left = Math.max(0, Math.min((tr.left - wr.left) / k, wrap.offsetWidth - pop.offsetWidth));
+    const below = (tr.bottom - wr.top) / k + 6;
+    const above = (tr.top - wr.top) / k - pop.offsetHeight - 6;
+    const fits = below + pop.offsetHeight <= wrap.offsetHeight || above < 0;
+    pop.style.left = `${left}px`;
+    pop.style.top = `${fits ? below : above}px`;
   }
 
   const previous = J.afterRender;
   J.afterRender = (rootEl, ctx) => {
     if (previous) previous(rootEl, ctx);
     fitMap(rootEl);
+    placePopup(rootEl, ctx);
   };
 
   J.maps.view = view;

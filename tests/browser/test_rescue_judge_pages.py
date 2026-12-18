@@ -9,11 +9,15 @@ from django.conf import settings
 from django.test import Client
 from playwright.sync_api import expect
 
+from rescue.constants import RESCUE_STAGE_TYPE_MAZE
 from rescue.judge.perfect import maximum_score
-from rescue.models import RescueRun
+from rescue.models import RescueRun, RunPerson
 from rescue.rules.service import rule_set_for, time_limit
+from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from rescue.tests.judge_views_helpers import JudgedRun, judge_url, saved
 from rescue.tests.line_map_helpers import line_doc
+from rescue.tests.maze_map_editor_helpers import maze_document
+from rescue.tests.views_helpers import _run_stage
 
 #: What the judge has entered when a test starts: the checks done, the clock not started.
 FRESH = {
@@ -47,6 +51,16 @@ def dead_end_map(world):
     world.map.save()
 
 
+def straight_map(world):
+    """The route runs straight over a speed bump: one tile, one direction, one tick."""
+    world.map.definition = {
+        **line_doc(["h* h h h"], {(1, 0): {"speedbump": 1}}),
+        "name": "Straight",
+        "finished": True,
+    }
+    world.map.save()
+
+
 def open_page(page, world, name):
     page.goto(judge_url(name, world.stage, world.run))
     expect(page.locator("#judge-app .rj")).to_be_visible()
@@ -62,29 +76,90 @@ def settled(page):
     return score(page).inner_text()
 
 
-def test_a_tap_per_passage_direction_is_undone_and_a_reload_keeps_the_entries(page, judged):
+def tile(page, name):
+    """The map tile whose elements are called ``name`` (the tap target over the picture)."""
+    return page.locator(f'[data-a="tile"][aria-label^="{name}"]')
+
+
+def test_a_tile_with_one_yes_no_row_is_scored_by_a_tap_and_taken_back_by_another(page, judged):
+    straight_map(judged)
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    name = "Speed bump"
+    first = tile(page, name)
+    expect(first).to_have_attribute("aria-pressed", "false")
+
+    first.click()
+    expect(first).to_have_attribute("aria-pressed", "true")
+    expect(first.locator(".rj-box")).to_have_text("✓")
+    expect(page.get_by_role("dialog")).to_have_count(0)  # nothing to choose: no list
+    expect(page.get_by_role("button", name=re.compile(f"Undo: {name}"))).to_be_visible()
+    settled(page)
+    page.reload()
+    expect(tile(page, name)).to_have_attribute("aria-pressed", "true")
+
+    tile(page, name).click()
+    expect(tile(page, name)).to_have_attribute("aria-pressed", "false")
+
+
+def test_a_tile_passed_in_two_directions_opens_a_list_and_a_tap_ticks_one_row_only(page, judged):
     dead_end_map(judged)
     judged.started(FRESH)
     open_page(page, judged, "scoring")
-    chips = page.locator(".rj-chip", has_text="Speed bump")
-    expect(chips).to_have_count(2)  # out to the dead end and back: one tap per direction
+    bump = tile(page, "Speed bump")
+    expect(bump).to_contain_text("0/2")  # out to the dead end and back: one tick per direction
 
-    chips.nth(0).click()
-    chips.nth(1).click()
-    expect(chips.nth(0)).to_have_attribute("aria-pressed", "true")
-    expect(chips.nth(1)).to_have_attribute("aria-pressed", "true")
-    page.get_by_role("button", name=re.compile("Undo: Speed bump")).click()
-    expect(chips.nth(1)).to_have_attribute("aria-pressed", "false")
-    expect(chips.nth(0)).to_have_attribute("aria-pressed", "true")
+    bump.click()
+    rows = page.get_by_role("dialog").locator(".rj-toggle")
+    expect(rows).to_have_count(2)
+    expect(bump).to_have_attribute("aria-expanded", "true")
+    rows.nth(0).click()
+    expect(rows.nth(0)).to_have_attribute("aria-pressed", "true")
+    expect(rows.nth(1)).to_have_attribute("aria-pressed", "false")
+    expect(bump).to_contain_text("1/2")
+    expect(page.get_by_role("button", name=re.compile("Undo: Speed bump"))).to_be_visible()
 
+    page.keyboard.press("Escape")  # closes the list and gives the tile the focus back
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    expect(bump).to_be_focused()
     settled(page)
     page.reload()
-    expect(page.locator(".rj-chip", has_text="Speed bump").nth(0)).to_have_attribute(
-        "aria-pressed", "true"
+    expect(tile(page, "Speed bump")).to_contain_text("1/2")
+
+
+def maze_world(world):
+    """The run becomes a Maze run: a blue tile and, on another tile, a victim on its north wall."""
+    stage = _run_stage(world.tournament, stage_type=RESCUE_STAGE_TYPE_MAZE, league=world.stage.league)
+    world.stage = stage
+    world.map = RescueMapFactory(
+        stage=stage,
+        definition=maze_document(size=(3, 1, 1), placed=[("blue", 1, 0, 0), ("phi", 2, 0, 0, "north")]),
     )
-    expect(page.locator(".rj-chip", has_text="Speed bump").nth(1)).to_have_attribute(
+    world.run = RescueRunFactory(stage=stage, map=world.map, team=world.team)
+    RunPerson.objects.create(run=world.run, user=world.judge, role="rescue.judge")
+
+
+def test_a_lone_blue_tile_and_a_lone_victim_open_their_entry_and_are_not_ticked_by_the_tap(
+    page, judged
+):
+    maze_world(judged)
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    blue = tile(page, "Blue tile")
+    blue.click()
+    expect(blue.locator(".rj-box")).to_have_count(0)  # counts are entered, not ticked
+    visits = page.get_by_role("dialog").get_by_role("button", name="One more: Visit")
+    visits.click()
+    expect(blue).to_contain_text("×1")
+
+    victim = tile(page, "PHI victim")
+    victim.click()
+    entry = page.get_by_role("dialog")
+    expect(entry).to_be_visible()
+    expect(entry.get_by_role("button", name=re.compile("scored"))).to_have_attribute(
         "aria-pressed", "false"
     )
+    expect(victim).to_contain_text("0/1")  # opening the entry scores nothing
 
 
 def test_the_tablets_copy_does_not_come_back_when_staff_reset_the_run(page, judged):
@@ -116,7 +191,7 @@ def test_checkpoint_not_reached_raises_the_lack_of_progress_and_reached_takes_it
     open_page(page, judged, "scoring")
     before = settled(page)
     assert before == server_number(judged)
-    stepper = page.locator(".rj-section .rj-stepper").first
+    stepper = page.locator(".rj-tile-card .rj-stepper").first
     expect(stepper.get_by_role("button", name="One more")).to_be_enabled()
 
     page.get_by_role("button", name="✕ No").click()
@@ -131,7 +206,7 @@ def test_checkpoint_not_reached_raises_the_lack_of_progress_and_reached_takes_it
     page.get_by_role("button", name="✓ Yes").first.click()
     expect(stepper.locator(".rj-n")).to_have_text("0")  # Yes moved on to stretch 2; it is open
     page.get_by_role("button", name="Stretch 1").click()
-    expect(page.locator(".rj-section .rj-stepper .rj-n").first).to_have_text("0")
+    expect(page.locator(".rj-tile-card .rj-stepper .rj-n").first).to_have_text("0")
     expect(stepper.get_by_role("button", name="One more")).to_be_disabled()  # Yes made it final
     expect(page.get_by_text("Final: the checkpoint was reached")).to_be_visible()
     expect(score(page)).to_have_text(before)
@@ -140,7 +215,7 @@ def test_checkpoint_not_reached_raises_the_lack_of_progress_and_reached_takes_it
 def test_under_an_at_least_rule_a_tap_moves_on_from_the_raised_number(page, judged):
     judged.started(FRESH)
     open_page(page, judged, "scoring")
-    stepper = page.locator(".rj-section .rj-stepper").first
+    stepper = page.locator(".rj-tile-card .rj-stepper").first
     page.get_by_role("button", name="✕ No").click()
     expect(stepper.locator(".rj-n")).to_have_text("3")
     stepper.get_by_role("button", name="One more").click()  # more than the floor stays entered
@@ -196,44 +271,31 @@ def test_the_pages_fit_the_screen_and_every_target_is_big_enough(page, judged, s
         assert small == [], f"{name} {page_name}: targets under 48px: {small}"
 
 
-def test_design_mode_regions_are_buttons_that_choose_and_move_with_the_arrow_keys(page, judged):
-    """The designer draws the same renderer in design mode: every region is one Tab stop of
-    focusable buttons with a data-sel, the arrow keys move between them, Enter chooses."""
+def test_design_mode_draws_the_grid_with_rows_of_exactly_56_px_and_inert_tiles(page, judged):
+    """The designer draws the same renderer in design mode: tiles carry their cells as data, a tile of
+    h rows is h * 56 + (h - 1) * 8 px high, and no tile body takes a tap (the designer's overlay does)."""
     judged.started(FRESH)
     open_page(page, judged, "scoring")
-    page.evaluate(
+    sizes = page.evaluate(
         """() => {
           const holder = document.createElement('div');
           holder.id = 'design-holder';
           document.body.prepend(holder);
-          window.chosen = [];
           const bundle = JSON.parse(document.getElementById('judge-bundle').textContent);
           delete bundle.run;
-          window.designView = RCJJudge.Renderer.create(holder, {
-            bundle, mode: 'design', device: 'land', onSelect: (s) => { window.chosen.push(s); window.designView.setSelection(s); },
-          });
-          window.designView.setPage('scoring');
+          const view = RCJJudge.Renderer.create(holder, { bundle, mode: 'design', device: 'land' });
+          view.setPage('scoring');
+          view.setZoom('full');
+          return [...holder.querySelectorAll('.rj-tile')].map((n) => [
+            n.dataset.ref, Number(n.dataset.h), n.getBoundingClientRect().height,
+            getComputedStyle(n.firstElementChild).pointerEvents,
+          ]);
         }"""
     )
-    regions = page.locator("#design-holder [data-sel]")
-    assert regions.count() > 8
-    roles = page.evaluate(
-        """() => [...document.querySelectorAll('#design-holder [data-sel]')]
-          .filter((n) => !n.matches('button')).map((n) => n.getAttribute('role'))"""
-    )
-    assert set(roles) == {"button"}
-    assert page.locator("#design-holder [data-sel][tabindex='0']").count() == 1  # one Tab stop
-
-    first = regions.first
-    first.focus()
-    page.keyboard.press("ArrowDown")
-    assert page.evaluate("document.activeElement.dataset.sel") != first.get_attribute("data-sel")
-    page.keyboard.press("Enter")
-    chosen = page.evaluate("window.chosen")
-    assert chosen and {"t", "id"} <= set(chosen[-1])
-    expect(page.locator("#design-holder .is-selected")).to_have_count(1)
-    page.keyboard.press("Escape")
-    assert page.evaluate("window.chosen.at(-1)") is None
+    assert {ref for ref, *_ in sizes} >= {"f:sc_map", "f:sc_clock", "f:sc_runctl", "g:sc_stretch"}
+    for ref, rows, height, pointer in sizes:
+        assert height == rows * 56 + (rows - 1) * 8, ref
+        assert pointer == "none", ref
 
 
 def test_no_show_asks_first_and_then_locks_the_run_with_the_limit_as_its_time(page, judged):

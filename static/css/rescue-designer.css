@@ -1,6 +1,6 @@
-/* The stage's judge screen designer (templates/rescue/judge/designer.html): toolbar, the Not placed and
-   Checks cards, the live preview (drawn by judge/renderer.js, styled by rescue-judge.css) and the docked
-   inspector. Organizer tools: targets of at least 32 px, text on the app's tokens. */
+/* The stage's judge screen designer (templates/rescue/judge/designer.html): top bar, tabs, the Screen tab
+   (palette, live preview drawn by judge/renderer.js, editing overlay, tile inspector) and the Not placed and
+   Checks cards. Organizer tools: targets of at least 32 px, text on the app's tokens. */
 .jd-sub { margin: 0 0 10px; color: var(--ink-2); }
 .jd-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px; }
 .jd-toolbar .btn { min-height: 32px; }
@@ -20,18 +20,69 @@
 .jd-menu-body .btn { width: 100%; text-align: left; }
 .jd-update form { margin-left: 8px; }
 
-.jd-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; align-items: start; }
-.jd-preview { min-width: 0; }
-.jd-side { display: grid; gap: 12px; position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; align-content: start; }
-.jd-cards { display: grid; gap: 8px; }
+/* Tabs: Screen, Blocks, Conditions. */
+.jd-tabs { display: flex; gap: 2px; margin: 4px 0 12px; border-bottom: 1px solid var(--line-2); }
+.jd-tab { min-height: 40px; padding: 6px 16px; border: 1px solid transparent; border-bottom: 0; border-radius: 8px 8px 0 0; background: none; font: inherit; font-weight: 600; color: var(--ink-2); cursor: pointer; }
+.jd-tab:hover { background: var(--surface-2); }
+.jd-tab[aria-selected="true"] { background: var(--surface); border-color: var(--line-2); color: var(--ink); margin-bottom: -1px; box-shadow: inset 0 3px 0 var(--accent); }
+.jd-panel[hidden] { display: none; }
+.jd-say { min-height: 20px; margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.jd-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; align-items: start; margin-top: 14px; }
 .jd-cards .panel, .jd-insp.panel { margin: 0; }
 /* The designer wants the whole width: the preview is the point of the page. */
 .page:has(.jd) { max-width: none; }
-@media (max-width: 1500px) { .jd-grid { grid-template-columns: minmax(0, 1fr) 270px; } }
-@media (max-width: 1100px) {
-  .jd-grid { grid-template-columns: minmax(0, 1fr); }
-  .jd-side { position: static; max-height: none; overflow: visible; }
-}
+
+/* The Screen tab: tools, palette, preview and the inspector of the selected tile. */
+.jd-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin-bottom: 10px; }
+.jd-tools .btn { min-height: 32px; }
+.jd-trow { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.jd-lbl { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-2); }
+.jd-stack-note { flex-basis: 100%; margin: 0; }
+.jd-split { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; align-items: start; }
+.jd-col { min-width: 0; display: grid; gap: 10px; }
+.jd-insp { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }
+@media (max-width: 1500px) { .jd-split { grid-template-columns: minmax(0, 1fr) 270px; } }
+@media (max-width: 1100px) { .jd-split { grid-template-columns: minmax(0, 1fr); } .jd-insp { position: static; max-height: none; } }
+.jd-pal { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 10px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; }
+.jd-pal[hidden] { display: none; }
+.jd-pal-t { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-2); }
+.jd-pal-t:not(:first-child) { margin-left: 12px; }
+.jd-pchip { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 4px 10px; border: 1px solid var(--line-2); border-radius: 18px; background: var(--surface); font: inherit; font-size: 13px; color: var(--ink); cursor: grab; touch-action: none; user-select: none; }
+.jd-pchip.grp { border-style: dashed; border-color: var(--accent); }
+.jd-pchip.is-placed { opacity: .5; cursor: not-allowed; }
+.jd-pchip.drag { opacity: .4; }
+.jd-pchip .jd-k { min-width: 28px; padding: 1px 5px; border-radius: 4px; background: var(--surface-2); font-size: 11px; font-weight: 700; text-align: center; color: var(--ink-2); }
+.jd-pchip .jd-src { font-size: 11px; color: var(--ink-2); }
+.jd-pghost { position: fixed; z-index: 1000; pointer-events: none; box-shadow: 0 6px 18px rgb(44 26 16 / 25%); }
+.jd-pvbox { position: relative; min-width: 0; }
+.jd-tpl { margin-left: auto; padding: 2px 8px; border-radius: 10px; background: var(--surface-2); font-size: 12px; color: var(--ink-2); }
+.jd-preview { min-width: 0; }
+
+/* The editing overlay over the renderer's grid (judge/renderer.js design mode: 12 columns, rows of 56 px, gap 8 px). */
+.jd-preview .rj-grid { position: relative; }
+.jd-ov { position: absolute; inset: 0; pointer-events: none; }
+.jd-cells, .jd-ots { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(var(--cols, 12), minmax(0, 1fr)); grid-template-rows: repeat(var(--rows), var(--rh, 56px)); gap: 8px; }
+.jd-cells > i { border: 1px dashed transparent; border-radius: 4px; }
+.jd-ov.gl .jd-cells > i { border-color: rgb(120 100 90 / 35%); background: rgb(255 255 255 / 25%); }
+.jd-ot { position: relative; pointer-events: auto; min-width: 0; min-height: 0; border: 2px dashed var(--accent); border-radius: 8px; cursor: grab; touch-action: none; }
+.jd-ot.lock { border: 2px dotted var(--ink-2); }
+.jd-ot.warn { border-color: #b45309; }
+.jd-ot:hover { background: rgb(37 99 235 / 6%); }
+.jd-ot.is-selected { border-style: solid; background: rgb(37 99 235 / 10%); box-shadow: 0 0 0 2px rgb(37 99 235 / 30%); }
+.jd-ot:focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
+.jd-ot.drag { z-index: 3; cursor: grabbing; opacity: .85; }
+.jd-ot.bad, .jd-ghost.bad { border-color: var(--danger); border-style: solid; background: rgb(220 38 38 / 18%); }
+.jd-ttag { position: absolute; left: 4px; top: 4px; max-width: calc(100% - 44px); padding: 1px 6px; overflow: hidden; border-radius: 4px; background: rgb(255 255 255 / 92%); font-size: 11px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; color: var(--ink); pointer-events: none; }
+.jd-rm { position: absolute; right: 4px; top: 4px; width: 24px; height: 24px; padding: 0; border: 1px solid var(--line-2); border-radius: 50%; background: #fff; font-size: 12px; line-height: 1; color: var(--danger); cursor: pointer; }
+.jd-rm::after { content: ""; position: absolute; inset: -12px; }
+.jd-rh { position: absolute; right: -2px; bottom: -2px; width: 18px; height: 18px; border-right: 4px solid var(--accent); border-bottom: 4px solid var(--accent); border-radius: 0 0 8px 0; cursor: nwse-resize; }
+.jd-rh::after { content: ""; position: absolute; inset: -14px -10px -10px -14px; }
+.jd-ghost { border: 2px solid var(--accent); border-radius: 8px; background: rgb(37 99 235 / 15%); pointer-events: none; }
+
+/* The tile inspector. */
+.jd-nums { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.jd-num-f { display: grid; gap: 2px; font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.jd-num-f .jd-num { width: 100%; min-height: 36px; font-weight: 400; color: var(--ink); }
 
 .jd-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
 .jd-h { margin: 0 0 6px; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }

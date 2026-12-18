@@ -13,13 +13,8 @@
   const M = J.Model;
 
   const geo = {
-    minPitch: 96,
     aspect: (map) => ({ w: map.width, h: map.length }),
     rect: (map, x, y) => ({ l: x / map.width, t: y / map.length, w: 1 / map.width, h: 1 / map.length }),
-    anchor(map, row) {
-      const [x, y] = row.tile.split(",").map(Number);
-      return { x: (x + 0.5) / map.width, y: (y + 0.5) / map.length };
-    },
     // The current stretch: its tiles tinted, its outer edges 4 px orange.
     overlay(ctx, map, floor) {
       const cur = M.round(ctx.b, ctx.s);
