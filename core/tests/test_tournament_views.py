@@ -177,7 +177,7 @@ class TestDashboard:
         with unlogged_writes("test data: an archived tournament"):
             Tournament.objects.filter(pk=tournament.pk).update(archived_at=stamp)
         body = host_client.get(f"/t/{tournament.slug}/").content
-        assert b'title="Archived 2026-06-28"' in body
+        assert b'title="Archived 28 Jun 2026"' in body
 
     @pytest.mark.parametrize("known", [True, False])
     def test_jump_to_match(self, scorer_client, public_tournament, stage, known):

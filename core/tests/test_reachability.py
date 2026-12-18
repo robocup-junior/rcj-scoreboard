@@ -185,8 +185,6 @@ _BELOW_COMMITTEE_STAFF = tuple(
         "onstage.judge",
         "onstage.reviewer",
         "reviewer_row",
-        # A league organizer limited to a league outside the world: no caps in its leagues.
-        "limited_league_organizer",
     )
     for world in ("public", "private")
 )
@@ -245,7 +243,6 @@ UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
             "anon-public",
             "inactive_host-public",
             "inactive_superuser-public",
-            "limited_league_organizer-private",
             "onstage.judge-private",
             "onstage.reviewer-private",
             "rescue.inspector-private",
@@ -336,7 +333,6 @@ UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
 _WITHOUT_APPLICATION = (
     "host-private",
     "host-public",
-    "limited_league_organizer-private",
     "onstage.committee-private",
     "onstage.judge-private",
     "onstage.reviewer-private",
@@ -445,8 +441,6 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             "assigned_referee-public",
             "host-private",
             "host-public",
-            "limited_league_organizer-private",
-            "limited_league_organizer-public",
             "referee-private",
             "referee-public",
             "region_admin-private",

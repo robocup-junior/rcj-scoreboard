@@ -8,19 +8,19 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0006_merge_roles_and_displays'),
+        ('core', '0005_role_rules'),
     ]
 
     operations = [
         migrations.AddField(
             model_name='person',
             name='applied_late',
-            field=models.BooleanField(default=False, help_text="Applied after the tournament's application close date."),
+            field=models.BooleanField(db_default=False, default=False, help_text="Applied after the tournament's application close date."),
         ),
         migrations.AddField(
             model_name='person',
             name='held_side',
-            field=models.CharField(blank=True, choices=[('local', 'Local'), ('international', 'International')], default='', help_text='The side that approved this person, while they are Held.', max_length=13),
+            field=models.CharField(blank=True, choices=[('local', 'Local'), ('international', 'International')], db_default='', default='', help_text='The side that approved this person, while they are Held.', max_length=13),
         ),
         migrations.AddField(
             model_name='person',
@@ -30,7 +30,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='person',
             name='vetoed_side',
-            field=models.CharField(blank=True, choices=[('local', 'Local'), ('international', 'International')], default='', help_text='The side that vetoed this person; empty for a regular-mode veto.', max_length=13),
+            field=models.CharField(blank=True, choices=[('local', 'Local'), ('international', 'International')], db_default='', default='', help_text='The side that vetoed this person; empty for a regular-mode veto.', max_length=13),
         ),
         migrations.AddField(
             model_name='role',
@@ -40,12 +40,12 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='tournament',
             name='approval_hold_hours',
-            field=models.PositiveSmallIntegerField(default=48, help_text='International mode: how long a Held application waits for confirmation.', verbose_name='Hold hours'),
+            field=models.PositiveSmallIntegerField(db_default=48, default=48, help_text='International mode: how long a Held application waits for confirmation.', verbose_name='Hold hours'),
         ),
         migrations.AddField(
             model_name='tournament',
             name='approval_mode',
-            field=models.CharField(choices=[('regular', 'Regular'), ('international', 'International')], default='regular', help_text='Regular: one approval accepts. International: a hold until the other side confirms.', max_length=13, verbose_name='Approval mode'),
+            field=models.CharField(choices=[('regular', 'Regular'), ('international', 'International')], db_default='regular', default='regular', help_text='Regular: one approval accepts. International: a hold until the other side confirms.', max_length=13, verbose_name='Approval mode'),
         ),
         migrations.AddField(
             model_name='tournament',

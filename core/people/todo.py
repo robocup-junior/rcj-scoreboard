@@ -390,7 +390,9 @@ def _changes(ctx: TodoContext, viewer: _Viewer):
     )
     for person in decidable_applications(viewer.user, ctx.tournament, ctx.staff, changed):
         # The approvers settle a change; a fellow volunteer (who never vetoes) is not asked to.
-        if not (person.updated and person.may_veto):
+        if not person.updated or not approver_sides(
+            viewer.user, ctx.tournament, ctx.staff, person, groups=viewer.groups
+        ):
             continue
         what = [
             label

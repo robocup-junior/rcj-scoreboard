@@ -160,11 +160,12 @@ def test_a_persons_page_shows_an_approver_the_decisions_of_someone_who_applied(
 ):
     person = make_applicant(tournament=tournament)
     _decide(host_client, person, decision="decline")
-    approval = host_client.get(_url("person_edit", tournament, pk=person.pk)).context["approval"]
-    [decision] = approval["decisions"]
+    page = host_client.get(_url("person_edit", tournament, pk=person.pk)).context
+    [decision] = page["approval"]["decisions"]
     assert decision.what == "Vetoed. Rejection e-mail not sent yet."
-    assert approval["can_lift"] and approval["open_notice"]
-    assert not approval["can_approve"] and not approval["can_veto"]
+    shown = page["object"]
+    assert shown.can_lift and page["approval"]["open_notice"]
+    assert not shown.can_approve and not shown.can_veto
 
     added = PersonFactory(tournament=tournament)  # added by an organizer: never applied
     assert "approval" not in host_client.get(_url("person_edit", tournament, pk=added.pk)).context
@@ -187,10 +188,15 @@ def test_the_warnings_shown_when_accepting_are_kept_with_the_decision(tournament
     [decision] = person.application_decisions.all()
     assert decision.warnings == shown
     # The warnings quote the age, so the audit trail masks them as it masks the age.
+    # Only the warnings are searched for the age: ids and times elsewhere may hold "15" too.
     entries = LogEntry.objects.get_for_object(decision)
-    assert entries and all("15" not in json.dumps(e.changes.get("warnings")) for e in entries)
-    assert all(shown[0] not in json.dumps(e.changes, ensure_ascii=False) for e in entries)
-    assert all("15" not in json.dumps(e.additional_data) for e in entries)
+    assert entries
+    for entry in entries:
+        unchanged = (entry.additional_data or {}).get("unchanged") or {}
+        for warnings in (entry.changes.get("warnings"), unchanged.get("warnings")):
+            assert "15" not in json.dumps(warnings)
+        logged = json.dumps([entry.changes, entry.additional_data], ensure_ascii=False)
+        assert shown[0] not in logged
     export = host_client.get(_url("activity_csv", tournament))
     assert shown[0] not in b"".join(export.streaming_content).decode()
 
@@ -330,7 +336,11 @@ def test_an_acceptance_gives_the_roles_posted_and_no_other(tournament, host_clie
 
 def test_a_group_action_naming_no_group_by_number_is_refused(tournament, host_client):
     groups = _url("applications_groups", tournament)
-    for data in ({"action": "add", "group": "x"}, {"action": "remove", "member": "1 OR 1"}):
+    for data in (
+        {"action": "add", "group": "x"},
+        {"action": "remove", "member": "1 OR 1"},
+        {"action": "delete", "group": "²"},  # a digit to str.isdigit(), not to int()
+    ):
         assert host_client.post(groups, data).status_code == 400
 
 
@@ -343,17 +353,14 @@ def test_an_approval_that_starts_a_hold_picks_the_roles_it_gives_if_the_hold_run
     runner = RoleFactory(tournament=tournament, name="Runner")
     person = make_applicant(tournament=tournament)
     committee = client_for("soccer.committee")
-    # The list and the person's page open the role dialog; a committee's dashboard folds it out.
-    for page, picker in (
-        (host_client.get(_url("applications", tournament)), "Roles if the hold runs out"),
-        (
-            host_client.get(_url("person_edit", tournament, pk=person.pk)),
-            "Roles if the hold runs out",
-        ),
-        (committee.get(_url("dashboard", tournament)), "Roles they get if the hold runs out"),
+    # The list, the person's page and a committee's dashboard open the same role dialog.
+    for page in (
+        host_client.get(_url("applications", tournament)),
+        host_client.get(_url("person_edit", tournament, pk=person.pk)),
+        committee.get(_url("dashboard", tournament)),
     ):
         html = page.content.decode()
-        assert "Approve and start hold" in html and picker in html
+        assert "Approve and start hold" in html and "Roles if the hold runs out" in html
 
     # A hold with no role ticked is refused: it could only run out into an acceptance without one.
     refused = _decide(committee, person, decision="approve", roles_shown="1")

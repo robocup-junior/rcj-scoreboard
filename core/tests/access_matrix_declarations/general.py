@@ -297,6 +297,10 @@ CAPABILITIES = {
     "rescue:stage_element_types": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_element_type_new": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_element_type_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:map_tiles": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:map_tile_new": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:map_tile_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:map_tile_preview": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "cabinet:browse": CapabilityRule(Cap.TEAM_RESOURCES, None),
     "cabinet:everyone": CapabilityRule(Cap.TEAM_RESOURCES, None),
     "cabinet:sport": CapabilityRule(Cap.TEAM_RESOURCES, None),
@@ -679,7 +683,7 @@ EXCEPTIONS: dict[str, Rule] = {
         # Hosts, staff and volunteers can run team events and manage their own event-email
         # opt-in. Contacts of teams and linked referees also pass; only linked referees appear
         # as separate callers in this matrix.
-        lambda c, w: c.referee_linked or c.kind == "host" or bool(c.held),
+        lambda c, w: c.referee_linked or c.kind == "host" or bool(c.roles),
         "the caller is a team contact, linked referee, or an organizer/staff account eligible to run a calendar item",
     ),
     "tournament:my_matches_calendar": Rule(

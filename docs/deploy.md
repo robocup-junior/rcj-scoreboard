@@ -465,10 +465,10 @@ To go back to the old code instead: restore the rows from the backup table
 django_migrations_before_reset;`) before the old code starts.
 
 Local and demo databases: the same SQL (user and database from `compose.yml`: `-U rcj -d rcj`;
-for the default SQLite `db.sqlite3` run it via `uv run python manage.py dbshell`),
-or drop the database (SQLite: delete `db.sqlite3`) and run `migrate` (plus `seed_demo` for the demo tournament). Test
-databases kept by `--reuse-db` (local SQLite `test_db.sqlite3*`, or `test_*` on Postgres): run
-pytest once with `--create-db`.
+run it with `docker compose exec db psql -U rcj -d rcj`, or `uv run python manage.py dbshell`),
+or drop and recreate the `rcj` database and run `migrate` (plus `seed_demo` for the demo tournament).
+Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest once with
+`--create-db`.
 
 ## Notes for the people-and-misc release (migrations core 0058, 0060, 0061)
 
@@ -524,7 +524,10 @@ pytest once with `--create-db`.
   approval groups, group members, comments, decisions and drafts tables, and the new columns on
   person, role and tournament). Add by hand, as its first operation, a `RunPython` step that
   moves every Held person back to Waiting (`held` to `applied`) and writes its audit entry.
-  Container-start `migrate` applies it. The revert loses what those tables and columns hold:
+  Container-start `migrate` applies it. The old code also runs before that migration: the
+  columns `0007` adds to person and tournament that cannot be empty (`applied_late`,
+  `held_side`, `vetoed_side`, `approval_mode`, `approval_hold_hours`) have database defaults,
+  so its inserts still work. The revert loses what those tables and columns hold:
   approval groups and their members, comments, decisions, drafts, the late flag on each person
   and each tournament's approval settings. Mail templates with the new purposes and outbound
   mail of kind `volunteer` stay in the database, with values the old code does not list.
@@ -663,11 +666,29 @@ In addition to Django request counts and latencies, use these PromQL queries.
   Before rolling back enquiries, stop new replies and pause `fetch_enquiry_mail` and
   `send_due_notifications`. Check pending replies against the mail server's delivery log.
   Finish or cancel them on this version so the old worker cannot send them without their
-  reply headers. Back up the database to keep the enquiries and T-shirt settings. If reverting
-  to the application-flow version, reverse `core.0008_enquiries` with
-  `python manage.py migrate core 0007_application_flow` before starting the old code.
-  This drops enquiry data. Remove the fetch cron entry and `ENQUIRY_MAILBOXES`, then
-  restart the notification worker. A rollback cannot recall sent mail or restore IMAP flags.
+  reply headers. Back up the database to keep the enquiries and T-shirt settings.
+
+  Going back is a roll forward (AGENTS.md § Migrations). A revert PR restores the
+  application-flow code and adds a core migration that drops what `0008` adds: the tables of
+  enquiries, their messages and the tournaments' enquiry mailboxes, and the column
+  `tshirts_enabled`. `makemigrations core` on the restored models writes it. The `migrate` that
+  `scripts/start-web.sh` runs at container start applies it before gunicorn starts. It deletes
+  every enquiry with its messages, the mailbox each tournament selected, and whether a
+  tournament's volunteers get a T-shirt. Sent answers stay in the outbox with the kind
+  `enquiry`, a value the old code does not list.
+
+  The old code also runs while `0008`'s tables exist: during this release's deploy, from the
+  new container's migrate until every container runs the new code, and in the revert's deploy,
+  before the drop. Inserts still work, since `tshirts_enabled` has a database default, but some
+  deletes fail. Django carries out `on_delete` itself, and the old code does not know the
+  enquiry tables that point at tournaments, people and user accounts. In that window, deleting
+  a tournament with an enquiry or a mailbox, deleting or retracting an application whose person
+  has an enquiry, or deleting a user account that asked, was assigned or wrote a message fails
+  on the database's foreign key, the page shows an error and the delete is rolled back. Repeat
+  it after the deploy.
+
+  Remove the fetch cron entry and `ENQUIRY_MAILBOXES`, then restart the notification worker.
+  A rollback cannot recall sent mail or restore IMAP flags.
   Check the inbox in a mail client before handing it back to other readers.
 
   **Test mode:** unless `RCJ_PRODUCTION=1` is set, no mail is delivered: outgoing mail is

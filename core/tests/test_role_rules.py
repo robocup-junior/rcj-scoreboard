@@ -12,7 +12,6 @@ from django.contrib.messages import get_messages
 from django.core.cache import cache
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
-from django.http import QueryDict
 from django.urls import reverse
 
 from core.forms.volunteer import VolunteerForm as PersonForm
@@ -26,13 +25,10 @@ from core.models import (
 from core.people.applications import record_application
 from core.people.assign_warnings import gained_warnings
 from core.people.join_links import discipline_label, discipline_roles
-from core.people.league_limits import set_league_limit
 from core.people.models import EnglishLevel, Person
 from core.people.qualifications import YES
-from core.people.role_edit import editable_role_ids
 from core.people.role_rules import warnings_for
 from core.people.service import assign_role, assigned_tokens
-from core.people.updates import shown_details
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
@@ -370,16 +366,6 @@ def test_a_new_role_in_several_leagues_asks_the_same_of_each(host_client, tourna
     ]
 
 
-def test_a_league_organizer_limited_to_some_leagues_cannot_edit_its_sports_roles(tournament, chair):
-    league = LeagueFactory(tournament=tournament, league_type="soccer")
-    user = UserFactory()
-    set_league_limit(give_permission(user, tournament, "soccer.committee"), [league], limited=True)
-    scorer = RoleFactory(tournament=tournament, sport="soccer", name="Scorer")
-
-    assert scorer.pk not in editable_role_ids(user, tournament)
-    assert scorer.pk in editable_role_ids(chair, tournament)
-
-
 def test_an_inline_assign_warns_only_for_a_role_newly_given(tournament, host):
     role = _judge(tournament, Age="16")
     person = PersonFactory(tournament=tournament, status=Person.Status.APPROVED, age=14)
@@ -456,6 +442,7 @@ def test_a_volunteer_can_untick_one_qualification_without_reversing_an_organizer
             "last_name": "Helper",
             f"wish_roles_{runner.pk}": "1",
             f"qualification_{licence.pk}": "on",
+            **TICK,
         },
     )
 
@@ -573,59 +560,6 @@ def test_the_migration_seeds_age_and_english_once_per_tournament():
         object_pk=str(tournament.pk), additional_data__migration="core.0005_role_rules"
     )
     assert entry.changes_dict == {"Qualifications": ["", "Age, English"]}
-
-
-def _person_page_post(tournament, person, seasons, token):
-    """What the person page built for ``person`` posts back unchanged, with ``token``."""
-    data = QueryDict(mutable=True)
-    data.update(
-        {
-            "first_name": person.first_name,
-            "last_name": person.last_name,
-            "email": person.email,
-            "gender": person.gender,
-            "age": str(person.age),
-            "country": "GB",
-            "english_proficiency": person.english_proficiency,
-            f"qualification_{seasons.pk}": "1",
-            "shown_details": token,
-        }
-    )
-    return PersonForm(data, tournament=tournament, instance=Person.objects.get(pk=person.pk))
-
-
-def test_a_re_sent_english_level_or_value_refuses_a_person_page_opened_before(tournament):
-    seasons = _custom(tournament, "Seasons judged", Kind.NUMBER)
-    user = UserFactory()
-    sent = {"first_name": "Ada", "last_name": "Lovelace"}
-    person = record_application(
-        tournament,
-        user,
-        **sent,
-        details={"gender": "female", "age": 30, "english_proficiency": "basic"},
-        qualifications={seasons: "1"},
-    )
-    person.status = Person.Status.APPROVED
-    person.save(update_fields=["status"])
-    page = Person.objects.get(pk=person.pk)
-    token = shown_details(page)
-
-    record_application(
-        tournament,
-        user,
-        **sent,
-        details={"english_proficiency": "fluent"},
-        qualifications={seasons: "5"},
-    )
-
-    stale = _person_page_post(tournament, page, seasons, token)
-    assert not stale.is_valid() and stale.stale_details
-    # A page opened after the re-send carries the new token and saves.
-    now = Person.objects.get(pk=person.pk)
-    fresh = _person_page_post(tournament, now, seasons, shown_details(now))
-    assert fresh.is_valid(), fresh.errors
-    fresh.sync_related(fresh.save(), granted_by=UserFactory())
-    assert person.qualification_values.get().value == "1"
 
 
 @pytest.mark.parametrize("page", ["join_link", "tournament_page"])

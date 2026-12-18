@@ -114,7 +114,7 @@ class Tournament(models.Model):
         "Volunteers may decide volunteer requests",
         default=True,
         help_text=(
-            "Besides organizers and the league organizers of the requested leagues' sports, the "
+            "Besides organizers and the committees of the requested leagues' sports, the "
             "tournament's other volunteers may accept or decline a volunteer request, only for "
             "applications of their own sport."
         ),
@@ -124,11 +124,13 @@ class Tournament(models.Model):
         max_length=13,
         choices=ApprovalMode.choices,
         default=ApprovalMode.REGULAR,
+        db_default=ApprovalMode.REGULAR,
         help_text="Regular: one approval accepts. International: a hold until the other side confirms.",
     )
     approval_hold_hours = models.PositiveSmallIntegerField(
         "Hold hours",
         default=48,
+        db_default=48,
         help_text="International mode: how long a Held application waits for confirmation.",
     )
     peer_approval_from = models.DateField(
@@ -149,9 +151,12 @@ class Tournament(models.Model):
         blank=True,
         help_text="Remind volunteers with an unsent draft after this many days. Empty: never.",
     )
+    # db_default: code that doesn't know this column (the previous release) can still add
+    # tournaments (docs/deploy.md).
     tshirts_enabled = models.BooleanField(
         "Volunteers get a T-shirt",
         default=True,
+        db_default=True,
         help_text="Off: the volunteer form and the checklist do not ask for a T-shirt size.",
     )
     # How soon the volunteer to-dos are due (core.people.response_times): per kind, days after
@@ -250,7 +255,7 @@ class TournamentMembership(models.Model):
     """A tournament host. Every narrower right comes from a role with a ``permission``."""
 
     class Role(models.TextChoices):
-        HOST = "host", "Organizer"
+        HOST = "host", "Host"
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="tournament_memberships")
     tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="memberships")

@@ -41,7 +41,6 @@ def event_data(tournament, **extra):
         "kind": "briefing",
         "starts_at": at(tournament, 10),
         "ends_at": at(tournament, 11),
-        "new_room": "Hall",
         **extra,
     }
 
@@ -192,7 +191,7 @@ def test_the_where_tree_has_no_sections_and_no_people(tournament, world):
 def test_people_choices_offer_accounts_and_mark_nobody_twice(tournament, world):
     groups = audience_choices.people_choices(directory(tournament))
     titles = [str(g) for g, _ in groups]
-    assert any(t.startswith("Soccer league organizers and roles") for t in titles)
+    assert any(t.startswith("Soccer committee and roles") for t in titles)
 
 
 # --- the live list -----------------------------------------------------------------------
