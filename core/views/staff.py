@@ -10,6 +10,7 @@ from django.shortcuts import get_object_or_404, redirect
 from django.views.generic import TemplateView, View
 
 from core.archive import TournamentArchived, lock_tournament
+from core.concurrency import Stale, check_token
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import TodoDismissal
 from core.people.applications import SENTENCES, WAITING, _role_names, join_summary, link_sports
@@ -107,7 +108,9 @@ class JoinSettingsView(CapabilityRequiredMixin, View):
     """POST of the switches on Join links and Volunteer applications, Settings: who sees the
     join links, whether volunteer requests are taken, and who may decide them. A form names the
     boxes it shows in ``fields``; without it all three were sent. Every shown box is sent, so an
-    unticked one means off."""
+    unticked one means off. A form posts the tournament's ``token`` (``core.concurrency``): one
+    opened before someone else saved the tournament saves nothing, as its unticked boxes would
+    turn off what they turned on."""
 
     required_caps = Cap.TOURNAMENT_SETTINGS
     http_method_names = ["post"]
@@ -124,12 +127,16 @@ class JoinSettingsView(CapabilityRequiredMixin, View):
         try:
             with transaction.atomic():
                 tournament = lock_tournament(self.tournament.pk)
+                check_token(tournament, request.POST.get("token"))
                 for name in names:
                     setattr(tournament, name, name in request.POST)
                 tournament.save(update_fields=[*names, "updated_at"])
         except TournamentArchived as exc:
             return archived_response(request, exc.tournament)
-        messages.success(request, "Saved how people join.")
+        except Stale as exc:
+            messages.error(request, str(exc))
+        else:
+            messages.success(request, "Saved how people join.")
         return redirect(safe_next_url(request) or self.url("tournament:join_links"))
 
 
