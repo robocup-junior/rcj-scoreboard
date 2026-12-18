@@ -1,0 +1,259 @@
+"""The score actions of the judge screen's flows as the rule set's score rules (rescue/judge/flow_rules.py)."""
+
+import copy
+import json
+
+import pytest
+
+from rescue.judge import flow_rules, screen
+from rescue.judge.flow_rules import FlowError
+from rescue.rules import library
+from rescue.rules.layout.model import scoring_part
+from rescue.rules.layout.starter import starter
+from rescue.rules.models import version_hash
+
+ENTRIES = {
+    e["name"]: e["definition"]
+    for e in json.loads(library.BUNDLED.read_text(encoding="utf-8"))["rule_sets"]
+}
+LINE, MAZE = ENTRIES["Rescue Line 2026"], ENTRIES["Rescue Maze 2026"]
+
+BLOCKS = [
+    {
+        "id": "reached",
+        "kind": "yesno",
+        "label": "Checkpoint reached",
+        "link": {"control": "reached"},
+    },
+    {
+        "id": "lop",
+        "kind": "counter",
+        "label": "Lack of progress",
+        "link": {"input": "in_stretches", "field": "lop"},
+    },
+    {"id": "check", "kind": "checkbox", "label": "Tidy", "link": {"input": "in_exit"}},
+]
+
+
+def node(id_, type_, **rest):
+    return {"id": id_, "type": type_, "x": 0, "y": 0, **rest}
+
+
+def doc(nodes, links, blocks=BLOCKS, key="stretch"):
+    return {
+        "blocks": copy.deepcopy(blocks),
+        "groups": [{"id": "stretch", "label": "Stretch", "members": ["reached", "lop"]}],
+        "flows": {key: {"nodes": nodes, "links": [{"from": a, "to": b} for a, b in links]}},
+    }
+
+
+def targets(graph=LINE):
+    return screen.Targets.of(graph, starter(graph), {})
+
+
+def reached_no(do="raise", **act):
+    return doc(
+        [
+            node("s", "src", key="answer", block="reached"),
+            node("c", "cond", op="is", val="no"),
+            node("a", "act", do=do, tgt="b:lop", scope="stretch", n=3, **act),
+        ],
+        [("s", "c"), ("c", "a")],
+    )
+
+
+def test_the_line_flow_of_the_template_compiles_to_the_starters_rules_and_its_version():
+    rules = flow_rules.compile(reached_no(), targets())
+    assert [{k: v for k, v in r.items() if k != "id"} for r in rules] == [
+        {k: v for k, v in r.items() if k != "id"} for r in starter(LINE)["score_rules"]
+    ]
+    assert rules[0]["id"] == "stretch.a"  # the lists of the other stretch rows come after it
+    layout = {**starter(LINE), "score_rules": rules}
+    assert scoring_part(layout) == scoring_part(starter(LINE))
+    assert version_hash(LINE, layout) == version_hash(LINE, {})
+
+
+def test_a_maze_flow_with_screen_actions_only_has_no_score_rules():
+    flow = doc(
+        [
+            node("l", "loop", over="once", until="sign"),
+            node("a", "act", do="show", tgt="g:stretch"),
+        ],
+        [("l", "a")],
+    )
+    assert flow_rules.compile(flow, targets(MAZE)) == []
+
+
+def test_rules_come_in_flow_order_whatever_order_the_document_lists_the_flows():
+    flow = reached_no()
+    other = copy.deepcopy(flow["flows"]["stretch"])
+    flow["groups"].append({"id": "zz", "label": "Zone", "members": []})
+    flow["groups"].insert(0, {"id": "aa", "label": "Aa", "members": []})
+    flow["flows"] = {"zz": other, "stretch": other, "aa": other}
+    ids = [r["id"] for r in flow_rules.compile(flow, targets())]
+    assert ids == ["aa.a", "aa.a.list1", "stretch.a", "stretch.a.list1", "zz.a", "zz.a.list1"]
+    flow["flows"] = dict(reversed(flow["flows"].items()))
+    assert [r["id"] for r in flow_rules.compile(flow, targets())] == ids
+
+
+def test_conditions_comparisons_and_or_not_and_the_run_flow_map_and_run_facts_compile_to_an_expression():
+    nodes = [
+        node("zone", "src", key="m_zone"),
+        node("victims", "src", key="m_victims"),
+        node("left", "src", key="r_left"),
+        node("kind", "src", key="m_kind"),
+        node("is_zone", "cond", op="is", val="yes"),
+        node("many", "cmp", op="≥", n=3),
+        node("short", "cmp", op="<", n=60),
+        node("not_black", "cond", op="isnot", val="black"),
+        node("both", "and"),
+        node("either", "or"),
+        node("no_time", "not"),
+        node("act", "act", do="add", tgt="i:in_stretches.lop", scope="stretch", n=2),
+    ]
+    links = [
+        ("zone", "is_zone"),
+        ("victims", "many"),
+        ("left", "short"),
+        ("kind", "not_black"),
+        ("is_zone", "both"),
+        ("many", "both"),
+        ("short", "no_time"),
+        ("both", "either"),
+        ("no_time", "either"),
+        ("either", "act"),
+        ("not_black", "act"),
+    ]
+    (rule, *_) = flow_rules.compile(doc(nodes, links), targets())
+    assert rule["if"] == {
+        "any": [
+            {
+                "any": [
+                    {
+                        "all": [
+                            {"is": {"map": "zone"}, "value": "yes"},
+                            {"cmp": {"map": "victims"}, "op": "≥", "n": 3},
+                        ]
+                    },
+                    {"not": {"cmp": {"run": "left"}, "op": "<", "n": 60}},
+                ]
+            },
+            {"isnot": {"map": "kind"}, "value": "black"},
+        ]
+    }
+    assert (rule["op"], rule["input"], rule["field"], rule["n"], rule["scope"]) == (
+        "add",
+        "in_stretches",
+        "lop",
+        2,
+        "stretch",
+    )
+
+
+def test_a_loop_starts_an_action_always_and_an_unconnected_condition_never():
+    nodes = [
+        node("l", "loop", over="stretches", until="end"),
+        node("c", "cond", op="is", val="yes"),
+        node("a", "act", do="set", tgt="i:in_stretches.lop", n=0),
+        node("b", "act", do="add", tgt="i:in_stretches.lop", n=1),
+    ]
+    rules = flow_rules.compile(doc(nodes, [("l", "a"), ("c", "b")]), targets())
+    always, never = (next(r for r in rules if r["id"] == f"stretch.{n}") for n in "ab")
+    assert always["if"] == {"all": []} and always["op"] == "set" and always["value"] == 0
+    assert always["scope"] == "stretch"  # a stretch list's field belongs to the stretch
+    assert never["if"] == {"any": []}
+
+
+def test_the_target_of_a_score_action_is_the_input_a_block_links_to_or_one_named_directly():
+    flow = reached_no()
+    flow["flows"]["stretch"]["nodes"][2]["tgt"] = "b:check"
+    (rule,) = flow_rules.compile(flow, targets())
+    assert (rule["input"], "field" in rule) == ("in_exit", False)
+    flow["flows"]["stretch"]["nodes"][2]["tgt"] = "i:in_exit"
+    assert flow_rules.compile(flow, targets())[0]["input"] == "in_exit"
+
+
+@pytest.mark.parametrize(
+    ("change", "says"),
+    [
+        (
+            lambda f: f["blocks"][0].update(kind="checkbox"),
+            "Checkpoint reached is not a Yes/No question with rules",
+        ),
+        (
+            lambda f: f["blocks"][0].update(link={"input": "in_exit"}),
+            "Checkpoint reached is not a Yes/No question with rules",
+        ),
+        (
+            lambda f: f["blocks"][0].update(link={"control": "gone"}),
+            "Checkpoint reached is not a Yes/No question with rules",
+        ),
+        (lambda f: f["flows"]["stretch"]["nodes"][2].update(n="x"), "needs a whole number"),
+        (lambda f: f["flows"]["stretch"]["nodes"][2].update(n=True), "needs a whole number"),
+        (lambda f: f["flows"]["stretch"]["nodes"][2].update(tgt=None), "needs a number to change"),
+        (lambda f: f["blocks"][1].update(link=None), "is not linked to a number"),
+        (
+            lambda f: f["flows"]["stretch"]["nodes"][2].update(scope="always"),
+            "a stretch, a tile or the run",
+        ),
+        (
+            lambda f: f["flows"]["stretch"]["links"].__setitem__(1, {"from": "s", "to": "a"}),
+            "needs a condition",
+        ),
+    ],
+)
+def test_a_flow_that_cannot_be_a_rule_says_why_and_where(change, says):
+    flow = reached_no()
+    change(flow)
+    with pytest.raises(FlowError, match=says) as raised:
+        flow_rules.compile(flow, targets())
+    assert str(raised.value).startswith("In the flow of group “Stretch”: ")
+    assert (raised.value.flow, raised.value.node) == ("stretch", "a")
+
+
+def test_connections_that_come_round_are_refused_but_a_node_two_paths_share_is_not():
+    nodes = [
+        node("a", "act", do="add", tgt="i:in_stretches.lop", n=1),
+        node("x", "and"),
+        node("y", "not"),
+        node("s", "src", key="m_zone"),
+        node("c", "cond", op="is", val="yes"),
+    ]
+    loop = doc(nodes, [("x", "y"), ("y", "x"), ("y", "a"), ("c", "x")])
+    with pytest.raises(FlowError, match="come round"):
+        flow_rules.compile(loop, targets())
+
+    shared = doc(nodes, [("s", "c"), ("c", "x"), ("c", "y"), ("x", "a"), ("y", "a")])
+    (rule, *_) = flow_rules.compile(shared, targets())
+    assert rule["if"] == {
+        "any": [
+            {"all": [{"is": {"map": "zone"}, "value": "yes"}]},
+            {"not": {"is": {"map": "zone"}, "value": "yes"}},
+        ]
+    }
+
+
+def test_a_score_action_is_refused_when_its_conditions_are_too_many_or_too_deep():
+    nodes = [node("s", "src", key="m_zone"), node("c0", "cond", op="is", val="yes")]
+    links = [("s", "c0")]
+    for i in range(1, 10):  # a chain of nots, nine deep
+        nodes.append(node(f"c{i}", "not"))
+        links.append((f"c{i - 1}", f"c{i}"))
+    nodes.append(node("a", "act", do="add", tgt="i:in_stretches.lop", n=1))
+    links.append(("c9", "a"))
+    with pytest.raises(FlowError, match="nested more than 8"):
+        flow_rules.compile(doc(nodes, links), targets())
+
+    # two rungs of six ands each: 85 conditions as a tree, 17 nodes as a graph, 6 deep
+    nodes = [node("s", "src", key="m_zone"), node("c", "cond", op="is", val="yes")]
+    links, last = [("s", "c")], "c"
+    for rung in range(2):
+        nodes.append(node(f"j{rung}", "or"))
+        for i in range(6):
+            nodes.append(node(f"p{rung}{i}", "and"))
+            links += [(last, f"p{rung}{i}"), (f"p{rung}{i}", f"j{rung}")]
+        last = f"j{rung}"
+    nodes.append(node("a", "act", do="add", tgt="i:in_stretches.lop", n=1))
+    links.append((last, "a"))
+    with pytest.raises(FlowError, match="more than 40"):
+        flow_rules.compile(doc(nodes, links), targets())

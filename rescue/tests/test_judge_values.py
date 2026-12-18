@@ -271,6 +271,7 @@ REACHED = {
 def lops(controls, layout_change=None, entered=1):
     layout = layout_of(LINE)
     layout["controls"] = {"reached": copy.deepcopy(REACHED)}
+    layout["score_rules"] = []  # the starter's own rule would raise the entry too
     if layout_change:
         layout_change(layout["controls"]["reached"])
     inputs = {"in_stretches": {"cp:1": {"lop": entered}}}
@@ -351,6 +352,85 @@ def test_the_run_ending_in_a_stretch_closes_the_stretches_after_it():
     whole_run, closed = tiles({}), tiles({"ended": {"cp:1": True}})
     assert whole_run[1] > 0
     assert closed == [whole_run[0], 0]
+
+
+# --- score rules and the facts they read --------------------------------------------------------
+
+
+def rule(if_, op, input_id, scope, number, field=None):
+    return {
+        "id": "r",
+        "if": if_,
+        "op": op,
+        "input": input_id,
+        **({"field": field} if field else {}),
+        "n" if op == "add" else "value": number,
+        "scope": scope,
+    }
+
+
+def test_a_score_rule_reads_the_stretch_that_holds_the_zone_and_the_answer_of_its_row():
+    definition = line_doc(
+        ZONE_ROWS,
+        {(0, 0): {"checkpoint": True}, (5, 1): {"checkpoint": True}, **ZONE_MARKS},
+        walls=ZONE_WALLS,
+    )
+    layout = layout_of(ENTRY)
+    layout["score_rules"] = [
+        rule({"is": {"map": "zone"}, "value": "yes"}, "add", "in_stretches", "stretch", 1, "lop"),
+        rule(
+            {"is": {"answer": "reached"}, "value": "no"}, "set", "in_stretches", "stretch", 6, "lop"
+        ),
+    ]
+    inputs = {"in_stretches": {"cp:1": {"lop": 1}, "cp:2": {"lop": 2}}}
+
+    def lops(controls):
+        values = build_values(layout, ENTRY, definition, inputs, controls=controls, entry=True)
+        return [r["lop"] for r in values["in_stretches"]]
+
+    assert lops({}) == [1, 3]  # only the second stretch holds the zone
+    assert lops({"reached": {"cp:1": False}}) == [
+        6,
+        3,
+    ]  # the answer is read at the row's own stretch
+
+
+def test_a_score_rule_reads_the_clock_the_time_left_and_a_run_scoped_answer():
+    layout = layout_of(SIM)
+    layout["controls"] = {"ok": {"label": "Ok", "kind": "yesno", "per": "run"}}
+    layout["score_rules"] = [
+        rule({"is": {"run": "clock"}, "value": "yes"}, "add", "in_score", "run", 1),
+        rule({"cmp": {"run": "left"}, "op": "≥", "n": 500}, "add", "in_score", "run", 10),
+        rule({"is": {"answer": "ok"}, "value": "yes"}, "add", "in_score", "run", 100),
+    ]
+
+    def score(**kwargs):
+        return build_values(layout, SIM, None, {"in_score": 40}, **kwargs)["in_score"]
+
+    assert score() == 40  # no clock: nothing known about the time left
+    assert score(clock=65) == 50  # 600 - 65 seconds left
+    assert score(clock=105) == 40
+    assert score(clock_running=True) == 41
+    assert score(controls={"ok": {"run": True}}) == 140
+
+
+def test_a_tile_rule_reads_the_tile_kind_and_the_tiles_the_judge_entered_rows_for():
+    definition = maze_map(("blue", 1, 0, 0), ("black", 0, 1, 0))
+    layout = layout_of(MAZE)
+    layout["controls"] = {"seen": {"label": "Seen", "kind": "yesno", "per": "tile"}}
+    layout["score_rules"] = [
+        rule({"is": {"map": "kind"}, "value": "blue"}, "add", "in_lop", "tile", 2),
+        rule({"is": {"answer": "seen"}, "value": "yes"}, "add", "in_misid", "tile", 1),
+    ]
+    inputs = {"in_blue": {"blue@1,0,0#0": {"visits": 1}}}
+
+    def counts(controls=None):
+        values = build_values(layout, MAZE, definition, inputs, controls=controls)
+        return values["in_lop"], values["in_misid"]
+
+    assert counts() == (2, 0)  # the blue tile has rows; the black one has none
+    assert counts({"seen": {"0,1,0": True}}) == (2, 1)  # an answered tile is a row too
+    assert build_values(layout, MAZE, definition, {})["in_lop"] == 0
 
 
 def test_a_control_the_layout_does_not_have_is_refused():

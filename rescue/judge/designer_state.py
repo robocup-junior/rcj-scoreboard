@@ -6,7 +6,7 @@ same To dos (:func:`rescue.judge.screen.todos`)."""
 from __future__ import annotations
 
 from core.rule_graph.catalogue import list_fields
-from rescue.judge import bundle, screen, tiles
+from rescue.judge import bundle, flow_checks, flows, screen, tiles
 from rescue.rules.layout import check as layout_check
 from rescue.rules.layout.starter import starter
 
@@ -160,12 +160,13 @@ def label_checks(layout: dict) -> list[dict]:
     return found
 
 
-def checks(layout: dict, targets: screen.Targets) -> list[dict]:
-    """Must fix / To do / Note of a linked ``layout`` under ``targets``: ``{level, text, sel}``,
-    ``sel`` the region a click selects (``blk:<id>``, ``grp:<id>``, ``chip:<id>``, ``np:<input>``)
-    or None. A tile arrangement the site would refuse never gets here: :func:`screen.read` refuses
+def checks(layout: dict, targets: screen.Targets, league: str) -> list[dict]:
+    """Must fix / To do / Note of a linked ``layout`` under ``targets`` (``league``: ``line`` or
+    ``maze``): ``{level, text, sel}``, ``sel`` the region a click selects (``blk:<id>``,
+    ``grp:<id>``, ``chip:<id>``, ``np:<input>``, ``node:<flow key>:<node id>``) or None. Save is
+    refused while a Must fix is open. A tile arrangement the site would refuse never gets here: :func:`screen.read` refuses
     it first."""
-    found = label_checks(layout)
+    found = label_checks(layout) + flow_checks.flow_checks(layout, league=league, targets=targets)
     holders = {}
     for b in layout["blocks"]:
         if b["link"] and "control" in b["link"]:
@@ -220,9 +221,22 @@ def todos_json(todos: screen.Todos) -> dict:
     }
 
 
+def facts_info(built: dict) -> dict:
+    """What facts of the map the stage has for the flows to read: ``{"kind": bool (tiles have a kind),
+    "stretches": n | None (Line: the stretches of the route), "tiles": bool (Maze: the judge picks a
+    tile)}``."""
+    found = built["map"]
+    if not found:
+        return {"kind": False, "stretches": None, "tiles": False}
+    if built["league"] == "maze":
+        return {"kind": True, "stretches": None, "tiles": True}
+    return {"kind": False, "stretches": len(found["rounds"]), "tiles": False}
+
+
 def state(stage, draft: dict | None = None) -> dict:
     """Everything the designer draws for ``stage``: the stored screen, or ``draft`` (``{"layout": a
-    read screen, "controls": clean controls}``) in its place."""
+    read screen, "controls": clean controls, "score_rules": what its flows compile to}``) in its
+    place."""
     built = bundle.build(stage, draft=draft)
     targets = screen.targets_for(stage)
     targets.controls = built["controls"]
@@ -236,7 +250,9 @@ def state(stage, draft: dict | None = None) -> dict:
         "rounds": targets.rounds(),
         "rule_targets": rule_targets(targets),
         "todos": todos_json(found),
-        "checks": checks(built["screen"], targets),
+        "checks": checks(built["screen"], targets, built["league"]),
+        "facts_info": facts_info(built),
+        "flow_sources": flows.sources_json(),
     }
 
 
@@ -256,5 +272,8 @@ def library_state(rule_set, league: str, entry: bool, layout: dict) -> dict:
         "rounds": targets.rounds(),
         "rule_targets": rule_targets(targets),
         "todos": todos_json(screen.Todos()),
-        "checks": label_checks(layout),
+        "checks": label_checks(layout)
+        + flow_checks.flow_checks(layout, league=league, linked=False),
+        "facts_info": facts_info(built),
+        "flow_sources": flows.sources_json(),
     }

@@ -58,7 +58,7 @@
     const all = M.rounds(b);
     return {
       v: 2, start: { checks: { name: "ok" }, reasons: {} }, clock: {}, inputs: {}, controls: {}, events: [],
-      round: all.length ? all[Math.min(1, all.length - 1)].id : null, selected_row: null, floor: 0, sync: { state: "saved" }, score: {}, ui: {},
+      round: all.length ? all[Math.min(1, all.length - 1)].id : null, flow: all.length ? { round: all[Math.min(1, all.length - 1)].id } : {}, selected_row: null, floor: 0, sync: { state: "saved" }, score: {}, ui: {},
     };
   }
 
@@ -82,12 +82,18 @@
     return kind === "g" ? J.blocks.groupTile(ctx, id) : J.blocks.blockTile(ctx, id);
   }
 
+  // Does the judge's grid draw the tile `ref`? A group the Run flow does not show now stays out, and so does a group
+  // repeated per tile: its blocks are in the list of the map tile.
+  function onGrid(ctx, ref) {
+    if (!ref.startsWith("g:")) return true;
+    const g = M.group(ctx.b, ref.slice(2));
+    if (!g) return true;
+    return M.groupShown(ctx.b, ctx.s, g) && !(J.Flow && J.Flow.has(ctx.b) && J.Flow.repeatOf(ctx.b, g) === "tile");
+  }
+
   function tileHtml(ctx, t) {
     const kind = t.ref.slice(0, 1);
-    if (kind === "g" && !ctx.design) {
-      const g = M.group(ctx.b, t.ref.slice(2));
-      if (g && !M.groupShown(ctx.b, ctx.s, g)) return ""; // its cells stay free
-    }
+    if (kind === "g" && !ctx.design && !onGrid(ctx, t.ref)) return ""; // its cells stay free
     const meta = tileMeta(ctx.b, t.ref);
     const th = t.h * ROW + (t.h - 1) * GAP;
     const cls = kind === "f" ? `rj-tile-fixed rj-t-${t.ref.slice(2)}` : "rj-tile-card";
@@ -109,10 +115,7 @@
   // than the screen that was beside a hidden tile (a group shown on the last stretch only) and is
   // now alone in its rows takes the full width, so the hole does not stay.
   function compact(ctx, tiles) {
-    const isShown = (t) => {
-      const g = t.ref.startsWith("g:") ? M.group(ctx.b, t.ref.slice(2)) : null;
-      return !g || M.groupShown(ctx.b, ctx.s, g);
-    };
+    const isShown = (t) => onGrid(ctx, t.ref);
     const shown = tiles.filter(isShown);
     const hidden = tiles.filter((t) => !isShown(t));
     const wasBesideHidden = (t) => hidden.some((h) => h.y < t.y + t.h && t.y < h.y + h.h);
@@ -173,7 +176,7 @@
     }
     resetState();
 
-    const focusKey = (n) => n.dataset.fk || (n.dataset.a ? ["a", n.dataset.a, n.dataset.id, n.dataset.op, n.dataset.k, n.dataset.i, n.dataset.chip, n.dataset.key, n.dataset.d, n.dataset.v].join("|") : n.dataset.in ? "in|" + n.dataset.in : "");
+    const focusKey = (n) => n.dataset.fk || (n.dataset.a ? ["a", n.dataset.a, n.dataset.id, n.dataset.op, n.dataset.k, n.dataset.i, n.dataset.chip, n.dataset.key, n.dataset.d, n.dataset.v, n.dataset.tile, n.dataset.slot].join("|") : n.dataset.in ? "in|" + n.dataset.in : "");
 
     function ctx() {
       return ctxFor(bundle, {

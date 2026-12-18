@@ -1,6 +1,6 @@
 {% extends base_template|default:"tournament/_base_tournament.html" %}
 {% load static %}
-{# The judge screen designer, one page in two modes. Stage: a stage's own screen (extends the tournament frame). Library (mode == "library", base_template is the site frame): a site library template, its facts in a header card. static/js/judge/designer*.js draw the tabs (Screen, Blocks, Conditions), the cards and the live preview (judge/renderer.js) from #jd-data; the server draws the rest. #}
+{# The judge screen designer, one page in two modes. Stage: a stage's own screen (extends the tournament frame). Library (mode == "library", base_template is the site frame): a site library template, its facts in a header card. static/js/judge/designer*.js draw the tabs (Screen, Blocks, Flow), the cards and the live preview (judge/renderer.js) from #jd-data; the server draws the rest. #}
 {% block page_title %}{% if mode == "library" %}{{ template.name }} · Judge screen templates · {% else %}{{ stage.name }} · Judge screen · {% endif %}{% endblock %}
 {% block topbar_crumbs_extra %}{% if mode != "library" %}<span class="sep">/</span><span class="cur">Judge screen</span>{% endif %}{% endblock %}
 {% block tournament_heading %}{% if mode == "library" %}{{ template.name }}{% else %}{{ stage.name }} &middot; Judge screen{% endif %}{% endblock %}
@@ -89,15 +89,16 @@
   <nav class="page-tabs mb-3" role="tablist" aria-label="Judge screen">
     <button type="button" role="tab" class="page-tab active" id="jd-tab-screen" data-tab="screen" aria-controls="jd-panel-screen" aria-selected="true">Screen</button>
     <button type="button" role="tab" class="page-tab" id="jd-tab-blocks" data-tab="blocks" aria-controls="jd-panel-blocks" aria-selected="false" tabindex="-1">Blocks</button>
-    <button type="button" role="tab" class="page-tab" id="jd-tab-conditions" data-tab="conditions" aria-controls="jd-panel-conditions" aria-selected="false" tabindex="-1">Conditions</button>
+    <button type="button" role="tab" class="page-tab" id="jd-tab-flow" data-tab="flow" aria-controls="jd-panel-flow" aria-selected="false" tabindex="-1">Flow</button>
   </nav>
   <div class="jd-panel" id="jd-panel-screen" role="tabpanel" aria-labelledby="jd-tab-screen"></div>
   <div class="jd-panel" id="jd-panel-blocks" role="tabpanel" aria-labelledby="jd-tab-blocks" hidden></div>
-  <div class="jd-panel" id="jd-panel-conditions" role="tabpanel" aria-labelledby="jd-tab-conditions" hidden></div>
+  <div class="jd-panel" id="jd-panel-flow" role="tabpanel" aria-labelledby="jd-tab-flow" hidden></div>
   <div class="jd-cards" id="jd-cards"></div>
 </div>
 {{ design|json_script:"jd-data" }}
 <script src="{% static 'js/judge/model.js' %}"></script>
+<script src="{% static 'js/judge/flow_eval.js' %}"></script>
 <script src="{% static 'js/judge/renderer_ui.js' %}"></script>
 <script src="{% static 'js/judge/renderer.js' %}"></script>
 <script src="{% static 'js/judge/renderer_blocks.js' %}"></script>
@@ -108,7 +109,7 @@
 <script src="{% static 'js/judge/map_view.js' %}"></script>
 <script src="{% static 'js/judge/map_line.js' %}"></script>
 <script src="{% static 'js/judge/map_maze.js' %}"></script>
-<script src="{% static 'js/judge/designer_rules.js' %}"></script>
+<script src="{% static 'js/judge/designer_flow_model.js' %}"></script>
 <script src="{% static 'js/judge/designer_model.js' %}"></script>
 <script src="{% static 'js/judge/designer_layouts.js' %}"></script>
 <script src="{% static 'js/judge/designer_blocks_ui.js' %}"></script>
@@ -119,9 +120,8 @@
 <script src="{% static 'js/judge/designer_block_ops.js' %}"></script>
 <script src="{% static 'js/judge/designer_block_inspector.js' %}"></script>
 <script src="{% static 'js/judge/designer_blocks.js' %}"></script>
-<script src="{% static 'js/judge/designer_graph.js' %}"></script>
-<script src="{% static 'js/judge/designer_cond_inspector.js' %}"></script>
-<script src="{% static 'js/judge/designer_conditions.js' %}"></script>
+<script src="{% static 'js/judge/designer_flow_inspector.js' %}"></script>
+<script src="{% static 'js/judge/designer_flow.js' %}"></script>
 <script src="{% static 'js/judge/designer.js' %}"></script>
 {% endif %}
 {% endblock %}

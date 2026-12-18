@@ -1,5 +1,5 @@
 {
- "about": "Shared by rescue/tests/test_judge_controls_parity.py (rescue/judge/controls.py) and tests/browser/test_judge_controls_parity.py (static/js/judge/model.js controlEffect + resolveEntry): one control sits on the stretch list's field in_stretches.lop; `values` are the answers by control and row; `expect` is the number the judge's `entered` becomes.",
+ "about": "Shared by rescue/tests/test_judge_controls_parity.py (rescue/judge/controls.py) and tests/browser/test_judge_controls_parity.py (static/js/judge/model.js controlEffect + resolveEntry): one control sits on the stretch list's field in_stretches.lop; `values` are the answers by control and row; `expect` is the number the judge's `entered` becomes. `flow_cases`: the same, with the score rules (layout `score_rules`) and the context (`context`: rounds with zone, victims, tiles {id: {kind, linear}}, entered tile ids, clock_running, time_left, round); `key` = [input, row id, field] of the entry (a tile rule on a list field also needs `tile`, the tile its row is on); `controls` is the registry (`per` says at which row an answer is read).",
  "cases": [
   {
    "name": "no answer: the entry stands",
@@ -780,6 +780,3991 @@
     "max": 10
    },
    "expect": 10
+  }
+ ],
+ "flow_cases": [
+  {
+   "name": "a rule reads the answer of its own row: No raises, Yes leaves the entry",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "is": {
+       "answer": "q"
+      },
+      "value": "no"
+     },
+     "op": "at_least",
+     "input": "in_stretches",
+     "field": "lop",
+     "value": 3,
+     "scope": "stretch"
+    }
+   ],
+   "values": {
+    "q": {
+     "cp:1": false
+    }
+   },
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_stretches",
+    "cp:1",
+    "lop"
+   ],
+   "tile": null,
+   "entered": 1,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 3
+  },
+  {
+   "name": "an answer other than the rule's does nothing",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "is": {
+       "answer": "q"
+      },
+      "value": "no"
+     },
+     "op": "at_least",
+     "input": "in_stretches",
+     "field": "lop",
+     "value": 3,
+     "scope": "stretch"
+    }
+   ],
+   "values": {
+    "q": {
+     "cp:1": true
+    }
+   },
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_stretches",
+    "cp:1",
+    "lop"
+   ],
+   "tile": null,
+   "entered": 1,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 1
+  },
+  {
+   "name": "an answer of another stretch does not reach this row",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "is": {
+       "answer": "q"
+      },
+      "value": "no"
+     },
+     "op": "at_least",
+     "input": "in_stretches",
+     "field": "lop",
+     "value": 3,
+     "scope": "stretch"
+    }
+   ],
+   "values": {
+    "q": {
+     "cp:2": false
+    }
+   },
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_stretches",
+    "cp:1",
+    "lop"
+   ],
+   "tile": null,
+   "entered": 1,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 1
+  },
+  {
+   "name": "at least never lowers the entry",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "is": {
+       "answer": "q"
+      },
+      "value": "no"
+     },
+     "op": "at_least",
+     "input": "in_stretches",
+     "field": "lop",
+     "value": 3,
+     "scope": "stretch"
+    }
+   ],
+   "values": {
+    "q": {
+     "cp:1": false
+    }
+   },
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_stretches",
+    "cp:1",
+    "lop"
+   ],
+   "tile": null,
+   "entered": 4,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 4
+  },
+  {
+   "name": "a stretch rule is tried on every stretch of the map",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "is": {
+       "answer": "q"
+      },
+      "value": "no"
+     },
+     "op": "at_least",
+     "input": "in_stretches",
+     "field": "lop",
+     "value": 3,
+     "scope": "stretch"
+    }
+   ],
+   "values": {
+    "q": {
+     "last": false
+    }
+   },
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_stretches",
+    "last",
+    "lop"
+   ],
+   "tile": null,
+   "entered": 0,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 3
+  },
+  {
+   "name": "an unset answer makes is false",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "is": {
+       "answer": "q"
+      },
+      "value": "no"
+     },
+     "op": "at_least",
+     "input": "in_stretches",
+     "field": "lop",
+     "value": 3,
+     "scope": "stretch"
+    }
+   ],
+   "values": {
+    "q": {
+     "cp:1": null
+    }
+   },
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_stretches",
+    "cp:1",
+    "lop"
+   ],
+   "tile": null,
+   "entered": 1,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 1
+  },
+  {
+   "name": "an unset answer makes isnot false too",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "isnot": {
+       "answer": "q"
+      },
+      "value": "yes"
+     },
+     "op": "add",
+     "input": "in_stretches",
+     "field": "lop",
+     "n": 2,
+     "scope": "stretch"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_stretches",
+    "cp:1",
+    "lop"
+   ],
+   "tile": null,
+   "entered": 1,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 1
+  },
+  {
+   "name": "isnot is true when the answer is another one",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "isnot": {
+       "answer": "q"
+      },
+      "value": "yes"
+     },
+     "op": "add",
+     "input": "in_stretches",
+     "field": "lop",
+     "n": 2,
+     "scope": "stretch"
+    }
+   ],
+   "values": {
+    "q": {
+     "cp:1": false
+    }
+   },
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_stretches",
+    "cp:1",
+    "lop"
+   ],
+   "tile": null,
+   "entered": 1,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 3
+  },
+  {
+   "name": "not turns an unset answer into true",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "not": {
+       "is": {
+        "answer": "q"
+       },
+       "value": "yes"
+      }
+     },
+     "op": "add",
+     "input": "in_stretches",
+     "field": "lop",
+     "n": 2,
+     "scope": "stretch"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_stretches",
+    "cp:1",
+    "lop"
+   ],
+   "tile": null,
+   "entered": 1,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 3
+  },
+  {
+   "name": "a question asked once per run is read from every stretch (another group's answer)",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "is": {
+       "answer": "r"
+      },
+      "value": "yes"
+     },
+     "op": "add",
+     "input": "in_stretches",
+     "field": "lop",
+     "n": 2,
+     "scope": "stretch"
+    }
+   ],
+   "values": {
+    "r": {
+     "run": true
+    }
+   },
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_stretches",
+    "cp:2",
+    "lop"
+   ],
+   "tile": null,
+   "entered": 0,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 2
+  },
+  {
+   "name": "a question asked per run answered No leaves the stretch alone",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "is": {
+       "answer": "r"
+      },
+      "value": "yes"
+     },
+     "op": "add",
+     "input": "in_stretches",
+     "field": "lop",
+     "n": 2,
+     "scope": "stretch"
+    }
+   ],
+   "values": {
+    "r": {
+     "run": false
+    }
+   },
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_stretches",
+    "cp:1",
+    "lop"
+   ],
+   "tile": null,
+   "entered": 0,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 0
+  },
+  {
+   "name": "a question asked per tile has no answer on a stretch row",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "is": {
+       "answer": "t"
+      },
+      "value": "yes"
+     },
+     "op": "add",
+     "input": "in_stretches",
+     "field": "lop",
+     "n": 2,
+     "scope": "stretch"
+    }
+   ],
+   "values": {
+    "t": {
+     "cp:1": true
+    }
+   },
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_stretches",
+    "cp:1",
+    "lop"
+   ],
+   "tile": null,
+   "entered": 0,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 0
+  },
+  {
+   "name": "a comparison with the victims on the map holds",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "cmp": {
+       "map": "victims"
+      },
+      "op": "≥",
+      "n": 3
+     },
+     "op": "add",
+     "input": "in_count",
+     "n": 1,
+     "scope": "run"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 3,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_count",
+    null,
+    null
+   ],
+   "tile": null,
+   "entered": 1,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 2
+  },
+  {
+   "name": "a comparison with the victims on the map fails",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "cmp": {
+       "map": "victims"
+      },
+      "op": "≥",
+      "n": 3
+     },
+     "op": "add",
+     "input": "in_count",
+     "n": 1,
+     "scope": "run"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 2,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_count",
+    null,
+    null
+   ],
+   "tile": null,
+   "entered": 1,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 1
+  },
+  {
+   "name": "time left is compared in seconds",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "cmp": {
+       "run": "left"
+      },
+      "op": "<",
+      "n": 60
+     },
+     "op": "set",
+     "input": "in_count",
+     "value": 7,
+     "scope": "run"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": 59,
+    "round": 1
+   },
+   "key": [
+    "in_count",
+    null,
+    null
+   ],
+   "tile": null,
+   "entered": 1,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 7
+  },
+  {
+   "name": "time left at the limit is not below it",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "cmp": {
+       "run": "left"
+      },
+      "op": "<",
+      "n": 60
+     },
+     "op": "set",
+     "input": "in_count",
+     "value": 7,
+     "scope": "run"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": 60,
+    "round": 1
+   },
+   "key": [
+    "in_count",
+    null,
+    null
+   ],
+   "tile": null,
+   "entered": 1,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 1
+  },
+  {
+   "name": "unknown time left compares false",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "cmp": {
+       "run": "left"
+      },
+      "op": "≤",
+      "n": 600
+     },
+     "op": "set",
+     "input": "in_count",
+     "value": 7,
+     "scope": "run"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_count",
+    null,
+    null
+   ],
+   "tile": null,
+   "entered": 1,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 1
+  },
+  {
+   "name": "every comparison sign works",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "all": [
+       {
+        "cmp": {
+         "map": "victims"
+        },
+        "op": "<",
+        "n": 5
+       },
+       {
+        "cmp": {
+         "map": "victims"
+        },
+        "op": "≤",
+        "n": 4
+       },
+       {
+        "cmp": {
+         "map": "victims"
+        },
+        "op": "=",
+        "n": 4
+       },
+       {
+        "cmp": {
+         "map": "victims"
+        },
+        "op": "≥",
+        "n": 4
+       },
+       {
+        "cmp": {
+         "map": "victims"
+        },
+        "op": ">",
+        "n": 3
+       }
+      ]
+     },
+     "op": "add",
+     "input": "in_count",
+     "n": 1,
+     "scope": "run"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 4,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_count",
+    null,
+    null
+   ],
+   "tile": null,
+   "entered": 0,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 1
+  },
+  {
+   "name": "the stretch that holds the zone",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "is": {
+       "map": "zone"
+      },
+      "value": "yes"
+     },
+     "op": "add",
+     "input": "in_stretches",
+     "field": "lop",
+     "n": 1,
+     "scope": "stretch"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_stretches",
+    "cp:2",
+    "lop"
+   ],
+   "tile": null,
+   "entered": 0,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 1
+  },
+  {
+   "name": "a stretch without the zone",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "is": {
+       "map": "zone"
+      },
+      "value": "yes"
+     },
+     "op": "add",
+     "input": "in_stretches",
+     "field": "lop",
+     "n": 1,
+     "scope": "stretch"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_stretches",
+    "cp:1",
+    "lop"
+   ],
+   "tile": null,
+   "entered": 0,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 0
+  },
+  {
+   "name": "the last stretch",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "is": {
+       "run": "last"
+      },
+      "value": "yes"
+     },
+     "op": "set",
+     "input": "in_stretches",
+     "field": "lop",
+     "value": 9,
+     "scope": "stretch"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_stretches",
+    "last",
+    "lop"
+   ],
+   "tile": null,
+   "entered": 0,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 9
+  },
+  {
+   "name": "not the last stretch",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "is": {
+       "run": "last"
+      },
+      "value": "yes"
+     },
+     "op": "set",
+     "input": "in_stretches",
+     "field": "lop",
+     "value": 9,
+     "scope": "stretch"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_stretches",
+    "cp:2",
+    "lop"
+   ],
+   "tile": null,
+   "entered": 0,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 0
+  },
+  {
+   "name": "the round number is the stretch's place from 1",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "cmp": {
+       "run": "round"
+      },
+      "op": "=",
+      "n": 2
+     },
+     "op": "add",
+     "input": "in_stretches",
+     "field": "lop",
+     "n": 4,
+     "scope": "stretch"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_stretches",
+    "cp:2",
+    "lop"
+   ],
+   "tile": null,
+   "entered": 0,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 4
+  },
+  {
+   "name": "and needs both: zone and No",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "all": [
+       {
+        "is": {
+         "map": "zone"
+        },
+        "value": "yes"
+       },
+       {
+        "is": {
+         "answer": "q"
+        },
+        "value": "no"
+       }
+      ]
+     },
+     "op": "add",
+     "input": "in_stretches",
+     "field": "lop",
+     "n": 5,
+     "scope": "stretch"
+    }
+   ],
+   "values": {
+    "q": {
+     "cp:2": false
+    }
+   },
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_stretches",
+    "cp:2",
+    "lop"
+   ],
+   "tile": null,
+   "entered": 0,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 5
+  },
+  {
+   "name": "and fails when one is false",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "all": [
+       {
+        "is": {
+         "map": "zone"
+        },
+        "value": "yes"
+       },
+       {
+        "is": {
+         "answer": "q"
+        },
+        "value": "no"
+       }
+      ]
+     },
+     "op": "add",
+     "input": "in_stretches",
+     "field": "lop",
+     "n": 5,
+     "scope": "stretch"
+    }
+   ],
+   "values": {
+    "q": {
+     "cp:1": false
+    }
+   },
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_stretches",
+    "cp:1",
+    "lop"
+   ],
+   "tile": null,
+   "entered": 0,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 0
+  },
+  {
+   "name": "or needs one",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "any": [
+       {
+        "is": {
+         "run": "last"
+        },
+        "value": "yes"
+       },
+       {
+        "is": {
+         "answer": "q"
+        },
+        "value": "no"
+       }
+      ]
+     },
+     "op": "add",
+     "input": "in_stretches",
+     "field": "lop",
+     "n": 5,
+     "scope": "stretch"
+    }
+   ],
+   "values": {
+    "q": {
+     "cp:1": false
+    }
+   },
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_stretches",
+    "cp:1",
+    "lop"
+   ],
+   "tile": null,
+   "entered": 0,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 5
+  },
+  {
+   "name": "or fails when none holds",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "any": [
+       {
+        "is": {
+         "run": "last"
+        },
+        "value": "yes"
+       },
+       {
+        "is": {
+         "answer": "q"
+        },
+        "value": "no"
+       }
+      ]
+     },
+     "op": "add",
+     "input": "in_stretches",
+     "field": "lop",
+     "n": 5,
+     "scope": "stretch"
+    }
+   ],
+   "values": {
+    "q": {
+     "cp:1": true
+    }
+   },
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_stretches",
+    "cp:1",
+    "lop"
+   ],
+   "tile": null,
+   "entered": 0,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 0
+  },
+  {
+   "name": "not of a comparison",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "not": {
+       "cmp": {
+        "map": "victims"
+       },
+       "op": ">",
+       "n": 2
+      }
+     },
+     "op": "add",
+     "input": "in_count",
+     "n": 1,
+     "scope": "run"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 2,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_count",
+    null,
+    null
+   ],
+   "tile": null,
+   "entered": 0,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 1
+  },
+  {
+   "name": "a loop starts the action: an empty all is true",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "all": []
+     },
+     "op": "add",
+     "input": "in_count",
+     "n": 3,
+     "scope": "run"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_count",
+    null,
+    null
+   ],
+   "tile": null,
+   "entered": 1,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 4
+  },
+  {
+   "name": "an unconnected condition never holds: an empty any is false",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "any": []
+     },
+     "op": "add",
+     "input": "in_count",
+     "n": 3,
+     "scope": "run"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_count",
+    null,
+    null
+   ],
+   "tile": null,
+   "entered": 1,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 1
+  },
+  {
+   "name": "a run rule on a clock that runs",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "is": {
+       "run": "clock"
+      },
+      "value": "yes"
+     },
+     "op": "add",
+     "input": "in_count",
+     "n": 3,
+     "scope": "run"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "clock_running": true,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_count",
+    null,
+    null
+   ],
+   "tile": null,
+   "entered": 0,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 3
+  },
+  {
+   "name": "a run rule on a clock that does not run",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "is": {
+       "run": "clock"
+      },
+      "value": "yes"
+     },
+     "op": "add",
+     "input": "in_count",
+     "n": 3,
+     "scope": "run"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_count",
+    null,
+    null
+   ],
+   "tile": null,
+   "entered": 0,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 0
+  },
+  {
+   "name": "a tile rule adds once for every tile it holds on",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "is": {
+       "map": "kind"
+      },
+      "value": "black"
+     },
+     "op": "add",
+     "input": "in_count",
+     "n": 5,
+     "scope": "tile"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {
+     "1,1,0": {
+      "kind": "black",
+      "linear": "linear"
+     },
+     "2,1,0": {
+      "kind": "normal",
+      "linear": "floating"
+     },
+     "3,1,0": {
+      "kind": "black",
+      "linear": "floating"
+     }
+    },
+    "entered": [
+     "1,1,0",
+     "2,1,0",
+     "3,1,0"
+    ],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_count",
+    null,
+    null
+   ],
+   "tile": null,
+   "entered": 1,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 11
+  },
+  {
+   "name": "a tile the judge entered nothing for is no row",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "is": {
+       "map": "kind"
+      },
+      "value": "black"
+     },
+     "op": "add",
+     "input": "in_count",
+     "n": 5,
+     "scope": "tile"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {
+     "1,1,0": {
+      "kind": "black",
+      "linear": "linear"
+     },
+     "2,1,0": {
+      "kind": "normal",
+      "linear": "floating"
+     },
+     "3,1,0": {
+      "kind": "black",
+      "linear": "floating"
+     }
+    },
+    "entered": [
+     "1,1,0",
+     "2,1,0"
+    ],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_count",
+    null,
+    null
+   ],
+   "tile": null,
+   "entered": 1,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 6
+  },
+  {
+   "name": "a tile the rule does not hold on adds nothing",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "is": {
+       "map": "kind"
+      },
+      "value": "black"
+     },
+     "op": "add",
+     "input": "in_count",
+     "n": 5,
+     "scope": "tile"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {
+     "1,1,0": {
+      "kind": "black",
+      "linear": "linear"
+     },
+     "2,1,0": {
+      "kind": "normal",
+      "linear": "floating"
+     },
+     "3,1,0": {
+      "kind": "black",
+      "linear": "floating"
+     }
+    },
+    "entered": [
+     "2,1,0"
+    ],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_count",
+    null,
+    null
+   ],
+   "tile": null,
+   "entered": 1,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 1
+  },
+  {
+   "name": "a tile with a tile question answered is a row",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "is": {
+       "answer": "t"
+      },
+      "value": "yes"
+     },
+     "op": "add",
+     "input": "in_count",
+     "n": 2,
+     "scope": "tile"
+    }
+   ],
+   "values": {
+    "t": {
+     "2,2,0": true,
+     "3,3,0": false
+    }
+   },
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_count",
+    null,
+    null
+   ],
+   "tile": null,
+   "entered": 0,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 2
+  },
+  {
+   "name": "a tile rule reads the answer at its own tile",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "all": [
+       {
+        "is": {
+         "answer": "t"
+        },
+        "value": "yes"
+       },
+       {
+        "is": {
+         "map": "linear"
+        },
+        "value": "floating"
+       }
+      ]
+     },
+     "op": "add",
+     "input": "in_count",
+     "n": 2,
+     "scope": "tile"
+    }
+   ],
+   "values": {
+    "t": {
+     "2,1,0": true,
+     "1,1,0": true
+    }
+   },
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {
+     "1,1,0": {
+      "kind": "black",
+      "linear": "linear"
+     },
+     "2,1,0": {
+      "kind": "normal",
+      "linear": "floating"
+     },
+     "3,1,0": {
+      "kind": "black",
+      "linear": "floating"
+     }
+    },
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_count",
+    null,
+    null
+   ],
+   "tile": null,
+   "entered": 0,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 2
+  },
+  {
+   "name": "a tile rule on a list field reaches the rows on that tile",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "is": {
+       "map": "kind"
+      },
+      "value": "black"
+     },
+     "op": "set",
+     "input": "in_blue",
+     "field": "visits",
+     "value": 0,
+     "scope": "tile"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {
+     "1,1,0": {
+      "kind": "black",
+      "linear": "linear"
+     },
+     "2,1,0": {
+      "kind": "normal",
+      "linear": "floating"
+     },
+     "3,1,0": {
+      "kind": "black",
+      "linear": "floating"
+     }
+    },
+    "entered": [
+     "1,1,0"
+    ],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_blue",
+    "blue@1,1,0#north",
+    "visits"
+   ],
+   "tile": "1,1,0",
+   "entered": 4,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 0
+  },
+  {
+   "name": "a tile rule on a list field leaves the rows of another tile",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "is": {
+       "map": "kind"
+      },
+      "value": "black"
+     },
+     "op": "set",
+     "input": "in_blue",
+     "field": "visits",
+     "value": 0,
+     "scope": "tile"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {
+     "1,1,0": {
+      "kind": "black",
+      "linear": "linear"
+     },
+     "2,1,0": {
+      "kind": "normal",
+      "linear": "floating"
+     },
+     "3,1,0": {
+      "kind": "black",
+      "linear": "floating"
+     }
+    },
+    "entered": [
+     "1,1,0",
+     "2,1,0"
+    ],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_blue",
+    "blue@2,1,0#north",
+    "visits"
+   ],
+   "tile": "2,1,0",
+   "entered": 4,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 4
+  },
+  {
+   "name": "a tile rule reads the facts of a linear tile",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "is": {
+       "map": "linear"
+      },
+      "value": "linear"
+     },
+     "op": "add",
+     "input": "in_blue",
+     "field": "visits",
+     "n": 1,
+     "scope": "tile"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {
+     "1,1,0": {
+      "kind": "black",
+      "linear": "linear"
+     },
+     "2,1,0": {
+      "kind": "normal",
+      "linear": "floating"
+     },
+     "3,1,0": {
+      "kind": "black",
+      "linear": "floating"
+     }
+    },
+    "entered": [
+     "1,1,0"
+    ],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_blue",
+    "blue@1,1,0#north",
+    "visits"
+   ],
+   "tile": "1,1,0",
+   "entered": 1,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 2
+  },
+  {
+   "name": "a tile has no stretch facts: zone is unset there",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "isnot": {
+       "map": "zone"
+      },
+      "value": "yes"
+     },
+     "op": "add",
+     "input": "in_count",
+     "n": 1,
+     "scope": "tile"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {
+     "1,1,0": {
+      "kind": "black",
+      "linear": "linear"
+     },
+     "2,1,0": {
+      "kind": "normal",
+      "linear": "floating"
+     },
+     "3,1,0": {
+      "kind": "black",
+      "linear": "floating"
+     }
+    },
+    "entered": [
+     "1,1,0"
+    ],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_count",
+    null,
+    null
+   ],
+   "tile": null,
+   "entered": 0,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 0
+  },
+  {
+   "name": "a stretch has no tile facts: kind is unset there",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "isnot": {
+       "map": "kind"
+      },
+      "value": "black"
+     },
+     "op": "add",
+     "input": "in_stretches",
+     "field": "lop",
+     "n": 1,
+     "scope": "stretch"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {
+     "1,1,0": {
+      "kind": "black",
+      "linear": "linear"
+     },
+     "2,1,0": {
+      "kind": "normal",
+      "linear": "floating"
+     },
+     "3,1,0": {
+      "kind": "black",
+      "linear": "floating"
+     }
+    },
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_stretches",
+    "cp:1",
+    "lop"
+   ],
+   "tile": null,
+   "entered": 0,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 0
+  },
+  {
+   "name": "adds sum and a raise lifts the sum",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "add1",
+     "if": {
+      "all": []
+     },
+     "op": "add",
+     "input": "in_stretches",
+     "field": "lop",
+     "n": 1,
+     "scope": "stretch"
+    },
+    {
+     "id": "add2",
+     "if": {
+      "all": []
+     },
+     "op": "add",
+     "input": "in_stretches",
+     "field": "lop",
+     "n": 2,
+     "scope": "stretch"
+    },
+    {
+     "id": "at_least5",
+     "if": {
+      "all": []
+     },
+     "op": "at_least",
+     "input": "in_stretches",
+     "field": "lop",
+     "value": 5,
+     "scope": "stretch"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_stretches",
+    "cp:1",
+    "lop"
+   ],
+   "tile": null,
+   "entered": 1,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 5
+  },
+  {
+   "name": "a raise below the sum changes nothing",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "add1",
+     "if": {
+      "all": []
+     },
+     "op": "add",
+     "input": "in_stretches",
+     "field": "lop",
+     "n": 1,
+     "scope": "stretch"
+    },
+    {
+     "id": "add2",
+     "if": {
+      "all": []
+     },
+     "op": "add",
+     "input": "in_stretches",
+     "field": "lop",
+     "n": 2,
+     "scope": "stretch"
+    },
+    {
+     "id": "at_least2",
+     "if": {
+      "all": []
+     },
+     "op": "at_least",
+     "input": "in_stretches",
+     "field": "lop",
+     "value": 2,
+     "scope": "stretch"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_stretches",
+    "cp:1",
+    "lop"
+   ],
+   "tile": null,
+   "entered": 1,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 4
+  },
+  {
+   "name": "a raise comes after the adds whatever the layout order",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "at_least5",
+     "if": {
+      "all": []
+     },
+     "op": "at_least",
+     "input": "in_stretches",
+     "field": "lop",
+     "value": 5,
+     "scope": "stretch"
+    },
+    {
+     "id": "add3",
+     "if": {
+      "all": []
+     },
+     "op": "add",
+     "input": "in_stretches",
+     "field": "lop",
+     "n": 3,
+     "scope": "stretch"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_stretches",
+    "cp:1",
+    "lop"
+   ],
+   "tile": null,
+   "entered": 4,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 7
+  },
+  {
+   "name": "the highest raise wins",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "at_least2",
+     "if": {
+      "all": []
+     },
+     "op": "at_least",
+     "input": "in_stretches",
+     "field": "lop",
+     "value": 2,
+     "scope": "stretch"
+    },
+    {
+     "id": "at_least6",
+     "if": {
+      "all": []
+     },
+     "op": "at_least",
+     "input": "in_stretches",
+     "field": "lop",
+     "value": 6,
+     "scope": "stretch"
+    },
+    {
+     "id": "at_least4",
+     "if": {
+      "all": []
+     },
+     "op": "at_least",
+     "input": "in_stretches",
+     "field": "lop",
+     "value": 4,
+     "scope": "stretch"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_stretches",
+    "cp:1",
+    "lop"
+   ],
+   "tile": null,
+   "entered": 0,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 6
+  },
+  {
+   "name": "a set beats the adds and the raises",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "add1",
+     "if": {
+      "all": []
+     },
+     "op": "add",
+     "input": "in_stretches",
+     "field": "lop",
+     "n": 1,
+     "scope": "stretch"
+    },
+    {
+     "id": "at_least9",
+     "if": {
+      "all": []
+     },
+     "op": "at_least",
+     "input": "in_stretches",
+     "field": "lop",
+     "value": 9,
+     "scope": "stretch"
+    },
+    {
+     "id": "set4",
+     "if": {
+      "all": []
+     },
+     "op": "set",
+     "input": "in_stretches",
+     "field": "lop",
+     "value": 4,
+     "scope": "stretch"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_stretches",
+    "cp:1",
+    "lop"
+   ],
+   "tile": null,
+   "entered": 2,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 4
+  },
+  {
+   "name": "the later set wins",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "set4",
+     "if": {
+      "all": []
+     },
+     "op": "set",
+     "input": "in_stretches",
+     "field": "lop",
+     "value": 4,
+     "scope": "stretch"
+    },
+    {
+     "id": "set2",
+     "if": {
+      "all": []
+     },
+     "op": "set",
+     "input": "in_stretches",
+     "field": "lop",
+     "value": 2,
+     "scope": "stretch"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_stretches",
+    "cp:1",
+    "lop"
+   ],
+   "tile": null,
+   "entered": 2,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 2
+  },
+  {
+   "name": "the result is clamped to the highest",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "set12",
+     "if": {
+      "all": []
+     },
+     "op": "set",
+     "input": "in_stretches",
+     "field": "lop",
+     "value": 12,
+     "scope": "stretch"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_stretches",
+    "cp:1",
+    "lop"
+   ],
+   "tile": null,
+   "entered": 2,
+   "bounds": {
+    "min": 0,
+    "max": 10
+   },
+   "expect": 10
+  },
+  {
+   "name": "the result is clamped to the lowest",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "set1",
+     "if": {
+      "all": []
+     },
+     "op": "set",
+     "input": "in_stretches",
+     "field": "lop",
+     "value": 1,
+     "scope": "stretch"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_stretches",
+    "cp:1",
+    "lop"
+   ],
+   "tile": null,
+   "entered": 5,
+   "bounds": {
+    "min": 2,
+    "max": null
+   },
+   "expect": 2
+  },
+  {
+   "name": "a legacy control rule and a score rule add together",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round",
+     "when": [
+      {
+       "is": false,
+       "do": [
+        {
+         "op": "add",
+         "input": "in_stretches",
+         "field": "lop",
+         "n": 1
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "score_rules": [
+    {
+     "id": "add1",
+     "if": {
+      "all": []
+     },
+     "op": "add",
+     "input": "in_stretches",
+     "field": "lop",
+     "n": 1,
+     "scope": "stretch"
+    }
+   ],
+   "values": {
+    "q": {
+     "cp:1": false
+    }
+   },
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "clock_running": false,
+    "time_left": null,
+    "round": 1
+   },
+   "key": [
+    "in_stretches",
+    "cp:1",
+    "lop"
+   ],
+   "tile": null,
+   "entered": 1,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 3
   }
  ]
 }

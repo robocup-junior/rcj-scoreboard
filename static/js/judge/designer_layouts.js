@@ -49,7 +49,7 @@
     }
     found = doc.groups.filter(function (g) { return g.id === id; })[0];
     if (!found) return null;
-    var h = found.repeat === "stretch" ? 1 : 0;
+    var rep = D.Flow && D.Flow.repeatOf(doc, found.id), h = rep === "stretch" || rep === "tile" ? 1 : 0; // a group repeated per stretch or tile draws its heading
     found.members.forEach(function (m) {
       var b = doc.blocks.filter(function (x) { return x.id === m; })[0];
       if (b) h += info.kinds[b.kind].min[1];

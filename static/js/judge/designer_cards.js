@@ -31,7 +31,6 @@
 
   function checks(S) {
     var list = S.data.checks.slice();
-    if (D.Conditions && D.Conditions.todos) list = list.concat(D.Conditions.todos()); // chains not complete yet live only in that tab
     if (S.problem) list.unshift({ level: "must", text: S.problem, sel: null });
     var counts = { must: 0, todo: 0, note: 0 };
     list.forEach(function (c) { counts[c.level] += 1; });

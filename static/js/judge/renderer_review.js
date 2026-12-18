@@ -96,11 +96,11 @@
 
   // The entries of the Scoring page's tiles, in the order of its landscape arrangement: one card per
   // group (its members, per stretch where they are asked per stretch) or per block.
-  function blockItems(ctx, els, open, last) {
+  function blockItems(ctx, els, open, only) {
     const { b, s } = ctx;
     const all = M.rounds(b);
     return els.map((el) => {
-      const rounds = !ctx.design && perRound(b, el) ? (last ? all.slice(-1) : all) : [null];
+      const rounds = !ctx.design && perRound(b, el) ? only || all : [null];
       return rounds.map((r) => {
         const c2 = r ? { ...ctx, s: { ...s, round: r.id } } : ctx;
         const name = `${el.label}${r ? ` · stretch ${M.roundNumber(b, r)}` : ""}`;
@@ -123,11 +123,15 @@
       const [kind, id] = [t.ref.slice(0, 1), t.ref.slice(2)];
       if (kind === "g") {
         const g = M.group(b, id);
-        const els = g ? g.members.map((m) => M.block(b, m)).filter((e) => e && e.kind !== "text") : [];
-        if (els.length) out.push(group(ctx, `grp:${id}`, g.label, (open) => blockItems(ctx, els, open, g.show === "last_round"), !locked(ctx)));
+        // Only what the judge was asked: not a group the flows never show, nor the blocks of a tile's list (they are on the map).
+        const repeat = g && J.Flow ? J.Flow.repeatOf(b, g) : "once";
+        const els = g && repeat !== "never" && repeat !== "tile" ? g.members.map((m) => M.block(b, m)).filter((e) => e && e.kind !== "text" && e.kind !== "button") : [];
+        const shown = els.length && J.Flow && !ctx.design ? J.Flow.roundsShown(b, ctx.s, g) : null;
+        const only = shown && shown.length < M.rounds(b).length ? shown : null;
+        if (els.length) out.push(group(ctx, `grp:${id}`, g.label, (open) => blockItems(ctx, els, open, only), !locked(ctx)));
       } else if (kind === "b") {
         const el = M.block(b, id);
-        if (el && el.kind !== "text") out.push(group(ctx, `blk:${id}`, el.label, (open) => blockItems(ctx, [el], open, false), !locked(ctx)));
+        if (el && el.kind !== "text" && el.kind !== "button") out.push(group(ctx, `blk:${id}`, el.label, (open) => blockItems(ctx, [el], open, false), !locked(ctx)));
       }
     });
     return out;

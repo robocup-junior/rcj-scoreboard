@@ -8,7 +8,7 @@
       "notes": "Hazards on the map, Lack of progress and Checkpoint reached on every stretch, the victims and the exit bonus on the last one.",
       "layout": {
         "format": "rcj-judge-screen",
-        "version": 2,
+        "version": 3,
         "blocks": [
           {
             "id": "in_stretches.lop",
@@ -47,9 +47,7 @@
             "members": [
               "in_stretches.lop",
               "reached"
-            ],
-            "repeat": "stretch",
-            "show": "always"
+            ]
           },
           {
             "id": "sc_last",
@@ -57,9 +55,7 @@
             "members": [
               "in_order",
               "in_exit"
-            ],
-            "repeat": "once",
-            "show": "last_round"
+            ]
           }
         ],
         "chips": [
@@ -94,6 +90,41 @@
             "link": null
           }
         ],
+        "flows": {
+          "run": {
+            "nodes": [
+              {"id": "r1", "type": "loop", "x": 10, "y": 40, "over": "stretches", "until": "end"},
+              {"id": "r2", "type": "act", "x": 245, "y": 40, "do": "show", "tgt": "g:sc_stretch"},
+              {"id": "r3", "type": "src", "x": 10, "y": 250, "key": "m_zone"},
+              {"id": "r4", "type": "cond", "x": 245, "y": 250, "op": "is", "val": "yes"},
+              {"id": "r5", "type": "act", "x": 480, "y": 250, "do": "show", "tgt": "g:sc_last"}
+            ],
+            "links": [
+              {"from": "r1", "to": "r2"},
+              {"from": "r3", "to": "r4"},
+              {"from": "r4", "to": "r5"}
+            ]
+          },
+          "sc_stretch": {
+            "nodes": [
+              {"id": "n1", "type": "src", "x": 10, "y": 120, "key": "answer", "block": "reached"},
+              {"id": "n2", "type": "cond", "x": 245, "y": 20, "op": "is", "val": "yes"},
+              {"id": "n3", "type": "cond", "x": 245, "y": 230, "op": "is", "val": "no"},
+              {"id": "n4", "type": "act", "x": 480, "y": 20, "do": "advance", "tgt": null},
+              {"id": "n5", "type": "act", "x": 480, "y": 210, "do": "raise", "tgt": "b:in_stretches.lop", "scope": "stretch", "n": 3}
+            ],
+            "links": [
+              {"from": "n1", "to": "n2"},
+              {"from": "n1", "to": "n3"},
+              {"from": "n2", "to": "n4"},
+              {"from": "n3", "to": "n5"}
+            ]
+          },
+          "sc_last": {
+            "nodes": [],
+            "links": []
+          }
+        },
         "layouts": {
           "start": {
             "land": [
@@ -163,7 +194,7 @@
       "notes": "As Line 2026; Checkpoint reached fills the rules' own field.",
       "layout": {
         "format": "rcj-judge-screen",
-        "version": 2,
+        "version": 3,
         "blocks": [
           {
             "id": "in_stretches.lop",
@@ -202,9 +233,7 @@
             "members": [
               "in_stretches.lop",
               "reached"
-            ],
-            "repeat": "stretch",
-            "show": "always"
+            ]
           },
           {
             "id": "sc_last",
@@ -212,9 +241,7 @@
             "members": [
               "in_order",
               "in_exit"
-            ],
-            "repeat": "once",
-            "show": "last_round"
+            ]
           }
         ],
         "chips": [
@@ -249,6 +276,41 @@
             "link": null
           }
         ],
+        "flows": {
+          "run": {
+            "nodes": [
+              {"id": "r1", "type": "loop", "x": 10, "y": 40, "over": "stretches", "until": "end"},
+              {"id": "r2", "type": "act", "x": 245, "y": 40, "do": "show", "tgt": "g:sc_stretch"},
+              {"id": "r3", "type": "src", "x": 10, "y": 250, "key": "m_zone"},
+              {"id": "r4", "type": "cond", "x": 245, "y": 250, "op": "is", "val": "yes"},
+              {"id": "r5", "type": "act", "x": 480, "y": 250, "do": "show", "tgt": "g:sc_last"}
+            ],
+            "links": [
+              {"from": "r1", "to": "r2"},
+              {"from": "r3", "to": "r4"},
+              {"from": "r4", "to": "r5"}
+            ]
+          },
+          "sc_stretch": {
+            "nodes": [
+              {"id": "n1", "type": "src", "x": 10, "y": 120, "key": "answer", "block": "reached"},
+              {"id": "n2", "type": "cond", "x": 245, "y": 20, "op": "is", "val": "yes"},
+              {"id": "n3", "type": "cond", "x": 245, "y": 230, "op": "is", "val": "no"},
+              {"id": "n4", "type": "act", "x": 480, "y": 20, "do": "advance", "tgt": null},
+              {"id": "n5", "type": "act", "x": 480, "y": 210, "do": "raise", "tgt": "b:in_stretches.lop", "scope": "stretch", "n": 3}
+            ],
+            "links": [
+              {"from": "n1", "to": "n2"},
+              {"from": "n1", "to": "n3"},
+              {"from": "n2", "to": "n4"},
+              {"from": "n3", "to": "n5"}
+            ]
+          },
+          "sc_last": {
+            "nodes": [],
+            "links": []
+          }
+        },
         "layouts": {
           "start": {
             "land": [
@@ -318,7 +380,7 @@
       "notes": "Checkpoints, ramps, stairs, blue tiles and the letter victims on the map; Lack of progress, misidentified victims and the exit bonus in the panel.",
       "layout": {
         "format": "rcj-judge-screen",
-        "version": 2,
+        "version": 3,
         "blocks": [
           {
             "id": "in_lop",
@@ -340,19 +402,32 @@
             "label": "Exit bonus reached",
             "enter": "checkbox",
             "link": null
+          },
+          {
+            "id": "blue_visits",
+            "kind": "counter",
+            "label": "Blue tile visits",
+            "enter": "stepper",
+            "link": null,
+            "start_hidden": true
           }
         ],
         "groups": [
           {
-            "id": "sc_panel",
-            "label": "Panel",
+            "id": "sc_run",
+            "label": "Run",
             "members": [
               "in_lop",
               "in_misid",
               "in_exit"
-            ],
-            "repeat": "once",
-            "show": "always"
+            ]
+          },
+          {
+            "id": "sc_tile",
+            "label": "Tile",
+            "members": [
+              "blue_visits"
+            ]
           }
         ],
         "chips": [
@@ -397,6 +472,35 @@
             "link": null
           }
         ],
+        "flows": {
+          "run": {
+            "nodes": [
+              {"id": "r1", "type": "loop", "x": 10, "y": 30, "over": "once", "until": "sign"},
+              {"id": "r2", "type": "act", "x": 245, "y": 30, "do": "show", "tgt": "g:sc_run"},
+              {"id": "r3", "type": "loop", "x": 10, "y": 220, "over": "tiles", "until": "end"},
+              {"id": "r4", "type": "act", "x": 245, "y": 220, "do": "show", "tgt": "g:sc_tile"}
+            ],
+            "links": [
+              {"from": "r1", "to": "r2"},
+              {"from": "r3", "to": "r4"}
+            ]
+          },
+          "sc_run": {
+            "nodes": [],
+            "links": []
+          },
+          "sc_tile": {
+            "nodes": [
+              {"id": "t1", "type": "src", "x": 10, "y": 90, "key": "m_kind"},
+              {"id": "t2", "type": "cond", "x": 245, "y": 90, "op": "is", "val": "blue"},
+              {"id": "t3", "type": "act", "x": 480, "y": 90, "do": "show", "tgt": "b:blue_visits"}
+            ],
+            "links": [
+              {"from": "t1", "to": "t2"},
+              {"from": "t2", "to": "t3"}
+            ]
+          }
+        },
         "layouts": {
           "start": {
             "land": [
@@ -419,20 +523,23 @@
             "land": [
               {"ref": "f:sc_map", "x": 0, "y": 0, "w": 8, "h": 7},
               {"ref": "f:sc_clock", "x": 8, "y": 0, "w": 4, "h": 2},
-              {"ref": "g:sc_panel", "x": 8, "y": 2, "w": 4, "h": 5},
-              {"ref": "f:sc_runctl", "x": 0, "y": 7, "w": 8, "h": 2}
+              {"ref": "g:sc_run", "x": 8, "y": 2, "w": 4, "h": 5},
+              {"ref": "f:sc_runctl", "x": 0, "y": 7, "w": 8, "h": 2},
+              {"ref": "g:sc_tile", "x": 8, "y": 7, "w": 4, "h": 3}
             ],
             "port": [
               {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 6, "h": 2},
               {"ref": "f:sc_runctl", "x": 6, "y": 0, "w": 6, "h": 2},
               {"ref": "f:sc_map", "x": 0, "y": 2, "w": 12, "h": 7},
-              {"ref": "g:sc_panel", "x": 0, "y": 9, "w": 6, "h": 5}
+              {"ref": "g:sc_run", "x": 0, "y": 9, "w": 6, "h": 5},
+              {"ref": "g:sc_tile", "x": 6, "y": 9, "w": 6, "h": 3}
             ],
             "phone": [
               {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 12, "h": 2},
               {"ref": "f:sc_map", "x": 0, "y": 2, "w": 12, "h": 6},
               {"ref": "f:sc_runctl", "x": 0, "y": 8, "w": 12, "h": 3},
-              {"ref": "g:sc_panel", "x": 0, "y": 11, "w": 12, "h": 5}
+              {"ref": "g:sc_run", "x": 0, "y": 11, "w": 12, "h": 5},
+              {"ref": "g:sc_tile", "x": 0, "y": 16, "w": 12, "h": 3}
             ]
           },
           "review": {
@@ -463,7 +570,7 @@
       "notes": "As Maze 2026 with the smiley and cognitive victims.",
       "layout": {
         "format": "rcj-judge-screen",
-        "version": 2,
+        "version": 3,
         "blocks": [
           {
             "id": "in_lop",
@@ -485,19 +592,32 @@
             "label": "Exit bonus reached",
             "enter": "checkbox",
             "link": null
+          },
+          {
+            "id": "blue_visits",
+            "kind": "counter",
+            "label": "Blue tile visits",
+            "enter": "stepper",
+            "link": null,
+            "start_hidden": true
           }
         ],
         "groups": [
           {
-            "id": "sc_panel",
-            "label": "Panel",
+            "id": "sc_run",
+            "label": "Run",
             "members": [
               "in_lop",
               "in_misid",
               "in_exit"
-            ],
-            "repeat": "once",
-            "show": "always"
+            ]
+          },
+          {
+            "id": "sc_tile",
+            "label": "Tile",
+            "members": [
+              "blue_visits"
+            ]
           }
         ],
         "chips": [
@@ -537,6 +657,35 @@
             "link": null
           }
         ],
+        "flows": {
+          "run": {
+            "nodes": [
+              {"id": "r1", "type": "loop", "x": 10, "y": 30, "over": "once", "until": "sign"},
+              {"id": "r2", "type": "act", "x": 245, "y": 30, "do": "show", "tgt": "g:sc_run"},
+              {"id": "r3", "type": "loop", "x": 10, "y": 220, "over": "tiles", "until": "end"},
+              {"id": "r4", "type": "act", "x": 245, "y": 220, "do": "show", "tgt": "g:sc_tile"}
+            ],
+            "links": [
+              {"from": "r1", "to": "r2"},
+              {"from": "r3", "to": "r4"}
+            ]
+          },
+          "sc_run": {
+            "nodes": [],
+            "links": []
+          },
+          "sc_tile": {
+            "nodes": [
+              {"id": "t1", "type": "src", "x": 10, "y": 90, "key": "m_kind"},
+              {"id": "t2", "type": "cond", "x": 245, "y": 90, "op": "is", "val": "blue"},
+              {"id": "t3", "type": "act", "x": 480, "y": 90, "do": "show", "tgt": "b:blue_visits"}
+            ],
+            "links": [
+              {"from": "t1", "to": "t2"},
+              {"from": "t2", "to": "t3"}
+            ]
+          }
+        },
         "layouts": {
           "start": {
             "land": [
@@ -559,20 +708,23 @@
             "land": [
               {"ref": "f:sc_map", "x": 0, "y": 0, "w": 8, "h": 7},
               {"ref": "f:sc_clock", "x": 8, "y": 0, "w": 4, "h": 2},
-              {"ref": "g:sc_panel", "x": 8, "y": 2, "w": 4, "h": 5},
-              {"ref": "f:sc_runctl", "x": 0, "y": 7, "w": 8, "h": 2}
+              {"ref": "g:sc_run", "x": 8, "y": 2, "w": 4, "h": 5},
+              {"ref": "f:sc_runctl", "x": 0, "y": 7, "w": 8, "h": 2},
+              {"ref": "g:sc_tile", "x": 8, "y": 7, "w": 4, "h": 3}
             ],
             "port": [
               {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 6, "h": 2},
               {"ref": "f:sc_runctl", "x": 6, "y": 0, "w": 6, "h": 2},
               {"ref": "f:sc_map", "x": 0, "y": 2, "w": 12, "h": 7},
-              {"ref": "g:sc_panel", "x": 0, "y": 9, "w": 6, "h": 5}
+              {"ref": "g:sc_run", "x": 0, "y": 9, "w": 6, "h": 5},
+              {"ref": "g:sc_tile", "x": 6, "y": 9, "w": 6, "h": 3}
             ],
             "phone": [
               {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 12, "h": 2},
               {"ref": "f:sc_map", "x": 0, "y": 2, "w": 12, "h": 6},
               {"ref": "f:sc_runctl", "x": 0, "y": 8, "w": 12, "h": 3},
-              {"ref": "g:sc_panel", "x": 0, "y": 11, "w": 12, "h": 5}
+              {"ref": "g:sc_run", "x": 0, "y": 11, "w": 12, "h": 5},
+              {"ref": "g:sc_tile", "x": 0, "y": 16, "w": 12, "h": 3}
             ]
           },
           "review": {

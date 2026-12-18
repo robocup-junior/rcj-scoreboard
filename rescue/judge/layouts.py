@@ -48,7 +48,8 @@ def _first_fit(placed: list[dict], w: int, h: int, rows: int) -> dict | None:
 
 
 def default_layouts(doc: dict, pages: dict[str, list[str]] | None = None) -> dict:
-    """The arrangements of ``doc`` (a screen's ``blocks`` and ``groups``): the fixed tiles, then the
+    """The arrangements of ``doc`` (a screen's ``blocks`` and ``groups``, and ``repeats``: group id ->
+    how often the Run flow draws it, which sets a group tile's height): the fixed tiles, then the
     refs in ``pages`` (``{page: [ref, ...]}``, placed in order) on their page. By default every
     group and every block outside a group goes on the Scoring page, the groups first."""
     blocks, groups = doc.get("blocks", []), doc.get("groups", [])
@@ -68,7 +69,7 @@ def default_layouts(doc: dict, pages: dict[str, list[str]] | None = None) -> dic
                 for ident, x, y, w, h in ANCHORS[page][device]
             ]
             for ref in pages.get(page, []):
-                lim = tiles.limits(ref, blocks, groups)
+                lim = tiles.limits(ref, blocks, groups, doc.get("repeats"))
                 width = WIDTH[device] or lim["def"][0]
                 width = min(max(width, lim["min"][0]), lim["max"][0])
                 spot = _first_fit(placed, width, lim["def"][1], rows) or _first_fit(

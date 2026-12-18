@@ -42,9 +42,11 @@
     return !!c && fitsChoice(data, kind, c);
   }
 
-  function inferPer(doc, bid) {
-    return doc.groups.some(function (g) { return g.repeat === "stretch" && g.members.indexOf(bid) >= 0; }) ? "round" : "run";
-  }
+  // How a block of `kind` is entered: the server's list, or buttons for a kind it does not list (a screen button).
+  function entriesOf(data, kind) { return (data.entries && data.entries[kind]) || ["buttons"]; }
+
+  // `per` of a question the block asks: read from the Run flow (the server derives the same).
+  function inferPer(doc, bid) { return D.Flow.perOf(doc, bid); }
 
   function removable(ctx, cid) { return ctx.data.kept.indexOf(cid) < 0; }
 
@@ -62,7 +64,7 @@
   // The control a yes/no block would ask, when nothing else is its question: a new one of its own.
   function ensureControl(ctx, b) {
     var cid = ctx.api.newId("ctl");
-    ctx.controls[cid] = { label: b.label.trim() || "Question", kind: "yesno", per: inferPer(ctx.doc, b.id), fills: null, closes_later: false, rules: [] };
+    ctx.controls[cid] = { label: b.label.trim() || "Question", kind: "yesno", per: inferPer(ctx.doc, b.id), fills: null, closes_later: false };
     return cid;
   }
 
@@ -84,7 +86,7 @@
       b.link = clone(c.link);
     }
     if (b.link && b.link.control) b.enter = "buttons";
-    else if (ctx.data.entries[b.kind].indexOf(b.enter) < 0) b.enter = ctx.data.entries[b.kind][0];
+    else if (entriesOf(ctx.data, b.kind).indexOf(b.enter) < 0) b.enter = entriesOf(ctx.data, b.kind)[0];
     if (old && !(b.link && b.link.control === old)) prune(ctx, [old], b.id);
   }
 
@@ -108,16 +110,19 @@
 
   function setKind(ctx, b, kind) {
     b.kind = kind;
-    if (ctx.data.entries[kind].indexOf(b.enter) < 0) b.enter = ctx.data.entries[kind][0];
+    if (entriesOf(ctx.data, kind).indexOf(b.enter) < 0) b.enter = entriesOf(ctx.data, kind)[0];
     if (kind !== "counter") delete b.show_points;
+    if (kind === "text") delete b.start_hidden;
+    if (kind === "button" || kind === "text") b.link = null;
     refitBlock(ctx, b);
   }
 
   function addBlock(ctx, spec) {
-    var b = { id: ctx.api.newId("blk"), kind: spec.kind, label: spec.label, enter: ctx.data.entries[spec.kind][0], link: null, origin: "stage" };
+    var b = { id: ctx.api.newId("blk"), kind: spec.kind, label: spec.label, enter: entriesOf(ctx.data, spec.kind)[0], link: null, origin: "stage" };
     if (ctx.api.library()) delete b.origin; // a template's blocks are all the template's
+    if (spec.hidden && spec.kind !== "text") b.start_hidden = true;
     ctx.doc.blocks.push(b);
-    if (spec.kind !== "text" && spec.link) applyLink(ctx, b, spec.link);
+    if (spec.kind !== "text" && spec.kind !== "button" && spec.link) applyLink(ctx, b, spec.link);
     return b.id;
   }
 
@@ -125,21 +130,25 @@
   function deleteBlock(ctx, id) {
     var b = block(ctx.doc, id), cid = controlOf(ctx, b);
     ctx.doc.groups.forEach(function (g) { g.members = g.members.filter(function (m) { return m !== id; }); });
+    D.Flow.removeBlockRefs(ctx.doc, id); // the nodes that read or change it go with it
     D.Layouts.removeRef(ctx.doc, "b:" + id);
     ctx.doc.blocks.splice(ctx.doc.blocks.indexOf(b), 1);
     prune(ctx, [cid], id);
   }
 
-  // What deleting `b` takes with it that has rules: the control the confirm names, or null.
+  // What deleting `b` takes with it that a flow uses: `{label, uses}` for the confirm, or null.
   function orphaned(ctx, b) {
-    var cid = controlOf(ctx, b);
-    return cid && removable(ctx, cid) && !usedBy(ctx.doc, cid, b.id).length && ctx.controls[cid].rules.length ? ctx.controls[cid] : null;
+    var uses = D.Flow.usesOfBlock(ctx.doc, b.id);
+    return uses ? { label: b.label, uses: uses } : null;
   }
 
+  function setHidden(b, on) { if (on) b.start_hidden = true; else delete b.start_hidden; }
+
   function addGroup(ctx, spec) {
-    var g = { id: ctx.api.newId("grp"), label: spec.label, members: [], repeat: spec.repeat, show: spec.show || "always", origin: "stage" };
+    var g = { id: ctx.api.newId("grp"), label: spec.label, members: [], origin: "stage" };
     if (ctx.api.library()) delete g.origin;
     ctx.doc.groups.push(g);
+    D.Flow.ensureFlow(ctx.doc, g.id); // a group has its own flow
     (spec.members || []).forEach(function (m) { addMember(ctx, g, m); });
     return g.id;
   }
@@ -165,12 +174,8 @@
     g.members[j] = m;
   }
 
-  function setRepeat(ctx, g, repeat) {
-    g.repeat = repeat;
-    refit(ctx, "g:" + g.id);
-  }
-
   function deleteGroup(ctx, id) {
+    D.Flow.removeGroupRefs(ctx.doc, id); // its flow and the steps that show or switch to it
     D.Layouts.removeRef(ctx.doc, "g:" + id);
     ctx.doc.groups.splice(ctx.doc.groups.indexOf(group(ctx.doc, id)), 1);
   }
@@ -199,7 +204,7 @@
     block: block, group: group, groupOf: groupOf, linkKey: linkKey, choiceOf: choiceOf, choicesFor: choicesFor, fits: fits,
     inferPer: inferPer, controlOf: controlOf, usedBy: usedBy, applyLink: applyLink, setLabel: setLabel, setKind: setKind,
     addBlock: addBlock, deleteBlock: deleteBlock, orphaned: orphaned, addGroup: addGroup, addMember: addMember,
-    removeMember: removeMember, moveMember: moveMember, setRepeat: setRepeat, deleteGroup: deleteGroup,
+    removeMember: removeMember, moveMember: moveMember, deleteGroup: deleteGroup, setHidden: setHidden, entriesOf: entriesOf,
     where: where, whereRef: whereRef,
   };
 })();

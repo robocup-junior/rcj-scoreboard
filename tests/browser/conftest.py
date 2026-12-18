@@ -256,3 +256,19 @@ def screenshot(page):
         return path
 
     return shoot
+
+
+@pytest.fixture
+def judged(db, context, live_server):
+    """A Line run (the map with two checkpoints) with the judge's page signed in."""
+    from django.conf import settings
+    from django.test import Client
+
+    from rescue.tests.judge_views_helpers import JudgedRun
+
+    world = JudgedRun(Client())
+    cookie = world.client.cookies[settings.SESSION_COOKIE_NAME].value
+    context.add_cookies(
+        [{"name": settings.SESSION_COOKIE_NAME, "value": cookie, "url": live_server.url}]
+    )
+    return world

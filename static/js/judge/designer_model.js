@@ -28,8 +28,7 @@
     Object.keys(data.bundle.controls).forEach(function (cid) {
       var c = data.bundle.controls[cid];
       S.controls[cid] = {
-        label: c.label, kind: "yesno", per: c.per, fills: c.fills || null,
-        closes_later: !!c.closes_later, rules: D.Rules.flatten(c.when, data.rule_targets),
+        label: c.label, kind: "yesno", per: c.per, fills: c.fills || null, closes_later: !!c.closes_later,
       };
       S.stored[cid] = c.per;
     });
@@ -49,12 +48,13 @@
     S.stored = stored;
   }
 
-  // What the server is sent: the screen and the controls as the rule set stores them.
+  // What the server is sent: the screen (its flows hold what happens when) and the registry of the
+  // Yes/No questions. The server compiles the score actions of the flows into the rule set.
   function payload() {
     var controls = {};
     Object.keys(S.controls).forEach(function (cid) {
       var c = S.controls[cid];
-      controls[cid] = { label: c.label, kind: "yesno", per: c.per, when: D.Rules.compile(c.rules, S.data.rule_targets) };
+      controls[cid] = { label: c.label, kind: "yesno", per: c.per };
     });
     return S.mode === "library" ? { layout: S.doc, facts: S.facts } : { layout: S.doc, controls: controls };
   }

@@ -70,11 +70,11 @@ NOT_REACHED_LOP = 3
 
 def _round_controls(graph: dict, inputs: dict) -> dict:
     """The Line judge's two round controls (spec D18, D36): *Checkpoint reached* (Yes goes on to the
-    next stretch; No raises the lack of progress of its own stretch to at least 3, which an organizer may
-    change to "set N" or "add N", or fills the graph's own *reached* field) and *The run ended here* (what the judge says
-    when the checkpoint was not reached and the robot stopped: later stretches earn nothing). Only
-    for a graph with Line stretches."""
-    rounds = [i for i, e in inputs.items() if e.get("rows") in ("stretches", "last_stretch")]
+    next stretch, which the screen's flow does; No fills the graph's own *reached* field, or its
+    lack of progress is raised by a score rule, see :func:`_round_rules`) and *The run ended here*
+    (what the judge says when the checkpoint was not reached and the robot stopped: later stretches
+    earn nothing). Only for a graph with Line stretches."""
+    rounds = _round_inputs(inputs)
     if not rounds:
         return {}
     nodes = {n["id"]: n for n in graph["nodes"]}
@@ -82,11 +82,6 @@ def _round_controls(graph: dict, inputs: dict) -> dict:
         ({"input": i, "field": "reached"} for i in rounds if "reached" in _field_keys(nodes[i])),
         None,
     )
-    adds = [
-        {"op": "at_least", "input": i, "field": "lop", "value": NOT_REACHED_LOP}
-        for i in rounds
-        if "lop" in _field_keys(nodes[i])
-    ]
     return {
         "reached": {
             "label": "Checkpoint reached",
@@ -94,10 +89,6 @@ def _round_controls(graph: dict, inputs: dict) -> dict:
             "per": "round",
             "checkpoint": True,  # the stretch's own question: the judge screen's round dots follow it
             "fills": fills,
-            "when": [
-                {"is": True, "do": [{"op": "advance"}]},
-                {"is": False, "do": [] if fills else adds},
-            ],
         },
         "ended": {
             "label": "The run ended here",
@@ -105,9 +96,35 @@ def _round_controls(graph: dict, inputs: dict) -> dict:
             "per": "round",
             "closes_later": True,
             "fills": None,
-            "when": [],
         },
     }
+
+
+def _round_inputs(inputs: dict) -> list[str]:
+    return [i for i, e in inputs.items() if e.get("rows") in ("stretches", "last_stretch")]
+
+
+def _round_rules(graph: dict, inputs: dict) -> list[dict]:
+    """*Checkpoint reached* = No raises the lack of progress of its own stretch to at least 3 (an
+    organizer may change it to "set N" or "add N") unless the graph has its own *reached* field,
+    which the control fills."""
+    rounds = _round_inputs(inputs)
+    nodes = {n["id"]: n for n in graph["nodes"]}
+    if any("reached" in _field_keys(nodes[i]) for i in rounds):
+        return []
+    return [
+        {
+            "id": f"reached-no-{i}",
+            "if": {"is": {"answer": "reached"}, "value": "no"},
+            "op": "at_least",
+            "input": i,
+            "field": "lop",
+            "value": NOT_REACHED_LOP,
+            "scope": "stretch",
+        }
+        for i in rounds
+        if "lop" in _field_keys(nodes[i])
+    ]
 
 
 def starter(graph: dict) -> dict:
@@ -146,6 +163,7 @@ def starter(graph: dict) -> dict:
             "version": model.VERSION,
             "graph_hash": model.graph_hash(graph),
             "controls": _round_controls(graph, inputs),
+            "score_rules": _round_rules(graph, inputs),
             "inputs": inputs,
         }
     )

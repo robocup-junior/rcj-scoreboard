@@ -14,9 +14,12 @@ stage with the most elements, if it has one); a judge page gets :func:`for_run`,
      "inputs": {input id: {"label", "type", "enter", "rows", "fields": {key: {"label", "kind", "side",
                 "min", "max", "options": [{"key", "label"}]}}, "min", "max", "limit": {field: {option: n}}}},
      "controls": {control id: {"label", "kind", "per", "closes_later", "fills", "when"}},
+     "score_rules": [the rule set's score rules: rescue.rules.layout],
      "flow": [input ids Advance sets to yes],
      "map": None | {"id", "name", "width", "length", "floors",
-                    "rounds": [{"id", "input", "tiles": [tile keys]}],        # Line: the stretches
+                    "rounds": [{"id", "input", "tiles": [tile keys], "count", "zone": bool, "last": bool}],
+                    "facts": {"victims": n},                                  # what the flows read
+                    "tiles": {"x,y,z": {"kind": "normal|blue|black", "linear": bool}},   # Maze
                     "chips": {chip id: [{"id", "input", "tile", "wall", "type", "name", "round",
                                          "values", "state", "weight"}]}}}
 
@@ -28,8 +31,10 @@ belongs to (None off the route).
 from __future__ import annotations
 
 from core.rule_graph.catalogue import list_fields
+from rescue.elements.schema import effect
 from rescue.judge import screen, tiles
-from rescue.judge.rows import Placed, line_stretches
+from rescue.judge.rows import Placed, line_stretches, maze_victims
+from rescue.maps import line_zone, maze_linear
 from rescue.maps import model as map_model
 from rescue.rules.service import clock_node, limit_of, rule_set_for, wanted_variant
 
@@ -96,6 +101,45 @@ def _rounds(doc: dict, entry: bool) -> list[dict]:
     return rounds
 
 
+def _zone_round(doc: dict, rounds: list) -> str | None:
+    """The stretch that holds the evacuation zone: the last one that passes the tile before the zone
+    (where the line ends); the last stretch when the map has a zone and the route never names it."""
+    if not line_zone.has_zone(doc):
+        return None
+    entrance = map_model.tile_key(line_zone.marks(doc, line_zone.ENTRANCE)[0]["tile"])
+    found = [rid for rid, tiles in rounds if entrance in tiles]
+    return found[-1] if found else "last"
+
+
+def _maze_tiles(doc: dict) -> dict:
+    """What the flows read of each Maze tile: its ``kind`` (black when a type that blocks the tile is
+    on it, blue for a blue tile, else normal) and whether its walls make it ``linear``."""
+    types = map_model.types(doc)
+    linear = maze_linear.analyse(doc).linear
+    held: dict[str, list[dict]] = {}
+    for e in doc["elements"]:
+        held.setdefault(map_model.tile_key(e["tile"]), []).append(types[e["type"]])
+    out = {}
+    for spot in map_model.maze_tiles(doc):
+        tile = map_model.tile_key(spot)
+        on = held.get(tile, [])
+        kind = (
+            "black"
+            if any(effect(t, "no_entry") for t in on)
+            else "blue"
+            if any(t["id"] == "blue" for t in on)
+            else "normal"
+        )
+        out[tile] = {"kind": kind, "linear": tile in linear}
+    return out
+
+
+def _victims(doc: dict, league: str) -> int:
+    if league == "maze":
+        return len(maze_victims(doc))
+    return sum(map_model.victim_counts(doc).values())
+
+
 def _map_part(
     targets: screen.Targets, layout: dict, doc: dict, league: str, entry: bool, map_id: int
 ) -> dict:
@@ -106,6 +150,7 @@ def _map_part(
         by_input = {}
         for ident in targets.rounds():
             by_input[targets.inputs[ident]["rows"]] = ident
+        zone = _zone_round(doc, _rounds(doc, entry))
         for rid, tiles in _rounds(doc, entry):
             source = "last_stretch" if rid == "last" else "stretches"
             rounds.append(
@@ -114,6 +159,8 @@ def _map_part(
                     "input": by_input.get(source),
                     "tiles": tiles,
                     "count": stretches[rid]["tiles"],
+                    "zone": rid == zone,
+                    "last": rid == "last",
                 }
             )
             for tile in tiles:
@@ -166,6 +213,8 @@ def _map_part(
         "length": length,
         "floors": floors,
         "rounds": rounds,
+        "facts": {"victims": _victims(doc, league)},
+        "tiles": _maze_tiles(doc) if league == "maze" else {},
         "chips": shown,
     }
 
@@ -179,20 +228,24 @@ def _design_map(stage):
 
 def build(stage, run=None, *, draft=None) -> dict:
     """The JSON of ``stage``'s judge screen for ``run`` (None: the designer's preview). ``draft``
-    (the designer's unsaved work: ``{"layout": a read screen, "controls": the rule set's controls}``)
-    is drawn in place of what is stored. Raises :class:`rescue.rules.service.NoRuleSet` for a stage
-    without usable rules."""
+    (the designer's unsaved work: ``{"layout": a read screen, "controls": the rule set's controls,
+    "score_rules": the score rules the flows compile to}``) is drawn in place of what is stored.
+    Raises :class:`rescue.rules.service.NoRuleSet` for a stage without usable rules."""
     rule_set = rule_set_for(stage)
     row = screen.for_stage(stage)
     targets = screen.targets_for(stage)
     if draft is None:
         layout = screen.resolved(row, targets)
+        score_rules = rule_set.effective_layout().get("score_rules", [])
     else:
         targets.controls = draft["controls"]
         layout = screen.with_inputs(screen.link(draft["layout"], targets), targets)
+        score_rules = draft.get("score_rules")
+        if score_rules is None:  # the flows do not compile yet: the stored ones stand
+            score_rules = rule_set.effective_layout().get("score_rules", [])
     league, entry = stage.stage_type, wanted_variant(stage) == "entry"
     map_row = run.map if run is not None else _design_map(stage)
-    return _assemble(rule_set, targets, layout, league, entry, map_row)
+    return _assemble(rule_set, targets, layout, league, entry, map_row, score_rules)
 
 
 def build_for_rules(rule_set, league: str, entry: bool, layout: dict) -> dict:
@@ -200,10 +253,18 @@ def build_for_rules(rule_set, league: str, entry: bool, layout: dict) -> dict:
     inputs: no stage, no map and no element types, so nothing can be linked and the map tile
     draws an empty frame (the site library's editor)."""
     targets = screen.Targets.of(rule_set.definition, rule_set.effective_layout())
-    return _assemble(rule_set, targets, layout, league, entry, None)
+    return _assemble(
+        rule_set,
+        targets,
+        layout,
+        league,
+        entry,
+        None,
+        rule_set.effective_layout().get("score_rules", []),
+    )
 
 
-def _assemble(rule_set, targets, layout, league, entry, map_row) -> dict:
+def _assemble(rule_set, targets, layout, league, entry, map_row, score_rules) -> dict:
     node = clock_node(rule_set.definition, (layout.get("clock") or {}).get("link", {}).get("input"))
     limit = limit_of(node)
     doc = map_model.load(map_row) if map_row is not None else None
@@ -216,6 +277,7 @@ def _assemble(rule_set, targets, layout, league, entry, map_row) -> dict:
         "tiles": tiles.bundle_part(),
         "inputs": inputs_part(targets, doc),
         "controls": targets.controls,
+        "score_rules": score_rules,
         "flow": [i for i, e in targets.inputs.items() if e.get("enter") == "flow"],
         "map": _map_part(targets, layout, doc, league, entry, map_row.pk) if doc else None,
     }

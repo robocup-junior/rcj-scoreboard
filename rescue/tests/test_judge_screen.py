@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from rescue.judge import layouts, screen, tiles
+from rescue.judge import flows, layouts, screen, tiles
 from rescue.judge.models import RescueJudgeScreen, RescueJudgeScreenTemplate
 from rescue.rules import library
 from rescue.rules.layout.starter import starter
@@ -82,22 +82,18 @@ V1_LINE = {
 }
 
 
-def test_a_version_1_screen_reads_as_version_2_with_groups_and_arrangements_that_fit():
+def test_a_version_1_screen_reads_as_version_3_with_groups_flows_and_arrangements_that_fit():
     layout = screen.read(V1_LINE)
-    assert layout["version"] == 2 and "elements" not in layout and "pages" not in layout
+    assert layout["version"] == 3 and "elements" not in layout and "pages" not in layout
     assert [b["id"] for b in layout["blocks"]] == ["lop", "yn", "exit", "mine"]
     groups = {g["id"]: g for g in layout["groups"]}
     assert list(groups) == ["sc_stretch", "sc_last", "sc_mine"]  # the empty start section is gone
-    assert groups["sc_stretch"] | {"members": None} == {
+    assert groups["sc_stretch"] == {
         "id": "sc_stretch",
         "label": "Stretch",
-        "members": None,
-        "repeat": "stretch",
-        "show": "always",
-    }
-    assert groups["sc_stretch"]["members"] == ["lop", "yn"]
-    assert (groups["sc_last"]["repeat"], groups["sc_last"]["show"]) == ("once", "last_round")
-    assert groups["sc_mine"]["repeat"] == "stretch"  # it holds a round field
+        "members": ["lop", "yn"],
+    }  # no repeat and no show: the Run flow says
+    assert [flows.repeat_of(layout, g) for g in groups] == ["stretch", "once", "stretch"]
     assert screen.read(layout) == layout  # reading what we wrote changes nothing
     assert screen.layout_hash(V1_LINE) == screen.layout_hash(layout)
     for device in (
@@ -108,6 +104,49 @@ def test_a_version_1_screen_reads_as_version_2_with_groups_and_arrangements_that
         assert {"g:sc_stretch", "g:sc_last"} <= {
             t["ref"] for t in layout["layouts"]["scoring"][device]
         }
+
+
+def v2_line(**more):
+    """The bundled Line screen as a version 2 document: groups with ``repeat`` and ``show``."""
+    layout = screen.read(TEMPLATES["Rescue Line 2026"])
+    layout = {k: v for k, v in layout.items() if k != "flows"} | {"version": 2}
+    layout["groups"] = [
+        {**layout["groups"][0], "repeat": "stretch", "show": "always"},
+        {**layout["groups"][1], "repeat": "once", "show": "last_round"},
+    ]
+    return layout | more
+
+
+def test_a_version_2_screen_gets_its_run_flow_and_the_flows_of_its_controls_rules():
+    controls = starter(LINE)["controls"] | {
+        "reached": {
+            "label": "Checkpoint reached",
+            "kind": "yesno",
+            "per": "round",
+            "when": [
+                {"is": True, "do": [{"op": "advance"}]},
+                {
+                    "is": False,
+                    "do": [{"op": "at_least", "input": "in_stretches", "field": "lop", "value": 3}],
+                },
+            ],
+        }
+    }
+    layout = screen.read(v2_line(), controls)
+    assert flows.repeat_of(layout, "sc_stretch") == "stretch"
+    assert flows.repeat_of(layout, "sc_last") == "once"  # last_round: still drawn once, when it is
+    last = [n for n in layout["flows"]["run"]["nodes"] if n.get("key") == "r_last"]
+    assert last  # "this is the last stretch" gates the evacuation zone
+    rules = layout["flows"]["sc_stretch"]
+    done = [n["do"] for n in rules["nodes"] if n["type"] == "act"]
+    assert done == ["advance", "raise"]
+    raised = next(n for n in rules["nodes"] if n["type"] == "act" and n["do"] == "raise")
+    assert (raised["tgt"], raised["scope"], raised["n"]) == ("i:in_stretches.lop", "stretch", 3)
+    assert flows.per_of(layout, "reached") == "round"
+    assert screen.read(v2_line())["flows"]["sc_stretch"] == {
+        "nodes": [],
+        "links": [],
+    }  # no rules known
 
 
 @pytest.mark.parametrize(
@@ -153,11 +192,17 @@ def test_an_arrangement_that_does_not_fit_the_grid_is_refused_with_a_sentence(ch
         (lambda s: s["groups"][1]["members"].append("ghost"), "not a block"),
         (lambda s: s["groups"].append(dict(s["groups"][0])), "called “sc_stretch”"),
         (lambda s: s["blocks"].append(dict(s["blocks"][0])), "called “in_stretches.lop”"),
-        (lambda s: s["groups"][0].update(repeat="always"), "repeated in a way"),
-        (lambda s: s["groups"][0].update(show="never"), "shown at a time"),
+        (lambda s: s["flows"]["run"]["nodes"][0].update(over="sideways"), "malformed"),
+        (lambda s: s["flows"]["run"]["links"].append({"from": "r1", "to": "nope"}), "do not exist"),
+        (
+            lambda s: s["flows"]["run"]["nodes"].append(dict(s["flows"]["run"]["nodes"][0])),
+            "two nodes",
+        ),
+        (lambda s: s["flows"].update(run=[]), "malformed"),
+        (lambda s: s["blocks"][0].update(start_hidden="yes"), "hidden at the start"),
         (lambda s: s["blocks"][0].update(origin="template"), "somewhere we do not know"),
         (lambda s: s["blocks"][0].update(kind="bogus"), "kind we do not know"),
-        (lambda s: s.update(version=3), "version 3"),
+        (lambda s: s.update(version=4), "version 4"),
         (lambda s: s.update(blocks=7), "malformed"),
         (
             lambda s: s["blocks"].extend({"id": f"x{i}", "kind": "text"} for i in range(300)),
@@ -478,3 +523,25 @@ def test_start_again_from_a_template_keeps_the_stages_clock_link_while_it_names_
     row.layout["clock"] = {"link": {"input": "gone"}}
     screen.apply_template(row, row.template)
     assert "clock" not in row.layout
+
+
+def test_a_button_block_links_to_nothing_needs_no_link_and_has_a_tile_of_its_own():
+    layout = line_screen()
+    layout["blocks"].append(
+        {
+            "id": "danger",
+            "kind": "button",
+            "label": "Danger",
+            "enter": "button",
+            "link": {"input": "in_exit"},
+        }
+    )
+    layout["layouts"]["scoring"]["land"].append(
+        {"ref": "b:danger", "x": 8, "y": 11, "w": 3, "h": 1}
+    )
+    linked = screen.link(layout, targets())
+    assert block(linked, "danger")["link"] is None
+    assert screen.todos(linked, targets()).blocks == []  # an event: nothing to fill
+    layout["layouts"]["scoring"]["land"][-1].update(w=1)
+    with pytest.raises(screen.ScreenFormatError, match="can be 2 to 12 columns"):
+        screen.read(layout)

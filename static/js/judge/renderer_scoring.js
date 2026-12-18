@@ -39,6 +39,8 @@
     const over = U.limitReached(b, s, ctx.nowMs());
     const back = !ctx.design && !ctx.frame && run.urls.start ? linkBtn(ctx, "← Start page", run.urls.start, "") : "";
     const startNote = !(s.clock || {}).started_ms && !ctx.design ? `<div class="rj-banner">The clock is not running. Start it when the team starts.</div>` : "";
-    return `${U.head(ctx, run.team_name, U.runSub(run), U.syncPill(ctx), back)}${U.lockedBanner(ctx)}${startNote}${over ? `<div class="rj-banner is-bad">✕ Time is up. Press End of run to record it.</div>` : ""}${ctx.grid(ctx)}`;
+    const strip = ((s.ui || {}).strip && !ctx.design)
+      ? `<div class="rj-strip" role="status"><span>✓ ${esc(s.ui.strip.text)}</span>${btn(ctx, "↶ Undo", { a: "undo" }, "rj-secondary")}</div>` : "";
+    return `${U.head(ctx, run.team_name, U.runSub(run), U.syncPill(ctx), back)}${U.lockedBanner(ctx)}${strip}${startNote}${over ? `<div class="rj-banner is-bad">✕ Time is up. Press End of run to record it.</div>` : ""}${ctx.grid(ctx)}`;
   };
 })(window);

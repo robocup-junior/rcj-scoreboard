@@ -261,7 +261,7 @@ def test_a_saved_arrangement_is_the_one_a_reload_shows(designer):
     page.keyboard.press("Shift+ArrowLeft")
     arranged = arrangement(page)
     page.locator("#jd-save").click()
-    expect(page.locator("#jd-status")).to_contain_text("No score changes")
+    expect(page.locator("#jd-status")).to_contain_text("Saved")
     page.reload()
     expect(page.locator("#jd-preview .jd-ot").first).to_be_visible()
     assert arrangement(page) == arranged
@@ -337,14 +337,15 @@ def test_a_template_opens_in_the_designer_and_keeps_a_moved_tile_and_a_new_name(
     row.refresh_from_db()
     assert row.name == "Rescue Line, tidied"
 
-    # a template links nothing, so nothing talks about links; Conditions only show
+    # a template links nothing, so nothing talks about links; its flows edit, score actions only show
     page.get_by_role("tab", name="Blocks").click()
     for word in ("Not linked", "To do", "Linked to", "Rules:", "Start again"):
         for area in ("#jd-panel-blocks", "#jd-cards", ".page-actions", "[data-jd] .meta-row"):
             expect(page.locator(area).get_by_text(word, exact=False)).to_have_count(0)
-    page.get_by_role("tab", name="Conditions").click()
-    expect(page.get_by_text("edit them in the rule builder", exact=False)).to_be_visible()
-    expect(page.get_by_role("button", name=re.compile(r"^\+ ")).first).to_be_disabled()
+    page.get_by_role("tab", name="Flow").click()
+    expect(page.get_by_role("button", name="+ Show", exact=True)).to_be_enabled()
+    expect(page.get_by_role("button", name="+ Add N", exact=True)).to_be_disabled()
+    expect(page.get_by_text("belong to the rule set", exact=False).first).to_be_visible()
 
 
 def test_an_archived_tournament_says_it_is_read_only_and_offers_no_editing(

@@ -247,3 +247,10 @@
 .app:has(.judge-app) { grid-template-columns: 1fr; }
 .app:has(.judge-app) .sidebar { display: none; }
 .app:has(.judge-app) .main { grid-column: 1; }
+
+/* flows: the stretch dots only show where the judge is; a closed stretch is told in a strip; a switched tile has its way back */
+span.rj-dot { display: inline-flex; align-items: center; justify-content: center; height: 44px; border: 1.5px solid var(--line-2); background: var(--surface); color: var(--ink); }
+.rj-strip { position: sticky; top: 0; z-index: 16; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 12px; margin: 0 0 8px; border: 1.5px solid var(--ok); border-radius: 10px; background: var(--ok-soft); color: var(--ok); font-weight: 600; }
+.rj-switched { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.rj-ghost { opacity: 0.55; border: 1px dashed var(--line-2); border-radius: 8px; padding: 6px; }
+.rj-tilegroup { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }

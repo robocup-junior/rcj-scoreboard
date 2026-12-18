@@ -1,10 +1,10 @@
-/* The judge screen designer page: the shell around three tabs (Screen, Blocks, Conditions), the top
+/* The judge screen designer page: the shell around three tabs (Screen, Blocks, Flow), the top
  * bar (Undo, Redo, Save, the More menu), the Not placed and Checks cards and the talk to the server.
  * The draft and its history live in designer_model.js; the server draws what a draft looks like
  * (`preview`: the bundle, the links an id names, the Checks) and is the judge of what may be saved.
  *
  * Each tab is a module `mount(el, api) -> {render(), destroy(), dataChanged?()}` (D.Grid, D.Blocks,
- * D.Conditions). It is mounted the first time it opens, drawn again on every change while it is
+ * D.FlowTab). It is mounted the first time it opens, drawn again on every change while it is
  * the open one, and given this `api`:
  *   doc()        the screen document (version 2), live: change it only inside commit
  *   controls()   the rule set's controls as the draft holds them (rules flattened by D.Rules)
@@ -19,10 +19,10 @@
   "use strict";
   var D = (window.RCJDesigner = window.RCJDesigner || {});
   var M, S, csrf, url, timer = null, seq = 0, saved = null, saving = false, sayTimer = null;
-  var tab = "screen", tabs = {}, facts = null;
+  var tab = "screen", tabs = {}, facts = null, saveLabel = "";
   var $ = function (id) { return document.getElementById(id); };
-  var TAB_OF = { tile: "screen", blk: "blocks", grp: "blocks", chip: "blocks", np: "blocks", node: "conditions" };
-  var MODULE = { screen: "Grid", blocks: "Blocks", conditions: "Conditions" };
+  var TAB_OF = { tile: "screen", blk: "blocks", grp: "blocks", chip: "blocks", np: "blocks", node: "flow", flow: "flow" };
+  var MODULE = { screen: "Grid", blocks: "Blocks", flow: "FlowTab" };
 
   function post(body) {
     return fetch(url, {
@@ -67,13 +67,28 @@
   function renderCards() { $("jd-cards").innerHTML = D.Cards.html(S); }
 
 
+  // The Must fix the server found (and a refusal of the draft): Save waits until there are none.
+  function mustCount() {
+    return (S.data.checks || []).filter(function (c) { return c.level === "must"; }).length + (S.problem ? 1 : 0);
+  }
+
+  function showProblems() {
+    D.Cards.remember("checks", true);
+    renderCards();
+    var card = document.querySelector("[data-card=checks]");
+    if (card) { card.scrollIntoView({ behavior: "smooth", block: "center" }); say(mustCount() + " problem" + (mustCount() === 1 ? "" : "s") + " to fix before saving. They are listed under Checks."); }
+  }
+
   function renderToolbar() {
     var undo = M.nextUndo(), redo = M.nextRedo(), dirty = M.dirty(), status;
     $("jd-undo").disabled = !undo;
     $("jd-undo").textContent = undo ? "↶ Undo · " + undo : "↶ Undo";
     $("jd-redo").disabled = !redo;
     $("jd-redo").textContent = redo ? "↷ Redo · " + redo : "↷ Redo";
+    var must = mustCount();
     $("jd-save").disabled = !dirty || saving;
+    $("jd-save").setAttribute("aria-disabled", String(!dirty || saving || must > 0)); // a blocked Save still takes the click: it lists the problems
+    $("jd-save").textContent = must > 0 && dirty ? "Fix " + must + " problem" + (must === 1 ? "" : "s") + " to save" : saveLabel;
     if (dirty) status = '<span class="pill warn">Unsaved changes</span>';
     else if (saved && S.mode === "library") status = '<span class="pill ok">Saved ' + saved.at + (saved.cleared ? " · Cleared " + saved.cleared + " link" + (saved.cleared === 1 ? "" : "s") + ": a template links nothing" : "") + "</span>";
     else if (saved) status = '<span class="pill ok">Saved ' + saved.at + (saved.scores ? " · Scores change" : " · No score changes") + "</span>";
@@ -136,30 +151,11 @@
     var t = tabs[name], mod = D[MODULE[name]];
     if (!t.inst) {
       if (!mod) { t.el.innerHTML = '<p class="jd-hint">This tab did not load. Reload the page.</p>'; return; }
-      if (name === "conditions" && S.mode === "library") t.inst = mod.mount(conditionsBody(t.el), readOnlyApi());
-      else t.inst = mod.mount(t.el, api);
+      t.inst = mod.mount(t.el, api);
     } else t.inst.render();
     if (!quiet) {
       try { history.replaceState(null, "", "#" + name); } catch (e) { /* a frame without history: the tab stays in memory */ }
     }
-  }
-
-  // Library mode: a template carries no conditions (they belong to the rule set), so the tab shows
-  // the default rule set's graph, read only, under a note.
-  function conditionsBody(el) {
-    var note = document.createElement("p"), body = document.createElement("div");
-    note.className = "alert alert-info";
-    note.textContent = "Conditions belong to the rule set; edit them in the rule builder. This is the site's default rule set for the template's league, read only.";
-    el.appendChild(note);
-    el.appendChild(body);
-    return body;
-  }
-
-  function readOnlyApi() {
-    var ro = Object.create(api);
-    ro.readonly = function () { return true; };
-    ro.commit = function () { return false; };
-    return ro;
   }
 
   // --- the server ---------------------------------------------------------------------------------
@@ -192,6 +188,7 @@
 
   function save() {
     if (S.data.readonly || saving) return Promise.resolve();
+    if (mustCount() > 0) { showProblems(); return Promise.resolve(); }
     saving = true;
     renderToolbar();
     return sync().then(function () {
@@ -284,7 +281,8 @@
     });
     $("jd-undo").addEventListener("click", function () { undoRedo(false); });
     $("jd-redo").addEventListener("click", function () { undoRedo(true); });
-    $("jd-save").addEventListener("click", save);
+    saveLabel = $("jd-save").textContent;
+    $("jd-save").addEventListener("click", function () { if (!M.dirty()) return; save(); });
     document.addEventListener("keydown", onKey);
     window.addEventListener("hashchange", function () { var h = location.hash.slice(1); if (tabs[h] && h !== tab) setTab(h, true); });
     window.addEventListener("beforeunload", function (e) { if (M.dirty()) { e.preventDefault(); e.returnValue = ""; } });

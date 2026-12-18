@@ -1,27 +1,29 @@
-"""The judge screen of a Rescue run stage (spec Round 12, D106 to D112; version 2: blocks, groups and
-a grid): what the judge's Start, Scoring and Review pages show, where, and what each block is
+"""The judge screen of a Rescue run stage (spec Round 12, D106 to D112; version 3: blocks, groups, a grid
+and flows): what the judge's Start, Scoring and Review pages show, where, when, and what each block is
 linked to.
 
-The format (``rcj-judge-screen``, version 2) holds the presentation only; what changes a score
-(how an input is entered, a control's rules) stays on the rule set (D108)::
+The format (``rcj-judge-screen``, version 3) holds the presentation and what the screen does; what
+changes a score (how an input is entered, the score rules) stays on the rule set (D108)::
 
-    {"format": "rcj-judge-screen", "version": 2,
-     "blocks": [{"id", "kind", "label", "enter", "link", "show_points"?, "origin"?}],
-     "groups": [{"id", "label", "members": [block id], "repeat", "show", "origin"?}],
+    {"format": "rcj-judge-screen", "version": 3,
+     "blocks": [{"id", "kind", "label", "enter", "link", "show_points"?, "start_hidden"?, "origin"?}],
+     "groups": [{"id", "label", "members": [block id], "origin"?}],
      "chips": [{"id", "label", "link": {"element_type": id} | {"input": id} | None}],
      "clock": {"link": {"input": <Time input id>} | None},      # optional: absent is not linked
+     "flows": {"run": FLOW, "<group id>": FLOW},                 # :mod:`rescue.judge.flows`
      "layouts": {"start" | "scoring" | "review": {"land" | "port" | "phone": [tile]}}}
 
 * A **block** is something the organizer adds: ``checkbox``, ``counter``, ``yesno`` or ``text``
-  (D111), plus ``list`` (the victims in the order rescued). Its ``link`` is ``{"input", "field"?}``,
-  ``{"control"}`` (a Yes/No that fills no input: it has rules on the rule set, D36),
-  ``{"element_type"}`` (it fills the input that type names, D110) or ``None`` (*Not linked*: it
-  shows to the judge and fills nothing). ``show_points`` asks a counter to say the points of the
-  try (Lack of progress). A block is from the template unless it has ``"origin": "stage"``.
-* A **group** is a block made of blocks. ``repeat`` is ``once`` or ``stretch`` (Line: one copy per
-  stretch, its members are asked per round); ``show`` is ``always`` or ``last_round`` (only on the
-  stretch after the last checkpoint, the evacuation zone, D19). A block is in at most one group and
-  a grouped block is drawn only through its group's tile.
+  (D111), ``list`` (the victims in the order rescued) or ``button`` (scores nothing: its tap is an
+  event the flows react to). Its ``link`` is ``{"input", "field"?}``, ``{"control"}`` (a Yes/No
+  that fills no input, D36), ``{"element_type"}`` (it fills the input that type names, D110) or
+  ``None`` (*Not linked*: it shows to the judge and fills nothing). ``show_points`` asks a counter to
+  say the points of the try (Lack of progress). ``start_hidden``: hidden until a flow shows it. A
+  block is from the template unless it has ``"origin": "stage"``.
+* A **group** is a block made of blocks; a block is in at most one group and a grouped block is drawn
+  only through its group's tile. When and how often a group is drawn (once per stretch, once per tile,
+  once; only on the stretch with the evacuation zone) is the **Run flow**'s to say
+  (:func:`repeat_of`); what its blocks do is the group's own **flow**.
 * A **chip** is one kind of tap on the Scoring page's map (what the map holds is fixed by the map and
   its element types): linked to an **element type** (the type names its input, D110) or, for what
   comes from the Line tile graphics (a gap, an intersection), to a map-entered **input**.
@@ -30,11 +32,12 @@ The format (``rcj-judge-screen``, version 2) holds the presentation only; what c
 * A **tile** is ``{"ref", "x", "y", "w", "h"}`` on a 12-column grid (:mod:`rescue.judge.tiles`); each
   page has an arrangement per device, ``land`` required.
 
-A version 1 screen (pages with sections) is read as version 2 (:mod:`rescue.judge.upgrade`). A
-template's links are empty; copied into a stage, :func:`link` links every block and chip whose
-**id** names an input (``in_exit``; ``in_stretches.lop`` for a field), a control or an element
-type of the stage, and leaves the rest *Not linked*. A stage keeps its screen when its rule set
-changes: :func:`resolved` links it again against the rules in force.
+Versions 1 and 2 are read as version 3 (:mod:`rescue.judge.upgrade`; the rules of the rule set's
+controls become group flows when :func:`read` is given them). A template's links are empty; copied
+into a stage, :func:`link` links every block and chip whose **id** names an input (``in_exit``;
+``in_stretches.lop`` for a field), a control or an element type of the stage, and leaves the rest
+*Not linked*. A stage keeps its screen when its rule set changes: :func:`resolved` links it again
+against the rules in force.
 """
 
 from __future__ import annotations
@@ -47,14 +50,14 @@ from dataclasses import dataclass, field
 from django.db import IntegrityError, transaction
 
 from core.rule_graph.catalogue import list_fields
-from rescue.judge import layouts, tiles
+from rescue.judge import flows, layouts, tiles
 from rescue.rules import library
 from rescue.rules.layout.starter import INPUT_TYPES
 
 FORMAT = "rcj-judge-screen"
-VERSION = 2
+VERSION = 3
 PAGES = tiles.PAGES
-KINDS = ("checkbox", "counter", "yesno", "text", "list")
+KINDS = ("checkbox", "counter", "yesno", "text", "list", "button")
 #: The entry a judge uses, by kind (the first is the default).
 ENTRIES = {
     "checkbox": ("checkbox",),
@@ -62,15 +65,16 @@ ENTRIES = {
     "yesno": ("buttons", "checkbox"),
     "text": ("text",),
     "list": ("list",),
+    "button": ("button",),
 }
-SHOWS = ("always", "last_round")
-REPEATS = ("once", "stretch")
 LABEL_MAX = 200
 MAX_ITEMS = 300  # blocks, groups, chips (and a version 1 screen's elements) a screen may hold
 #: How a rule input is entered that nobody taps: the clock, a derived count, the flow's own tick.
 NOT_TAPPED = ("clock", "derived", "flow")
 #: List sources whose rows are the stretches of a Line run (the judge's rounds).
 ROUND_ROWS = ("stretches", "last_stretch")
+#: Kinds that never link to anything: instruction text, and a button (an event, no input).
+NO_LINK = ("text", "button")
 
 #: What kind of link fits which block kind, by what the link points at. A ``type`` (an element type)
 #: fits a checkbox or counter only when the input the type names fits it too (:func:`fits`).
@@ -111,6 +115,9 @@ def canonical(layout: dict) -> dict:
             for c in layout.get("chips") or []
         ],
         **({"clock": {"link": clock}} if clock else {}),
+        "flows": flows.canonical(
+            layout.get("flows"), [g["id"] for g in layout.get("groups") or []]
+        ),
         "layouts": {
             page: {
                 device: sorted(
@@ -139,6 +146,8 @@ def _block(b: dict) -> dict:
     }
     if b.get("show_points"):
         out["show_points"] = True
+    if b.get("start_hidden"):
+        out["start_hidden"] = True
     if b.get("origin"):
         out["origin"] = b["origin"]
     return out
@@ -149,8 +158,6 @@ def _group(g: dict) -> dict:
         "id": g["id"],
         "label": g.get("label", ""),
         "members": list(g.get("members") or []),
-        "repeat": g.get("repeat", "once"),
-        "show": g.get("show", "always"),
     }
     if g.get("origin"):
         out["origin"] = g["origin"]
@@ -175,6 +182,10 @@ def _check_blocks(blocks) -> set[str]:
             raise ScreenFormatError(f"The label of “{b['id']}” is too long.")
         if b.get("origin") not in (None, "stage"):
             raise ScreenFormatError(f"The block “{b['id']}” comes from somewhere we do not know.")
+        if not isinstance(b.get("start_hidden", False), bool):
+            raise ScreenFormatError(
+                f"The block “{b['id']}” is hidden at the start in a way we do not know."
+            )
         _check_link(b.get("link"), f"The link of “{b['id']}”")
     return seen
 
@@ -191,10 +202,6 @@ def _check_groups(groups, block_ids: set[str]) -> None:
         seen.add(g["id"])
         if not isinstance(g.get("label", ""), str) or len(g.get("label", "")) > LABEL_MAX:
             raise ScreenFormatError(f"The label of the group “{g['id']}” is too long.")
-        if g.get("repeat", "once") not in REPEATS:
-            raise ScreenFormatError(f"The group “{g['id']}” is repeated in a way we do not know.")
-        if g.get("show", "always") not in SHOWS:
-            raise ScreenFormatError(f"The group “{g['id']}” is shown at a time we do not know.")
         if g.get("origin") not in (None, "stage"):
             raise ScreenFormatError(f"The group “{g['id']}” comes from somewhere we do not know.")
         members = g.get("members", [])
@@ -221,8 +228,9 @@ def _check_chips(chips_data) -> None:
         _check_link(c.get("link"), f"The link of the chip “{c['id']}”")
 
 
-def read(data) -> dict:
-    """``data`` as a judge screen of the current version (a version 1 screen is upgraded), or
+def read(data, controls: dict | None = None) -> dict:
+    """``data`` as a judge screen of the current version (an older one is upgraded; ``controls``, the
+    rule set's, give a version 2 screen the flows its controls' rules become), or
     :class:`ScreenFormatError` (a higher version is refused, like the graph's and the layout's)."""
     if not is_screen(data):
         raise ScreenFormatError("The judge screen is not in the judge screen format.")
@@ -234,18 +242,24 @@ def read(data) -> dict:
     for key in ("blocks", "groups", "chips", "elements"):
         if isinstance(data.get(key), list) and len(data[key]) > MAX_ITEMS:
             raise ScreenFormatError(f"The judge screen has too many {key} (at most {MAX_ITEMS}).")
-    if version == 1:
+    if version < 3:
         from rescue.judge import upgrade
 
-        data = upgrade.upgrade(data)
+        data = upgrade.v1_to_v2(data) if version == 1 else data
+        data = upgrade.v2_to_v3(data, controls)
     _check_groups(data.get("groups", []), _check_blocks(data.get("blocks", [])))
     _check_chips(data.get("chips", []))
     _check_clock(data.get("clock"))
-    if found := tiles.problem(
-        data.get("layouts", {}), data.get("blocks", []), data.get("groups", [])
-    ):
+    group_ids = [g["id"] for g in data.get("groups", [])]
+    if found := flows.problem(data.get("flows"), group_ids):
         raise ScreenFormatError(found)
-    return canonical(data)
+    blocks, groups = data.get("blocks", []), data.get("groups", [])
+    if found := tiles.problem(data.get("layouts", {}), blocks, groups, sizes=False):
+        raise ScreenFormatError(found)
+    doc = canonical(data)
+    if found := tiles.problem(doc["layouts"], doc["blocks"], doc["groups"], flows.repeats(doc)):
+        raise ScreenFormatError(found)
+    return doc
 
 
 def _check_clock(clock) -> None:
@@ -372,9 +386,9 @@ def link(layout: dict, targets: Targets) -> dict:
     nothing the stage has (or at the wrong kind of thing) is dropped, and a block or chip with no
     link takes the one its id names. The rest stays *Not linked*. A link to an element type is
     stored as that type alone; :func:`with_inputs` adds the input it fills for the judge."""
-    out = read(layout)
+    out = read(layout, targets.controls)
     for b in out["blocks"]:
-        if b["kind"] == "text":
+        if b["kind"] in NO_LINK:
             b["link"] = None
             continue
         if b["link"] and "element_type" in b["link"]:
@@ -601,7 +615,7 @@ def todos(layout: dict, targets: Targets) -> Todos:
             label = node.get("label") or ident
             out.inputs.append({"id": ident, "label": label, "text": f"{label} is on no page."})
     for b in layout["blocks"]:
-        if b["kind"] != "text" and not b["link"]:
+        if b["kind"] not in NO_LINK and not b["link"]:
             label = b["label"] or "A block"
             out.blocks.append(
                 {

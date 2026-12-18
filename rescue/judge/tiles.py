@@ -100,6 +100,7 @@ KINDS = {
     "list": {"min": [3, 3], "max": [12, 6], "def": [4, 4]},
     "checkbox": {"min": [2, 1], "max": [12, 2], "def": [4, 1]},
     "text": {"min": [2, 1], "max": [12, 3], "def": [4, 1]},
+    "button": {"min": [2, 1], "max": [12, 2], "def": [3, 1]},
 }
 
 
@@ -108,17 +109,21 @@ def fixed_of(page: str) -> list[str]:
     return [ident for ident, f in FIXED.items() if f["page"] == page]
 
 
-def group_limits(group: dict, kinds: dict[str, str]) -> dict:
+def group_limits(group: dict, kinds: dict[str, str], repeat: str | None = None) -> dict:
     """The limits of a group's tile: tall enough for every member at its smallest (``kinds``: block
-    id -> kind), plus a row for the stretch heading of a group repeated per stretch."""
-    height = 1 if group.get("repeat") == "stretch" else 0
+    id -> kind), plus a row for the heading of a group the Run flow draws once per stretch or per tile
+    (``repeat``: :func:`rescue.judge.flows.repeat_of`)."""
+    height = 1 if repeat in ("stretch", "tile") else 0
     height += sum(KINDS[kinds[m]]["min"][1] for m in group.get("members", []) if m in kinds)
     height = min(max(height, 2), 12)
     return {"min": [3, height], "max": [12, 12], "def": [4, height]}
 
 
-def limits(ref: str, blocks: list[dict], groups: list[dict]) -> dict | None:
-    """The limits of the tile ``ref`` (None when it names nothing)."""
+def limits(
+    ref: str, blocks: list[dict], groups: list[dict], repeats: dict | None = None
+) -> dict | None:
+    """The limits of the tile ``ref`` (None when it names nothing); ``repeats``: group id -> how
+    often the Run flow draws it."""
     kind, _, ident = ref.partition(":")
     if kind == "f":
         return FIXED.get(ident)
@@ -127,7 +132,8 @@ def limits(ref: str, blocks: list[dict], groups: list[dict]) -> dict | None:
         return KINDS[block["kind"]] if block else None
     if kind == "g":
         group = next((g for g in groups if g["id"] == ident), None)
-        return group_limits(group, {b["id"]: b["kind"] for b in blocks}) if group else None
+        kinds = {b["id"]: b["kind"] for b in blocks}
+        return group_limits(group, kinds, (repeats or {}).get(ident)) if group else None
     return None
 
 
@@ -153,7 +159,9 @@ def _is_int(value) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
-def problem(layouts, blocks: list[dict], groups: list[dict]) -> str | None:
+def problem(
+    layouts, blocks: list[dict], groups: list[dict], repeats: dict | None = None, sizes: bool = True
+) -> str | None:
     """Why ``layouts`` is not a usable arrangement of the screen (a plain sentence), or None. The
     blocks and groups are already checked."""
     if not isinstance(layouts, dict) or not layouts.keys() <= set(PAGES):
@@ -168,13 +176,15 @@ def problem(layouts, blocks: list[dict], groups: list[dict]) -> str | None:
             return f"The {PAGE_NAMES[page]} page has no arrangement for {DEVICE_NAMES['land']}."
         for device, tiles in devices.items():
             where = f"{PAGE_NAMES[page]} page, {DEVICE_NAMES[device]}"
-            found = _check_arrangement(tiles, page, device, where, by_id, grouped, blocks, groups)
+            found = _check_arrangement(
+                tiles, page, device, where, by_id, grouped, blocks, groups, repeats, sizes
+            )
             if found:
                 return found
     return None
 
 
-def _check_arrangement(tiles, page, device, where, by_id, grouped, blocks, groups):
+def _check_arrangement(tiles, page, device, where, by_id, grouped, blocks, groups, repeats, sizes):
     if not isinstance(tiles, list):
         return f"The arrangement of the {where} is malformed."
     placed: list[dict] = []
@@ -203,7 +213,10 @@ def _check_arrangement(tiles, page, device, where, by_id, grouped, blocks, group
             return f"The tile “{ref}” of the {where} is outside the grid."
         if t["x"] + t["w"] > COLS or t["y"] + t["h"] > ROWS[device]:
             return f"The tile “{ref}” of the {where} is outside the grid."
-        lim = limits(ref, blocks, groups)
+        lim = limits(ref, blocks, groups, repeats)
+        if not sizes:  # the shape only: what a tile may measure depends on the Run flow
+            placed.append(t)
+            continue
         if (
             not lim["min"][0] <= t["w"] <= lim["max"][0]
             or not lim["min"][1] <= t["h"] <= lim["max"][1]

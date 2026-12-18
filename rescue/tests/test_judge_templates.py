@@ -107,6 +107,20 @@ def test_saving_stores_the_layout_its_hash_and_the_facts_and_a_moved_tile_comes_
     assert tile(reopened, "f:sc_clock", "phone")["w"] == 6
 
 
+def test_a_templates_flows_are_saved_with_it(admin_client):
+    row = row_of()
+    body = save_body(row)
+    body["layout"]["flows"]["sc_stretch"]["nodes"][3].update(do="back")  # Yes goes back, not on
+    body["layout"]["flows"]["run"]["nodes"][0].update(over="once", until="sign")
+
+    assert post_json(admin_client, row, body).status_code == 200
+
+    row.refresh_from_db()
+    assert row.layout["flows"]["sc_stretch"]["nodes"][3]["do"] == "back"
+    assert row.layout["flows"]["run"]["nodes"][0]["over"] == "once"
+    assert row.source_hash == screen.layout_hash(row.layout)
+
+
 def test_links_in_a_templates_layout_are_cleared_and_counted(admin_client):
     row = row_of()
     layout = copy.deepcopy(row.layout)
@@ -134,7 +148,7 @@ def test_links_in_a_templates_layout_are_cleared_and_counted(admin_client):
             "placed twice",
         ),
         (lambda b: tile(b["layout"], "f:sc_clock").update(x=0, y=0), "overlap"),
-        (lambda b: b["layout"].update(version=3), "version 3"),
+        (lambda b: b["layout"].update(version=4), "version 4"),
         (lambda b: b.update(layout="{not json"), "not in the judge screen format"),
         (lambda b: b.update(facts={"name": ""}), "required"),
         (lambda b: b.update(facts={"name": "Rescue Maze 2026"}), "already a template called"),

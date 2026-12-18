@@ -5,39 +5,13 @@ beside the views (rescue/tests/test_judge_views.py); nothing here checks a score
 import re
 
 import pytest
-from django.conf import settings
-from django.test import Client
 from playwright.sync_api import expect
 
-from rescue.constants import RESCUE_STAGE_TYPE_MAZE
-from rescue.models import RescueRun, RunPerson
+from rescue.models import RescueRun
 from rescue.rules.service import time_limit
-from rescue.tests.factories import RescueMapFactory, RescueRunFactory
-from rescue.tests.judge_views_helpers import JudgedRun, judge_url, saved
+from rescue.tests.judge_views_helpers import saved
 from rescue.tests.line_map_helpers import line_doc
-from rescue.tests.maze_map_editor_helpers import maze_document
-from rescue.tests.views_helpers import _run_stage
-
-#: What the judge has entered when a test starts: the checks done, the clock not started.
-FRESH = {
-    "v": 2,
-    "start": {"checks": {"name": "ok", "team": "ok", "robot": "ok"}},
-    "clock": {},
-    "inputs": {},
-    "controls": {},
-    "events": [],
-}
-
-
-@pytest.fixture
-def judged(db, context, live_server):
-    """A Line run (the map with two checkpoints) with the judge's page signed in."""
-    world = JudgedRun(Client())
-    cookie = world.client.cookies[settings.SESSION_COOKIE_NAME].value
-    context.add_cookies(
-        [{"name": settings.SESSION_COOKIE_NAME, "value": cookie, "url": live_server.url}]
-    )
-    return world
+from tests.browser.judge_pages import FRESH, maze_world, open_page, score, settled, tile
 
 
 def dead_end_map(world):
@@ -58,26 +32,6 @@ def straight_map(world):
         "finished": True,
     }
     world.map.save()
-
-
-def open_page(page, world, name):
-    page.goto(judge_url(name, world.stage, world.run))
-    expect(page.locator("#judge-app .rj")).to_be_visible()
-
-
-def score(page):
-    return page.locator("[data-score]").first
-
-
-def settled(page):
-    """The server's number, once it has answered (not "…" or the dash)."""
-    expect(score(page)).to_have_text(re.compile(r"^-?\d+$"))
-    return score(page).inner_text()
-
-
-def tile(page, name):
-    """The map tile whose elements are called ``name`` (the tap target over the picture)."""
-    return page.locator(f'[data-a="tile"][aria-label^="{name}"]')
 
 
 def test_a_tile_with_one_yes_no_row_is_scored_by_a_tap_and_taken_back_by_another(page, judged):
@@ -152,22 +106,6 @@ def test_a_tile_passed_in_two_directions_opens_a_list_and_a_tap_ticks_one_row_on
     expect(tile(page, "Speed bump")).to_contain_text("1/2")
 
 
-def maze_world(world):
-    """The run becomes a Maze run: a blue tile and, on another tile, a victim on its north wall."""
-    stage = _run_stage(
-        world.tournament, stage_type=RESCUE_STAGE_TYPE_MAZE, league=world.stage.league
-    )
-    world.stage = stage
-    world.map = RescueMapFactory(
-        stage=stage,
-        definition=maze_document(
-            size=(3, 1, 1), placed=[("blue", 1, 0, 0), ("phi", 2, 0, 0, "north")]
-        ),
-    )
-    world.run = RescueRunFactory(stage=stage, map=world.map, team=world.team)
-    RunPerson.objects.create(run=world.run, user=world.judge, role="rescue.judge")
-
-
 def test_a_lone_blue_tile_and_a_lone_victim_open_their_entry_and_are_not_ticked_by_the_tap(
     page, judged
 ):
@@ -233,12 +171,17 @@ def test_checkpoint_not_reached_raises_the_lack_of_progress_and_reached_takes_it
     assert score(page).inner_text() != before
 
     page.get_by_role("button", name="Yes, reached").first.click()
-    expect(stepper.locator(".rj-n")).to_have_text("0")  # Yes moved on to stretch 2; it is open
-    page.get_by_role("button", name="Stretch 1").click()
-    expect(page.locator(".rj-tile-card .rj-stepper .rj-n").first).to_have_text("0")
-    expect(stepper.get_by_role("button", name="One more")).to_be_disabled()  # Yes made it final
-    expect(page.get_by_text("Final: the checkpoint was reached")).to_be_visible()
+    expect(stepper.locator(".rj-n")).to_have_text("0")  # Yes advanced to stretch 2
+    expect(page.locator(".rj-strip")).to_contain_text("Stretch 1 closed")
+    expect(page.get_by_role("listitem", name=re.compile("Stretch 2.*current"))).to_be_visible()
+    expect(page.get_by_role("button", name=re.compile("^Stretch "))).to_have_count(
+        0
+    )  # dots only show
     expect(score(page)).to_have_text(before)
+
+    page.locator(".rj-strip").get_by_role("button", name=re.compile("Undo")).click()
+    expect(stepper.locator(".rj-n")).to_have_text("3")  # back on stretch 1, answered No again
+    expect(page.locator(".rj-strip")).to_have_count(0)
 
 
 def test_under_an_at_least_rule_a_tap_moves_on_from_the_raised_number(page, judged):
@@ -427,9 +370,9 @@ def test_a_last_round_group_is_drawn_only_on_the_last_stretch(page, judged):
     drawn = page.evaluate(
         """() => {
           const bundle = JSON.parse(document.getElementById('judge-bundle').textContent);
-          const g = bundle.screen.groups.find((x) => x.show === 'last_round');
-          if (!g) return null;
+          const g = bundle.screen.groups.find((x) => x.id === 'sc_last');
           const rounds = RCJJudge.Model.rounds(bundle);
+          rounds.forEach((r, i) => { r.zone = i === rounds.length - 1; });  // the evacuation zone is in the last stretch
           const holder = document.createElement('div');
           holder.style.width = '1280px';
           document.body.prepend(holder);
@@ -452,7 +395,7 @@ def test_review_lists_what_was_placed_on_scoring_for_any_device(page, judged):
         """() => {
           const bundle = JSON.parse(document.getElementById('judge-bundle').textContent);
           const l = bundle.screen.layouts.scoring;
-          const g = bundle.screen.groups.find((x) => x.show !== 'last_round' && x.members.length);
+          const g = bundle.screen.groups.find((x) => x.id !== 'sc_last' && x.members.length);
           l.land = l.land.filter((t) => t.ref !== `g:${g.id}`);
           l.phone = [...(l.phone || []), { ref: `g:${g.id}`, x: 0, y: 40, w: 12, h: 2 }];
           const holder = document.createElement('div');
@@ -538,7 +481,8 @@ def test_a_tile_keeps_the_width_the_organizer_gave_it_on_a_phone_unless_its_neig
     widths = page.evaluate(
         """() => {
           const bundle = JSON.parse(document.getElementById('judge-bundle').textContent);
-          const g = bundle.screen.groups.find((x) => x.show === 'last_round');
+          const g = bundle.screen.groups.find((x) => x.id === 'sc_last');
+          RCJJudge.Model.rounds(bundle).forEach((r, i, all) => { r.zone = i === all.length - 1; });
           const arr = bundle.screen.layouts.scoring.phone;
           const at = (ref) => arr.find((t) => t.ref === ref);
           const clock = at('f:sc_clock'), runctl = at('f:sc_runctl'), last = at(`g:${g.id}`);

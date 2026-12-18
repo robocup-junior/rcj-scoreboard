@@ -1,0 +1,172 @@
+"""The judge screen designer's Flow tab (JavaScript): the Run flow and a group's flow drawn as graphs,
+wiring by "Connect to" and by dragging a port, deleting a link with its ✕, Save waiting for a Must fix,
+and "Select it" from the Blocks tab. What the server checks and compiles is tested beside the views
+(rescue/tests/test_judge_flow*.py)."""
+
+import re
+
+import pytest
+from django.conf import settings
+from django.test import Client
+from playwright.sync_api import expect
+
+from core.models import TournamentMembership
+from rescue.tests.factories import RescueMapFactory
+from rescue.tests.rules_helpers import stage_url
+from rescue.tests.views_helpers import _map_with_two_checkpoints, _member, _run_stage
+
+
+@pytest.fixture
+def designer(db, context, live_server, page):
+    stage = _run_stage()
+    RescueMapFactory(stage=stage, definition=_map_with_two_checkpoints())
+    client = Client()
+    client.force_login(_member(stage.league.tournament, TournamentMembership.Role.HOST))
+    cookie = client.cookies[settings.SESSION_COOKIE_NAME].value
+    context.add_cookies(
+        [{"name": settings.SESSION_COOKIE_NAME, "value": cookie, "url": live_server.url}]
+    )
+    page.goto(stage_url("rescue:stage_judge_screen", stage))
+    expect(page.locator("#jd-tab-flow")).to_be_visible()
+    return page
+
+
+def api(page, expression):
+    return page.evaluate(f"() => {{ const a = window.RCJDesigner.App.api; return {expression}; }}")
+
+
+def flow_tab(page):
+    page.locator("#jd-tab-flow").click()
+    panel = page.locator("#jd-panel-flow")
+    expect(panel.locator(".rg-node").first).to_be_visible()
+    return panel
+
+
+def pick_flow(panel, name):
+    panel.get_by_role("button", name=re.compile(name)).click()
+
+
+def node(panel, text):
+    return panel.locator(".rg-node").filter(has_text=text)
+
+
+def links(page, key="run"):
+    return api(page, f"a.doc().flows['{key}'].links.length")
+
+
+def test_the_run_flow_shows_the_groups_and_a_group_flow_its_rules_as_nodes(designer):
+    page = designer
+    panel = flow_tab(page)
+    expect(node(panel, "For each stretch of the route")).to_have_count(1)
+    expect(node(panel, "Show group Stretch")).to_have_count(1)
+    expect(node(panel, "Show group Evacuation zone")).to_have_count(1)
+
+    pick_flow(panel, "Group · Stretch")
+    expect(node(panel, "Checkpoint reached")).not_to_have_count(0)
+    expect(node(panel, "Raise")).to_have_count(1)
+    expect(node(panel, "Raise").get_by_text("Changes scores")).to_be_visible()
+    expect(
+        node(panel, "Advance to next stretch").get_by_text("no score effect", exact=False)
+    ).to_be_visible()
+
+
+def test_a_node_is_added_and_wired_with_connect_to_and_each_step_is_named_in_undo(designer):
+    page = designer
+    panel = flow_tab(page)
+    before = links(page)
+    panel.get_by_role("button", name="+ Clock running", exact=True).click()
+    expect(page.locator("#jd-undo")).to_contain_text("Add node")
+    panel.get_by_role("button", name="+ is / is not", exact=True).click()
+    expect(node(panel, "is Yes").last).to_be_visible()
+
+    node(panel, "Clock is running").locator(".rg-node-head").click()
+    new_cond = api(
+        page, "a.doc().flows.run.nodes.at(-1).id"
+    )  # the last made: not the zone's own "is Yes"
+    panel.locator("#fw-connect").select_option(value=new_cond)
+    expect(page.locator("#jd-undo")).to_contain_text("Connect")
+    assert links(page) == before + 1
+    page.locator("#jd-undo").click()
+    assert links(page) == before
+
+
+def test_a_port_dragged_onto_a_port_makes_a_link_and_its_x_deletes_it(designer):
+    page = designer
+    panel = flow_tab(page)
+    panel.get_by_role("button", name="+ Clock running", exact=True).click()
+    panel.get_by_role("button", name="+ is / is not", exact=True).click()
+    before = links(page)
+
+    source = node(panel, "Clock is running").locator(".rg-port-out .rg-dot")
+    target = node(panel, "is Yes").last.locator(".rg-port-in .rg-dot")
+    source.scroll_into_view_if_needed()
+    a, b = source.bounding_box(), target.bounding_box()
+    page.mouse.move(a["x"] + a["width"] / 2, a["y"] + a["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2, steps=8)
+    page.mouse.up()
+    assert links(page) == before + 1
+
+    x = panel.get_by_role("button", name=re.compile("Delete the link Clock is running")).first
+    box = x.bounding_box()
+    assert (
+        box["width"] >= 24 and box["height"] >= 24
+    )  # drawn small; its ::after makes it 44 px to touch
+    x.click()
+    assert links(page) == before
+    expect(page.locator("#jd-undo")).to_contain_text("Delete link")
+
+
+def test_save_waits_for_a_must_fix_and_the_checks_list_it(designer):
+    page = designer
+    panel = flow_tab(page)
+    panel.get_by_role("button", name="+ Loop over the map", exact=True).click()
+    panel.get_by_label("Until").select_option("never")  # a loop with no exit
+    save = page.locator("#jd-save")
+    expect(save).to_have_text(re.compile(r"Fix \d+ problems? to save"))
+    expect(save).to_be_disabled()
+    save.click(force=True)  # the button says why it waits: the click lists the problems
+    expect(page.locator("details[data-card=checks]")).to_have_attribute("open", "")
+    expect(page.locator("#jd-cards").get_by_text("no exit", exact=False)).to_be_visible()
+    problem = panel.locator(
+        ".rg-node.rg-invalid"
+    )  # the server's check is drawn on the node and in the inspector
+    expect(problem).to_have_count(1)
+    expect(problem).to_contain_text("no exit")
+    expect(panel.locator(".fw-insp .jd-err")).to_contain_text("no exit")
+
+    panel.get_by_label("Until").select_option("end")
+    expect(save).to_have_text("Save judge screen")
+    expect(save).to_be_enabled()
+
+
+def test_a_groups_repeat_is_read_from_the_run_flow_and_select_it_opens_the_node(designer):
+    page = designer
+    page.locator("#jd-tab-blocks").click()
+    row = page.locator("#jd-panel-blocks tr", has_text="Stretch").filter(
+        has_text="Once per stretch"
+    )
+    expect(row).to_have_count(1)
+    expect(row.get_by_text("from the Run flow")).to_be_visible()
+    expect(page.locator("#jd-panel-blocks select[data-f=g-repeat]")).to_have_count(0)
+    row.get_by_role("button", name="Select it").click()
+    expect(page.locator("#jd-tab-flow")).to_have_attribute("aria-selected", "true")
+    expect(page.locator("#jd-panel-flow .rg-node.is-selected")).to_contain_text(
+        "Show group Stretch"
+    )
+    assert page.url.endswith("#flow")
+
+
+def test_a_screen_button_can_be_hidden_until_a_flow_shows_it(designer):
+    page = designer
+    page.locator("#jd-tab-blocks").click()
+    panel = page.locator("#jd-panel-blocks")
+    panel.locator(".bk-main").get_by_role("button", name="+ New block").click()
+    inspector = panel.locator(".bk-insp")
+    inspector.get_by_label("Kind").select_option("button")
+    inspector.get_by_label("Label", exact=True).fill("Danger zone")
+    inspector.get_by_label("Hidden until a flow shows it").check()
+    inspector.get_by_role("button", name="Add block").click()
+    assert api(page, "a.doc().blocks.at(-1).kind") == "button"
+    assert api(page, "a.doc().blocks.at(-1).start_hidden") is True
+    assert api(page, "a.doc().blocks.at(-1).link") is None

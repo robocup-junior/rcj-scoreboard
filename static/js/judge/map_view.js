@@ -46,7 +46,7 @@
 
   function tileLabel(ctx, key, sum) {
     const [x, y, z] = tileOf(key);
-    const names = sum.rows.map(({ chip, row }) => M.rowName(ctx.b, chip, row)).join(", ");
+    const names = sum.rows.map(({ chip, row }) => M.rowName(ctx.b, chip, row)).join(", ") || "Tile";
     const where = `column ${x + 1}, row ${y + 1}${(ctx.map.floors || 1) > 1 ? `, floor ${z + 1}` : ""}`;
     const state = sum.lone ? (sum.done ? "scored" : "not scored") : badge(sum).join(", ") || "nothing yet";
     return `${names}, ${where}: ${state}${sum.lone ? ", tap to change" : ", tap to open"}`;
@@ -58,7 +58,7 @@
     const r = geo.rect(map, x, y);
     const sum = M.tileSummary(b, s, key);
     const all = sum.ticks > 0 && sum.done === sum.ticks;
-    const other = !!cur && sum.rows.every(({ row }) => row.round && row.round !== cur.id);
+    const other = !!cur && sum.rows.length > 0 && sum.rows.every(({ row }) => row.round && row.round !== cur.id);
     const open = s.selected_row === key;
     const cls = `rj-maptile${all ? " is-on" : ""}${other ? " is-other" : ""}${open ? " is-seltile" : ""}`;
     const pos = `left:${pct(r.l)};top:${pct(r.t)};width:${pct(r.w)};height:${pct(r.h)}`;
@@ -79,7 +79,7 @@
   function popup(ctx, sel) {
     const { b, s } = ctx;
     const sum = M.tileSummary(b, s, sel);
-    if (!sum.rows.length) return "";
+    if (!sum.rows.length && !sum.extra) return "";
     const [x, y, z] = tileOf(sel);
     const items = sum.rows.map(({ chip, row }) => {
       const st = M.rowState(b, s, row);
@@ -95,7 +95,7 @@
         return `<div class="rj-row rj-between"><span>${ctx.esc(n.label)}</span>${J.util.stepper(ctx, n.label, v, { min: n.min || 0, max: n.max == null ? null : n.max }, act, true)}</div>`;
       }).join("");
       return `<div class="rj-tile-row">${toggle}${steps}</div>`;
-    }).join("");
+    }).join("") + J.blocks.tileGroupsHtml(ctx, sel);
     const title = `Column ${x + 1}, row ${y + 1}${(ctx.map.floors || 1) > 1 ? `, floor ${z + 1}` : ""}`;
     return `<section class="rj-tilepop" role="dialog" aria-label="${ctx.esc(title)}" data-tile="${sel}"><div class="rj-row rj-between"><h3>${ctx.esc(title)}</h3>${ctx.btn(ctx, "Close", { a: "select-tile", id: "" }, "rj-link rj-secondary", { always: true })}</div>${items}</section>`;
   }
@@ -140,7 +140,9 @@
       layer = `${lines}${overlay}${designTiles(ctx, map, geo)}`;
     } else {
       const cur = M.round(b, s);
-      const keys = [...new Set(M.chipRows(b).map((x) => x.row.tile))].filter((k) => tileOf(k)[2] === z);
+      // A tile has a button when something is scored on it or a flow shows blocks on it (a blue tile's visits).
+      const flowed = Object.keys((map && map.tiles) || {}).filter((k) => J.Flow && J.Flow.tileGroups(b, s, k).length);
+      const keys = [...new Set([...M.chipRows(b).map((x) => x.row.tile), ...flowed])].filter((k) => tileOf(k)[2] === z);
       const png = ctx.run.urls.map_png;
       const img = png ? `<img class="rj-img" src="${ctx.esc(png)}${png.includes("?") ? "&" : "?"}floor=${z}" alt="The map${(map.floors || 1) > 1 ? `, floor ${z + 1}` : ""}" draggable="false">` : lines;
       layer = `${img}${overlay}${keys.map((k) => tileHtml(ctx, geo, map, k, cur)).join("")}`;

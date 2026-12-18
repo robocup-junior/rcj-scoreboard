@@ -18,7 +18,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import tournament_tz
-from rescue.judge import designer_state, screen
+from rescue.judge import designer_state, flows, screen
 from rescue.judge.models import RescueJudgeScreen
 from rescue.rules import rescore
 from rescue.rules.layout import check as layout_check
@@ -28,9 +28,6 @@ from rescue.rules.service import clock_node, rule_set_for
 
 CONTROL_ID = re.compile(r"[A-Za-z0-9_.-]{1,60}")
 MAX_CONTROLS = 60
-MAX_RULES = 40
-MAX_ACTIONS = 10
-OPS = ("advance", "add", "at_least", "set")
 STALE = "Someone saved after you opened it. Reload."
 
 
@@ -42,49 +39,27 @@ class Refused(Exception):
         self.message, self.status = message, status
 
 
-def _scalar(value):
-    return value if value is None or isinstance(value, (bool, int, float, str)) else None
-
-
-def _actions(raw, what: str) -> list[dict]:
-    if not isinstance(raw, list) or len(raw) > MAX_ACTIONS:
-        raise Refused(f"A rule of “{what}” is malformed.")
-    out = []
-    for a in raw:
-        if not isinstance(a, dict) or a.get("op") not in OPS:
-            raise Refused(f"A rule of “{what}” does something we do not know.")
-        action = {"op": a["op"]}
-        if a["op"] != "advance":
-            action["input"] = _scalar(a.get("input"))
-            if a.get("field") is not None:
-                action["field"] = _scalar(a["field"])
-            action["n" if a["op"] == "add" else "value"] = _scalar(
-                a.get("n" if a["op"] == "add" else "value")
-            )
-        out.append(action)
-    return out
-
-
-def _per_round(layout: dict) -> set[str]:
-    """The controls whose Yes/No block sits in a group repeated per stretch."""
-    repeated = {m for g in layout["groups"] if g["repeat"] == "stretch" for m in g["members"]}
+def _per_of(layout: dict) -> dict[str, str]:
+    """``{control id: "round" | "tile" | "run"}`` of the Yes/No blocks linked to a control: how often
+    the group they sit in is drawn, from the Run flow (:func:`rescue.judge.flows.per_of`)."""
     return {
-        b["link"]["control"]
+        b["link"]["control"]: flows.per_of(layout, b["id"])
         for b in layout["blocks"]
-        if b["id"] in repeated and b["link"] and "control" in b["link"]
+        if b["link"] and "control" in b["link"]
     }
 
 
 def clean_controls(posted, stored: dict, nodes: dict, layout: dict) -> dict:
-    """The rule set's controls as the designer posted them, cut down to what a browser may set: a
-    new question's label and every question's label and rules. What the rules own (``fills``,
-    ``closes_later``, an existing control's ``per``) is read from ``stored``; a new question is
-    asked per round when its block sits in a group repeated per stretch (``layout``), else per run.
-    Raises :class:`Refused` for a malformed one, a rule the evaluator cannot read, or the removal
+    """The rule set's controls (the Yes/No questions) as the designer posted them, cut down to what a
+    browser may set: a question's label. What the rules own (``fills``, ``closes_later``, an
+    existing question's ``per``) is read from ``stored``; a new question is asked per stretch, per
+    tile or per run as the group its block sits in is drawn (``layout``'s Run flow). A question's
+    rules are not posted: they live in the flows and are compiled into the rule set's score
+    rules, so ``when`` is always empty. Raises :class:`Refused` for a malformed one or the removal
     of a control the rules need."""
     if not isinstance(posted, dict) or len(posted) > MAX_CONTROLS:
         raise Refused("The questions of this judge screen are malformed.")
-    per_round = _per_round(layout)
+    per_of = _per_of(layout)
     out = {}
     for cid, raw in posted.items():
         if not isinstance(cid, str) or not CONTROL_ID.fullmatch(cid) or not isinstance(raw, dict):
@@ -92,36 +67,15 @@ def clean_controls(posted, stored: dict, nodes: dict, layout: dict) -> dict:
         label = raw.get("label")
         if not isinstance(label, str) or not label.strip() or len(label) > screen.LABEL_MAX:
             raise Refused("Give every question a label.")
-        rules = raw.get("when") or []
-        if not isinstance(rules, list) or len(rules) > MAX_RULES:
-            raise Refused(f"The rules of “{label}” are malformed.")
         old = stored.get(cid)
-        per = old.get("per") if old else ("round" if cid in per_round else "run")
-        if per == "run" and any(
-            a.get("field")
-            for r in rules
-            if isinstance(r, dict)
-            for a in (r["do"] if isinstance(r.get("do"), list) else [])
-            if isinstance(a, dict)
-        ):
-            raise Refused(
-                f"“{label}” is asked once per run, so its rules cannot change a field of a "
-                "round. Ask it per round, or change a count."
-            )
         out[cid] = {
             # a new question fills nothing; the rules own what an old one fills
             **(old or {"fills": None, "closes_later": False}),
             "label": label.strip(),
             "kind": "yesno",
-            "per": per,
-            "when": [
-                {"is": r.get("is"), "do": _actions(r.get("do"), label)}
-                for r in rules
-                if isinstance(r, dict) and isinstance(r.get("is"), bool)
-            ],
+            "per": old.get("per") if old else per_of.get(cid, "run"),
+            "when": [],
         }
-        if len(out[cid]["when"]) != len(rules):
-            raise Refused(f"A rule of “{label}” says when, but not for which answer.")
     for cid, old in stored.items():
         if cid not in out and (old.get("fills") or old.get("closes_later")):
             raise Refused(
@@ -139,10 +93,13 @@ def clean_controls(posted, stored: dict, nodes: dict, layout: dict) -> dict:
 class Draft:
     layout: dict  # a read screen
     controls: dict  # clean controls
+    score_rules: list | None = None  # what the flows compile to; None: they do not (yet)
 
 
-def read_draft(stage, payload: dict) -> Draft:
-    """The posted work as a :class:`Draft`, or :class:`Refused`."""
+def read_draft(stage, payload: dict, *, compile_rules: bool = False) -> Draft:
+    """The posted work as a :class:`Draft`, or :class:`Refused`. ``compile_rules`` (a Save) also turns
+    the flows' score actions into the rule set's score rules and refuses what cannot be; a preview
+    shows what it can."""
     targets = screen.targets_for(stage)
     posted = payload.get("layout")
     if isinstance(posted, dict) and posted.get("version") != screen.VERSION:
@@ -164,7 +121,22 @@ def read_draft(stage, payload: dict) -> Draft:
     for c in layout["chips"]:
         if c["link"] and not screen.fits(None, c["link"], targets):
             raise Refused(f"The map chip “{c['label']}” cannot show that.")
-    return Draft(layout, controls)
+    rules = _compile(layout, targets, strict=compile_rules)
+    return Draft(layout, controls, rules)
+
+
+def _compile(layout: dict, targets: screen.Targets, *, strict: bool) -> list | None:
+    """The score rules the flows of ``layout`` (read, linked here) compile to; None when they cannot
+    and ``strict`` is off."""
+    from rescue.judge import flow_rules
+
+    linked = screen.link(layout, targets)
+    try:
+        return flow_rules.compile(linked, targets)
+    except flow_rules.FlowError as error:
+        if strict:
+            raise Refused(str(error)) from error
+        return None
 
 
 def tokens(row: RescueJudgeScreen, rule_set: RescueRuleSet) -> dict:
@@ -229,15 +201,20 @@ def save(stage, payload: dict) -> Saved:
     _unusable_removals(stage, rule_set, [c for c in stored if c not in draft.controls])
     targets.controls = draft.controls
     layout = screen.link(draft.layout, targets)
-    must = [c for c in designer_state.checks(layout, targets) if c["level"] == "must"]
+    must = [
+        c for c in designer_state.checks(layout, targets, stage.stage_type) if c["level"] == "must"
+    ]
     if must:
         raise Refused(must[0]["text"] + " Fix it before saving.")
+    rules = _compile(layout, targets, strict=True)
     clock_changed = _clock_id(rule_set, row.layout) != _clock_id(rule_set, layout)
     rules_changed = False
-    if _rules_only(draft.controls) != _rules_only(stored):
+    if _rules_only(draft.controls) != _rules_only(stored) or _bare(rules) != _bare(
+        rule_set.effective_layout().get("score_rules")
+    ):
         before = version_hash(rule_set.definition, rule_set.layout)
         rule_set.layout = layout_model.canonical(
-            {**rule_set.effective_layout(), "controls": draft.controls}
+            {**rule_set.effective_layout(), "controls": draft.controls, "score_rules": rules}
         )
         rule_set.save(update_fields=["layout", "updated_at"])
         rules_changed = version_hash(rule_set.definition, rule_set.layout) != before
@@ -257,6 +234,11 @@ def _clock_id(rule_set, layout: dict) -> str | None:
     """The Time input the judge's seconds fill under ``layout``'s clock link."""
     link = (layout.get("clock") or {}).get("link") or {}
     return (clock_node(rule_set.definition, link.get("input")) or {}).get("id")
+
+
+def _bare(rules) -> list[dict]:
+    """Score rules without their ids (a rule's name is no part of what it scores)."""
+    return [{k: v for k, v in r.items() if k != "id"} for r in rules or []]
 
 
 def _rules_only(controls: dict) -> dict:

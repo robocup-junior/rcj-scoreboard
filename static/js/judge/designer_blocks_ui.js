@@ -1,4 +1,4 @@
-/* The judge screen designer, Blocks and Conditions tabs: the small pieces of HTML both draw with
+/* The judge screen designer, Blocks and Flow tabs: the small pieces of HTML both draw with
  * (fields, pills, option lists) and `paint`, which redraws a panel without taking the focus from the
  * field the organizer is typing in. */
 (function () {
@@ -8,8 +8,8 @@
 
   var PAGE = { start: "Start", scoring: "Scoring", review: "Review and sign" };
   var DEVICE = { land: "Tablet landscape", port: "Tablet portrait", phone: "Phone" };
-  var KIND = { checkbox: "Checkbox", counter: "Counter", yesno: "Yes/No question", list: "List", text: "Instruction text" };
-  var KIND_ORDER = ["checkbox", "counter", "yesno", "list", "text"];
+  var KIND = { checkbox: "Checkbox", counter: "Counter", yesno: "Yes/No question", list: "List", text: "Instruction text", button: "Screen button" };
+  var KIND_ORDER = ["checkbox", "counter", "yesno", "list", "button", "text"];
   var LEVEL = { must: ["danger", "Must fix"], todo: ["warn", "To do"], note: ["mute", "Note"] };
   var LABEL_MAX = 200; // screen.LABEL_MAX on the server
 

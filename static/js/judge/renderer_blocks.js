@@ -22,7 +22,8 @@
     return el.kind === "counter" ? 1 : el.kind === "list" ? [{ _s: 1 }, { _s: 1 }, { _s: 2 }] : undefined;
   }
   const value = (ctx, el, r) => (ctx.design ? sampleValue(el) : M.elementValue(ctx.b, ctx.s, el, r));
-  const act = (el, r, op) => ({ a: "el", id: el.id, op, round: r ? r.id : "" });
+  // The tap of a block: a stretch row is { round }, a tile row ({ id, tile: true }) is { tile }.
+  const act = (el, r, op) => (r && r.tile ? { a: "el", id: el.id, op, tile: r.id } : { a: "el", id: el.id, op, round: r ? r.id : "" });
 
   // Yes/No; after No the question of the "run ended here" control, if the rules have one.
   function yesnoBody(ctx, el, r, linked) {
@@ -98,8 +99,21 @@
   function elementBody(ctx, el, r) {
     const b = ctx.b;
     if (r === undefined) r = M.round(b, ctx.s);
-    const linked = ctx.design || !!M.elementPath(b, el, r) || el.kind === "text";
+    const F = J.Flow;
+    // What the flows say of this block now: hidden (not drawn; the designer draws it as a ghost), disabled.
+    const c = F ? F.cursor(b, ctx.s, r && r.tile ? { tile: r.id } : r ? { round: r } : {}) : null;
+    const st = F && el.kind !== "text" ? F.blockState(b, ctx.s, el.id, { ...c, now: ctx.nowMs() }) : { hidden: false, disabled: false };
+    if (st.hidden && !ctx.design) return "";
+    const body = elementHtml(ctx, el, r, st.disabled);
+    return st.hidden ? `<div class="rj-ghost">${body}<div class="rj-note">Hidden until a flow shows it</div></div>` : body;
+  }
+
+  function elementHtml(ctx, el, r, off) {
+    const b = ctx.b;
+    const linked = (ctx.design || !!M.elementPath(b, el, r) || el.kind === "text" || el.kind === "button") && !off;
     switch (el.kind) {
+      case "button":
+        return btn(ctx, esc(el.label), act(el, r, "press"), "rj-main rj-wide", { disabled: !linked });
       case "text":
         return `<p class="rj-text">${esc(el.label)}</p>`;
       case "counter":
@@ -119,15 +133,18 @@
   }
 
   // A template (the designer's library mode, D109) links nothing, so it is never flagged as unlinked.
-  const unlinked = (ctx, el) => !ctx.library && !el.link && el.kind !== "text";
+  const unlinked = (ctx, el) => !ctx.library && !el.link && el.kind !== "text" && el.kind !== "button";
   const note = (ctx, el) => (unlinked(ctx, el) ? `<div class="rj-note">Not linked: this block fills nothing.</div>` : "");
 
-  // --- the stretch heading and navigator of a group repeated per stretch --------------------------
+  // --- the stretch heading of a group repeated per stretch ----------------------------------------------
 
+  // With flows the dots only show where the judge is: a flow's advance and back move the stretch. A screen
+  // without flows keeps the old buttons (the dots and the arrows move the stretch).
   function stretchNav(ctx, g) {
     const { b, s } = ctx;
     const all = M.rounds(b);
     if (!all.length) return `<h3 class="rj-gh">${esc(g.label)}</h3>`;
+    const flows = !!J.Flow && J.Flow.has(b);
     const cur = M.round(b, s);
     const n = all.findIndex((r) => r.id === cur.id);
     const reach = Object.keys(b.controls).find((id) => b.controls[id].checkpoint);
@@ -138,32 +155,55 @@
     };
     const dots = all.map((r, i) => {
       const st = status(r);
-      const mark = st === "reached" ? "✓" : st === "not reached" ? "✕" : i + 1;
+      const mark = st === "reached" ? "✓" : st === "not reached" ? "✕" : flows && i < n ? "✓" : i + 1;
       const cls = `${i === n ? "is-cur" : ""} ${st === "reached" ? "is-yes" : st === "not reached" ? "is-no" : ""}`;
-      return btn(ctx, mark, { a: "round", id: r.id }, `rj-dot ${cls}`, { always: true, aria: `Stretch ${i + 1}${st ? ", checkpoint " + st : ""}${i === n ? ", current" : ""}` });
+      const name = `Stretch ${i + 1}${st ? ", checkpoint " + st : ""}${i === n ? ", current" : ""}`;
+      if (flows) return `<span class="rj-dot ${cls}" role="listitem" aria-label="${esc(name)}" ${i === n ? 'aria-current="step"' : ""}>${mark}</span>`;
+      return btn(ctx, mark, { a: "round", id: r.id }, `rj-dot ${cls}`, { always: true, aria: name });
     }).join("");
     const stuck = !ctx.design && ender && M.controlValue(s, ender, cur.id) === true;
     const tiles = cur.count != null ? `${cur.count} tile${cur.count === 1 ? "" : "s"}` : "";
     const where = M.isLastRound(b, cur) ? "from the last checkpoint" : `to checkpoint ${n + 1}`;
-    const prev = btn(ctx, "←", { a: "round", id: all[n - 1] ? all[n - 1].id : "" }, "rj-sq", { always: true, disabled: n === 0, aria: "Previous stretch" });
-    const next = btn(ctx, "→", { a: "round", id: all[n + 1] ? all[n + 1].id : "" }, "rj-sq", { always: true, disabled: n === all.length - 1 || stuck, aria: "Next stretch" });
-    return `<div class="rj-nav"><h3 class="rj-gh">${esc(g.label)} ${n + 1} of ${all.length}${ctx.design ? " " + pill("Scoring", "accent") : ""}</h3><div class="rj-navrow">${prev}<div class="rj-rounds" role="group" aria-label="Stretches">${dots}</div>${next}</div><div class="rj-note">${tiles ? `${tiles} ` : ""}${where}</div>${stuck ? `<div class="rj-banner is-bad">The run ended in this stretch. Press End of run.</div>` : ""}</div>`;
+    const zone = flows && cur.zone ? pill("holds the evacuation zone", "ok") : "";
+    const prev = flows ? "" : btn(ctx, "←", { a: "round", id: all[n - 1] ? all[n - 1].id : "" }, "rj-sq", { always: true, disabled: n === 0, aria: "Previous stretch" });
+    const next = flows ? "" : btn(ctx, "→", { a: "round", id: all[n + 1] ? all[n + 1].id : "" }, "rj-sq", { always: true, disabled: n === all.length - 1 || stuck, aria: "Next stretch" });
+    return `<div class="rj-nav"><h3 class="rj-gh">${esc(g.label)} ${n + 1} of ${all.length}${ctx.design ? " " + pill("Scoring", "accent") : ""}</h3><div class="rj-navrow">${prev}<div class="rj-rounds" role="${flows ? "list" : "group"}" aria-label="Stretches">${dots}</div>${next}</div><div class="rj-note">${tiles ? `${tiles} ` : ""}${where} ${zone}</div>${stuck ? `<div class="rj-banner is-bad">The run ended in this stretch. Press End of run.</div>` : ""}</div>`;
   }
 
   // --- tile bodies --------------------------------------------------------------------------------
 
-  const blockTile = (ctx, id) => {
-    const el = M.block(ctx.b, id);
-    return el ? `<div class="rj-el${unlinked(ctx, el) ? " is-unlinked" : ""}">${elementBody(ctx, el)}${note(ctx, el)}</div>` : "";
+  const wrap = (ctx, el, r) => {
+    const body = elementBody(ctx, el, r);
+    return body ? `<div class="rj-el${unlinked(ctx, el) ? " is-unlinked" : ""}">${body}${note(ctx, el)}</div>` : "";
   };
 
-  function groupTile(ctx, id) {
-    const g = M.group(ctx.b, id);
+  const blockTile = (ctx, id) => {
+    const el = M.block(ctx.b, id);
+    return el ? wrap(ctx, el) : "";
+  };
+
+  // A group's tile: the group the flows have switched it to (with the way back), under the heading for
+  // its repeat: the stretch, or the tile `tile` when it is drawn in a tile's list.
+  function groupTile(ctx, id, tile) {
+    const { b, s } = ctx;
+    const F = J.Flow;
+    const flows = !!F && F.has(b) && !ctx.design;
+    const shownId = flows ? F.drawnGroup(b, s, id, tile || null) : id;
+    const g = M.group(b, shownId);
     if (!g) return "";
-    const head = g.repeat === "stretch" ? stretchNav(ctx, g) : `<h3 class="rj-gh">${esc(g.label)}</h3>`;
-    const members = g.members.map((m) => M.block(ctx.b, m)).filter(Boolean);
-    return `${head}${members.map((el) => `<div class="rj-el${unlinked(ctx, el) ? " is-unlinked" : ""}">${elementBody(ctx, el)}${note(ctx, el)}</div>`).join("")}`;
+    const repeat = F ? F.repeatOf(b, g) : "once";
+    const r = repeat === "tile" ? (tile ? { id: tile, tile: true } : null) : M.round(b, s);
+    let head = `<h3 class="rj-gh">${esc(g.label)}</h3>`;
+    if (repeat === "stretch") head = stretchNav(ctx, g);
+    const switched = shownId !== id
+      ? `<div class="rj-banner rj-switched" role="status">Switched ${tile && ((s.flow || {}).switched || {})[F.switchKey(id, tile)] != null ? "this tile" : "the run"} to ${esc(g.label)} · ${btn(ctx, "Back", { a: "unswitch", slot: id, tile: tile || "" }, "rj-link rj-secondary", { aria: `Back to ${(M.group(b, id) || {}).label || id}` })}</div>`
+      : "";
+    const members = g.members.map((m) => M.block(b, m)).filter(Boolean);
+    return `${head}${switched}${members.map((el) => wrap(ctx, el, r)).join("")}`;
   }
 
-  J.blocks = { elementBody, blockTile, groupTile, unlinked };
+  // The groups a flow shows for the open tile `key`, for the tile's list on the map.
+  const tileGroupsHtml = (ctx, key) => (J.Flow ? J.Flow.tileGroups(ctx.b, ctx.s, key).map((t) => `<div class="rj-tilegroup">${groupTile(ctx, t.slot, key)}</div>`).join("") : "");
+
+  J.blocks = { elementBody, blockTile, groupTile, tileGroupsHtml, unlinked };
 })(window);

@@ -25,9 +25,10 @@ numbers on the way (:mod:`rescue.judge.controls`).
 from __future__ import annotations
 
 from core.rule_graph.catalogue import list_fields
+from rescue.elements.schema import effect
 from rescue.judge import controls as controls_module
 from rescue.judge.log import InvalidJudgeLog, bounds, field_bounds, number
-from rescue.judge.rows import Placed, line_stretches
+from rescue.judge.rows import Placed, line_stretches, maze_victims
 from rescue.maps import model as map_model
 from rescue.rules.layout.starter import INPUT_TYPES
 
@@ -46,11 +47,12 @@ def _container(value, kind):
 class _Reader:
     """One pass over the entries of one run."""
 
-    def __init__(self, layout, graph, definition, inputs, controls, entry):
-        self.layout, self.definition = layout, definition or {}
+    def __init__(self, layout, graph, definition, inputs, controls, entry, clock=None):
+        """``controls``: the answers (None: no entry is read, only the rows); ``clock``: ``(seconds,
+        Time input id or None, running)`` for the facts the score rules read."""
+        self.layout, self.definition, self.graph = layout, definition or {}, graph
         self.nodes = {n["id"]: n for n in graph["nodes"] if n.get("type") in INPUT_TYPES}
         self.inputs = inputs
-        self.effects = controls_module.derive(layout, controls or {})
         self.controls = controls or {}
         self.entry = entry
         self.placed = Placed(
@@ -58,12 +60,69 @@ class _Reader:
         )
         self._stretches = None
         self.lops: dict[str, int] = {}  # row id -> lack of progress, for the derived counts
+        self.effects = (
+            {}
+            if controls is None
+            else controls_module.derive(layout, self.controls, self._context(clock))
+        )
 
     @property
     def stretches(self):
         if self._stretches is None:
             self._stretches = line_stretches(self.definition, entry=self.entry)
         return self._stretches
+
+    def _context(self, clock) -> controls_module.FlowContext | None:
+        """The facts the layout's score rules read (None: it has none)."""
+        if not self.layout.get("score_rules"):
+            return None
+        seconds, clock_input, running = clock or (None, None, False)
+        context = controls_module.FlowContext(clock_running=running)
+        limits = [
+            bounds(n)[1]
+            for i, n in self.nodes.items()
+            if n["type"] == "time" and clock_input in (None, i)
+        ]
+        if seconds is not None and limits and limits[0] is not None:
+            context.time_left = max(limits[0] - seconds, 0)
+        doc = self.definition
+        if self.graph.get("league") == "line" and doc:
+            zone = map_model.evacuation_lop_index(doc) if map_model.has_zone(doc) else None
+            context.rounds = tuple(
+                controls_module.Round(r["id"], i == zone) for i, r in enumerate(self.stretches)
+            )
+            context.victims = sum(map_model.victim_counts(doc).values())
+        elif self.graph.get("league") == "maze" and doc:
+            context.victims = len(maze_victims(doc))
+            context.tiles = self._tile_facts()
+        context.entered = self._entered_tiles()
+        return context
+
+    def _tile_facts(self) -> dict[str, dict[str, str]]:
+        """Kind (black: a type the robot may not enter; blue) and linear / floating of every tile."""
+        types, kinds = self.placed.types, {}
+        for element in self.definition["elements"]:
+            kind = types[element["type"]]
+            tile = map_model.tile_key(element["tile"])
+            if effect(kind, "no_entry"):
+                kinds[tile] = "black"
+            elif (
+                element["type"] == "blue"
+            ):  # shortcut: the bundled Blue tile type's id, not its link
+                kinds.setdefault(tile, "blue")
+        return {
+            tile: {"kind": kinds.get(tile, "normal"), "linear": self.placed.tile_kind(tile)}
+            for tile in map(map_model.tile_key, map_model.maze_tiles(self.definition))
+        }
+
+    def _entered_tiles(self) -> tuple[str, ...]:
+        """The tiles the judge entered rows for: the rows of the map-read inputs in the log."""
+        tiles = {}
+        for node_id, raw in self.inputs.items():
+            if isinstance(raw, dict):
+                rows = {r["id"]: r["tile"] for r in self.placed.of_input(node_id) if r["tile"]}
+                tiles.update({rows[i]: None for i in raw if i in rows})
+        return tuple(tiles)
 
     def closed(self) -> set[str]:
         """The stretch rows after the one a ``closes_later`` control (*The run ended here*) is set
@@ -230,15 +289,24 @@ def build_values(
     clock: int | None = None,
     clock_input: str | None = None,
     controls: dict | None = None,
+    clock_running: bool = False,
     entry: bool = False,
 ) -> dict:
     """``{input node id: run value}`` for ``graph`` from the judge's ``inputs`` (log v2) on the
     normalized map ``definition`` (None: a league without a map), the ``clock`` seconds and the
-    ``controls`` values (the clock fills the Time input ``clock_input``, or every Time input the layout
+    ``controls`` values (``clock_running``: the clock is running, for the score rules; the clock fills the Time input ``clock_input``, or every Time input the layout
     has the clock enter when None). ``entry``: Line Entry (one ramp per run of ramp tiles). Inputs the layout
     has no entry for get no value (the graph scores them as nothing entered). Raises
     :class:`InvalidJudgeLog`."""
-    reader = _Reader(layout, graph, definition, inputs, controls, entry)
+    reader = _Reader(
+        layout,
+        graph,
+        definition,
+        inputs,
+        controls or {},
+        entry,
+        (clock, clock_input, clock_running),
+    )
     entries = layout.get("inputs") or {}
     if not isinstance(inputs, dict) or not inputs.keys() <= entries.keys() & reader.nodes.keys():
         raise InvalidJudgeLog

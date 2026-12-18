@@ -32,6 +32,14 @@
   // The stretch the judge is on: the first one the checkpoint question has not been answered for.
   const open = rounds.find((r) => !reach || M.controlValue(state, reach, r.id) == null);
   state.round = (open || rounds[rounds.length - 1] || {}).id || null;
+  // The flows' part of the state (the stretch, the groups a tile was switched to) is rebuilt from the log's events.
+  // A log with no flow events starts on the stretch found above; `flow.round` always holds the stretch, so
+  // an advance has a "from" to go back to.
+  function syncFlow() {
+    J.Flow.restore(state);
+    if (!state.flow.round && state.round) state.flow.round = state.round;
+  }
+  syncFlow();
   state.selected_row = null;
   state.floor = 0;
   state.signatures = run.signatures || {};
@@ -175,6 +183,7 @@
       toast("The captain's signature is on this run. Remove it first to change anything.");
       return false;
     }
+    state.ui.strip = null;
     events.apply(change, Object.assign({ review: page === "review" }, flags));
     refreshScore();
     return true;
@@ -198,7 +207,14 @@
 
   // The taps that change what the judge entered or what the page shows of it (Model.tap): the change is
   // logged, page state (stretch, open tile, floor) is set, a toast says what happened.
-  const ENTRY_TAPS = ["el", "clear-answer", "ended", "tile", "row", "row-step"];
+  const ENTRY_TAPS = ["el", "clear-answer", "ended", "tile", "row", "row-step", "unswitch"];
+  let stripTimer = null;
+  // "Stretch 1 closed · Undo": shown for a few seconds after a flow advances the stretch (Undo takes it back).
+  function showStrip(text) {
+    state.ui.strip = { text };
+    clearTimeout(stripTimer);
+    stripTimer = setTimeout(() => { state.ui.strip = null; draw(); }, 6000);
+  }
   function tapped(a) {
     const t = M.tap(bundle, state, a, page);
     if (!t) return false;
@@ -206,6 +222,7 @@
     if (t.set) Object.assign(state, t.set);
     const done = commit(t.change);
     if (done && t.toast) toast(t.toast);
+    if (done && t.strip) showStrip(t.strip);
     if (done && t.after) Object.assign(state, t.after);
     if (!done || t.after || !t.change) draw();
     return true;
@@ -292,6 +309,7 @@
     try {
       const result = await post(run.urls.unsign_captain);
       events.adopt(result.draft);
+      syncFlow();
       state.signatures = result.signatures;
       Object.assign(ui, { capAgrees: null, capComment: "", capCannot: false, capReason: "", capName: "", capTyped: false, capTypedText: "", capDrawn: false });
       J.pads.captain.clear();
@@ -317,6 +335,7 @@
     if (tapped(a)) return;
     switch (a.type) {
       case "undo":
+        state.ui.strip = null;
         if (scoringOpen() && !signed() && events.undo()) refreshScore();
         return;
       case "redo":

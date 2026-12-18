@@ -109,7 +109,11 @@ def test_a_presentation_save_stores_the_screen_and_makes_no_new_rule_version(cli
     assert rules.layout == {} and rules.current_version() == version
 
 
-def test_a_control_rule_that_changes_scores_goes_to_the_rule_set_and_asks_for_a_re_score(client):
+def flow_node(body, node, key="sc_stretch"):
+    return next(n for n in body["layout"]["flows"][key]["nodes"] if n["id"] == node)
+
+
+def test_a_score_action_in_a_flow_goes_to_the_rule_set_and_asks_for_a_re_score(client):
     stage = _run_stage()
     other = _run_stage(league=stage.league)
     rules = rule_set_for(stage)
@@ -117,9 +121,7 @@ def test_a_control_rule_that_changes_scores_goes_to_the_rule_set_and_asks_for_a_
     design = opened(client, stage)
     version = rules.current_version()
     body = save_body(design)
-    reached(body)["when"][1]["do"][0]["value"] = (
-        4  # No raises the stretch's lack of progress to at least 4, not 3
-    )
+    flow_node(body, "n5")["n"] = 4  # No raises the stretch's lack of progress to at least 4, not 3
     resp = post_json(client, stage, body).json()
     assert resp["scores_changed"] is True
     assert {s["name"] for s in resp["rescore"]} == {
@@ -127,17 +129,25 @@ def test_a_control_rule_that_changes_scores_goes_to_the_rule_set_and_asks_for_a_
     }
     assert all("/rules/rescore/" in s["url"] for s in resp["rescore"])
     rules.refresh_from_db()
-    assert rules.layout["controls"]["reached"]["when"][1]["do"][0]["value"] == 4
+    assert {r["value"] for r in rules.layout["score_rules"]} == {4}
+    assert rules.layout["controls"]["reached"]["when"] == []  # the rules live in the flows now
     assert rules.current_version() != version
+    stored = RescueJudgeScreen.objects.get(stage=stage).layout
+    assert (
+        stored["version"] == 3
+        and stored["flows"]["sc_stretch"] == body["layout"]["flows"]["sc_stretch"]
+    )
 
 
-def test_an_advance_only_rule_or_a_label_is_cosmetic_and_makes_no_new_rule_version(client):
+def test_a_screen_action_or_a_label_is_cosmetic_and_makes_no_new_rule_version(client):
     stage = _run_stage()
     rules = rule_set_for(stage)
     design = opened(client, stage)
     version = rules.current_version()
     body = save_body(design)
-    reached(body)["when"][0]["do"] = []  # Yes no longer advances
+    flow = body["layout"]["flows"]["sc_stretch"]  # Yes no longer advances
+    flow["nodes"] = [n for n in flow["nodes"] if n["id"] != "n4"]
+    flow["links"] = [link for link in flow["links"] if link["to"] != "n4"]
     reached(body)["label"] = "Checkpoint passed"
     resp = post_json(client, stage, body).json()
     assert resp["scores_changed"] is False and resp["rescore"] == []
@@ -198,16 +208,18 @@ def test_a_save_over_a_newer_one_is_refused(client):
             "cannot be linked",
         ),
         (lambda b: labelled(b, "reached").update(enter="checkbox"), "Yes and No buttons"),
+        (lambda b: flow_node(b, "n5").update(n="many"), "whole number"),
+        (lambda b: flow_node(b, "n5").update(tgt=None), "needs a target"),
+        (lambda b: flow_node(b, "n5").update(tgt="i:nope"), "needs a target"),
         (
-            lambda b: reached(b)["when"][1]["do"].append({"op": "add", "input": "nope", "n": 1}),
-            "not in the rules",
+            lambda b: flow_node(b, "n5").update(tgt="b:reached"),
+            "linked to no rule input",
         ),
-        (
-            lambda b: reached(b)["when"][1]["do"][0].update(value="many"),
-            "whole number",
-        ),
+        (lambda b: flow_node(b, "n1").update(block="in_stretches.lop"), "has no answer to read"),
+        (lambda b: flow_node(b, "n1").update(block=None), "Pick a block"),
+        (lambda b: flow_node(b, "r1", "run").update(until="never"), "no exit"),
+        (lambda b: b["layout"]["flows"].update(sc_stretch={"nodes": 5}), "malformed"),
         (lambda b: b["controls"].pop("ended"), "needed by the rules"),
-        (lambda b: reached(b)["when"][1].update(do=5), "malformed"),
         (lambda b: b["layout"].update(version=1), "reload the page"),
     ],
 )
@@ -302,16 +314,14 @@ def test_a_new_question_is_per_round_when_its_block_is_in_a_group_repeated_per_s
             "link": {"control": "asked"},
         }
     )
-    body["layout"]["groups"].append(
-        {
-            "id": "every",
-            "label": "Every stretch",
-            "members": ["asked"],
-            "repeat": "stretch",
-            "show": "always",
-        }
-    )
-    body["controls"]["asked"] = {"label": "Asked", "kind": "yesno", "per": "run", "when": []}
+    body["layout"]["groups"].append({"id": "every", "label": "Every stretch", "members": ["asked"]})
+    run = body["layout"]["flows"]["run"]
+    run["nodes"] += [
+        {"id": "x1", "type": "loop", "x": 0, "y": 500, "over": "stretches", "until": "end"},
+        {"id": "x2", "type": "act", "x": 235, "y": 500, "do": "show", "tgt": "g:every"},
+    ]
+    run["links"].append({"from": "x1", "to": "x2"})
+    body["controls"]["asked"] = {"label": "Asked", "kind": "yesno", "per": "run"}
     body["controls"]["reached"]["per"] = "run"  # an existing question keeps what it has
     resp = post_json(client, stage, body)
     assert resp.status_code == 200, resp.json()
@@ -361,23 +371,6 @@ def test_a_block_placed_on_some_devices_only_is_a_note_in_the_checks(client):
 def design_count(stage):
     """The To dos of the stored screen: a Note is not one."""
     return screen.todos_for(stage).count
-
-
-def test_a_rule_of_a_per_run_question_cannot_change_a_field_of_a_round(client):
-    stage = _run_stage()
-    design = opened(client, stage)
-    body = save_body(design)
-    body["controls"]["asked_once"] = {
-        "label": "Asked once",
-        "kind": "yesno",
-        "per": "run",
-        "when": [
-            {"is": True, "do": [{"op": "add", "input": "in_stretches", "field": "lop", "n": 1}]}
-        ],
-    }
-    resp = post_json(client, stage, body)
-    assert resp.status_code == 400 and "once per run" in resp.json()["error"]
-    assert all(t["per_round_only"] == bool(t["field"]) for t in design["rule_targets"])
 
 
 def test_a_request_nested_too_deep_to_read_is_a_refusal_not_a_crash(client):

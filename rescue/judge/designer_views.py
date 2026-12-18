@@ -165,7 +165,12 @@ class StageJudgeScreenDataView(TournamentLockedPostMixin, _StageMixin, View):
                 draft = designer_save.read_draft(stage, payload)
                 return JsonResponse(
                     designer_state.state(
-                        stage, {"layout": draft.layout, "controls": draft.controls}
+                        stage,
+                        {
+                            "layout": draft.layout,
+                            "controls": draft.controls,
+                            "score_rules": draft.score_rules,
+                        },
                     )
                 )
         except designer_save.Refused as refused:

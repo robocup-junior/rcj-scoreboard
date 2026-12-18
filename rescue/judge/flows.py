@@ -1,0 +1,330 @@
+"""The flows of a judge screen (version 3): the *Run flow*, which decides when each group shows and how
+often it repeats, and one flow per group, which says what its blocks do (show or hide a block, switch
+the tile to another group, advance to the next stretch, change a score).
+
+A flow is ``{"nodes": [node], "links": [{"from", "to"}]}``; a node ``{"id", "type", "x", "y", ...}``:
+
+* ``loop`` (Run flow): ``over`` ``stretches`` | ``tiles`` | ``once``, ``until`` ``end`` | ``sign`` | ``never``;
+* ``src``: ``key`` (:data:`SOURCES`); ``answer`` also names a ``block``;
+* ``cond``: ``op`` ``is`` | ``isnot`` and ``val``; ``cmp``: ``op`` and ``n``; ``and``, ``or``, ``not``;
+* ``act``: ``do`` (:data:`ACTS`), ``tgt`` (``b:<block>``, ``g:<group>`` or ``i:<input>[.<field>]``),
+  ``scope`` ``stretch`` | ``tile`` | ``run`` and ``n``.
+
+Wiring: source -> condition or comparison -> and / or / not -> action; a loop feeds an action. An action runs
+when *any* of its inputs is true; a loop is always true. This module holds the shape, the walk from an
+action back to its loop and what it gives (:func:`repeat_of`); the Checks are in :mod:`rescue.judge.flow_checks`.
+"""
+
+from __future__ import annotations
+
+RUN = "run"
+NODE_TYPES = ("loop", "src", "cond", "cmp", "and", "or", "not", "act")
+OVERS = ("stretches", "tiles", "once")
+UNTILS = ("end", "sign", "never")
+OPS_IS = ("is", "isnot")
+OPS_CMP = ("<", "≤", "=", "≥", ">")
+ACTS = (
+    "show",
+    "hide",
+    "enable",
+    "disable",
+    "switch",
+    "advance",
+    "back",
+    "set",
+    "add",
+    "raise",
+)
+SCORE_ACTS = ("set", "add", "raise")
+EVENT_ACTS = ("advance", "back", "switch")
+SCOPES = ("stretch", "tile", "run")
+YES_NO = [["yes", "Yes"], ["no", "No"]]
+#: What a flow may read (the prototype's ``SRC``): ``type`` is ``enum`` (a condition: *is* / *is not* one of
+#: ``options``) or ``num`` (a comparison).
+SOURCES = {
+    "answer": {"label": "Block answer", "type": "enum", "options": YES_NO, "cat": "Block"},
+    "m_kind": {
+        "label": "This tile's kind",
+        "type": "enum",
+        "options": [["normal", "Normal tile"], ["blue", "Blue tile"], ["black", "Black tile"]],
+        "cat": "Map fact (from the map)",
+    },
+    "m_zone": {
+        "label": "This stretch holds the evacuation zone",
+        "type": "enum",
+        "options": YES_NO,
+        "cat": "Map fact (from the map)",
+    },
+    "m_victims": {
+        "label": "Number of victims on the map",
+        "type": "num",
+        "cat": "Map fact (from the map)",
+    },
+    "m_linear": {
+        "label": "Tile is linear or floating",
+        "type": "enum",
+        "options": [["linear", "Linear"], ["floating", "Floating"]],
+        "cat": "Map fact (from the map)",
+    },
+    "r_clock": {"label": "Clock is running", "type": "enum", "options": YES_NO, "cat": "Run fact"},
+    "r_left": {"label": "Time left (seconds)", "type": "num", "cat": "Run fact"},
+    "r_round": {"label": "Round number", "type": "num", "cat": "Run fact"},
+    "r_last": {
+        "label": "This is the last stretch",
+        "type": "enum",
+        "options": YES_NO,
+        "cat": "Run fact",
+    },
+}
+MAX_NODES, MAX_LINKS = 200, 400
+#: A group's repeat by the loop its Run flow action hangs on.
+REPEAT_OF_LOOP = {"stretches": "stretch", "tiles": "tile", "once": "once"}
+
+
+def sources_json() -> dict:
+    """:data:`SOURCES` as the designer reads it: ``{key: {label, type, options?, cat}}``."""
+    return {k: dict(v) for k, v in SOURCES.items()}
+
+
+def empty_flow() -> dict:
+    return {"nodes": [], "links": []}
+
+
+def _int(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _whole(value):
+    """``value`` as a whole number when it is one (a number or its digits), else None."""
+    if _int(value):
+        return value
+    if isinstance(value, str) and value.strip().lstrip("-").isdigit():
+        return int(value)
+    return None
+
+
+def _node(n: dict) -> dict:
+    """The canonical node: only the fields its type has."""
+    out = {"id": n["id"], "type": n["type"], "x": n.get("x", 0), "y": n.get("y", 0)}
+    match n["type"]:
+        case "loop":
+            out |= {"over": n["over"], "until": n["until"]}
+        case "src":
+            out["key"] = n["key"]
+            if n["key"] == "answer":
+                out["block"] = n.get("block") or None
+        case "cond":
+            out |= {"op": n["op"], "val": n.get("val")}
+        case "cmp":
+            out |= {"op": n["op"], "n": _whole(n.get("n"))}
+        case "act":
+            out["do"] = n["do"]
+            out["tgt"] = n.get("tgt") or None
+            if n["do"] in SCORE_ACTS or n["do"] == "switch":
+                out["scope"] = n.get("scope") or None
+            if n["do"] in SCORE_ACTS:
+                out["n"] = _whole(n.get("n"))
+    return out
+
+
+def canonical(flows, group_ids) -> dict:
+    """``flows`` with a flow for the Run flow and each of ``group_ids`` (in that order), each node
+    holding only its fields; a flow of a group that is gone is dropped. Meant for flows
+    :func:`problem` accepts."""
+    flows = flows if isinstance(flows, dict) else {}
+    out = {}
+    for key in (RUN, *group_ids):
+        flow = flows.get(key) or empty_flow()
+        out[key] = {
+            "nodes": [_node(n) for n in flow.get("nodes", [])],
+            "links": [{"from": link["from"], "to": link["to"]} for link in flow.get("links", [])],
+        }
+    return out
+
+
+def problem(flows, group_ids) -> str | None:
+    """Why ``flows`` is not a usable set of flows (a plain sentence), or None. What a flow means
+    (a missing target, a loop with no exit) is for the Checks: this refuses only what cannot be
+    stored."""
+    if flows is None:
+        return None
+    if not isinstance(flows, dict):
+        return "The flows of the judge screen are malformed."
+    for key, flow in flows.items():
+        if key != RUN and key not in group_ids:
+            continue  # the flow of a group that is gone: dropped
+        if found := _flow_problem(key, flow):
+            return found
+    return None
+
+
+def _flow_problem(key: str, flow) -> str | None:
+    where = "The Run flow" if key == RUN else f"The flow of the group “{key}”"
+    if (
+        not isinstance(flow, dict)
+        or not isinstance(flow.get("nodes", []), list)
+        or not isinstance(flow.get("links", []), list)
+    ):
+        return f"{where} is malformed."
+    nodes, links = flow.get("nodes", []), flow.get("links", [])
+    if len(nodes) > MAX_NODES or len(links) > MAX_LINKS:
+        return f"{where} is too big (at most {MAX_NODES} nodes and {MAX_LINKS} links)."
+    ids = set()
+    for n in nodes:
+        if not isinstance(n, dict) or not isinstance(n.get("id"), str) or not n["id"]:
+            return f"{where} has a node with no id."
+        if n["id"] in ids:
+            return f"{where} has two nodes called “{n['id']}”."
+        ids.add(n["id"])
+        if found := _node_problem(n, where):
+            return found
+    seen = set()
+    for link in links:
+        if not isinstance(link, dict) or not {link.get("from"), link.get("to")} <= ids:
+            return f"{where} has a link between nodes that do not exist."
+        if link["from"] == link["to"]:
+            return f"{where} has a node linked to itself."
+        if (link["from"], link["to"]) in seen:
+            return f"{where} has the same link twice."
+        seen.add((link["from"], link["to"]))
+    return None
+
+
+def _node_problem(n: dict, where: str) -> str | None:
+    name = f"The node “{n['id']}” of {where[0].lower()}{where[1:]}"
+    if n.get("type") not in NODE_TYPES:
+        return f"{name} is of a type we do not know."
+    for axis in ("x", "y"):
+        if axis in n and not _int(n[axis]):
+            return f"{name} has a position that is not a number."
+    ok = True
+    match n["type"]:
+        case "loop":
+            ok = n.get("over") in OVERS and n.get("until") in UNTILS
+        case "src":
+            ok = n.get("key") in SOURCES and (n.get("block") is None or isinstance(n["block"], str))
+        case "cond":
+            ok = n.get("op") in OPS_IS and (n.get("val") is None or isinstance(n["val"], str))
+        case "cmp":
+            ok = n.get("op") in OPS_CMP and (
+                n.get("n") is None or _whole(n["n"]) is not None or isinstance(n["n"], str)
+            )
+        case "act":
+            ok = (
+                n.get("do") in ACTS
+                and (n.get("tgt") is None or isinstance(n["tgt"], str))
+                and n.get("scope") in (None, *SCOPES)
+                and (n.get("n") is None or isinstance(n["n"], (int, str)))
+                and not isinstance(n.get("n"), bool)
+            )
+    return None if ok else f"{name} is malformed."
+
+
+# --- walking a flow -----------------------------------------------------------------------------
+
+
+def ins(flow: dict, node_id: str) -> list[dict]:
+    """The nodes that feed ``node_id``."""
+    by_id = {n["id"]: n for n in flow["nodes"]}
+    return [by_id[link["from"]] for link in flow["links"] if link["to"] == node_id]
+
+
+def up_loop(flow: dict, node_id: str, seen: set | None = None) -> dict | None:
+    """The loop upstream of ``node_id`` (the first found, walking its inputs back), or None."""
+    seen = seen if seen is not None else set()
+    if node_id in seen:
+        return None
+    seen.add(node_id)
+    for n in ins(flow, node_id):
+        if n["type"] == "loop":
+            return n
+        if found := up_loop(flow, n["id"], seen):
+            return found
+    return None
+
+
+def acts(flow: dict, do: str | None = None, tgt: str | None = None) -> list[dict]:
+    return [
+        n
+        for n in flow["nodes"]
+        if n["type"] == "act" and (do is None or n["do"] == do) and (tgt is None or n["tgt"] == tgt)
+    ]
+
+
+def placed_groups(doc: dict) -> set[str]:
+    """The groups with a tile on some page and device."""
+    return {
+        t["ref"][2:]
+        for devices in doc["layouts"].values()
+        for tiles in devices.values()
+        for t in tiles
+        if t["ref"].startswith("g:")
+    }
+
+
+def root_slot(doc: dict, group_id: str, depth: int = 0) -> str:
+    """The group whose tile ``group_id`` is drawn in: itself when it has a tile, else the group
+    whose flow switches to it (a group reached only by a switch takes its place)."""
+    if group_id in placed_groups(doc) or depth > 6:
+        return group_id
+    for key, flow in doc["flows"].items():
+        if key != RUN and acts(flow, "switch", f"g:{group_id}"):
+            return root_slot(doc, key, depth + 1)
+    return group_id
+
+
+def run_shows(doc: dict, group_id: str) -> list[dict]:
+    """The Run flow's connected ``show`` actions for the group."""
+    run = doc["flows"][RUN]
+    return [a for a in acts(run, "show", f"g:{group_id}") if ins(run, a["id"])]
+
+
+def repeat_of(doc: dict, group_id: str) -> str | None:
+    """How often the Run flow draws the group: ``stretch`` (once per stretch), ``tile`` (once per
+    tile the judge opens), ``once``, or None when nothing in the Run flow shows it. A group shown by
+    several actions takes the loop of the first one that hangs on a loop; a group shown by a condition
+    alone (the evacuation zone) is drawn once. A group drawn in another group's tile (a switch)
+    repeats as that group does."""
+    slot = root_slot(doc, group_id)
+    shows = run_shows(doc, slot)
+    if not shows:
+        return None
+    run = doc["flows"][RUN]
+    for act in shows:
+        if loop := up_loop(run, act["id"]):
+            return REPEAT_OF_LOOP[loop["over"]]
+    return "once"
+
+
+def repeats(doc: dict) -> dict[str, str | None]:
+    """:func:`repeat_of` of every group."""
+    return {g["id"]: repeat_of(doc, g["id"]) for g in doc["groups"]}
+
+
+def shown_groups(doc: dict) -> set[str]:
+    """The groups some connected Run flow action shows, and those reached from them by a switch."""
+    run = doc["flows"][RUN]
+    shown = {
+        a["tgt"][2:]
+        for a in acts(run, "show")
+        if (a["tgt"] or "")[:2] == "g:" and ins(run, a["id"])
+    }
+    grew = True
+    while grew:
+        grew = False
+        for key in list(shown):
+            for a in acts(doc["flows"].get(key) or empty_flow(), "switch"):
+                to = (a["tgt"] or "")[2:] if (a["tgt"] or "")[:2] == "g:" else None
+                if to and to not in shown:
+                    shown.add(to)
+                    grew = True
+    return shown
+
+
+def per_of(doc: dict, block_id: str) -> str:
+    """How a Yes/No question's answer is kept for the block: ``round`` (per stretch), ``tile`` or
+    ``run``, from the group it sits in."""
+    for g in doc["groups"]:
+        if block_id in g["members"]:
+            return {"stretch": "round", "tile": "tile"}.get(repeat_of(doc, g["id"]), "run")
+    return "run"
