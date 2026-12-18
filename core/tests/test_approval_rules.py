@@ -143,10 +143,14 @@ def test_a_veto_on_a_held_application_keeps_which_side_held_it():
 
 def test_a_hold_that_has_run_out_takes_no_veto():
     # Accepted once the hold check runs (``expire_holds``), which may come minutes later.
+    intl = frozenset({INTL})
     for until in (NOW, NOW - datetime.timedelta(minutes=1)):
         expired = _person(S.HELD, held=LOCAL, hold_until=until)
         with pytest.raises(Refused, match="hold has run out"):
-            _plan(expired, A.VETO, mode=INTERNATIONAL, sides=frozenset({INTL}))
+            _plan(expired, A.VETO, mode=INTERNATIONAL, sides=intl, runs_out=lambda: True)
+        # One the hold check leaves Held can only be rejected by a veto.
+        move = _plan(expired, A.VETO, mode=INTERNATIONAL, sides=intl, runs_out=lambda: False)
+        assert move.status == S.DECLINED
 
 
 def test_a_decided_application_takes_no_further_approval_or_veto():
@@ -372,19 +376,48 @@ class TestInternationalDecisions:
         assert list(steps) == [(A.APPROVE, LOCAL), (A.CONFIRM, INTL)]
         assert OutboundEmail.objects.filter(to_email=person.email).count() == 1
 
-    def test_a_veto_after_the_hold_ran_out_is_refused_with_a_message(self, host_client, tournament):
-        committee = make_caller("soccer.committee", tournament)
-        person = make_applicant(tournament=tournament)
-        _decide(host_client, tournament, person, "hold")
+    def _ran_out(self, host_client, tournament, person, helper):
+        """``person`` held by the host with ``helper`` picked, the hold ended a minute ago."""
+        _decide(host_client, tournament, person, "hold", roles_shown="1", roles=[helper.pk])
         person.refresh_from_db()
         person.hold_until = timezone.now() - datetime.timedelta(minutes=1)
         person.save(update_fields=["hold_until"])
+
+    def test_a_veto_after_the_hold_ran_out_is_refused_with_a_message(self, host_client, tournament):
+        committee = make_caller("soccer.committee", tournament)
+        person = make_applicant(tournament=tournament)
+        self._ran_out(host_client, tournament, person, RoleFactory(tournament=tournament))
+        person.refresh_from_db()
 
         response = _decide(_client(committee), tournament, person, "decline")
         assert "hold has run out" in _said(response)
         person.refresh_from_db()
         assert (person.status, person.held_side) == (S.HELD, LOCAL)
         assert not person.application_decisions.filter(action=A.VETO).exists()
+
+    @pytest.mark.parametrize("stuck", ["no approve step", "roles deleted", "deactivated"])
+    def test_a_hold_the_hold_check_leaves_held_still_takes_a_veto_after_it_ran_out(
+        self, host_client, tournament, stuck
+    ):
+        # ``expire_holds`` never accepts these, so a veto is the only way to reject them.
+        committee = make_caller("soccer.committee", tournament)
+        person = make_applicant(tournament=tournament)
+        helper = RoleFactory(tournament=tournament)
+        self._ran_out(host_client, tournament, person, helper)
+        if stuck == "no approve step":
+            person.application_decisions.filter(action=A.APPROVE).delete()
+        elif stuck == "roles deleted":
+            helper.delete()
+        else:
+            person.user.is_active = False
+            person.user.save(update_fields=["is_active"])
+        person.refresh_from_db()
+
+        response = _decide(_client(committee), tournament, person, "decline")
+        assert "hold has run out" not in _said(response)
+        person.refresh_from_db()
+        assert person.status == S.DECLINED
+        assert person.application_decisions.filter(action=A.VETO).exists()
 
     def test_a_confirmer_keeps_the_roles_of_the_hold_though_she_cannot_give_them(
         self, host, host_client, tournament
