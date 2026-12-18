@@ -559,8 +559,18 @@ def test_the_sync_posted_for_a_group_adds_and_refreshes_there_and_the_page_says_
     assert mine(stage).filter(name="Gate").exists()
     assert not mine(stage).filter(source=other).exists()  # Other was not asked for
     assert mine(stage).get(name="Ramp").document["colour"] != "#222222"  # nor Line common
+    per_type = LogEntry.objects.filter(content_type__model="rescueelementtype")
+    summaries = LogEntry.objects.filter(changes__has_key="element types")
+    types_before, summaries_before = per_type.count(), summaries.count()
     client.post(page, {"action": "sync", "group": "Line common"})
     assert mine(stage).get(name="Ramp").document["colour"] == "#222222"
+    assert summaries.count() == summaries_before + 1  # one entry per sync, not one per type
+    assert per_type.count() == types_before
+    done = client.post(page, {"action": "sync", "group": "Line common"}, follow=True)
+    assert "match the site library" in str(
+        list(done.context["messages"])[-1]
+    )  # the earlier posts left theirs
+    assert summaries.count() == summaries_before + 1  # nothing to do, nothing written
     assert "match the site library" in client.get(page, {"group": "Mine"}).context["plan_text"]
     # only a copy changed here differs: nothing to do, and the page does not say it matches
     ramp = mine(stage).get(name="Ramp")

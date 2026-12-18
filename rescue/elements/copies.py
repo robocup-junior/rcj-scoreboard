@@ -8,11 +8,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from auditlog.context import disable_auditlog
+from auditlog.models import LogEntry
 from django.db import transaction
 
+from core.activity.audit import log_change
 from rescue.elements import library
 from rescue.elements.schema import content_hash, validate_type
 from rescue.models import RescueElementType
+from rescue.rules.models import RescueStageRules
 
 
 def rows(stage):
@@ -114,15 +118,28 @@ def plan(stage, groups=None) -> Plan:
 
 
 @transaction.atomic
-def apply(stage, groups=None) -> Plan:
+def apply(stage, groups=None, *, actor=None) -> str:
     """Carry out :func:`plan`: add the missing types and bring the unchanged copies up to date. A
-    copy changed here keeps its edits. Returns the plan."""
+    copy changed here keeps its edits. Writes one summary entry for the stage's rules (as the stage's
+    tiles do) in place of one per type; returns the sentence for the page."""
     done = plan(stage, groups)
-    for site in done.add:
-        copy_one(site, stage)
-    for copy in done.refresh:
-        update_from_library(copy)
-    return done
+    with disable_auditlog():
+        for site in done.add:
+            copy_one(site, stage)
+        for copy in done.refresh:
+            update_from_library(copy)
+    text = f"{len(done.add)} added, {len(done.refresh)} updated" + (
+        f", {len(done.kept)} kept with their edits" if done.kept else ""
+    )
+    link = RescueStageRules.objects.filter(stage=stage).first()
+    if link is not None and (done.add or done.refresh):
+        log_change(
+            link,
+            action=LogEntry.Action.UPDATE,
+            actor=actor,
+            changes={"element types": ["", f"Update from the site library: {text}"]},
+        )
+    return text + "."
 
 
 def copy_group(stage, group: str) -> list[RescueElementType]:
@@ -139,7 +156,9 @@ def provision(stage) -> int:
     if stage.stage_type not in library.LEAGUES or rows(stage).exists():
         return 0
     library.ensure_loaded(stage.stage_type)
-    return len(apply(stage).add)
+    made = len(plan(stage).add)
+    apply(stage)
+    return made
 
 
 def update_from_library(copy: RescueElementType) -> None:

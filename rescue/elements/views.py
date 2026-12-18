@@ -370,13 +370,16 @@ class StageElementTypesView(StageElementMixin, TemplateView):
             return back
         if action == "sync":
             groups = request.POST.getlist("group") or None
-            done = copies.apply(stage, groups)
+            found = copies.plan(stage, groups)
+            if not found:
+                messages.info(
+                    request,
+                    update_plan_text(found.add, found.refresh, found.kept, "type", _picked(groups)),
+                )
+                return back
+            text = copies.apply(stage, groups, actor=request.user)
             messages.success(
-                request,
-                f"Updated this stage from the site library: {len(done.add)} added, "
-                f"{len(done.refresh)} updated"
-                + (f", {len(done.kept)} kept with their edits" if done.kept else "")
-                + ". Maps were not changed.",
+                request, f"Updated this stage from the site library: {text} Maps were not changed."
             )
             return back
         if action not in ("update", "copy", "delete"):
