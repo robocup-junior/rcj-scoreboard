@@ -113,9 +113,13 @@
 
   function tileGroups(ctx) {
     const { b } = ctx;
-    const land = ((b.screen.layouts.scoring || {}).land || []).slice().sort((p, q) => p.y - q.y || p.x - q.x);
+    // Every block or group placed on Scoring for any device, landscape order first.
+    const all = (b.screen.layouts || {}).scoring || {};
+    const seen = new Set();
+    const placed = ["land", "port", "phone"].flatMap((d) => (all[d] || []).slice().sort((p, q) => p.y - q.y || p.x - q.x))
+      .filter((t) => !seen.has(t.ref) && seen.add(t.ref));
     const out = [];
-    land.forEach((t) => {
+    placed.forEach((t) => {
       const [kind, id] = [t.ref.slice(0, 1), t.ref.slice(2)];
       if (kind === "g") {
         const g = M.group(b, id);

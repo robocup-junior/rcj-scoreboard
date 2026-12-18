@@ -50,9 +50,25 @@
 
   // The server decides a new question's `per` from where its block sits (clean_controls) and keeps an old one's:
   // its last answer is the truth, ours is a guess until it comes.
+  function servedOf(ctx, r) { return (r.cid && ctx.data.bundle.controls && ctx.data.bundle.controls[r.cid]) || null; }
+
   function perOf(ctx, r) {
-    var served = r.cid && ctx.data.bundle.controls && ctx.data.bundle.controls[r.cid];
+    var served = servedOf(ctx, r);
     return served ? served.per : r.cid ? ctx.controls[r.cid].per : O.inferPer(ctx.doc, r.block.id);
+  }
+
+  // A stored row the graph cannot draw (its target is not in `rule_targets`: a derived input, a list
+  // field a map fills). The server accepts it, so a rewrite of the question's rules keeps it.
+  function unresolved(ctx, row) {
+    return row.op !== "advance" && !R.findTarget(ctx.data.rule_targets, R.targetKey(row));
+  }
+
+  // The unresolved rows of a control, as sentences for "Kept as saved".
+  function keptText(ctx, cid) {
+    var OP = { at_least: "Raise {t} to at least {n}", set: "Set {t} to {n}", add: "Add {n} to {t}" };
+    return ((ctx.controls[cid] || {}).rules || []).filter(function (r) { return unresolved(ctx, r); }).map(function (r) {
+      return "When the answer is " + (r.is ? "Yes" : "No") + ": " + OP[r.op].replace("{t}", r.input + (r.field ? " · " + r.field : "")).replace("{n}", r.n);
+    });
   }
 
   function targetOf(ctx, n) { return n.target ? R.findTarget(ctx.data.rule_targets, n.target) : null; }
@@ -101,7 +117,9 @@
           if (t) { row.input = t.input; row.field = t.field || null; }
           c.problem = R.problem(row, ctx.data.rule_targets);
           if (!c.problem && t.per_round_only && perOf(ctx, c.r) !== "round") {
-            c.problem = "“" + c.r.label + "” is asked once per run, so it cannot change a field of a stretch. Put its block in a group repeated per stretch, or choose a count.";
+            c.problem = servedOf(ctx, c.r)
+              ? "“" + c.r.label + "” is saved as asked once per run, so it cannot change a field of a stretch. Add a new question in a group repeated per stretch, or choose a count."
+              : "“" + c.r.label + "” is asked once per run, so it cannot change a field of a stretch. Put its block in a group repeated per stretch, or choose a count.";
           }
         }
         if (!c.problem) c.row = row;
@@ -141,7 +159,7 @@
         O.applyLink(ctx, b, "none");
         cid = b.link.control;
       }
-      ctx.controls[cid].rules = rows;
+      ctx.controls[cid].rules = rows.concat(key.charAt(0) === "+" ? [] : ctx.controls[cid].rules.filter(function (r) { return unresolved(ctx, r); }));
     });
     G.sig = sigOf(ctx);
   }
@@ -204,6 +222,7 @@
       src = { id: "s:" + cid, type: "src", cid: cid, block: b ? b.id : null, x: COL_X.src, y: first * ROW_H + 20 };
       G.nodes.push(src);
       c.rules.forEach(function (r, i) {
+        if (unresolved(ctx, r)) return;
         var cId = "c:" + cid + ":" + (r.is ? "yes" : "no"), y = row * ROW_H + 20, a = { id: "a:" + cid + ":" + i, type: "act", op: r.op, n: r.op === "advance" ? "" : String(r.n), x: COL_X.act, y: y };
         if (!conds[cId]) {
           conds[cId] = true;
@@ -305,7 +324,7 @@
 
   D.Graph = {
     COL_X: COL_X, OPS: OPS, NEXT: NEXT,
-    node: node, from: from, title: title, to: to, resolve: resolve, targetOf: targetOf, actText: actText, blockFor: blockFor, chains: chains,
+    node: node, from: from, title: title, to: to, resolve: resolve, keptText: keptText, targetOf: targetOf, actText: actText, blockFor: blockFor, chains: chains,
     desired: desired, changedKeys: changedKeys, write: write, missing: missing, writeMissing: writeMissing, sigOf: sigOf, build: build, rebuild: rebuild, heal: heal,
     sources: sources, addNode: addNode, removeNode: removeNode, connect: connect, disconnect: disconnect, todos: todos,
   };

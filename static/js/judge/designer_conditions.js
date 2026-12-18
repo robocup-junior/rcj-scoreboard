@@ -44,6 +44,7 @@
       var p = PORTS[n.type], sub = "", t, b, r;
       if (n.type === "act" && n.op !== "advance") sub = '<span class="pill warn">Changes scores</span>';
       if (n.type === "src" && (r = Gr.resolve(c, n)) && r.pending) sub = '<span class="jd-hint">Not a question yet</span>';
+      if (n.type === "src" && r && r.cid && Gr.keptText(c, r.cid).length) sub += '<span class="jd-hint">Kept as saved: ' + Gr.keptText(c, r.cid).length + " rule(s), see the inspector</span>";
       if (n.type === "tgt" && (t = Gr.targetOf(c, n))) {
         b = Gr.blockFor(c, t);
         sub = '<span class="jd-hint">' + (t.round ? "of this stretch" : "this run") + (b ? " · block " + esc(b.label) : "") + "</span>";

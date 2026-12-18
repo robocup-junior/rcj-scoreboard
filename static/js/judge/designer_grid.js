@@ -69,7 +69,7 @@
     function skeleton() {
       el.innerHTML = '<div class="jd-tools" role="toolbar" aria-label="Screen"></div>'
         + '<div class="jd-split"><div class="jd-col">'
-        + '<div class="jd-pal" id="jd-pal" aria-label="Blocks and groups to place"></div>'
+        + '<div class="jd-pal" id="jd-pal" role="group" aria-label="Blocks and groups to place"></div>'
         + '<div class="jd-pvbox"><div class="jd-preview" id="jd-preview" aria-label="Preview of the judge screen"></div></div></div>'
         + '<aside class="jd-insp panel" aria-label="Inspector"><div class="panel-head"><div class="panel-title">Inspector</div></div><div class="panel-body" id="jd-insp"></div></aside></div>';
       tools = el.querySelector(".jd-tools");
@@ -179,7 +179,7 @@
 
     function otHtml(t) {
       var lock = t.ref[0] === "f", name = tileName(t.ref), b = t.ref[0] === "b" ? item(t.ref) : null, warn = b && b.kind !== "text" && !b.link;
-      return '<div class="jd-ot' + (lock ? " lock" : "") + (warn ? " warn" : "") + '" data-ref="' + esc(t.ref) + '" style="' + place(t) + '" tabindex="0" role="button" aria-label="'
+      return '<div class="jd-ot' + (lock ? " lock" : "") + (warn ? " warn" : "") + '" data-ref="' + esc(t.ref) + '" style="' + place(t) + '" tabindex="0" role="group" aria-label="'
         + esc(name) + (lock ? ", locked" : "") + ", column " + (t.x + 1) + ", row " + (t.y + 1) + ", " + t.w + " by " + t.h + '. Arrows move, Shift and arrows resize.">'
         + '<span class="jd-ttag">' + (lock ? "🔒 " : "") + esc(name) + (warn ? " · Not linked" : "") + "</span>"
         + (lock ? "" : '<button type="button" class="jd-rm" data-rm aria-label="Remove ' + esc(name) + ' from this screen">✕</button>')

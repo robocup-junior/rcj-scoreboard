@@ -273,6 +273,14 @@ def test_the_pages_fit_the_screen_and_every_target_is_big_enough(page, judged, s
               .filter(([, h]) => h < 47.5)"""
         )
         assert small == [], f"{name} {page_name}: targets under 48px: {small}"
+        if name == "tablet" and page_name == "scoring":
+            under = page.evaluate(
+                """() => [...document.querySelectorAll('#judge-app .rj-grid .rj-btn, #judge-app .rj-grid .rj-toggle, #judge-app .rj-grid .rj-maptile')]
+                  .filter((n) => n.offsetParent !== null)
+                  .map((n) => [(n.textContent || n.className).trim().slice(0, 30), 0, n.getBoundingClientRect().height])
+                  .filter(([, , h]) => h < 55.5)"""
+            )
+            assert under == [], f"tablet scoring: targets under 56px: {under}"
 
 
 def test_design_mode_draws_the_grid_with_rows_of_exactly_56_px_and_inert_tiles(page, judged):
@@ -336,3 +344,110 @@ def test_the_scoring_page_offers_start_clock_until_it_runs_and_asks_first(page, 
             break
         page.wait_for_timeout(250)
     assert saved(judged.refresh())["clock"]["started_ms"]
+
+
+def test_on_a_phone_the_run_controls_bar_covers_nothing_at_the_end_of_the_scoring_page(
+    page, judged
+):
+    judged.started(FRESH)
+    page.set_viewport_size({"width": 390, "height": 600})
+    open_page(page, judged, "scoring")
+    page.wait_for_timeout(300)
+    page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
+    page.wait_for_timeout(200)
+    boxes = page.evaluate(
+        """() => {
+          const grid = document.querySelector('.rj-grid');
+          const bar = grid.querySelector('.rj-t-sc_runctl').getBoundingClientRect();
+          const others = [...grid.children].filter((n) => !n.classList.contains('rj-t-sc_runctl') && n.offsetHeight);
+          const last = others.reduce((a, n) => (n.getBoundingClientRect().bottom > a.getBoundingClientRect().bottom ? n : a));
+          return { bar: [bar.top, bar.bottom], last: last.getBoundingClientRect().bottom, ref: last.dataset.ref };
+        }"""
+    )
+    assert boxes["last"] <= boxes["bar"][0] + 0.5, f"the bar covers {boxes['ref']}: {boxes}"
+
+
+CRAFTED = """(() => {
+  const bundle = JSON.parse(document.getElementById('judge-bundle').textContent);
+  const l = bundle.screen.layouts;
+  %s
+  const holder = document.createElement('div');
+  holder.style.width = '%spx';
+  document.body.prepend(holder);
+  const view = RCJJudge.Renderer.create(holder, { bundle, mode: 'judge', state: { start: { checks: {} } } });
+  view.setPage('%s');
+  return holder;
+})()"""
+
+
+def crafted(page, setup="", width=1280, name="scoring"):
+    """The renderer drawn in a holder of ``width`` px with the bundle changed by ``setup``."""
+    return page.evaluate_handle(CRAFTED % (setup, width, name))
+
+
+@pytest.mark.parametrize(
+    ("width", "device"),
+    [(1280, "land"), (940, "land"), (939, "port"), (600, "port"), (599, "phone")],
+)
+def test_the_device_is_picked_from_the_width_of_the_host(page, judged, width, device):
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    holder = crafted(page, width=width)
+    assert holder.evaluate("h => h.querySelector('.rj-grid').dataset.device") == device
+
+
+def test_a_device_with_no_arrangement_stacks_the_landscape_tiles(page, judged):
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    holder = crafted(page, "delete l.scoring.phone; delete l.scoring.port;", width=500)
+    tiles = holder.evaluate(
+        """h => [h.querySelector('.rj-grid').dataset.stacked,
+          ...[...h.querySelectorAll('.rj-grid > .rj-tile')].map((n) => [n.dataset.x, n.dataset.w])]"""
+    )
+    assert tiles[0] == "1"
+    assert all(t == ["0", "12"] for t in tiles[1:])
+
+
+def test_a_last_round_group_is_drawn_only_on_the_last_stretch(page, judged):
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    drawn = page.evaluate(
+        """() => {
+          const bundle = JSON.parse(document.getElementById('judge-bundle').textContent);
+          const g = bundle.screen.groups.find((x) => x.show === 'last_round');
+          if (!g) return null;
+          const rounds = RCJJudge.Model.rounds(bundle);
+          const holder = document.createElement('div');
+          holder.style.width = '1280px';
+          document.body.prepend(holder);
+          const out = [];
+          for (const r of [rounds[0], rounds[rounds.length - 1]]) {
+            const view = RCJJudge.Renderer.create(holder, { bundle, mode: 'judge', state: { start: { checks: {} }, round: r.id } });
+            view.setPage('scoring');
+            out.push(!!holder.querySelector(`[data-ref="g:${g.id}"]`));
+          }
+          return out;
+        }"""
+    )
+    assert drawn == [False, True]
+
+
+def test_review_lists_what_was_placed_on_scoring_for_any_device(page, judged):
+    judged.started(FRESH)
+    open_page(page, judged, "review")
+    titles = page.evaluate(
+        """() => {
+          const bundle = JSON.parse(document.getElementById('judge-bundle').textContent);
+          const l = bundle.screen.layouts.scoring;
+          const g = bundle.screen.groups.find((x) => x.show !== 'last_round' && x.members.length);
+          l.land = l.land.filter((t) => t.ref !== `g:${g.id}`);
+          l.phone = [...(l.phone || []), { ref: `g:${g.id}`, x: 0, y: 40, w: 12, h: 2 }];
+          const holder = document.createElement('div');
+          holder.style.width = '1280px';
+          document.body.prepend(holder);
+          const view = RCJJudge.Renderer.create(holder, { bundle, mode: 'judge', state: { start: { checks: {} }, signatures: {}, ui: {} } });
+          view.setPage('review');
+          return [g.label, [...holder.querySelectorAll('.rj-grp h3 span')].map((n) => n.textContent)];
+        }"""
+    )
+    assert titles[0] in titles[1]

@@ -93,8 +93,19 @@
     return `<div class="rj-tile ${cls}" data-ref="${esc(t.ref)}" data-x="${t.x}" data-y="${t.y}" data-w="${t.w}" data-h="${t.h}" data-name="${esc(meta.name)}" style="grid-column:${t.x + 1} / span ${t.w};grid-row:${t.y + 1} / span ${t.h};--th:${th}px"><div class="rj-tile-body">${tileBody(ctx, t.ref)}</div></div>`;
   }
 
+  // On a phone the run controls are a bar that sticks to the foot of the screen. It is placed in the
+  // last row of the grid (the rows below it move up), so at the end of the page it covers nothing.
+  function dockRunControls(tiles) {
+    const bar = tiles.find((t) => t.ref === "f:sc_runctl");
+    if (!bar || bar.w !== 12) return tiles;
+    const rest = tiles.filter((t) => t !== bar).map((t) => (t.y >= bar.y + bar.h ? { ...t, y: t.y - bar.h } : t));
+    return rest.concat({ ...bar, y: rest.reduce((n, t) => Math.max(n, t.y + t.h), 0) });
+  }
+
   function gridHtml(ctx) {
-    const { tiles, stacked } = M.arrangement(ctx.b, ctx.page, ctx.device);
+    const arr = M.arrangement(ctx.b, ctx.page, ctx.device);
+    const { stacked } = arr;
+    const tiles = ctx.mode === "judge" && ctx.device === "phone" ? dockRunControls(arr.tiles) : arr.tiles;
     const used = tiles.reduce((n, t) => Math.max(n, t.y + t.h), 0);
     const rows = ctx.design ? ((ctx.b.tiles || {}).grid || { rows: { land: 12, port: 18, phone: 28 } }).rows[ctx.device] : used;
     return `<div class="rj-grid" data-page="${ctx.page}" data-device="${ctx.device}"${stacked ? ` data-stacked="1"` : ""} style="--cols:12;--rows:${rows};--rh:${ROW}px">${tiles.map((t) => tileHtml(ctx, t)).join("")}</div>`;

@@ -51,6 +51,7 @@
       out += field("Block", "cg-block", '<select class="form-select" id="cg-block" data-f="n-block" data-id="' + id + '">' + sourceOptions(ctx, n) + "</select>",
         r && r.pending ? "This block asks nothing yet. It becomes a question with rules once a complete chain starts here." : "A Yes/No block. Its answer starts the chain.");
       if (r && r.bad) out += problem("That block is linked to an input, so it cannot start a rule.");
+      if (r && r.cid) out += Gr.keptText(ctx, r.cid).map(function (t) { return '<p class="jd-hint">Kept as saved: ' + esc(t) + "</p>"; }).join("");
       if (r && r.block) out += '<p><button type="button" class="btn btn-sm" data-act="open-block" data-id="' + esc(r.block.id) + '">Open the block →</button></p>';
     } else if (n.type === "cond") {
       out += field("The answer is", "cg-is", '<select class="form-select" id="cg-is" data-f="n-is" data-id="' + id + '">' + option("yes", "Yes", n.is) + option("no", "No", !n.is) + "</select>");

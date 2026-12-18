@@ -159,3 +159,55 @@ def test_a_chain_is_written_to_the_controls_only_once_it_is_complete(designer):
     expect(panel.get_by_text("Every condition is complete.")).to_be_visible()
     assert api(page, "a.controls().reached.rules.length") == before + 1
     expect(page.locator("#jd-save")).to_be_enabled()
+
+
+@pytest.mark.parametrize(
+    ("saved", "advice"),
+    [
+        (True, "Add a new question in a group repeated per stretch"),
+        (False, "Put its block in a group"),
+    ],
+)
+def test_the_hint_for_a_per_run_question_asked_to_change_a_stretch_field_matches_what_save_does(
+    designer, saved, advice
+):
+    """A saved question keeps its `per` (designer_save), so moving its block does not help; a new one follows its block."""
+    page = designer
+    api(
+        page,
+        f"""a.commit("per run", () => {{
+            a.controls().reached.per = "run";
+            if ({str(saved).lower()}) a.data().bundle.controls.reached.per = "run";
+            else delete a.data().bundle.controls.reached;
+        }})""",
+    )
+    panel = conditions_tab(page)
+    expect(panel.get_by_text("is not complete")).to_contain_text("once per run")
+    expect(panel.get_by_text("is not complete")).to_contain_text(advice)
+    expect(panel.get_by_text("is not complete")).to_contain_text(
+        "is saved as" if saved else "is asked"
+    )
+
+
+def test_a_rule_the_graph_cannot_draw_is_kept_as_saved_when_another_chain_of_its_question_is_edited(
+    designer,
+):
+    page = designer
+    api(
+        page,
+        """a.commit("derived", () => a.controls().reached.rules.push(
+            {id: "u1", is: true, op: "add", input: "derived_count", field: null, n: "2"}))""",
+    )
+    panel = conditions_tab(page)
+    expect(seeded_nodes(panel).filter(has_text="derived_count")).to_have_count(0)
+    expect(seeded_nodes(panel).filter(has_text="Kept as saved")).to_have_count(1)
+
+    seeded_nodes(panel).filter(has_text="Raise Lack of progress").locator(".rg-node-head").click()
+    panel.get_by_label("Number N").fill("4")
+    assert api(page, "a.controls().reached.rules.find(r => r.op === 'at_least').n") == "4"
+    assert api(page, "a.controls().reached.rules.filter(r => r.id === 'u1').length") == 1
+
+    seeded_nodes(panel).filter(has_text="Checkpoint reached").locator(".rg-node-head").click()
+    expect(
+        panel.get_by_text("Kept as saved: When the answer is Yes: Add 2 to derived_count")
+    ).to_be_visible()

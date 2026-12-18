@@ -201,9 +201,12 @@
 .rj-grid[data-device="phone"] .rj-foot-row .rj-btn { flex: none; }
 .rj-grid[data-device="phone"] .rj-foot-row .rj-score { order: -1; margin: 0; }
 .rj-grid[data-device="phone"] .rj-tilepop { position: fixed !important; left: 0 !important; right: 0; bottom: 0; top: auto !important; width: auto; max-height: 62vh; border-radius: 14px 14px 0 0; z-index: 40; box-shadow: 0 -6px 24px rgba(44, 26, 16, 0.25); }
-/* on a phone the run controls are a bar at the foot of the screen, wherever the tile sits in the grid */
-.rj-judge .rj-grid[data-device="phone"] > .rj-t-sc_runctl { grid-row: 1 / -1 !important; align-self: end; position: sticky; bottom: 0; z-index: 15; pointer-events: none; }
-.rj-judge .rj-grid[data-device="phone"] > .rj-t-sc_runctl > .rj-tile-body { pointer-events: auto; flex: 1; box-shadow: 0 -4px 14px rgba(44, 26, 16, 0.12); }
+/* on a tablet the Scoring page's targets are 56 px (D120) */
+.rj-judge .rj-grid[data-page="scoring"]:not([data-device="phone"]) :is(.rj-btn, .rj-toggle, .rj-maptile) { min-height: 56px; }
+.rj-judge .rj-grid[data-page="scoring"]:not([data-device="phone"]) .rj-maptile { min-width: 56px; }
+/* on a phone the run controls are a bar at the foot of the screen, (the renderer puts its tile in the grid's last row) */
+.rj-judge .rj-grid[data-device="phone"] > .rj-t-sc_runctl { position: sticky; bottom: 0; z-index: 15; }
+.rj-judge .rj-grid[data-device="phone"] > .rj-t-sc_runctl > .rj-tile-body { flex: 1; box-shadow: 0 -4px 14px rgba(44, 26, 16, 0.12); }
 .rj-judge .rj-grid[data-device="phone"] > .rj-t-sc_runctl .rj-runctl { background: var(--surface); padding: 8px; border-top: 1px solid var(--line-2); }
 @media (max-width: 599px) { .rj h1 { font-size: 21px; } }
 

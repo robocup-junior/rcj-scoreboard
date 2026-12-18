@@ -152,11 +152,13 @@
 
   // --- after a draw -------------------------------------------------------------------------------
 
-  // A tile stays at least 52 px wide: the map scrolls sideways before it shrinks below that.
+  // A tile stays at least 52 px wide (56 on a tablet, D120): the map scrolls sideways before it shrinks below that.
   function fitMap(rootEl) {
     rootEl.querySelectorAll(".rj-mapscroll").forEach((scroll) => {
       const frac = Number(scroll.dataset.tile) || 0.1;
-      scroll.firstElementChild.style.minWidth = `${Math.ceil(52 / frac)}px`;
+      const grid = scroll.closest(".rj-grid");
+      const min = grid && grid.dataset.device !== "phone" && grid.closest(".rj-judge") ? 56 : 52;
+      scroll.firstElementChild.style.minWidth = `${Math.ceil(min / frac)}px`;
     });
   }
 
