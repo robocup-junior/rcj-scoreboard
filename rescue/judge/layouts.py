@@ -18,7 +18,7 @@ ANCHORS = {
         "land": [("st_clock", 8, 0, 4, 3), ("st_checks", 0, 0, 8, 8), ("st_actions", 8, 3, 4, 3)],
         "port": [("st_clock", 0, 0, 6, 3), ("st_actions", 6, 0, 6, 3), ("st_checks", 0, 3, 12, 8)],
         "phone": [
-            ("st_clock", 0, 0, 6, 3),
+            ("st_clock", 0, 0, 12, 3),
             ("st_actions", 0, 3, 12, 3),
             ("st_checks", 0, 6, 12, 10),
         ],
@@ -26,7 +26,7 @@ ANCHORS = {
     "scoring": {
         "land": [("sc_clock", 8, 0, 4, 2), ("sc_map", 0, 0, 8, 7), ("sc_runctl", 0, 7, 8, 2)],
         "port": [("sc_clock", 0, 0, 6, 2), ("sc_runctl", 6, 0, 6, 2), ("sc_map", 0, 2, 12, 7)],
-        "phone": [("sc_clock", 0, 0, 6, 2), ("sc_map", 0, 2, 12, 6), ("sc_runctl", 0, 8, 12, 3)],
+        "phone": [("sc_clock", 0, 0, 12, 2), ("sc_map", 0, 2, 12, 6), ("sc_runctl", 0, 8, 12, 3)],
     },
     "review": {
         "land": [("rv_list", 0, 0, 7, 11), ("rv_score", 7, 0, 5, 6), ("rv_sign", 7, 6, 5, 5)],

@@ -116,7 +116,7 @@ def test_a_version_1_screen_reads_as_version_2_with_groups_and_arrangements_that
         (lambda t, _: t.update(x=0, y=0), "overlap"),
         (lambda t, _: t.update(x=9), "outside the grid"),
         (lambda t, _: t.update(y=12), "outside the grid"),
-        (lambda t, _: t.update(w=2), "can be 3 to 6 columns"),
+        (lambda t, _: t.update(w=2), "can be 3 to 12 columns"),
         (lambda t, _: t.update(ref="f:nope"), "does not belong"),
         (lambda t, _: t.update(ref="b:ghost"), "does not exist"),
         (lambda t, _: t.update(ref="f:sc_map"), "placed twice"),

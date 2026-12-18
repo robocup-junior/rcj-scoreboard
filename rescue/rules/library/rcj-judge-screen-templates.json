@@ -107,7 +107,7 @@
               {"ref": "f:st_checks", "x": 0, "y": 3, "w": 12, "h": 8}
             ],
             "phone": [
-              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 6, "h": 3},
+              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 12, "h": 3},
               {"ref": "f:st_actions", "x": 0, "y": 3, "w": 12, "h": 3},
               {"ref": "f:st_checks", "x": 0, "y": 6, "w": 12, "h": 10}
             ]
@@ -128,7 +128,7 @@
               {"ref": "g:sc_last", "x": 6, "y": 9, "w": 6, "h": 4}
             ],
             "phone": [
-              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 6, "h": 2},
+              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 12, "h": 2},
               {"ref": "f:sc_map", "x": 0, "y": 2, "w": 12, "h": 6},
               {"ref": "f:sc_runctl", "x": 0, "y": 8, "w": 12, "h": 3},
               {"ref": "g:sc_stretch", "x": 0, "y": 11, "w": 12, "h": 5},
@@ -262,7 +262,7 @@
               {"ref": "f:st_checks", "x": 0, "y": 3, "w": 12, "h": 8}
             ],
             "phone": [
-              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 6, "h": 3},
+              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 12, "h": 3},
               {"ref": "f:st_actions", "x": 0, "y": 3, "w": 12, "h": 3},
               {"ref": "f:st_checks", "x": 0, "y": 6, "w": 12, "h": 10}
             ]
@@ -283,7 +283,7 @@
               {"ref": "g:sc_last", "x": 6, "y": 9, "w": 6, "h": 4}
             ],
             "phone": [
-              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 6, "h": 2},
+              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 12, "h": 2},
               {"ref": "f:sc_map", "x": 0, "y": 2, "w": 12, "h": 6},
               {"ref": "f:sc_runctl", "x": 0, "y": 8, "w": 12, "h": 3},
               {"ref": "g:sc_stretch", "x": 0, "y": 11, "w": 12, "h": 5},
@@ -410,7 +410,7 @@
               {"ref": "f:st_checks", "x": 0, "y": 3, "w": 12, "h": 8}
             ],
             "phone": [
-              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 6, "h": 3},
+              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 12, "h": 3},
               {"ref": "f:st_actions", "x": 0, "y": 3, "w": 12, "h": 3},
               {"ref": "f:st_checks", "x": 0, "y": 6, "w": 12, "h": 10}
             ]
@@ -429,7 +429,7 @@
               {"ref": "g:sc_panel", "x": 0, "y": 9, "w": 6, "h": 5}
             ],
             "phone": [
-              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 6, "h": 2},
+              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 12, "h": 2},
               {"ref": "f:sc_map", "x": 0, "y": 2, "w": 12, "h": 6},
               {"ref": "f:sc_runctl", "x": 0, "y": 8, "w": 12, "h": 3},
               {"ref": "g:sc_panel", "x": 0, "y": 11, "w": 12, "h": 5}
@@ -550,7 +550,7 @@
               {"ref": "f:st_checks", "x": 0, "y": 3, "w": 12, "h": 8}
             ],
             "phone": [
-              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 6, "h": 3},
+              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 12, "h": 3},
               {"ref": "f:st_actions", "x": 0, "y": 3, "w": 12, "h": 3},
               {"ref": "f:st_checks", "x": 0, "y": 6, "w": 12, "h": 10}
             ]
@@ -569,7 +569,7 @@
               {"ref": "g:sc_panel", "x": 0, "y": 9, "w": 6, "h": 5}
             ],
             "phone": [
-              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 6, "h": 2},
+              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 12, "h": 2},
               {"ref": "f:sc_map", "x": 0, "y": 2, "w": 12, "h": 6},
               {"ref": "f:sc_runctl", "x": 0, "y": 8, "w": 12, "h": 3},
               {"ref": "g:sc_panel", "x": 0, "y": 11, "w": 12, "h": 5}

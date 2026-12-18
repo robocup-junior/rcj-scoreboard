@@ -102,10 +102,24 @@
     return rest.concat({ ...bar, y: rest.reduce((n, t) => Math.max(n, t.y + t.h), 0) });
   }
 
+  // The judge sees no empty rows: a row that no shown tile covers is removed and the tiles below move
+  // up (x, w and h stay; a tile never shrinks, as every row of its span is covered by itself).
+  function compact(ctx, tiles) {
+    const shown = tiles.filter((t) => {
+      const g = t.ref.startsWith("g:") ? M.group(ctx.b, t.ref.slice(2)) : null;
+      return !g || M.groupShown(ctx.b, ctx.s, g);
+    });
+    const covered = new Set();
+    shown.forEach((t) => { for (let r = t.y; r < t.y + t.h; r++) covered.add(r); });
+    const before = (y) => { let n = 0; for (const r of covered) if (r < y) n++; return n; };
+    return shown.map((t) => ({ ...t, y: before(t.y) }));
+  }
+
   function gridHtml(ctx) {
     const arr = M.arrangement(ctx.b, ctx.page, ctx.device);
     const { stacked } = arr;
-    const tiles = ctx.mode === "judge" && ctx.device === "phone" ? dockRunControls(arr.tiles) : arr.tiles;
+    let tiles = arr.tiles;
+    if (ctx.mode === "judge") tiles = compact(ctx, ctx.device === "phone" ? dockRunControls(tiles) : tiles);
     const used = tiles.reduce((n, t) => Math.max(n, t.y + t.h), 0);
     const rows = ctx.design ? ((ctx.b.tiles || {}).grid || { rows: { land: 12, port: 18, phone: 28 } }).rows[ctx.device] : used;
     return `<div class="rj-grid" data-page="${ctx.page}" data-device="${ctx.device}"${stacked ? ` data-stacked="1"` : ""} style="--cols:12;--rows:${rows};--rh:${ROW}px">${tiles.map((t) => tileHtml(ctx, t)).join("")}</div>`;

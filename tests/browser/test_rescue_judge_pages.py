@@ -455,3 +455,35 @@ def test_review_lists_what_was_placed_on_scoring_for_any_device(page, judged):
         }"""
     )
     assert titles[0] in titles[1]
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_the_judge_sees_no_empty_rows_where_a_tile_is_hidden_or_a_row_is_unused(
+    page, judged, width
+):
+    """On the first stretch the last-stretch group is hidden; a hole in the stored arrangement too."""
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    rows = page.evaluate(
+        """(width) => {
+          const bundle = JSON.parse(document.getElementById('judge-bundle').textContent);
+          const l = bundle.screen.layouts.scoring;
+          for (const d of ['land', 'port', 'phone']) {
+            if (l[d]) l[d].forEach((t) => { if (t.y > 0) t.y += 3; });
+          }
+          const holder = document.createElement('div');
+          holder.style.width = width + 'px';
+          document.body.prepend(holder);
+          const first = RCJJudge.Model.rounds(bundle)[0];
+          const view = RCJJudge.Renderer.create(holder, { bundle, mode: 'judge', state: { start: { checks: {} }, round: first.id } });
+          view.setPage('scoring');
+          const covered = new Set();
+          holder.querySelectorAll('.rj-grid > .rj-tile').forEach((n) => {
+            for (let r = Number(n.dataset.y); r < Number(n.dataset.y) + Number(n.dataset.h); r++) covered.add(r);
+          });
+          const top = Math.max(...covered);
+          return [top + 1, covered.size];
+        }""",
+        width,
+    )
+    assert rows[0] == rows[1], f"rows used {rows[0]}, rows covered {rows[1]}: a row is empty"

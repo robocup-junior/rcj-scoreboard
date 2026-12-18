@@ -325,7 +325,7 @@ def test_a_new_question_is_per_round_when_its_block_is_in_a_group_repeated_per_s
 def test_a_moved_tile_is_saved_and_one_on_top_of_another_is_refused(client):
     stage = _run_stage()
     body = save_body(opened(client, stage))
-    tile(body, "f:sc_clock", "phone").update(x=6)  # the free half of the phone's top row
+    tile(body, "f:sc_clock", "phone").update(x=3, w=9)  # the free part of the phone's top row
     assert post_json(client, stage, body).status_code == 200
     stored = RescueJudgeScreen.objects.get(stage=stage).layout
     assert stored["layouts"]["scoring"] == body["layout"]["layouts"]["scoring"]

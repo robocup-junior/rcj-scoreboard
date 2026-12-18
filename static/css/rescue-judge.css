@@ -196,9 +196,10 @@
 .rj-grid[data-device="phone"] .rj-then { display: none; }
 .rj-grid[data-device="phone"] .rj-time { font-size: 30px; }
 .rj-grid[data-device="phone"] .rj-big { font-size: 52px; }
-.rj-grid[data-device="phone"] .rj-foot-row { flex-wrap: nowrap; overflow-x: auto; }
-.rj-grid[data-device="phone"] .rj-foot-row .rj-btn { flex: none; }
-.rj-grid[data-device="phone"] .rj-foot-row .rj-score { order: -1; margin: 0; }
+.rj-grid[data-device="phone"] .rj-foot-row { gap: 6px; }
+.rj-grid[data-device="phone"] .rj-foot-row .rj-btn { flex: 1 1 auto; min-width: 0; padding: 0 8px; }
+.rj-grid[data-device="phone"] .rj-foot-row .rj-btn { overflow-wrap: anywhere; }
+.rj-grid[data-device="phone"] .rj-foot-row .rj-score { order: -1; flex: 1 0 100%; margin: 0; text-align: left; }
 .rj-grid[data-device="phone"] .rj-tilepop { position: fixed !important; left: 0 !important; right: 0; bottom: 0; top: auto !important; width: auto; max-height: 62vh; border-radius: 14px 14px 0 0; z-index: 40; box-shadow: 0 -6px 24px rgba(44, 26, 16, 0.25); }
 /* on a tablet the Scoring page's targets are 56 px (D120) */
 .rj-judge .rj-grid[data-page="scoring"]:not([data-device="phone"]) :is(.rj-btn, .rj-toggle, .rj-maptile) { min-height: 56px; }
