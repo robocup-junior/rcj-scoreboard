@@ -571,26 +571,28 @@ pytest once with `--create-db`.
   longer public after deploy: the committee ticks the rounds to publish on the Ranking page's
   Runs tab and publishes the Overall ranking on its Overall tab.
 
-## Notes for the volunteer to-dos release (#721, migration core 0012)
+## Notes for the volunteer to-dos release (#723, migration core 0010)
 
-- **Deploy:** core `0012` adds the response times, the skip notes, the change times and the
-  enquiry assignment times. It dates the enquiries assigned before the deploy to the deploy, so
-  the timed work frees only those whose reply falls due after it.
-- **Revert:** keep this release's `templates/enquiries/detail.html` in the revert. The timed work
-  writes staff notes without an author, and the previous template fails on them with a server
-  error on the enquiry's page.
-- **Columns:** the previous version runs with the new columns in place (the skip note has a
-  database default). The timed work frees an overdue assigned enquiry; to give the enquiries
-  still free back to whom they were taken from, run this in `psql` before anything else below:
+- **Deploy:** core `0010` adds response times, skip notes and timestamps for changes and
+  assignments. It dates existing assignments to the deploy. The scheduled job releases an
+  assignment only if the reply falls due after that time.
+- **Going back:** roll forward (AGENTS.md § Migrations). A revert PR restores the old code but
+  keeps this release's `templates/enquiries/detail.html`: the scheduled job writes staff notes
+  without an author, and the previous template fails on those notes. The revert also adds a
+  core migration that drops the columns `0010` adds; `makemigrations core` on the restored
+  models writes it. The `migrate` that `scripts/start-web.sh` runs at container start applies
+  it before gunicorn starts. It deletes the skip notes, the change and assignment times and the
+  tournaments' response times. The old code also runs before that migration, while the deploy
+  runs: the skip note and the response times in days have database defaults, so its inserts
+  still work and its new tournaments get the usual response times.
+- **Assignees:** the drop also deletes who the scheduled job took an overdue enquiry from. To
+  give the enquiries nobody has claimed since back to that person, run this in `psql` with
+  writes paused, before the revert is deployed:
 
   ```sql
   UPDATE core_enquiry SET assignee_id = unassigned_from_id
   WHERE assignee_id IS NULL AND unassigned_from_id IS NOT NULL;
   ```
-
-  To drop the columns as well, run `docker exec <web> python manage.py migrate core
-  0011_registration` on this release's image before the revert is deployed. That loses the
-  skip notes, the change times and the response times; the previous version reads none of them.
 
 ## Notes for the volunteer applications release (migration core 0007)
 
