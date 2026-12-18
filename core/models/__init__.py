@@ -354,6 +354,7 @@ audit_register(
         "proof_link",
         "proof_note",
         "decision_note",
+        "change_note",
     ],
     mask_callable="core.activity.audit.redact_for_audit",
 )

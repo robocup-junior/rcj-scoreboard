@@ -7,7 +7,9 @@ allocated ones; and a bed the LOC confirmed whose roles move to another block.""
 import datetime
 
 import pytest
+from auditlog.models import LogEntry
 from django.core import mail
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.utils import timezone
 
 from core.audience import to_values
@@ -262,6 +264,45 @@ def test_the_loc_without_mail_rights_writes_to_a_group_of_volunteers_but_saves_n
         == 403
     )
     assert not Mailing.objects.filter(status=Mailing.Status.DRAFT).exists()
+
+
+def test_the_loc_without_mail_rights_neither_opens_nor_sends_a_draft(tour):
+    user = _in_group(tour, Side.LOCAL)
+    loc, volunteer = signed_in(user), _accepted(tour)
+    draft = Mailing.objects.create(
+        tournament=tour,
+        status=Mailing.Status.DRAFT,
+        subject="Kept for mail.send",
+        html_body="<p>Draft</p>",
+        recipient_rule={"audience": {"sections": []}, "handin": "any", "items": [], "excluded": []},
+        created_by=user,
+    )
+
+    page = loc.get(_url(tour, "mail_compose"), {"draft": draft.pk})
+    loc.post(_url(tour, "mail_compose"), _to_volunteers(volunteer.pk) | {"draft": draft.pk})
+
+    assert "Kept for mail.send" not in page.content.decode()
+    draft.refresh_from_db()
+    assert (draft.status, draft.subject) == (Mailing.Status.DRAFT, "Kept for mail.send")
+    assert [m.to for m in mail.outbox] == [[volunteer.email]]
+
+
+def test_the_audit_log_keeps_neither_a_waiting_change_s_note_nor_a_ticket_s_name(
+    tour, settings, tmp_path
+):
+    settings.MEDIA_ROOT = tmp_path
+    ticket = SimpleUploadedFile("Jane-Doe-LH123.pdf", b"%PDF-1.4", "application/pdf")
+    bed = _bed(_accepted(tour), nights=[THU, FRI], uploads=[ticket])
+    bed.files.get().delete()
+    for side in (Side.INTERNATIONAL, Side.LOCAL):
+        confirm(bed, side=side, by=UserFactory())
+
+    confirm(bed, side=Side.LOCAL, by=UserFactory(), nights=[FRI, SAT], note="Room 12 with Anna")
+
+    bed.refresh_from_db()
+    assert bed.change_note == "Room 12 with Anna"
+    logged = [f"{entry.object_repr} {entry.changes}" for entry in LogEntry.objects.all()]
+    assert not [text for text in logged if "LH123" in text or "Room 12" in text]
 
 
 @pytest.mark.parametrize("who", ["peer approver", "international approver", "loc without beds"])

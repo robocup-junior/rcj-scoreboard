@@ -10,11 +10,11 @@
 <p class="mb-1">{% if roles %}{{ roles }}. {% endif %}Asked for {{ nights|default:"no night" }}.{% if confirmed %} {% if change %}Confirmed now{% else %}Confirmed{% endif %}: {{ confirmed }}.{% endif %}{% if block_name %} Block: {{ block_name }}.{% endif %} <span class="pill {{ pill.0 }}">{{ pill.1 }}</span></p>
 {% if change %}<p class="mb-1" id="accommodation-change">Change waiting: {{ change }}{% if change_block %}, in {{ change_block }}{% endif %}.</p>{% endif %}
 {% if full and not ask %}<div class="alert alert-warning small" role="alert">Confirmed as it stands, this bed goes over the beds: {{ full|join:"; " }}.{% if local %} You are asked before it is saved.{% else %} Only the LOC can confirm more beds than there are.{% endif %}</div>{% endif %}
-{% if waits %}<p class="small mb-1">It waits for {{ waits }}{% if final_at %}{% timezone tournament.timezone %}, and is final on its own on {{ final_at|date:"D j M, H:i" }}{% endtimezone %}{% endif %}.</p>{% endif %}
+{% if waits %}<p class="small mb-1">It waits for {{ waits }}{% if final_at %}{% timezone tournament.timezone %}, and is final on its own on {{ final_at|date:"D j M, H:i T" }}{% endtimezone %}{% endif %}.</p>{% endif %}
 {% if astray %}<div class="alert alert-warning small" role="alert" id="accommodation-astray">{{ bed.person.full_name }}'s bed is in {{ astray.0 }}, but their roles now name {{ astray.1|join:" and " }}. {% if local %}Keep it, or move the bed with "Approve with changes".{% else %}The LOC checks it: the beds are theirs to allocate.{% endif %}</div>{% endif %}
 {% if frozen %}<p class="small text-muted">The block is kept with the confirmation; a role change does not move this bed.</p>{% endif %}
 {% timezone tournament.timezone %}
-{% if bed.arrival_at or bed.departure_at %}<p class="small mb-1">{% if bed.arrival_at %}Arrives {{ bed.arrival_at|date:"D j M H:i" }}. {% endif %}{% if bed.departure_at %}Leaves {{ bed.departure_at|date:"D j M H:i" }}.{% endif %}</p>{% endif %}
+{% if bed.arrival_at or bed.departure_at %}<p class="small mb-1">{% if bed.arrival_at %}Arrives {{ bed.arrival_at|date:"D j M, H:i T" }}. {% endif %}{% if bed.departure_at %}Leaves {{ bed.departure_at|date:"D j M, H:i T" }}.{% endif %}</p>{% endif %}
 {% endtimezone %}
 {% if bed.note %}<p class="small mb-2">Note from the volunteer: {{ bed.note }}</p>{% endif %}
 

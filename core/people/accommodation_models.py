@@ -167,7 +167,8 @@ class ProofFile(models.Model):
         ordering = ["pk"]
 
     def __str__(self) -> str:
-        return self.original_name
+        # The audit entry's name: never the file's, which may name the volunteer or the ticket.
+        return "Proof of travel"
 
 
 @receiver(post_delete, sender=ProofFile)

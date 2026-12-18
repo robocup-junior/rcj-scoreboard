@@ -451,6 +451,22 @@ def test_the_confirm_page_names_the_block_the_bed_counts_in(tour, host_client, e
     assert "Block Node" not in text
 
 
+def test_the_travel_times_name_the_tournament_s_zone(tour, host_client):
+    tour.timezone = "Europe/Berlin"
+    tour.save(update_fields=["timezone"])
+    person = _accepted(tour)
+    arrival = datetime.datetime(2027, 4, 8, 14, 0, tzinfo=zoneinfo.ZoneInfo(tour.timezone))
+    bed = _bed(person, arrival_at=arrival)
+
+    confirm_page = host_client.get(_url(tour, "accommodation_confirm", pk=bed.person.pk))
+    overview = host_client.get(_url(tour, "accommodation"))
+    own_page = signed_in(person.user).get(_url(tour, "volunteer_accommodation"))
+
+    assert "Arrives Thu 8 Apr, 14:00 CEST." in confirm_page.content.decode()
+    assert "arrives Thu 8 Apr, 14:00 CEST" in overview.content.decode()
+    assert own_page.content.decode().count("Time zone: Europe/Berlin.") == 2
+
+
 def test_the_loc_confirms_other_nights_than_asked_and_only_those_hold_beds(tour, everyone):
     person = _accepted(tour)
     asked = _keys(tour)[:2]
