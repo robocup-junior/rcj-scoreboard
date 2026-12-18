@@ -112,7 +112,6 @@ def test_a_dragged_chip_places_a_group_where_it_is_dropped_and_undo_takes_it_bac
     chip = page.locator(f'#jd-pal [data-pal="{ref}"]')
     expect(chip).not_to_have_class(re.compile("is-placed"))
 
-    sx, sy = cell_step(page)
     cell = page.locator("#jd-preview .jd-cells > i").nth(free[1] * 12 + free[0]).bounding_box()
     box = chip.bounding_box()
     page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)

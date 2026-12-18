@@ -97,7 +97,9 @@ def test_a_group_takes_blocks_and_deleting_it_leaves_them_unplaced_in_a_valid_ar
     )
 
 
-def test_a_block_joining_a_placed_group_leaves_its_own_tile_and_the_group_tile_stays_valid(designer):
+def test_a_block_joining_a_placed_group_leaves_its_own_tile_and_the_group_tile_stays_valid(
+    designer,
+):
     """Runs the operation on a copy of the draft: placing a block by hand takes a long drag."""
     result = designer.evaluate(
         """() => {
@@ -151,7 +153,9 @@ def test_a_chain_is_written_to_the_controls_only_once_it_is_complete(designer):
     expect(page.locator("#jd-save")).to_be_disabled()
 
     panel.get_by_role("button", name="+ Target").click()
-    panel.get_by_label("Changes", exact=True).select_option(label="Lack of progress · of this stretch")
+    panel.get_by_label("Changes", exact=True).select_option(
+        label="Lack of progress · of this stretch"
+    )
     expect(panel.get_by_text("Every condition is complete.")).to_be_visible()
     assert api(page, "a.controls().reached.rules.length") == before + 1
     expect(page.locator("#jd-save")).to_be_enabled()

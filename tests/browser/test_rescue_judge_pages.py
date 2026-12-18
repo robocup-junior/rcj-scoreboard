@@ -129,11 +129,15 @@ def test_a_tile_passed_in_two_directions_opens_a_list_and_a_tap_ticks_one_row_on
 
 def maze_world(world):
     """The run becomes a Maze run: a blue tile and, on another tile, a victim on its north wall."""
-    stage = _run_stage(world.tournament, stage_type=RESCUE_STAGE_TYPE_MAZE, league=world.stage.league)
+    stage = _run_stage(
+        world.tournament, stage_type=RESCUE_STAGE_TYPE_MAZE, league=world.stage.league
+    )
     world.stage = stage
     world.map = RescueMapFactory(
         stage=stage,
-        definition=maze_document(size=(3, 1, 1), placed=[("blue", 1, 0, 0), ("phi", 2, 0, 0, "north")]),
+        definition=maze_document(
+            size=(3, 1, 1), placed=[("blue", 1, 0, 0), ("phi", 2, 0, 0, "north")]
+        ),
     )
     world.run = RescueRunFactory(stage=stage, map=world.map, team=world.team)
     RunPerson.objects.create(run=world.run, user=world.judge, role="rescue.judge")
@@ -150,7 +154,7 @@ def test_a_lone_blue_tile_and_a_lone_victim_open_their_entry_and_are_not_ticked_
     expect(blue.locator(".rj-box")).to_have_count(0)  # counts are entered, not ticked
     visits = page.get_by_role("dialog").get_by_role("button", name="One more: Visit")
     visits.click()
-    expect(blue).to_contain_text("×1")
+    expect(blue).to_contain_text("\u00d71")
 
     victim = tile(page, "PHI victim")
     victim.click()
