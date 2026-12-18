@@ -11,7 +11,7 @@ from django.utils import timezone
 from core.mail.models import OutboundEmail
 from core.mail.volunteer_texts import Purpose
 from core.management.commands import generate_regular_notifications as command
-from core.models import RoleAssignment, Tournament
+from core.models import PendingToast, RoleAssignment, Tournament
 from core.models.hours import tournament_tz
 from core.people.approval import plan, record
 from core.people.approval_models import ApplicationDecision, ApprovalMode, Side
@@ -41,10 +41,10 @@ def international(tournament):
     return tournament
 
 
-def _held(tournament, *, hours_left, roles, by=None):
-    """An application that ``by``'s local approval holds with ``roles`` picked, its hold ending
-    in ``hours_left`` hours."""
-    person = make_applicant(tournament=tournament)
+def _held(tournament, *, hours_left, roles, by=None, **fields):
+    """An application (``make_applicant(**fields)``) that ``by``'s local approval holds with
+    ``roles`` picked, its hold ending in ``hours_left`` hours."""
+    person = make_applicant(tournament=tournament, **fields)
     move = plan(
         person,
         A.APPROVE,
@@ -75,13 +75,24 @@ class TestHoldExpiry:
             RoleFactory(tournament=international),
             RoleFactory(tournament=international),
         )
-        expired = _held(international, hours_left=-1, roles=[helper, runner], by=host)
+        answers = {"organizations": ["Club B"]}
+        expired = _held(
+            international,
+            hours_left=-1,
+            roles=[helper, runner],
+            by=host,
+            referee_answers=answers,
+        )
         running = _held(international, hours_left=5, roles=[helper])
         _run()
         _run()
         expired.refresh_from_db()
         running.refresh_from_db()
         assert (expired.status, expired.held_side, expired.hold_until) == (S.APPROVED, "", None)
+        # Finished as the host's own acceptance would be: they read referee answers.
+        assert expired.application_decided
+        assert expired.referee_answers_decided == answers
+        assert PendingToast.objects.filter(recipient=expired.user).count() == 1
         assert running.status == S.HELD
         approved, ran_out = expired.application_decisions.order_by("id")
         assert (approved.action, ran_out.action, ran_out.actor) == (A.APPROVE, A.HOLD_EXPIRED, None)

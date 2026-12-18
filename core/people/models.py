@@ -453,13 +453,18 @@ class Person(models.Model):
         related_name="+",
     )
     decided_at = models.DateTimeField(null=True, blank=True)
+    # db_default on the NOT NULL columns 0007 adds: the previous release leaves them out of its
+    # INSERT while a revert is deployed (docs/deploy.md).
     applied_late = models.BooleanField(
-        default=False, help_text="Applied after the tournament's application close date."
+        default=False,
+        db_default=False,
+        help_text="Applied after the tournament's application close date.",
     )
     held_side = models.CharField(
         max_length=13,
         blank=True,
         default="",
+        db_default="",
         choices=Side.choices,
         help_text="The side that approved this person, while they are Held.",
     )
@@ -470,6 +475,7 @@ class Person(models.Model):
         max_length=13,
         blank=True,
         default="",
+        db_default="",
         choices=Side.choices,
         help_text="The side that vetoed this person; empty for a regular-mode veto.",
     )

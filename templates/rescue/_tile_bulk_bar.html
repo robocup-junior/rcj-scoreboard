@@ -1,0 +1,13 @@
+{# The bulk bar of a tile list (the site library's and a stage's): add or remove a label on the ticked tiles at once, or delete them. static/js/select_rows.js shows it while rows are ticked. #}
+<noscript><style>[data-bulk-bar][hidden] { display: flex !important; } [data-bulk-hint] { display: none; }</style></noscript>
+<form id="{{ form_id }}" method="post" class="bulk-bar" role="region" aria-label="Actions for the ticked tiles" data-bulk-bar="tiles" hidden>{% csrf_token %}
+  <div class="bulk-sel">
+    <strong class="bulk-count" role="status" aria-live="polite" data-bulk-count>0 selected</strong>
+    <button type="button" class="btn btn-field btn-outline-secondary" data-bulk-clear>Unselect all</button>
+  </div>
+  <input class="form-control form-control-sm" style="max-width:14rem" id="{{ form_id }}-label" name="label" list="{{ form_id }}-labels" maxlength="120" placeholder="Label" aria-label="Label for the ticked tiles" autocomplete="off">
+  <datalist id="{{ form_id }}-labels">{% for value, text in label_choices %}<option value="{{ value }}">{% endfor %}</datalist>
+  <button type="submit" class="btn btn-field btn-outline-secondary" name="action" value="label_add">Add label</button>
+  <button type="submit" class="btn btn-field btn-outline-secondary" name="action" value="label_remove">Remove label</button>
+  <button type="submit" class="btn btn-field btn-outline-danger bulk-delete" name="action" value="delete" data-confirm-button="{{ delete_note }}" data-confirm-label="Delete" data-confirm-danger>Delete selected</button>
+</form>

@@ -7,7 +7,7 @@
  * { league, types (what a blank map starts with), library ([{group, types}] the Add type picker
  * offers), ruleSet (is one attached: false on the public builder, with `public` true, no inputs and
  * every tile design usable), locked, inputs (the linked inputs' map-side fields), ruleInputs,
- * tileSet, palette, ... }.
+ * tileLabels (the label filter), palette, ... }.
  *
  * Events: change (the document changed: label), live (during a drag: the document changed, no undo
  * step yet), select, tool, floor, view (zoom or pan), marks, say.

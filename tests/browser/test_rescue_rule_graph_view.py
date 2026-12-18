@@ -830,7 +830,7 @@ def test_a_palette_button_dropped_on_the_canvas_lands_on_the_drop_point(editor):
 
 
 def test_question_ports_fold_behind_a_row_and_long_labels_are_cut(editor):
-    """JS only: the fold row, its keyboard path, label truncation and no cardinality marks. A scoring
+    """JS only: the fold row, its keyboard path, label truncation and the pins of the outputs. A scoring
     node is injected into the Rescue editor (its check complains about the scope; the drawing does not care)."""
     page, _ = editor
     page.evaluate(
@@ -843,7 +843,9 @@ def test_question_ports_fold_behind_a_row_and_long_labels_are_cut(editor):
     page.wait_for_function("'a1' in RuleGraph.state.ports")
     node = page.locator(rg.node("a1"))
     expect(node.locator(".rg-port")).to_have_count(3)  # all questions, maximum, on-time factor
-    expect(node.locator(".rg-card")).to_have_text(["", "", ""])  # outputs carry no mark
+    expect(node.locator(".rg-stem")).to_have_count(
+        3
+    )  # outputs always have room: each keeps its pin
     fold = node.get_by_role("button", name="Questions (2)")
     expect(fold).to_have_attribute("aria-expanded", "false")
     fold.focus()

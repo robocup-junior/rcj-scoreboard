@@ -3,25 +3,30 @@
 :func:`plan` is the whole transition table as a pure function: it gives the next state of an
 application, or raises :class:`Refused` with the reason for the decider. :func:`record` writes
 that state and its step in the decision log, and refuses when the application changed since
-``plan`` read it. Regular mode: one approval accepts. International mode: an approval holds the
-application, with the roles its approver picked, until another volunteer of the other side
-confirms or vetoes it; if neither does, the hold runs out into that approval and its roles
-(:func:`expire_holds`). An application nobody approved never runs out. A veto rejects it until
-the side that vetoed lifts it.
+``plan`` read it. :func:`decide` is the one way a decision is made: it records the move and, when
+the move accepts, finishes the acceptance. Regular mode: one approval accepts. International
+mode: an approval holds the application, with the roles its approver picked, until another
+volunteer of the other side confirms or vetoes it; if neither does, the hold runs out into that
+approval and its roles (:func:`expire_holds`). An application nobody approved never runs out. A
+veto rejects it until the side that vetoed lifts it.
 
 Who holds which side is :mod:`core.people.approvers`; this module does not import it.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from django.db import transaction
 
 from core.activity.audit import audit_context
+from core.models import PendingToast
 from core.people.approval_models import ApplicationDecision, ApprovalMode, Side
 from core.people.models import REFEREE_WISH, Person, Role
-from core.people.referee_answers import answered_leagues
+from core.people.referee_answers import answered_leagues, keep_decided, may_see_answers
+from core.people.role_rules import role_warnings
 from core.people.service import ensure_referee, give_role, referee_role, set_status
+from core.people.updates import keep_application
+from core.scopes import staff_snapshot
 
 A = ApplicationDecision.Action
 S = Person.Status
@@ -172,6 +177,110 @@ def record(person, move: Move, *, actor, warnings=(), roles=()) -> ApplicationDe
         )
 
 
+@dataclass(frozen=True)
+class Outcome:
+    """What :func:`decide` did: the step it logged and, when the step accepted the application,
+    the roles newly given and whether the person is now a referee. ``warnings``: the role
+    warnings the decider is shown (``core.people.role_rules.role_warnings``)."""
+
+    decision: ApplicationDecision
+    newly: list = field(default_factory=list)
+    warnings: list = field(default_factory=list)
+    referee: bool = False
+
+    @property
+    def person(self) -> Person:
+        return self.decision.person
+
+    @property
+    def accepted(self) -> bool:
+        return self.person.status == S.APPROVED
+
+    @property
+    def held(self) -> bool:
+        return self.person.status == S.HELD
+
+
+def decision_toast_text(tournament, status, *, referee=True) -> str:
+    """The applicant's toast for a decision; their status page matches on it to consume it."""
+    if status == S.APPROVED:
+        role = "referee" if referee else "volunteer"
+        return f"You are now a {role} at {tournament.name}."
+    return f"Your request to volunteer at {tournament.name} was declined."
+
+
+def decide(
+    person, move: Move, *, actor, roles=(), hold=None, sees_answers=False, warns=True
+) -> Outcome:
+    """Make ``move`` (from :func:`plan`) on ``person`` as ``actor`` (None: the hold ran out).
+    Every decision goes through here: the decide button on any page, and :func:`expire_holds`.
+    Runs in the caller's transaction, under the tournament lock; mail is the caller's.
+
+    ``roles``: the roles picked with the approval. An approval that starts a hold needs at least
+    one and keeps them on its step, to be given if the hold runs out; the step that accepts
+    gives them (:func:`_accept`). ``hold``: on a confirmation or an expiry, the approve step
+    that held the application (:func:`hold_steps`). ``sees_answers``: the decider reads referee
+    answers (``core.people.referee_answers.may_see_answers``). ``warns``: the decider is shown
+    the warnings of the roles given; a fellow volunteer sees no age, English level or
+    qualification value.
+    """
+    starts_hold = move.action == A.APPROVE and move.status == S.HELD
+    warnings = []
+    if starts_hold:
+        if not roles:
+            raise Refused(
+                "Tick at least one role: the ticked roles are given if the hold runs out."
+            )
+        warnings = role_warnings(person, roles)
+    # ``record`` refuses a move planned from a state that is gone, so it runs before anything
+    # else is written: a double click or a second decider changes nothing.
+    decision = record(
+        person, move, actor=actor, warnings=warnings, roles=roles if starts_hold else ()
+    )
+    if person.status != S.APPROVED:
+        return Outcome(decision, warnings=warnings)
+    expired = move.action == A.HOLD_EXPIRED
+    reason = "volunteer application hold ran out" if expired else "volunteer application approved"
+    newly, referee = _accept(
+        person, roles, by=actor, hold=hold, sees_answers=sees_answers, reason=reason
+    )
+    warnings = role_warnings(person, newly) if warns else []
+    if warnings:
+        decision.warnings = warnings
+        decision.save(update_fields=["warnings"])
+    return Outcome(decision, newly, warnings, referee)
+
+
+def _accept(person, roles, *, by, hold, sees_answers, reason) -> tuple[list[Role], bool]:
+    """Finish the acceptance of ``person`` that :func:`record` just logged: their sports, the
+    application as the decider saw it, the ``roles`` (those ``hold`` picked as its approver's,
+    the others as ``by``'s) and the applicant's toast. Returns the roles newly given and whether
+    they are now a referee."""
+    tournament = person.tournament
+    accept_sports(person, person.join_link.join_disciplines if person.join_link_id else ())
+    # The decider saw the application as it is now: what changes later is "updated".
+    keep_application(person)
+    if sees_answers:
+        # Only organizers and the Soccer committee read the referee answers: a Rescue or
+        # OnStage committee's decision leaves those rows for them.
+        keep_decided(person)
+    kept = [role for role in roles if hold and role.pk in hold.roles]
+    added = [role for role in roles if role not in kept]
+    with audit_context(additional_data={"reason": reason}):
+        newly = give_picked_roles(person, kept, by=hold.actor) if kept else []
+        newly += give_picked_roles(person, added, by=by)
+    referee = (
+        person.offers_to_referee and tournament.referees.filter(person=person, active=True).exists()
+    )
+    if person.user_id is not None:
+        PendingToast.objects.create(
+            recipient=person.user,
+            level=PendingToast.Level.SUCCESS,
+            text=decision_toast_text(tournament, S.APPROVED, referee=referee),
+        )
+    return newly, referee
+
+
 def held_by(person) -> int | None:
     """The id of the user whose approval holds ``person``'s application: the actor of its last
     approve step. None for an application nobody holds."""
@@ -248,16 +357,16 @@ def give_picked_roles(person, roles, *, by) -> list[Role]:
     return newly
 
 
-def expire_holds(tournament, now) -> list[tuple[ApplicationDecision, list[Role]]]:
+def expire_holds(tournament, now) -> list[Outcome]:
     """Accept each Held application of ``tournament`` whose hold ran out with no decision from
-    the other side: the approval that started the hold stands, and its picked roles are given
-    as its approver's. Returns, for each, the decision recorded (no actor; its ``person`` is
-    the one accepted) and the roles newly given.
+    the other side, through :func:`decide`: the approval that started the hold stands, its
+    picked roles are given as its approver's, and the referee answers count as read when that
+    approver may read them. Returns the outcome of each (its decision has no actor).
 
     A hold that cannot run out into an approval with roles stays Held for a decider: one with
     no approve step, one whose picked roles are all gone, and one of a deactivated account.
     """
-    accepted = []
+    outcomes = []
     expired = list(
         Person.objects.filter(tournament=tournament, status=S.HELD, hold_until__lte=now)
         .select_related("join_link", "user")
@@ -276,9 +385,19 @@ def expire_holds(tournament, now) -> list[tuple[ApplicationDecision, list[Role]]
             now=now,
             hold_hours=tournament.approval_hold_hours,
         )
-        decision = record(person, move, actor=None)
-        accept_sports(person, person.join_link.join_disciplines if person.join_link_id else ())
-        with audit_context(additional_data={"reason": "volunteer application hold ran out"}):
-            by = steps[person.pk].actor
-            accepted.append((decision, give_picked_roles(person, roles, by=by)))
-    return accepted
+        hold = steps[person.pk]
+        sees_answers = hold.actor is not None and may_see_answers(
+            staff_snapshot(hold.actor, tournament)
+        )
+        outcomes.append(
+            decide(
+                person,
+                move,
+                actor=None,
+                roles=roles,
+                hold=hold,
+                sees_answers=sees_answers,
+                warns=False,
+            )
+        )
+    return outcomes

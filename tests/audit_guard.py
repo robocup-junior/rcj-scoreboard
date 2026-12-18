@@ -22,7 +22,8 @@ field that is back to its old value when the test body returns (a reorder parks 
 temporary positions), raw SQL (see ``core/tests/test_audit_write_paths.py``).
 
 Opt out explicitly, with a reason: ``@pytest.mark.audit_unlogged("why")`` for a whole
-test, ``with unlogged_writes("why"):`` for some of its writes.
+test, ``with unlogged_writes("why"):`` for some of its writes. Code that logs one summary entry
+for a bulk change says so itself, in ``core.activity.audit.summarized(reason)``.
 """
 
 import traceback
@@ -101,8 +102,10 @@ def _site() -> str:
 def _tracked(model):
     from auditlog.registry import auditlog
 
+    from core.activity.audit import _SUMMARIZED
+
     guard = _GUARD.get()
-    if guard is None or _SKIP.get():
+    if guard is None or _SKIP.get() or _SUMMARIZED.get():
         return None
     return guard if auditlog.contains(model._meta.concrete_model) else None
 
