@@ -10,17 +10,17 @@ def league_options(leagues) -> list[tuple]:
     return [(lg.pk, league_label(lg)) for lg in leagues]
 
 
-def league_filter_groups(leagues) -> list[tuple]:
-    """Leagues grouped under their sport's name, for the league filter of a list page."""
+def _by_sport(leagues) -> dict[str, list]:
+    """``{sport name: [league, ...]}``, the sports in the order they first appear."""
     by_sport: dict[str, list] = {}
     for lg in leagues:
         by_sport.setdefault(lg.get_league_type_display(), []).append(lg)
-    return [(label, league_options(members)) for label, members in by_sport.items()]
+    return by_sport
 
 
-def league_value_options(leagues, key: str = "abbrev") -> list[tuple]:
-    """Like :func:`league_options` but the stored value is a league attribute (e.g. its abbrev)."""
-    return [(getattr(lg, key), league_label(lg)) for lg in leagues]
+def league_filter_groups(leagues) -> list[tuple]:
+    """Leagues grouped under their sport's name, for the league filter of a list page."""
+    return [(label, league_options(members)) for label, members in _by_sport(leagues).items()]
 
 
 def team_groups(grouped) -> list[tuple]:
@@ -37,6 +37,5 @@ __all__ = [
     "flat",
     "league_filter_groups",
     "league_options",
-    "league_value_options",
     "team_groups",
 ]

@@ -357,8 +357,6 @@ def test_saving_the_builder_payload_edits_level_points(client, world, host):
         {
             "name": config.name,
             "requirement": config.requirement,
-            "hand_in": config.hand_in,
-            "formats": ", ".join(config.file_formats),
             "late_policy": "accept_late",
             "late_penalty_percent": "0",
             "blocks_json": json.dumps(config.blocks),

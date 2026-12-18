@@ -1,15 +1,13 @@
 import pytest
 
+from core.rule_graph import model
 from rescue.rules.adapters import line, maze, simulation
 from rescue.rules.adapters.binds import inputs_by_binds
-from rescue.rules.graph import model
 from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory
 from rescue.tests.graph_builder import GraphBuilder
-from rescue.tests.views_helpers import (
-    _cms_maze_map_definition,
-    _line_tile,
-    _map_with_two_checkpoints,
-)
+from rescue.tests.line_map_helpers import line_doc
+from rescue.tests.maze_map_editor_helpers import _maze_map_document
+from rescue.tests.views_helpers import _map_with_two_checkpoints
 
 pytestmark = pytest.mark.django_db
 
@@ -69,9 +67,9 @@ def test_line_inputs_follow_the_binds_of_the_graph():
 
 
 def test_the_evacuation_slot_is_in_its_stretch_row_and_in_the_evac_input_and_counted_once_in_the_total():
-    # EvacuationAreaLoPIndex is 1: the second stretch's own slot.
-    _, by_node = _observe({"LoPs": [0, 4, 0]})
-    assert by_node["stretches"][1]["lop"] == 4
+    # the route does not enter the zone: its stretch is the last one, after both checkpoints
+    _, by_node = _observe({"LoPs": [0, 0, 4]})
+    assert by_node["last_stretch"][0]["lop"] == 4
     assert by_node["lops_evac"] == 4
     assert by_node["lops_total"] == 4
 
@@ -97,23 +95,26 @@ def test_a_bind_on_the_wrong_node_type_is_cleared_with_a_sentence():
 
 
 def test_a_line_entry_run_collapses_ramp_tiles_into_one_ramp():
-    definition = {
-        "tiles": {f"{i},0,0": _line_tile(i, [i], ramp=True) for i in range(3)},
-        "victims": {"live": 0, "dead": 0},
-        "EvacuationAreaLoPIndex": 0,
-    }
+    definition = line_doc(["h* h h"], {(i, 0): {"ramp": True} for i in range(3)})
     run_map = RescueMapFactory(definition=definition)
     assert len(line.observe(run_map, {}, entry=True)[0]["line.items.ramp"]) == 1
     assert len(line.observe(run_map, {})[0]["line.items.ramp"]) == 3
 
 
 def test_a_tile_with_two_of_a_weighted_item_gives_two_rows_on_the_one_mark_and_a_gap_one():
-    tile = _line_tile(0, [0], intersections=2)
-    tile["tileType"]["gaps"] = 2
-    tile["items"]["speedbumps"] = 2
-    tile["items"]["obstacles"] = 2
-    tile["tileType"]["seesaw"] = 2
-    definition = {"tiles": {"0,0,0": tile}, "victims": {"live": 0, "dead": 0}}
+    counted = {
+        "paths": {"west": "east", "east": "west"},
+        "links": [
+            {"input": "in_intersection", "count": 2},
+            {"input": "in_gap", "count": 2},
+            {"input": "in_seesaw", "count": 2},
+        ],
+    }
+    definition = line_doc(
+        ["counted*"],
+        {(0, 0): {"speedbump": 2, "obstacle": 2}},
+        extra_designs={"counted": counted},
+    )
     run_map = RescueMapFactory(definition=definition)
     done = {"tiles": {"0": ["intersection", "gap", "obstacle", "seesaw", "speedbump"]}}
     for payload, ticked in ((done, True), ({}, False)):
@@ -133,12 +134,11 @@ def test_junk_payloads_still_clean_to_whole_numbers(junk):
 
 
 def test_maze_victim_rows_carry_type_state_kits_and_tile_type():
-    run_map = RescueMazeMapFactory(definition=_cms_maze_map_definition())
+    run_map = RescueMazeMapFactory(definition=_maze_map_document())
     payload = {
         "tiles": {
             "1,1,0": {"scored_checkpoint": True},
             "3,1,0": {
-                "is_linear": True,
                 "scored_victims": {"top": True},
                 "rescue_kits": {"top": 2},
             },

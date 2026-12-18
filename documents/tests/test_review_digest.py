@@ -119,13 +119,13 @@ def test_digest_one_email_per_reviewer_listing_team_document_time_and_link(world
     assert row.status == OutboundEmail.Status.QUEUED and row.send_after == NOW
     assert row.tournament == world.tournament
     assert row.dedupe_key == f"review-digest:{world.tournament.pk}:{busy.pk}:{DAY}"
-    assert row.payload["lines"] == ["Bravo · Poster · 09:30", "Alpha · TDP · 14:05"]
+    assert row.payload["lines"] == ["Bravo · Poster · 09:30 IST", "Alpha · TDP · 14:05 IST"]
     assert row.payload["link_path"] == reverse(
         "documents:my_reviews", kwargs={"slug": world.tournament.slug}
     )
     assert "Sat 14 Mar" in row.payload["heading"]
     assert row.subject
-    assert rows[other.email].payload["lines"] == ["Charlie · TDP · 20:00"]
+    assert rows[other.email].payload["lines"] == ["Charlie · TDP · 20:00 IST"]
 
 
 def test_dry_run_preview_lists_the_digests_without_queueing_and_skips_queued_ones(world):
@@ -136,7 +136,7 @@ def test_dry_run_preview_lists_the_digests_without_queueing_and_skips_queued_one
 
     assert error == ""
     assert [(r.to_email, r.payload["lines"]) for r in rows] == [
-        (busy.email, ["Alpha · TDP · 14:05"])
+        (busy.email, ["Alpha · TDP · 14:05 IST"])
     ]
     assert not world.digests().exists()
     assert plan_review_digest(NOW) == 1
@@ -150,7 +150,7 @@ def test_digest_is_in_the_tournament_zone_not_utc(world):
     world.changed(user, "Alpha", "TDP", when)
 
     assert plan_review_digest(NOW) == 1
-    assert world.digests().get().payload["lines"] == ["Alpha · TDP · 01:30"]
+    assert world.digests().get().payload["lines"] == ["Alpha · TDP · 01:30 IST"]
 
 
 def test_no_email_when_nothing_changed_since_the_last_digest(world):
@@ -206,7 +206,7 @@ def test_next_day_changes_get_next_digest(world):
         f"review-digest:{world.tournament.pk}:{user.pk}:{DAY + timedelta(days=1)}",
     }
     newest = world.digests().order_by("-id").first()
-    assert newest.payload["lines"] == ["Bravo · Poster · 11:00"]  # not yesterday's Alpha again
+    assert newest.payload["lines"] == ["Bravo · Poster · 11:00 IST"]  # not yesterday's Alpha again
 
 
 @pytest.mark.parametrize("pass_comes_first", [True, False])
@@ -220,12 +220,12 @@ def test_a_change_just_after_2359_lands_in_the_next_digest(world, pass_comes_fir
     else:
         world.changed(user, "Bravo", "Poster", after)
         assert plan_review_digest(after + timedelta(seconds=15)) == 1
-    assert world.digests().get().payload["lines"] == ["Alpha · TDP · 14:05"]
+    assert world.digests().get().payload["lines"] == ["Alpha · TDP · 14:05 IST"]
 
     assert plan_review_digest(at(DAY + timedelta(days=1), 23, 59)) == 1
 
     newest = world.digests().order_by("-id").first()
-    assert newest.payload["lines"] == ["Bravo · Poster · Sat 14 Mar 23:59"]
+    assert newest.payload["lines"] == ["Bravo · Poster · Sat 14 Mar 23:59 IST"]
     assert plan_review_digest(at(DAY + timedelta(days=2), 23, 59)) == 0  # told exactly once
 
 
@@ -237,12 +237,14 @@ def test_a_late_pass_sends_only_up_to_the_latest_2359_and_a_retry_moves_nothing(
     assert plan_review_digest(at(DAY + timedelta(days=1), 2, 0)) == 1  # the pass was down
 
     row = world.digests().get()
-    assert row.payload["lines"] == ["Alpha · TDP · 14:05"]  # 00:30 is after the 14th's 23:59
+    assert row.payload["lines"] == ["Alpha · TDP · 14:05 IST"]  # 00:30 is after the 14th's 23:59
     # A failed send is retried later: the row's send_after moves, the window it covered does not.
     row.send_after = at(DAY + timedelta(days=1), 6, 0)
     row.save(update_fields=["send_after"])
     assert plan_review_digest(at(DAY + timedelta(days=1), 23, 59)) == 1
-    assert world.digests().order_by("-id").first().payload["lines"] == ["Bravo · Poster · 00:30"]
+    assert world.digests().order_by("-id").first().payload["lines"] == [
+        "Bravo · Poster · 00:30 IST"
+    ]
 
 
 def test_changes_of_days_without_a_digest_are_listed_once_with_their_date(world):
@@ -253,8 +255,8 @@ def test_changes_of_days_without_a_digest_are_listed_once_with_their_date(world)
     assert plan_review_digest(NOW) == 1
 
     assert world.digests().get().payload["lines"] == [
-        "Alpha · TDP · Thu 12 Mar 14:05",
-        "Bravo · Poster · 09:30",
+        "Alpha · TDP · Thu 12 Mar 14:05 IST",
+        "Bravo · Poster · 09:30 IST",
     ]
     assert plan_review_digest(at(DAY + timedelta(days=1), 23, 59)) == 0
 
@@ -265,7 +267,7 @@ def test_change_reverted_by_reviewer_resubmit_not_listed(world):
     world.changed(user, "Bravo", "Poster", at(DAY, 15, 0))
 
     assert plan_review_digest(NOW) == 1
-    assert world.digests().get().payload["lines"] == ["Bravo · Poster · 15:00"]
+    assert world.digests().get().payload["lines"] == ["Bravo · Poster · 15:00 IST"]
 
 
 def test_only_resubmitted_alone_means_no_email(world):
@@ -306,8 +308,8 @@ def test_other_tournaments_do_not_leak_into_the_digest(world):
     assert plan_review_digest(NOW) == 2
     lines = {row.tournament_id: row.payload["lines"] for row in world.digests()}
     assert lines == {
-        world.tournament.pk: ["Alpha · TDP · 14:05"],
-        elsewhere.tournament.pk: ["Zulu · TDP · 16:00"],
+        world.tournament.pk: ["Alpha · TDP · 14:05 IST"],
+        elsewhere.tournament.pk: ["Zulu · TDP · 16:00 IST"],
     }
 
 
@@ -330,7 +332,7 @@ def test_digest_sent_by_run_pass(world, switch):
     assert result.drain.sent == 1 and not result.error
     (message,) = mail.outbox
     assert message.to == [reviewer.email]
-    assert "Alpha · TDP · 14:05" in message.body
+    assert "Alpha · TDP · 14:05 IST" in message.body
     row = world.digests().get()
     assert row.status == OutboundEmail.Status.SENT
     path = reverse("documents:my_reviews", kwargs={"slug": world.tournament.slug})

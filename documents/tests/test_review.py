@@ -3,7 +3,7 @@ score computation (documents/rubric.py, documents/scoring.py).
 
 Scope: ``ReviewBlock``/``ReviewQuestion``/``ReviewAssignment`` model constraints and
 ``clean()`` validation, the ``validate_review_blocks_payload``/``sync_review_blocks``
-config-builder pair and ``compute_document_scores`` (Olympic-trimmed-mean score computation).
+config-builder pair and the document's score through its graph (what the reviews give each team).
 View-level coverage of the Status and Reviewers tabs lives in
 ``test_review_assignment_status.py``, of the queue and scoring form in
 ``test_documents_review.py``; this file is model/service-layer only, no ``client`` fixture.
@@ -17,15 +17,14 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
+from documents.graphs.rubric import scores_for_document
 from documents.models import (
-    MINIMUM_REVIEWER,
     ReviewAssignment,
     ReviewBlock,
     Reviewer,
     ReviewQuestion,
 )
 from documents.rubric import sync_review_blocks, validate_review_blocks_payload
-from documents.scoring import compute_document_scores
 from documents.tests.factories import (
     DocumentFactory,
     ReviewAssignmentFactory,
@@ -448,36 +447,13 @@ def test_sync_again_updates_in_place_deletes_dropped_cascades_and_adds_new():
 
 
 # ---------------------------------------------------------------------------
-# compute_document_scores
+# a document's score through its graph (``scores_for_document``)
 # ---------------------------------------------------------------------------
 
 
 def _league_scores(league):
     """The league's document (its first) scored, as the Rescue ranking reads it."""
-    return compute_document_scores(first_document(league))
-
-
-@pytest.mark.parametrize(
-    "scores",
-    [
-        pytest.param([4, 6, 8], id="plain average below the minimum"),
-        pytest.param([1, 5, 6, 7, 10], id="olympic trim at the minimum"),
-    ],
-)
-def test_document_score_averages_reviewers_trimming_min_and_max_at_the_minimum(scores):
-    league, _block, question = _score_setup()
-    team = TeamFactory(league=league)
-    other = TeamFactory(league=league)
-    document = _document_for(team)
-    for score in scores:
-        _submit_review(document, question, score, league=league)
-    _submit_review(_document_for(other), question, 3, league=league)
-
-    result = _league_scores(league)
-    # Both average 6 ((1+5+6+7+10 - 1 - 10) / 3, not the plain mean 5.8); the other team's is 3.
-    assert len(scores) <= MINIMUM_REVIEWER
-    assert result[team.id]["score"] == Decimal("6.00")
-    assert result[other.id]["score"] == Decimal("3.00")
+    return scores_for_document(first_document(league))
 
 
 def test_document_score_is_absolute_points_with_no_comparison_between_teams():

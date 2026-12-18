@@ -414,13 +414,23 @@ def test_applications_badge_counts_decidable_applied_people(client, tournament):
     assert 'title="Waiting for approval (2)">2</span>' in aside
 
 
-def test_roles_link_only_for_organizers(client, host_client, tournament):
+def test_roles_link_for_organizers_and_a_committee(client, host_client, tournament):
     roles = _people_links(tournament)["Roles"]
     assert f'href="{roles}"' in sidebar_html(host_client, dashboard(tournament))
     client.force_login(_committee(tournament))
     aside = sidebar_html(client, dashboard(tournament))
-    assert "<span>People</span>" in aside
-    assert f'href="{roles}"' not in aside
+    assert re.search(rf'href="{roles}"><span>Roles</span>', aside)
+    # The Roles item and its page share one gate: the committee edits its sport's rules there.
+    assert client.get(roles).status_code == 200
+
+
+@pytest.mark.parametrize("tab", ["roles", "qualifications", "role_permissions"])
+def test_the_roles_item_is_active_on_every_roles_tab(host_client, tournament, tab):
+    roles = _people_links(tournament)["Roles"]
+    aside = sidebar_html(
+        host_client, reverse(f"tournament:{tab}", kwargs={"slug": tournament.slug})
+    )
+    assert re.search(rf'active"\s+href="{roles}"', aside)
 
 
 def test_a_committee_gets_everyone_but_not_join_links(client, tournament):
@@ -455,3 +465,23 @@ def test_folded_people_row_carries_the_applications_badge(host_client, tournamen
     assert re.search(
         r'<span>People</span><span class="side-badge side-fold-badge"[^>]*>1</span>', aside
     )
+
+
+def test_displays_is_one_item_for_people_who_set_up_displays(client_for, public_tournament, league):
+    t = public_tournament
+    page = reverse("tournament:dashboard", args=[t.slug])
+    screens = reverse("tournament:screens", args=[t.slug])
+    for who in ("host", "soccer.committee"):
+        html = sidebar_html(client_for(who), page)
+        assert f'href="{screens}"' in html and "<span>Displays</span>" in html, who
+        # The chooser and the Next matches menu are gone from the sidebar.
+        assert 'side-section">Displays<' not in html
+        assert reverse("tournament:venue_screen", args=[t.slug]) not in html
+        assert reverse("soccer:next_matches", args=[t.slug]) not in html
+    assert screens not in sidebar_html(client_for("soccer.inspector"), page)
+
+
+def test_referees_get_no_displays(client_for, public_tournament, league):
+    t = public_tournament
+    html = sidebar_html(client_for("referee"), reverse("tournament:dashboard", args=[t.slug]))
+    assert "<span>Displays</span>" not in html

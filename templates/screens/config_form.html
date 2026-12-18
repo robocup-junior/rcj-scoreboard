@@ -1,0 +1,60 @@
+{% extends "screens/_form_page.html" %}
+{% load static ui picklist_tags %}
+{% comment %}
+  A display's form (core.forms.screens.ScreenConfigForm), three cards: what it shows, its pages and
+  options, and visitors; and beside them a live preview card (core.views.screens._ConfigPreviewMixin):
+  a frame of the ad hoc screen link with the form's values, at the shape's real size and scaled
+  down (static/js/screen_preview.js). Wide screens: the preview sticks at the top while the fields
+  scroll; narrow ones: one column, the preview after the fields. Context: FormPageMixin's, plus
+  preview_base, preview_src, preview_shapes ([(value, label)]), preview_picked and preview_shape.
+{% endcomment %}
+
+{% block form_layout %} screen-form--preview{% endblock %}
+
+{% block form_cards %}
+  {% card title="What it shows" id="display-shows" heading=2 %}
+    {% include "tournament/_form_field.html" with field=form.name %}
+    {% include "tournament/_form_field.html" with field=form.leagues %}
+    {% include "tournament/_form_field.html" with field=form.mode %}
+    {% include "tournament/_form_field.html" with field=form.panels %}
+  {% endcard %}
+  {% card title="Pages" id="display-pages" heading=2 %}
+    <div class="field-row">
+      {% include "tournament/_form_field.html" with field=form.seconds %}
+      {% include "tournament/_form_field.html" with field=form.per_location %}
+    </div>
+    <div class="field-row">
+      {% include "tournament/_form_field.html" with field=form.results_per_location %}
+      {% include "tournament/_form_field.html" with field=form.standings_top %}
+    </div>
+    {% include "tournament/_form_field.html" with field=form.now_mark %}
+    {% include "tournament/_form_field.html" with field=form.qr %}
+  {% endcard %}
+  {% card title="Visitors" id="display-visitors" heading=2 %}
+    {% include "tournament/_form_field.html" with field=form.public %}
+  {% endcard %}
+{% endblock %}
+
+{% block form_aside %}
+  <div class="screen-form-aside">
+  {% card title="Preview" id="preview" heading=2 %}
+    <div data-screen-preview data-form="screen-form" data-base="{{ preview_base }}">
+      <div class="mb-2" data-preview-as>
+        <span class="form-label">Preview as</span>
+        {% picklist "preview_as" preview_shapes single=True selected=preview_picked label="Preview as" empty="Pick a shape" id="preview-as" %}
+      </div>
+      <div data-preview-box style="position:relative;overflow:hidden;max-width:100%;border:1px solid #d0d5dd">
+        <iframe title="Preview of the display" src="{{ preview_src }}" tabindex="-1"
+                width="{{ preview_shape.width }}" height="{{ preview_shape.height }}"
+                style="position:absolute;top:0;left:0;border:0;transform-origin:0 0"></iframe>
+      </div>
+      <p class="form-text">
+        What the display shows right now with these settings: only public data, as on a TV.
+        <a href="{{ preview_src }}" target="_blank" rel="noopener" data-preview-open>Open the preview in a new tab</a>
+      </p>
+    </div>
+  {% endcard %}
+  </div>
+{% endblock %}
+
+{% block form_scripts %}<script src="{% static 'js/screen_preview.js' %}" defer></script>{% endblock %}

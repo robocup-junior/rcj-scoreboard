@@ -1,5 +1,7 @@
 """Documents and document types, and the per-tournament and per-league settings."""
 
+import uuid
+
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator
 from django.db import models
@@ -16,7 +18,7 @@ class DocumentQuerySet(models.QuerySet):
 
 class Document(models.Model):
     """One document a league's teams hand in (a poster, a safety form, a document
-    submission): its own requirement, deadline, hand-in mode, rubric and ranking weight. A
+    submission): its own requirement, deadline, rubric and ranking weight. A
     league has as many as its host sets up, none by default. ``blocks`` is the question tree;
     see ``validate_blocks_shape`` for its required shape.
 
@@ -29,11 +31,6 @@ class Document(models.Model):
         OPTIONAL = "optional", "Optional"
         OFF = "off", "Off"
 
-    class HandIn(models.TextChoices):
-        FILE = "file", "File upload"
-        LINK = "link", "Link"
-        FORM = "form", "Online form"
-
     class LatePolicy(models.TextChoices):
         CLOSED = "closed", "Closed at the deadline"
         ACCEPT_LATE = "accept_late", "Accept late, marked late"
@@ -43,9 +40,6 @@ class Document(models.Model):
     )
     #: The league whose teams hand the document in: a document has exactly one.
     league = models.ForeignKey("core.League", on_delete=models.CASCADE, related_name="documents")
-    #: Percent of the league's document score this document gives when it counts toward the
-    #: ranking; the counting documents of a league add up to 100 (``documents.scoring``).
-    ranking_weight = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
     #: What the host calls the item ("Poster", "Safety form"). Unique within a league.
     name = models.CharField(max_length=120, blank=True, default="")
     #: What the team reads on its form (sanitized rich text, ``core.richtext``).
@@ -67,9 +61,6 @@ class Document(models.Model):
     requirement = models.CharField(
         max_length=10, choices=Requirement.choices, default=Requirement.OPTIONAL
     )
-    hand_in = models.CharField(max_length=8, choices=HandIn.choices, default=HandIn.FORM)
-    file_formats = models.JSONField(default=list, blank=True)
-    max_file_mb = models.PositiveIntegerField(null=True, blank=True)
     default_deadline = models.DateTimeField(null=True, blank=True)
     #: The zone the host read and typed ``default_deadline`` in: ``"aoe"`` (Anywhere on Earth,
     #: UTC-12), an IANA name such as ``"Europe/Berlin"``, or blank for the tournament's zone.
@@ -151,13 +142,16 @@ class DocumentType(models.Model):
     source = models.ForeignKey(
         "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="copies"
     )
+    #: The template's stable identity: a copy keeps its source's, a copy in the library gets its
+    #: own. Scoring graphs name a document by it (``documents.graphs.templates``). Never shown.
+    uid = models.UUIDField(
+        default=uuid.uuid4,
+        #: A row inserted without one (the release before this one) still gets a uid.
+        db_default=models.Func(function="gen_random_uuid", output_field=models.UUIDField()),
+        editable=False,
+    )
     name = models.CharField(max_length=120)
     description = models.TextField(blank=True, default="")
-    hand_in = models.CharField(
-        max_length=8, choices=Document.HandIn.choices, default=Document.HandIn.FORM
-    )
-    formats = models.JSONField(default=list, blank=True)
-    max_file_mb = models.PositiveIntegerField(null=True, blank=True)
     #: The longest text answer a team may give, in characters; blank for no limit.
     max_length = models.PositiveIntegerField(null=True, blank=True)
     blocks = models.JSONField(default=list)
@@ -190,6 +184,13 @@ class DocumentType(models.Model):
 
     class Meta:
         ordering = ["tournament_id", "name", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["uid"],
+                condition=models.Q(tournament__isnull=True),
+                name="documents_documenttype_site_uid_uniq",
+            )
+        ]
 
     def __str__(self):
         return self.name
@@ -221,26 +222,19 @@ class DocumentSettings(models.Model):
 
 
 class RankingSettings(models.Model):
-    """One league's ranking settings, set on the sport's Ranking page: how its documents count
-    (``documents_mode``, ``normalize_to_best``; the weight of each document is
-    ``Document.ranking_weight``) and the parts of its Overall ranking (``overall``)."""
-
-    class DocumentsMode(models.TextChoices):
-        WEIGHTED = "weighted", "Weighted"
-        SUM = "sum", "Sum of points"
+    """One league's ranking settings: its scoring graph (``documents.graphs``), a copy of a library
+    graph; a league has one from the moment it is added (``documents.graphs.library.ensure_graph``)."""
 
     league = models.OneToOneField(
         "core.League", on_delete=models.CASCADE, related_name="ranking_settings"
     )
-    documents_mode = models.CharField(
-        max_length=10, choices=DocumentsMode.choices, default=DocumentsMode.WEIGHTED
+    scoring_graph = models.ForeignKey(
+        "documents.ScoringGraph",
+        null=True,
+        blank=True,
+        on_delete=models.RESTRICT,
+        related_name="ranking_settings",
     )
-    #: Weighted mode: count each document against the league's best team, not its rubric maximum.
-    normalize_to_best = models.BooleanField(default=False)
-    #: The Overall parts as the sport defines them (Rescue: the percent of each run stage, key
-    #: ``stage:<pk>``, and of ``documents``; Soccer: the maximum points of ``documents``,
-    #: ``interview``, ``sportsmanship`` and ``community``). A missing key is the sport's default.
-    overall = models.JSONField(default=dict, blank=True)
 
     def __str__(self):
         return f"Ranking settings of {self.league}"

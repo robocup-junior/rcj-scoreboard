@@ -1,0 +1,198 @@
+{% load static picklist_tags %}
+{# The map builder page, Maze and Line: one body, drawn by static/js/rescue_editor_*.js from the document and the environment below. The public builder (/service/, ``public``) is this body with no tournament: the map lives in the browser, nothing is saved. #}
+<div data-map-builder class="med-page med-{{ kind }}">
+  {{ map_document|json_script:"map-document" }}
+  {{ builder_environment|json_script:"map-environment" }}
+
+  <div class="alert alert-info med-draft" role="status" data-draft-banner hidden>
+    A draft of this map from <span data-draft-when></span> is kept in this browser.
+    <button type="button" class="btn btn-sm btn-primary ms-2" data-draft-restore>Restore draft</button>
+    <button type="button" class="btn btn-sm ms-1" data-draft-discard>Discard</button>
+  </div>
+
+  <form method="post" data-builder-form novalidate{% if public %} action="{% url 'rescue_public:cards' %}"{% endif %}>
+    {% csrf_token %}
+    <div class="builder-shell">
+      <div class="map-editor-topbar">
+        <div class="map-editor-title-fields"{% if locked %} inert{% endif %}>
+          <label>Name {{ form.name }}</label>
+          {% if kind == "line" %}
+            <label>Live victims {{ form.live_victims }}</label>
+            <label>Dead victims {{ form.dead_victims }}</label>
+          {% endif %}
+          {# What the map is for: the league and the rule set the palette comes from. The league type of a map (standard or entry) changes its checks and, on a Line map, where its route ends, so it stays a choice. #}
+          <p class="med-for" data-map-for>
+            <span class="pill mute" data-map-league>Rescue {{ kind|title }}</span>
+            {{ form.league_type }}
+            <span class="med-for-rules">{% if builder_environment.ruleSetName %}{{ builder_environment.ruleSetName }}{% else %}no rule set: the site's element types{% endif %}</span>
+          </p>
+        </div>
+        <div class="builder-actions">
+          <button type="button" class="btn btn-sm" data-builder-undo title="Undo (Ctrl+Z)">Undo</button>
+          <button type="button" class="btn btn-sm" data-builder-redo title="Redo (Ctrl+Y)">Redo</button>
+          <button type="button" class="btn btn-sm" data-guide-open>Guide</button>
+          {% if public %}
+            <button type="button" class="btn btn-sm" data-public-png title="A picture of this floor of the map">PNG</button>
+            {% if kind == "maze" %}<button type="button" class="btn btn-sm" data-public-targets title="The cognitive targets of the map, printed at size, each labelled with its state">Cognitive targets (PDF)</button>{% endif %}
+            <button type="button" class="btn btn-sm" data-public-import>Import JSON</button>
+            <input type="file" accept=".json,application/json" hidden data-public-file aria-label="Map file to import">
+            <button type="button" class="btn btn-sm" data-public-new>New map</button>
+            <button type="button" class="btn btn-primary btn-sm" data-public-export>Export JSON</button>
+          {% else %}
+          <a class="btn btn-sm" data-png href="{% url 'rescue:stage_map_png' slug=tournament.slug abbrev=league.abbrev pk=stage.pk map_pk=map.pk %}" title="A picture of the saved map, floor by floor with ?floor=">PNG</a>
+          {% if kind == "maze" %}
+            <a class="btn btn-sm" data-targets-pdf href="{% url 'rescue:stage_map_targets_pdf' slug=tournament.slug abbrev=league.abbrev pk=stage.pk map_pk=map.pk %}" title="The cognitive targets of the saved map, printed at size, each labelled with its state">Cognitive targets (PDF)</a>
+          {% endif %}
+          <button type="submit" class="btn btn-sm" name="action" value="duplicate">Duplicate</button>
+          {% if "tournament.maps.copy" in caps %}<button type="button" class="btn btn-sm" data-open-save-as>Save As</button>{% endif %}
+          <button type="submit" class="btn btn-primary btn-sm" name="action" value="save"{% if locked %} disabled{% endif %}>Save map</button>
+          {% endif %}
+        </div>
+      </div>
+
+      {% if not public and not locked %}{% if map.is_finished or map.course_check %}
+        <p class="inspector-note" data-checked-note>This map was checked. Saving makes it Draft until it is checked again.</p>
+      {% endif %}{% endif %}
+      {% if public %}
+        <p class="inspector-note" data-public-note>This map lives in your browser only; nothing is stored on the server. Your last map comes back when you return to this page on this browser. <strong>Export JSON</strong> keeps it as a file; <strong>Import JSON</strong> opens one.</p>
+      {% endif %}
+      {% include "_error_summary.html" %}
+      {% if locked %}
+        <div class="alert alert-warning mb-0" role="alert">
+          <strong>This map has judged runs, so it can't be changed.</strong> Duplicate it to change the map or place elements.
+          <button type="submit" class="btn btn-sm btn-primary ms-2" name="action" value="duplicate">Duplicate map</button>
+        </div>
+      {% endif %}
+
+      <div class="builder-bar"{% if locked %} inert{% endif %}>
+        <div class="builder-tools" role="toolbar" aria-label="Tools">
+          <button type="button" class="btn builder-tool" data-tool="select" aria-pressed="true">Select <kbd>S</kbd></button>
+          <button type="button" class="btn builder-tool" data-tool="hand" aria-pressed="false">Hand <kbd>H</kbd></button>
+          <button type="button" class="btn builder-tool" data-tool="shape" aria-pressed="false">Shape <kbd>X</kbd></button>
+          <button type="button" class="btn builder-tool" data-tool="wall" aria-pressed="false">Wall <kbd>L</kbd></button>
+          <button type="button" class="btn builder-tool" data-tool="eraser" aria-pressed="false">Eraser <kbd>E</kbd></button>
+          <button type="button" class="btn builder-tool" data-tool="element" aria-pressed="false">Element <kbd>V</kbd></button>
+          {% if kind == "line" %}<button type="button" class="btn builder-tool" data-tool="tile" aria-pressed="false">Tile <kbd>T</kbd></button>{% endif %}
+        </div>
+        <p class="builder-options" data-tool-hint></p>
+      </div>
+      <p class="map-editor-status" role="status" data-builder-status></p>
+
+      <div class="med-workbench">
+        <aside class="builder-side med-left" aria-label="Floors{% if kind == 'line' %}, route{% endif %} and types">
+          <div class="med-floors" role="group" aria-label="Floors (PgUp, PgDn)" data-floors></div>
+          {% if kind == "maze" %}
+            <p class="map-editor-status" data-overlay-counts role="status"></p>
+            <button type="button" class="btn btn-sm" data-overlay-toggle aria-pressed="true">Floating tiles shown</button>
+          {% else %}
+            <div class="panel-title mt-3 mb-2">Route</div>
+            <p class="map-editor-status mt-0" role="status" data-line-end></p>
+            <ol class="line-route" data-line-route aria-label="The tiles the line passes, in order"></ol>
+          {% endif %}
+          <section class="med-palette" aria-label="What to place">
+            <div class="panel-title mt-3 mb-2">Types</div>
+            <div class="mb-2" data-palette-groups>{% picklist "palette_groups" palette_group_choices selected=palette_groups label="Element groups" id="palette-groups" select_all=True submit=False noun="groups" %}</div>
+            <div data-palette-types></div>
+            {% if kind == "line" %}
+              <div data-palette-designs-box hidden>
+                <div class="panel-title mt-3 mb-2">Tiles</div>
+                <div class="mb-2" data-tile-labels>{% picklist "tile_labels" tile_label_choices selected=tile_labels label="Tile labels" id="tile-labels" select_all=True submit=False noun="labels" %}</div>
+                <div data-palette-designs></div>
+                {% if tile_set_url %}<p class="inspector-note"><a href="{{ tile_set_url }}">Edit the tile set</a></p>{% endif %}
+                {% if tiles_url %}<p class="inspector-note"><a href="{{ tiles_url }}">Open the tile library</a></p>{% endif %}
+              </div>
+            {% endif %}
+            {% if public %}{% include "rescue/public/_new_type.html" %}{% endif %}
+          </section>
+        </aside>
+        <section class="med-stage" aria-label="The map"{% if locked %} inert{% endif %}></section>
+      </div>
+
+      <p class="visually-hidden" role="status" data-checks-summary>{{ cards.summary }}</p>
+      <div data-elements-cards>{% include "rescue/_map_elements_cards.html" %}</div>
+    </div>
+
+    {{ form.definition_json }}
+  </form>
+
+  <dialog class="builder-guide" data-guide aria-labelledby="builder-guide-title">
+    <h2 id="builder-guide-title">How the {{ kind|title }} map builder works</h2>
+    <nav class="builder-guide-nav" aria-label="Chapters">
+      <button type="button" class="btn btn-sm" data-go="basic" aria-pressed="true">Drawing</button>
+      <button type="button" class="btn btn-sm" data-go="walls" aria-pressed="false">Walls</button>
+      <button type="button" class="btn btn-sm" data-go="elements" aria-pressed="false">Elements</button>
+      <button type="button" class="btn btn-sm" data-go="floors" aria-pressed="false">Floors</button>
+      <button type="button" class="btn btn-sm" data-go="checks" aria-pressed="false">Checks</button>
+      <button type="button" class="btn btn-sm" data-go="keys" aria-pressed="false">Shortcuts</button>
+      <button type="button" class="btn btn-sm ms-auto" data-guide-close>Close</button>
+    </nav>
+    <section data-chapter="basic">
+      <p><strong>Basic drawing.</strong> Pick a tool with its button or its key. The line under the tools says what the tool does. Zoom with the wheel or two fingers, move the map with the Hand tool (H) or by dragging with Space held, and press 0 to fit it to the window. <em>Select</em> picks a tile, an element or a block of tiles; drag a block to move it. <em>Shape</em> (X) takes tiles out of the map, so it need not be a rectangle, and adds a row or column where you click the + at the border.</p>
+    </section>
+    <section data-chapter="walls" hidden>
+      <p><strong>Walls.</strong> {% if kind == "maze" %}Drag along tile edges with the Wall tool (L); the outer wall is drawn for you and can't be changed. Hold Shift for one straight run. A click on an edge switches it. The Eraser (E) takes away walls, elements and fills; a drag keeps to what it started on. A tile that floats is hatched: select it to see which chain of walls is not joined to the outer wall.{% else %}Drag along tile edges with the Wall tool (L); the outer wall is drawn for you. The evacuation zone is just walls: close it with them and put an Evacuation zone entrance on the wall the line comes in by (and an exit where it begins again); the closed zone is tinted. Shift draws one straight run, the Eraser (E) takes walls away.{% endif %}</p>
+    </section>
+    <section data-chapter="elements" hidden>
+      <p><strong>Elements.</strong> Pick a type in the list, then use the Element tool (V). Types that sit on a wall or in a corner go where you point; with one selected, turn it with R or drag the dial round its tile. Every type the map can use is in the list; the map keeps its own copy of the ones you place. Untick a group in <em>Element groups</em> to hide its types from the list (this browser remembers it for every {{ kind|title }} map). With the Select tool (S) a click on an element or a tile opens a small card beside it showing what you can set: a victim's state, a cognitive target's rings (click a ring, pick a colour, or draw one for a state) and the fields the type has. Drag a card by its title to move it; open several to compare; close one with its x, or all of them with a click outside the map. {% if kind == "line" %}The Tile tool (T) places a design from the tile set; R turns the selected tile and M mirrors it, and the numbers on the tiles are the route.{% else %}Tile types such as the black tile are placed one tile per click.{% endif %}</p>
+    </section>
+    <section data-chapter="floors" hidden>
+      <p><strong>Floors.</strong> PageUp and PageDown change floor. A floor change element leads to another floor: the same tile on that floor is linked to it automatically and shown there, never stored twice. The numbered tabs on the left switch floor; <em>+ floor</em> adds one on top, and <em>Remove floor</em> takes off the one you are on, asking first when anything is on it. The floors above it come down one, and Undo brings it back.</p>
+    </section>
+    <section data-chapter="checks" hidden>
+      <p><strong>Checks.</strong> Must fix, To do and Note. A problem with an element marks it on the map with a dashed ring; its button selects it. Fix does the obvious thing (take a victim off a missing wall, clear a link the rules don't have), Fix all does every such problem at once, and Undo takes it back.</p>
+    </section>
+    <section data-chapter="keys" hidden>
+      <table class="table table-sm table-borderless mb-0" aria-label="Keyboard shortcuts">
+        <tbody>
+          <tr><td><kbd>S</kbd> <kbd>H</kbd> <kbd>X</kbd> <kbd>L</kbd> <kbd>E</kbd> <kbd>V</kbd>{% if kind == "line" %} <kbd>T</kbd>{% endif %}</td><td>The tools</td></tr>
+          <tr><td><kbd>1</kbd> to <kbd>9</kbd></td><td>The n-th type in the list</td></tr>
+          <tr><td><kbd>R</kbd> / <kbd>Shift</kbd>+<kbd>R</kbd>{% if kind == "line" %} · <kbd>M</kbd>{% endif %}</td><td>Turn the selection right, left{% if kind == "line" %}; mirror a tile{% endif %}</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Y</kbd></td><td>Undo, redo (one stack for everything)</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>C</kbd> <kbd>X</kbd> <kbd>V</kbd> <kbd>D</kbd></td><td>Copy, cut, paste, duplicate a block</td></tr>
+          <tr><td><kbd>Delete</kbd> · <kbd>Esc</kbd></td><td>Delete the selection · clear the selection and the tool's pick</td></tr>
+          <tr><td><kbd>←</kbd> <kbd>↑</kbd> <kbd>→</kbd> <kbd>↓</kbd> · <kbd>Enter</kbd></td><td>Nudge a block, or move the cursor · use the tool on the cursor's tile</td></tr>
+          <tr><td><kbd>PgUp</kbd> / <kbd>PgDn</kbd></td><td>Floor up, down</td></tr>
+          <tr><td><kbd>+</kbd> <kbd>-</kbd> <kbd>0</kbd> · <kbd>Space</kbd>-drag</td><td>Zoom in, out, fit · pan</td></tr>
+        </tbody>
+      </table>
+    </section>
+  </dialog>
+</div>
+
+{% if not public %}
+<div class="panel mt-3">
+  <div class="panel-head"><div class="panel-title">Import JSON</div></div>
+  <form method="post" action="{% url 'rescue:stage_map_import' slug=tournament.slug abbrev=league.abbrev pk=stage.pk map_pk=map.pk %}" enctype="multipart/form-data" class="panel-body d-flex gap-2 align-items-end" novalidate>
+    {% csrf_token %}
+    {{ import_form.file }}
+    <button type="submit" class="btn">Import &amp; overwrite</button>
+  </form>
+</div>
+
+{% endif %}
+
+{% if "tournament.maps.copy" in caps %}{% include "rescue/_map_save_as_modal.html" %}{% endif %}
+<script src="{% static 'js/rescue_cognitive_rings.js' %}"></script>
+<script src="{% static 'js/rescue_map_history.js' %}"></script>
+<script src="{% static 'js/rescue_maze_linear.js' %}"></script>
+<script src="{% static 'js/rescue_editor_doc.js' %}"></script>
+<script src="{% static 'js/rescue_editor_place.js' %}"></script>
+<script src="{% static 'js/rescue_editor_line.js' %}"></script>
+<script src="{% static 'js/rescue_editor_route.js' %}"></script>
+<script src="{% static 'js/rescue_editor_draw.js' %}"></script>
+<script src="{% static 'js/rescue_editor_core.js' %}"></script>
+<script src="{% static 'js/rescue_editor_selection.js' %}"></script>
+<script src="{% static 'js/rescue_maze_overlay.js' %}"></script>
+<script src="{% static 'js/rescue_editor_view.js' %}"></script>
+<script src="{% static 'js/rescue_editor_tools.js' %}"></script>
+<script src="{% static 'js/rescue_editor_keys.js' %}"></script>
+<script src="{% static 'js/rescue_editor_inspector.js' %}"></script>
+<script src="{% static 'js/rescue_editor_cards.js' %}"></script>
+<script src="{% static 'js/rescue_editor_palette.js' %}"></script>
+<script src="{% static 'js/rescue_editor_checks.js' %}"></script>
+<script src="{% static 'js/rescue_editor_draft.js' %}"></script>
+{% if public %}
+<script src="{% static 'js/rescue_editor_newtype.js' %}"></script>
+<script src="{% static 'js/rescue_editor_public.js' %}"></script>
+{% endif %}
+<script src="{% static 'js/rescue_editor_builder.js' %}"></script>

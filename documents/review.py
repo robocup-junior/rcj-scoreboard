@@ -6,20 +6,17 @@ gives a reviewer rubric sections, for all teams or some. A reviewer is never sho
 have a conflict of interest with (``documents.conflicts``), unless a host confirmed them for it."""
 
 import json
-import mimetypes
-import re
 from decimal import Decimal
 
 from django.contrib import messages
 from django.contrib.auth.views import redirect_to_login
 from django.core.exceptions import PermissionDenied
 from django.db import models, transaction
-from django.http import FileResponse, Http404, HttpResponse, JsonResponse, StreamingHttpResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.functional import cached_property
-from django.utils.http import content_disposition_header
 from django.views.generic import TemplateView, View
 
 from core.archive import locks_tournament
@@ -34,6 +31,8 @@ from core.roles import Cap
 from core.web.nav import safe_next_url
 from documents.blocks import render_blocks
 from documents.conflicts import is_conflicted
+from documents.file_serving import serve_file
+from documents.graphs.rubric import breakdowns
 from documents.models import (
     Document,
     Review,
@@ -53,13 +52,7 @@ from documents.review_todo import (
     review_state,
     rows_for,
 )
-from documents.scoring import (
-    allowed_scores,
-    is_scored,
-    penalty_multiplier,
-    question_average,
-    question_top,
-)
+from documents.scoring import allowed_scores, is_scored, question_top
 from documents.submissions import ReviewerProgress
 
 
@@ -604,8 +597,8 @@ class ReviewConflictView(_ReviewTeamMixin, View):
 
 class ReviewOverviewView(CapabilityRequiredMixin, _LeagueDocumentMixin, View):
     """The organizers' read-only "Open" page of one team's hand-in: the newest submitted version
-    beside a table of every reviewer's scores (one column each, plus the average of the reviews
-    that count) and comments. Reviews that do not count (a declared conflict, an unassigned or
+    beside a table of every reviewer's scores (one column each, and the document's score from its
+    scoring graph) and comments. Reviews that do not count (a declared conflict, an unassigned or
     removed reviewer) stay visible, greyed with the reason. Writes nothing; only for a team that
     handed in."""
 
@@ -622,7 +615,9 @@ class ReviewOverviewView(CapabilityRequiredMixin, _LeagueDocumentMixin, View):
             ReviewBlock.objects.filter(document=self.config).prefetch_related("questions")
         )
         columns = self._columns(team, submission, blocks)
-        score_blocks, overall = _score_table(blocks, columns)
+        counted = any(column["counts"] for column in columns)
+        result = breakdowns(self.config)[team.pk] if counted else None
+        score_blocks, overall = _score_table(blocks, columns, result and result["averages"])
         outline = []
         answer_blocks = render_blocks(self.config, submission, newest)
         for block in answer_blocks:
@@ -643,7 +638,7 @@ class ReviewOverviewView(CapabilityRequiredMixin, _LeagueDocumentMixin, View):
                 "columns": columns,
                 "score_blocks": score_blocks,
                 "overall": overall,
-                "totals": _totals_row(columns, blocks, submission),
+                "totals": _totals_row(columns, blocks, result, submission),
                 "status_url": _status_url(self),
             },
         )
@@ -723,11 +718,12 @@ def _decimal(raw):
     return None if raw in (None, "") else Decimal(str(raw))
 
 
-def _score_table(blocks, columns):
+def _score_table(blocks, columns, averages):
     """``(blocks, overall)`` for the scores table: per block its questions (a cell per column
-    and the average of the counting reviews that answered) and the comments on it, in column
-    order; ``overall`` is the overall comments."""
+    and the question's combined score from the document's graph, ``averages`` in rubric order or
+    ``None``) and the comments on it, in column order; ``overall`` is the overall comments."""
     score_blocks = []
+    asked = 0
     for block in blocks:
         questions = []
         for question in block.questions.all():
@@ -740,16 +736,15 @@ def _score_table(blocks, columns):
                         "uncounted": bool(column["reason"]),
                     }
                 )
-            # The same trimmed mean as the scores of the ranking (``documents.scoring``).
-            ratings = _counted_ratings(question, columns)
             questions.append(
                 {
                     "question": question,
                     "cells": cells,
-                    "average": question_average(ratings) if ratings else None,
+                    "average": averages[asked] if averages else None,
                     "top": question_top(question),
                 }
             )
+            asked += 1
         comments = [
             (column["name"], text, bool(column["reason"]))
             for column in columns
@@ -764,21 +759,11 @@ def _score_table(blocks, columns):
     return score_blocks, overall
 
 
-def _counted_ratings(question, columns) -> list[Decimal]:
-    """The ratings of ``question`` in the reviews that count (as ``scoring`` reads them)."""
-    return [
-        value
-        for column in columns
-        if column["counts"]
-        and (value := _decimal(column["scores"].get(str(question.pk)))) is not None
-    ]
-
-
-def _totals_row(columns, blocks, submission) -> dict:
+def _totals_row(columns, blocks, result, submission) -> dict:
     """Each column's total (the sum of its scores to this document's questions; ``None`` with no
-    score) and the points as Status shows them: the sum of the questions' trimmed averages (each at
-    most the question's top) after the team's late penalty (``None`` when no review counts);
-    ``raw`` is the sum before the penalty and ``penalty`` the percent taken off."""
+    score) and the team's points as Status shows them: what the document's scoring graph gives
+    (``result``: its ``breakdowns`` row; ``None`` when no review counts), with the score before the
+    late penalty when the graph has a penalty."""
     questions = [q for block in blocks for q in block.questions.all()]
     cells = []
     for column in columns:
@@ -791,17 +776,15 @@ def _totals_row(columns, blocks, submission) -> dict:
                 "uncounted": bool(column["reason"]),
             }
         )
-    if not any(column["counts"] for column in columns):
+    if result is None:
         return {"cells": cells, "average": None}
-    raw = sum(
-        (min(question_average(_counted_ratings(q, columns)), question_top(q)) for q in questions),
-        Decimal(0),
-    )
     return {
         "cells": cells,
-        "average": raw * penalty_multiplier(submission),
-        "raw": raw,
-        "penalty": submission.penalty_percent,
+        "average": result["score"],
+        "raw": result["before_penalty"],
+        "penalty": submission.penalty_percent
+        if result["before_penalty"] not in (None, result["score"])
+        else 0,
     }
 
 
@@ -825,89 +808,14 @@ class ReviewFileServeView(_ReviewerOrHostRequiredMixin, View):
             # Organizers are not bound by the reviewer conflict rule (as on the Open view).
             _refuse_if_conflicted(request.user, self.config, team)
         version = submission.submitted_version()
-        kept = version.file_for(kwargs["question_id"]) if version else None
-        if kept is None:
+        kept_files = version.files_for(kwargs["question_id"]) if version else []
+        index = request.GET.get("i", "0")
+        if not index.isdecimal() or int(index) >= len(kept_files):
             raise Http404
+        kept = kept_files[int(index)]
         # Kept in storage while a version has it, whatever the team's draft does.
         try:
             file = SubmissionFile(file=kept["name"]).file.open("rb")
         except FileNotFoundError as exc:
             raise Http404("Document file is missing from storage.") from exc
-        content_type = inline_type(kept["name"])
-        if request.GET.get("inline") != "1" or content_type is None:
-            response = FileResponse(file, filename=kept["original_name"], as_attachment=True)
-        else:
-            response = _ranged_inline(request, file, content_type, kept["original_name"])
-            response["X-Frame-Options"] = "SAMEORIGIN"  # the review page embeds it
-        response["X-Content-Type-Options"] = "nosniff"
-        return response
-
-
-#: The only Content-Types shown in the browser. Whatever a question's type, anything else
-#: (pictures, zips, HTML, SVG, ...) is only ever a download.
-_INLINE_TYPES = frozenset({"application/pdf", "video/mp4", "video/webm", "video/quicktime"})
-
-
-def inline_type(stored_name):
-    """The Content-Type to show the file ``stored_name`` with, guessed from its name; ``None``
-    when it is not on the inline allowlist."""
-    guessed, encoding = mimetypes.guess_type(stored_name)
-    return guessed if guessed in _INLINE_TYPES and encoding is None else None
-
-
-def _parse_range(header, size):
-    """``(first, last)`` of a single ``bytes=`` range inside ``size``; ``None`` when the header is
-    absent, malformed, multi-range or inverted (the whole file is sent, RFC 9110); ``False``
-    when unsatisfiable."""
-    match = re.fullmatch(r"bytes=(\d*)-(\d*)", header or "")
-    if not match or match.groups() == ("", ""):
-        return None
-    start, end = match.groups()
-    if not start:  # the last N bytes
-        length = int(end)
-        return (max(size - length, 0), size - 1) if length and size else False
-    first = int(start)
-    if end and int(end) < first:
-        return None
-    last = min(int(end), size - 1) if end else size - 1
-    return (first, last) if first < size else False
-
-
-def _ranged_inline(request, file, content_type, filename):
-    """``file`` shown inline, honouring one HTTP Range (video players seek with it)."""
-    size = file.size
-    span = _parse_range(request.headers.get("Range"), size)
-    if span is False:
-        file.close()
-        response = HttpResponse(status=416)
-        response["Content-Range"] = f"bytes */{size}"
-        return response
-    if span is None:
-        response = FileResponse(file, content_type=content_type)
-    else:
-        first, last = span
-        file.seek(first)
-        response = StreamingHttpResponse(
-            _Slice(file, last - first + 1), status=206, content_type=content_type
-        )
-        response["Content-Length"] = last - first + 1
-        response["Content-Range"] = f"bytes {first}-{last}/{size}"
-    response["Content-Disposition"] = content_disposition_header(False, filename)
-    response["Accept-Ranges"] = "bytes"
-    return response
-
-
-class _Slice:
-    """``remaining`` bytes of ``file`` from its position, in chunks; ``close`` (called by the
-    response, also for HEAD where nothing is iterated) closes the file."""
-
-    def __init__(self, file, remaining, chunk=64 * 1024):
-        self.file, self.remaining, self.chunk = file, remaining, chunk
-
-    def __iter__(self):
-        while self.remaining > 0 and (data := self.file.read(min(self.chunk, self.remaining))):
-            self.remaining -= len(data)
-            yield data
-
-    def close(self):
-        self.file.close()
+        return serve_file(request, file, kept["name"], kept["original_name"])

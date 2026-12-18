@@ -6,6 +6,7 @@ from core.ical import views as ical_views
 from core.mail import compose_views as mail_compose_views
 from core.mail import template_views as mail_template_views
 from core.notifications import views as notification_views
+from core.standings_pdf import views as standings_pdf
 from core.views import (
     activity,
     application_retract,
@@ -26,9 +27,12 @@ from core.views import (
     people,
     person_page,
     publish_popup,
+    qualifications,
     referee,
     referee_calendar,
     referee_import,
+    role_tabs,
+    screens,
     setup_breaks,
     setup_modules,
     setup_reminders,
@@ -46,6 +50,7 @@ from core.views import (
     team_import,
     todo,
     tournament,
+    venue_screen,
     volunteer_form,
     volunteer_peers,
 )
@@ -72,9 +77,11 @@ entry_patterns = [
 ]
 
 stage_patterns = [
+    path(
+        "standings/pdf/", standings_pdf.StageStandingsPDFView.as_view(), name="stage_standings_pdf"
+    ),
     path("edit/", stage.StageUpdateView.as_view(), name="stage_edit"),
     path("delete/", stage.StageDeleteView.as_view(), name="stage_delete"),
-    path("next/new/", stage.StageCreateNextView.as_view(), name="stage_create_next"),
     path("entries/", include(entry_patterns)),
     path("unfreeze/", stage_entry.StageUnfreezeView.as_view(), name="stage_unfreeze"),
     path(
@@ -119,6 +126,7 @@ field_patterns = [
 
 tournament_field_patterns = [
     path("", locations.LocationsView.as_view(), name="locations"),
+    path("signs/", standings_pdf.VenueSignsView.as_view(), name="venue_signs"),
     path("add/", locations.FieldsAddView.as_view(), name="locations_add"),
     path("new/", _old_fields, name="locations_old"),
     path("names/", _old_fields, name="locations_old"),
@@ -129,10 +137,15 @@ tournament_field_patterns = [
 ]
 
 league_patterns = [
+    path("standings/pdf/", standings_pdf.StandingsPDFView.as_view(), name="league_standings_pdf"),
+    path(
+        "overall/pdf/",
+        standings_pdf.StandingsPDFView.as_view(overall=True),
+        name="overall_standings_pdf",
+    ),
     path("", league.LeagueDetailView.as_view(), name="league_detail"),
     path("edit/", league.LeagueUpdateView.as_view(), name="league_edit"),
     path("delete/", league.LeagueDeleteView.as_view(), name="league_delete"),
-    path("stages/new/", stage.StageCreateView.as_view(), name="stage_create"),
     path("stages/reorder/", stage.StageReorderView.as_view(), name="stage_reorder"),
     path(
         "stages/suggested/apply/",
@@ -245,9 +258,26 @@ people_patterns = [
         name="people_peer_roles",
     ),
     path("roles/", people.RolesView.as_view(), name="roles"),
+    path("roles/permissions/", role_tabs.RolePermissionsView.as_view(), name="role_permissions"),
     path("roles/new/", people.RoleCreateView.as_view(), name="role_create"),
     path("roles/<int:pk>/edit/", people.RoleUpdateView.as_view(), name="role_edit"),
     path("roles/<int:pk>/delete/", people.RoleDeleteView.as_view(), name="role_delete"),
+    path("qualifications/", qualifications.QualificationsView.as_view(), name="qualifications"),
+    path(
+        "qualifications/new/",
+        qualifications.QualificationCreateView.as_view(),
+        name="qualification_create",
+    ),
+    path(
+        "qualifications/<int:pk>/edit/",
+        qualifications.QualificationUpdateView.as_view(),
+        name="qualification_edit",
+    ),
+    path(
+        "qualifications/<int:pk>/delete/",
+        qualifications.QualificationDeleteView.as_view(),
+        name="qualification_delete",
+    ),
     path(
         "past-tournaments/new/",
         people.PastEventCreateView.as_view(),
@@ -333,6 +363,46 @@ urlpatterns = [
     path("leagues/reorder/", league.LeagueReorderView.as_view(), name="league_reorder"),
     path("leagues/<str:abbrev>/", include(league_patterns)),
     path("calendar/", calendar.CalendarView.as_view(), name="calendar"),
+    path("screen/", venue_screen.VenueScreenView.as_view(), name="venue_screen"),
+    path("screen/<slug:code>/", screens.SavedScreenView.as_view(), name="saved_screen"),
+    path("displays/show/", screens.ShowDisplayView.as_view(), name="show_display"),
+    path("screens/", screens.ScreensView.as_view(), name="screens"),
+    path(
+        "screens/ready/public/",
+        screens.ReadyDisplayPublicView.as_view(),
+        name="screen_ready_public",
+    ),
+    path("screens/new/", screens.ScreenCreateView.as_view(), name="screen_create"),
+    path("screens/<int:pk>/edit/", screens.ScreenUpdateView.as_view(), name="screen_edit"),
+    path("screens/<int:pk>/delete/", screens.ScreenDeleteView.as_view(), name="screen_delete"),
+    path(
+        "screens/groups/new/", screens.ScreenGroupCreateView.as_view(), name="screen_group_create"
+    ),
+    path(
+        "screens/groups/<int:pk>/edit/",
+        screens.ScreenGroupUpdateView.as_view(),
+        name="screen_group_edit",
+    ),
+    path(
+        "screens/groups/<int:pk>/delete/",
+        screens.ScreenGroupDeleteView.as_view(),
+        name="screen_group_delete",
+    ),
+    path(
+        "screens/configurations/new/",
+        screens.ScreenConfigCreateView.as_view(),
+        name="screen_config_create",
+    ),
+    path(
+        "screens/configurations/<int:pk>/edit/",
+        screens.ScreenConfigUpdateView.as_view(),
+        name="screen_config_edit",
+    ),
+    path(
+        "screens/configurations/<int:pk>/delete/",
+        screens.ScreenConfigDeleteView.as_view(),
+        name="screen_config_delete",
+    ),
     path("calendar/public/", tournament.PublicCalendarDataView.as_view(), name="public_calendar"),
     path("calendar/paint/", calendar.CalendarPaintView.as_view(), name="calendar_paint"),
     path("calendar/grid-size/", calendar.CalendarGridSizeView.as_view(), name="calendar_grid_size"),
@@ -360,6 +430,16 @@ urlpatterns = [
         "calendar/unplace/",
         calendar_api.CalendarUnplaceView.as_view(),
         name="calendar_unplace",
+    ),
+    path(
+        "calendar/importance/",
+        calendar_api.CalendarImportanceView.as_view(),
+        name="calendar_importance",
+    ),
+    path(
+        "calendar/schedule-automatically/",
+        calendar_api.CalendarResolveView.as_view(),
+        name="calendar_resolve",
     ),
     path("calendar/publish/", calendar_api.CalendarPublishView.as_view(), name="calendar_publish"),
     path(

@@ -13,7 +13,7 @@
         <span class="dash-task-icon" aria-hidden="true">◷</span>
         <a href="{{ nav_my_matches_url }}">My schedule</a>
         {% with a=my_tasks.next_match %}
-          {% if a %}<span class="muted">next: {{ a.match.home_label }} vs {{ a.match.away_label }}, <span class="mono">{{ a.match.scheduled_start|date:"D j M H:i" }}</span>{% if a.match.field %} · {{ a.match.field.short_name|default:a.match.field.name }}{% endif %}{% if my_tasks.upcoming_count > 1 %} · {{ my_tasks.upcoming_count }} upcoming{% endif %}</span>
+          {% if a %}<span class="muted">next: {{ a.match.home_label }} vs {{ a.match.away_label }}, <span class="mono">{{ a.match.scheduled_start|date:"D j M H:i T" }}</span>{% if a.match.field %} · {{ a.match.field.short_name|default:a.match.field.name }}{% endif %}{% if my_tasks.upcoming_count > 1 %} · {{ my_tasks.upcoming_count }} upcoming{% endif %}</span>
           {% else %}<span class="muted">no upcoming matches</span>{% endif %}
         {% endwith %}
       </li>
@@ -85,6 +85,23 @@
     <div class="panel-empty">No leagues yet.</div>
   {% endif %}
 </div>
+
+{% if public_displays %}
+  {# The displays organizers made public. Picking only fills the field; Show opens it in this window (GET, with or without JavaScript), so no tick moves the page (WCAG 3.2.2). Nothing picked: form_checks.js stops the click, and the server goes back to this page. #}
+  <div class="panel" aria-labelledby="displays-title">
+    <div class="panel-head"><div class="panel-title" id="displays-title">Displays</div></div>
+    <form method="get" action="{% url 'tournament:show_display' slug=tournament.slug %}" class="panel-body team-finder-form" data-pl-no-submit data-checks novalidate>
+      <p class="text-muted mb-2">See what the TVs at the venue show: pick a display and press Show.</p>
+      <div class="form-label" id="display-label">Display</div>
+      <div data-check="picked" data-check-name="display" data-check-message="Pick a display first.">
+        <div class="team-finder-row">
+          <div class="team-finder-pick">{% picklist "display" public_displays single=True rows=8 empty="Pick a display" label="Display" id="public-display" %}</div>
+          <button class="btn btn-outline-secondary show-go" type="submit">Show</button>
+        </div>
+      </div>
+    </form>
+  </div>
+{% endif %}
 
 {% if volunteer_link and show_help %}
   <div class="panel pub-help" aria-labelledby="volunteer-title">

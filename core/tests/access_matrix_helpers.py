@@ -17,8 +17,20 @@ from django.urls import URLPattern, URLResolver, get_resolver
 from core.fields.types import add_type as add_field_type
 from core.ical.links import get_or_create_link
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
-from core.models import BadgeKind, CustomBadge, JoinLink, League, Mailing, TeamEvent
+from core.models import (
+    BadgeKind,
+    CustomBadge,
+    JoinLink,
+    League,
+    Mailing,
+    Qualification,
+    Screen,
+    ScreenConfig,
+    ScreenGroup,
+    TeamEvent,
+)
 from core.roles import REVIEWER_ROLES, ROLES, Cap, Sport
+from core.rule_graph.model import empty_graph
 from core.team_events.categories import add_category
 from core.teams.contact_kinds import add_kind
 from core.tests.access_matrix_declarations import (
@@ -40,6 +52,7 @@ from core.tests.access_matrix_declarations import (
     PUBLIC,
     PUBLIC_POST,
     RESCUE,
+    SCREEN_ROWS,
     SOCCER,
     SOCCER_ONLY,
     TEAM_PAGE_ROUTES,
@@ -63,7 +76,7 @@ from core.tests.factories import (
     VolunteerEventFactory,
     make_applicant,
 )
-from documents.models import SubmissionImage
+from documents.models import ScoringGraph, SubmissionImage
 from documents.tests.factories import (
     CabinetFileFactory,
     DocumentFactory,
@@ -89,6 +102,8 @@ from rescue.constants import (
     RESCUE_STAGE_TYPE_SIMULATION,
     RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE,
 )
+from rescue.maps.tile_library.drawing import EMPTY as EMPTY_DRAWING
+from rescue.models import RescueElementType, RescueTileDesign
 from rescue.rules.models import RescueStageRules
 from rescue.tests.factories import (
     RescueFieldFactory,
@@ -304,6 +319,7 @@ class World:
     volunteer: object
     volunteer_role: object
     volunteer_event: object
+    qualification: object
     volunteer_request: object
     export_link: dict  # sport -> an active calendar link of that sport's league
     team_event: dict  # sport -> a team event for that sport's league
@@ -324,8 +340,16 @@ class World:
     interview: dict  # sport -> the interview of that sport's league
     interview_template: object  # a tournament template for soccer
     site_interview_template: object  # a template of the site interview library
+    screen: object  # a saved venue screen in its group, showing ``screen_config``
+    screen_group: object
+    screen_config: object
     rule_set: object  # the line stage's Rescue rule set (the tournament's copy)
     site_rule_set: object  # the site library rule set that copy was made from
+    site_tile: object  # a design of the site Line tile library
+    stage_tile: object  # a tile of the line stage's own tile set
+    element_type: object  # the tournament's copy of a Line element type
+    site_element: object  # the site library type that copy was made from
+    site_scoring_graph: object  # a library scoring graph
 
 
 def _team_event(tournament, league, team):
@@ -342,6 +366,15 @@ def _team_event(tournament, league, team):
     event.leagues.add(league)
     event.teams.add(team)
     return event
+
+
+def _screens(tournament, leagues) -> dict:
+    config = ScreenConfig.objects.create(tournament=tournament, name="Both leagues")
+    config.leagues.set(leagues)
+    group = ScreenGroup.objects.create(tournament=tournament, name="Hall")
+    group.configs.set([config])
+    screen = Screen.objects.create(tournament=tournament, name="Hall left", group=group)
+    return {"screen": screen, "screen_group": group, "screen_config": config}
 
 
 def build_world(public: bool) -> World:
@@ -393,6 +426,13 @@ def build_world(public: bool) -> World:
         stored.submission.record_version()  # the submitted version holds the file reviewers get
 
     line_rules = RescueStageRules.objects.get(stage=line).rule_set
+    line_element = RescueElementType.objects.filter(stage=line, league="line").first()
+    site_graph = ScoringGraph.objects.create(
+        league_kind="soccer_infrared",
+        year=2026,
+        name="Library graph",
+        definition=empty_graph("ranking", "x"),
+    )
 
     return World(
         tournament=tournament,
@@ -436,6 +476,7 @@ def build_world(public: bool) -> World:
         volunteer=PersonFactory(tournament=tournament),
         volunteer_role=RoleFactory(tournament=tournament),
         volunteer_event=VolunteerEventFactory(tournament=tournament),
+        qualification=Qualification.objects.create(tournament=tournament, name="First aid"),
         volunteer_request=make_applicant(tournament=tournament),
         export_link={
             SOCCER: get_or_create_link(tournament, "league", league=so)[0],
@@ -465,8 +506,18 @@ def build_world(public: bool) -> World:
         interview={SOCCER: InterviewFactory(league=so), RESCUE: InterviewFactory(league=rl)},
         interview_template=InterviewTemplateFactory(tournament=tournament, audience=SOCCER),
         site_interview_template=InterviewTemplateFactory(tournament=None),
+        **_screens(tournament, [so, rl]),
         rule_set=line_rules,
         site_rule_set=line_rules.source,
+        element_type=line_element,
+        site_element=line_element.source,
+        site_tile=RescueTileDesign.objects.create(
+            name="Tile", kind="drawing", shapes=EMPTY_DRAWING
+        ),
+        stage_tile=RescueTileDesign.objects.create(
+            stage=line, name="Stage tile", kind="drawing", shapes=EMPTY_DRAWING
+        ),
+        site_scoring_graph=site_graph,
         answer_image=SubmissionImage.objects.create(
             submission=review_file[RESCUE].submission,
             question_id="q",
@@ -480,6 +531,9 @@ _PK_KINDS = [
     ("/documents/types/<int:pk>/", "doc_type"),
     ("/documents/<int:pk>/", "item"),
     ("/interviews/templates/<int:pk>/", "interview_template"),
+    ("/screens/groups/<int:pk>/", "screen_group"),
+    ("/screens/configurations/<int:pk>/", "screen_config"),
+    ("/screens/<int:pk>/", "screen"),
     ("/interviews/<int:pk>/", "interview"),
     ("/inspection/checklists/<int:pk>/", "inspection_checklist"),
     ("/calendar/links/<int:pk>/", "export_link"),
@@ -493,6 +547,7 @@ _PK_KINDS = [
     ("/badges/kinds/<int:pk>/", "badge_kind"),
     ("/badges/other/<int:pk>/", "custom_badge"),
     ("/people/roles/<int:pk>/", "volunteer_role"),
+    ("/people/qualifications/<int:pk>/", "qualification"),
     ("/people/past-tournaments/<int:pk>/", "volunteer_event"),
     ("/people/<int:pk>/", "volunteer"),
     ("/stages/<int:pk>/", "stage"),
@@ -533,6 +588,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "volunteer": world.volunteer,
             "volunteer_role": world.volunteer_role,
             "volunteer_event": world.volunteer_event,
+            "qualification": world.qualification,
             "volunteer_request": world.volunteer_request,
             "join_link": world.tournament.join_links.get(),
             "export_link": world.export_link[sport],
@@ -549,6 +605,9 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "doc_type": world.doc_type,
             "interview": world.interview[sport],
             "interview_template": world.interview_template,
+            "screen": world.screen,
+            "screen_group": world.screen_group,
+            "screen_config": world.screen_config,
         }[kind].pk
 
     values = {
@@ -560,7 +619,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
         "aid": (
             world.rescue_field_availability if sport == RESCUE else world.field_availability
         ).pk,
-        "code": world.match.code,
+        "code": world.screen.code if "/screen/" in path else world.match.code,
         "ref": str(world.match.number),
         "rest": "edit/",
         "mr_pk": world.match_referee.pk,
@@ -568,8 +627,11 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
         "draft_pk": world.referee_plan_draft.pk,
         "run_pk": world.run[stage_kind].pk if stage_kind in world.run else None,
         "map_pk": world.map.get(stage_kind, world.map[RESCUE_STAGE_TYPE_LINE]).pk,
+        "league": world.league[sport].pk,
         "number": world.match.number if "/matches/" in path else world.robot.number,
         "rule_set": world.rule_set.pk,
+        "element": world.element_type.pk,
+        "tile": world.stage_tile.pk,
         "module_pk": world.module.pk,
         "photo_pk": world.photo.pk,
         "key": world.answer_image.access_key,
@@ -687,6 +749,12 @@ def expected_outcome(
         cap, object_sport = OBJECT_SPORT_404[route.name]
         if cap not in caller.caps(object_sport):
             return Outcome.NOT_FOUND
+    if (
+        outcome is Outcome.ALLOW
+        and route.name in SCREEN_ROWS
+        and not all(Cap.SCREENS_MANAGE in caller.caps(sp) for sp in (SOCCER, RESCUE))
+    ):
+        return Outcome.NOT_FOUND
     if outcome is Outcome.ALLOW and route.name in HOST_ONLY_403 and not caller.everything:
         return Outcome.FORBIDDEN
     if outcome is Outcome.ALLOW and route.name in OBJECT_SPORT_403_ON_POST and method == "POST":
@@ -716,6 +784,13 @@ def _gate_outcome(
         return Outcome.NOT_FOUND
     if not caller.sees(public):
         return Outcome.LOGIN if caller.anonymous else Outcome.NOT_FOUND
+    if (
+        route.name
+        in ("tournament:venue_screen", "tournament:saved_screen", "tournament:show_display")
+        and not public
+    ):
+        # Even a TV signed in as a host stops showing a tournament that goes private.
+        return Outcome.NOT_FOUND
     if klass == "member" and not caller.linked:
         # closed to the public, on a public tournament too
         return Outcome.LOGIN if caller.anonymous else Outcome.NOT_FOUND

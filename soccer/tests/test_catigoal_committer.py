@@ -19,9 +19,12 @@ from core.models import (
 from core.people.models import Person, RoleAssignment
 from core.tests.factories import (
     LeagueFactory,
+    StageFactory,
     TeamFactory,
     TournamentFactory,
 )
+from rescue.models import RescueRun
+from rescue.tests.factories import RescueRunFactory
 from soccer.catigoal.committer import ImportConflict, commit_plan
 from soccer.catigoal.params import ImportParams
 from soccer.catigoal.planner import build_plan
@@ -154,7 +157,7 @@ def _swap_teams(number):
             _republish(1, pitch="Field 5 (1vs1 Standard Kit)"),
             lambda m: m.field.name == "Field 5 (1vs1 Standard Kit)",
         ),
-        (_swap_teams(1), lambda m: m.home_team.name == "No Name Penguins"),
+        (_swap_teams(1), lambda m: m.home_team.name == "Team 080"),
     ],
     ids=["scalar", "field", "teams"],
 )
@@ -268,9 +271,9 @@ class TestOfficials:
     def test_first_listed_official_is_main_without_local_eligibility(self, actor):
         _import(actor, "RCJI25")
         assert _officials(_match("rcji25", 1)) == {
-            ("Fabian", "Weller"): MatchReferee.Role.MAIN,
-            ("Paulo", "Torda"): MatchReferee.Role.ASSISTANT,
-            ("Daniel", "Vellone"): MatchReferee.Role.ASSISTANT,
+            ("Referee", "062"): MatchReferee.Role.MAIN,
+            ("Referee", "057"): MatchReferee.Role.ASSISTANT,
+            ("Referee", "059"): MatchReferee.Role.ASSISTANT,
         }
         # CatiGoal is authoritative: bound although no local eligibility rows exist.
         assert not PersonAvailability.objects.exists()
@@ -279,21 +282,21 @@ class TestOfficials:
     def test_referee_only_republish_counts_as_updated_without_a_version_bump(self, actor):
         _import(actor, "RCJI25")
         before = _versions()
-        officials = [{"first_name": "Paulo", "last_name": "Torda"}]
+        officials = [{"first_name": "Referee", "last_name": "057"}]
         result = _import(
             actor, "RCJI25", feed("RCJI25", edit_matches=_republish(1, referees=officials))
         )
         assert (result.updated["matches"], result.skipped["matches"]) == (1, len(before) - 1)
-        assert _officials(_match("rcji25", 1)) == {("Paulo", "Torda"): MatchReferee.Role.MAIN}
+        assert _officials(_match("rcji25", 1)) == {("Referee", "057"): MatchReferee.Role.MAIN}
         assert _versions() == before
 
     def test_reimport_does_not_duplicate_referee_people(self, actor):
         _import(actor, "RCJI25")
-        paulo = Referee.objects.get(person__first_name="Paulo", person__last_name="Torda")
-        paulo.person.first_name = "Paulo "  # stored untrimmed
-        paulo.person.save(update_fields=["first_name"])
+        referee = Referee.objects.get(person__first_name="Referee", person__last_name="057")
+        referee.person.first_name = "Referee "  # stored untrimmed
+        referee.person.save(update_fields=["first_name"])
         officials = [
-            {"first_name": " paulo ", "last_name": "TORDA"},
+            {"first_name": " referee ", "last_name": "057"},
             {"first_name": "Nora", "last_name": "Newby"},
         ]
         _import(actor, "RCJI25", feed("RCJI25", edit_matches=_republish(1, referees=officials)))
@@ -305,13 +308,14 @@ class TestOfficials:
         assert people.filter(email="").count() == people.count()
         assert all(p.status == Person.Status.APPROVED for p in people)
         assert all(p.referee.active for p in people)
-        # Paulo keeps his stored, untrimmed name: the re-import matched him instead of adding one.
+        # Referee 057 keeps the stored, untrimmed name: the re-import matched them instead of
+        # adding one.
         assert _officials(_match("rcji25", 1)) == {
-            ("Paulo ", "Torda"): MatchReferee.Role.MAIN,
+            ("Referee ", "057"): MatchReferee.Role.MAIN,
             ("Nora", "Newby"): MatchReferee.Role.ASSISTANT,
         }
         main = MatchReferee.objects.get(match=_match("rcji25", 1), role=MatchReferee.Role.MAIN)
-        assert main.referee_id == paulo.pk
+        assert main.referee_id == referee.pk
         nora = people.get(first_name="Nora")
         assert RoleAssignment.objects.filter(person=nora, role__is_referee=True).exists()
         assert not PersonAvailability.objects.exists()
@@ -459,6 +463,14 @@ class TestTournamentIdentity:
         assert list(seats.values_list("user", "role")) == expected
 
 
+def test_reimport_refuses_a_stage_that_is_not_soccer(actor):
+    _import(actor, "RCJE26")
+    with unlogged_writes("test data: a Rescue stage under a CatiGoal league"):
+        Stage.objects.filter(league__abbrev="1V1ST").update(league_app="rescue")
+    with pytest.raises(ImportConflict, match="not a soccer stage"):
+        _import(actor, "RCJE26")
+
+
 def test_reimport_refuses_a_non_soccer_league_with_the_same_abbrev(actor):
     _import(actor, "RCJE26")
     with unlogged_writes("test data: a non-soccer league"):
@@ -470,6 +482,23 @@ def test_reimport_refuses_a_non_soccer_league_with_the_same_abbrev(actor):
     league = League.objects.get(abbrev="1V1ST")
     assert league.league_type == League.Type.RESCUE
     assert league.points_win is None
+
+
+def test_reimport_refuses_a_match_code_a_rescue_run_holds(actor):
+    _import(actor, "RCJE26")
+    t = Tournament.objects.get(slug="rcje26")
+    gone = Match.objects.filter(stage__league__tournament=t, is_bye=False).order_by("pk").first()
+    rescue = LeagueFactory(tournament=t, league_type=League.Type.RESCUE)
+    run = RescueRunFactory(
+        stage=StageFactory(league=rescue, league_app="rescue", stage_type="line")
+    )
+    with unlogged_writes("test data: a match deleted here, a run printed under its code"):
+        Match.objects.filter(pk=gone.pk).delete()
+        RescueRun.objects.filter(pk=run.pk).update(code=gone.code)
+
+    with pytest.raises(ImportConflict, match=re.escape(f"{gone.code!r} is held by a Rescue run")):
+        _import(actor, "RCJE26")
+    assert not Match.objects.filter(tournament=t, code=gone.code).exists()
 
 
 def test_snapshot_reads_only_catigoal_keyed_rows():

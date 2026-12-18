@@ -49,7 +49,9 @@ def test_site_scope_is_only_the_allowlist():
 
 #: Models auditlog does not watch, and why. A new model fails the test below until it is
 #: registered (``core.activity.audit.audit_register``) or listed here. Message templates, short links
-#: and team followers left the list on 2026-11-07 (user OK, ML-09 b).
+#: and team followers left the list on 2026-11-07 (user OK, ML-09 b); the document types and the Line
+#: tile designs on 2026-12-17 (the user's approval of Shape 40: a tournament's copies are logged, the
+#: site library rows are not).
 UNAUDITED = {
     "core.PendingToast": "transient UI message",
     "core.UserPreference": "personal UI state",
@@ -66,7 +68,6 @@ UNAUDITED = {
     "rescue.RescueLeagueConfig": "waits for the Rescue people (NB-28): per-league Rescue settings",
     "rescue.RescueRankingConfig": "waits for the Rescue people (NB-28): per-stage ranking settings",
     "rescue.RescueTechnicalChallengeScore": "waits for the Rescue people (NB-28): hand-entered scores",
-    "documents.DocumentType": "the document templates: the site library has no tournament to log under",
     "documents.SubmissionImage": "inline image upload; the answer change itself is logged",
     "documents.SubmissionVersion": "a copy of each hand-in save; the hand-in change itself is logged",
 }
@@ -109,7 +110,6 @@ UNAUDITED_KEYS = (
     "rescue.RescueLeagueConfig",
     "rescue.RescueRankingConfig",
     "rescue.RescueTechnicalChallengeScore",
-    "documents.DocumentType",
     "documents.SubmissionImage",
     "documents.SubmissionVersion",
 )
@@ -226,8 +226,8 @@ def test_cascade_delete_entries_are_scoped():
     league.delete()
 
     deletes = LogEntry.objects.filter(pk__gt=last_pk, action=LogEntry.Action.DELETE)
-    # The league, its stage, the match and the team.
-    assert deletes.count() == 4
+    # The league, its stage, the match, the team and the league's ranking settings (its graph).
+    assert deletes.count() == 5
     assert {e.additional_data["tournament_id"] for e in deletes} == {league.tournament_id}
 
 
@@ -470,6 +470,7 @@ def test_volunteer_personal_data_stays_masked(tournament):
     volunteer.referee_answers = {"conflict_note": "my aunt coaches Yak"}
     volunteer.languages = "Welsh"
     volunteer.age = 31
+    volunteer.english_proficiency = "native"
     volunteer.notes = ""
     volunteer.first_name = "Renamed"
     volunteer.save()
@@ -486,6 +487,7 @@ def test_volunteer_personal_data_stays_masked(tournament):
             "gender",
             "age",
             "country",
+            "english_proficiency",
             "notes",
             "preferences",
             "languages",

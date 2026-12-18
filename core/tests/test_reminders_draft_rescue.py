@@ -55,8 +55,8 @@ def test_the_calendar_panel_counts_and_marks_runs_of_draft_stages(host_client, t
         {"items": f"run:{draft.pk},run:{opened.pk}"},
     ).json()
     assert [i["name"] for i in data["categories"][0]["items"]] == [
-        f"Rescue run {draft.pk} (draft)",
-        f"Rescue run {opened.pk}",
+        f"Rescue run {draft.reference} (draft)",
+        f"Rescue run {opened.reference}",
     ]
     levels = {lv["id"]: lv for lv in data["levels"]}
     league = levels[f"league:{line['league'].pk}"]

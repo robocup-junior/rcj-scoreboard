@@ -2,14 +2,17 @@
 soccer stage's own table."""
 
 from django.db.models import Exists, Max, OuterRef
+from django.template.defaultfilters import floatformat
 from django.urls import reverse
 from django.views.generic import TemplateView
 
 from core.mixins import LeagueScopedMixin, PublicOrMemberMixin, SoccerStageMixin, StageScopedMixin
 from core.models import League, Stage
 from core.roles import Cap
-from soccer.models import Match
+from core.standings_pdf.render import Table
+from soccer.models import AwardScore, Match
 from soccer.results import place_overrides
+from soccer.results.award_ranking import award_ranking
 from soccer.results.overall import final_ranking_context
 from soccer.results.scoring import counted_note_context
 from soccer.stages import run_state
@@ -65,6 +68,9 @@ def _standings_context(league, stage, caps=frozenset()):
     context["is_final_table"] = context["final_ready"] and context["final_visible"]
     # Organizer overrides of the shown places (computed outcomes stay as they are).
     shown = place_overrides.shown_for(stage, caps)
+    context["private_places"] = bool(
+        shown and last and last.pk == stage.pk and league.final_ranking_published_at is None
+    )
     context["overall_rows"] = place_overrides.apply_to_standings(state.standings_overall, shown)
     context["overall_rows"], context["qual_ids"] = place_overrides.apply_qualification(
         context["overall_rows"], state.cut, caps, stage
@@ -96,6 +102,11 @@ def _soccer_card(league, stage, caps) -> dict:
     return {"league": league, "caps": caps, **_standings_context(league, stage, caps)}
 
 
+def _league_cards(league, caps):
+    cards = [_soccer_card(league, s, caps) for s in shown_stages([league])[league.pk]]
+    return sorted(cards, key=lambda card: not card["is_final_table"])
+
+
 class LeagueStandingsView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
     """The league's standings, one card per stage in stage order: a soccer stage with results (the
     final ranking, once it is one, comes first instead of in its place), or a rescue stage with a
@@ -111,12 +122,9 @@ class LeagueStandingsView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             return super().get_context_data(
                 cards=round_tables(league), overall_rows=public_overall(league), **kwargs
             )
-        stages = shown_stages([league])[league.pk]
-        caps = self.staff.caps(league)
-        cards = [_soccer_card(league, s, caps) for s in stages]
-        final = [c for c in cards if c["is_final_table"]]
-        cards = final + [c for c in cards if not c["is_final_table"]]
-        return super().get_context_data(cards=cards, **kwargs)
+        return super().get_context_data(
+            cards=_league_cards(league, self.staff.caps(league)), **kwargs
+        )
 
 
 class StageStandingsView(PublicOrMemberMixin, SoccerStageMixin, StageScopedMixin, TemplateView):
@@ -127,3 +135,102 @@ class StageStandingsView(PublicOrMemberMixin, SoccerStageMixin, StageScopedMixin
     def get_context_data(self, **kwargs):
         card = _soccer_card(self.league, self.stage, self.staff.caps(self.league))
         return super().get_context_data(card=card, **kwargs)
+
+
+def _place(row):
+    if row.place is None:
+        return "—"
+    return f"{row.place}=" if row.shared else str(row.place)
+
+
+def _points_table(title, rows, qualifying=None):
+    headers = ["Rank", "Team", "P", "W", "D", "L", "GF", "GA", "GD", "Pts"]
+    if qualifying is not None:
+        headers.append("Qualified")
+    body = []
+    for row in rows:
+        cells = [
+            _place(row),
+            row.team.name,
+            str(row.played),
+            str(row.won),
+            str(row.drawn),
+            str(row.lost),
+            str(row.goals_for),
+            str(row.goals_against),
+            str(row.goal_diff),
+            str(row.points),
+        ]
+        if qualifying is not None:
+            cells.append("Yes" if row.team.pk in qualifying else "No")
+        body.append(cells)
+    return Table(title, headers, body)
+
+
+def _award_value(row, key):
+    """What a criterion adds: the hand-entered score, else (interview) the computed points."""
+    saved = row.hand_saved[key]
+    if saved is None and key == AwardScore.Criterion.INTERVIEW:
+        saved = row.computed_interview
+    return saved or 0
+
+
+def _award_table(league):
+    """The scores that count toward the Overall total, including computed interview points."""
+    ranking = award_ranking(league)
+    return Table(
+        f"{league.name} · Overall ranking · Internal",
+        [
+            "Rank",
+            "Team",
+            "Gameplay",
+            "Documents",
+            *(AwardScore.Criterion(key).label for key in ranking.criteria),
+            "Total",
+        ],
+        [
+            [
+                str(row.rank or "—"),
+                row.team.name,
+                "—" if row.gameplay is None else floatformat(row.gameplay, -2),
+                "—" if row.document_points is None else floatformat(row.document_points, -2),
+                *(floatformat(_award_value(row, key), -2) for key in ranking.criteria),
+                ("—" if row.total is None else floatformat(row.total, -2))
+                + (" (incomplete)" if row.incomplete else ""),
+            ]
+            for row in ranking.rows
+        ],
+    )
+
+
+def pdf_tables(league, stage, caps, *, overall):
+    """Render the same cards as the page, preserving displayed places and qualification marks."""
+    if overall:
+        yield _award_table(league)
+        return
+    cards = [_soccer_card(league, stage, caps)] if stage else _league_cards(league, caps)
+    for card in cards:
+        state = card["run_state"]
+        if not state.total:
+            continue
+        title = f"{league.name} · {card['stage'].name}"
+        if card["is_final_table"]:
+            title += " · Final ranking"
+        if (
+            card["private_places"]
+            or card["unpublished_ranking_change"]
+            or (card["is_final_table"] and not card["final_published"])
+        ):
+            title += " · Internal"
+        if card["ranking"] and card["has_results"]:
+            yield Table(
+                title,
+                ["Rank", "Team", "Decided by"],
+                [[_place(r), r.team.name, r.how] for r in card["ranking"].rows],
+            )
+            continue
+        for group, rows in state.standings_by_group.items():
+            yield _points_table(f"{title} · Group {group}", rows)
+        if state.standings_by_group:
+            title += " · Overall"
+        yield _points_table(title, card["overall_rows"], card["qual_ids"] if state.cut else None)

@@ -3,6 +3,7 @@
 import datetime
 import json
 import re
+from contextlib import nullcontext
 
 from django import forms
 from django.db import transaction
@@ -24,6 +25,7 @@ from core.models import (
 )
 from core.web.widgets import PickList
 from rescue.models import RescueLeagueConfig
+from soccer.match_codes import rename_preview, renaming_matches
 from soccer.models import LeagueScheduleOverrides, ScheduleTemplate
 
 _SOCCER_SCORING_DEFAULTS = {
@@ -329,7 +331,8 @@ class LeagueForm(forms.ModelForm):
         """``sport``: a new league opened from that sport's overview plays it, no other.
 
         ``in_use``: why the league counts as in use (the views' ``_in_use``), blank when nothing
-        hangs off it. A league in use keeps its code.
+        hangs off it. A league in use keeps its code; one that is not renames its matches with
+        it (E-03), and ``renamed_matches`` / ``rename_example`` feed the warning about that.
 
         ``may_set_tournament_grid``: whether the user may change the tournament's grid start
         (``Cap.TOURNAMENT_SETTINGS``, as on Schedule settings); without it the "every soccer
@@ -356,6 +359,9 @@ class LeagueForm(forms.ModelForm):
                 f"{in_use} The code is part of this league's URLs, match codes and QR codes, "
                 "so it stays as it is."
             )
+        self.renamed_matches, self.rename_example = 0, None
+        if self.instance.pk and not in_use:
+            self.renamed_matches, self.rename_example = rename_preview(self.instance)
         value = getattr(getattr(self.instance, "schedule_overrides", None), "match_duration", None)
         self.initial.setdefault("match_duration_minutes", self._override_minutes(value))
         self.initial.setdefault(
@@ -444,7 +450,7 @@ class LeagueForm(forms.ModelForm):
         return cleaned
 
     def save(self, commit=True):
-        with transaction.atomic():
+        with transaction.atomic(), renaming_matches(self.instance) if commit else nullcontext():
             league = super().save(commit=commit)
             if commit:
                 self.save_schedule_overrides(league)

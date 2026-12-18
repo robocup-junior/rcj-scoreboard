@@ -15,7 +15,6 @@ from documents.tests.factories import (
     seed_item,
     tournament_type,
 )
-from documents.types import default_blocks
 from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
@@ -90,7 +89,7 @@ def test_save_creates_one_document_with_the_template_content(client, tournament,
         template.pk,
         tournament.pk,
     )
-    assert document.blocks == template.blocks and document.hand_in == template.hand_in
+    assert document.blocks == template.blocks
     assert list(document.review_blocks.values_list("title", flat=True)) == [
         block["title"] for block in template.rubric
     ]
@@ -139,14 +138,6 @@ def test_a_save_with_errors_stores_nothing(client, tournament, league):
     response = client.post(url, {**editor_data(client.get(url)), "name": ""})
     assert response.status_code == 400 and "name" in response.context["form"].errors
     assert not Document.objects.filter(league=league).exists()
-
-
-def test_a_new_hand_in_mode_gets_its_own_questions_on_the_first_save(client, tournament, league):
-    login_host(client, tournament)
-    url = add_url(league, type="", name="Poster")
-    client.post(url, {**editor_data(client.get(url)), "hand_in": "file"})
-    document = Document.objects.get(league=league)
-    assert document.hand_in == "file" and document.blocks == default_blocks("file", "Poster")
 
 
 @pytest.mark.parametrize("raw", ["abc", "other-tournament"])
@@ -200,7 +191,7 @@ def test_a_document_must_have_a_name_in_the_editor(client, tournament, league):
         if v is not None
     }
     data.update(
-        requirement="optional", hand_in="form", formats="", late_policy="accept_late",
+        requirement="optional", late_policy="accept_late",
         late_penalty_percent="0", blocks_json="[]", blocks_editor="json", name="  ",
     )  # fmt: skip
     response = client.post(url, data)
@@ -247,8 +238,6 @@ def test_a_blank_document_and_a_blank_template_start_the_same(tournament, league
     )
     shared = (
         "requirement",
-        "hand_in",
-        "max_file_mb",
         "max_length",
         "late_policy",
         "late_penalty_percent",
@@ -258,7 +247,6 @@ def test_a_blank_document_and_a_blank_template_start_the_same(tournament, league
         "description",
     )
     assert {f: getattr(document, f) for f in shared} == {f: getattr(template, f) for f in shared}
-    assert document.file_formats == template.formats == []
     assert document.is_unscored and template.unscored
     assert document.late_policy == "accept_late"
 

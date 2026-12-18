@@ -185,6 +185,14 @@ def test_se_round_label(code, label):
     assert _se_round_label(code) == label
 
 
+def test_time_cell_names_the_tournament_zone(scorer_client, tournament, stage):
+    tournament.timezone = "Europe/Bratislava"
+    tournament.save(update_fields=["timezone"])
+    MatchFactory(stage=stage, scheduled_start=dt.datetime(2026, 12, 1, 9, 30, tzinfo=dt.UTC))
+
+    assert cell(get_html(scorer_client, stage), "Time") == "Tue 1 Dec 10:30 CET"
+
+
 def test_row_renders_every_column(scorer_client, tournament, league, stage):
     home = TeamFactory(league=league, name="Red Giants")
     away = TeamFactory(league=league, name="Blue Sharks")
@@ -224,7 +232,7 @@ def test_row_renders_every_column(scorer_client, tournament, league, stage):
     assert cell(html, "Status / result") == "Scheduled —"
     assert "status-scheduled" in html
     # Tournament timezone is Europe/London: 09:30 UTC is 10:30 BST.
-    assert cell(html, "Time") == "Fri 1 May 10:30"
+    assert cell(html, "Time") == "Fri 1 May 10:30 BST"
     assert cell(html, "Field") == "Pitch A"
     assert cell(html, "Referees") == "AS"
     edit_url = reverse(
@@ -267,6 +275,18 @@ def test_schedule_button_is_called_schedule(host_client, stage):
     html = get_html(host_client, stage)
     assert ">Schedule</a>" in html
     assert "Adjust schedule" not in html
+
+
+def test_not_scheduled_badge_links_to_the_schedule_route(host_client, stage):
+    match = MatchFactory(stage=stage, group=1, scheduled_start=None, field=None)
+    html = get_html(host_client, stage)
+    schedule_url = reverse(
+        "soccer:match_schedule",
+        kwargs={"slug": stage.league.tournament.slug, "number": match.number},
+    )
+    time_cell = re.search(r'<td\b[^>]*data-label="Time"[^>]*>([\s\S]*?)</td>', html).group(1)
+    link = rf'<a class="progress-missing" href="{re.escape(schedule_url)}"[^>]*>Not scheduled</a>'
+    assert re.search(link, time_cell)
 
 
 def test_unresolved_teams_show_placeholders(scorer_client, league):

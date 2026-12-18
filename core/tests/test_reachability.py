@@ -72,6 +72,10 @@ _MAX_REQUESTS = 2500
 
 # route name -> why it is not a screen to link to. Growing this needs the user's OK.
 UNLINKED: dict[str, str] = {
+    "tournament:saved_screen": (
+        "a TV's own address: the Displays page lists it with Copy link and Open for organizers, "
+        "who open it on the TV"
+    ),
     "rescue:stage_map_export": ("export: downloads the map list"),
     "rescue:stage_ranking_print": (
         "print view: a plain print layout, opened by the browser's print button"
@@ -154,10 +158,6 @@ UNLINKED: dict[str, str] = {
         "clash notices and their to-do (templates/components/clash_notice.html), which only "
         "show while a team's matches clash; no permanent menu entry (SSC-024)"
     ),
-    "tournament:stage_series": (
-        "wizard step page: the Setup wizard's Continue/Back buttons post to setup_move, which "
-        "redirects here (core/setup/wizard.py:118); later stages are added on the League page"
-    ),
 }
 
 # (route name, sport) -> why that sport's variant of an otherwise linked page has no link.
@@ -165,10 +165,6 @@ UNLINKED_FOR_SPORT: dict[tuple[str, str], str] = {
     ("tournament:stage_unfreeze", RESCUE): (
         "a Rescue stage never locks its team list (only generated soccer fixtures do), so there "
         "is nothing to unlock"
-    ),
-    ("tournament:stage_create_next", RESCUE): (
-        "the 'next stage' form builds a soccer stage plan; Rescue stages are added with "
-        "'+ New Rescue stage' (templates/league/detail.html)"
     ),
 }
 
@@ -214,6 +210,14 @@ _LINKED_PUBLIC_VIEW = (
     "assigned_referee-private",
     *_BELOW_COMMITTEE_STAFF,
 )
+# The public Displays card: a pick list and Show (a GET form to tournament:show_display), which the
+# crawl does not follow. Next matches is one of what a visitor may pick there (Shape 28, must-have 6).
+_DISPLAYS_CARD = (
+    # The public world's visitors and below-committee callers; a scorer is on the staff dashboard.
+    tuple(c for c in _PUBLIC_LEAGUE_CALLERS if c.endswith("-public") and c != "scorer-public"),
+    "the Displays card's links to Next matches became a pick list and Show, a GET form the crawl "
+    "does not follow (Shape 28, must-have 6); organizers reach them on the Displays page",
+)
 _TEAMS_FIELDS_REMOVED = (
     _LINKED_PUBLIC_VIEW,
     "Teams and Fields buttons removed from the public league/dashboard view "
@@ -233,6 +237,8 @@ _STAGE_PAGES_UNLINKED = (
 # route name -> (the test ids it is exempt for, the decision). Unlike ``UNLINKED`` this hides the
 # route for the named callers only, so a staff gap on the same route still fails.
 UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
+    "soccer:next_matches": _DISPLAYS_CARD,
+    "soccer:league_next_matches": _DISPLAYS_CARD,
     "tournament:team_list": _TEAMS_FIELDS_REMOVED,
     "tournament:team_schedule": (
         _PUBLIC_LEAGUE_CALLERS,
@@ -312,107 +318,47 @@ UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
 KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
     "soccer:league_next_matches": (
         (
-            "anon-public",
             "assigned_referee-private",
-            "assigned_referee-public",
             "foreign_admin-private",
-            "foreign_admin-public",
-            "host-private",
-            "host-public",
-            "inactive_host-public",
-            "inactive_superuser-public",
             "referee-private",
-            "referee-public",
-            "region_admin-private",
-            "region_admin-public",
-            "rescue.committee-private",
-            "rescue.committee-public",
             "rescue.judge-private",
-            "rescue.judge-public",
             "rescue.reviewer-private",
-            "rescue.reviewer-public",
             "reviewer_row-private",
-            "reviewer_row-public",
-            "scorer-private",
-            "scorer-public",
-            "soccer.committee-private",
-            "soccer.committee-public",
             "rescue.inspector-private",
-            "rescue.inspector-public",
             "soccer.inspector-private",
-            "soccer.inspector-public",
             "rescue.interviewer-private",
-            "rescue.interviewer-public",
             "soccer.interviewer-private",
-            "soccer.interviewer-public",
             "soccer.reviewer-private",
-            "soccer.reviewer-public",
-            "superuser-private",
-            "superuser-public",
             "viewer-private",
-            "viewer-public",
-            "onstage.committee-private",
-            "onstage.committee-public",
             "onstage.judge-private",
-            "onstage.judge-public",
             "onstage.reviewer-private",
-            "onstage.reviewer-public",
         ),
         "NV-01 (open)",
         "",
-        "per-league display screen; linked from nowhere (DBONLY #7)",
+        "per-league display screen; linked from a ready-made display on the Displays page, which a private"
+        " tournament shows only to the organizers (DBONLY #7)",
     ),
     "soccer:next_matches": (
         (
-            "anon-public",
             "assigned_referee-private",
-            "assigned_referee-public",
             "foreign_admin-private",
-            "foreign_admin-public",
-            "host-private",
-            "host-public",
-            "inactive_host-public",
-            "inactive_superuser-public",
             "referee-private",
-            "referee-public",
-            "region_admin-private",
-            "region_admin-public",
-            "rescue.committee-private",
-            "rescue.committee-public",
             "rescue.judge-private",
-            "rescue.judge-public",
             "rescue.reviewer-private",
-            "rescue.reviewer-public",
             "reviewer_row-private",
-            "reviewer_row-public",
-            "scorer-private",
-            "scorer-public",
-            "soccer.committee-private",
-            "soccer.committee-public",
             "rescue.inspector-private",
-            "rescue.inspector-public",
             "soccer.inspector-private",
-            "soccer.inspector-public",
             "rescue.interviewer-private",
-            "rescue.interviewer-public",
             "soccer.interviewer-private",
-            "soccer.interviewer-public",
             "soccer.reviewer-private",
-            "soccer.reviewer-public",
-            "superuser-private",
-            "superuser-public",
             "viewer-private",
-            "viewer-public",
-            "onstage.committee-private",
-            "onstage.committee-public",
             "onstage.judge-private",
-            "onstage.judge-public",
             "onstage.reviewer-private",
-            "onstage.reviewer-public",
         ),
         "NV-01 (open)",
         "",
-        "display screen for the venue; linked from nowhere (DBONLY #7)",
+        "display screen for the venue; linked from a ready-made display on the Displays page, which a private"
+        " tournament shows only to the organizers (DBONLY #7)",
     ),
     "tournament:entry_create": (
         (
@@ -610,12 +556,11 @@ def reach_world(public: bool):
 
     The shared world (also used by the access matrix) is left alone; these are only added here:
 
-    * (the stages sit in this order: Bracket, Group, the stage Group feeds, Swiss; the League page
-      offers "Generate next stage now" only on the last stage)
+    * (the stages sit in this order: Bracket, Group, the stage Group feeds, Swiss)
     * a Swiss stage with round 1 generated (so its team list is locked) and reported, rounds
-      left: the fixtures page offers "Next round", the League page "Generate next stage now" and
-      "Unlock the team list", and the to-do list offers "Generate round 2" (``stage_next_round``,
-      ``stage_next_round_confirm``, ``stage_create_next``, ``stage_unfreeze``);
+      left: the fixtures page offers "Next round" and "Unlock the team list", and the to-do list
+      offers "Generate round 2" (``stage_next_round``, ``stage_next_round_confirm``,
+      ``stage_unfreeze``);
     * a finished round-robin stage that a later stage takes teams from: the League page's
       "Advance to ..." button (``advance_preview``);
     * an empty single-elimination stage: "Plan the bracket ahead" (``stage_plan_fixtures_confirm``);

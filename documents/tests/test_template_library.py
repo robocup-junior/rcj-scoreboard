@@ -1,12 +1,13 @@
 """The template library as a file, the Library table and the two "update" actions."""
 
 import json
+import uuid
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
-from core.tests.factories import UserFactory
+from core.tests.factories import LeagueFactory, UserFactory
 from documents.library import (
     BUNDLED,
     LibraryFileError,
@@ -14,9 +15,11 @@ from documents.library import (
     import_bundled,
     import_library,
 )
+from documents.library.legacy import upgrade_blocks
 from documents.models import Document, DocumentType
 from documents.tests.factories import add_document, ensure_site_library, login_host, tournament_type
 from documents.types import copy_to_tournament
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -24,7 +27,9 @@ SITE = reverse("documents:types")
 
 
 def _bundled():
-    return json.loads(BUNDLED.read_text(encoding="utf-8"))
+    """A small library file (one template per kind of the factories), not the shipped set."""
+    ensure_site_library()
+    return json.loads(json.dumps(export_library()))
 
 
 def _upload(data):
@@ -40,8 +45,8 @@ def _site_count():
     return DocumentType.objects.filter(tournament__isnull=True).count()
 
 
-def test_the_bundled_file_imports_then_updates_in_place():
-    total = len(_bundled()["templates"])
+def test_the_shipped_file_imports_whole_and_a_second_import_adds_nothing():
+    total = len(json.loads(BUNDLED.read_text(encoding="utf-8"))["templates"])
     assert import_bundled() == (total, 0)
     assert _site_count() == total
     assert import_bundled() == (0, total)
@@ -63,12 +68,124 @@ def test_an_export_imports_back_as_the_same_library(client):
 def test_import_updates_a_template_by_name_year_and_sport_and_adds_the_rest():
     ensure_site_library()
     data = _bundled()
-    poster = next(t for t in data["templates"] if t["name"] == "Poster")
-    poster["max_file_mb"] = 3
-    data["templates"].append({**poster, "name": "A brand new one"})
+    poster = next(t for t in data["templates"] if t["name"] == "Poster (PDF upload)")
+    poster["late_penalty_percent"] = 3
+    data["templates"].append({**poster, "uid": str(uuid.uuid4()), "name": "A brand new one"})
     added, updated = import_library(json.dumps(data))
     assert (added, updated) == (1, len(data["templates"]) - 1)
-    assert DocumentType.objects.get(tournament__isnull=True, name="Poster").max_file_mb == 3
+    assert (
+        DocumentType.objects.get(
+            tournament__isnull=True, name="Poster (PDF upload)"
+        ).late_penalty_percent
+        == 3
+    )
+
+
+def _q(block_id="b", **fields):
+    return [{"block_id": block_id, "title": "B", "questions": [{"title": "Q", **fields}]}]
+
+
+@pytest.mark.parametrize(
+    "old, settings, new",
+    [
+        (
+            {"type": "picture"},
+            {},
+            {"formats": ["png", "jpg", "jpeg", "gif", "webp", "bmp"], "max_file_mb": 5},
+        ),
+        ({"type": "movie"}, {}, {"formats": ["mp4"], "max_file_mb": 500}),
+        ({"type": "pdf"}, {}, {"formats": ["pdf"], "max_file_mb": 20}),
+        ({"type": "zip"}, {}, {"formats": ["zip"], "max_file_mb": 50}),
+        (
+            {"type": "file"},
+            {"formats": [".PNG", "zip"], "max_file_mb": 7},
+            {"formats": ["png", "zip"], "max_file_mb": 7},
+        ),
+        ({"type": "file"}, {}, {"formats": ["pdf"], "max_file_mb": 20}),
+        ({"type": "select"}, {}, {"type": "choice", "max_choices": 1}),
+    ],
+)
+def test_upgrade_blocks_turns_old_questions_into_todays(old, settings, new):
+    (block,) = upgrade_blocks(_q(**old), **settings)
+    question = block["questions"][0]
+    assert {"type": "file", **new}.items() <= question.items()
+
+
+def test_an_import_accepts_an_old_template_file_and_stores_upgraded_blocks(client):
+    data = _bundled()
+    DocumentType.objects.filter(tournament__isnull=True).delete()
+    old = {
+        **data["templates"][0],
+        "name": "Old poster",
+        "hand_in": "file",
+        "formats": ["pdf", "png"],
+        "max_file_mb": 7,
+        "blocks": _q("b1", type="file", question_id="a")
+        + _q("b2", type="picture", question_id="b"),
+    }
+    data["templates"] = [old]
+    _superuser(client)
+    client.post(SITE, _upload(data), follow=True)
+    row = DocumentType.objects.get(tournament__isnull=True)
+    first, second = (b["questions"][0] for b in row.blocks)
+    assert (first["type"], first["formats"], first["max_file_mb"]) == ("file", ["pdf", "png"], 7)
+    assert (second["type"], second["max_file_mb"]) == ("file", 5)
+    assert not {"hand_in", "formats", "max_file_mb"} & set(export_library()["templates"][0])
+
+
+def test_every_shipped_template_has_its_own_fixed_uid():
+    entries = json.loads(BUNDLED.read_text(encoding="utf-8"))["templates"]
+    assert len({e["uid"] for e in entries}) == len(entries)
+    import_bundled()
+    assert {str(u) for u in DocumentType.objects.values_list("uid", flat=True)} == {
+        e["uid"] for e in entries
+    }
+
+
+def test_import_finds_a_template_by_uid_before_name_and_keeps_the_uid_it_has():
+    ensure_site_library()
+    data = _bundled()
+    poster, other = data["templates"][:2]
+    uid = poster["uid"]
+    poster["name"] = "Poster, renamed in the file"  # same uid: the same template
+    other.pop("uid")  # an older file: matched by name, keeps its own uid
+    other["late_penalty_percent"] = 3
+    added, updated = import_library(json.dumps(data))
+    assert (added, updated) == (0, len(data["templates"]))
+    assert DocumentType.objects.get(uid=uid).name == "Poster, renamed in the file"
+    assert DocumentType.objects.get(name=other["name"]).late_penalty_percent == 3
+
+
+def test_one_site_template_takes_one_file_row_even_when_a_second_matches_its_old_name():
+    ensure_site_library()
+    data = _bundled()
+    first = data["templates"][0]
+    old_name = first["name"]
+    second = {**first, "uid": str(uuid.uuid4())}  # a new template that has the old name
+    first["name"] = "Renamed"
+    data["templates"] = [second, first]  # the name match comes first in the file
+    assert import_library(json.dumps(data)) == (1, 1)
+    assert DocumentType.objects.filter(tournament__isnull=True, name=old_name).count() == 1
+    assert DocumentType.objects.get(uid=first["uid"]).name == "Renamed"
+
+
+def test_a_file_with_a_bad_or_repeated_uid_is_refused_whole():
+    data = _bundled()
+    entries = data["templates"]
+    for bad in ("not-a-uuid", 5, entries[0]["uid"]):
+        entries[1]["uid"] = bad
+        with pytest.raises(LibraryFileError):
+            import_library(json.dumps(data))
+
+
+def test_a_tournament_copy_keeps_the_uid_and_a_library_copy_gets_its_own(tournament, league):
+    from documents.types import copy_in_library
+
+    site = DocumentType.objects.get(pk=tournament_type(tournament, "poster").source_id)
+    copy = DocumentType.objects.get(tournament=tournament, source=site)
+    document = add_document(league, copy)
+    assert copy.uid == site.uid == document.type.uid
+    assert copy_in_library(site).uid != site.uid
 
 
 def test_an_import_never_touches_tournament_copies_or_documents(tournament, league):
@@ -77,15 +194,15 @@ def test_an_import_never_touches_tournament_copies_or_documents(tournament, leag
     data = _bundled()
     for template in data["templates"]:
         template["description"] = "<p>Changed in the file</p>"
-        template["max_file_mb"] = 1
+        template["late_penalty_percent"] = 1
     import_library(json.dumps(data))
     copy.refresh_from_db()
     document.refresh_from_db()
-    assert copy.max_file_mb == 20 and document.max_file_mb == 20
+    assert copy.late_penalty_percent == 0 and document.late_penalty_percent == 0
     assert copy.description != "<p>Changed in the file</p>"
 
 
-def test_every_bundled_template_adds_to_a_league_of_its_sport(tournament):
+def test_every_shipped_template_adds_to_a_league_of_its_sport(tournament):
     from core.tests.factories import LeagueFactory
 
     import_bundled()
@@ -105,8 +222,6 @@ def test_every_bundled_template_adds_to_a_league_of_its_sport(tournament):
     "change, message",
     [
         (lambda d: d.update(version=2), "version"),
-        (lambda d: d["templates"][0].update(hand_in="carrier pigeon"), "hand_in"),
-        (lambda d: d["templates"][0].update(max_file_mb="big"), "max_file_mb"),
         (lambda d: d["templates"][0].update(year=True), "year"),
         (lambda d: d["templates"][0].update(surprise=1), "surprise"),
         (lambda d: d["templates"][0].update(blocks=[{"nope": 1}]), "blocks"),
@@ -123,6 +238,7 @@ def test_every_bundled_template_adds_to_a_league_of_its_sport(tournament):
 )
 def test_a_bad_file_is_refused_whole_with_a_reason(client, change, message):
     data = _bundled()
+    DocumentType.objects.filter(tournament__isnull=True).delete()
     change(data)
     _superuser(client)
     response = client.post(SITE, _upload(data), follow=True)
@@ -146,8 +262,8 @@ def _types_url(tournament):
 
 
 def test_the_library_table_copies_one_template_and_then_links_to_the_copy(client, tournament):
-    import_bundled()
-    poster = DocumentType.objects.get(tournament__isnull=True, name="Poster")
+    ensure_site_library()
+    poster = DocumentType.objects.get(tournament__isnull=True, name="Poster (PDF upload)")
     login_host(client, tournament)
     html = client.get(_types_url(tournament)).content.decode()
     assert "Copy to tournament" in html and "Edit original" not in html
@@ -175,24 +291,24 @@ def test_editing_the_original_changes_no_copy_and_no_document(client, tournament
     edit = reverse("documents:type_edit", kwargs={"pk": site.pk})
     form = client.get(edit).context["form"]
     data = {name: form[name].value() for name in form.fields}
-    data.update(name="Poster v2", max_file_mb=1, blocks_json=json.dumps(site.blocks), formats="pdf")
+    data.update(name="Poster v2", late_penalty_percent=1, blocks_json=json.dumps(site.blocks))
     data = {k: ("" if v is None else v) for k, v in data.items()}
     assert client.post(edit, data).status_code == 302
     site.refresh_from_db()
     copy.refresh_from_db()
     document.refresh_from_db()
-    assert site.max_file_mb == 1
-    assert copy.name == "Poster (PDF upload)" and copy.max_file_mb == 20
-    assert document.max_file_mb == 20
+    assert site.late_penalty_percent == 1
+    assert copy.name == "Poster (PDF upload)" and copy.late_penalty_percent == 0
+    assert document.late_penalty_percent == 0
 
 
 def test_editing_a_copy_changes_no_document(tournament, league):
     copy = tournament_type(tournament, "poster")
     document = add_document(league, copy)
-    copy.max_file_mb = 1
+    copy.late_penalty_percent = 1
     copy.save()
     document.refresh_from_db()
-    assert document.max_file_mb == 20
+    assert document.late_penalty_percent == 0
 
 
 def test_update_from_library_confirms_then_replaces_the_copy_but_not_documents(
@@ -201,9 +317,9 @@ def test_update_from_library_confirms_then_replaces_the_copy_but_not_documents(
     copy = tournament_type(tournament, "poster")
     document = add_document(league, copy)
     site = copy.source
-    site.max_file_mb = 9
+    site.late_penalty_percent = 9
     site.save()
-    copy.name, copy.max_file_mb = "Our poster", 3
+    copy.name, copy.late_penalty_percent = "Our poster", 3
     copy.save()
     login_host(client, tournament)
     url = reverse(
@@ -215,12 +331,12 @@ def test_update_from_library_confirms_then_replaces_the_copy_but_not_documents(
     assert "Update from library" in client.get(edit).content.decode()
     assert "your edits to them are lost" in client.get(url).content.decode()
     copy.refresh_from_db()
-    assert copy.max_file_mb == 3  # the confirm page changes nothing
+    assert copy.late_penalty_percent == 3  # the confirm page changes nothing
     assert client.post(url).status_code == 302
     copy.refresh_from_db()
     document.refresh_from_db()
-    assert (copy.name, copy.max_file_mb) == ("Poster (PDF upload)", 9)
-    assert document.max_file_mb == 20
+    assert (copy.name, copy.late_penalty_percent) == ("Poster (PDF upload)", 9)
+    assert document.late_penalty_percent == 0
 
 
 def test_a_template_of_the_tournaments_own_has_no_update_from_library(client, tournament):
@@ -238,7 +354,7 @@ def test_update_from_template_pulls_the_copys_current_state_into_a_document(
 ):
     copy = tournament_type(tournament, "poster")
     document = add_document(league, copy)
-    copy.max_file_mb = 7
+    copy.late_penalty_percent = 7
     copy.save()
     login_host(client, tournament)
     hub = reverse("documents:hub", kwargs={"slug": tournament.slug})
@@ -250,20 +366,21 @@ def test_update_from_template_pulls_the_copys_current_state_into_a_document(
     assert "Replaced:" in client.get(url).content.decode()
     client.post(url)
     document.refresh_from_db()
-    assert document.max_file_mb == 7
+    assert document.late_penalty_percent == 7
     assert Document.objects.filter(pk=document.pk, type=copy).exists()
 
 
 def test_copy_to_tournament_is_idempotent_per_source(tournament):
     ensure_site_library()
-    site = DocumentType.objects.get(tournament__isnull=True, name="Poster")
+    site = DocumentType.objects.get(tournament__isnull=True, name="Poster (PDF upload)")
     assert len(copy_to_tournament([site], tournament)) == 1
     assert copy_to_tournament([site], tournament) == []
 
 
 def test_max_length_travels_in_the_library_file_and_older_files_without_it_stay_valid():
     entry = _bundled()["templates"][0]
-    assert "max_length" not in entry
+    entry.pop("max_length")  # an older file does not carry it
+    DocumentType.objects.filter(tournament__isnull=True).delete()
     import_library(json.dumps({"version": 1, "templates": [entry]}))
     row = DocumentType.objects.get(tournament__isnull=True, name=entry["name"])
     assert row.max_length is None
@@ -291,7 +408,35 @@ def test_an_import_sanitizes_descriptions_and_the_button_loads_the_bundled_set(c
     page = client.get(SITE).content.decode()
     assert "Load the RCJ templates" in page
     client.post(SITE, {"action": "load_bundled"})
-    assert _site_count() == len(_bundled()["templates"])
+    assert _site_count() == len(json.loads(BUNDLED.read_text(encoding="utf-8"))["templates"])
     assert not DocumentType.objects.filter(
         tournament__isnull=True, description__icontains="<script"
     ).exists()
+
+
+@pytest.mark.parametrize("entry", ["list", "editor"])
+def test_update_from_library_keeps_a_committees_sport_and_returns_where_it_came_from(
+    client, tournament, entry
+):
+    LeagueFactory(tournament=tournament, abbrev="SOC", league_type="soccer")
+    user = UserFactory()
+    give_permission(user, tournament, "soccer.committee")
+    client.force_login(user)
+    copy = tournament_type(tournament, "poster")
+    copy.audience = "soccer"
+    copy.save()
+    kwargs = {"slug": tournament.slug}
+    listing = reverse("documents:tournament_types", kwargs=kwargs) + "?sport=soccer"
+    page = client.get(listing)
+    if entry == "list":
+        update = next(r["update_url"] for r in page.context["types"] if r["type"] == copy)
+    else:
+        edit = next(r["url"] for r in page.context["types"] if r["type"] == copy)
+        update = client.get(edit).context["update_url"]
+    confirm = client.get(update)
+    assert confirm.status_code == 200 and confirm.context["sport"] == "soccer"
+    landed = client.post(update, follow=True)
+    assert landed.status_code == 200
+    assert landed.context["sport"] == "soccer"
+    assert landed.context["doc_type"] == copy
+    assert landed.context["cancel_url"] == listing

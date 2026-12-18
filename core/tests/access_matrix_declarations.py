@@ -25,16 +25,13 @@ class Outcome(enum.Enum):
 # ---------------------------------------------------------------------------
 # The declarations
 # ---------------------------------------------------------------------------
-
 # Shared-looking league views that only work on soccer leagues (a rescue league 404s for a host
 # too, and has its own ``rescue:stage_create``); the matrix does not point them at rescue.
 SOCCER_ONLY = frozenset(
     {
-        "tournament:stage_create",
         "tournament:stage_apply_suggestion",
         "tournament:stage_edit",
         "tournament:stage_delete",
-        "tournament:stage_create_next",
         "documents:reset",  # only a document made from a template has something to reset
     }
 )
@@ -111,6 +108,8 @@ CAPABILITIES = {
     "tournament:calendar_swap": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:calendar_shift": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:calendar_unplace": CapabilityRule(Cap.SCHEDULE_EDIT, None),
+    "tournament:calendar_importance": CapabilityRule(Cap.SCHEDULE_EDIT, None),
+    "tournament:calendar_resolve": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:calendar_publish": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:calendar_publish_preview": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:calendar_event_move": CapabilityRule(Cap.SCHEDULE_EDIT, None),
@@ -179,12 +178,10 @@ CAPABILITIES = {
     "tournament:league_reorder": CapabilityRule(Cap.TOURNAMENT_LEAGUES_MANAGE, None),
     "tournament:league_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:league_delete": CapabilityRule(Cap.TOURNAMENT_LEAGUES_MANAGE, "league"),
-    "tournament:stage_create": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:stage_apply_suggestion": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:stage_reorder": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:stage_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:stage_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
-    "tournament:stage_create_next": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:entry_create": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:entry_populate_from_source": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:entry_bulk_update": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
@@ -208,7 +205,11 @@ CAPABILITIES = {
     "tournament:team_import_example": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:field_types": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     "tournament:field_type_delete": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
-    "tournament:stage_series": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:venue_signs": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:league_standings_pdf": CapabilityRule(Cap.TOURNAMENT_SETTINGS, "league"),
+    "tournament:overall_standings_pdf": CapabilityRule(Cap.TOURNAMENT_SETTINGS, "league"),
+    "tournament:stage_standings_pdf": CapabilityRule(Cap.TOURNAMENT_SETTINGS, "league"),
+    "tournament:stage_series": CapabilityRule(Cap.LEAGUE_CONFIGURE, SOCCER),
     "tournament:join_link_settings": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:join_warning_done": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     # The Fields & rooms page: who sees the schedule opens it; each save checks the location.
@@ -238,6 +239,18 @@ CAPABILITIES = {
     "tournament:applications_approved": CapabilityRule(Cap.STAFF_GRANT, None),
     "tournament:applications_declined": CapabilityRule(Cap.STAFF_GRANT, None),
     "tournament:join_links": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    # Hosts and the committees; a committee manages the rows of its own leagues only.
+    "tournament:screens": CapabilityRule(Cap.SCREENS_MANAGE, None),
+    "tournament:screen_ready_public": CapabilityRule(Cap.SCREENS_MANAGE, None),
+    "tournament:screen_create": CapabilityRule(Cap.SCREENS_MANAGE, None),
+    "tournament:screen_edit": CapabilityRule(Cap.SCREENS_MANAGE, None),
+    "tournament:screen_delete": CapabilityRule(Cap.SCREENS_MANAGE, None),
+    "tournament:screen_group_create": CapabilityRule(Cap.SCREENS_MANAGE, None),
+    "tournament:screen_group_edit": CapabilityRule(Cap.SCREENS_MANAGE, None),
+    "tournament:screen_group_delete": CapabilityRule(Cap.SCREENS_MANAGE, None),
+    "tournament:screen_config_create": CapabilityRule(Cap.SCREENS_MANAGE, None),
+    "tournament:screen_config_edit": CapabilityRule(Cap.SCREENS_MANAGE, None),
+    "tournament:screen_config_delete": CapabilityRule(Cap.SCREENS_MANAGE, None),
     # Everyone: a sport's committee sees and adds its own sport's people; adding and removing
     # organizers is the POST.
     "tournament:people": CapabilityRule(
@@ -271,10 +284,12 @@ CAPABILITIES = {
             "people_import",
             "people_import_confirm",
             "people_import_template",
-            "roles",
             "role_create",
-            "role_edit",
             "role_delete",
+            "qualifications",
+            "qualification_create",
+            "qualification_edit",
+            "qualification_delete",
             "past_event_create",
             "past_event_edit",
             "past_event_delete",
@@ -286,7 +301,6 @@ CAPABILITIES = {
     "soccer:match_entry_row": CapabilityRule(Cap.RESULTS_ENTER, "league"),
     "soccer:match_reopen": CapabilityRule(Cap.RESULTS_CORRECT, "league"),
     "soccer:match_reopen_confirm": CapabilityRule(Cap.RESULTS_CORRECT, "league"),
-    "soccer:dashboard_jump_to_match": CapabilityRule(Cap.RESULTS_ENTER, SOCCER),
     "inspection:checklists": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
     "inspection:checklist_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
     # The team page and its photos are shared by both sports; the capability is read in the team's league.
@@ -337,6 +351,13 @@ CAPABILITIES = {
     "rescue:rule_set_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_rules": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_rescore": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:stage_map_element_types": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:stage_map_element_type_new": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:stage_map_element_type_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:map_tiles": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:map_tile_new": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:map_tile_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:map_tile_preview": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "cabinet:browse": CapabilityRule(Cap.TEAM_RESOURCES, None),
     "cabinet:everyone": CapabilityRule(Cap.TEAM_RESOURCES, None),
     "cabinet:sport": CapabilityRule(Cap.TEAM_RESOURCES, None),
@@ -368,6 +389,10 @@ CAPABILITIES = {
     "soccer:ranking_matches": CapabilityRule(Cap.LEAGUE_CONFIGURE, SOCCER),
     "soccer:ranking_documents": CapabilityRule(Cap.LEAGUE_CONFIGURE, SOCCER),
     "rescue:ranking_overall": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
+    "rescue:ranking_graph": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
+    "soccer:ranking_graph": CapabilityRule(Cap.LEAGUE_CONFIGURE, SOCCER),
+    "rescue:ranking_graph_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
+    "soccer:ranking_graph_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, SOCCER),
     "rescue:ranking_runs": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:ranking_documents": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:stage_create": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
@@ -376,7 +401,11 @@ CAPABILITIES = {
     "rescue:stage_map_editor": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_map_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_map_check": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:stage_map_check_tick": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:stage_map_ready": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_map_export": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:stage_map_png": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:stage_map_targets_pdf": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_map_import": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_runs": CapabilityRule(Cap.SCHEDULE_VIEW, "league", post=Cap.SCHEDULE_EDIT),
     "rescue:stage_run": CapabilityRule(Cap.SCHEDULE_VIEW, "league", post=Cap.SCHEDULE_EDIT),
@@ -399,6 +428,9 @@ PUBLIC = frozenset(
     {
         "tournament:dashboard",
         "tournament:league_detail",
+        "tournament:venue_screen",
+        "tournament:saved_screen",
+        "tournament:show_display",
         "tournament:public_calendar",
         "tournament:team_schedule",
         "tournament:team_follow",
@@ -429,6 +461,16 @@ MEMBERS = frozenset(
         "soccer:stage_standings",
     }
 )
+
+# Query strings a route is also requested with, beside its bare address: a choice made in the
+# address (the venue screen's leagues and mode) must never let more callers in. ``{soccer}`` and
+# ``{rescue}`` stand for the world's leagues of that sport.
+QUERIES: dict[str, tuple[str, ...]] = {
+    "tournament:venue_screen": (
+        "mode=rotate&leagues={soccer},{rescue}",
+        "mode=combined&leagues={soccer}",
+    ),
+}
 
 # PublicOrMemberMixin pages whose POST is gated inline on a capability in the page's league
 # (they do not use ``required_caps``). Anyone lacking it, a visitor included, gets a 403 (or the
@@ -520,9 +562,23 @@ NEEDS_HUB_SPORT = frozenset(
 )
 
 # Capability views whose gate is any of several capabilities, which a one-capability
-# ``CapabilityRule`` cannot say, or that also check the object (a person's page): they are pinned by
-# an EXCEPTIONS rule instead.
-ANY_OF_CAPS = frozenset({"inspection:hub", "tournament:person_edit"})
+# ``CapabilityRule`` cannot say, or that also check the object (a person's page, a role's
+# sport): they are pinned by an EXCEPTIONS rule instead.
+ANY_OF_CAPS = frozenset({"inspection:hub", "tournament:person_edit", "tournament:role_edit"})
+
+# Saved-screen rows read by their id. The world's display shows a soccer and a rescue league, so
+# past the gate it is a 404 for a caller who sets up screens in only one of those sports
+# (core.views.screens.ScreenScope).
+SCREEN_ROWS = frozenset(
+    {
+        "tournament:screen_edit",
+        "tournament:screen_delete",
+        "tournament:screen_group_edit",
+        "tournament:screen_group_delete",
+        "tournament:screen_config_edit",
+        "tournament:screen_config_delete",
+    }
+)
 
 # A folder for that sport's committee and hosts, or one for hosts only: past the gate, a caller
 # without the capability in the object's sport gets a 403.
@@ -634,7 +690,42 @@ _INSPECTION_HUB = Rule(
     ),
     "league.configure or inspection.record in a league of a sport with inspection (not OnStage)",
 )
+
+
+def _manages_some_sport(c, w):
+    return c.everything or any(
+        _holds(c, Cap.VOLUNTEERS_MANAGE, sp) for sp in (SOCCER, RESCUE, ONSTAGE)
+    )
+
+
+def _manages_role_sport(c, w):
+    sport = w.volunteer_role.sport
+    return c.everything or (bool(sport) and _holds(c, Cap.VOLUNTEERS_MANAGE, sport))
+
+
 EXCEPTIONS: dict[str, Rule] = {
+    "tournament:roles": Rule(
+        _manages_some_sport,
+        "volunteers.manage in some sport: an organizer, or a committee of a sport (the page lists "
+        "every role; committees edit only their sport's)",
+    ),
+    "tournament:role_permissions": Rule(
+        _manages_some_sport,
+        "volunteers.manage in some sport, like the Roles tab beside it",
+    ),
+    "tournament:role_edit": Rule(
+        _manages_role_sport,
+        "volunteers.manage in the role's sport: an organizer, or that sport's committee; the "
+        "world's role has no sport, so only organizers pass",
+    ),
+    "soccer:dashboard_jump_to_match": Rule(
+        lambda c, w: (
+            _holds(c, Cap.RESULTS_ENTER, SOCCER)
+            or _holds(c, Cap.RESULTS_ENTER, RESCUE)
+            or "rescue.judge" in c.roles
+        ),
+        "Soccer or Rescue results staff, or a judge looking up their assigned run",
+    ),
     "inspection:hub": _INSPECTION_HUB,
     "soccer:match_edit": _MATCH_EDIT,
     "soccer:match_referee_app": _MATCH_EDIT,
@@ -810,6 +901,27 @@ GLOBAL = {
     "rescue_rules:library": G_SITE_ADMIN,  # the site Rescue rule set library
     "rescue_rules:library_edit": G_SITE_ADMIN,
     "rescue_rules:library_copy": G_SITE_ADMIN,
+    "rescue_tiles:library": G_SITE_ADMIN,  # the site Line tile library
+    "rescue_tiles:library_edit": G_SITE_ADMIN,
+    "rescue_tiles:library_copy": G_SITE_ADMIN,
+    "rescue_tiles:library_new": G_SITE_ADMIN,
+    "rescue_tiles:library_preview": G_SITE_ADMIN,
+    "rescue_tiles:library_pdf": G_SITE_ADMIN,
+    "rescue_elements:library": G_SITE_ADMIN,  # the site element type library
+    "rescue_elements:library_new": G_SITE_ADMIN,
+    "rescue_elements:library_edit": G_SITE_ADMIN,
+    "rescue_elements:library_copy": G_SITE_ADMIN,
+    # The public map builders: anyone; the POSTs only answer for the map they are given, nothing is stored.
+    "rescue_public:home": G_PUBLIC,
+    "rescue_public:line": G_PUBLIC,
+    "rescue_public:maze": G_PUBLIC,
+    "rescue_public:cards": G_PUBLIC,
+    "rescue_public:check": G_PUBLIC,
+    "rescue_public:png": G_PUBLIC,
+    "rescue_public:targets_pdf": G_PUBLIC,
+    "documents:scoring_library": G_SITE_ADMIN,  # the site scoring graph library
+    "documents:scoring_library_edit": G_SITE_ADMIN,
+    "documents:scoring_library_copy": G_SITE_ADMIN,
     "interviews:library_new": G_SITE_ADMIN,
     "interviews:library_edit": G_SITE_ADMIN,
     "interviews:library_delete": G_SITE_ADMIN,

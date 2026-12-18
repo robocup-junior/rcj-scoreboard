@@ -11,10 +11,10 @@ from django.views.generic import TemplateView
 from core.archive_views import TournamentLockedPostMixin
 from core.ids import parse_pk
 from core.models import Team, User
+from documents.graphs.rubric import scores_for_interview
 from documents.scoring import question_top
 from interviews.hub import InterviewsScopeMixin
 from interviews.models import InterviewAssignment, InterviewScore
-from interviews.scoring import compute_interview_scores
 from interviews.status import PILLS, STATES, blocks_of, state_of, total_of
 
 
@@ -81,7 +81,7 @@ class TeamView(_TeamScope, TemplateView):
             interview=interview,
             team=team,
             entries=entries,
-            result=compute_interview_scores(interview)[team.pk],
+            result=scores_for_interview(interview)[team.pk],
             status_url=self.url("interviews:status"),
             reopen_url=self.url("interviews:score_reopen", pk=interview.pk, team_pk=team.pk),
             clear_url=self.url("interviews:conflict_clear", pk=interview.pk, team_pk=team.pk),

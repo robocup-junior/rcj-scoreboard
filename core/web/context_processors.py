@@ -24,7 +24,8 @@ from core.models import (
 )
 from core.people.applications import decidable_count
 from core.people.models import Person
-from core.people.service import role_names
+from core.people.role_edit import opens_roles_page
+from core.people.service import JUDGE, role_names
 from core.roles import Cap
 from core.scopes import (
     has_link_beyond_roles,
@@ -84,6 +85,7 @@ _EMPTY_NAV = {
     "nav_crumbs": [],
     # The soccer results desk in the topbar: never on a rescue page.
     "nav_show_results_desk": False,
+    "nav_jump_runs": False,
 }
 
 
@@ -185,8 +187,9 @@ _PEOPLE_CAPS = frozenset({Cap.STAFF_GRANT, Cap.VOLUNTEERS_MANAGE, Cap.TOURNAMENT
 def people_links(snapshot, slug, view_name, application_count, *, slot_manager=False) -> list[dict]:
     """The sidebar's People group: label, url, active flag and badge of each nested page the
     caller may open, in order; the group links to the first. Everyone is a sport committee's too
-    (scoped to its sport, ``core.views.people``); Join links (the same gate as its page) and
-    Roles are organizers'. Volunteers of a ``slot_manager`` tournament apply there: Volunteer
+    (scoped to its sport, ``core.views.people``); Join links (the same gate as its page) is
+    organizers'; Roles is organizers' and any sport committee's (``opens_roles_page``, the gate of
+    the page). Volunteers of a ``slot_manager`` tournament apply there: Volunteer
     applications stays while applications from before still wait (Ruling AV), else it leads
     organizers to its Settings tab (past tournaments) and is gone for the rest. Such a
     tournament serves no join links (Ruling BA): there is no Join links item, and its page is
@@ -204,8 +207,8 @@ def people_links(snapshot, slug, view_name, application_count, *, slot_manager=F
         items.append(("Volunteer applications", "applications_settings", applications))
     if Cap.TOURNAMENT_SETTINGS in caps and not slot_manager:
         items.append(("Join links", "join_links", ("join_link_", "join_warning_done")))
-    if snapshot.everything:
-        items.append(("Roles", "roles", ("role",)))
+    if opens_roles_page(snapshot):
+        items.append(("Roles", "roles", ("role", "qualification")))
     namespace, _, page = (view_name or "").rpartition(":")
     return [
         {
@@ -337,6 +340,10 @@ def _tournament_context(user, slug, is_region_admin, request, match):
         # Sport-wide: a committee member has the results desk before the first soccer league
         # exists.
         "nav_soccer_caps": snapshot.caps(sport=League.Type.SOCCER),
+        "nav_jump_runs": (
+            JUDGE in snapshot.grants or Cap.RESULTS_ENTER in snapshot.caps(sport=League.Type.RESCUE)
+        )
+        and any(league.league_type == League.Type.RESCUE for league in leagues),
         "nav_my_matches_url": (
             reverse("tournament:my_matches", kwargs={"slug": slug}) if is_referee else None
         ),
@@ -409,6 +416,11 @@ def nav(request):
             Cap.RESULTS_ENTER in ctx["nav_soccer_caps"]
             and page_sport(league, ctx["nav_section_key"]) != League.Type.RESCUE
         )
+        ctx["nav_jump_target"] = "match"
+        if ctx["nav_jump_runs"]:
+            ctx["nav_jump_target"] = (
+                "match or run" if Cap.RESULTS_ENTER in ctx["nav_soccer_caps"] else "run"
+            )
     return ctx
 
 

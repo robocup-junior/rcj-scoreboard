@@ -31,7 +31,7 @@ from core.models import League, NotificationSettings, NotifiedItemState, Team, t
 from core.notifications import upcoming
 from core.notifications.audience import audience
 from core.notifications.outbox import _expand
-from core.notifications.planner import plan_tournament
+from core.notifications.planner import fmt_when, plan_tournament
 from core.web.picklists import league_options, team_groups
 
 LOG_LIMIT = 300
@@ -334,17 +334,17 @@ class OutgoingMailActionView(TournamentLockedPostMixin, _OutgoingScope, View):
             who, subject = obj.to_email, obj.subject
             when = obj.send_after or obj.created_at
             replace = (
-                f"'{subject}' to {who} is sent now instead of {upcoming._fmt(when, tz)}."
+                f"'{subject}' to {who} is sent now instead of {fmt_when(when, tz)}."
                 if action == "send_now"
                 else f"'{subject}' to {who} is not sent, and stays in the list as not sent."
             )
         elif kind == "mailing":
             subject = obj.subject
             replace = (
-                f"'{subject}' is sent now instead of {upcoming._fmt(obj.send_at, tz)}: its "
+                f"'{subject}' is sent now instead of {fmt_when(obj.send_at, tz)}: its "
                 "recipients are worked out now."
                 if action == "send_now"
-                else f"'{subject}' goes to Drafts and is not sent {upcoming._fmt(obj.send_at, tz)}."
+                else f"'{subject}' goes to Drafts and is not sent {fmt_when(obj.send_at, tz)}."
             )
             if action == "dont_send":
                 return {

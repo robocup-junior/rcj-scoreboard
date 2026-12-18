@@ -1,0 +1,38 @@
+{% extends "screens/_form_page.html" %}
+{% load static ui %}
+{% comment %}
+  The TV form (core.forms.screens.ScreenForm), two cards: the TV (name, size, orientation) and what
+  it shows. "Shows" is one choice, its own displays or the same as a TV group; each choice's pick
+  list shows only while it is chosen (js/reveal_when.js; without the script both show, and the
+  server reads the choice). With no TV group to follow the choice is a hidden "own" and only the
+  displays show.
+{% endcomment %}
+
+{% block form_cards %}
+  {% card title="TV" id="tv-card" heading=2 %}
+    {% include "tournament/_form_field.html" with field=form.name %}
+    <div class="field-row">
+      {% include "tournament/_form_field.html" with field=form.size %}
+      {% include "tournament/_form_field.html" with field=form.orientation %}
+    </div>
+  {% endcard %}
+  {% card title="What it shows" id="tv-shows" heading=2 %}
+    {% if form.shows.is_hidden %}
+      {{ form.shows }}
+      {% include "tournament/_form_field.html" with field=form.configs %}
+    {% else %}
+      {% include "tournament/_form_field.html" with field=form.shows %}
+      <div aria-live="polite">
+        <div data-reveal-when="shows" data-reveal-value="own"{% if form.shows.value != "own" %} hidden{% endif %}>
+          {% include "tournament/_form_field.html" with field=form.configs %}
+        </div>
+        <div data-reveal-when="shows" data-reveal-value="group"{% if form.shows.value != "group" %} hidden{% endif %}>
+          {% include "tournament/_form_field.html" with field=form.group %}
+        </div>
+      </div>
+      <noscript><style>[data-reveal-when][hidden] { display: block !important; }</style></noscript>
+    {% endif %}
+  {% endcard %}
+{% endblock %}
+
+{% block form_scripts %}<script src="{% static 'js/reveal_when.js' %}" defer></script>{% endblock %}

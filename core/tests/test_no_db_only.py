@@ -54,7 +54,9 @@ WRITERS: dict[str, str] = {
     "core.User": "accounts:verify",  # first sign-in by e-mail link creates the account
     "core.TournamentMembership": "tournament:people",  # Everyone: add organizer
     "core.StageRound": "tournament:stage_next_round",
+    "core.StandingsTemplate": "tournament:league_standings_pdf",
     "core.TodoDismissal": "tournament:todo_dismiss",
+    "core.HiddenReadyDisplay": "tournament:screen_ready_public",  # the Public tick of a ready-made display
     "core.PlaceOverride": "soccer:place_override",
     "core.QualifyOverride": "soccer:place_override",
     "core.CalendarExportLink": "tournament:ical_link_create",
@@ -75,7 +77,7 @@ WRITERS: dict[str, str] = {
     "core.PendingToast": "tournament:application_decide",  # tells the requester the outcome
     "core.UserPreference": "tournament:referee_list",  # list filters are saved by core.web.saved_filters._save
     "soccer.AwardScore": "soccer:ranking_overall",
-    "soccer.SoccerStageConfig": "tournament:stage_create",
+    "soccer.SoccerStageConfig": "tournament:stage_series",
     "inspection.LeagueInspection": "inspection:setup",  # robots per team
     "inspection.InspectionPoint": "inspection:setup",
     "inspection.ChecklistTemplate": "inspection:checklists",
@@ -89,6 +91,8 @@ WRITERS: dict[str, str] = {
     "interviews.InterviewAssignment": "interviews:assignments",
     "interviews.InterviewScore": "interviews:score_save",
     "core.PersonAvailability": "tournament:calendar_referees_paint",
+    "core.PersonQualification": "tournament:person_edit",  # the person form's fields
+    "core.RoleRequirement": "tournament:role_edit",  # the role form's Requirements
     "soccer.RefereeLeagueEligibility": "tournament:referee_edit",
     "soccer.MatchReferee": "soccer:match_referee_assign",
     "soccer.ResultSubmission": "soccer_api:match_result",
@@ -98,9 +102,12 @@ WRITERS: dict[str, str] = {
     "soccer.LeagueScheduleOverrides": "tournament:league_edit",
     "rescue.RescueLeagueConfig": "tournament:league_create",  # provisioning of a Rescue league
     "rescue.RescueTechnicalChallengeScore": "rescue:stage_technical_challenge",
+    "rescue.RescueRunCounter": "rescue:stage_runs",  # saving the schedule assigns codes
     "rescue.RunPerson": "rescue:stage_run",  # the run page's Judge picker
     "rescue.RescuePublishedRound": "rescue:ranking_runs",
     "rescue.RescueRuleSet": "rescue:rule_set_edit",
+    "rescue.RescueElementType": "rescue:stage_map_element_type_edit",
+    "rescue.RescueTileDesign": "rescue_tiles:library_edit",
     "rescue.RescueStageRules": "rescue:stage_rules",
 }
 

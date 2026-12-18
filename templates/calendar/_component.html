@@ -5,7 +5,7 @@
   {# The filter card: the filters on the left, the tools on the right (wrapping below on narrow screens). #}
   <div class="cal2-filtercard">
   <div class="cal2-bar cal2-toolbar" role="toolbar" aria-label="Calendar filters">
-    <div data-day-select title="The day the calendar shows">{% picklist "day" data.days|pairs:"date,full"|and_choice:"tour:Whole tournament" selected=day single=True popover="Day" label="Day" id="cal2-day" %}</div>
+    <div data-day-select title="The day the calendar shows">{% include "calendar/_day_select.html" %}</div>
     {% if venue and show_groups %}
     <details class="cal2-drop cal2-shows" data-drop>
       <summary data-show-summary>Show: all</summary>
@@ -57,6 +57,9 @@
   </div>
 
   <div class="cal2-bar cal2-tools" role="toolbar" aria-label="Calendar tools">
+    {% if venue and not add_preview and "tournament.settings" in caps %}
+      <a class="btn" href="{% url 'tournament:venue_signs' slug=tournament.slug %}?next={{ request.get_full_path|urlencode }}">Print signs</a>
+    {% endif %}
     {% if venue and can_types %}<a class="btn" href="{% url 'tournament:field_types' slug=tournament.slug %}">Field types</a>{% endif %}
     <span class="cal2-muted cal2-hint" data-venue-hide>Hold Ctrl or Cmd and click to select or unselect calendar items.</span>
     {% if not venue %}<button type="button" class="btn cal2-toolsbtn" data-tools-btn aria-expanded="false" aria-controls="cal2-toolset">Tools <span class="cal2-caret" aria-hidden="true">&#9662;</span></button>{% endif %}
@@ -165,9 +168,28 @@
     <button type="button" class="btn btn-sm" data-unplace-btn disabled title="Take the selected matches and runs off the calendar (they wait under Matches without a time)">Unplace</button>
   </div>
 
+  {% if not venue and not add_preview %}{% include "calendar/_match_panel.html" %}{% endif %}
+
   <section class="cal2-tray panel" data-tray aria-label="Matches without a time" hidden>
-    <div class="panel-head"><div class="panel-title">Matches without a time</div></div>
-    <p class="cal2-muted px-3">Drag one onto a field and a time. Drop a scheduled match here to take it off the calendar.</p>
+    <div class="panel-head">
+      <div class="panel-title">Matches without a time</div>
+      {% if round_groups %}
+      <details class="cal2-drop cal2-rounds" data-drop>
+        <summary data-round-summary>Rounds: all</summary>
+        <div class="cal2-dropbox cal2-teambox">
+          {% picklist "rounds" round_groups group="all" noun="rounds picked" id="cal2-rounds" rows=9 %}
+          <p class="cal2-muted">None picked shows every round.</p>
+        </div>
+      </details>
+      {% endif %}
+    </div>
+    <p class="cal2-muted px-3">Drag one onto a field and a time. Drop a scheduled match here to take it off the calendar. The Leagues and Teams filters of the calendar apply here too.</p>
+    <p class="cal2-muted px-3" data-tray-none hidden>No match of the picked rounds is waiting for a time.</p>
+    <details class="cal2-tray-played" data-tray-played open hidden>
+      <summary>Played matches without a time or field</summary>
+      <ul data-tray-played-list></ul>
+    </details>
+    <p class="cal2-tray-rest-head" data-tray-rest-head hidden>Still to schedule</p>
     <ul data-tray-list></ul>
   </section>
 

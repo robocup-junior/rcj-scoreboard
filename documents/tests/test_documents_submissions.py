@@ -8,7 +8,7 @@ from django.urls import reverse
 from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.submissions import filter_rows, submission_rows
-from documents.tests.factories import SITE_TYPE_NAMES, SubmissionFactory, seed_standard
+from documents.tests.factories import SubmissionFactory, document_of, key_of, seed_standard
 
 pytestmark = pytest.mark.django_db
 
@@ -29,12 +29,8 @@ def world(client):
     return {"tournament": tournament, "se": se, "ls": ls, "teams": (alpha, beta, gamma)}
 
 
-def _key(document):
-    return next(k for k, name in SITE_TYPE_NAMES.items() if name == document.type.name)
-
-
 def _hand_in(team, template_key, *, late=False):
-    config = team.league.documents.get(type__name=SITE_TYPE_NAMES[template_key])
+    config = document_of(team.league, template_key)
     return SubmissionFactory(
         team=team,
         document=config,
@@ -53,7 +49,7 @@ def test_one_row_per_team_and_item_including_the_missing(world):
     _hand_in(alpha, "tdp", late=True)
     rows = submission_rows(world["tournament"], [world["se"], world["ls"]])
     assert len(rows) == 3 * 3  # three teams, three items on
-    by = {(r.team.name, _key(r.config)): r.status for r in rows}
+    by = {(r.team.name, key_of(r.config)): r.status for r in rows}
     assert by[("Alpha", "poster")] == "submitted"
     assert by[("Alpha", "tdp")] == "late"
     assert by[("Beta", "poster")] == "missing"
@@ -95,7 +91,7 @@ def test_a_row_shows_the_average_of_the_submitted_reviews_out_of_the_maximum(wor
     Review.objects.create(submission=submission, reviewer=UserFactory(), scores={first: 5})
 
     by = {
-        (r.team.name, _key(r.config)): r
+        (r.team.name, key_of(r.config)): r
         for r in submission_rows(world["tournament"], [world["se"], world["ls"]])
     }
     row = by[("Alpha", "tdp")]
@@ -115,7 +111,7 @@ def test_filters_and_chip_counts(world, client):
     )
     assert [r.team.name for r in shown] == ["Beta"] and len(base) == 2
     base, _ = filter_rows(rows, required_only=True)
-    assert {_key(r.config) for r in base} == {"tdp"}
+    assert {key_of(r.config) for r in base} == {"tdp"}
     _, shown = filter_rows(rows, query="gam")
     assert {r.team.name for r in shown} == {"Gamma"}
     page = client.get(
@@ -225,34 +221,3 @@ def test_pending_reviewers_lists_only_unfinished(world):
 
     assert pending == {open_user: [(beta, config)]}
     assert pending_reviewers(world["tournament"], [world["ls"]]) == {}
-
-
-def test_status_points_are_after_the_late_penalty_and_keep_the_raw_points(world):
-    from decimal import Decimal
-
-    from documents.models import Review, ReviewAssignment, ReviewBlock, Reviewer, ReviewQuestion
-
-    submission = _hand_in(world["teams"][0], "tdp")
-    config = submission.document
-    question = ReviewQuestion.objects.filter(review_block__document=config).first()
-    user = UserFactory()
-    row = Reviewer.objects.create(user=user, league=config.league)
-    for block in ReviewBlock.objects.filter(document=config):
-        ReviewAssignment.objects.create(review_block=block, reviewer=row)
-    Review.objects.create(
-        submission=submission,
-        reviewer=user,
-        scores={str(question.pk): 4},
-        submitted_at=datetime.datetime(2027, 3, 2, tzinfo=datetime.UTC),
-    )
-    submission.penalty_percent = 25
-    submission.save()
-
-    [status] = [
-        r
-        for r in submission_rows(world["tournament"], [world["se"], world["ls"]])
-        if r.team == world["teams"][0] and r.config == config
-    ]
-    assert status.raw_points == Decimal(4)
-    assert status.points == Decimal(3)
-    assert status.penalty_percent == 25

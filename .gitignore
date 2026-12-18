@@ -31,6 +31,7 @@ local_settings.py
 .coverage
 htmlcov/
 .testmondata
+.impact/
 .tox/
 coverage.xml
 *.cover
@@ -58,7 +59,12 @@ logs/
 .claude/
 .superpowers/
 .review-anvil/
+.p9q/
+.show-me-pr/
 
 # User-uploaded media (robot photos)
 /media/
 test-results/
+
+# Database backups
+*.dump

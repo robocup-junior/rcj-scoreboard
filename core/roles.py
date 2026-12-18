@@ -51,6 +51,9 @@ class Cap(StrEnum):
     REFEREES_MANAGE = "referees.manage"  # referee roster, availability, assignments
     STAFF_GRANT = "staff.grant"  # People: grant non-committee roles
     VOLUNTEERS_MANAGE = "volunteers.manage"  # the sport's People tool and their roles
+    SCREENS_MANAGE = (
+        "screens.manage"  # displays, TVs and TV groups that show only the sport's leagues
+    )
 
     # Team documents (soccer TDP, poster, video, journal; Rescue and OnStage documents).
     DOCS_CONFIGURE = "documents.configure"  # material + review setup
@@ -103,6 +106,7 @@ CAP_LABELS: dict[Cap, str] = {
     Cap.REFEREES_MANAGE: "Manage referees and assign them",
     Cap.STAFF_GRANT: "Grant the sport's other roles",
     Cap.VOLUNTEERS_MANAGE: "See and assign the sport's volunteers",
+    Cap.SCREENS_MANAGE: "Set up the displays of their leagues",
     Cap.DOCS_CONFIGURE: "Set up documents and reviews",
     Cap.DOCS_REVIEW: "Review assigned team documents",
     Cap.TEAM_RESOURCES: "Manage the Cabinet",

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 import pytest
 from django.urls import reverse
 
-from core.web.library_copy import library_copy_name
+from core.web.library_copy import library_copy_name, update_plan_text
 from documents.library import FIELDS as DOCUMENT_FIELDS
 from documents.models import DocumentType
 from documents.tests.factories import ensure_site_library
@@ -42,7 +42,7 @@ class Library:
 
 def _documents_make():
     ensure_site_library()
-    return DocumentType.objects.get(tournament__isnull=True, name="Poster")
+    return DocumentType.objects.get(tournament__isnull=True, name="Poster (PDF upload)")
 
 
 def _documents_snapshot(row):
@@ -257,3 +257,23 @@ def test_the_name_is_free_whatever_its_case_and_fits_the_column():
     assert len(name) == 120 and name.startswith("Copy of y")
     second = library_copy_name([name], long, 120)
     assert len(second) == 120 and second.endswith(" (2)") and second != name
+
+
+def test_the_update_plan_text_counts_joins_and_names_what_was_changed_here():
+    class Row:
+        def __init__(self, name):
+            self.name = name
+
+    rows = [Row("A"), Row("B")]
+    assert update_plan_text(rows, rows[:1], [], "tile", "Line") == (
+        "The site library has 2 new tiles and 1 newer version for Line."
+    )
+    assert update_plan_text([], [], rows[:1], "type", "every group") == (
+        "A was changed here and keeps the edits."
+    )
+    assert update_plan_text(rows[:1], [], rows, "type", "X") == (
+        "The site library has 1 new type for X. A, B were changed here and keep the edits."
+    )
+    assert update_plan_text([], [], [], "tile", "every label") == (
+        "The tiles here match the site library for every label."
+    )

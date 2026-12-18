@@ -1,16 +1,17 @@
 // The rule graph editor's client state (templates/rescue/rule_set_editor.html). Rule logic stays on
 // the server: this keeps the draft graph in the hidden field, asks the server to check it after each
 // change, and draws the problem list. Later scripts (canvas, pop-ups) build on window.RuleGraph:
-//   RuleGraph.state            {graph, selection: {kind, id}, selected: [{kind, id}], problems, ports, summaries}
+//   RuleGraph.state            {graph, selection: {kind, id}, selected: [{kind, id}], problems, ports, rowNodes, summaries, typeLines}
 //                              (selection is the last of selected: the item Enter opens)
 //   RuleGraph.update(fn)       fn(graph) edits state.graph in place (or returns a new graph)
 //   RuleGraph.on(name, fn)     events: "change" (graph), "problems" (state), "select" (selection),
-//                              "open" ({kind, id, field}: open the pop-up of that node or link)
+//                              "open" ({kind, id, field, mode}: open the pop-up of that node or link; mode "connect": a node's Connect pop-up)
 //   RuleGraph.select(kind, id, add, mode)  select a node or link (kind null clears), focus its element and pan it
 //                              into view; add true toggles it in the selection instead of replacing it
 //   RuleGraph.setSelection(items, mode)  select exactly these [{kind, id}] and focus the last. mode "quiet" leaves
-//                              the view where it is, "page" also scrolls the page to the canvas
-//   RuleGraph.open(kind, id, field)  select it, then emit "open" (the pop-up opens on that event)
+//                              the view where it is, "page" also scrolls the page to the canvas, "nofocus" moves
+//                              neither the focus nor the view
+//   RuleGraph.open(kind, id, field, mode)  select it, then emit "open" (the pop-up opens on that event)
 //   RuleGraph.post(action, data)  POST to the editor URL; resolves with the JSON or the HTML text
 //   RuleGraph.findNode(graph, id)  the node with that id, or null;  RuleGraph.plural(n, word)  "3 nodes";  RuleGraph.DRAG_AFTER
 //   RuleGraph.newId(prefix)    a fresh id, never one the draft or an earlier call has used
@@ -31,8 +32,10 @@
   var timer = null;
   var sequence = 0;
   var submitting = false;
-  var list = document.querySelector("[data-rg-problems]");
+  var template = document.querySelector("[data-rg-problems-template]");
   var count = document.getElementById("rg-problem-count");
+  var jump = document.querySelector("[data-rg-problems-jump]");
+  var arrow = document.querySelector("[data-rg-jump-arrow]");
   var banner = form.querySelector("[data-rg-changes]");
   var bannerList = form.querySelector("[data-rg-changes-list]");
 
@@ -43,7 +46,9 @@
       selected: [],
       problems: data.problems || [],
       ports: data.ports || {},
+      rowNodes: data.rowNodes || [], // the nodes whose output is a value per row: their links are Rows
       summaries: data.summaries || {},
+      typeLines: data.typeLines || {},
     },
     palette: data.palette || { groups: [], types: {}, linkTypes: {} },
     DRAG_AFTER: 4, // px a pointer moves before a press becomes a drag
@@ -137,7 +142,9 @@
       if (mine !== sequence) return; // a newer edit is already being checked
       RG.state.problems = result.problems || [];
       RG.state.ports = result.ports || {};
+      RG.state.rowNodes = result.row_nodes || [];
       RG.state.summaries = result.summaries || {};
+      RG.state.typeLines = result.type_lines || {};
       renderProblems();
       renderChanges(result.changes || []);
       emit("problems", RG.state);
@@ -150,10 +157,24 @@
     if (count) count.textContent = text;
   }
 
+  // The Problems card exists only while there is a problem: the page renders it then, the script clones it from the
+  // <template> when the first one appears, and hides it again when the last is fixed.
+  function problemList(wanted) {
+    var found = document.querySelector("[data-rg-problems]");
+    if (!found && wanted && template) {
+      template.parentNode.insertBefore(document.importNode(template.content, true), template);
+      found = document.querySelector("[data-rg-problems]");
+    }
+    var card = document.getElementById("rg-problems-card");
+    if (card) card.hidden = !wanted;
+    return found;
+  }
+
   function renderProblems() {
     var problems = RG.state.problems.slice().sort(function (a, b) {
       return (a.level !== "error") - (b.level !== "error");
     });
+    var list = problemList(problems.length > 0);
     if (list) {
       list.textContent = "";
       problems.forEach(function (problem) {
@@ -173,10 +194,21 @@
         } else {
           item.textContent = problem.message;
         }
+        // A missing port leaves no wire on the canvas to select and remove.
+        if (problem.code === "port-missing") {
+          var remove = document.createElement("button");
+          remove.type = "button";
+          remove.className = "btn btn-sm btn-outline-danger ms-2";
+          remove.dataset.rgRemoveLink = problem.links[0];
+          remove.textContent = "Remove link";
+          item.appendChild(remove);
+        }
         list.appendChild(item);
       });
     }
     announce(problems.length ? problems.length + " problem" + (problems.length === 1 ? "" : "s") : "No problems");
+    if (jump) jump.disabled = !problems.length;
+    if (arrow) arrow.hidden = !problems.length;
   }
 
   function renderChanges(changes) {
@@ -207,6 +239,7 @@
     if (!last) return;
     var element = document.getElementById("rg-" + last.kind + "-" + last.id);
     if (!element) return;
+    if (mode === "nofocus") return; // focus is on its way elsewhere
     element.focus({ preventScroll: true }); // the canvas never scrolls: the view pans instead
     if (mode !== "quiet" && RG.view) RG.view.reveal(element, mode === "page");
   };
@@ -221,9 +254,9 @@
     RG.setSelection(chosen, mode);
   };
 
-  RG.open = function (kind, id, field) {
+  RG.open = function (kind, id, field, mode) {
     RG.select(kind, id);
-    emit("open", { kind: kind, id: id, field: field || "" });
+    emit("open", { kind: kind, id: id, field: field || "", mode: mode || "" });
   };
 
   function pick(button, byKeyboard) {
@@ -236,12 +269,11 @@
     else RG.select(kind, id, false, "page");
   }
 
-  if (list) {
-    list.addEventListener("click", function (event) {
-      var button = event.target.closest("[data-rg-problem]");
-      if (button) pick(button, event.detail === 0);
-    });
-  }
+  // Any [data-rg-problem] button in the form selects its node: the Problems list's, the League parts card's.
+  form.addEventListener("click", function (event) {
+    var button = event.target.closest("[data-rg-problem]");
+    if (button) pick(button, event.detail === 0);
+  });
   var summary = document.getElementById("rg-not-saved");
   if (summary) {
     summary.addEventListener("click", function (event) {
@@ -249,6 +281,16 @@
       if (!link) return;
       event.preventDefault();
       pick(link, true);
+    });
+  }
+
+  // The toolbar's "N problems" button takes the keyboard to the Problems card under the canvas (when there is one).
+  if (jump) {
+    jump.addEventListener("click", function () {
+      var list = document.querySelector("[data-rg-problems]");
+      if (!list) return;
+      list.focus({ preventScroll: true });
+      list.scrollIntoView({ block: "nearest", behavior: "instant" });
     });
   }
 
