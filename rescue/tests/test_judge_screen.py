@@ -464,3 +464,17 @@ def test_a_clock_link_that_is_not_a_time_input_is_dropped_and_a_screen_without_o
     for bad in ({"link": {"input": ""}}, {"link": {"control": "x"}}, {"other": 1}, []):
         with pytest.raises(screen.ScreenFormatError, match="clock"):
             screen.read({**layout, "clock": bad})
+
+
+@pytest.mark.django_db
+def test_start_again_from_a_template_keeps_the_stages_clock_link_while_it_names_a_time_input(
+    two_clocks,
+):
+    stage, _run = two_clocks
+    link_clock(stage, "time2")
+    row = screen.for_stage(stage)
+    screen.apply_template(row, row.template)
+    assert row.layout["clock"] == {"link": {"input": "time2"}}
+    row.layout["clock"] = {"link": {"input": "gone"}}
+    screen.apply_template(row, row.template)
+    assert "clock" not in row.layout

@@ -104,28 +104,34 @@
   }
 
   // The judge sees no empty rows: a row that no shown tile covers is removed and the tiles below move
-  // up (x, w and h stay; a tile never shrinks, as every row of its span is covered by itself). On a
-  // phone a tile left alone in its rows takes the full width.
+  // up (x, w and h stay; a tile never shrinks, as every row of its span is covered by itself). The
+  // arrangement is the organizer's: a tile keeps its width, except on a phone, where a tile narrower
+  // than the screen that was beside a hidden tile (a group shown on the last stretch only) and is
+  // now alone in its rows takes the full width, so the hole does not stay.
   function compact(ctx, tiles) {
-    const shown = tiles.filter((t) => {
+    const isShown = (t) => {
       const g = t.ref.startsWith("g:") ? M.group(ctx.b, t.ref.slice(2)) : null;
       return !g || M.groupShown(ctx.b, ctx.s, g);
-    });
+    };
+    const shown = tiles.filter(isShown);
+    const hidden = tiles.filter((t) => !isShown(t));
+    const wasBesideHidden = (t) => hidden.some((h) => h.y < t.y + t.h && t.y < h.y + h.h);
     const covered = new Set();
     shown.forEach((t) => { for (let r = t.y; r < t.y + t.h; r++) covered.add(r); });
     const before = (y) => { let n = 0; for (const r of covered) if (r < y) n++; return n; };
-    const moved = shown.map((t) => ({ ...t, y: before(t.y) }));
-    if (ctx.device !== "phone") return moved;
-    // A phone has room for one column: a tile alone in its rows (its neighbour is hidden) takes the width.
+    const moved = shown.map((t) => ({ ...t, y: before(t.y), beside: wasBesideHidden(t) }));
     const alone = (t) => moved.every((o) => o === t || o.y >= t.y + t.h || t.y >= o.y + o.h);
-    return moved.map((t) => (alone(t) ? { ...t, x: 0, w: 12 } : t));
+    return moved.map((m) => {
+      const { beside, ...t } = m;
+      return ctx.device === "phone" && t.w < 12 && beside && alone(m) ? { ...t, x: 0, w: 12 } : t;
+    });
   }
 
   function gridHtml(ctx) {
     const arr = M.arrangement(ctx.b, ctx.page, ctx.device);
     const { stacked } = arr;
     let tiles = arr.tiles;
-    if (ctx.mode === "judge") tiles = compact(ctx, ctx.device === "phone" ? dockRunControls(tiles) : tiles);
+    if (ctx.mode !== "design") tiles = compact(ctx, ctx.device === "phone" ? dockRunControls(tiles) : tiles);
     const used = tiles.reduce((n, t) => Math.max(n, t.y + t.h), 0);
     const rows = ctx.design ? ((ctx.b.tiles || {}).grid || { rows: { land: 12, port: 18, phone: 28 } }).rows[ctx.device] : used;
     return `<div class="rj-grid" data-page="${ctx.page}" data-device="${ctx.device}"${stacked ? ` data-stacked="1"` : ""} style="--cols:12;--rows:${rows};--rh:${ROW}px">${tiles.map((t) => tileHtml(ctx, t)).join("")}</div>`;

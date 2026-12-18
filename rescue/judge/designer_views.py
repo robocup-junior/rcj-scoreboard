@@ -152,7 +152,11 @@ class StageJudgeScreenDataView(TournamentLockedPostMixin, _StageMixin, View):
                         "saved_at": saved.saved_at,
                         "scores_changed": saved.scores_changed,
                         "tokens": saved.tokens,
-                        "rescore": designer_save.rescore_steps(rule_set)
+                        "rescore": designer_save.rescore_steps(
+                            rule_set,
+                            clock_stage=stage if saved.clock_changed else None,
+                            rules_changed=saved.rules_changed,
+                        )
                         if saved.scores_changed
                         else [],
                     }

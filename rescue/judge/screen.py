@@ -469,6 +469,12 @@ def _apply(row, template, targets: Targets) -> None:
     row.template = template
     row.template_hash = template.source_hash if template else ""
     layout = link(template.layout if template else empty(), targets)
+    # a template links no clock, so the stage keeps its own while it still names a Time input
+    kept = ((row.layout or {}).get("clock") or {}) if isinstance(row.layout, dict) else {}
+    if (kept.get("link") or {}).get("input") in targets.nodes and (
+        targets.nodes[kept["link"]["input"]]["type"] == "time"
+    ):
+        layout["clock"] = {"link": {"input": kept["link"]["input"]}}
     for item in (
         *layout["blocks"],
         *layout["groups"],

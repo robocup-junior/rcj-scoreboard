@@ -19,8 +19,6 @@
 .bk-pick { min-height: 32px; padding: 0; border: 0; background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; }
 .bk-pick:focus-visible, .bk-table :focus-visible, .cg :focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
 .bk-chip { display: inline-block; margin: 1px 4px 1px 0; padding: 1px 8px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--surface-2); font-size: 12px; }
-.bk-src { display: inline-block; padding: 1px 6px; border: 1px solid #b9cfe4; border-radius: 4px; background: #e6eef7; color: #24527a; font: 500 10.5px "Geist Mono", monospace; }
-.bk-src.is-own { border-color: var(--line-2); background: var(--surface-2); color: var(--ink-2); }
 .bk-member { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); font-size: 13px; }
 .bk-member-btns { display: inline-flex; gap: 4px; flex: none; }
 .bk .jd-field legend { float: none; width: auto; padding: 0; }

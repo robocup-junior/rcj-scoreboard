@@ -24,7 +24,7 @@ from rescue.rules import rescore
 from rescue.rules.layout import check as layout_check
 from rescue.rules.layout import model as layout_model
 from rescue.rules.models import RescueRuleSet, RescueStageRules, version_hash
-from rescue.rules.service import rule_set_for
+from rescue.rules.service import clock_node, rule_set_for
 
 CONTROL_ID = re.compile(r"[A-Za-z0-9_.-]{1,60}")
 MAX_CONTROLS = 60
@@ -210,6 +210,8 @@ class Saved:
     saved_at: str  # "14:32 CET"
     scores_changed: bool
     tokens: dict
+    rules_changed: bool = False  # a rule version changed: every stage on the rule set is affected
+    clock_changed: bool = False  # only this stage's runs change
 
 
 @transaction.atomic
@@ -230,18 +232,31 @@ def save(stage, payload: dict) -> Saved:
     must = [c for c in designer_state.checks(layout, targets) if c["level"] == "must"]
     if must:
         raise Refused(must[0]["text"] + " Fix it before saving.")
-    scores_changed = False
+    clock_changed = _clock_id(rule_set, row.layout) != _clock_id(rule_set, layout)
+    rules_changed = False
     if _rules_only(draft.controls) != _rules_only(stored):
         before = version_hash(rule_set.definition, rule_set.layout)
         rule_set.layout = layout_model.canonical(
             {**rule_set.effective_layout(), "controls": draft.controls}
         )
         rule_set.save(update_fields=["layout", "updated_at"])
-        scores_changed = version_hash(rule_set.definition, rule_set.layout) != before
+        rules_changed = version_hash(rule_set.definition, rule_set.layout) != before
     row.layout = layout
     row.save(update_fields=["layout", "updated_at"])
     when = timezone.localtime(row.updated_at, tournament_tz(stage.league.tournament))
-    return Saved(when.strftime("%H:%M %Z"), scores_changed, tokens(row, rule_set))
+    return Saved(
+        when.strftime("%H:%M %Z"),
+        rules_changed or clock_changed,  # a changed clock link fills another Time input
+        tokens(row, rule_set),
+        rules_changed,
+        clock_changed,
+    )
+
+
+def _clock_id(rule_set, layout: dict) -> str | None:
+    """The Time input the judge's seconds fill under ``layout``'s clock link."""
+    link = (layout.get("clock") or {}).get("link") or {}
+    return (clock_node(rule_set.definition, link.get("input")) or {}).get("id")
 
 
 def _rules_only(controls: dict) -> dict:
@@ -252,25 +267,35 @@ def _rules_only(controls: dict) -> dict:
     }
 
 
-def rescore_steps(rule_set: RescueRuleSet) -> list[dict]:
+def rescore_steps(rule_set: RescueRuleSet, *, clock_stage=None, rules_changed=True) -> list[dict]:
     """Every stage on ``rule_set`` with the runs its re-score page would change: a rule change is
-    never re-scored silently, the host opens each page and confirms."""
+    never re-scored silently, the host opens each page and confirms. A changed clock link of
+    ``clock_stage`` changes no rule version, so no run is out of date: its step lists the judged
+    runs whose score really changes (the page's ``?judged=1``); when only the clock changed, it is
+    the only step."""
     links = rule_set.stage_links.select_related("stage__league__tournament")
-    return [
-        {
-            "name": f"{link.stage.league.abbrev} · {link.stage.name}",
-            "stale": rescore.stale_count(link.stage),
-            "url": reverse(
-                "rescue:stage_rescore",
-                kwargs={
-                    "slug": link.stage.league.tournament.slug,
-                    "abbrev": link.stage.league.abbrev,
-                    "pk": link.stage.pk,
-                },
-            ),
-        }
-        for link in links
-    ]
+    steps = []
+    for link in links:
+        stage = link.stage
+        clock = clock_stage is not None and stage.pk == clock_stage.pk
+        if not (rules_changed or clock):
+            continue
+        url = reverse(
+            "rescue:stage_rescore",
+            kwargs={
+                "slug": stage.league.tournament.slug,
+                "abbrev": stage.league.abbrev,
+                "pk": stage.pk,
+            },
+        )
+        stale = rescore.stale_count(stage)
+        if clock:
+            stale = sum(
+                1 for row in rescore.plan(stage, judged=True) if row.writable and row.changed
+            )
+            url += "?judged=1"
+        steps.append({"name": f"{stage.league.abbrev} · {stage.name}", "stale": stale, "url": url})
+    return steps
 
 
 def template_changes(row: RescueJudgeScreen, targets: screen.Targets, limit: int = 12) -> list[str]:

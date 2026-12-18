@@ -22,8 +22,11 @@ CLOCK = "f:sc_clock"
 MAP = "f:sc_map"
 
 
-def open_designer(context, live_server, page):
+def open_designer(context, live_server, page, archived=False):
     stage = _run_stage()
+    if archived:
+        stage.league.tournament.is_archived = True
+        stage.league.tournament.save()
     RescueMapFactory(stage=stage, definition=_map_with_two_checkpoints())
     client = Client()
     client.force_login(_member(stage.league.tournament, TournamentMembership.Role.HOST))
@@ -32,7 +35,7 @@ def open_designer(context, live_server, page):
         [{"name": settings.SESSION_COOKIE_NAME, "value": cookie, "url": live_server.url}]
     )
     page.goto(stage_url("rescue:stage_judge_screen", stage))
-    expect(page.locator("#jd-preview .jd-ot").first).to_be_visible()
+    expect(page.locator("#jd-preview .rj-tile").first).to_be_visible()
     return page
 
 
@@ -342,3 +345,11 @@ def test_a_template_opens_in_the_designer_and_keeps_a_moved_tile_and_a_new_name(
     page.get_by_role("tab", name="Conditions").click()
     expect(page.get_by_text("edit them in the rule builder", exact=False)).to_be_visible()
     expect(page.get_by_role("button", name=re.compile(r"^\+ ")).first).to_be_disabled()
+
+
+def test_an_archived_tournament_says_it_is_read_only_and_offers_no_editing(
+    db, context, live_server, page
+):
+    page = open_designer(context, live_server, page, archived=True)
+    expect(page.locator("#jd-status")).to_have_text("Archived: read only")
+    expect(page.locator("#jd-save")).to_be_hidden()

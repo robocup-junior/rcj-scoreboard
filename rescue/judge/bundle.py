@@ -15,7 +15,6 @@ stage with the most elements, if it has one); a judge page gets :func:`for_run`,
                 "min", "max", "options": [{"key", "label"}]}}, "min", "max", "limit": {field: {option: n}}}},
      "controls": {control id: {"label", "kind", "per", "closes_later", "fills", "when"}},
      "flow": [input ids Advance sets to yes],
-     "perfect": {"inputs": ..., "controls": ...} | None,          # Tick everything (D59)
      "map": None | {"id", "name", "width", "length", "floors",
                     "rounds": [{"id", "input", "tiles": [tile keys]}],        # Line: the stretches
                     "chips": {chip id: [{"id", "input", "tile", "wall", "type", "name", "round",
@@ -30,7 +29,6 @@ from __future__ import annotations
 
 from core.rule_graph.catalogue import list_fields
 from rescue.judge import screen, tiles
-from rescue.judge.perfect import MaximumScoreError, perfect_inputs
 from rescue.judge.rows import Placed, line_stretches
 from rescue.maps import model as map_model
 from rescue.rules.service import clock_node, limit_of, rule_set_for, wanted_variant
@@ -209,14 +207,6 @@ def _assemble(rule_set, targets, layout, league, entry, map_row) -> dict:
     node = clock_node(rule_set.definition, (layout.get("clock") or {}).get("link", {}).get("input"))
     limit = limit_of(node)
     doc = map_model.load(map_row) if map_row is not None else None
-    rule_layout = {**rule_set.effective_layout(), "controls": targets.controls}
-    perfect = None
-    if doc is not None:
-        try:
-            log = perfect_inputs(rule_layout, rule_set.definition, doc, entry=entry)
-            perfect = {"inputs": log["inputs"], "controls": log["controls"]}
-        except MaximumScoreError:
-            perfect = None
     return {
         "league": league,
         "entry": entry,
@@ -227,7 +217,6 @@ def _assemble(rule_set, targets, layout, league, entry, map_row) -> dict:
         "inputs": inputs_part(targets, doc),
         "controls": targets.controls,
         "flow": [i for i, e in targets.inputs.items() if e.get("enter") == "flow"],
-        "perfect": perfect,
         "map": _map_part(targets, layout, doc, league, entry, map_row.pk) if doc else None,
     }
 

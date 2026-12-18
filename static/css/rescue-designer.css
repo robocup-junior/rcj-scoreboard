@@ -103,4 +103,3 @@ button.jd-check:hover, .jd-check.is-selected { background: var(--accent-soft); }
 /* Library mode: the template's facts card. */
 .jd-facts-card { margin-bottom: 14px; }
 .jd-facts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 16px; }
-.jd[data-mode="library"] .rj-note { display: none; } /* a template links nothing: the preview does not say "Not linked" */

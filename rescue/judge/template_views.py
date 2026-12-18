@@ -247,7 +247,7 @@ class LibraryEditView(SiteAdminRequiredMixin, TemplateView):
                 "facts": facts_of(row),
                 "tokens": {},
                 "kept": [],
-                "shared": row.screens.count(),
+                "shared": 0,  # no stage is re-scored by a template
                 "readonly": False,
                 "csrf": get_token(self.request),
                 "stage_name": row.name,

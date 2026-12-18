@@ -31,6 +31,7 @@ from rescue.rules.models import version_hash
 from rescue.rules.service import (
     NoRuleSet,
     RulesCannotScore,
+    clock_input_of,
     compute,
     compute_from_inputs,
     rule_set_for,
@@ -119,6 +120,7 @@ def plan(stage, *, run_ids=None, judged=False, include_signed=False, maps=None) 
     runs = _runs(stage)
     if run_ids is not None:
         runs = runs.filter(pk__in=run_ids)
+    clock_input = clock_input_of(stage.pk, rule_set.definition)  # once for every run
     rows = []
     for run in runs:
         if run.status == RescueRun.Status.NO_SHOW:
@@ -153,7 +155,9 @@ def plan(stage, *, run_ids=None, judged=False, include_signed=False, maps=None) 
             run.map = maps[run.map_id]
         try:
             new = (
-                compute_from_inputs(run, log) if v2 else compute(run, payload, rule_set.definition)
+                compute_from_inputs(run, log, clock_input=clock_input)
+                if v2
+                else compute(run, payload, rule_set.definition)
             )
         except InvalidJudgeLog:
             rows.append(Row(run, None, "Its judge log no longer fits the map"))

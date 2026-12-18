@@ -400,7 +400,36 @@ def test_the_designer_offers_the_time_inputs_and_round_trips_the_clock_link(clie
     body["layout"]["clock"] = {
         "link": {"input": "in_exit"}
     }  # not a Time input: dropped, not stored
-    assert post_json(client, stage, {**body, "action": "preview"}).json()["bundle"]["clock"] == {
-        "input": "time1",
-        "label": "Time",
-    }
+    previewed = post_json(client, stage, {**body, "action": "preview"}).json()["bundle"]
+    assert "clock" not in previewed["screen"]  # a tick is no clock: the link is gone
+    assert previewed["clock"] == {"input": "time1", "label": "Time"}  # the default Time input
+
+
+def test_a_changed_clock_link_asks_for_a_re_score_of_this_stage_only(client):
+    stage = _run_stage()
+    other = _run_stage(league=stage.league)
+    rules = rule_set_for(stage)
+    rules.definition["nodes"].append(
+        {
+            "id": "time2",
+            "type": "time",
+            "label": "Short",
+            "settings": {"limit": 120},
+            "pos": {"x": 0, "y": 0},
+        }
+    )
+    rules.save()
+    RescueStageRules.objects.filter(stage=other).update(rule_set=rules)
+    body = save_body(opened(client, stage))
+    assert post_json(client, stage, body).json()["scores_changed"] is False
+    body = save_body(opened(client, stage))
+    body["layout"]["clock"] = {"link": {"input": "time2"}}
+    answer = post_json(client, stage, body).json()
+    assert answer["scores_changed"] is True
+    assert [s["name"] for s in answer["rescore"]] == [f"{stage.league.abbrev} · {stage.name}"]
+    assert answer["rescore"][0]["url"].endswith("/rescore/?judged=1")
+    body = save_body(opened(client, stage))
+    body["layout"]["clock"] = {"link": {"input": "time1"}}  # the first one is the default again
+    assert post_json(client, stage, body).json()["scores_changed"] is True
+    again = save_body(opened(client, stage))
+    assert post_json(client, stage, again).json()["scores_changed"] is False

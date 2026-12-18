@@ -526,3 +526,40 @@ def test_library_mode_draws_no_not_linked_notes_or_marks(page, judged):
     plain, library = found
     assert plain[0] > 0 and plain[1] > 0
     assert library == [0, 0]
+
+
+def test_a_tile_keeps_the_width_the_organizer_gave_it_on_a_phone_unless_its_neighbour_is_hidden(
+    page, judged
+):
+    """A deliberately narrow lone tile stays narrow; a tile beside a last-stretch group (hidden on the
+    first stretch) takes the full width once it is alone in its rows."""
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    widths = page.evaluate(
+        """() => {
+          const bundle = JSON.parse(document.getElementById('judge-bundle').textContent);
+          const g = bundle.screen.groups.find((x) => x.show === 'last_round');
+          const arr = bundle.screen.layouts.scoring.phone;
+          const at = (ref) => arr.find((t) => t.ref === ref);
+          const clock = at('f:sc_clock'), runctl = at('f:sc_runctl'), last = at(`g:${g.id}`);
+          // the clock is narrow and alone in its rows; the last-stretch group stands beside the run controls' row
+          clock.x = 0; clock.w = 6;
+          runctl.w = 6; runctl.x = 0; runctl.h = 1;
+          last.x = 6; last.w = 6; last.y = runctl.y; last.h = 1;
+          const first = RCJJudge.Model.rounds(bundle)[0];
+          const out = {};
+          for (const mode of ['judge', 'try']) {
+            const holder = document.createElement('div');
+            holder.style.width = '390px';
+            document.body.prepend(holder);
+            const view = RCJJudge.Renderer.create(holder, { bundle, mode, device: 'phone', state: { start: { checks: {} }, round: first.id } });
+            view.setPage('scoring');
+            const w = (ref) => { const n = holder.querySelector(`[data-ref="${ref}"]`); return n && Number(n.dataset.w); };
+            out[mode] = [w('f:sc_clock'), w('f:sc_runctl')];
+          }
+          return out;
+        }"""
+    )
+    assert widths["judge"][0] == 6, "the organizer's narrow lone tile keeps its width"
+    assert widths["judge"][1] == 12, "the tile beside the hidden group fills the row"
+    assert widths["try"] == widths["judge"], "Try it is the judge's page"

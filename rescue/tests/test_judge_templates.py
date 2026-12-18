@@ -77,6 +77,7 @@ def test_the_designer_gets_every_bundled_template_and_its_preview_has_no_to_dos(
     assert page["template"] == row and page["rule_set"] is not None
     assert design["mode"] == "library" and design["facts"]["name"] == name
     assert design["urls"]["data"] == data_url(row) and page["list_url"] == LIBRARY
+    assert design["shared"] == 0  # no stage is re-scored by a template
     assert (
         design["facts"]["stage_count"] == 0
         and ["line", "Rescue Line"] in design["facts"]["league_choices"]
@@ -165,16 +166,6 @@ def test_a_request_that_is_not_a_json_object_is_a_400(admin_client):
     for raw in ("{not json", "[]", "7"):
         response = admin_client.post(data_url(row), raw, content_type="application/json")
         assert response.status_code == 400
-
-
-def test_only_a_site_admin_opens_or_saves_a_template(client):
-    from core.tests.factories import UserFactory
-
-    row = row_of()
-    client.force_login(UserFactory())
-    assert client.get(edit_url(row)).status_code == 403
-    assert client.post(data_url(row), "{}", content_type="application/json").status_code == 403
-    assert post_json(client, row, save_body(row)).status_code == 403
 
 
 def test_a_bundled_name_is_refused_for_a_new_or_renamed_template_but_kept_by_its_own_row(

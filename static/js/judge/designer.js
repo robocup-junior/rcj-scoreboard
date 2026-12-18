@@ -78,6 +78,7 @@
     else if (saved && S.mode === "library") status = '<span class="pill ok">Saved ' + saved.at + (saved.cleared ? " · Cleared " + saved.cleared + " link" + (saved.cleared === 1 ? "" : "s") + ": a template links nothing" : "") + "</span>";
     else if (saved) status = '<span class="pill ok">Saved ' + saved.at + (saved.scores ? " · Scores change" : " · No score changes") + "</span>";
     else status = '<span class="pill mute">No changes</span>';
+    if (S.data.readonly) status = '<span class="pill mute">Archived: read only</span>';
     $("jd-status").innerHTML = status;
   }
 
