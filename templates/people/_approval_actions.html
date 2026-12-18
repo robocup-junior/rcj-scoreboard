@@ -1,12 +1,12 @@
 {% load approval_tags %}
-{# The steps open to the viewer on one application: approve, veto and lift the veto. Needs person (can_approve, can_veto, can_lift and hold of core.views.application_panels.mark_steps; an approval also needs the role picker of core.people.applications.add_role_picks) and tournament; actions_class adds classes to the buttons' row. The page loads js/dialogs.js when person.can_approve. An approval opens the role dialog, drawn after the row: .row-actions draws its forms inline. An approval that would start a hold with no role to give (person.cannot_hold) is no button but a note. Every form posts next, so the decision ends on the page it was made on, and seen, the state the page shows: the view refuses the step if the application changed since. #}
+{# The steps open to the viewer on one application: approve, veto and lift the veto. Needs person (can_approve, can_veto and can_lift of core.views.application_panels.mark_steps; an approval also needs the role picker and step of core.people.applications.add_role_picks) and tournament; actions_class adds classes to the buttons' row. The page loads js/dialogs.js when person.can_approve. An approval opens the role dialog, drawn after the row: .row-actions draws its forms inline. An approval that would start a hold with no role to give (person.cannot_hold) is no button but a note. Every form posts next, so the decision ends on the page it was made on, and seen, the application the page shows: the view refuses the step if the application changed since. #}
 {% url 'tournament:application_decide' slug=tournament.slug pk=person.pk as decide_action %}
 {% if person.can_approve or person.can_veto or person.can_lift %}
   <span class="row-actions{% if actions_class %} {{ actions_class }}{% endif %}">
     {% if person.can_approve and person.cannot_hold %}
       <span class="form-text">You give no role, so you cannot start the hold. Once the other side approves it, you can confirm or veto it.</span>
     {% elif person.can_approve %}
-      <button type="button" class="btn btn-sm btn-primary" data-open-dialog="accept-{{ person.pk }}">{% if person.hold %}Confirm now{% elif person.accepts %}Approve{% else %}Approve and start hold{% endif %}</button>
+      <button type="button" class="btn btn-sm btn-primary" data-open-dialog="accept-{{ person.pk }}">{% if person.step == "confirm" %}Confirm now{% elif person.step == "approve" %}Approve{% else %}Approve and start hold{% endif %}</button>
     {% endif %}
     {% if person.can_veto %}
       <form method="post" action="{{ decide_action }}" class="d-inline"

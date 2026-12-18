@@ -186,7 +186,7 @@ def test_committee_decides_only_own_sport_wishes(tournament):
     theirs.refresh_from_db()
     assert theirs.status == "applied"
 
-    # Forged: a role of another sport and a committee role are never given.
+    # Forged: a role of another sport or a committee role refuses the approval; none is given.
     _decide(
         chair,
         mine,
@@ -195,9 +195,8 @@ def test_committee_decides_only_own_sport_wishes(tournament):
         roles=[rescue_judge.pk, committee.pk, referee_role(tournament).pk],
     )
     mine.refresh_from_db()
-    assert mine.status == "approved"
-    given = set(RoleAssignment.objects.filter(person=mine).values_list("role", flat=True))
-    assert given == {referee_role(tournament).pk}
+    assert mine.status == "applied"
+    assert not RoleAssignment.objects.filter(person=mine).exists()
 
 
 class TestPageScope:
@@ -908,7 +907,7 @@ class TestWhoMayDecide:
             decide_data(pending, "approve", roles_shown="1", roles=[helper.pk]),
         )
         pending.refresh_from_db()
-        assert pending.status == "approved"
+        assert pending.status == "applied"
         assert not RoleAssignment.objects.filter(person=pending).exists()
 
     def test_approved_without_refereeing_sees_the_approval(self, tournament, pending):
@@ -1176,7 +1175,7 @@ class TestVolunteersOfTheSport:
         soccer.refresh_from_db()
         assert soccer.status == "approved"
 
-    def test_the_picker_offers_only_their_own_roles_and_a_forged_role_is_ignored(
+    def test_the_picker_offers_only_their_own_roles_and_a_forged_role_gives_nothing(
         self, tournament, inspector
     ):
         inspector_role = permission_role(tournament, "soccer.inspector")
@@ -1192,10 +1191,11 @@ class TestVolunteersOfTheSport:
             roles_shown="1",
             roles=[inspector_role.pk, referee_role(tournament).pk],
         )
-        given = set(RoleAssignment.objects.filter(person=applicant).values_list("role", flat=True))
-        assert given == {inspector_role.pk}
+        assert not RoleAssignment.objects.filter(person=applicant).exists()
 
     def _granted(self, client, applicant, *roles):
+        """The status and the roles of ``applicant`` once ``roles`` are ticked and approved:
+        a role the picker does not offer refuses the approval."""
         _decide(
             client,
             applicant,
@@ -1204,8 +1204,8 @@ class TestVolunteersOfTheSport:
             roles=[role.pk for role in roles],
         )
         applicant.refresh_from_db()
-        assert applicant.status == "approved"
-        return set(RoleAssignment.objects.filter(person=applicant).values_list("role", flat=True))
+        given = RoleAssignment.objects.filter(person=applicant).values_list("role", flat=True)
+        return applicant.status, set(given)
 
     def test_a_two_sport_decider_gives_only_the_applications_sport(self, tournament, inspector):
         give_permission(inspector, tournament, "rescue.judge")
@@ -1216,7 +1216,8 @@ class TestVolunteersOfTheSport:
         dashboard = client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
         [row] = dashboard.context["decidable_requests"]
         assert [int(tick.key) for tick in row.role_picks] == [judge_role.pk]
-        assert self._granted(client, applicant, inspector_role, judge_role) == {judge_role.pk}
+        assert self._granted(client, applicant, inspector_role, judge_role) == ("applied", set())
+        assert self._granted(client, applicant, judge_role) == ("approved", {judge_role.pk})
 
     def test_a_committee_member_deciding_another_sport_gives_no_committee_role(self, tournament):
         chair = make_caller("soccer.committee", tournament)
@@ -1228,4 +1229,5 @@ class TestVolunteersOfTheSport:
         dashboard = client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
         [row] = dashboard.context["decidable_requests"]
         assert [int(tick.key) for tick in row.role_picks] == [judge_role.pk]
-        assert self._granted(client, applicant, committee_role, judge_role) == {judge_role.pk}
+        assert self._granted(client, applicant, committee_role, judge_role) == ("applied", set())
+        assert self._granted(client, applicant, judge_role) == ("approved", {judge_role.pk})

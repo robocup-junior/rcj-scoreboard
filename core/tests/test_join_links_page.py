@@ -6,6 +6,7 @@ import re
 import pytest
 from django.urls import reverse
 
+from core.concurrency import token_for
 from core.models import JoinLink, Tournament
 from core.people.models import Person, Role
 from core.people.service import referee_role
@@ -258,7 +259,8 @@ class TestGeneralSection:
         tournament.show_join_link_to_members = True
         tournament.save(update_fields=["show_join_link_to_members"])
         host_client.post(
-            _url("join_link_settings", tournament), {"fields": "accept_volunteer_requests"}
+            _url("join_link_settings", tournament),
+            {"fields": "accept_volunteer_requests", "token": token_for(tournament)},
         )
         tournament.refresh_from_db()
         assert not tournament.accept_volunteer_requests

@@ -4,8 +4,10 @@
 application, or raises :class:`Refused` with the reason for the decider. :func:`record` writes
 that state and its step in the decision log, and refuses when the application changed since
 ``plan`` read it; :func:`seen_state` is what a decide form saw, for the view to refuse a form
-older than the state. :func:`decide` is the one way a decision is made: it records the move
-and, when the move accepts, finishes the acceptance. Regular mode: one approval accepts.
+older than the application, and :func:`step_name` the step its button names, for the view to
+refuse a form whose step is no longer the one a decision takes. :func:`decide` is the one way
+a decision is made: it records the move and, when the move accepts, finishes the acceptance.
+Regular mode: one approval accepts.
 International mode: an approval holds the application, with the roles its approver picked,
 until another volunteer of the other side confirms or vetoes it; if neither does, the hold runs
 out into that approval and its roles (:func:`expire_holds`). An application nobody approved
@@ -14,6 +16,8 @@ never runs out. A veto rejects it until the side that vetoed lifts it.
 Who holds which side is :mod:`core.people.approvers`; this module does not import it.
 """
 
+import hashlib
+import json
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -26,7 +30,7 @@ from core.people.models import REFEREE_WISH, Person, Role
 from core.people.referee_answers import answered_leagues, keep_decided, may_see_answers
 from core.people.role_rules import role_warnings
 from core.people.service import ensure_referee, give_role, referee_role, set_status
-from core.people.updates import keep_application
+from core.people.updates import keep_application, snapshot
 from core.scopes import staff_snapshot
 
 A = ApplicationDecision.Action
@@ -50,12 +54,54 @@ def _state(person) -> tuple:
 
 def seen_state(person, mode) -> str:
     """What a decide form shows of ``person``'s application, as the ``seen`` token it posts: the
-    approval mode and the state (status, sides and the hold's end, which tells two holds
-    apart). The step a decision button names follows from these two (:func:`plan`): the decide
-    view refuses a decision whose token no longer matches, which would take a step the decider
-    never saw, such as confirming a hold started while their dialog was open."""
+    approval mode, the state (status, sides and the hold's end, which tells two holds apart),
+    when they applied, and a digest of what they sent (wishes, note and referee answers). The
+    decide view refuses a decision whose token no longer matches: it would take a step the
+    decider never saw, such as confirming a hold started while their dialog was open, or decide
+    an application sent again since, with other wishes."""
     status, held, vetoed, until = _state(person)
-    return "|".join((mode, status, held, vetoed, until.isoformat() if until else ""))
+    sent = json.dumps(
+        {"application": snapshot(person), "referee": person.referee_answers or {}},
+        sort_keys=True,
+        default=str,
+    )
+    return "|".join(
+        (
+            mode,
+            status,
+            held,
+            vetoed,
+            until.isoformat() if until else "",
+            person.applied_at.isoformat() if person.applied_at else "",
+            hashlib.sha256(sent.encode()).hexdigest()[:16],
+        )
+    )
+
+
+#: The ``decision`` value of the button that takes each step (:func:`step_name`).
+STEP_NAMES = {
+    A.PEER_APPROVE: "approve",
+    A.CONFIRM: "confirm",
+    A.VETO: "decline",
+    A.LIFT_VETO: "lift",
+}
+
+
+def step_name(move) -> str:
+    """The ``decision`` a button posts for the step ``move`` takes: ``approve`` when an approval
+    accepts, ``hold`` when it starts a hold, ``confirm``, ``decline`` or ``lift``. The decide
+    view refuses a decision whose button named another step than the one it would take now."""
+    if move.action == A.APPROVE:
+        return "hold" if move.status == S.HELD else "approve"
+    return STEP_NAMES[move.action]
+
+
+def changed_message(person) -> str:
+    """Why a decision made on a page older than ``person``'s application did nothing."""
+    return (
+        f"The application from {person.full_name} changed while your page was open, so nothing "
+        "was done. Look at it again."
+    )
 
 
 @dataclass(frozen=True)

@@ -390,6 +390,22 @@ def submitted(page, action, decision) -> dict:
     raise AssertionError(f"No form posts decision={decision} to {action}")
 
 
+def form_data(page, action) -> dict:
+    """What the first form posting to ``action`` on ``page`` (the HTML) posts as it is: its
+    hidden inputs and ticked boxes."""
+    for form in _Forms(page).forms:
+        if form["action"] == action:
+            return dict(form["fields"])
+    raise AssertionError(f"No form posts to {action}")
+
+
+def shown_rules(page) -> dict:
+    """What the volunteer application rules form on ``page`` (the Settings tab's response) posts
+    as it was loaded: each field's shown value."""
+    form = page.context["rules_form"]
+    return {name: "" if (value := form[name].value()) is None else value for name in form.fields}
+
+
 def _wait_until_blocked(pid, timeout=10):
     deadline = time.monotonic() + timeout
     with connection.cursor() as cursor:

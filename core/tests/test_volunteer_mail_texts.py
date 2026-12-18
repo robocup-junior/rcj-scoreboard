@@ -209,7 +209,7 @@ class TestRejectionNotice:
         assert not OutboundEmail.objects.filter(to_email=person.email).exists()
         assert list(open_rejection_notices(tournament)) == [decision]
 
-        host_client.post(self._url(person), self.SENT)
+        host_client.post(self._url(person), {**self.SENT, "notice": decision.pk})
         (mail,) = OutboundEmail.objects.filter(to_email=person.email)
         assert mail.subject == "About your application, <i>Max</i>"
         assert "<script" not in mail.html_body
@@ -220,18 +220,20 @@ class TestRejectionNotice:
         assert decision.notice_sent_at is not None
         assert not open_rejection_notices(tournament).exists()
 
-        host_client.post(self._url(person), self.SENT)  # sent already: no second mail
+        host_client.post(
+            self._url(person), {**self.SENT, "notice": decision.pk}
+        )  # sent already: no second mail
         assert OutboundEmail.objects.filter(to_email=person.email).count() == 1
 
     def test_a_skipped_notice_stays_open_and_can_still_be_sent(self, tournament, host, host_client):
         person, decision = self._declined(tournament, host)
-        host_client.post(self._url(person), {"action": "skip"})
+        host_client.post(self._url(person), {"action": "skip", "notice": decision.pk})
         decision.refresh_from_db()
         assert decision.notice_state == Notice.SKIPPED
         assert not OutboundEmail.objects.filter(to_email=person.email).exists()
         assert list(open_rejection_notices(tournament)) == [decision]
 
-        host_client.post(self._url(person), self.SENT)
+        host_client.post(self._url(person), {**self.SENT, "notice": decision.pk})
         decision.refresh_from_db()
         assert decision.notice_state == Notice.SENT
         assert OutboundEmail.objects.filter(to_email=person.email).count() == 1
@@ -253,7 +255,7 @@ class TestRejectionNotice:
 
         with monkeypatch.context() as broken:
             broken.setattr("django.core.mail.backends.locmem.EmailBackend.send_messages", down)
-            response = host_client.post(self._url(person), self.SENT)
+            response = host_client.post(self._url(person), {**self.SENT, "notice": decision.pk})
         decision.refresh_from_db()
         assert (decision.notice_state, decision.notice_sent_at) == (Notice.PENDING, None)
         assert list(open_rejection_notices(tournament)) == [decision]
@@ -263,7 +265,7 @@ class TestRejectionNotice:
         # The failed mail is on record, and sending again works.
         assert [m.status for m in volunteer_mail_log(tournament)] == [OutboundEmail.Status.ERROR]
 
-        host_client.post(self._url(person), self.SENT)
+        host_client.post(self._url(person), {**self.SENT, "notice": decision.pk})
         decision.refresh_from_db()
         assert decision.notice_state == Notice.SENT
         sent = OutboundEmail.objects.filter(to_email=person.email, status=OutboundEmail.Status.SENT)

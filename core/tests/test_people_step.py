@@ -172,14 +172,15 @@ def test_the_dashboard_request_row_shows_the_leagues_they_can_referee(tournament
 
 def test_a_non_host_approver_cannot_grant_a_role_they_lack(tournament, pending):
     approver = _grant(tournament, UserFactory(), "soccer.inspector")
-    # Crafted: roles the approver does not hold, plus host.
+    # Crafted: roles the approver does not hold, plus host. The approval is refused.
     response = _approve(
         _client(approver),
         pending,
         ["soccer.inspector", "soccer.reviewer", "soccer.committee", "host"],
     )
     assert response.status_code == 302
-    assert held_keys(tournament, pending.user) == {"soccer.inspector"}
+    pending.refresh_from_db()
+    assert (pending.status, held_keys(tournament, pending.user)) == ("applied", set())
 
 
 def test_a_non_host_approver_without_a_tick_list_gets_only_their_own_roles(tournament, pending):

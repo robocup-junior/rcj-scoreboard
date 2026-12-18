@@ -4,6 +4,7 @@
 import pytest
 from django.urls import reverse
 
+from core.concurrency import token_for
 from core.fields import setup as field_setup
 from core.setup import setup_templates, wizard
 from core.setup.apply_template import apply_template
@@ -96,6 +97,7 @@ def test_join_settings_save_the_three_approval_boxes(host_client, started):
         _url("join_link_settings", started),
         {
             "panel": "join",
+            "token": token_for(started),
             "accept_volunteer_requests": "on",
             "next": _url("join_links", started),
         },
@@ -109,6 +111,7 @@ def test_join_settings_save_the_three_approval_boxes(host_client, started):
         _url("join_link_settings", started),
         {
             "panel": "join",
+            "token": token_for(started),
             "volunteers_may_decide_requests": "on",
             "next": _url("join_links", started),
         },
