@@ -221,6 +221,9 @@ TAGS: dict[str, Tags] = {
     "core.Person": _none(SETUP, "people are tournament-wide"),
     "core.ApplicationMarker": _none(SETUP, "what stays of a deleted application"),
     "core.Role": Tags(SETUP, leagues=("league_id",)),  # league is null for a tournament-wide role
+    "core.Qualification": _none(SETUP, "a qualification is tournament-wide"),
+    "core.PersonQualification": _none(SETUP, "people are tournament-wide"),
+    "core.RoleRequirement": Tags(SETUP, leagues=("role__league_id",)),
     "core.VolunteerEvent": _none(SETUP, "volunteer setup"),
     "core.PersonAvailability": Tags(SETUP, referees=("person__referee__pk",)),
     "core.RoleAssignment": _none(ACCESS, "a role a person holds; its role may carry permissions"),

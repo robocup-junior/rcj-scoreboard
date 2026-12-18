@@ -82,12 +82,15 @@ __all__ = [
     "PendingToast",
     "Person",
     "PersonAvailability",
+    "PersonQualification",
     "PlaceOverride",
+    "Qualification",
     "QualifyOverride",
     "RegionAdmin",
     "ReminderRule",
     "Role",
     "RoleAssignment",
+    "RoleRequirement",
     "Screen",
     "ScreenConfig",
     "ScreenGroup",
@@ -182,6 +185,11 @@ from core.people.models import (  # noqa: E402
     RoleAssignment,
     VolunteerEvent,
 )
+from core.people.qualifications import (  # noqa: E402
+    PersonQualification,
+    Qualification,
+    RoleRequirement,
+)
 from core.shorturl import ShortLink  # noqa: E402
 from core.standings_pdf.models import StandingsTemplate  # noqa: E402
 from core.team_events.models import (  # noqa: E402
@@ -237,6 +245,15 @@ audit_register(TeamEventReferee, tournament="teamevent__tournament")
 audit_register(TeamEventUser, tournament="teamevent__tournament")
 audit_register(FieldType, tournament="tournament")
 audit_register(Role, tournament="tournament")
+audit_register(Qualification, tournament="tournament")
+audit_register(RoleRequirement, tournament="role__tournament")
+# A person's qualification is personal data, masked like their age.
+audit_register(
+    PersonQualification,
+    tournament="person__tournament",
+    mask_fields=["value"],
+    mask_callable="core.activity.audit.redact_for_audit",
+)
 audit_register(VolunteerEvent, tournament="tournament")
 audit_register(RoleAssignment, tournament="person__tournament")
 audit_register(PersonAvailability, tournament="person__tournament")
@@ -247,10 +264,10 @@ audit_register(
     mask_fields=["reason"],
     mask_callable="core.activity.audit.redact_for_audit",
 )
-# A person's personal data (gender, age, country, languages, the ID in the source system) and
-# free text (notes, preferences, application note, the referee card's answers and the copies the
-# deciders last decided on) is masked like a referee's notes: the trail says it was set,
-# changed or cleared, never what it says, so the log holds no more of it than the name and
+# A person's personal data (gender, age, country, English level, languages, the ID in the source
+# system) and free text (notes, preferences, application note, the referee card's answers and the
+# copies the deciders last decided on) is masked like a referee's notes: the trail says it was
+# set, changed or cleared, never what it says, so the log holds no more of it than the name and
 # contact a host already sees.
 audit_register(
     Person,
@@ -260,6 +277,7 @@ audit_register(
         "gender",
         "age",
         "country",
+        "english_proficiency",
         "notes",
         "preferences",
         "external_id",
