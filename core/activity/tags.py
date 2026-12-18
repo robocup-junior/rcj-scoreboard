@@ -254,6 +254,7 @@ TAGS: dict[str, Tags] = {
         match_code="code",
         on_update=frozenset({"match_referees__referee_id"}),
     ),
+    "soccer.MatchNoteReview": Tags(GAMEPLAY, **_MATCH),
     "soccer.MatchReferee": Tags(
         GAMEPLAY,
         **_MATCH,
@@ -329,9 +330,7 @@ TAGS: dict[str, Tags] = {
     "rescue.RescueRound": Tags(SETUP, leagues=("stage__league_id",)),
     "rescue.RescueRuleSet": _none(SETUP, "a rule set is shared by the stages that score with it"),
     "rescue.RescueRuleSetVersion": _none(SETUP, "a frozen snapshot of a rule set"),
-    "rescue.RescueElementType": _none(
-        SETUP, "an element type is shared by the maps of a league's stages"
-    ),
+    "rescue.RescueElementType": Tags(SETUP, leagues=("stage__league_id",)),
     "rescue.RescueStageRules": Tags(SETUP, leagues=("stage__league_id",)),
     "rescue.RescueTileDesign": Tags(SETUP, leagues=("stage__league_id",)),
     "rescue.RescueMap": Tags(SETUP, leagues=("stage__league_id",)),

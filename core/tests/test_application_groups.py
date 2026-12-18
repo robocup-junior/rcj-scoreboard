@@ -10,7 +10,7 @@ from core.tests.factories import LeagueFactory, RoleFactory, make_applicant
 from core.tests.volunteer_form_helpers import TICK, volunteer_url, wishes
 from core.tests.volunteer_form_helpers import clear_cache as clear_cache
 from core.tests.volunteer_form_helpers import volunteer as volunteer
-from tests.helpers import make_caller
+from tests.helpers import make_caller, shown_rules
 
 pytestmark = pytest.mark.django_db
 
@@ -62,11 +62,10 @@ def test_the_sport_filter_keeps_the_other_groups_folded(applicants, host_client)
 
 def _switch_off(client, tournament):
     url = reverse("tournament:applications_rules", kwargs={"slug": tournament.slug})
-    data = {
-        "approval_mode": tournament.approval_mode,
-        "approval_hold_hours": tournament.approval_hold_hours,
-    }
-    return client.post(url, data)  # an unticked box is not posted
+    settings = reverse("tournament:applications_settings", kwargs={"slug": tournament.slug})
+    data = shown_rules(client.get(settings))
+    del data["tshirts_enabled"]  # an unticked box is not posted
+    return client.post(url, data)
 
 
 def test_switching_t_shirts_off_takes_the_size_off_the_volunteer_form(

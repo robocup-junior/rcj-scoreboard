@@ -25,6 +25,7 @@ from django.utils import timezone
 
 from core.activity.audit import log_change, summarized
 from core.web.ui import tab_list
+from rescue.constants import RESCUE_STAGE_TYPE_LINE
 from rescue.maps.tile_library import library, sets
 from rescue.models import RescueTileDesign
 from rescue.rules.models import RescueStageRules
@@ -48,21 +49,21 @@ def stage_label(stage) -> str:
 
 
 def builder_tabs(stage, map_row, active: str) -> list[dict]:
-    """The tab bar of a Line map builder page: Map (the editor) and Tile set; ``active`` is the
-    key of the one shown."""
+    """The tab bar of a map builder page: Map (the editor), for a Line map Tile set, and Element
+    types; ``active`` is the key of the one shown."""
     kwargs = {
         "slug": stage.league.tournament.slug,
         "abbrev": stage.league.abbrev,
         "pk": stage.pk,
         "map_pk": map_row.pk,
     }
-    return tab_list(
-        active,
-        [
-            ("map", "Map", reverse("rescue:stage_map_editor", kwargs=kwargs)),
-            ("tiles", "Tile set", reverse("rescue:map_tiles", kwargs=kwargs)),
-        ],
+    tabs = [("map", "Map", reverse("rescue:stage_map_editor", kwargs=kwargs))]
+    if stage.stage_type == RESCUE_STAGE_TYPE_LINE:
+        tabs.append(("tiles", "Tile set", reverse("rescue:map_tiles", kwargs=kwargs)))
+    tabs.append(
+        ("types", "Element types", reverse("rescue:stage_map_element_types", kwargs=kwargs))
     )
+    return tab_list(active, tabs)
 
 
 def labels_of(tiles) -> list[str]:
