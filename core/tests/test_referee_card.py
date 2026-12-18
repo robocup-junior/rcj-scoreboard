@@ -32,6 +32,7 @@ from core.tests.volunteer_form_helpers import volunteer_url, wishes
 from soccer.referees.conflicts import conflict_map
 from soccer.referees.experience import fill_level_if_blank, suggested_level
 from soccer.tests.factories import RefereeFactory
+from tests.helpers import decide_data
 
 pytestmark = pytest.mark.django_db
 
@@ -284,7 +285,7 @@ def test_approval_carries_every_answer_to_the_referee(
             "tournament:application_decide",
             kwargs={"slug": public_tournament.slug, "pk": person.pk},
         ),
-        {"decision": "approve"},
+        decide_data(person, "approve"),
     )
     assert response.status_code == 302
     referee = public_tournament.referees.get(person=person)
@@ -307,7 +308,7 @@ def test_an_organization_match_still_flags_a_conflict(
             "tournament:application_decide",
             kwargs={"slug": public_tournament.slug, "pk": person.pk},
         ),
-        {"decision": "approve"},
+        decide_data(person, "approve"),
     )
     referee = public_tournament.referees.get(person=person)
     found = conflict_map([referee.pk], [setup["alpha"].pk], tournament_id=public_tournament.pk)
@@ -416,7 +417,7 @@ def _decide(client, tournament, person, roles=None):
             "tournament:application_decide",
             kwargs={"slug": tournament.slug, "pk": person.pk},
         ),
-        {"decision": "approve", **({"roles_shown": "1"} if roles is not None else {})},
+        decide_data(person, "approve", **({"roles_shown": "1"} if roles is not None else {})),
     )
 
 

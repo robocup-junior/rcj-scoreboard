@@ -3,20 +3,25 @@
 :func:`plan` is the whole transition table as a pure function: it gives the next state of an
 application, or raises :class:`Refused` with the reason for the decider. :func:`record` writes
 that state and its step in the decision log, and refuses when the application changed since
-``plan`` read it. :func:`decide` is the one way a decision is made: it records the move and, when
-the move accepts, finishes the acceptance. Regular mode: one approval accepts. International
-mode: an approval holds the application, with the roles its approver picked, until another
-volunteer of the other side confirms or vetoes it; if neither does, the hold runs out into that
-approval and its roles (:func:`expire_holds`). An application nobody approved never runs out. A
-veto rejects it until the side that vetoed lifts it.
+``plan`` read it; :func:`seen_state` is what a decide form saw, for the view to refuse a form
+older than the application, and :func:`step_name` the step its button names, for the view to
+refuse a form whose step is no longer the one a decision takes. :func:`decide` is the one way
+a decision is made: it records the move and, when the move accepts, finishes the acceptance.
+Regular mode: one approval accepts.
+International mode: an approval holds the application, with the roles its approver picked,
+until another volunteer of the other side confirms or vetoes it; if neither does, the hold runs
+out into that approval and its roles (:func:`expire_holds`). An application nobody approved
+never runs out. A veto rejects it until the side that vetoed lifts it.
 
 Who holds which side is :mod:`core.people.approvers`; this module does not import it.
 """
 
+import json
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from django.db import transaction
+from django.utils.crypto import salted_hmac
 
 from core.activity.audit import audit_context
 from core.models import PendingToast
@@ -25,7 +30,7 @@ from core.people.models import REFEREE_WISH, Person, Role
 from core.people.referee_answers import answered_leagues, keep_decided, may_see_answers
 from core.people.role_rules import role_warnings
 from core.people.service import ensure_referee, give_role, referee_role, set_status
-from core.people.updates import keep_application
+from core.people.updates import keep_application, snapshot
 from core.scopes import staff_snapshot
 
 A = ApplicationDecision.Action
@@ -45,6 +50,103 @@ class Rejected(Exception):
 
 def _state(person) -> tuple:
     return (person.status, person.held_side, person.vetoed_side, person.hold_until)
+
+
+def _sent(person) -> dict:
+    """What ``person`` sent, JSON-safe: every part a re-send rewrites
+    (``core.people.applications.record_application``; a held one keeps when they applied). Reads
+    their days, custom qualification values and review offers, which the lists prefetch."""
+    from core.people.applications import DETAILS  # it imports this module
+
+    return {
+        **snapshot(person),
+        "name": [person.first_name, person.last_name],
+        "details": [getattr(person, name) for name in DETAILS],
+        "referee": person.referee_answers or {},
+        "join_link": person.join_link_id,
+        "days": sorted(
+            [row.starts_at.isoformat(), row.ends_at.isoformat()]
+            for row in person.availability.all()
+        ),
+        "qualifications": sorted(
+            [row.qualification_id, row.value] for row in person.qualification_values.all()
+        ),
+        "reviews": sorted([row.document_id, row.count] for row in person.review_offers.all()),
+    }
+
+
+def _digest(person) -> str:
+    """Keyed with the secret key and the person, like the tokens of ``core.people.updates``: the
+    token is on the pages of deciders who may not read the referee answers (peers, approver
+    groups, another sport's committee) and tells them nothing about them."""
+    message = json.dumps([person.pk, _sent(person)], sort_keys=True, default=str)
+    token = salted_hmac("core.people.approval.seen_state", message, algorithm="sha256")
+    return token.hexdigest()[:16]
+
+
+def seen_state(person, mode) -> str:
+    """What a decide form shows of ``person``'s application, as the ``seen`` token it posts: the
+    approval mode, the state (status, sides and the hold's end, which tells two holds apart),
+    when they applied, and a keyed digest of what they sent (:func:`_sent`). The decide view
+    refuses a decision whose token no longer matches: it would take a step the decider never
+    saw, such as confirming a hold started while their dialog was open, or decide an
+    application sent again since, with other wishes or through another join link."""
+    status, held, vetoed, until = _state(person)
+    return "|".join(
+        (
+            mode,
+            status,
+            held,
+            vetoed,
+            until.isoformat() if until else "",
+            person.applied_at.isoformat() if person.applied_at else "",
+            _digest(person),
+        )
+    )
+
+
+#: The ``decision`` value of the button that takes each step (:func:`step_name`).
+STEP_NAMES = {
+    A.PEER_APPROVE: "approve",
+    A.CONFIRM: "confirm",
+    A.VETO: "decline",
+    A.LIFT_VETO: "lift",
+}
+
+
+def step_name(move) -> str:
+    """The ``decision`` a button posts for the step ``move`` takes: ``approve`` when an approval
+    accepts, ``hold`` when it starts a hold, ``confirm``, ``decline`` or ``lift``. The decide
+    view refuses a decision whose button named another step than the one it would take now."""
+    if move.action == A.APPROVE:
+        return "hold" if move.status == S.HELD else "approve"
+    return STEP_NAMES[move.action]
+
+
+def changed_message(person) -> str:
+    """Why a decision made on a page older than ``person``'s application did nothing."""
+    return (
+        f"The application from {person.full_name} changed while your page was open, so nothing "
+        "was done. Look at it again."
+    )
+
+
+def rights_changed_message(person) -> str:
+    """Why a decision did nothing when what the decider may do with ``person``'s application
+    changed while their page was open: an approver group, their roles or the peer switch."""
+    return (
+        f"What you may do with the application from {person.full_name} changed while your page "
+        "was open (your approver group, your roles or peer approval), so nothing was done. "
+        "Look at it again."
+    )
+
+
+def offer_changed_message(person) -> str:
+    """Why a decision did nothing when a role it ticked is no longer offered to the decider."""
+    return (
+        f"A role you ticked for {person.full_name} is no longer one you can give, so nothing "
+        "was done. Look at it again."
+    )
 
 
 @dataclass(frozen=True)

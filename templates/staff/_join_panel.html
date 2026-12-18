@@ -7,6 +7,7 @@
       {% csrf_token %}
       <input type="hidden" name="fields" value="accept_volunteer_requests">
       <input type="hidden" name="next" value="{{ request.get_full_path }}">
+      <input type="hidden" name="token" value="{{ tournament.updated_at.isoformat }}">
       <div class="form-check"><input class="form-check-input" type="checkbox" id="join-accept" name="accept_volunteer_requests"{% if tournament.accept_volunteer_requests %} checked{% endif %}><label class="form-check-label" for="join-accept">Show volunteer application on tournament page</label></div>
       <p class="form-text mt-0 ms-4">While the tournament is public, its main page shows everyone a link and QR code to ask to volunteer. Requests wait for someone allowed to approve them. {{ join_panel.pending_requests }} application{{ join_panel.pending_requests|pluralize }} waiting.</p>
       <button class="btn btn-sm" type="submit">Save</button>
@@ -60,6 +61,7 @@
       {% csrf_token %}
       <input type="hidden" name="fields" value="show_join_link_to_members">
       <input type="hidden" name="next" value="{{ request.get_full_path }}">
+      <input type="hidden" name="token" value="{{ tournament.updated_at.isoformat }}">
       <div class="form-check"><input class="form-check-input" type="checkbox" id="join-show" name="show_join_link_to_members"{% if tournament.show_join_link_to_members %} checked{% endif %}><label class="form-check-label" for="join-show">Show the join links to members</label></div>
       <p class="form-text mt-0 ms-4">Organizers see every join link as a QR code in an "Invite people" card on the tournament page. Staff and referees see the links of their own sport (and links with no sport), and so do volunteers, but only when they may accept applications (set under Volunteer applications, Settings). Nobody else sees the card; organizers always find the links here.</p>
       <p class="form-text mb-2">Who may decide applications besides organizers and committees is set on <a href="{% url 'tournament:applications_settings' slug=tournament.slug %}">Volunteer applications, Settings</a>.</p>

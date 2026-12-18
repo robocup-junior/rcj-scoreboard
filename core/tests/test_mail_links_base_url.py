@@ -17,6 +17,7 @@ from core.models import NotificationOptIn, NotificationSettings, OutboundEmail
 from core.notifications import outbox
 from core.notifications.render import absolute_url
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory, make_applicant
+from tests.helpers import decide_data
 
 pytestmark = pytest.mark.django_db
 
@@ -97,7 +98,7 @@ def test_a_volunteer_request_mail_in_test_mode_uses_the_same_address(
     decide = reverse(
         "tournament:application_decide", kwargs={"slug": tournament.slug, "pk": person.pk}
     )
-    assert client.post(decide, {"decision": "approve"}).status_code == 302
+    assert client.post(decide, decide_data(person, "approve")).status_code == 302
     # A test instance delivers nothing: the mail is the row of the mail log. An approval
     # without a role pick gives the first wish, so it is the role mail.
     row = OutboundEmail.objects.get()

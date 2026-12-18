@@ -40,7 +40,7 @@ from core.tests.factories import (
 )
 from core.tests.people_views_helpers import _url
 from core.tests.qualification_helpers import level_rows
-from tests.helpers import give_permission
+from tests.helpers import decide_data, give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -186,7 +186,7 @@ def test_approving_with_a_warning_still_approves_and_gives_the_role(host_client,
 
     response = host_client.post(
         _url("application_decide", tournament, pk=person.pk),
-        {"decision": "approve", "roles": [role.pk], "roles_shown": "1"},
+        decide_data(person, "approve", roles=[role.pk], roles_shown="1"),
     )
 
     assert response.status_code == 302
@@ -335,7 +335,7 @@ def test_a_fellow_volunteer_who_approves_sees_no_warning(client, tournament):
 
     response = client.post(
         _url("application_decide", tournament, pk=applicant.pk),
-        {"decision": "approve", "roles": [inspector.pk], "roles_shown": "1"},
+        decide_data(applicant, "approve", roles=[inspector.pk], roles_shown="1"),
     )
 
     assert response.status_code == 302
