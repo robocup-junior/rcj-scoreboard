@@ -37,17 +37,28 @@ def offered(tournament) -> bool:
     return tournament.approval_mode == ApprovalMode.INTERNATIONAL
 
 
+def _international_memberships(user, tournament):
+    return ApprovalGroupMember.objects.filter(user=user, group__tournament=tournament).filter(
+        Q(group__kind=ApprovalGroup.Kind.JUNIOR_EXECS)
+        | Q(group__kind=ApprovalGroup.Kind.APPROVERS, group__side=Side.INTERNATIONAL)
+    )
+
+
 def on_international_side(user, tournament) -> bool:
     """Whether ``user`` sits in a junior execs group or an international approvers group of
     ``tournament`` (the tournament or its pk)."""
-    return (
-        user.is_authenticated
-        and ApprovalGroupMember.objects.filter(user=user, group__tournament=tournament)
-        .filter(
-            Q(group__kind=ApprovalGroup.Kind.JUNIOR_EXECS)
-            | Q(group__kind=ApprovalGroup.Kind.APPROVERS, group__side=Side.INTERNATIONAL)
-        )
-        .exists()
+    return user.is_authenticated and _international_memberships(user, tournament).exists()
+
+
+def international_seats(user, tournament) -> frozenset[str]:
+    """The kinds (``ApprovalGroup.Kind``) of the groups through which ``user`` is on
+    ``tournament``'s international side (:func:`on_international_side`: empty when not), in one
+    query. The sidebar asks this once for both of its questions: whether ``user`` is a junior
+    exec (who opens Roles) and whether they work the cases."""
+    if not user.is_authenticated:
+        return frozenset()
+    return frozenset(
+        _international_memberships(user, tournament).values_list("group__kind", flat=True)
     )
 
 

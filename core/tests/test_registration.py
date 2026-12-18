@@ -11,7 +11,9 @@ from django.contrib.messages import get_messages
 from django.core import mail
 from django.db import IntegrityError, connection
 from django.db.migrations.executor import MigrationExecutor
-from django.urls import reverse
+from django.test import RequestFactory
+from django.test.utils import CaptureQueriesContext
+from django.urls import resolve, reverse
 
 from core.forms.join import REGISTRATION_FIELDS
 from core.mail.models import MailTemplate, OutboundEmail
@@ -35,6 +37,7 @@ from core.tests.retract_helpers import signed_in
 from core.tests.volunteer_form_helpers import TICK, volunteer_url, wishes
 from core.tests.volunteer_form_helpers import clear_cache as clear_cache
 from core.tests.volunteer_form_helpers import volunteer as volunteer
+from core.web.context_processors import nav
 from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
@@ -392,6 +395,23 @@ def test_the_sidebar_links_the_page_for_the_international_side_only(intl, tour):
         item["label"] for item in host.get(_url(tour, "tournament:people")).context["nav_people"]
     ]
     assert "Everyone" in labels and "Cvent registration" not in labels
+
+
+def test_the_sidebar_asks_the_approval_groups_once(tour):
+    """A junior exec who is also an international approver: Roles and Cvent registration come
+    from one look at their groups."""
+    user = _in_group(tour, UserFactory(), ApprovalGroup.Kind.JUNIOR_EXECS)
+    _in_group(tour, user, ApprovalGroup.Kind.APPROVERS, Side.INTERNATIONAL)
+    path = _url(tour, "tournament:dashboard")
+    request = RequestFactory().get(path)
+    request.user, request.resolver_match = user, resolve(path)
+
+    with CaptureQueriesContext(connection) as queries:
+        shown = nav(request)["nav_people"]
+
+    assert [item["label"] for item in shown] == ["Roles", "Cvent registration"]
+    sql = [query["sql"] for query in queries.captured_queries]
+    assert sum('"core_approvalgroupmember"' in statement for statement in sql) == 1
 
 
 def _steps(tour, user):
