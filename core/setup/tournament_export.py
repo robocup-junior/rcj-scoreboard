@@ -177,6 +177,7 @@ _LEFT_OUT = {
     "core.Enquiry": MAIL,
     "core.EnquiryMailbox": MAIL,
     "core.EnquiryMessage": MAIL,
+    "core.PrivacyNotice": "privacy notice text volunteers agree to, not a competition record",
     "core.CalendarExportLink": TOKEN,
     "core.ContactKind": "labels of team contact records, which the copy leaves out",
     "core.EventCategory": SETUP,
