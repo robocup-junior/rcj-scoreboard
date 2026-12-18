@@ -547,6 +547,27 @@ pytest once with `--create-db`.
   and each tournament's approval settings. Mail templates with the new purposes and outbound
   mail of kind `volunteer` stay in the database, with values the old code does not list.
 
+## Notes for the On site release (#722)
+
+Let `manage.py migrate` finish core `0010_onsite` and `0011_archive_diet` before starting
+workers that collect dietary requirements. The web container does this at startup. If `0010`
+already ran, apply `0011` before archiving more tournaments.
+
+When a host archives a tournament from the Archive page or Django admin, the database clears
+any dietary choices and notes that an older worker missed. Volunteers who ticked "Retain my
+data" keep their answers. Current workers log the changes in Activity with the values hidden.
+Older workers do not log the fields that the database clears. They also omit volunteers with
+only dietary data from the count, but the database still clears those answers.
+
+For tournaments already archived, `0011` clears any remaining dietary answers from volunteers
+who did not tick "Retain my data". Activity records the count for each affected tournament.
+There is no need to reopen them.
+
+If you roll back to the previous application, leave both migrations in place. Reversing
+`0011` removes the database trigger. Do not let older workers archive tournaments on `0010`
+alone. Reversing `0010` drops all dietary data, check-in points, check-ins and voucher records.
+Neither rollback nor unarchiving restores cleared answers.
+
 ## Prometheus metrics
 
 Staff can sign in to Django and open `/metrics/`. Other visitors go to the
