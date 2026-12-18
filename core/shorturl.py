@@ -112,12 +112,14 @@ class SiteAdminRequiredMixin(LoginRequiredMixin, UserPassesTestMixin):
     split without any custom dispatch override.
     """
 
+    denied_message = "Only site admins can manage short links."
+
     def test_func(self):
         return self.request.user.is_superuser
 
     def handle_no_permission(self):
         if self.request.user.is_authenticated:
-            raise SiteAdminDenied("Only site admins can manage short links.")
+            raise SiteAdminDenied(self.denied_message)
         return super().handle_no_permission()
 
 

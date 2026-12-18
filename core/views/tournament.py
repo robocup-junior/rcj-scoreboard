@@ -15,6 +15,7 @@ from django.views.generic.edit import FormView, UpdateView
 
 from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
+from core.backups.health import current_health
 from core.calendar.public import page_context, public_data
 from core.calendar.ready_displays import public_choices
 from core.forms.schedule_template import ScheduleTemplateForm
@@ -108,6 +109,9 @@ class HomeView(TemplateView):
             ctx["requests_to_review"] = reviewable_requests(user).count()
         else:
             ctx["has_organizer_requests"] = user.organizer_requests.exists()
+        if user.is_superuser:
+            health = current_health(timezone.now())
+            ctx["backup_problems"] = health.problems if health.level == "danger" else ()
         ctx["team_cards"] = team_cards(user)
         ctx["review_todo"] = review_todo_lines(user)
         ctx["interview_todo"] = interview_todo_lines(user)

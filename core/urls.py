@@ -3,6 +3,7 @@
 from django.urls import path
 
 from core import shorturl
+from core.backups import views as backup_views
 from core.ical import views as ical_views
 from core.mail import views as mail_views
 from core.notifications import views as notification_views
@@ -76,6 +77,9 @@ urlpatterns = [
         notification_views.NotifyFollowManageView.as_view(),
         name="notify_follow",
     ),
+    # --- Database backups (superuser-only) ---
+    path("backups/", backup_views.BackupStatusView.as_view(), name="backup_status"),
+    path("backups/start/", backup_views.BackupStartView.as_view(), name="backup_start"),
     # --- Short URL redirect service (superuser-only admin, public redirect) ---
     path("shortlinks/", shorturl.ShortLinkListView.as_view(), name="shortlink_list"),
     path("shortlinks/new/", shorturl.ShortLinkCreateView.as_view(), name="shortlink_create"),
