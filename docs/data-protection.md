@@ -334,6 +334,10 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     (`core.people.accommodation.confirm_side`). Nobody else, organizers without those rights
     included. The files are served only by an access-checked view, never from a public media
     URL.
+  - *Mail:* the local side's bed confirmers can write to the tournament's volunteers from Mail,
+    one or all, without "Email teams of the sport": they send at once, with no drafts and no
+    scheduling. Their mails take the normal send path and are listed in Outgoing messages like
+    any other (`core.mail.compose_views._LocMailMixin`).
   - *Files:* at most 10 per request and 50 MB each, stored under `MEDIA_ROOT`. The volunteer
     deletes any of them at any time.
   - *Deleted:* the proof (files, link and its note) when the volunteer no longer needs a bed,
