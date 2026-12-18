@@ -654,15 +654,14 @@ In addition to Django request counts and latencies, use these PromQL queries.
   tournament's volunteers get a T-shirt. Sent answers stay in the outbox with the kind
   `enquiry`, a value the old code does not list.
 
-  The old code also runs while `0008`'s tables exist: during this release's deploy, from the
-  new container's migrate until every container runs the new code, and in the revert's deploy,
-  before the drop. Inserts still work, since `tshirts_enabled` has a database default, but some
-  deletes fail. Django carries out `on_delete` itself, and the old code does not know the
-  enquiry tables that point at tournaments, people and user accounts. In that window, deleting
-  a tournament with an enquiry or a mailbox, deleting or retracting an application whose person
-  has an enquiry, or deleting a user account that asked, was assigned or wrote a message fails
-  on the database's foreign key, the page shows an error and the delete is rolled back. Repeat
-  it after the deploy.
+  Apply `core.0009_enquiry_delete_actions` before accepting enquiries. If you already have
+  enquiries on `0008`, pause deletes on older workers until `0009` finishes. PostgreSQL
+  then handles deletes even for workers that do not know about the enquiry tables.
+  The database supplies the default for `tshirts_enabled`. Deleting a person
+  removes their enquiries and messages. Deleting a tournament also removes its mailbox
+  settings and all its enquiries, including those from unknown senders. Deleting a user
+  account or an outbox entry clears the links to it without deleting the conversation.
+  On SQLite, stop older workers before accepting enquiries.
 
   Remove the fetch cron entry and `ENQUIRY_MAILBOXES`, then restart the notification worker.
   A rollback cannot recall sent mail or restore IMAP flags.
