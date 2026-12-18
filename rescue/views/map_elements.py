@@ -1,6 +1,6 @@
 """The map builder pages' side of the Python: the document and environment the browser editor draws
 from, and the two cards (what the judge taps on the map, the checks). A map embeds its element types,
-so the cards read the document alone; the types a page offers are the tournament's copies."""
+so the cards read the document alone; the types a page offers are the stage's own."""
 
 import copy
 
@@ -118,8 +118,8 @@ def map_cards(stage, document, kind) -> dict:
 
 def _library(stage, doc: dict) -> dict:
     """The element types a page offers for the map ``doc`` of ``stage``: ``defaults`` (what a fresh
-    map starts with: the tournament's own copies for the stage's league) and ``library`` (every copy
-    by group, every type the palette lists). A stage whose tournament has no copy yet gets the site's
+    map starts with: the stage's own types) and ``library`` (every copy
+    by group, every type the palette lists). A stage that has no type yet gets the site's
     seed types."""
     return _grouped(types_for_stage(stage)["library"], doc["league"])
 
@@ -243,6 +243,7 @@ def maze_builder_context(stage, document, *, map_row, locked) -> dict:
         ),
         "cards": cards,
         **_group_picker(page, library),
+        "builder_tabs": stage_tiles.builder_tabs(stage, map_row, "map"),
     }
 
 

@@ -19,3 +19,8 @@ class SoccerConfig(AppConfig):
         tables.register("soccer", pdf_tables)
         register("soccer", inspection_gate.KIND)
         inspection_gate.KIND.connect_signals()
+
+        from core.setup import tournament_export
+        from soccer.results import tournament_export as export_provider
+
+        tournament_export.register("soccer", export_provider)

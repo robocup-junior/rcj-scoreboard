@@ -20,6 +20,7 @@ from rescue.rules.models import RescueRuleSet, RescueStageRules
 from rescue.tests.factories import RescueMapFactory
 from rescue.tests.line_map_helpers import line_doc
 from rescue.tests.views_helpers import _rescue_league, _run_stage
+from tests.helpers import emptied_filter_bar
 
 pytestmark = pytest.mark.django_db
 
@@ -254,6 +255,9 @@ def test_the_tab_lists_the_stages_tiles_starting_on_its_label_and_an_empty_filte
     assert "Other kind" in names(stage)
     assert shown(client.get(url, {"label": "Other"})) == ["Other kind"]
     assert shown(client.get(url, {"label": ""})) == ["Gap", "Other kind", "Straight"]  # every label
+    # Unticking the start label sends the bar with no box ticked: every tile, not the start label.
+    emptied = emptied_filter_bar(client.get(url))
+    assert shown(client.get(url, emptied)) == ["Gap", "Other kind", "Straight"]
 
 
 def edit_post(client, url, **fields):

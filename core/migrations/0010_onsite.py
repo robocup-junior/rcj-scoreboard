@@ -9,7 +9,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0009_volunteer_consent'),
+        ('core', '0010_merge_enquiry_deletes_and_consent'),
     ]
 
     operations = [
