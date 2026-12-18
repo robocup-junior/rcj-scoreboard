@@ -16,12 +16,12 @@ never runs out. A veto rejects it until the side that vetoed lifts it.
 Who holds which side is :mod:`core.people.approvers`; this module does not import it.
 """
 
-import hashlib
 import json
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from django.db import transaction
+from django.utils.crypto import salted_hmac
 
 from core.activity.audit import audit_context
 from core.models import PendingToast
@@ -52,19 +52,46 @@ def _state(person) -> tuple:
     return (person.status, person.held_side, person.vetoed_side, person.hold_until)
 
 
+def _sent(person) -> dict:
+    """What ``person`` sent, JSON-safe: every part a re-send rewrites
+    (``core.people.applications.record_application``; a held one keeps when they applied). Reads
+    their days, custom qualification values and review offers, which the lists prefetch."""
+    from core.people.applications import DETAILS  # it imports this module
+
+    return {
+        **snapshot(person),
+        "name": [person.first_name, person.last_name],
+        "details": [getattr(person, name) for name in DETAILS],
+        "referee": person.referee_answers or {},
+        "join_link": person.join_link_id,
+        "days": sorted(
+            [row.starts_at.isoformat(), row.ends_at.isoformat()]
+            for row in person.availability.all()
+        ),
+        "qualifications": sorted(
+            [row.qualification_id, row.value] for row in person.qualification_values.all()
+        ),
+        "reviews": sorted([row.document_id, row.count] for row in person.review_offers.all()),
+    }
+
+
+def _digest(person) -> str:
+    """Keyed with the secret key and the person, like the tokens of ``core.people.updates``: the
+    token is on the pages of deciders who may not read the referee answers (peers, approver
+    groups, another sport's committee) and tells them nothing about them."""
+    message = json.dumps([person.pk, _sent(person)], sort_keys=True, default=str)
+    token = salted_hmac("core.people.approval.seen_state", message, algorithm="sha256")
+    return token.hexdigest()[:16]
+
+
 def seen_state(person, mode) -> str:
     """What a decide form shows of ``person``'s application, as the ``seen`` token it posts: the
     approval mode, the state (status, sides and the hold's end, which tells two holds apart),
-    when they applied, and a digest of what they sent (wishes, note and referee answers). The
-    decide view refuses a decision whose token no longer matches: it would take a step the
-    decider never saw, such as confirming a hold started while their dialog was open, or decide
-    an application sent again since, with other wishes."""
+    when they applied, and a keyed digest of what they sent (:func:`_sent`). The decide view
+    refuses a decision whose token no longer matches: it would take a step the decider never
+    saw, such as confirming a hold started while their dialog was open, or decide an
+    application sent again since, with other wishes or through another join link."""
     status, held, vetoed, until = _state(person)
-    sent = json.dumps(
-        {"application": snapshot(person), "referee": person.referee_answers or {}},
-        sort_keys=True,
-        default=str,
-    )
     return "|".join(
         (
             mode,
@@ -73,7 +100,7 @@ def seen_state(person, mode) -> str:
             vetoed,
             until.isoformat() if until else "",
             person.applied_at.isoformat() if person.applied_at else "",
-            hashlib.sha256(sent.encode()).hexdigest()[:16],
+            _digest(person),
         )
     )
 
@@ -100,6 +127,24 @@ def changed_message(person) -> str:
     """Why a decision made on a page older than ``person``'s application did nothing."""
     return (
         f"The application from {person.full_name} changed while your page was open, so nothing "
+        "was done. Look at it again."
+    )
+
+
+def rights_changed_message(person) -> str:
+    """Why a decision did nothing when what the decider may do with ``person``'s application
+    changed while their page was open: an approver group, their roles or the peer switch."""
+    return (
+        f"What you may do with the application from {person.full_name} changed while your page "
+        "was open (your approver group, your roles or peer approval), so nothing was done. "
+        "Look at it again."
+    )
+
+
+def offer_changed_message(person) -> str:
+    """Why a decision did nothing when a role it ticked is no longer offered to the decider."""
+    return (
+        f"A role you ticked for {person.full_name} is no longer one you can give, so nothing "
         "was done. Look at it again."
     )
 

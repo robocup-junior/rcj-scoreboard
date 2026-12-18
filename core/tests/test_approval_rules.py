@@ -322,6 +322,8 @@ def _said(response) -> str:
 
 
 CHANGED = "changed while your page was open, so nothing was done"
+RIGHTS = "What you may do with the application from"  # their groups, roles or peer switch
+OFFER = "is no longer one you can give"
 
 
 def _client(user):
@@ -392,7 +394,7 @@ class TestInternationalDecisions:
                 client, tournament, person, "confirm", roles_shown="1", roles=[helper.pk, forged.pk]
             )
         )
-        assert CHANGED in said
+        assert OFFER in said
         person.refresh_from_db()
         assert person.status == S.HELD
         assert not RoleAssignment.objects.filter(person=person).exists()
@@ -486,7 +488,7 @@ class TestInternationalDecisions:
         _groups(host_client, tournament, action="remove", member=member.pk)
         assert not ApprovalGroupMember.objects.exists()
 
-        assert CHANGED in _said(client.post(url, submitted(page, url, "hold")))
+        assert RIGHTS in _said(client.post(url, submitted(page, url, "hold")))
         person.refresh_from_db()
         assert person.status == S.APPLIED
         assert not person.application_decisions.exists()
@@ -505,7 +507,7 @@ class TestInternationalDecisions:
         _groups(host_client, tournament, action="add", group=group.pk, email=user.email)
         assert ApprovalGroupMember.objects.filter(user=user).exists()
 
-        assert CHANGED in _said(client.post(url, submitted(page, url, "approve")))
+        assert RIGHTS in _said(client.post(url, submitted(page, url, "approve")))
         person.refresh_from_db()
         assert person.status == S.APPLIED
         assert not person.application_decisions.exists()
@@ -709,7 +711,7 @@ class TestRegularDecisions:
         ticked = {**submitted(page, url, "approve"), "roles": [helper.pk, gate.pk]}
         gate.delete()  # another organizer deletes it while the dialog is open
 
-        assert CHANGED in _said(host_client.post(url, ticked))
+        assert OFFER in _said(host_client.post(url, ticked))
         person.refresh_from_db()
         assert person.status == S.APPLIED
         assert not RoleAssignment.objects.filter(person=person).exists()

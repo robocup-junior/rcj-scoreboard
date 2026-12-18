@@ -60,7 +60,9 @@ from core.people.approval import (
     decide,
     hold_roles,
     hold_steps,
+    offer_changed_message,
     plan,
+    rights_changed_message,
     seen_state,
     step_name,
 )
@@ -436,10 +438,11 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
     ``decision`` names the step the button showed (``core.people.approval.step_name``), and
     ``seen`` the application the form showed (``core.people.approval.seen_state``). Under the
     tournament lock the view works out again who the caller is to this application and the
-    step their decision would take now; when the step is another, the application changed since
-    (say a hold started while an approval dialog was open, or it was sent again with other
-    wishes), or a ticked role is no longer offered, the decision is refused and nothing happens:
-    it would take a step the decider never saw.
+    step their decision would take now. When the application changed since (say a hold started
+    while an approval dialog was open, or it was sent again with other wishes), what the caller
+    may do with it changed (their approver group, their roles or the peer switch: no step or
+    another one), or a ticked role is no longer offered, the decision is refused with a message
+    saying which, and nothing happens: it would take a step the decider never saw.
 
     Where the application goes is ``core.people.approval``: in regular mode ``approve`` accepts
     a waiting applicant; in international mode ``hold`` holds it for the other side, and the
@@ -484,10 +487,10 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
                 staff = staff_snapshot(request.user, tournament)
                 decider = decider_kind(request.user, tournament, staff, person)
                 if decider is None:
-                    raise Refused(changed_message(person))
+                    raise Refused(rights_changed_message(person))
                 move = self._plan(person, action, tournament, staff, decider)
                 if step_name(move) != request.POST["decision"]:
-                    raise Refused(changed_message(person))
+                    raise Refused(rights_changed_message(person))
                 # Read before ``decide`` accepts it: the step that started the hold.
                 hold = hold_steps([person]).get(person.pk) if move.action == A.CONFIRM else None
                 held = hold_roles(tournament, [hold]).get(person.pk, []) if hold else []
@@ -554,7 +557,7 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
         if post.get("roles_shown"):
             picked = picked_roles(post.getlist("roles"), offered)
             if picked is None:
-                raise Refused(changed_message(person))
+                raise Refused(offer_changed_message(person))
             return picked
         if held:
             return list(held)

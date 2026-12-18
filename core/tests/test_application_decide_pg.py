@@ -3,6 +3,7 @@ decide (#686). The decide view checks the decider before it takes the lock, so i
 out who the decider is again once it holds the lock."""
 
 import pytest
+from django.contrib.messages import get_messages
 from django.db import connection
 from django.test import Client
 from django.urls import reverse
@@ -33,7 +34,11 @@ def test_a_peer_whose_peer_approval_is_switched_off_while_she_waits_decides_noth
         locked.volunteers_may_decide_requests = False
         locked.save(update_fields=["volunteers_may_decide_requests", "updated_at"])
 
-    race(tournament, lambda: peer.post(url, body), archive=False, while_blocked=switch_peers_off)
+    response = race(
+        tournament, lambda: peer.post(url, body), archive=False, while_blocked=switch_peers_off
+    )
+    said = " ".join(str(message) for message in get_messages(response.wsgi_request))
+    assert "What you may do with the application from" in said
     person.refresh_from_db()
     assert person.status == "applied"
     assert not person.application_decisions.exists()
