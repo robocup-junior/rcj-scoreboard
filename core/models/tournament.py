@@ -155,21 +155,25 @@ class Tournament(models.Model):
         help_text="Off: the volunteer form and the checklist do not ask for a T-shirt size.",
     )
     # On site (Shape 6): each is off until the organizers turn it on; People > On site shows
-    # what is on.
+    # what is on. db_default: the previous release leaves these columns out of its INSERT while
+    # a deploy or a rollback runs.
     checkin_enabled = models.BooleanField(
         "Check volunteers in on site",
         default=False,
+        db_default=False,
         help_text="On: volunteers are checked in at the tournament's check-in points (arrival, "
         "each day, referee training).",
     )
     vouchers_enabled = models.BooleanField(
         "Food vouchers",
         default=False,
+        db_default=False,
         help_text="On: the On site page records who collected their food voucher on each day.",
     )
     asks_dietary = models.BooleanField(
         "Ask for dietary requirements",
         default=False,
+        db_default=False,
         help_text="On: the volunteer form asks for them. Only the organizers and those who "
         "manage the volunteers see them; the caterer gets counts without names.",
     )

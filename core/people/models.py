@@ -366,13 +366,16 @@ class Person(models.Model):
     )
     tshirt_size = models.CharField(max_length=4, choices=TShirt.choices, blank=True, default="")
     languages = models.CharField(max_length=200, blank=True, default="")
+    # db_default on the NOT NULL columns 0010 adds: the previous release leaves them out of its
+    # INSERT while a deploy or a rollback runs.
     dietary = models.JSONField(
         default=list,
+        db_default=[],
         blank=True,
         help_text="Dietary requirements (Diet values), asked while the tournament asks for them.",
     )
     dietary_note = models.CharField(
-        "Other dietary requirements", max_length=200, blank=True, default=""
+        "Other dietary requirements", max_length=200, blank=True, default="", db_default=""
     )
     application_note = models.TextField(
         blank=True, default="", max_length=1000, validators=[MaxLengthValidator(1000)]
