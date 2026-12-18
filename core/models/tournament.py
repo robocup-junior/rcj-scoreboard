@@ -124,11 +124,13 @@ class Tournament(models.Model):
         max_length=13,
         choices=ApprovalMode.choices,
         default=ApprovalMode.REGULAR,
+        db_default=ApprovalMode.REGULAR,
         help_text="Regular: one approval accepts. International: a hold until the other side confirms.",
     )
     approval_hold_hours = models.PositiveSmallIntegerField(
         "Hold hours",
         default=48,
+        db_default=48,
         help_text="International mode: how long a Held application waits for confirmation.",
     )
     peer_approval_from = models.DateField(
@@ -149,9 +151,12 @@ class Tournament(models.Model):
         blank=True,
         help_text="Remind volunteers with an unsent draft after this many days. Empty: never.",
     )
+    # db_default: code that doesn't know this column (the previous release) can still add
+    # tournaments (docs/deploy.md).
     tshirts_enabled = models.BooleanField(
         "Volunteers get a T-shirt",
         default=True,
+        db_default=True,
         help_text="Off: the volunteer form and the checklist do not ask for a T-shirt size.",
     )
     pending_digest_sent_on = models.DateField(null=True, blank=True)

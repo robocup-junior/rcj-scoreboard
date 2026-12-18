@@ -1,0 +1,272 @@
+"""The Tile set tab of the Line map builder: a stage's own tiles, for whoever may configure the league.
+
+The list, the tile form and the drawing preview are the site library's (``views``), on the stage's
+tiles; "Update from the site library" brings in the library's tiles of the labels and kinds filtered.
+Every edit of a tile is logged on the tournament's Activity page; loading or updating many at once
+writes one summary entry (:mod:`rescue.maps.tile_library.stage_tiles`).
+"""
+
+from __future__ import annotations
+
+from functools import cached_property
+
+from django.contrib import messages
+from django.http import Http404, HttpResponseBadRequest
+from django.shortcuts import get_object_or_404, redirect
+from django.urls import reverse
+from django.views import View
+from django.views.generic import FormView, TemplateView
+
+from core.archive_views import TournamentLockedPostMixin
+from core.mixins import CapabilityRequiredMixin, StageScopedMixin
+from core.roles import Cap
+from core.web.saved_filters import filter_bar_context, resolve_filters
+from rescue.constants import RESCUE_STAGE_TYPE_LINE
+from rescue.maps.tile_library import drawing, library, sets, stage_tiles
+from rescue.maps.tile_library.views import (
+    IMAGE_URL,
+    KINDS,
+    DesignFormPage,
+    filter_spec,
+    preview_response,
+    preview_svg,
+    relabel_response,
+    shown_designs,
+)
+from rescue.models import RescueMap, RescueTileDesign
+from rescue.rules.models import RescueStageRules
+from rescue.views.guards import _require_rescue_stage
+
+
+class LineStageMixin(CapabilityRequiredMixin, StageScopedMixin):
+    """A Line stage's pages, for whoever may configure its league."""
+
+    required_caps = Cap.LEAGUE_CONFIGURE
+
+    @cached_property
+    def line_stage(self):
+        stage = _require_rescue_stage(self.stage)
+        if stage.stage_type != RESCUE_STAGE_TYPE_LINE:
+            raise Http404
+        return stage
+
+
+class StageTilesMixin(TournamentLockedPostMixin, LineStageMixin):
+    """The pages of one map's stage tile set: the tab bar names the map the person came from."""
+
+    @cached_property
+    def map_row(self):
+        return get_object_or_404(RescueMap, pk=self.kwargs["map_pk"], stage=self.line_stage)
+
+    def page_url(self, name="rescue:map_tiles", **extra) -> str:
+        stage = self.line_stage
+        kwargs = {
+            "slug": self.tournament.slug,
+            "abbrev": stage.league.abbrev,
+            "pk": stage.pk,
+            "map_pk": self.map_row.pk,
+        }
+        return reverse(name, kwargs={**kwargs, **extra})
+
+    def frame(self) -> dict:
+        return {
+            "tournament": self.tournament,
+            "league": self.line_stage.league,
+            "stage": self.line_stage,
+            "map": self.map_row,
+            "base_template": "tournament/_base_tournament.html",
+            "builder_tabs": stage_tiles.builder_tabs(self.line_stage, self.map_row, "tiles"),
+        }
+
+
+def plan_text(found: stage_tiles.Plan, filter_text: str) -> str:
+    """What "Update from the site library" would do, as the page says it."""
+    parts = []
+    if found.add:
+        parts.append(f"{len(found.add)} new tile{'s' if len(found.add) != 1 else ''}")
+    if found.refresh:
+        parts.append(f"{len(found.refresh)} newer version{'s' if len(found.refresh) != 1 else ''}")
+    text = f"The site library has {' and '.join(parts)} for {filter_text}." if parts else ""
+    if found.kept:
+        names = ", ".join(t.name for t in found.kept)
+        many = len(found.kept) != 1
+        text += (" " if text else "") + (
+            f"{names} {'were' if many else 'was'} changed here and keep{'' if many else 's'} "
+            "the edits."
+        )
+    return text or f"The tiles here match the site library for {filter_text}."
+
+
+class StageTilesView(StageTilesMixin, TemplateView):
+    """The stage's tiles with the filter bar, the library update and the bulk bar."""
+
+    template_name = "rescue/stage_tiles.html"
+
+    def spec_and_state(self):
+        stage = self.line_stage
+        start = stage_tiles.stage_label(stage)
+        # the stage's labels, the library's, and the one it loaded its tiles with
+        known = {
+            n: n
+            for n in dict.fromkeys(
+                [
+                    *stage_tiles.labels_of(stage_tiles.rows(stage)),
+                    *stage_tiles.labels_of(library.library_rows()),
+                    *([start] if start else []),
+                ]
+            )
+        }
+        spec = filter_spec(f"rescue_stage_tiles_{stage.pk}", known)
+        state = resolve_filters(self.request, self.tournament, spec)
+        asked = any(name in self.request.GET for name in (*spec.fields, spec.clear_param))
+        if start and not asked and not state.restored:
+            state.values = {"label": [start]}  # the label the stage loaded its tiles with
+            state.raw = {"label": start}
+        return spec, state, known
+
+    def get_context_data(self, **kwargs):
+        stage = self.line_stage
+        spec, state, known = self.spec_and_state()
+        everything = stage_tiles.rows(stage)
+        shown = shown_designs(everything, state.values).select_related("source")
+        found = stage_tiles.plan(stage, state.values.get("label"), state.values.get("kind"))
+        names = {c["id"]: c["name"] for c in stage_tiles.link_inputs(stage)}
+
+        def link_text(links):
+            return [
+                (names.get(k["input"]) or sets.input_name(k["input"]), k["count"]) for k in links
+            ]
+
+        rows = []
+        for d in shown:
+            newer = bool(d.source and library.content_hash(vars(d.source)) != d.source_hash)
+            rows.append(
+                {
+                    "design": d,
+                    "svg": preview_svg(d) if d.kind == d.Kind.DRAWING else "",
+                    "links": link_text(d.links),
+                    "lost": link_text(d.lost_links),
+                    "newer": newer,
+                    "can_update": bool(d.source and (d.edited or newer)),
+                    "edit_url": self.page_url("rescue:map_tile_edit", tile=d.pk),
+                }
+            )
+        link = RescueStageRules.objects.select_related("rule_set").filter(stage=stage).first()
+        filter_text = ", ".join(state.values.get("label", [])) or "every label"
+        return super().get_context_data(
+            **kwargs,
+            **self.frame(),
+            rows=rows,
+            image_url=IMAGE_URL,
+            kind_choices=list(KINDS.items()),
+            label_choices=list(known.items()),
+            start_label=stage_tiles.stage_label(stage),
+            plan=found,
+            plan_text=plan_text(found, filter_text),
+            filter_raw=state.raw,
+            relink=sum(1 for r in rows if r["lost"]),
+            rules_name=link.rule_set.name if link else "",
+            new_url=self.page_url("rescue:map_tile_new"),
+            tabs_label="Map builder",
+            **filter_bar_context(
+                spec,
+                state,
+                shown=len(rows),
+                total=everything.count(),
+                noun="tile",
+                choices=(("kind", "Kind", KINDS), ("label", "Label", known)),
+            ),
+        )
+
+    def locked_post(self, request, *args, **kwargs):
+        stage = self.line_stage
+        back = redirect(request.get_full_path())
+        action = request.POST.get("action")
+        ids = [int(v) for v in request.POST.getlist("tiles") if v.isdigit()]
+        mine = stage_tiles.rows(stage)
+        if action == "update_all":
+            labels = [v for v in request.POST.getlist("label") if v]
+            kinds = [v for v in request.POST.getlist("kind") if v in KINDS]
+            found = stage_tiles.plan(stage, labels, kinds)
+            if not found.changes:
+                messages.info(request, plan_text(found, ", ".join(labels) or "every label"))
+            else:
+                done = stage_tiles.apply(
+                    stage, found, ", ".join(labels) or "every label", actor=request.user
+                )
+                relink = " Tiles that lost links ask to be relinked." if "lost" in done else ""
+                messages.success(
+                    request,
+                    f"Updated from the site library: {done} Saved maps were not changed.{relink}",
+                )
+            return back
+        if action in ("label_add", "label_remove"):
+            return relabel_response(
+                request, list(mine.filter(pk__in=ids)), redirect_to=request.get_full_path()
+            )
+        if action not in ("update", "copy", "delete"):
+            return HttpResponseBadRequest("Unknown action.")
+        tiles = list(mine.filter(pk__in=ids).select_related("source", "stage"))
+        if not tiles:
+            messages.error(request, "Tick the tiles first.")
+            return back
+        if action == "delete":
+            for tile in tiles:
+                tile.delete()
+            noun = tiles[0].name if len(tiles) == 1 else f"{len(tiles)} tiles"
+            messages.success(
+                request,
+                f"Deleted {noun}. Saved maps that hold {'it' if len(tiles) == 1 else 'them'} keep "
+                "their copy."
+                + (" Update from the site library brings it back." if tiles[0].source_id else ""),
+            )
+            return back
+        tile = tiles[0]
+        if action == "update":
+            if tile.source is None:
+                raise Http404
+            stage_tiles.update_one(tile)
+            messages.success(
+                request, f"{tile.name} now matches the site library. Saved maps were not changed."
+            )
+        else:
+            made = library.copy_of(tile, mine, stage=stage)
+            messages.success(request, f"Copied {tile.name} as {made.name}.")
+        return back
+
+
+class StageTileEditView(StageTilesMixin, DesignFormPage, FormView):
+    """A tile of the stage, or a new drawing for it."""
+
+    @cached_property
+    def design(self):
+        stage = self.line_stage
+        if "tile" in self.kwargs:
+            return get_object_or_404(stage_tiles.rows(stage), pk=self.kwargs["tile"])
+        start = stage_tiles.stage_label(stage)
+        return RescueTileDesign(
+            stage=stage,
+            kind=RescueTileDesign.Kind.DRAWING,
+            shapes=drawing.EMPTY,
+            labels=[start] if start else [],
+        )
+
+    def preview_url(self):
+        return self.page_url("rescue:map_tile_preview")
+
+    def back_url(self):
+        return self.page_url()
+
+    def frame(self):
+        return StageTilesMixin.frame(self)
+
+
+class StageTilePreviewView(LineStageMixin, View):
+    """The editor's live preview of the design in the body (it writes nothing)."""
+
+    http_method_names = ["post", "options"]
+
+    def post(self, request, *args, **kwargs):
+        if self.line_stage is None:
+            raise Http404
+        return preview_response(request)

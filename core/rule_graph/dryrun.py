@@ -10,7 +10,7 @@ from itertools import islice, product
 
 from core.rule_graph import catalogue, model
 from core.rule_graph.catalogue import NODE_TYPES
-from core.rule_graph.check import Problem, check, errors
+from core.rule_graph.check import Problem, analyse, errors
 from core.rule_graph.evaluate import NodeError, evaluate, evaluate_scores
 from core.rule_graph.nodes import RuleError
 from core.rule_graph.units import parse_decimal, whole
@@ -182,7 +182,11 @@ def problems(graph) -> list[Problem]:
     ]
 
 
+def graph_analysis(graph: dict) -> tuple[list[Problem], list[str]]:
+    """The graph check, then the dry run when the check found no error; with the check's row nodes."""
+    found, rows = analyse(graph)
+    return (found if errors(found) else [*found, *problems(graph)]), rows
+
+
 def graph_problems(graph: dict) -> list[Problem]:
-    """The graph check, then the dry run when the check found no error."""
-    found = check(graph)
-    return found if errors(found) else [*found, *problems(graph)]
+    return graph_analysis(graph)[0]

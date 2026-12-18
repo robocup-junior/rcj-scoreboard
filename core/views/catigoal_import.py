@@ -73,7 +73,11 @@ def _events_note(result) -> str:
     made, changed = result.created.get("events", 0), result.updated.get("events", 0)
     if not (made or changed):
         return ""
-    return f" Non-match calendar items: {made} new, {changed} updated (drafts, nobody is told yet)."
+    note = f" Non-match calendar items: {made} new, {changed} updated (drafts, nobody is told yet)."
+    if rooms := result.new_locations:
+        noun = "location" if len(rooms) == 1 else "locations"
+        note += f" Added {len(rooms)} new {noun}: {', '.join(rooms)}."
+    return note
 
 
 INTERVIEWS_INTERNAL = "Imported interviews are internal. Check them, then publish them by hand."

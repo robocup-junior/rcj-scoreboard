@@ -11,7 +11,7 @@ from django.utils import timezone
 
 from core.mail.models import OutboundEmail
 from core.mail.volunteer_texts import Purpose
-from core.models import RoleAssignment
+from core.models import PendingToast, RoleAssignment
 from core.models.hours import tournament_tz
 from core.people.applications import GROUP, add_role_picks, record_application
 from core.people.approval import Refused, Rejected, held_by, plan, record
@@ -33,6 +33,7 @@ from core.tests.factories import (
     group_member,
     make_applicant,
 )
+from soccer.models import Referee
 from tests.helpers import make_caller
 
 A = ApplicationDecision.Action
@@ -462,15 +463,35 @@ class TestRegularDecisions:
         person = make_applicant(tournament=tournament)
         _decide(host_client, tournament, person, "approve")
         _decide(_client(make_caller("soccer.committee", tournament)), tournament, person, "decline")
+        # A double click: the same approval again is refused and gives nothing twice.
+        again = host_client.get(_decide(host_client, tournament, person, "approve")["Location"])
+        assert b"already decided" in again.content
         person.refresh_from_db()
         assert person.status == S.APPROVED
         assert [d.action for d in person.application_decisions.all()] == [A.APPROVE]
+        assert Referee.objects.filter(person=person).count() == 1
+        # One mail: the roles text, as the approval gives the tournament's default roles.
+        (sent,) = OutboundEmail.objects.filter(to_email=person.email)
+        assert Purpose.ROLE_ASSIGNED in sent.types
+        assert PendingToast.objects.filter(recipient=person.user).count() == 1
 
     def test_a_group_member_decides_an_applicant_of_any_league(self, tournament):
         person = make_applicant(tournament=tournament)
         _decide(_client(group_member(tournament, LOCAL)), tournament, person, "decline")
         person.refresh_from_db()
         assert person.status == S.DECLINED
+
+    def test_a_veto_with_no_page_to_return_to_ends_where_the_member_may_look(self, tournament):
+        """A group member sees no Volunteer applications: a veto posted without ``next`` goes
+        on to the rejection e-mail and, once it is skipped, to the dashboard."""
+        member = _client(group_member(tournament, LOCAL))
+        person = make_applicant(tournament=tournament)
+        editor = _decide(member, tournament, person, "decline")["Location"]
+        back = member.get(editor).context["back"]
+        done = member.post(editor, {"action": "skip", "next": back})
+        dashboard = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+        assert (back, done["Location"]) == (dashboard, dashboard)
+        assert member.get(dashboard).status_code == 200
 
 
 @pytest.mark.django_db

@@ -1,16 +1,17 @@
 // The rule graph editor's client state (templates/rescue/rule_set_editor.html). Rule logic stays on
 // the server: this keeps the draft graph in the hidden field, asks the server to check it after each
 // change, and draws the problem list. Later scripts (canvas, pop-ups) build on window.RuleGraph:
-//   RuleGraph.state            {graph, selection: {kind, id}, selected: [{kind, id}], problems, ports, summaries, typeLines}
+//   RuleGraph.state            {graph, selection: {kind, id}, selected: [{kind, id}], problems, ports, rowNodes, summaries, typeLines}
 //                              (selection is the last of selected: the item Enter opens)
 //   RuleGraph.update(fn)       fn(graph) edits state.graph in place (or returns a new graph)
 //   RuleGraph.on(name, fn)     events: "change" (graph), "problems" (state), "select" (selection),
-//                              "open" ({kind, id, field}: open the pop-up of that node or link)
+//                              "open" ({kind, id, field, mode}: open the pop-up of that node or link; mode "connect": a node's Connect pop-up)
 //   RuleGraph.select(kind, id, add, mode)  select a node or link (kind null clears), focus its element and pan it
 //                              into view; add true toggles it in the selection instead of replacing it
 //   RuleGraph.setSelection(items, mode)  select exactly these [{kind, id}] and focus the last. mode "quiet" leaves
-//                              the view where it is, "page" also scrolls the page to the canvas
-//   RuleGraph.open(kind, id, field)  select it, then emit "open" (the pop-up opens on that event)
+//                              the view where it is, "page" also scrolls the page to the canvas, "nofocus" moves
+//                              neither the focus nor the view
+//   RuleGraph.open(kind, id, field, mode)  select it, then emit "open" (the pop-up opens on that event)
 //   RuleGraph.post(action, data)  POST to the editor URL; resolves with the JSON or the HTML text
 //   RuleGraph.findNode(graph, id)  the node with that id, or null;  RuleGraph.plural(n, word)  "3 nodes";  RuleGraph.DRAG_AFTER
 //   RuleGraph.newId(prefix)    a fresh id, never one the draft or an earlier call has used
@@ -45,6 +46,7 @@
       selected: [],
       problems: data.problems || [],
       ports: data.ports || {},
+      rowNodes: data.rowNodes || [], // the nodes whose output is a value per row: their links are Rows
       summaries: data.summaries || {},
       typeLines: data.typeLines || {},
     },
@@ -140,6 +142,7 @@
       if (mine !== sequence) return; // a newer edit is already being checked
       RG.state.problems = result.problems || [];
       RG.state.ports = result.ports || {};
+      RG.state.rowNodes = result.row_nodes || [];
       RG.state.summaries = result.summaries || {};
       RG.state.typeLines = result.type_lines || {};
       renderProblems();
@@ -191,6 +194,15 @@
         } else {
           item.textContent = problem.message;
         }
+        // A missing port leaves no wire on the canvas to select and remove.
+        if (problem.code === "port-missing") {
+          var remove = document.createElement("button");
+          remove.type = "button";
+          remove.className = "btn btn-sm btn-outline-danger ms-2";
+          remove.dataset.rgRemoveLink = problem.links[0];
+          remove.textContent = "Remove link";
+          item.appendChild(remove);
+        }
         list.appendChild(item);
       });
     }
@@ -227,6 +239,7 @@
     if (!last) return;
     var element = document.getElementById("rg-" + last.kind + "-" + last.id);
     if (!element) return;
+    if (mode === "nofocus") return; // focus is on its way elsewhere
     element.focus({ preventScroll: true }); // the canvas never scrolls: the view pans instead
     if (mode !== "quiet" && RG.view) RG.view.reveal(element, mode === "page");
   };
@@ -241,9 +254,9 @@
     RG.setSelection(chosen, mode);
   };
 
-  RG.open = function (kind, id, field) {
+  RG.open = function (kind, id, field, mode) {
     RG.select(kind, id);
-    emit("open", { kind: kind, id: id, field: field || "" });
+    emit("open", { kind: kind, id: id, field: field || "", mode: mode || "" });
   };
 
   function pick(button, byKeyboard) {
