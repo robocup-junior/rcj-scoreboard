@@ -119,11 +119,13 @@ def plan(stage, groups=None) -> Plan:
 
 
 @transaction.atomic
-def apply(stage, groups=None, *, actor=None) -> str:
-    """Carry out :func:`plan`: add the missing types and bring the unchanged copies up to date. A
-    copy changed here keeps its edits. Writes one summary entry for the stage's rules (as the stage's
-    tiles do) in place of one per type (a stage with no rules row logs per type); returns the sentence for the page."""
-    done = plan(stage, groups)
+def apply(stage, groups=None, *, actor=None, found: Plan | None = None, made: bool = False) -> str:
+    """Carry out :func:`plan` (or ``found``, a plan the caller built): add the missing types and
+    bring the unchanged copies up to date. A copy changed here keeps its edits. Writes one summary
+    entry for the stage's rules (as the stage's tiles do) in place of one per type (a stage with no
+    rules row logs per type); ``made``: the entry says the types were copied when the stage was
+    made. Returns the sentence for the page."""
+    done = found if found is not None else plan(stage, groups)
     link = RescueStageRules.objects.filter(stage=stage).first()
     # a stage with no rules row has nowhere to log the summary: its types log themselves
     with disable_auditlog() if link is not None else nullcontext():
@@ -139,7 +141,15 @@ def apply(stage, groups=None, *, actor=None) -> str:
             link,
             action=LogEntry.Action.UPDATE,
             actor=actor,
-            changes={"element types": ["", f"Update from the site library: {text}"]},
+            changes={
+                "element types": [
+                    "",
+                    f"{len(done.add)} type{'s' if len(done.add) != 1 else ''} copied from the site "
+                    "library when the stage was made"
+                    if made
+                    else f"Update from the site library: {text}",
+                ]
+            },
         )
     return text + "."
 
@@ -158,9 +168,9 @@ def provision(stage) -> int:
     if stage.stage_type not in library.LEAGUES or rows(stage).exists():
         return 0
     library.ensure_loaded(stage.stage_type)
-    made = len(plan(stage).add)
-    apply(stage)
-    return made
+    found = plan(stage)
+    apply(stage, found=found, made=True)
+    return len(found.add)
 
 
 def update_from_library(copy: RescueElementType) -> None:

@@ -98,6 +98,12 @@ def test_a_new_stage_gets_a_copy_of_every_group_of_its_league_once_and_keeps_its
     line = list(mine(stage))
     assert {r.group for r in line} == {"Line common"}
     assert all(r.source and r.source.stage_id is None for r in line)
+    (entry,) = LogEntry.objects.filter(changes__has_key="element types", object_pk__isnull=False)[
+        :1
+    ]
+    assert entry.changes["element types"][1].endswith(
+        "copied from the site library when the stage was made"
+    )
     assert not mine(stage, "maze").exists()
     maze = _run_stage(tournament, stage_type=RESCUE_STAGE_TYPE_MAZE, league=stage.league)
     assert mine(maze, "maze").count() == len(seed_types("maze"))
@@ -145,6 +151,12 @@ def test_update_from_library_replaces_the_copy_keeps_its_id_and_changes_no_map()
     )
     with pytest.raises(ValueError, match="no library original"):
         copies.update_from_library(own)
+
+
+def test_the_migrations_frozen_seeds_are_the_bundled_types_today():
+    migration = importlib.import_module("rescue.migrations.0005_stage_element_types")
+    for league in ("line", "maze"):
+        assert migration.SEEDS[league] == list(seed_types(league).values())
 
 
 def test_the_migration_hash_is_the_schemas_content_hash():

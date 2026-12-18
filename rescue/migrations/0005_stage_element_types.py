@@ -10,6 +10,29 @@ from core.activity.migration_audit import summary
 LEAGUES = ("line", "maze")
 MIGRATION = "rescue.0005_stage_element_types"
 
+#: The bundled element types as of writing (``rescue.elements.seeds.seed_types``), frozen so a later
+#: change to the seeds cannot change this migration (a test holds them equal today).
+SEEDS = json.loads(
+    """{"line":[{"colour":"#15803d","effects":{"ends_stretch":true,"no_entry":false,"zone_entrance":false,"zone_exit":false},"fields":[],"group":"Line common","hash":"","icon":null,"id":"checkpoint","league":"line","link":null,"name":"Checkpoint","placement":"icon","role":"","source":""},{"colour":"#6b7280","effects":{"ends_stretch":false,"no_entry":false,"zone_entrance":false,"zone_exit":false},"fields":[{"key":"count","kind":"number","label":"How many","min":1,"show_on_map":false}],"group":"Line common","hash":"","icon":null,"id":"speedbump","league":"line","link":{"input":"in_speedbump","values":{}},"name":"Speed bump","placement":"icon","role":"","source":""},{"colour":"#7c3aed","effects":{"ends_stretch":false,"no_entry":false,"zone_entrance":false,"zone_exit":false},"fields":[{"key":"count","kind":"number","label":"How many","min":1,"show_on_map":false}],"group":"Line common","hash":"","icon":null,"id":"obstacle","league":"line","link":{"input":"in_obstacle","values":{}},"name":"Obstacle","placement":"icon","role":"","source":""},{"colour":"#e8710a","effects":{"ends_stretch":false,"no_entry":false,"zone_entrance":false,"zone_exit":false},"fields":[],"group":"Line common","hash":"","icon":null,"id":"ramp","league":"line","link":{"input":"in_ramp","values":{}},"name":"Ramp","placement":"icon","role":"","source":""},{"colour":"#0f766e","effects":{"ends_stretch":false,"no_entry":false,"zone_entrance":false,"zone_exit":false},"fields":[{"key":"count","kind":"number","label":"How many","min":1,"show_on_map":false}],"group":"Line common","hash":"","icon":null,"id":"seesaw","league":"line","link":{"input":"in_seesaw","values":{}},"name":"Seesaw","placement":"icon","role":"","source":""},{"colour":"#dc2626","effects":{"ends_stretch":false,"no_entry":false,"zone_entrance":true,"zone_exit":false},"fields":[],"group":"Line common","hash":"","icon":{"kind":"text","value":"IN"},"id":"zone_entrance","league":"line","link":null,"name":"Evacuation zone entrance","placement":"wall","role":"","source":""},{"colour":"#16a34a","effects":{"ends_stretch":false,"no_entry":false,"zone_entrance":false,"zone_exit":true},"fields":[],"group":"Line common","hash":"","icon":{"kind":"text","value":"OUT"},"id":"zone_exit","league":"line","link":null,"name":"Evacuation zone exit","placement":"wall","role":"","source":""}],"maze":[{"colour":"#c2410c","effects":{"ends_stretch":false,"no_entry":false,"zone_entrance":false,"zone_exit":false},"fields":[],"group":"Maze victims 2026","hash":"","icon":{"kind":"text","value":"\u03a6"},"id":"phi","league":"maze","link":{"input":"in_victims","values":{"state":"harmed","type":"smiley"}},"name":"PHI victim","placement":"wall","role":"","source":""},{"colour":"#a16207","effects":{"ends_stretch":false,"no_entry":false,"zone_entrance":false,"zone_exit":false},"fields":[],"group":"Maze victims 2026","hash":"","icon":{"kind":"text","value":"\u03a8"},"id":"psi","league":"maze","link":{"input":"in_victims","values":{"state":"stable","type":"smiley"}},"name":"PSI victim","placement":"wall","role":"","source":""},{"colour":"#4d7c0f","effects":{"ends_stretch":false,"no_entry":false,"zone_entrance":false,"zone_exit":false},"fields":[],"group":"Maze victims 2026","hash":"","icon":{"kind":"text","value":"\u03a9"},"id":"omega","league":"maze","link":{"input":"in_victims","values":{"state":"unharmed","type":"smiley"}},"name":"OMEGA victim","placement":"wall","role":"","source":""},{"colour":"#b45309","effects":{"ends_stretch":false,"no_entry":false,"zone_entrance":false,"zone_exit":false},"fields":[],"group":"Maze victims 2027","hash":"","icon":null,"id":"smiley","league":"maze","link":{"input":"in_victims","values":{"type":"smiley"}},"name":"Smiley victim","placement":"wall","role":"","source":""},{"colour":"#7c3aed","effects":{"ends_stretch":false,"no_entry":false,"zone_entrance":false,"zone_exit":false},"fields":[{"decides":"state","key":"rings","kind":"rings","label":"Rings","rings":{"colours":{"B":2,"G":1,"K":-2,"R":-1,"Y":0},"count":5,"other":"fake","states":{"harmed":2,"stable":1,"unharmed":0}},"show_on_map":false}],"group":"Maze victims 2027","hash":"","icon":null,"id":"cognitive","league":"maze","link":{"input":"in_victims","values":{"type":"other"}},"name":"Cognitive target","placement":"wall","role":"","source":""},{"colour":"#111827","effects":{"ends_stretch":false,"no_entry":true,"zone_entrance":false,"zone_exit":false},"fields":[],"group":"Maze common","hash":"","icon":null,"id":"black","league":"maze","link":null,"name":"Black tile","placement":"fill","role":"","source":""},{"colour":"#0e7490","effects":{"ends_stretch":false,"no_entry":false,"zone_entrance":false,"zone_exit":false},"fields":[],"group":"Maze common","hash":"","icon":null,"id":"start","league":"maze","link":null,"name":"Start","placement":"fill","role":"start","source":""},{"colour":"#2563eb","effects":{"ends_stretch":false,"no_entry":false,"zone_entrance":false,"zone_exit":false},"fields":[],"group":"Maze common","hash":"","icon":null,"id":"blue","league":"maze","link":{"input":"in_blue","values":{}},"name":"Blue tile","placement":"fill","role":"","source":""},{"colour":"#15803d","effects":{"ends_stretch":true,"no_entry":false,"zone_entrance":false,"zone_exit":false},"fields":[],"group":"Maze common","hash":"","icon":null,"id":"checkpoint","league":"maze","link":{"input":"in_checkpoint","values":{}},"name":"Checkpoint","placement":"icon","role":"","source":""},{"colour":"#6b7280","effects":{"ends_stretch":false,"no_entry":false,"zone_entrance":false,"zone_exit":false},"fields":[],"group":"Maze common","hash":"","icon":null,"id":"speedbump","league":"maze","link":{"input":"in_speedbump","values":{}},"name":"Speed bump","placement":"icon","role":"","source":""},{"colour":"#e8710a","effects":{"ends_stretch":false,"no_entry":false,"zone_entrance":false,"zone_exit":false},"fields":[],"group":"Maze common","hash":"","icon":null,"id":"ramp","league":"maze","link":{"input":"in_ramp","values":{}},"name":"Ramp","placement":"icon","role":"","source":""},{"colour":"#0f766e","effects":{"ends_stretch":false,"no_entry":false,"zone_entrance":false,"zone_exit":false},"fields":[],"group":"Maze common","hash":"","icon":null,"id":"stair","league":"maze","link":{"input":"in_steps","values":{}},"name":"Stair","placement":"icon","role":"","source":""}]}"""
+)
+
+
+def load_library(Type, league: str) -> list:
+    """The site library's rows of ``league``, made from :data:`SEEDS` when it has none (a site that
+    never loaded the bundled types: every stage still gets copies, as a new stage would)."""
+    rows = list(Type.objects.filter(stage=None, tournament=None, league=league).order_by("id"))
+    if rows:
+        return rows
+    return [
+        Type.objects.create(
+            league=league,
+            group=doc["group"],
+            name=doc["name"],
+            document=doc,
+        )
+        for doc in SEEDS[league]
+    ]
+
 
 def content_hash(doc: dict) -> str:
     """``rescue.elements.schema.content_hash`` as of writing, frozen here: stored documents are
@@ -27,7 +50,9 @@ def _repointed(maps, changed_ids: dict[str, str], prefix_from: str, prefix_to: s
         types = map_row.definition.get("types") if isinstance(map_row.definition, dict) else None
         touched = False
         for t in types if isinstance(types, list) else []:
-            kind, _, pk = (t.get("source") or "").partition(":") if isinstance(t, dict) else ("", "", "")
+            kind, _, pk = (
+                (t.get("source") or "").partition(":") if isinstance(t, dict) else ("", "", "")
+            )
             if kind == prefix_from and pk in changed_ids:
                 t["source"] = f"{prefix_to}:{changed_ids[pk]}"
                 touched = True
@@ -42,12 +67,11 @@ def to_stages(apps, schema_editor):
     Type = apps.get_model("rescue", "RescueElementType")
     Stage = apps.get_model("core", "Stage")
     RescueMap = apps.get_model("rescue", "RescueMap")
-    library = {
-        league: list(Type.objects.filter(tournament=None, stage=None, league=league).order_by("id"))
-        for league in LEAGUES
-    }
+    library: dict[str, list] = {}
     old: dict[tuple, list] = {}
-    for row in Type.objects.filter(tournament__isnull=False).select_related("source").order_by("id"):
+    for row in (
+        Type.objects.filter(tournament__isnull=False).select_related("source").order_by("id")
+    ):
         old.setdefault((row.tournament_id, row.league), []).append(row)
     made: dict[int, list[int]] = {}  # tournament id -> [copies, stages]
     stages = Stage.objects.filter(league_app="rescue", stage_type__in=LEAGUES).select_related(
@@ -55,7 +79,11 @@ def to_stages(apps, schema_editor):
     )
     for stage in stages.order_by("id"):
         tournament_id = stage.league.tournament_id
-        sources = old.get((tournament_id, stage.stage_type)) or library[stage.stage_type]
+        sources = old.get((tournament_id, stage.stage_type))
+        if not sources:
+            if stage.stage_type not in library:
+                library[stage.stage_type] = load_library(Type, stage.stage_type)
+            sources = library[stage.stage_type]
         new = []
         copied = set()  # a second copy of one library type (made with Copy) is a type of its own
         for row in sources:
@@ -124,8 +152,10 @@ def to_tournaments(apps, schema_editor):
     kept: dict[tuple, int] = {}
     mapping: dict[str, str] = {}
     doomed = []
-    for row in Type.objects.filter(stage__isnull=False).select_related("stage__league").order_by(
-        "stage_id", "id"
+    for row in (
+        Type.objects.filter(stage__isnull=False)
+        .select_related("stage__league")
+        .order_by("stage_id", "id")
     ):
         tournament_id = row.stage.league.tournament_id
         key = (tournament_id, row.league, row.group, row.name)

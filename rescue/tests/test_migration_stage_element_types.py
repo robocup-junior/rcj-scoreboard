@@ -16,6 +16,7 @@ from django.db.migrations.executor import MigrationExecutor
 from core.tests.factories import StageFactory, TournamentFactory
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE
 from rescue.elements import library
+from rescue.elements.seeds import seed_types
 from rescue.tests.factories import RescueMapFactory
 from rescue.tests.views_helpers import _rescue_league
 
@@ -125,5 +126,35 @@ def test_each_stage_gets_its_own_copies_maps_follow_and_it_goes_back():
         (only,) = pointed
         assert only == f"tournament:{Type.objects.get(tournament_id=one.pk, name='Ramp').pk}"
         assert Type.objects.filter(tournament_id=empty.pk).count() == fresh.count()
+    finally:
+        migrate(latest)
+
+
+def test_a_site_that_never_loaded_the_library_gets_it_made_and_every_stage_copies():
+    latest = [("rescue", MigrationExecutor(connection).loader.graph.leaf_nodes("rescue")[0][1])]
+    tournament = TournamentFactory()
+    stage = StageFactory(
+        league=_rescue_league(tournament, abbrev="RL"),
+        league_app=RESCUE_APP_LABEL,
+        stage_type=RESCUE_STAGE_TYPE_LINE,
+    )
+    try:
+        old = migrate(BEFORE)
+        Type = old.get_model("rescue", "RescueElementType")
+        Type.objects.all().delete()  # no library, no copies
+        new = migrate(latest)
+        Type = new.get_model("rescue", "RescueElementType")
+        library_rows = Type.objects.filter(stage__isnull=True, league="line")
+        assert library_rows.count() == len(seed_types("line"))
+        assert not Type.objects.filter(stage__isnull=True, league="maze").exists()  # no maze stage
+        copies = Type.objects.filter(stage_id=stage.pk)
+        assert copies.count() == library_rows.count()
+        assert all(c.source_id and not c.edited and c.source_hash for c in copies)
+        back = migrate(BEFORE)  # the library rows stay, the stage's copies become the tournament's
+        Type = back.get_model("rescue", "RescueElementType")
+        assert Type.objects.filter(tournament_id=tournament.pk).count() == copies.count()
+        assert Type.objects.filter(tournament__isnull=True, league="line").count() == len(
+            seed_types("line")
+        )
     finally:
         migrate(latest)
