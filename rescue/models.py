@@ -508,15 +508,24 @@ class RescuePublishedRound(models.Model):
 
 
 class RescueTileDesign(models.Model):
-    """A Line tile in the site library: a shipped picture or a drawing of shapes, its role (normal,
-    start, end; D89, D101), the per-tile ``links`` to rule set inputs
-    (``[{"input", "count"}]``) and the library rule sets it belongs to. Site level, not audited: it has
-    no tournament to log under (as the document types).
+    """A Line tile: a shipped picture or a drawing of shapes, its role (normal, start, end; D89,
+    D101), the per-tile ``links`` to rule set inputs (``[{"input", "count"}]``) and the ``labels`` it
+    is filtered by.
+
+    ``stage`` NULL is the site library (edited by site admins, not audited: it has no tournament to
+    log under); otherwise the row is one Line stage's own copy of a library tile (``source``, cleared
+    when that row is deleted, as for element types) or a tile drawn on that stage, edited by whoever
+    may configure the league. A map embeds the designs it uses: editing a row never changes a map.
 
     A tile that ships with the app has a ``bundled_id`` (the shipped file's stable id, never reused; the
     name is editable and nothing looks a tile up by it), the ``bundled_version`` it was loaded at and the
     ``bundled_hash`` of the content it was loaded with: a row whose content no longer hashes to it was
     edited by an admin and a later load leaves it alone (D91; :mod:`rescue.maps.tile_library.library`).
+
+    A stage's copy remembers ``source_hash``, the hash of the library content it holds, so "Update
+    from the site library" can tell a newer library tile; ``edited`` says someone changed the copy
+    here, and an edited copy keeps its edits. ``lost_links`` are the links the stage's rules had no
+    input for when they became none: the tile asks to be relinked.
 
     ``shapes`` are the drawing (coloured lines and areas, in tile millimetres); ``edges`` the points
     where its line meets the tile's edges, derived from them whenever the design is saved. A picture
@@ -533,7 +542,20 @@ class RescueTileDesign(models.Model):
         START = "start", "Start"
         END = "end", "End"
 
-    name = models.CharField(max_length=120, unique=True)
+    stage = models.ForeignKey(
+        "core.Stage",
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="rescue_tile_designs",
+    )
+    source = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="copies"
+    )
+    #: The library tile's id this copy was made from. Unlike ``source`` it stays when that tile is
+    #: deleted, so a map saved with the tile still finds the copy under the same palette id.
+    origin = models.PositiveIntegerField(null=True, blank=True)
+    name = models.CharField(max_length=120)
     kind = models.CharField(max_length=10, choices=Kind.choices)
     role = models.CharField(max_length=16, choices=Role.choices, default=Role.NORMAL)
     image = models.CharField(
@@ -544,13 +566,11 @@ class RescueTileDesign(models.Model):
     shapes = models.JSONField(default=list, blank=True)
     edges = models.JSONField(default=list, blank=True)
     links = models.JSONField(default=list, blank=True)
+    lost_links = models.JSONField(default=list, blank=True)
     paths = models.JSONField(default=dict, blank=True)
-    rule_sets = models.ManyToManyField(
-        "rescue.RescueRuleSet",
-        blank=True,
-        related_name="tile_designs",
-        limit_choices_to={"tournament__isnull": True, "archived": False},
-    )
+    labels = models.JSONField(default=list, blank=True)
+    edited = models.BooleanField(default=False)
+    source_hash = models.CharField(max_length=64, blank=True)
     bundled_id = models.CharField(max_length=40, blank=True)
     bundled_version = models.PositiveIntegerField(default=0)
     bundled_hash = models.CharField(max_length=64, blank=True)
@@ -564,11 +584,30 @@ class RescueTileDesign(models.Model):
                 fields=["bundled_id"],
                 condition=~models.Q(bundled_id=""),
                 name="rescue_tiledesign_bundled_id_uniq",
-            )
+            ),
+            models.UniqueConstraint(
+                fields=["stage", "name"],
+                condition=models.Q(stage__isnull=False),
+                name="rescue_tiledesign_stage_name_uniq",
+            ),
+            models.UniqueConstraint(
+                fields=["name"],
+                condition=models.Q(stage__isnull=True),
+                name="rescue_tiledesign_library_name_uniq",
+            ),
+            models.UniqueConstraint(
+                fields=["stage", "source"],
+                condition=models.Q(stage__isnull=False, source__isnull=False),
+                name="rescue_tiledesign_stage_source_uniq",
+            ),
         ]
 
     def __str__(self):
         return self.name
+
+    @property
+    def is_library(self) -> bool:
+        return self.stage_id is None
 
     @property
     def builtin(self) -> bool:
@@ -585,10 +624,16 @@ class RescueTileDesign(models.Model):
 class RescueElementType(models.Model):
     """An element type of the element library (spec D60 to D64, schema :mod:`rescue.elements`).
 
-    ``tournament`` NULL is the site library (read by every tournament, edited by site admins, not
-    audited); otherwise the row is the tournament's own copy of a site row (``source``, cleared when
-    that row is deleted, as for rule sets), edited by whoever may configure the league. A map embeds
-    the types it uses (R8-2): editing a row here never changes a map.
+    ``stage`` NULL is the site library (read by every stage, edited by site admins, not audited);
+    otherwise the row belongs to one Line or Maze stage: its own copy of a site row (``source``,
+    cleared when that row is deleted, as for rule sets) or a type made there, edited by whoever may
+    configure the league. Another stage of the tournament keeps its own rows. A map embeds the types
+    it uses (R8-2): editing a row here never changes a map.
+
+    A copy remembers the library row it was last given (``source_hash``, the content hash of the
+    row then; empty for a type made in the stage, or a copy known to be older than its row) and
+    whether it was edited here since (``edited``), as the stage's tile copies do. The library has
+    a newer version when the row's hash differs from ``source_hash``.
 
     ``document`` is the type in the schema (:func:`rescue.elements.schema.validate_type`); ``league``,
     ``group`` and ``name`` are columns copied from it by :meth:`set_document`, for the lists and the
@@ -600,8 +645,8 @@ class RescueElementType(models.Model):
         LINE = "line", "Rescue Line"
         MAZE = "maze", "Rescue Maze"
 
-    tournament = models.ForeignKey(
-        "core.Tournament",
+    stage = models.ForeignKey(
+        "core.Stage",
         null=True,
         blank=True,
         on_delete=models.CASCADE,
@@ -610,6 +655,8 @@ class RescueElementType(models.Model):
     source = models.ForeignKey(
         "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="copies"
     )
+    source_hash = models.CharField(max_length=64, blank=True, default="")
+    edited = models.BooleanField(default=False)
     league = models.CharField(max_length=4, choices=League.choices)
     group = models.CharField(max_length=120, blank=True)
     name = models.CharField(max_length=120)
@@ -621,13 +668,13 @@ class RescueElementType(models.Model):
         ordering = ["league", "group", "name", "id"]
         constraints = [
             models.UniqueConstraint(
-                fields=["tournament", "league", "group", "name"],
-                condition=models.Q(tournament__isnull=False),
-                name="rescue_elementtype_tournament_name_uniq",
+                fields=["stage", "league", "group", "name"],
+                condition=models.Q(stage__isnull=False),
+                name="rescue_elementtype_stage_name_uniq",
             ),
             models.UniqueConstraint(
                 fields=["league", "group", "name"],
-                condition=models.Q(tournament__isnull=True),
+                condition=models.Q(stage__isnull=True),
                 name="rescue_elementtype_library_name_uniq",
             ),
         ]
@@ -637,7 +684,7 @@ class RescueElementType(models.Model):
 
     @property
     def is_library(self) -> bool:
-        return self.tournament_id is None
+        return self.stage_id is None
 
     def set_document(self, document: dict) -> None:
         """Take ``document`` (already valid) and the columns that mirror it; the caller saves."""
@@ -670,7 +717,18 @@ for _model, _path, _options in (
     (RescueRuleSet, "tournament", {"unscoped_rows": True}),
     (RescueRuleSetVersion, "rule_set__tournament", {"unscoped_rows": True}),
     (RescueStageRules, "stage__league__tournament", {}),
-    # NULL tournament: the site element library, which is not audited (as the rule set library).
-    (RescueElementType, "tournament", {"unscoped_rows": True}),
+    # NULL stage: the site element library, which is not audited (as the rule set library).
+    (
+        RescueElementType,
+        "stage__league__tournament",
+        {"unscoped_rows": True, "exclude_fields": ["source_hash"]},
+    ),
+    # NULL stage: the site tile library. ``edges`` is derived from the shapes, ``source_hash`` is
+    # bookkeeping for "Update from the site library".
+    (
+        RescueTileDesign,
+        "stage__league__tournament",
+        {"unscoped_rows": True, "exclude_fields": ["edges", "source_hash"]},
+    ),
 ):
     audit_register(_model, tournament=_path, **_options)

@@ -24,6 +24,7 @@ FIELDS = {
 
 # Left out of tournament.json on purpose; see core.setup.tournament_export._LEFT_OUT.
 LEFT_OUT = {
+    "soccer.MatchNoteReview": PRIVATE_NOTE,
     "soccer.SoccerStageConfig.auto_pair_next_round": PLANNING,
     "soccer.SoccerStageConfig.auto_seeded_at": BOOKKEEPING,
     "soccer.SoccerStageConfig.referees_per_match": PLANNING,

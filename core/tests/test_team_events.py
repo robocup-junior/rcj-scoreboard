@@ -10,6 +10,7 @@ from django.db import IntegrityError, transaction
 from core.archive import TournamentArchived
 from core.fields.locations import room
 from core.models import TeamEvent
+from core.numbering import natural_name_key
 from core.team_events.series import create_series, plan_series
 from core.team_events.service import (
     TeamEventError,
@@ -47,8 +48,7 @@ def data(tournament, **extra):
         "kind": "interview",
         "starts_at": at(tournament, 10),
         "ends_at": at(tournament, 10, 15),
-        "new_room": "Room B",
-        "fields": [],
+        "fields": [room(tournament, "Room B")],
         "leagues": [],
         "teams": [],
         "staff_referees": [],
@@ -232,7 +232,7 @@ def test_field_overlap_with_a_game_is_a_warning(tournament, league, stage):
     table = FieldFactory(tournament=tournament)
     MatchFactory(stage=stage, field=table, scheduled_start=at(tournament, 10, 5))
     with pytest.raises(TeamEventNeedsConfirmation) as error:
-        save_team_event(tournament, data(tournament, fields=[table], new_room=""))
+        save_team_event(tournament, data(tournament, fields=[table]))
     assert any(w.kind == "field_game" for w in error.value.warnings)
 
 
@@ -685,22 +685,21 @@ def test_staff_clashes_are_checked_in_a_series_and_cancelled_events_are_silent(
 def test_an_event_can_hold_several_tables_and_each_is_busy_but_it_warns(tournament, team):
     t6, t7 = FieldFactory(tournament=tournament), FieldFactory(tournament=tournament)
     with pytest.raises(TeamEventNeedsConfirmation) as asked:
-        save_team_event(tournament, data(tournament, fields=[t6, t7], new_room=""))
-    assert any("rarely span fields" in w.text for w in asked.value.warnings)
-    saved = save_team_event(
-        tournament, data(tournament, fields=[t6, t7], new_room=""), confirm=True
-    )
+        save_team_event(tournament, data(tournament, fields=[t6, t7]))
+    assert any("more than one location" in w.text for w in asked.value.warnings)
+    saved = save_team_event(tournament, data(tournament, fields=[t6, t7]), confirm=True)
     assert saved.field_ids == {t6.pk, t7.pk}
     spans = field_event_spans(tournament)
     assert set(spans) == {t6.pk, t7.pk}
-    assert saved.place_label == ", ".join(sorted([t6.name, t7.name]))
+    # Natural order, as held_fields sorts: "Field 99" before "Field 100".
+    assert saved.place_label == ", ".join(sorted([t6.name, t7.name], key=natural_name_key))
 
 
 def test_a_second_event_on_one_of_the_tables_is_warned(tournament, team):
     t6, t7 = FieldFactory(tournament=tournament), FieldFactory(tournament=tournament)
     make(tournament, name="Challenge", teams=[team], field=t6)
     with pytest.raises(TeamEventNeedsConfirmation) as asked:
-        save_team_event(tournament, data(tournament, fields=[t6, t7], new_room=""))
+        save_team_event(tournament, data(tournament, fields=[t6, t7]))
     assert any(w.kind == "field_event" and t6.name in w.text for w in asked.value.warnings)
 
 

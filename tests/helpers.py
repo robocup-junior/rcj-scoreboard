@@ -498,3 +498,9 @@ def calendar_world(tournament, league, stage):
         duration=dt.timedelta(minutes=25),
     )
     return w
+
+
+def emptied_filter_bar(response) -> dict:
+    """What a page's saved filter bar sends with no box ticked: only its hidden inputs."""
+    bar = re.search(r'<form class="fbar-row".*?</form>', response.content.decode(), re.S)[0]
+    return dict(re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)"', bar))

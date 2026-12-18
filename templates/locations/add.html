@@ -4,7 +4,8 @@
   Add fields (core.views.locations.FieldsAddView): one column of cards. What to add (group, type,
   name start, how many, leagues, and the edit card's More options, applied to every new field),
   then the venue calendar of the chosen day with the new columns drawn dashed next to their
-  group's (static/js/locations_add.js). One action row at the bottom left.
+  group's (static/js/locations_add.js). One action row at the bottom left. From a calendar item
+  (from_item, a new tab): one room, named exactly as typed; Cancel closes the tab.
 {% endcomment %}
 {% block page_title %}Add fields &middot; {% endblock %}
 {% block tournament_heading %}Add fields{% endblock %}
@@ -21,6 +22,11 @@
           <input type="hidden" name="sport" value="{{ show }}">
           <input type="hidden" name="show" value="{{ request.GET.show }}">
           <input type="hidden" name="day" value="{{ day }}" data-loc-day>
+          {% if from_item %}
+          <input type="hidden" name="from" value="item">
+          {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+          <div class="alert alert-info py-2" data-loc-from-item>Setting up a new location for the calendar item in your other tab. Save adds it there and closes this tab.</div>
+          {% endif %}
           {% if error %}<div class="alert alert-danger" role="alert" data-loc-error>{{ error }}</div>{% endif %}
           <div class="row g-2 mb-2">
             <div class="col-sm-6" data-loc-group>
@@ -35,13 +41,14 @@
           </div>
           <div class="row g-2 mb-2">
             <div class="col-8 col-sm-6">
-              <label class="form-label" for="loc-prefix">Name start</label>
+              <label class="form-label" for="loc-prefix">{% if from_item %}Name{% else %}Name start{% endif %}</label>
               <input class="form-control" id="loc-prefix" name="prefix" maxlength="100" value="{{ values.prefix|default:'' }}" data-loc-prefix>
             </div>
+            {% if from_item %}<input type="hidden" name="count" value="1" data-loc-count>{% else %}
             <div class="col-4 col-sm-6">
               <label class="form-label" for="loc-count">How many</label>
               <input class="form-control" id="loc-count" name="count" type="number" min="1" max="{{ max_bulk }}" value="{{ values.count|default:'1' }}" data-loc-count>
-            </div>
+            </div>{% endif %}
           </div>
           {% include "locations/_leagues.html" with sport="soccer" choices=soccer_leagues id="loc-leagues-soccer" note="Choosing a type ticks the leagues set to it." only %}
           {% include "locations/_leagues.html" with sport="rescue" choices=rescue_leagues id="loc-leagues-rescue" only %}
@@ -66,7 +73,8 @@
   </div>
   <div class="item-actions">
     <button type="submit" class="btn btn-primary" form="loc-add-form" data-loc-save>Save</button>
-    <a class="btn btn-outline-secondary" href="{{ cancel_url }}" data-loc-cancel>Cancel</a>
+    {% if from_item %}<button type="button" class="btn btn-outline-secondary" data-loc-close-tab data-back="{{ next_url|default:cancel_url }}">Close this tab</button>{% else %}
+    <a class="btn btn-outline-secondary" href="{{ cancel_url }}" data-loc-cancel>Cancel</a>{% endif %}
   </div>
 </div>
 {{ add_data|json_script:"loc-add-data" }}

@@ -98,10 +98,10 @@ def route_of(doc):
 
 
 def library_designs(stage=None):
-    """A few tile designs in the site library, by short name; with ``stage`` they are tagged for the
-    stage's rule set (so a tournament map's "tagged" tile set offers them), else for none."""
+    """A few tile designs by short name: with ``stage`` the stage's own tiles, labelled with the label
+    its builder opens on; else the site library's (no label)."""
+    from rescue.maps.tile_library import stage_tiles
     from rescue.models import RescueTileDesign
-    from rescue.rules.service import rule_set_for
 
     rows = {
         "straight": ("Straight", "tile-0.png", [], {"left": "right", "right": "left"}),
@@ -115,16 +115,19 @@ def library_designs(stage=None):
         "dead_end": ("Dead end", "tile-5.png", [], {"left": "left"}),
         "dead_end_2": ("Dead end 2", "tile-6.png", [], {"bottom": "bottom"}),
     }
-    rule_set = rule_set_for(stage) if stage is not None else None
-    made = {}
-    for key, (name, image, links, paths) in rows.items():
-        design = RescueTileDesign.objects.create(
-            name=name, kind=RescueTileDesign.Kind.PICTURE, image=image, links=links, paths=paths
+    label = stage_tiles.stage_label(stage) if stage is not None else ""
+    return {
+        key: RescueTileDesign.objects.create(
+            stage=stage,
+            name=name,
+            kind=RescueTileDesign.Kind.PICTURE,
+            image=image,
+            links=links,
+            paths=paths,
+            labels=[label] if label else [],
         )
-        if rule_set is not None:
-            design.rule_sets.add(rule_set)
-        made[key] = design
-    return made
+        for key, (name, image, links, paths) in rows.items()
+    }
 
 
 def without_input(stage, input_id):

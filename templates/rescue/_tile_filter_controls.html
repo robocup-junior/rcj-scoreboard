@@ -1,9 +1,11 @@
-{% load picklist_tags %}{# The filters of the Line tile library, inside templates/_saved_filter_bar.html. #}
+{% load picklist_tags %}{# The filters of the Line tile lists (the library's and a stage's), inside templates/_saved_filter_bar.html. #}
+{# An unticked pick list sends nothing; these empty fields make a bar with no box ticked read as cleared, not as "restore the saved filter". #}
+<input type="hidden" name="kind" value=""><input type="hidden" name="label" value="">
 <div>
   <span class="fbar-label">Kind</span>
   {% picklist "kind" kind_choices selected=state.values.kind popover="Kinds" noun="kinds selected" id="tiles-kind" %}
 </div>
 <div>
-  <span class="fbar-label">Rule set</span>
-  {% picklist "rule_set" rule_set_choices selected=state.values.rule_set popover="Rule sets" noun="rule sets selected" id="tiles-rule-set" %}
+  <span class="fbar-label">Labels</span>
+  {% picklist "label" label_choices selected=state.values.label popover="Labels" noun="labels selected" id="tiles-label" %}
 </div>

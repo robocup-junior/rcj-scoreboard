@@ -45,6 +45,7 @@ LEFT_OUT = {
     "rescue.RescueTechnicalChallengeScore.updated_at": BOOKKEEPING,
     "rescue.RescueRuleSet": RULES,
     "rescue.RescueRuleSetVersion": RULES,
+    "rescue.RescueTileDesign": RULES,
     "rescue.RescueStageRules": RULES,
     "rescue.RescueElementType": RULES,
     "rescue.RunPerson": ACCOUNT,

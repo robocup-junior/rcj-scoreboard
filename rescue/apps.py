@@ -15,11 +15,17 @@ class RescueConfig(AppConfig):
             calendar_moves,  # noqa: F401  (registers the runs' calendar mover)
             inspection_gate,
         )
+        from rescue.maps.tile_library.stage_tiles import rules_saved
         from rescue.rules.adapters import binds  # noqa: F401  (registers the judge-screen binds)
+        from rescue.rules.models import RescueRuleSet, RescueStageRules
         from rescue.rules.service import stage_saved
         from rescue.views.ranking import pdf_tables
 
         post_save.connect(stage_saved, sender=Stage, dispatch_uid="rescue_stage_rules")
+        # A rule change (another rule set for a stage, or its rules saved) makes the links of the
+        # stage's tiles to inputs the rules lack none.
+        for model in (RescueRuleSet, RescueStageRules):
+            post_save.connect(rules_saved, sender=model, dispatch_uid=f"rescue_tile_links_{model}")
         tables.register("rescue", pdf_tables)
         register("rescue", inspection_gate.KIND)
         inspection_gate.KIND.connect_signals()
