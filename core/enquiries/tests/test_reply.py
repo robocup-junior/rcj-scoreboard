@@ -6,13 +6,15 @@ import smtplib
 import pytest
 from django.core import mail
 from django.db import connection
+from django.db.migrations.executor import MigrationExecutor
 from django.urls import reverse
 from django.utils import timezone
 
 from core.enquiries import service
-from core.enquiries.models import Enquiry, EnquiryMailbox
+from core.enquiries.models import Enquiry, EnquiryMailbox, EnquiryMessage
 from core.mail.models import OutboundEmail
 from core.notifications import outbox
+from core.tests.factories import UserFactory, make_applicant
 
 pytestmark = pytest.mark.django_db
 
@@ -28,6 +30,43 @@ def enquiry(tournament):
         subject="Parking",
         body="Where do I park?",
     )
+
+
+@pytest.mark.skipif(connection.vendor != "postgresql", reason="PostgreSQL rollout")
+def test_previous_release_deletes_without_knowing_the_enquiry_tables(tournament, enquiry):
+    """Load the previous release's models so Django only collects the relations it knew."""
+    loader = MigrationExecutor(connection).loader
+    old = loader.project_state([("core", "0007_application_flow")]).apps
+    person = make_applicant(tournament=tournament, referee=False)
+    question = service.open_enquiry(
+        tournament,
+        source=Enquiry.Source.QUESTION,
+        from_email=person.email,
+        body="When do I arrive?",
+        person=person,
+    )
+    mailbox = EnquiryMailbox.objects.create(tournament=tournament)
+    user = UserFactory()
+    enquiry.asker = enquiry.assignee = user
+    enquiry.save()
+    outbound = OutboundEmail.objects.create(tournament=tournament, to_email=enquiry.from_email)
+    reply = enquiry.messages.create(kind="out", author=user, outbound=outbound, body="At noon.")
+
+    old.get_model("core", "Person").objects.get(pk=person.pk).delete()
+    assert not Enquiry.objects.filter(pk=question.pk).exists()
+    assert not question.messages.exists()
+
+    old.get_model("core", "User").objects.get(pk=user.pk).delete()
+    old.get_model("core", "OutboundEmail").objects.get(pk=outbound.pk).delete()
+    enquiry.refresh_from_db()
+    reply.refresh_from_db()
+    assert enquiry.asker_id is None and enquiry.assignee_id is None
+    assert reply.author_id is None and reply.outbound_id is None
+
+    old.get_model("core", "Tournament").objects.get(pk=tournament.pk).delete()
+    assert not EnquiryMailbox.objects.filter(pk=mailbox.pk).exists()
+    assert not Enquiry.objects.filter(pk=enquiry.pk).exists()
+    assert not EnquiryMessage.objects.filter(pk=reply.pk).exists()
 
 
 def _reply(client, enquiry, action="reply", body="Behind the hall."):
