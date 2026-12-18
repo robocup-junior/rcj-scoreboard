@@ -59,6 +59,7 @@ pytestmark = pytest.mark.django_db
 
 READ_ONLY = frozenset(
     {
+        "tournament:qualifications",
         "tournament:badge_sample",
         "tournament:show_display",
         "soccer:match_entry_row",
@@ -131,6 +132,7 @@ READ_ONLY = frozenset(
         "tournament:team_import_example",
         "tournament:referee_import_template",
         "tournament:roles",
+        "tournament:role_permissions",
         "tournament:applications",
         "tournament:applications_approved",
         "tournament:applications_declined",
@@ -325,6 +327,10 @@ LOCKED = frozenset(
         "rescue:stage_element_types",
         "rescue:stage_element_type_new",
         "rescue:stage_element_type_edit",
+        "rescue:map_tiles",
+        "rescue:map_tile_new",
+        "rescue:map_tile_edit",
+        "rescue:map_tile_preview",
         "rescue:stage_create",
         "rescue:stage_status",
         "rescue:stage_maps",
@@ -386,6 +392,9 @@ LOCKED = frozenset(
         "tournament:role_create",
         "tournament:role_edit",
         "tournament:role_delete",
+        "tournament:qualification_create",
+        "tournament:qualification_edit",
+        "tournament:qualification_delete",
         "tournament:past_event_create",
         "tournament:past_event_edit",
         "tournament:past_event_delete",

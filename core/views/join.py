@@ -21,6 +21,7 @@ from django_ratelimit.core import is_ratelimited
 
 from core.archive import TournamentArchived, lock_tournament
 from core.forms.join import JoinLinkForm, VolunteerForm
+from core.forms.qualification_fields import initial_values
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import (
     JoinLink,
@@ -29,7 +30,7 @@ from core.models import (
     TournamentMembership,
     normalize_join_code,
 )
-from core.people.applications import record_application
+from core.people.applications import applicant_person, record_application
 from core.people.default_roles import (
     HOST_ADDED,
     RoleTick,
@@ -220,12 +221,15 @@ class JoinView(FormView):
         return redirect("tournament:my_matches", slug=self.tournament.slug)
 
     def get_initial(self):
+        # The custom qualification values of the person this application updates, so an
+        # untouched yes/no box posts back as it is stored instead of clearing it.
         user = self.request.user
-        person = self.tournament.people.filter(user=user).first()
+        person = applicant_person(self.tournament, user)
         return {
             "first_name": user.first_name,
             "last_name": user.last_name,
             "token": VolunteerForm.application_token(self.tournament, person),
+            **(initial_values(person) if person else {}),
         }
 
     def get_form_kwargs(self):
@@ -330,6 +334,7 @@ class JoinView(FormView):
             review_counts=form.review_counts(),
             referee_answers=form.referee_answers(),
             availability=form.availability_picks(),
+            qualifications=form.qualification_values(),
         )
         self.availability_kept = getattr(person, "availability_kept", [])
         return person
@@ -360,6 +365,7 @@ class JoinView(FormView):
             review_counts=form.review_counts(),
             referee_answers=form.referee_answers(),
             availability=form.availability_picks(),
+            qualifications=form.qualification_values(),
         )
         self.availability_kept = getattr(person, "availability_kept", [])
         return person.referee if link.gives_referee else None

@@ -116,11 +116,18 @@ def ensure_stage_rules(stage) -> RescueStageRules | None:
     copy = RescueRuleSet.objects.filter(
         tournament=tournament, source=site, archived=False
     ).first() or library.copy_one(site, tournament)
-    link, made = RescueStageRules.objects.get_or_create(stage=stage, defaults={"rule_set": copy})
+    label = site.name if stage.stage_type == RESCUE_STAGE_TYPE_LINE else ""
+    link, made = RescueStageRules.objects.get_or_create(
+        stage=stage, defaults={"rule_set": copy, "tile_label": label}
+    )
     if made:  # a new stage (or a new league type): its tournament gets the element library's copies
         from rescue.elements import copies
 
         copies.provision(tournament, stage.stage_type)
+        if label:  # and a Line stage its own copies of the tiles labelled with its default's name
+            from rescue.maps.tile_library import stage_tiles
+
+            stage_tiles.load(stage, label)
     return link
 
 
@@ -256,20 +263,29 @@ def copy_rescue_stage_rules(pairs) -> None:
         for link in links:
             twin = target_league.stages.filter(name=link.stage.name).first()
             if twin is not None:
-                twins.append((link.rule_set, twin, target_league.tournament))
+                twins.append((link, twin, target_league.tournament))
     # First drop every default the new stages were given, so no copy meets a name still taken.
-    for _source, twin, _tournament in twins:
+    for _link, twin, _tournament in twins:
         default = RescueStageRules.objects.filter(stage=twin).select_related("rule_set").first()
         if default is not None:
             default.delete()
             if not default.rule_set.stage_links.exists():
                 default.rule_set.delete()
     copies: dict[tuple[int, int], RescueRuleSet] = {}
-    for source, twin, tournament in twins:
+    for link, twin, tournament in twins:
+        source = link.rule_set
         key = (source.pk, tournament.pk)
         if key not in copies:
             copy = library.copy_one(source, tournament, link=False)
             copy.source = source.source
             copy.save(update_fields=["source"])
             copies[key] = copy
-        RescueStageRules.objects.create(stage=twin, rule_set=copies[key])
+        RescueStageRules.objects.create(
+            stage=twin, rule_set=copies[key], tile_label=link.tile_label
+        )
+        if (
+            twin.stage_type == RESCUE_STAGE_TYPE_LINE
+        ):  # the stage's tiles come along, edits included
+            from rescue.maps.tile_library import stage_tiles
+
+            stage_tiles.copy_stage(link.stage, twin)

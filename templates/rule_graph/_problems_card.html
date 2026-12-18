@@ -2,6 +2,13 @@
 {# The Problems card: rendered by the page only when the check found a problem, and as an inert <template> the script clones when the first one appears (rule_graph_editor.js). #}
 {% card title="Problems" id="rg-problems-card" %}
   <ul class="list-unstyled mb-0" aria-label="Problems" id="rg-problems" data-rg-problems tabindex="-1">
-    {% for p in problems %}<li class="rg-problem is-{{ p.level }}" data-level="{{ p.level }}">{% if p.nodes %}<button type="button" class="btn btn-sm btn-link text-start" data-rg-problem data-node="{{ p.nodes.0 }}"{% if p.links %} data-link="{{ p.links.0 }}"{% endif %}{% if p.field %} data-field="{{ p.field }}"{% endif %}>{{ p.message }}</button>{% else %}{{ p.message }}{% endif %}</li>{% endfor %}
+    {% for p in problems %}
+      <li class="rg-problem is-{{ p.level }}" data-level="{{ p.level }}">
+        {% if p.nodes %}<button type="button" class="btn btn-sm btn-link text-start" data-rg-problem data-node="{{ p.nodes.0 }}"{% if p.links %} data-link="{{ p.links.0 }}"{% endif %}{% if p.field %} data-field="{{ p.field }}"{% endif %}>{{ p.message }}</button>{% else %}{{ p.message }}{% endif %}
+        {% if p.code == "port-missing" %}
+          <button type="button" class="btn btn-sm btn-outline-danger ms-2" data-rg-remove-link="{{ p.links.0 }}">Remove link</button>
+        {% endif %}
+      </li>
+    {% endfor %}
   </ul>
 {% endcard %}

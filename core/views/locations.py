@@ -13,7 +13,9 @@ types, soccer and rescue alike.
 
 "+ Add fields" is its own page (``fields/add/``, ``FieldsAddView``): what to add (with the edit
 card's More options for every new field), and the venue calendar of the chosen day with the new
-columns drawn next to their group's.
+columns drawn next to their group's. A calendar item's "Set up “X”…" opens it in a new tab for
+one room named exactly as typed (``?from=item&name=X``); its Save hands the room back to the
+item's tab and closes this one (``locations/saved.html``).
 
 Reading needs ``schedule.view`` (the calendar's own gate). A write is per location:
 ``may_edit_location``. Every POST of the page is the edit card's form (``action`` = ``save`` or
@@ -24,6 +26,7 @@ or add shows the page again with what was typed.
 from __future__ import annotations
 
 from django.contrib import messages
+from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
 from django.http import HttpResponseBadRequest, QueryDict
 from django.shortcuts import get_object_or_404, redirect
@@ -44,6 +47,7 @@ from core.mixins import CapabilityRequiredMixin
 from core.models import Field, League
 from core.roles import Cap
 from core.views.calendar import grid_size, may_write_field
+from core.web.nav import safe_next_url
 from core.web.widgets import PickGroup
 
 #: A sport's sidebar entry (``?sport=``): the groups shown. The shared venue spaces (rooms and
@@ -75,6 +79,12 @@ def _controls(staff, league) -> bool:
     if Cap.TOURNAMENT_FIELDS_MANAGE in caps:
         return True
     return league.league_type == League.Type.RESCUE and Cap.LEAGUE_CONFIGURE in caps
+
+
+def may_add_rooms(staff) -> bool:
+    """Who may add rooms (on "+ Add fields", or from a calendar item): hosts, as for their edits
+    (``may_edit_location``)."""
+    return staff.everything
 
 
 def may_edit_location(staff, field, tournament) -> bool:
@@ -188,7 +198,7 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
         out = []
         for group, label, prefix in ADD_GROUPS:
             if group == Field.Group.ROOM:
-                allowed = self.staff.everything
+                allowed = may_add_rooms(self.staff)
             else:
                 writable = self.writable_leagues(group)
                 allowed = writable is None or bool(writable)
@@ -410,7 +420,19 @@ class FieldsAddView(LocationsView):
         "rooms": Field.Group.ROOM,
     }
 
+    def from_item(self) -> bool:
+        """Opened from a calendar item ("Set up “X”…"): one room, named exactly as typed."""
+        return (self.request.POST or self.request.GET).get("from") == "item"
+
+    def add_groups(self) -> list[dict]:
+        groups = super().add_groups()
+        if self.from_item():
+            return [g for g in groups if g["group"] == Field.Group.ROOM]
+        return groups
+
     def get(self, request, *args, **kwargs):
+        if self.from_item() and not may_add_rooms(self.staff):
+            raise PermissionDenied("You may not add rooms.")
         # Nothing to add (an archive, or a caller who may add nothing): the Fields & rooms page.
         if self.tournament.is_archived or not self.add_groups():
             return redirect(self.page_url(request.GET))
@@ -422,6 +444,9 @@ class FieldsAddView(LocationsView):
         allowed = [g["group"] for g in groups]
         preset = self.show()
         state = dict(values or {})
+        if self.from_item() and values is None:
+            state["prefix"] = " ".join(self.request.GET.get("name", "").split())
+            state["count"] = "1"
         if state.get("group") not in allowed:
             start = self.PRESET_GROUP.get(preset)
             state["group"] = start if start in allowed else allowed[0]
@@ -443,7 +468,10 @@ class FieldsAddView(LocationsView):
             soccer_leagues=offered[Field.Group.SOCCER],
             rescue_leagues=offered[Field.Group.RESCUE],
             cancel_url=self.page_url(self.request.GET),
+            from_item=self.from_item(),
+            next_url=safe_next_url(self.request) or "",
             add_data={
+                "exact": self.from_item(),
                 "groups": groups,
                 "values": state,
                 "types": types,
@@ -464,6 +492,8 @@ class FieldsAddView(LocationsView):
 
     def locked_post(self, request, *args, **kwargs):
         post = request.POST
+        if self.from_item() and not may_add_rooms(self.staff):
+            raise PermissionDenied("You may not add rooms.")
         if not self.add_groups():
             messages.error(request, "You may not add fields or rooms.")
             return redirect(self.page_url(post))
@@ -495,15 +525,35 @@ class FieldsAddView(LocationsView):
                         group=state["group"],
                         is_test=state["is_test"],
                         feature_table=state["feature_table"],
+                        exact=self.from_item(),
                     )
             except NamesError as exc:
                 error = str(exc)
             except IntegrityError:
-                error = "A name is already in use in this tournament. Try another name start."
+                hint = "name" if self.from_item() else "name start"
+                error = f"A name is already in use in this tournament. Try another {hint}."
         if error:
             response = self.render_to_response(self.get_context_data(values=state, error=error))
             response.status_code = 400
             return response
+        if self.from_item():
+            # The calendar item's tab gets the room and closes this one; without that tab the
+            # page stays, saying so, with a link back.
+            (room,) = made
+            back = safe_next_url(request) or reverse(
+                "tournament:team_event_create", kwargs={"slug": self.tournament.slug}
+            )
+            return self.response_class(
+                request=request,
+                template="locations/saved.html",
+                context={
+                    **super(LocationsView, self).get_context_data(),
+                    "room": room,
+                    "back_url": back,
+                    "added": {"type": "rcj:location-added", "id": room.pk, "label": room.name},
+                },
+                using=self.template_engine,
+            )
         names = ", ".join(f.name for f in made[:8])
         if len(made) > 8:
             names += f" and {len(made) - 8} more"
@@ -517,6 +567,8 @@ class FieldsAddView(LocationsView):
         if group not in groups:
             return "Choose what to add: a soccer field, a rescue field or a room.", []
         if not state["prefix"]:
+            if self.from_item():
+                return "Enter a name.", []
             return "Enter a name start, like “Field”.", []
         try:
             count = int(state["count"])

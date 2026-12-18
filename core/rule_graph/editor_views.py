@@ -32,10 +32,11 @@ from core.rule_graph.catalogue import (
     can_connect,
     describe,
     drop_vanished_links,
+    link_kinds,
     ports_of,
 )
-from core.rule_graph.check import Problem, errors
-from core.rule_graph.dryrun import graph_problems
+from core.rule_graph.check import Problem, analyse, errors, port_kinds
+from core.rule_graph.dryrun import graph_analysis
 from core.rule_graph.fields import read_settings
 from core.rule_graph.model import content_hash
 from core.rule_graph.summary import summaries_json, type_lines_json
@@ -116,10 +117,17 @@ def read_posted(raw, scope: str, name: str) -> dict:
     return graph
 
 
-def ports_json(graph: dict) -> dict:
-    """``{node id: [port as dict]}`` for every node, so the browser can type a new link."""
+def ports_json(graph: dict, rows: list[str], allowed: tuple[str, ...]) -> dict:
+    """``{node id: [port as dict]}`` for every node, so the browser can type a new link. Each port carries
+    the ``kinds`` of link it can still take or give (``check.port_kinds``); ``rows`` are the row nodes and
+    ``allowed`` the kinds the editor's legend lists, which the ports are held to (a port left with none keeps
+    its base kind)."""
+    kinds = port_kinds(graph, rows, allowed)
     return {
-        n["id"]: [dataclasses.asdict(p) for p in ports_of(n)]
+        n["id"]: [
+            {**dataclasses.asdict(p), "kinds": kinds.get(n["id"], {}).get(p.id, [p.type])}
+            for p in ports_of(n)
+        ]
         for n in graph["nodes"]
         if n["type"] in NODE_TYPES
     }
@@ -161,7 +169,14 @@ class EditorMixin:
 
     def problems_of(self, item, graph) -> list[Problem]:
         """Every problem of ``graph``: the graph check, plus what only the page knows."""
-        return graph_problems(graph)
+        found, rows = graph_analysis(graph)
+        self._rows = (graph, rows)  # the editor draws Rows links from the same walk
+        return found
+
+    def rows_of(self, graph) -> list[str]:
+        """The row nodes of ``graph``, from the last ``problems_of`` of this very graph in this request."""
+        done = getattr(self, "_rows", None)
+        return done[1] if done and done[0] is graph else analyse(graph)[1]
 
     def field_choices(self, rule_set, node, graph) -> dict | None:
         """``{field key: grouped select choices}`` for ``node``'s pop-up (read from the DRAFT ``graph``):
@@ -239,6 +254,7 @@ class EditorMixin:
         baseline = stored or graph_model.empty_graph(self.scope_of(rule_set), rule_set.name)
         found = self.problems_of(rule_set, graph) if found is None else found
         found = sorted(found, key=lambda p: p.level != "error")
+        rows = self.rows_of(graph)
         changes = graph_changes.sentences(baseline, graph)
         lines = [_problem_line(p) for p in found if p.level == "error"] if status == 400 else []
         ctx = self.get_context_data(
@@ -251,7 +267,8 @@ class EditorMixin:
             rg_data={
                 "palette": describe(self.scope_of(rule_set)),
                 "problems": [p.as_json() for p in found],
-                "ports": ports_json(graph),
+                "ports": ports_json(graph, rows, link_kinds(self.scope_of(rule_set))),
+                "rowNodes": rows,
                 "summaries": summaries_json(graph),
                 "typeLines": type_lines_json(graph),
             },
@@ -280,10 +297,13 @@ class EditorMixin:
         stored = self.stored_graph(rule_set) or graph_model.empty_graph(
             self.scope_of(rule_set), rule_set.name
         )
+        found = self.problems_of(rule_set, graph)
+        rows = self.rows_of(graph)
         return JsonResponse(
             {
-                "problems": [p.as_json() for p in self.problems_of(rule_set, graph)],
-                "ports": ports_json(graph),
+                "problems": [p.as_json() for p in found],
+                "ports": ports_json(graph, rows, link_kinds(self.scope_of(rule_set))),
+                "row_nodes": rows,
                 "summaries": summaries_json(graph),
                 "type_lines": type_lines_json(graph),
                 "changes": graph_changes.sentences(stored, graph),
@@ -294,6 +314,12 @@ class EditorMixin:
         node = graph_model.node(graph, request.POST.get("node"))
         if node is None:
             return JsonResponse({"error": "That node is not in the graph."}, status=400)
+        if request.POST.get("mode") == "connect":
+            return render(
+                request,
+                "rule_graph/_graph_connect_form.html",
+                editor_forms.connect_popup(node, graph),
+            )
         popup = editor_forms.node_popup(
             node,
             graph,

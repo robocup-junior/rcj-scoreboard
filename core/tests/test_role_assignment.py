@@ -9,6 +9,7 @@ from core.forms.volunteer import VolunteerRoleCreateForm, VolunteerRoleForm
 from core.models import League, Person, Role, RoleAssignment, TournamentMembership
 from core.people.builtin_roles import ensure_builtin_roles
 from core.people.default_roles import default_roles_for
+from core.people.role_edit import may_edit_role
 from core.people.service import (
     assign_role,
     assign_roles,
@@ -198,13 +199,20 @@ def test_taking_the_last_permission_keeps_the_approved_person(tournament, host, 
     assert person.status == Person.Status.APPROVED
 
 
-def test_only_organizers_may_edit_roles(tournament, host, soccer_chair):
+def test_committee_edits_only_its_sports_roles(tournament, host, soccer_chair):
+    rescue_chair = UserFactory()
+    give_permission(rescue_chair, tournament, "rescue.committee")
     admin = UserFactory(is_superuser=True)
+    scorer = RoleFactory(tournament=tournament, sport="soccer", name="Scorer")
+    field_lead = RoleFactory(tournament=tournament, sport="rescue", name="Field lead")
 
-    assert may_edit_roles(host, tournament)
-    assert may_edit_roles(admin, tournament)
+    assert may_edit_role(host, tournament, scorer)
+    assert may_edit_role(admin, tournament, field_lead)
+    assert may_edit_role(soccer_chair, tournament, scorer)
+    assert not may_edit_role(soccer_chair, tournament, field_lead)
+    assert may_edit_role(rescue_chair, tournament, field_lead)
+    assert not may_edit_role(UserFactory(), tournament, scorer)
     assert not may_edit_roles(soccer_chair, tournament)
-    assert not may_edit_roles(UserFactory(), tournament)
 
 
 # -- linking people to their account ------------------------------------------------
@@ -364,7 +372,7 @@ def test_the_referee_role_is_renamed_but_never_moved_or_deleted(client, tourname
     kwargs = {"slug": tournament.slug, "pk": referee.pk}
 
     form = client.get(reverse("tournament:role_edit", kwargs=kwargs)).context["form"]
-    assert {field.name for field in form.visible_fields()} == {"name", "position"}
+    assert {field.name for field in form.visible_fields()} == {"name", "position", "description"}
     response = client.post(
         reverse("tournament:role_edit", kwargs=kwargs),
         {
@@ -412,7 +420,11 @@ def test_permission_roles_are_renamed_but_never_deleted_on_the_role_pages(client
 
     edit = client.get(reverse("tournament:role_edit", kwargs=kwargs))
     assert edit.status_code == 200
-    assert {field.name for field in edit.context["form"].visible_fields()} == {"name", "position"}
+    assert {field.name for field in edit.context["form"].visible_fields()} == {
+        "name",
+        "position",
+        "description",
+    }
     assert client.post(reverse("tournament:role_delete", kwargs=kwargs)).status_code == 404
 
 

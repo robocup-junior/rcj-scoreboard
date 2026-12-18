@@ -9,6 +9,7 @@ from django.urls import reverse
 
 from core import audience_readers
 from core.concurrency import Stale, TokenFormMixin
+from core.fields import locations
 from core.forms.audience import AudienceField
 from core.forms.datetime import TournamentDateTimeField
 from core.models import Field, Person, Team, TournamentMembership, User
@@ -47,11 +48,11 @@ class _EventFormBase(forms.Form):
         table_field = self.fields["tables"] if "tables" in self.fields else self.fields["field"]
         table_field.queryset = Field.objects.filter(tournament=tournament)
         if "tables" in self.fields:
-            table_field.queryset = Field.for_items(tournament)
-            table_field.label_from_instance = lambda f: f"{f.name} ({f.get_group_display()})"
+            table_field.queryset = locations.for_item_picker(tournament)
+            table_field.label_from_instance = lambda f: f.name
         else:
             table_field.choices = [
-                ("", "No field"),
+                ("", "No location"),
                 *((f.pk, f.name) for f in sorted(tournament.fields.all(), key=natural_name_key)),
             ]
         if "audience" in self.fields:
@@ -286,15 +287,16 @@ class _EventFields(_PeopleRows, _EventFormBase):
         queryset=Field.objects.none(),
         required=False,
         label="Location",
-        widget=PickList(noun="locations selected"),
-        help_text="Fields and rooms the calendar item holds: each is busy for its time. Calendar "
-        "items rarely span fields.",
-    )
-    new_room = forms.CharField(
-        max_length=120,
-        required=False,
-        label="New room",
-        help_text="A room that is not in the list yet, e.g. Room B. It is added under Rooms.",
+        widget=PickList(
+            noun="locations selected",
+            noun_one="location selected",
+            group_by=locations.item_heading,
+            first_group=locations.SHARED_HEADING,
+            search_label="Find a location",
+            always_search=True,
+        ),
+        help_text="Locations the calendar item holds: each is busy for its time. Calendar items "
+        "rarely use more than one location.",
     )
     audience = AudienceField()
     grid_after = forms.ChoiceField(
@@ -525,7 +527,6 @@ class AddEventsForm(_EventFields):
             "name": c["name"],
             "kind": c["kind"],
             "categories": c["categories"],
-            "new_room": c.get("new_room", ""),
             "staff": c.get("staff", ""),
             "audience": c["audience"],
         }

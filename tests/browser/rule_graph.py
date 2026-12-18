@@ -179,16 +179,3 @@ def open_pop_up(page, node_id: str):
     dialog = page.locator("#rg-dialog")
     expect(dialog.locator("form")).to_be_visible()
     return dialog
-
-
-def connect(page, node_id: str, port_id: str, target: str):
-    """Wire ``node_id``'s output ``port_id`` to ``target`` ("node/port") with the "Connect to..." pop-up."""
-    dialog = open_pop_up(page, node_id)
-    block = dialog.locator(f'[data-connect-block][data-direction="to"][data-port="{port_id}"]')
-    wired = dialog.locator("[data-wire]").count()
-    block.locator("[data-pl-pop-btn]").click()
-    block.locator(f'input[type=radio][value="{target}"]').check()
-    block.get_by_role("button", name="Connect", exact=True).click()
-    expect(dialog.locator("[data-wire]")).to_have_count(wired + 1)
-    page.keyboard.press("Escape")
-    expect(dialog).to_be_hidden()

@@ -43,7 +43,7 @@ def payload(tournament, **extra):
             "kind": "interview",
             "starts_at": local(tournament, 10),
             "ends_at": local(tournament, 10, 15),
-            "new_room": "Room B",
+            "tables": [room(tournament, "Room B").pk],
             "field": "",
             "staff": "",
             "status": "scheduled",
@@ -195,7 +195,7 @@ def test_a_table_event_holds_its_table(host_client, tournament, team):
     table = FieldFactory(tournament=tournament)
     host_client.post(
         url("team_event_create", tournament),
-        as_add_events(payload(tournament, teams=[team.pk], tables=[table.pk], new_room="")),
+        as_add_events(payload(tournament, teams=[team.pk], tables=[table.pk])),
     )
     saved = TeamEvent.objects.get()
     assert list(saved.fields.all()) == [table] and saved.place_label == table.name

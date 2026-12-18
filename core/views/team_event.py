@@ -142,7 +142,13 @@ class _ScreenMixin:
         self, form, *, warnings=(), errors=(), foreign=(), leagues_ok=False, mini=None, **extra
     ):
         from core.calendar.component import mini_context
+        from core.fields.locations import SHARED_HEADING
+        from core.views.locations import may_add_rooms
 
+        # A location the search does not find: "Set up “X”…" opens the room page in a new tab.
+        setup = ""
+        if may_add_rooms(self.staff) and not self.tournament.is_archived:
+            setup = self.url("tournament:locations_add") + "?sport=rooms&from=item"
         return self.get_context_data(
             form=form,
             warnings=summarise(list(warnings)),
@@ -156,6 +162,8 @@ class _ScreenMixin:
             probe_url=self.url("tournament:event_probe"),
             edit=self.edit,
             category_info=_category_info(self.tournament),
+            room_setup_url=setup,
+            shared_heading=SHARED_HEADING,
             **extra,
             **mini_context(self.tournament, self.staff, **(mini or {})),
         )

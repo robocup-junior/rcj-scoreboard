@@ -19,10 +19,16 @@ from django_ratelimit.core import is_ratelimited
 from core.archive import TournamentArchived, lock_tournament
 from core.forms.availability import availability_initial
 from core.forms.join import VolunteerForm, wish_choices
+from core.forms.qualification_fields import initial_values
 from core.forms.referee_card import card_initial
 from core.mixins import LoginRequiredVisibleMixin, archived_response
 from core.models import PendingToast
-from core.people.applications import DETAILS, record_application, wished_roles
+from core.people.applications import (
+    DETAILS,
+    applicant_person,
+    record_application,
+    wished_roles,
+)
 from core.people.availability import day_picks
 from core.people.default_roles import grant_default_roles
 from core.people.models import Person
@@ -152,16 +158,28 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
 
     def get_initial(self):
         user, person = self.request.user, self.person
-        token = VolunteerForm.application_token(self.tournament, person)
         if person is None or person.status == Person.Status.APPLIED:
-            return {"first_name": user.first_name, "last_name": user.last_name, "token": token}
+            # The custom qualification values of the person this application updates (one an
+            # organizer added by hand, found by e-mail), so an untouched yes/no box keeps them.
+            found = person or applicant_person(self.tournament, user)
+            return {
+                "first_name": user.first_name,
+                "last_name": user.last_name,
+                "token": VolunteerForm.application_token(self.tournament, found),
+                **(initial_values(found) if found else {}),
+            }
         # Asking again (after a decline, or changing an approved application) starts from what
         # they sent last time.
-        initial = {"first_name": person.first_name, "last_name": person.last_name, "token": token}
+        initial = {
+            "first_name": person.first_name,
+            "last_name": person.last_name,
+            "token": VolunteerForm.application_token(self.tournament, person),
+        }
         initial["wish_roles"] = wished_roles(person, wish_choices(self.tournament))
         initial.update({name: getattr(person, name) for name in DETAILS})
         initial.update(availability_initial(day_picks(person)), **card_initial(person))
         initial.update({f"review_{pk}": count for pk, count in offer_counts(person).items()})
+        initial.update(initial_values(person))
         return initial
 
     def get_form_kwargs(self):
@@ -217,6 +235,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
                     review_counts=form.review_counts(),
                     referee_answers=form.referee_answers(),
                     availability=form.availability_picks(),
+                    qualifications=form.qualification_values(),
                 )
                 if person.status == Person.Status.APPLIED:
                     notify_hosts(
@@ -286,9 +305,10 @@ def approve_without_decider(
     review_counts=None,
     referee_answers=None,
     availability=None,
+    qualifications=None,
 ) -> Person:
     """A join link marked auto-approve (R16): record the application (with its ``details``,
-    ``review_counts``, ``referee_answers`` and ``availability``,
+    ``review_counts``, ``referee_answers``, ``availability`` and ``qualifications``,
     :func:`core.people.applications.record_application`; such a link asks for no wishes) approved and give the link's preset roles, with nobody deciding (and, if
     ``referee``, make them a referee of the leagues they ``can`` referee, holding the referee
     role). The host who set the link up chose this, and is shown as the granter. Returns their
@@ -315,6 +335,7 @@ def approve_without_decider(
         review_counts=review_counts,
         referee_answers=referee_answers,
         availability=availability,
+        qualifications=qualifications,
     )
     approve(person, decided_by=None, disciplines=link.join_disciplines)
     # The link gives what it gives: nothing else waits on the person's page, except an offer to
