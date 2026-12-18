@@ -24,11 +24,10 @@ from core.models import (
     TournamentMembership,
 )
 from core.people.applications import decidable_count
-from core.people.approval_models import ApprovalMode
-from core.people.approvers import group_sides
+from core.people.approval_models import ApprovalGroup, ApprovalMode
 from core.people.models import Person
-from core.people.registration import works_cases
-from core.people.role_edit import is_junior_exec, opens_roles_page
+from core.people.registration import international_seats
+from core.people.role_edit import opens_roles_page
 from core.people.service import JUDGE, role_names
 from core.roles import Cap
 from core.scopes import (
@@ -355,6 +354,14 @@ def _tournament_context(user, slug, is_region_admin, request, match):
     application_count = (
         decidable_count(user, slug, snapshot) if Cap.STAFF_GRANT in snapshot.caps() else 0
     )
+    # Junior execs (who open Roles) and the case workers of Cvent registration
+    # (``core.people.registration.works_cases``) exist only in an international tournament: one
+    # query there answers both, none elsewhere.
+    seats = (
+        international_seats(user, tournament_id)
+        if approval_mode == ApprovalMode.INTERNATIONAL
+        else frozenset()
+    )
     ctx = {
         "nav_tournament_leagues": leagues,
         "nav_has_soccer": any(league.league_type == League.Type.SOCCER for league in leagues),
@@ -382,18 +389,10 @@ def _tournament_context(user, slug, is_region_admin, request, match):
             getattr(match, "view_name", None),
             application_count,
             slot_manager=people_source == Tournament.PeopleSource.SLOT_MANAGER,
-            # Only an international tournament has junior execs; a seat that opens Roles needs no
-            # lookup.
-            junior_exec=approval_mode == ApprovalMode.INTERNATIONAL
-            and not opens_roles_page(snapshot)
-            and is_junior_exec(user, tournament_id),
+            junior_exec=ApprovalGroup.Kind.JUNIOR_EXECS in seats,
             on_site=any(on_site),
             on_site_view=request.GET.get("view") == "onsite",
-            # The page's own rule, on the mode loaded above: a regular tournament needs no lookup.
-            registration=works_cases(
-                user, Tournament(pk=tournament_id, approval_mode=approval_mode)
-            ),
-            accommodation=bool(accommodation) and bool(group_sides(user, tournament_id)),
+            registration=bool(seats),
         ),
         "nav_application_count": application_count,
         # Sport-wide: a committee member has the results desk before the first soccer league

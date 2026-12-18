@@ -18,6 +18,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 #: Data migrations that write no summary entry, each with its reason.
 EXEMPT_DATA_MIGRATIONS = {
+    "core/migrations/0012_registration_delete.py": (
+        "changes only PostgreSQL foreign key actions for the previous release"
+    ),
     "documents/migrations/0002_scoring_graph.py": (
         "fills the new internal template id (``uid``), which no host or visitor sees"
     ),

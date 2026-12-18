@@ -219,15 +219,15 @@ RoboCup registration in Cvent, one registration case per volunteer. Migration co
 (`registration_support`, `symposium_attending`). Both columns default to false in the database,
 so code that does not know them can still add people.
 
-To go back, roll forward (AGENTS.md § Migrations). A revert PR restores the old code and adds a
-core migration that drops the table and the two columns; `makemigrations core` on the restored
-models writes it. The `migrate` that `scripts/start-web.sh` runs at container start applies it
-before gunicorn starts, and it deletes the registration cases (rows in `core_registrationcase`)
-and the volunteers' answers in `registration_support` and `symposium_attending`. Do not revert
-without that migration. Django deletes a person's registration case in Python
-(`on_delete=CASCADE`), and the foreign key in the database has no `ON DELETE`, so the code from
-before this release, which does not know about registration cases, cannot delete a person who has
-one, nor delete their volunteer application or the tournament they belong to.
+Before running the previous application on PostgreSQL, apply `0012_registration_delete` with
+the new image. Leave the schema and migration history in place. Do not drop the registration
+table or the two answers. The previous application ignores them, and they will be available
+again when you redeploy. Keep the migration files and models in a roll-forward revert PR.
+
+Deleting a volunteer or tournament also deletes the corresponding cases, even from the previous
+application. Deleting a staff account clears its name from the case without deleting the case.
+These database rules are PostgreSQL-only. Do not run mixed releases on SQLite. A rollback cannot
+recall a registration email or a CSV already shared.
 
 ## Notes for the backups release (#644)
 
@@ -607,6 +607,27 @@ pytest once with `--create-db`.
   approval groups and their members, comments, decisions, drafts, the late flag on each person
   and each tournament's approval settings. Mail templates with the new purposes and outbound
   mail of kind `volunteer` stay in the database, with values the old code does not list.
+
+## Notes for the On site release (#722)
+
+Let `manage.py migrate` finish core `0010_onsite` and `0011_archive_diet` before starting
+workers that collect dietary requirements. The web container does this at startup. If `0010`
+already ran, apply `0011` before archiving more tournaments.
+
+When a host archives a tournament from the Archive page or Django admin, the database clears
+any dietary choices and notes that an older worker missed. Volunteers who ticked "Retain my
+data" keep their answers. Current workers log the changes in Activity with the values hidden.
+Older workers do not log the fields that the database clears. They also omit volunteers with
+only dietary data from the count, but the database still clears those answers.
+
+For tournaments already archived, `0011` clears any remaining dietary answers from volunteers
+who did not tick "Retain my data". Activity records the count for each affected tournament.
+There is no need to reopen them.
+
+If you roll back to the previous application, leave both migrations in place. Reversing
+`0011` removes the database trigger. Do not let older workers archive tournaments on `0010`
+alone. Reversing `0010` drops all dietary data, check-in points, check-ins and voucher records.
+Neither rollback nor unarchiving restores cleared answers.
 
 ## Prometheus metrics
 

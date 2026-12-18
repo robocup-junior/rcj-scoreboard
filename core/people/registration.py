@@ -5,26 +5,31 @@ Only an international tournament offers it (:func:`offered`). A volunteer asks f
 volunteer form (``Person.registration_support``), or someone who works the cases adds them
 (:func:`add`). An accepted volunteer with either needs it (:func:`needing`). The cases go
 requested → sent (the Cvent file went to the slot manager: :func:`confirm_sent`) → registered
-(:func:`mark_registered`, which sends the saved text "Registered in Cvent"). A case row
-(``RegistrationCase``) is made the first time someone works it; until then the volunteer who
-asked is requested. Switching the answer off later leaves a case that was worked in place.
+(:func:`mark_registered`, which sends the saved text "Registered in Cvent"; when that e-mail did
+not go out, :func:`resend_registered` sends it again). A case row (``RegistrationCase``) is made
+the first time someone works it; until then the volunteer who asked is requested. Switching the
+answer off later leaves a case that was worked in place.
 
 The international side works the cases (:func:`works_cases`): the junior execs and the members
 of an international approvers group. The LOC, organizers included, does not.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
+from django.db import transaction
 from django.db.models import Prefetch, Q
 from django.utils import timezone
 
-from core.mail.models import MailTemplate
-from core.mail.volunteer_texts import address, send_now, volunteer_mail
+from core.mail.models import MailTemplate, OutboundEmail
+from core.mail.volunteer_texts import address, claim, send_claimed, volunteer_mail
 from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, ApprovalMode, Side
 from core.people.models import Person, RoleAssignment
 from core.people.registration_models import RegistrationCase
 
 State = RegistrationCase.State
+#: What a "Registered in Cvent" e-mail that did not go out ends as.
+NOT_SENT = (OutboundEmail.Status.ERROR, OutboundEmail.Status.DROPPED)
 
 
 def offered(tournament) -> bool:
@@ -32,17 +37,28 @@ def offered(tournament) -> bool:
     return tournament.approval_mode == ApprovalMode.INTERNATIONAL
 
 
+def _international_memberships(user, tournament):
+    return ApprovalGroupMember.objects.filter(user=user, group__tournament=tournament).filter(
+        Q(group__kind=ApprovalGroup.Kind.JUNIOR_EXECS)
+        | Q(group__kind=ApprovalGroup.Kind.APPROVERS, group__side=Side.INTERNATIONAL)
+    )
+
+
 def on_international_side(user, tournament) -> bool:
     """Whether ``user`` sits in a junior execs group or an international approvers group of
     ``tournament`` (the tournament or its pk)."""
-    return (
-        user.is_authenticated
-        and ApprovalGroupMember.objects.filter(user=user, group__tournament=tournament)
-        .filter(
-            Q(group__kind=ApprovalGroup.Kind.JUNIOR_EXECS)
-            | Q(group__kind=ApprovalGroup.Kind.APPROVERS, group__side=Side.INTERNATIONAL)
-        )
-        .exists()
+    return user.is_authenticated and _international_memberships(user, tournament).exists()
+
+
+def international_seats(user, tournament) -> frozenset[str]:
+    """The kinds (``ApprovalGroup.Kind``) of the groups through which ``user`` is on
+    ``tournament``'s international side (:func:`on_international_side`: empty when not), in one
+    query. The sidebar asks this once for both of its questions: whether ``user`` is a junior
+    exec (who opens Roles) and whether they work the cases."""
+    if not user.is_authenticated:
+        return frozenset()
+    return frozenset(
+        _international_memberships(user, tournament).values_list("group__kind", flat=True)
     )
 
 
@@ -183,19 +199,92 @@ def confirm_sent(tournament, person_ids, by) -> int:
     return changed
 
 
-def mark_registered(person, by) -> tuple[bool, bool]:
+def mark_registered(person, by, then: Callable[[bool], None]) -> bool:
     """``person`` is registered in Cvent: their case says so, and they get the saved text
-    "Registered in Cvent" at once. Returns (whether it changed, whether the e-mail went out); a
-    failed send leaves its error on the mail row and the case registered."""
-    case = case_of(person) or RegistrationCase(person=person)
-    if case.state == State.REGISTERED:
-        return False, False
-    case.state, case.registered_at, case.registered_by = State.REGISTERED, timezone.now(), by
-    case.save()
+    "Registered in Cvent". False when they were registered already.
+
+    The person's row is locked and their case read again first, so of two clicks (or two
+    people) at once only one registers and sends. The e-mail goes out once the transaction
+    commits (:func:`_send_on_commit`); ``then`` is told whether it did. A failed send leaves its
+    error on the mail row and the case registered: :func:`resend_registered` sends it again."""
+    with transaction.atomic():
+        Person.objects.select_for_update().get(pk=person.pk)
+        case = RegistrationCase.objects.filter(person=person).first()
+        case = case or RegistrationCase(person=person)
+        if case.state == State.REGISTERED:
+            return False
+        case.state, case.registered_at, case.registered_by = State.REGISTERED, timezone.now(), by
+        case.save()
+        _send_on_commit(person, then)
+    return True
+
+
+def resend_registered(person, then: Callable[[bool], None]) -> bool:
+    """Send "Registered in Cvent" again to registered ``person`` whose last one did not go out
+    (:func:`mail_failed`), under the lock :func:`mark_registered` takes. False when they are not
+    registered, or their e-mail went out or is on its way: of two clicks only one sends."""
+    with transaction.atomic():
+        Person.objects.select_for_update().get(pk=person.pk)
+        registered = RegistrationCase.objects.filter(person=person, state=State.REGISTERED)
+        if not registered.exists() or not mail_failed(person):
+            return False
+        _send_on_commit(person, then)
+    return True
+
+
+def _send_on_commit(person, then) -> None:
+    """Save ``person``'s "Registered in Cvent" e-mail claimed in this transaction, so it lands
+    with the case and a click that waited for the lock sees it, and send it once the
+    transaction commits, so the send holds no lock. ``then`` is told whether it went out."""
     mail = volunteer_mail(
         person.tournament,
         MailTemplate.Purpose.CVENT_REGISTERED,
         to=address(person),
         applicant=person,
     )
-    return True, send_now(mail)
+    claimed = claim(mail)
+    transaction.on_commit(lambda: then(claimed and send_claimed(mail)))
+
+
+def _registered_mails(tournament):
+    return OutboundEmail.objects.filter(
+        tournament=tournament,
+        kind=OutboundEmail.Kind.VOLUNTEER,
+        types__has_tag=MailTemplate.Purpose.CVENT_REGISTERED,
+    )
+
+
+def _failed(status) -> bool:
+    """Whether the last "Registered in Cvent" e-mail to an address, of ``status`` (None: there
+    is none), did not go out: it failed, was dropped, or none went to the address."""
+    return status is None or status in NOT_SENT
+
+
+def mail_failed(person) -> bool:
+    """Whether ``person``'s last "Registered in Cvent" e-mail did not go out (:func:`_failed`).
+    The mail is matched by their address: a mail row names no person."""
+    status = (
+        _registered_mails(person.tournament)
+        .filter(to_email=address(person))
+        .order_by("-created_at", "-id")
+        .values_list("status", flat=True)
+        .first()
+    )
+    return _failed(status)
+
+
+def unsent(tournament, rows) -> set[int]:
+    """The pks of the registered people of ``rows`` (:func:`case_rows`) whose last "Registered
+    in Cvent" e-mail did not go out (:func:`mail_failed`), in one query."""
+    registered = {
+        address(row.person): row.person.pk for row in rows if row.state == State.REGISTERED
+    }
+    if not registered:
+        return set()
+    last = dict(
+        _registered_mails(tournament)
+        .filter(to_email__in=registered)
+        .order_by("created_at", "id")
+        .values_list("to_email", "status")
+    )
+    return {pk for to, pk in registered.items() if _failed(last.get(to))}
