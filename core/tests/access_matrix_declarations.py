@@ -299,6 +299,7 @@ CAPABILITIES = {
     "soccer:results_entry": CapabilityRule(Cap.RESULTS_ENTER, SOCCER),
     "soccer:match_result_json": CapabilityRule(Cap.RESULTS_ENTER, "league"),
     "soccer:match_entry_row": CapabilityRule(Cap.RESULTS_ENTER, "league"),
+    "soccer:match_note_review": CapabilityRule(Cap.RESULTS_CORRECT, "league"),
     "soccer:match_reopen": CapabilityRule(Cap.RESULTS_CORRECT, "league"),
     "soccer:match_reopen_confirm": CapabilityRule(Cap.RESULTS_CORRECT, "league"),
     "inspection:checklists": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
