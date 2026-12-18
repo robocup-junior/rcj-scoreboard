@@ -529,24 +529,27 @@ pytest once with `--create-db`.
   and each tournament's approval settings. Mail templates with the new purposes and outbound
   mail of kind `volunteer` stay in the database, with values the old code does not list.
 
-## Notes for the volunteer to-dos release (#721, migration core 0010)
+## Notes for the volunteer to-dos release (#723, migration core 0010)
 
 - **Deploy:** core `0010` adds response times, skip notes and timestamps for changes and
   assignments. It dates existing assignments to the deploy. The scheduled job releases an
   assignment only if the reply falls due after that time.
-- **Going back:** keep this release's `templates/enquiries/detail.html`. The scheduled job
-  writes staff notes without an author, and the previous template fails on those notes.
-  The previous code can use the new columns because the skip note has a database default.
-  Before removing any columns, you can restore the previous assignee of enquiries that the
-  job released and nobody has since claimed. Run this in `psql` with writes paused:
+- **Going back:** roll forward (AGENTS.md § Migrations). A revert PR restores the old code but
+  keeps this release's `templates/enquiries/detail.html`: the scheduled job writes staff notes
+  without an author, and the previous template fails on those notes. The revert also adds a
+  core migration that drops the columns `0010` adds; `makemigrations core` on the restored
+  models writes it. The `migrate` that `scripts/start-web.sh` runs at container start applies
+  it before gunicorn starts. It deletes the skip notes, the change and assignment times and the
+  tournaments' response times. The old code also runs before that migration, while the deploy
+  runs: the skip note has a database default, so its inserts still work.
+- **Assignees:** the drop also deletes who the scheduled job took an overdue enquiry from. To
+  give the enquiries nobody has claimed since back to that person, run this in `psql` with
+  writes paused, before the revert is deployed:
 
   ```sql
   UPDATE core_enquiry SET assignee_id = unassigned_from_id
   WHERE assignee_id IS NULL AND unassigned_from_id IS NOT NULL;
   ```
-
-  To remove the columns, add a new migration to the revert PR. Dropping the columns deletes
-  skip notes, change and assignment times, and response time settings.
 
 ## Prometheus metrics
 
