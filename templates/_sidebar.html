@@ -5,9 +5,6 @@
 <a class="side-item{% if view_name == 'core:home' %} active{% endif %}" href="{% url 'core:home' %}">
   <span class="icon">⌂</span><span>Home</span>
 </a>
-<a class="side-item{% if view_name == 'core:whats_new' %} active{% endif %}" href="{% url 'core:whats_new' %}">
-  <span class="icon">✦</span><span>What's new</span>
-</a>
 {% if not tournament and request.user.is_superuser %}
   <a class="side-item{% if view_name == 'core:shortlink_list' %} active{% endif %}" href="{% url 'core:shortlink_list' %}">
     <span class="icon">&#128279;</span><span>Short links</span>

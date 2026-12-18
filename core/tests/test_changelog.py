@@ -10,6 +10,7 @@ from core.changelog import loader
 from core.changelog.loader import get_releases, parse_changelog
 from core.tests.factories import UserFactory
 from core.tests.sidebar_helpers import sidebar_html
+from core.web import context_processors
 
 pytestmark = pytest.mark.django_db
 
@@ -146,7 +147,13 @@ def test_unavailable_changelog_logs_once(client, tmp_path, monkeypatch, caplog):
     assert len(caplog.records) == 1
 
 
-def test_sidebar_links_to_whats_new(client, releases):
+@pytest.mark.parametrize("sha", ["0123456789abcdef0123456789abcdef01234567", None])
+def test_sidebar_links_to_whats_new_with_or_without_a_build_id(client, monkeypatch, sha):
+    monkeypatch.setattr(context_processors, "deployed_commit", lambda: sha)
     client.force_login(UserFactory())
     aside = sidebar_html(client, reverse("core:whats_new"))
-    assert f'href="{reverse("core:whats_new")}"' in aside
+    assert aside.count(f'href="{reverse("core:whats_new")}"') == 1
+    if sha:
+        assert sha[:7] in aside
+    else:
+        assert "None" not in aside
