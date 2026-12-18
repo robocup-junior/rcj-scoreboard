@@ -177,14 +177,14 @@ def _check_controls(layout, nodes) -> list[Problem]:
                             node["id"],
                         )
                     )
-                elif op == "set" and (
+                elif op in ("set", "at_least") and (
                     (low is not None and amount < low) or (high is not None and amount > high)
                 ):
                     out.append(
                         Problem(
                             MUST,
                             "control-value",
-                            f"A rule of “{control.get('label', cid)}” sets a value outside the limits.",
+                            f"A rule of “{control.get('label', cid)}” uses a number outside the limits.",
                             node["id"],
                         )
                     )

@@ -111,9 +111,7 @@ def server_number(judged, **inputs):
     return str(judged.post("preview", {"log": log}).json()["score"])
 
 
-def test_checkpoint_not_reached_shows_the_set_lack_of_progress_and_reached_takes_it_back(
-    page, judged
-):
+def test_checkpoint_not_reached_raises_the_lack_of_progress_and_reached_takes_it_back(page, judged):
     judged.started(FRESH)
     open_page(page, judged, "scoring")
     before = settled(page)
@@ -123,10 +121,10 @@ def test_checkpoint_not_reached_shows_the_set_lack_of_progress_and_reached_takes
 
     page.get_by_role("button", name="✕ No").click()
     expect(page.get_by_text("Robot moved on to the next checkpoint")).to_be_visible()
-    # the starter's rule sets the stretch's lack of progress to 3: shown, locked, with the reason
+    # the starter's rule raises the stretch's lack of progress to at least 3: shown, with the reason
     expect(stepper.locator(".rj-n")).to_have_text("3")
-    expect(stepper.get_by_role("button", name="One more")).to_be_disabled()
-    expect(page.get_by_text("Set to 3 because the checkpoint was not reached")).to_be_visible()
+    expect(stepper.get_by_role("button", name="One less")).to_be_disabled()
+    expect(page.get_by_text("At least 3 because the checkpoint was not reached")).to_be_visible()
     expect(score(page)).to_have_text(server_number(judged, in_stretches={"cp:1": {"lop": 3}}))
     assert score(page).inner_text() != before
 
@@ -137,6 +135,20 @@ def test_checkpoint_not_reached_shows_the_set_lack_of_progress_and_reached_takes
     expect(stepper.get_by_role("button", name="One more")).to_be_disabled()  # Yes made it final
     expect(page.get_by_text("Final: the checkpoint was reached")).to_be_visible()
     expect(score(page)).to_have_text(before)
+
+
+def test_under_an_at_least_rule_a_tap_moves_on_from_the_raised_number(page, judged):
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    stepper = page.locator(".rj-section .rj-stepper").first
+    page.get_by_role("button", name="✕ No").click()
+    expect(stepper.locator(".rj-n")).to_have_text("3")
+    stepper.get_by_role("button", name="One more").click()  # more than the floor stays entered
+    expect(stepper.locator(".rj-n")).to_have_text("4")
+    expect(score(page)).to_have_text(server_number(judged, in_stretches={"cp:1": {"lop": 4}}))
+    stepper.get_by_role("button", name="One less").click()
+    expect(stepper.locator(".rj-n")).to_have_text("3")
+    expect(stepper.get_by_role("button", name="One less")).to_be_disabled()
 
 
 def test_tick_everything_scores_the_maximum_the_rules_give_the_map(page, judged):

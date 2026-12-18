@@ -40,6 +40,10 @@
       <button type="button" class="btn" data-device="port" aria-pressed="false">Tablet portrait</button>
       <button type="button" class="btn" data-device="phone" aria-pressed="false">Phone</button>
     </div>
+    <div class="jd-seg" role="group" aria-label="Preview size">
+      <button type="button" class="btn" data-zoom="fit" aria-pressed="true" title="Scale the preview to the width available">Fit</button>
+      <button type="button" class="btn" data-zoom="full" aria-pressed="false" title="Show the preview at its real size">100%</button>
+    </div>
     <span class="jd-grow"></span>
     {% if not tournament.is_archived %}
     <span data-jd-edit class="jd-edit-tools">
@@ -71,9 +75,11 @@
   <div class="alert alert-warning" id="jd-rescore" role="status" hidden></div>
 
   <div class="jd-grid">
-    <div class="jd-cards" id="jd-cards"></div>
     <div class="jd-preview" id="jd-preview" aria-label="Preview of the judge screen"></div>
-    <aside class="jd-insp panel" aria-label="Inspector"><div class="panel-head"><div class="panel-title">Inspector</div></div><div class="panel-body" id="jd-insp"></div></aside>
+    <div class="jd-side">
+      <aside class="jd-insp panel" aria-label="Inspector"><div class="panel-head"><div class="panel-title">Inspector</div></div><div class="panel-body" id="jd-insp"></div></aside>
+      <div class="jd-cards" id="jd-cards"></div>
+    </div>
   </div>
 </div>
 {{ design|json_script:"jd-data" }}

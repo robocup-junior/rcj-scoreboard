@@ -1,7 +1,7 @@
 /* The judge screen designer: a control's rules (a Yes/No question that fills nothing).
  *
  * The rule set stores them as `when: [{is: true|false, do: [{op: "advance"} | {op: "add", input,
- * field?, n} | {op: "set", input, field?, value}]}]`. The inspector lists one row per action:
+ * field?, n} | {op: "at_least" | "set", input, field?, value}]}]`. The inspector lists one row per action:
  * `{id, is, op, input, field, n}`. A field every stretch list has (Lack of progress) is one row
  * (`target.round`) and is written for each of the lists that have it. */
 (function () {
@@ -82,7 +82,8 @@
   function sentence(row, targets, label) {
     var what = row.op === "advance" ? "Advance to the next round"
       : row.op === "add" ? "Add " + row.n + " to " + targetLabel(targets, row)
-        : "Set " + targetLabel(targets, row) + " to " + row.n;
+        : row.op === "at_least" ? "Raise " + targetLabel(targets, row) + " to at least " + row.n
+          : "Set " + targetLabel(targets, row) + " to " + row.n;
     return "When " + label + " is " + (row.is ? "Yes" : "No") + " → " + what;
   }
 
@@ -93,7 +94,7 @@
     if (!t) return "Choose what it changes.";
     var n = number(row.n);
     if (n === null) return "Enter a whole number.";
-    if (row.op === "set" && ((t.min !== null && t.min !== undefined && n < t.min) || (t.max !== null && t.max !== undefined && n > t.max))) {
+    if ((row.op === "set" || row.op === "at_least") && ((t.min !== null && t.min !== undefined && n < t.min) || (t.max !== null && t.max !== undefined && n > t.max))) {
       return "That is outside the limits of " + t.label + ".";
     }
     return "";

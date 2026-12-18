@@ -38,6 +38,10 @@
       case "counter": {
         const fx = M.controlEffect(b, s, el, r);
         if (fx && fx.set != null) return `${fx.set} (set by the checkpoint answer)`;
+        if (fx && fx.atLeast != null) {
+          const shown = Math.max(v + fx.add, fx.atLeast);
+          return shown > v + fx.add ? `${shown} (at least ${fx.atLeast}, from the checkpoint answer)` : String(shown);
+        }
         return fx && fx.add ? `${v} + ${fx.add} (from the checkpoint answer)` : String(v);
       }
       case "checkbox": return v === true ? "✓ Yes" : "✕ No";

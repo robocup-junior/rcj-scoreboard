@@ -5,7 +5,7 @@
 (function () {
   "use strict";
   var D = (window.RCJDesigner = window.RCJDesigner || {});
-  var M, S, view, csrf, url, timer = null, seq = 0, page = "scoring", device = "land", saved = null, saving = false;
+  var M, S, view, csrf, url, timer = null, seq = 0, page = "scoring", device = "land", zoom = "fit", saved = null, saving = false;
   var $ = function (id) { return document.getElementById(id); };
 
   function post(body) {
@@ -42,6 +42,7 @@
     $("jd-status").innerHTML = status;
     document.querySelectorAll("[data-page]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.page === page)); });
     document.querySelectorAll("[data-device]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.device === device)); });
+    document.querySelectorAll("[data-zoom]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.zoom === zoom)); });
   }
 
   function refresh() {
@@ -211,6 +212,12 @@
       select({ t: b.dataset.sel.slice(0, i), id: b.dataset.sel.slice(i + 1) });
     });
     document.querySelectorAll("[data-page]").forEach(function (b) { b.addEventListener("click", function () { setPage(b.dataset.page); }); });
+    document.querySelectorAll("[data-zoom]").forEach(function (b) {
+      b.addEventListener("click", function () { zoom = b.dataset.zoom; view.setZoom(zoom); renderToolbar(); });
+    });
+    $("jd-cards").addEventListener("toggle", function (e) {
+      if (e.target.dataset && e.target.dataset.card) D.Cards.remember(e.target.dataset.card, e.target.open);
+    }, true);
     document.querySelectorAll("[data-device]").forEach(function (b) {
       b.addEventListener("click", function () { device = b.dataset.device; view.setDevice(device); renderToolbar(); });
     });

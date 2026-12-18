@@ -299,6 +299,36 @@ def test_a_set_rule_beats_what_was_entered_and_any_add_and_the_result_is_clamped
     assert lops({"reached": {"cp:1": False}}, take_away) == [0, 0]  # not below the lowest
 
 
+def test_an_at_least_rule_raises_the_entry_to_its_number_and_never_lowers_it():
+    def raise_to_three(control):
+        control["when"][1]["do"] = [
+            {"op": "at_least", "input": "in_stretches", "field": "lop", "value": 3}
+        ]
+
+    no = {"reached": {"cp:1": False}}
+    assert lops(no, raise_to_three, entered=1) == [3, 0]
+    assert lops(no, raise_to_three, entered=4) == [4, 0]  # more than that stays
+    assert lops({"reached": {"cp:1": True}}, raise_to_three, entered=1) == [1, 0]  # Yes: entry
+    assert lops({"reached": {"cp:1": None}}, raise_to_three, entered=4) == [4, 0]  # Undo: entry
+
+    def add_then_raise(control):  # adds first, then the floor, then a set wins over both
+        raise_to_three(control)
+        control["when"][1]["do"].insert(
+            0, {"op": "add", "input": "in_stretches", "field": "lop", "n": 1}
+        )
+
+    assert lops(no, add_then_raise, entered=1) == [3, 0]  # 1 + 1 = 2, raised to 3
+    assert lops(no, add_then_raise, entered=4) == [5, 0]  # 4 + 1 = 5 is above the floor
+
+    def raise_and_set(control):
+        add_then_raise(control)
+        control["when"][1]["do"].append(
+            {"op": "set", "input": "in_stretches", "field": "lop", "value": 2}
+        )
+
+    assert lops(no, raise_and_set, entered=4) == [2, 0]
+
+
 def test_a_control_that_fills_a_tick_field_sets_it_from_its_value():
     layout = layout_of(ENTRY)
     layout["controls"] = {

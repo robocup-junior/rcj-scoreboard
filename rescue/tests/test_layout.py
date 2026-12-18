@@ -101,6 +101,11 @@ def test_an_input_with_no_entry_is_a_to_do_by_what_it_needs():
         ({"is": False, "do": [{"op": "add", "input": "gone", "n": 1}]}, "control-target"),
         ({"is": False, "do": [{"op": "add", "input": "in_exit", "n": 1}]}, "control-target"),
         ({"is": False, "do": [{"op": "set", "input": "in_lop", "value": -1}]}, "control-value"),
+        (
+            {"is": False, "do": [{"op": "at_least", "input": "in_lop", "value": -1}]},
+            "control-value",
+        ),
+        ({"is": False, "do": [{"op": "at_least", "input": "in_lop", "value": 3}]}, None),
         ({"is": False, "do": [{"op": "add", "input": "in_lop", "n": "x"}]}, "control-value"),
         ({"is": True, "do": [{"op": "advance"}]}, None),
         ({"is": False, "do": [{"op": "add", "input": "in_lop", "n": 1}]}, None),

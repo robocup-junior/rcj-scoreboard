@@ -61,7 +61,8 @@
     );
 
   // What the answers of the round controls do to a counter that fills a field of the round's list
-  // (display only; the server derives the number from the log): { set, add, by } or null.
+  // (display only; the server derives the number from the log): { set, atLeast, add, by, done } or
+  // null. Adds sum, an at-least raises the sum to its number, a set replaces it all.
   function controlEffect(b, s, el, r) {
     const link = el.link || {};
     if (!link.field || !r || !r.input || !isRoundInput(b, link.input)) return null;
@@ -74,13 +75,14 @@
         if (rule.is !== v) return;
         (rule.do || []).forEach((a) => {
           if (a.op === "advance") {
-            found = found || { set: null, add: 0, by: id };
+            found = found || { set: null, atLeast: null, add: 0, by: id };
             found.done = true;
             return;
           }
-          if (a.input !== r.input || a.field !== link.field || (a.op !== "set" && a.op !== "add")) return;
-          found = found || { set: null, add: 0, by: id };
+          if (a.input !== r.input || a.field !== link.field || (a.op !== "set" && a.op !== "add" && a.op !== "at_least")) return;
+          found = found || { set: null, atLeast: null, add: 0, by: id };
           if (a.op === "set") found.set = a.value;
+          else if (a.op === "at_least") found.atLeast = found.atLeast == null ? a.value : Math.max(found.atLeast, a.value);
           else found.add += a.n;
         });
       });
@@ -168,9 +170,14 @@
     switch (el.kind) {
       case "counter": {
         const { min, max } = bounds(b, el, r);
-        const now = typeof value === "number" ? value : 0;
+        const entry = typeof value === "number" ? value : 0;
+        // Under an "at least" rule the number the judge sees is the raised one: a tap moves from it.
+        const fx = controlEffect(b, s, el, r);
+        const shift = fx && fx.atLeast != null ? Math.max(entry + fx.add, fx.atLeast) - fx.add - entry : 0;
+        if (shift > 0 && op === "dec") return null; // already at the floor
+        const now = entry + shift;
         const next = Math.max(min, Math.min(max == null ? Infinity : max, now + (op === "inc" ? 1 : -1)));
-        if (next === now) return null;
+        if (next === entry) return null;
         return { label: `${name}${where}: ${next}`, edits: [{ path, to: next }] };
       }
       case "checkbox": {

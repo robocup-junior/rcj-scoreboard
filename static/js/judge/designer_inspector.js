@@ -79,12 +79,13 @@
     var ids = 'data-c="' + cid + '" data-r="' + rule.id + '"';
     var number = '<input class="form-control jd-num" type="text" inputmode="numeric" value="' + esc(rule.n) + '" data-f="rule-n" ' + ids + ' aria-label="Number">';
     var detail = rule.op === "add" ? "Add " + number + " to " + targetSelect(rule, { cid: cid })
-      : rule.op === "set" ? "Set " + targetSelect(rule, { cid: cid }) + " to " + number : "";
+      : rule.op === "at_least" ? "Raise " + targetSelect(rule, { cid: cid }) + " to at least " + number
+        : rule.op === "set" ? "Set " + targetSelect(rule, { cid: cid }) + " to " + number : "";
     return '<div class="jd-rule"><div class="jd-rule-top">When <b>' + esc(M.state().controls[cid].label) + "</b> is "
       + '<select class="form-select" data-f="rule-is" ' + ids + ' aria-label="Answer">' + option("yes", "Yes", rule.is) + option("no", "No", !rule.is) + "</select>"
       + '<button type="button" class="btn btn-sm" data-act="rule-del" ' + ids + ' aria-label="Remove this rule">✕</button></div>'
       + '<select class="form-select" data-f="rule-op" ' + ids + ' aria-label="What happens">'
-      + option("advance", "→ Advance to the next round", rule.op === "advance") + option("add", "→ Add a number to an input", rule.op === "add") + option("set", "→ Set an input to a number", rule.op === "set") + "</select>"
+      + option("advance", "→ Advance to the next round", rule.op === "advance") + option("add", "→ Add a number to an input", rule.op === "add") + option("at_least", "→ Raise an input to at least a number", rule.op === "at_least") + option("set", "→ Set an input to a number", rule.op === "set") + "</select>"
       + (detail ? '<div class="jd-rule-detail">' + detail + "</div>" : "")
       + (rule.op !== "advance" ? '<div>' + pill("Changes scores", "warn") + "</div>" : "")
       + (bad ? problem(bad) : "") + "</div>";

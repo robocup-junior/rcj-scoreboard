@@ -121,7 +121,7 @@ def test_a_control_rule_that_changes_scores_goes_to_the_rule_set_and_asks_for_a_
     version = rules.current_version()
     body = save_body(design)
     reached(body)["when"][1]["do"][0]["value"] = (
-        4  # No sets the stretch's lack of progress to 4, not 3
+        4  # No raises the stretch's lack of progress to at least 4, not 3
     )
     resp = post_json(client, stage, body).json()
     assert resp["scores_changed"] is True

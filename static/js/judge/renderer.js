@@ -16,6 +16,7 @@
  *   view.setSelection({ t, id } | null);
  *   view.setState(state);           // judge: the judge log v2 plus { round, selected_row, floor, sync, score, ui }
  *   view.setDevice("land" | "port" | "phone");
+ *   view.setZoom("fit" | "full"); // design: the frame scaled to the width, or at its real size (scrolls)
  *   view.destroy();
  *
  * Design mode draws sample state and no taps: every region is a focusable button with
@@ -115,7 +116,7 @@
   const KIND = { checkbox: "Checkbox", counter: "Counter", yesno: "Yes/No question", text: "Instruction text", list: "List" };
   const changesScores = (b, el) => {
     const c = el.link && el.link.control && b.controls[el.link.control];
-    return !!c && (c.when || []).some((rule) => (rule.do || []).some((a) => a.op === "add" || a.op === "set"));
+    return !!c && (c.when || []).some((rule) => (rule.do || []).some((a) => a.op === "add" || a.op === "set" || a.op === "at_least"));
   };
 
   // --- elements -----------------------------------------------------------------------------------
@@ -193,6 +194,12 @@
         if (fx && fx.done) {
           const clear = btn(ctx, "Clear the answer", { a: "clear-answer", id: fx.by, round: r.id }, "rj-link");
           return `<div class="rj-label">${esc(el.label)}</div>${stepper(ctx, el, r, n, bounds, false)}<div class="rj-note">Final: the checkpoint was reached. Clear the answer to change it. ${clear}</div>`;
+        }
+        if (fx && fx.atLeast != null) {
+          const shown = Math.max(n + fx.add, fx.atLeast);
+          const floor = shown <= fx.atLeast;
+          const clear = btn(ctx, "Clear the answer", { a: "clear-answer", id: fx.by, round: r.id }, "rj-link");
+          return `<div class="rj-label">${esc(el.label)}</div>${stepper(ctx, el, r, shown, { min: floor ? shown : bounds.min, max: bounds.max }, linked)}<div class="rj-note">${floor ? `At least ${fx.atLeast} because the checkpoint was not reached.` : `${shown} is more than the ${fx.atLeast} the checkpoint answer asks for.`} ${clear}</div>`;
         }
         const plus = fx && fx.add ? `<div class="rj-note">+${fx.add} from the checkpoint answer</div>` : "";
         return `<div class="rj-label">${esc(el.label)}</div>${stepper(ctx, el, r, n, bounds, linked)}${plus}`;
@@ -482,6 +489,7 @@
     let bundle = opts.bundle;
     const design = opts.mode === "design";
     let device = opts.device || "land";
+    let zoom = "fit";
     let page = (bundle.page || "start");
     let state = design ? sampleState(bundle) : { start: { checks: {} }, clock: {}, inputs: {}, controls: {}, events: [], ui: {}, ...(opts.state || {}) };
     let sel = null;
@@ -537,9 +545,14 @@
       const dev = rootEl.querySelector(".rj-dev");
       const stage = rootEl.querySelector(".rj-stage");
       if (!dev || !stage) return;
-      const z = Math.min(1, Math.max(0.3, (rootEl.clientWidth - 8) / NATURAL[device]));
-      dev.style.transform = `translateX(-50%) scale(${z})`;
+      const full = zoom === "full";
+      const z = full ? 1 : Math.min(1.25, Math.max(0.3, (rootEl.clientWidth - 8) / NATURAL[device]));
+      // Fit centres the frame; the real size starts at the left and scrolls sideways.
+      dev.style.left = full ? "0" : "";
+      dev.style.transformOrigin = full ? "top left" : "";
+      dev.style.transform = full ? "none" : `translateX(-50%) scale(${z})`;
       dev.style.setProperty("--z", z);
+      stage.style.overflowX = full ? "auto" : "";
       stage.style.height = `${dev.offsetHeight * z + 28}px`;
     }
 
@@ -610,6 +623,7 @@
       },
       setState(s) { state = design ? state : s; render(); },
       setDevice(d) { device = d; render(); },
+      setZoom(mode) { zoom = mode; render(); },
       get page() { return page; },
       destroy() {
         rootEl.removeEventListener("click", onClick);

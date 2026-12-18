@@ -30,7 +30,7 @@ CONTROL_ID = re.compile(r"[A-Za-z0-9_.-]{1,60}")
 MAX_CONTROLS = 60
 MAX_RULES = 40
 MAX_ACTIONS = 10
-OPS = ("advance", "add", "set")
+OPS = ("advance", "add", "at_least", "set")
 STALE = "Someone saved after you opened it. Reload."
 
 
