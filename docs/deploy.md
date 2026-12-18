@@ -178,7 +178,7 @@ Some of the release notes below say a change lives in core `0001_initial` until 
 That was the old practice. Now a PR with model changes adds one new migration per app, and migrations on `main`
 stay as they are (AGENTS.md § Migrations).
 
-## Notes for the accommodation release (Prehistoriq shape 4, migration core 0013)
+## Notes for the accommodation release (Prehistoriq shape 4, migration core 0013_accommodation)
 
 This release lets volunteers ask for a bed and give a proof of travel, and those who confirm
 beds confirm them against blocks of beds. Migration core `0013_accommodation` adds the
@@ -190,9 +190,10 @@ the database, so code that does not know them can still add tournaments and role
 - **Mail:** a confirmed bed, or a change of its nights, sends its volunteer a mail, and the LOC
   can write to the volunteers from Mail. Going back does not take back a mail already sent:
   before going back, tell the volunteers with a confirmed bed whether it still holds.
-- **Going back on PostgreSQL:** keep the schema. Apply `0014_accommodation_delete` with the
-  new image first. Stop web writes and scheduled jobs. On the web container with the production
-  media volume mounted, run `python manage.py prepare_accommodation_rollback` to count files.
+- **Going back on PostgreSQL:** keep the schema. `0013_accommodation` has already set the
+  delete rules the previous app needs. Stop web writes and scheduled jobs. On the web container
+  with the production media volume mounted, run `python manage.py prepare_accommodation_rollback`
+  to count files.
   Once you have approval to **permanently erase all travel proofs**, repeat with `--apply`.
   This removes files, links and passwords for every tournament. It keeps bookings, dates and
   blocks. If the command fails, keep writes paused, correct the storage problem and run it

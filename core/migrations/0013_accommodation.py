@@ -6,6 +6,36 @@ import django.db.models.deletion
 from django.conf import settings
 from django.db import migrations, models
 
+from ._delete_actions import set_delete_actions
+
+
+# Leave ProofFile protected: deleting the row in SQL would skip its storage cleanup.
+# The rollback command removes proofs before the previous app handles requests.
+RELATIONS = {
+    "AccommodationBlock": ("tournament", "parent"),
+    "AccommodationRequest": (
+        "person", "block", "change_block", "decided_by", "international_by", "changed_by"
+    ),
+    "Person": ("accommodation_block",),
+    "Role": ("accommodation_block",),
+    "ApplicationDecision": ("skip_asked", "skipped_by"),
+    "Enquiry": ("unassigned_from",),
+}
+
+
+def forwards(apps, schema_editor):
+    # PostgreSQL gets the new tables' foreign keys when the migration ends. Add them now, so
+    # their delete actions can be set.
+    if schema_editor.connection.vendor == "postgresql":
+        for sql in schema_editor.deferred_sql:
+            schema_editor.execute(sql)
+        schema_editor.deferred_sql.clear()
+    set_delete_actions(apps, schema_editor, RELATIONS)
+
+
+def backwards(apps, schema_editor):
+    set_delete_actions(apps, schema_editor, RELATIONS, restore=True)
+
 
 class Migration(migrations.Migration):
 
@@ -121,4 +151,5 @@ class Migration(migrations.Migration):
             model_name='accommodationblock',
             constraint=models.UniqueConstraint(fields=('tournament', 'name'), name='core_accommodationblock_name_uniq', violation_error_message='There is already a block with that name.'),
         ),
+        migrations.RunPython(forwards, backwards),
     ]
