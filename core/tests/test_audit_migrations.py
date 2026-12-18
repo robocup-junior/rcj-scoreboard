@@ -28,6 +28,9 @@ EXEMPT_DATA_MIGRATIONS = {
         "seeds the site-wide system mail templates of a new database (tournament=None: no "
         "tournament to log against) and builds two indexes"
     ),
+    "core/migrations/0009_enquiry_delete_actions.py": (
+        "sets the delete actions of the enquiry tables' foreign keys on PostgreSQL; no row changes"
+    ),
 }
 
 
