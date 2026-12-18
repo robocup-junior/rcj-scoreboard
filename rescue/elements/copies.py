@@ -6,6 +6,7 @@ library" brings up to date only the copies nobody edited."""
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 
 from auditlog.context import disable_auditlog
@@ -121,9 +122,11 @@ def plan(stage, groups=None) -> Plan:
 def apply(stage, groups=None, *, actor=None) -> str:
     """Carry out :func:`plan`: add the missing types and bring the unchanged copies up to date. A
     copy changed here keeps its edits. Writes one summary entry for the stage's rules (as the stage's
-    tiles do) in place of one per type; returns the sentence for the page."""
+    tiles do) in place of one per type (a stage with no rules row logs per type); returns the sentence for the page."""
     done = plan(stage, groups)
-    with disable_auditlog():
+    link = RescueStageRules.objects.filter(stage=stage).first()
+    # a stage with no rules row has nowhere to log the summary: its types log themselves
+    with disable_auditlog() if link is not None else nullcontext():
         for site in done.add:
             copy_one(site, stage)
         for copy in done.refresh:
@@ -131,7 +134,6 @@ def apply(stage, groups=None, *, actor=None) -> str:
     text = f"{len(done.add)} added, {len(done.refresh)} updated" + (
         f", {len(done.kept)} kept with their edits" if done.kept else ""
     )
-    link = RescueStageRules.objects.filter(stage=stage).first()
     if link is not None and (done.add or done.refresh):
         log_change(
             link,

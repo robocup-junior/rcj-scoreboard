@@ -19,6 +19,7 @@ from rescue.maps import format as map_format
 from rescue.models import RescueElementType, RescueRun
 from rescue.rules import library as rule_library
 from rescue.rules import rescore
+from rescue.rules.models import RescueStageRules
 from rescue.rules.service import compute_from_inputs
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from rescue.tests.line_map_helpers import line_doc
@@ -571,6 +572,13 @@ def test_the_sync_posted_for_a_group_adds_and_refreshes_there_and_the_page_says_
         list(done.context["messages"])[-1]
     )  # the earlier posts left theirs
     assert summaries.count() == summaries_before + 1  # nothing to do, nothing written
+    # a stage with no rules row has no entry to carry a summary: its types are logged one by one
+    RescueStageRules.objects.filter(stage=stage).delete()
+    changed(mine(stage).get(name="Ramp").source, colour="#555555")
+    types_before = per_type.count()
+    client.post(page, {"action": "sync", "group": "Line common"})
+    assert mine(stage).get(name="Ramp").document["colour"] == "#555555"
+    assert per_type.count() > types_before
     assert "match the site library" in client.get(page, {"group": "Mine"}).context["plan_text"]
     # only a copy changed here differs: nothing to do, and the page does not say it matches
     ramp = mine(stage).get(name="Ramp")
