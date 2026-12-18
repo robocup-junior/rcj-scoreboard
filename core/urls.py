@@ -6,7 +6,7 @@ from core import shorturl
 from core.ical import views as ical_views
 from core.mail import views as mail_views
 from core.notifications import views as notification_views
-from core.views import catigoal_import, join, organizer_request, sport, tournament
+from core.views import catigoal_import, join, onsite, organizer_request, sport, tournament
 
 app_name = "core"
 
@@ -76,6 +76,8 @@ urlpatterns = [
         notification_views.NotifyFollowManageView.as_view(),
         name="notify_follow",
     ),
+    # The site's default check-in points, copied by each tournament that turns check-in on.
+    path("checkin-points/", onsite.SiteCheckinPointsView.as_view(), name="checkin_points"),
     # --- Short URL redirect service (superuser-only admin, public redirect) ---
     path("shortlinks/", shorturl.ShortLinkListView.as_view(), name="shortlink_list"),
     path("shortlinks/new/", shorturl.ShortLinkCreateView.as_view(), name="shortlink_create"),

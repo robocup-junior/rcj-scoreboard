@@ -61,6 +61,9 @@ WRITERS: dict[str, str] = {
     "core.QualifyOverride": "soccer:place_override",
     "core.CalendarExportLink": "tournament:ical_link_create",
     "core.ApplicationMarker": "tournament:application_delete",
+    "core.Checkin": "tournament:onsite",  # the On site desk: Check in
+    "core.VoucherIssue": "tournament:onsite",  # the On site desk: Give voucher
+    "core.RegistrationCase": "tournament:registration",  # Cvent registration: Add, Mark registered
     "core.ReminderRule": "tournament:calendar_reminders",
     "core.NotificationOptIn": "core:notify_manage",
     "core.NotificationRecipientState": "tournament:calendar_publish",  # planner baseline

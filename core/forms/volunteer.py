@@ -14,6 +14,7 @@ from django.contrib.auth import get_user_model
 
 from core.activity.audit import created_changes, log_bulk
 from core.forms.availability import DAYS_FIELD, AvailabilityFieldsMixin
+from core.forms.dietary import DIETARY_FIELDS, dietary_fields, dietary_section_present
 from core.forms.qualification_fields import QualificationFieldsMixin
 from core.forms.team import PinnedParentUniqueMixin
 from core.mail.models import MailTemplate
@@ -390,6 +391,8 @@ class VolunteerForm(
             "english_proficiency",
             "tshirt_size",
             "languages",
+            "dietary",
+            "dietary_note",
             "notes",
             "preferences",
         ]
@@ -402,7 +405,9 @@ class VolunteerForm(
             "tshirt_size": PickList(single=True, label="T-shirt size"),
         }
 
-    def __init__(self, *args, tournament, actor=None, sport="", referee_hours=True, **kwargs):
+    def __init__(
+        self, *args, tournament, actor=None, sport="", referee_hours=True, dietary=True, **kwargs
+    ):
         super().__init__(*args, tournament=tournament, **kwargs)
         self.actor = actor
         #: Whether ``actor`` may take hours from a referee's assigned matches (Soccer
@@ -448,6 +453,13 @@ class VolunteerForm(
             self.is_bound and self.add_prefix("tshirt_size") not in self.data
         ):
             del self.fields["tshirt_size"]
+        # Dietary requirements: asked by the tournament, and seen only by those who manage the
+        # volunteers (``dietary``, the view's check); a form without them leaves them as they are.
+        if tournament.asks_dietary and dietary and dietary_section_present(self):
+            self.fields.update(dietary_fields(own=False))
+        else:
+            for name in DIETARY_FIELDS:
+                del self.fields[name]
         self.fields["experience"].queryset = tournament.volunteer_events.all()
         self.add_availability_fields(tournament, self.instance)
         self.add_qualification_fields(tournament, self.instance)

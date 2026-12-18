@@ -16,7 +16,7 @@ from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.forms.retract import ApplicationDeleteForm, RetractRequestForm
 from core.mixins import LoginRequiredVisibleMixin, archived_response
-from core.models import PendingToast
+from core.models import ApplicationMarker, PendingToast
 from core.people.retract import (
     RetractRefused,
     cancel_retraction,
@@ -114,16 +114,17 @@ def _tell(person) -> None:
 class ApplicationDeleteView(TournamentLockedPostMixin, _PersonScopedMixin, TemplateView):
     """``people/<pk>/delete-application/``: an organizer deletes an application for good, as
     retracted or as a no-show, and the marker is recorded (``delete_application``). Refused,
-    with the reason, when the person has helped or never applied."""
+    with the reason, when the person has helped or never applied. ``?kind=no_show`` (from the
+    On site desk) starts on "Did not show up"."""
 
     template_name = "people/application_delete.html"
 
     def get_context_data(self, **kwargs):
         person = self.person
-        kwargs.setdefault(
-            "form",
-            ApplicationDeleteForm(initial={"reason": person.retraction_reason}),
-        )
+        initial = {"reason": person.retraction_reason}
+        if self.request.GET.get("kind") in ApplicationMarker.Kind.values:
+            initial["kind"] = self.request.GET["kind"]
+        kwargs.setdefault("form", ApplicationDeleteForm(initial=initial))
         return super().get_context_data(
             person=person,
             confirm_refused=deletion_refusal(person),

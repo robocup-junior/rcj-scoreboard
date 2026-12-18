@@ -1,5 +1,7 @@
 """The Settings tab's volunteer application rules: the approval mode and its hold, the dates the
-volunteers may approve and close on, the draft reminder and whether volunteers get a T-shirt.
+volunteers may approve and close on, the draft reminder, whether volunteers get a T-shirt, and
+the On site switches (check-in, food vouchers, dietary requirements). Turning check-in on gives a
+tournament without check-in points a copy of the site's default points.
 Choosing the international mode turns peer approval (``volunteers_may_decide_requests``) off:
 there the two sides decide. An organizer may turn it on again afterwards. The hold and the
 reminder take at least one hour or day: a zero hold would accept at once, and a zero-day reminder
@@ -9,6 +11,7 @@ from django import forms
 
 from core.models import Tournament
 from core.people.approval_models import ApprovalMode
+from core.people.onsite import copy_site_points
 from core.web.widgets import PickList
 
 
@@ -26,6 +29,9 @@ class ApplicationRulesForm(forms.ModelForm):
             "volunteer_applications_close_on",
             "draft_reminder_days",
             "tshirts_enabled",
+            "checkin_enabled",
+            "vouchers_enabled",
+            "asks_dietary",
         )
         widgets = {
             "approval_mode": PickList(single=True, label="Approval mode"),
@@ -54,4 +60,7 @@ class ApplicationRulesForm(forms.ModelForm):
     def save(self, commit=True):
         if self.peer_approval_turned_off:
             self.instance.volunteers_may_decide_requests = False  # saved with the rest
-        return super().save(commit=commit)
+        tournament = super().save(commit=commit)
+        if commit and "checkin_enabled" in self.changed_data and tournament.checkin_enabled:
+            copy_site_points(tournament)
+        return tournament

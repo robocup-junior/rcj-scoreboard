@@ -5,7 +5,8 @@ scoring and daily hours), the schedule template and each league's overrides, soc
 their configs and seed links, tables with their leagues and availability windows, event blocks,
 the inspection profile and checklist amendments, the saved mail texts (the document
 reminder), the tournament's own privacy notice text (its latest, saved as the new tournament's
-own; volunteers confirm the copy, nobody is mailed), and the Rescue rounds, fields and run-counting settings, and the rule sets of the Rescue run stages (a copy of each, linked to the new stage), the
+own; volunteers confirm the copy, nobody is mailed), the check-in points (their day mapped; the
+On site switches are not copied), and the Rescue rounds, fields and run-counting settings, and the rule sets of the Rescue run stages (a copy of each, linked to the new stage), the
 interview templates and each league's interview (settings and rubric), the role
 list (names, descriptions, sports, leagues, permission sets, the referee mark, which roles are
 defaults), and the qualifications with what each role asks for (never anyone's values).
@@ -43,6 +44,7 @@ from core.models import (
     TeamEvent,
 )
 from core.people.consent import own_text, save_notice
+from core.people.onsite_models import CheckinPoint
 from core.people.qualification_service import ensure_builtin_qualifications
 from core.team_events.models import VENUE_KINDS
 from inspection.checklists import copy_checklist
@@ -151,6 +153,7 @@ def copy_setup(source, target) -> CopyReport:
     _copy_interviews(source, target, leagues, report)
     _copy_mail_texts(source, target, report)
     _copy_privacy_notice(source, target, report)
+    _copy_checkin_points(source, target, shift, report)
     roles = _copy_roles(source, target, leagues, report)
     _copy_qualifications(source, target, roles, report)
     return report
@@ -470,6 +473,21 @@ def _copy_privacy_notice(source, target, report) -> None:
     text = own_text(source)
     if text and save_notice(target, text, by=None):
         report.add("privacy notice")
+
+
+def _copy_checkin_points(source, target, shift, report) -> None:
+    """The source's check-in points, never who was checked in. A point on a day the target does
+    not have is on any day."""
+    for point in source.checkin_points.all():
+        CheckinPoint.objects.create(
+            tournament=target,
+            source=point.source,
+            name=point.name,
+            daily=point.daily,
+            day=shift(point.day) if point.day else None,
+            position=point.position,
+        )
+        report.add("check-in points")
 
 
 def _copy_roles(source, target, leagues, report) -> dict[int, Role]:

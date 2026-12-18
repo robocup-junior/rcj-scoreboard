@@ -3,7 +3,6 @@ join links, enquiries and the volunteer's own pages."""
 
 from __future__ import annotations
 
-from core.people.approval_models import ApprovalMode
 from core.roles import ROLES, Cap
 from core.tests.access_matrix_declarations.vocabulary import (
     G_JOIN_CODE,
@@ -15,6 +14,7 @@ from core.tests.access_matrix_declarations.vocabulary import (
     Outcome,
     Rule,
     holds,
+    junior_exec,
 )
 
 CAPABILITIES = {
@@ -106,16 +106,11 @@ _APPLICATION_APPROVER = Rule(
 )
 
 
-def _junior_exec(c, w):
-    """A junior execs group counts only in international mode (``core.people.role_edit``)."""
-    return c.junior_exec and w.tournament.approval_mode == ApprovalMode.INTERNATIONAL
-
-
 def _manages_some_sport(c, w):
     return (
         c.everything
         or any(holds(c, Cap.VOLUNTEERS_MANAGE, sp) for sp in (SOCCER, RESCUE, ONSTAGE))
-        or _junior_exec(c, w)
+        or junior_exec(c, w)
     )
 
 
@@ -124,7 +119,7 @@ def _manages_role_sport(c, w):
     return (
         c.everything
         or (bool(sport) and holds(c, Cap.VOLUNTEERS_MANAGE, sport))
-        or _junior_exec(c, w)
+        or junior_exec(c, w)
     )
 
 

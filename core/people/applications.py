@@ -472,7 +472,18 @@ def add_role_picks(user, tournament, people, kinds) -> list[Person]:
 
 
 #: The application fields a volunteer fills in besides names and wishes, stored as sent.
-DETAILS = ("gender", "age", "english_proficiency", "tshirt_size", "languages", "application_note")
+DETAILS = (
+    "gender",
+    "age",
+    "english_proficiency",
+    "tshirt_size",
+    "languages",
+    "dietary",
+    "dietary_note",
+    "registration_support",
+    "symposium_attending",
+    "application_note",
+)
 
 
 def applications_closed(tournament, now=None) -> bool:

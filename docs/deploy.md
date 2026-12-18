@@ -173,6 +173,27 @@ Some of the release notes below say a change lives in core `0001_initial` until 
 That was the old practice. Now a PR with model changes adds one new migration per app, and migrations on `main`
 stay as they are (AGENTS.md § Migrations).
 
+## Notes for the Cvent registration release (Prehistoriq shape 7)
+
+This release tracks where an accepted volunteer of an international tournament stands with their
+RoboCup registration in Cvent, one registration case per volunteer. Migration core
+`0011_registration` adds the `core_registrationcase` table and two columns on `core_person`
+(`registration_support`, `symposium_attending`). Both columns default to false in the database,
+so code that does not know them can still add people.
+
+Before running the previous application on PostgreSQL, apply `0012_registration_delete` and
+`0013_archive_registration` with the new image. The latter clears symposium attendance for
+volunteers without retention consent in existing archives and when older workers archive.
+It keeps registration cases and requests for registration support.
+Leave the schema and migration history in place. Do not drop the registration
+table or the two answers. The previous application ignores them, and they will be available
+again when you redeploy. Keep the migration files and models in a roll-forward revert PR.
+
+Deleting a volunteer or tournament also deletes the corresponding cases, even from the previous
+application. Deleting a staff account clears its name from the case without deleting the case.
+These database rules are PostgreSQL-only. Do not run mixed releases on SQLite. A rollback cannot
+recall a registration email or a CSV already shared.
+
 ## Notes for the backups release (#644)
 
 A tournament can set the date its five-minute backups start (`Tournament.goes_live_on`). Until the
@@ -554,6 +575,27 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   UPDATE core_enquiry SET assignee_id = unassigned_from_id
   WHERE assignee_id IS NULL AND unassigned_from_id IS NOT NULL;
   ```
+
+## Notes for the On site release (#722)
+
+Let `manage.py migrate` finish core `0010_onsite` and `0011_archive_diet` before starting
+workers that collect dietary requirements. The web container does this at startup. If `0010`
+already ran, apply `0011` before archiving more tournaments.
+
+When a host archives a tournament from the Archive page or Django admin, the database clears
+any dietary choices and notes that an older worker missed. Volunteers who ticked "Retain my
+data" keep their answers. Current workers log the changes in Activity with the values hidden.
+Older workers do not log the fields that the database clears. They also omit volunteers with
+only dietary data from the count, but the database still clears those answers.
+
+For tournaments already archived, `0011` clears any remaining dietary answers from volunteers
+who did not tick "Retain my data". Activity records the count for each affected tournament.
+There is no need to reopen them.
+
+If you roll back to the previous application, leave both migrations in place. Reversing
+`0011` removes the database trigger. Do not let older workers archive tournaments on `0010`
+alone. Reversing `0010` drops all dietary data, check-in points, check-ins and voucher records.
+Neither rollback nor unarchiving restores cleared answers.
 
 ## Prometheus metrics
 

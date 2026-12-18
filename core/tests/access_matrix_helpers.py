@@ -385,7 +385,10 @@ def _screens(tournament, leagues) -> dict:
 
 
 def build_world(public: bool) -> World:
-    tournament = TournamentFactory(is_public=public)
+    # On site on, so its desk, points and catering pages are linked and crawled.
+    tournament = TournamentFactory(
+        is_public=public, checkin_enabled=True, vouchers_enabled=True, asks_dietary=True
+    )
     JoinLink.create_for(tournament)  # for the root-mounted /join/<code>/ route
     so = LeagueFactory(tournament=tournament, abbrev="SO", league_type=League.Type.SOCCER)
     rl = LeagueFactory(tournament=tournament, abbrev="RL", league_type=League.Type.RESCUE)
