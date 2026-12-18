@@ -1,0 +1,4 @@
+{# The Line map builder's tabs: Map (the editor) and Tile set (the stage's tiles). Plain links: the builder's scripts are not swapped in place. ``builder_tabs`` is ``core.web.ui.tab_list`` of the two. #}
+<nav class="page-tabs mb-3" aria-label="Map builder">
+  {% for tab in builder_tabs %}<a class="page-tab{% if tab.active %} active{% endif %}" href="{{ tab.url }}"{% if tab.active %} aria-current="page"{% endif %}>{{ tab.label }}</a>{% endfor %}
+</nav>

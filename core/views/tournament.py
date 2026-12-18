@@ -26,6 +26,7 @@ from core.mixins import (
     archived_response,
 )
 from core.models import (
+    League,
     NotificationSettings,
     Team,
     Tournament,
@@ -89,15 +90,34 @@ from core.web.landing import (
     tournament_status,
 )
 from core.web.nav import NextUrlMixin
-from core.web.saved_filters import FilterSpec, filter_bar_context, resolve_filters
+from core.web.picklists import league_filter_groups
+from core.web.saved_filters import (
+    FilterSpec,
+    filter_bar_context,
+    multi_cleaner,
+    resolve_filters,
+)
+from core.web.widgets import league_label
 
 #: How many upcoming calendar items the staff dashboard lists.
 NEXT_EVENTS = 5
-#: The dashboard's to-do filter (``?todo=``, one of ``core.people.todo.CATEGORIES``).
-TODO_FILTER = FilterSpec(
-    key="dashboard_todo",
-    fields={"todo": lambda raw: raw if raw in dict(volunteer_todo.CATEGORIES) else None},
-)
+#: The League filter's row for the to-dos of the whole tournament.
+NO_LEAGUE = "none"
+
+
+def todo_filter_spec(leagues) -> FilterSpec:
+    """The dashboard's to-do filter, saved per user: ``?todo=`` (one of
+    ``core.people.todo.CATEGORIES``), ``?league=`` (ids of ``leagues``, or :data:`NO_LEAGUE`)
+    and ``?wide=off`` (the tournament-wide to-dos hidden)."""
+    return FilterSpec(
+        key="dashboard_todo",
+        fields={
+            "todo": lambda raw: raw if raw in dict(volunteer_todo.CATEGORIES) else None,
+            "league": multi_cleaner({NO_LEAGUE, *(str(league.pk) for league in leagues)}),
+            "wide": lambda raw: raw if raw == "off" else None,
+        },
+        multi=frozenset({"league"}),
+    )
 
 
 class HomeView(TemplateView):
@@ -207,8 +227,8 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             )
             if user.is_authenticated:
                 ctx["my_tasks"] = self._my_tasks()
-        ctx["todo_groups"], ctx["todo_filter"] = (
-            self._todo_groups() if self.has_staff_role else ([], None)
+        ctx["todo_panel"], ctx["todo_filter"] = (
+            self._todo_panel() if self.has_staff_role else (None, None)
         )
         if not public_view:
             manage = (
@@ -330,77 +350,96 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         ).exists()
         return tasks
 
-    def _todo_groups(self):
-        """Per league: what is left, what is done and what was dismissed (#386), and the
-        category filter (:data:`TODO_FILTER`: only those of ``core.people.todo``'s items, saved per
-        user), which shows while the viewer has such an item or it is on.
+    def _todo_panel(self):
+        """Every league's to-dos in one list: what is left, what is done and what was dismissed
+        (#386), each row tagged with the leagues it counts for; and its filter
+        (:func:`todo_filter_spec`, saved per user).
 
-        Leaves the dashboard only when every item of every league is done.
+        The League filter offers the leagues whose to-dos the viewer sees or which they hold a
+        capability in (OnStage has no to-dos of its own), and "No league" for the to-dos of the
+        whole tournament; ticking none means every league. A row of the whole tournament shows
+        while the "Show tournament-wide to-dos" switch is on ("No league" turns it on); a row of
+        leagues while no league is ticked or one of its leagues is. "All volunteer to-dos"
+        (``?todo=volunteers``) shows every volunteer to-do, whatever the League filter and the
+        switch say.
+
+        The list leaves the dashboard when every item is done and no filter is on.
         """
         todo_ctx = TodoContext.load(self.tournament, staff=self.staff, user=self.request.user)
         started = todo_ctx.now >= todo_ctx.event_start
         grouped = tournament_todo(self.tournament, staff=self.staff, ctx=todo_ctx)
-        state = resolve_filters(self.request, self.tournament, TODO_FILTER)
+        items = [item for league_items in grouped.values() for item in league_items]
+        visible = visible_items(items, self.staff)
+        tagged = {pk for item in visible for pk in item.league_ids}
+        offered = [
+            league
+            for league in todo_ctx.leagues
+            if league.league_type != League.Type.ONSTAGE
+            and (league.pk in tagged or self.staff.caps(league))
+        ]
+        spec = todo_filter_spec(offered)
+        state = resolve_filters(self.request, self.tournament, spec)
+        ticked = set(state.values.get("league", []))
+        if NO_LEAGUE in ticked:  # "No league" shows the tournament's to-dos: the switch is on
+            state.values.pop("wide", None)
+            state.raw.pop("wide", None)
+        wide_on = "wide" not in state.values
         only = state.values.get("todo", "")
+        if only:
+            items = [item for item in items if volunteer_todo.in_category(item, only)]
+        if (ticked or not wide_on) and only != volunteer_todo.ALL:
+            pks = {int(pk) for pk in ticked - {NO_LEAGUE}}
+            items = [
+                item
+                for item in items
+                if (wide_on if item.tournament_wide else not ticked or item.league_ids & pks)
+            ]
+        panel = build_panel(
+            items,
+            staff=self.staff,
+            now=todo_ctx.now,
+            started=started,
+            read_only=self.tournament.is_archived,
+        )
         labels = dict(volunteer_todo.CATEGORIES)
         todo_filter = {
             "value": only,
             "label": labels.get(only, ""),
             "choices": [("", "All to-dos"), *volunteer_todo.CATEGORIES],
-            "show": only
-            or any(
-                volunteer_todo.is_volunteer_item(item)
-                for items in grouped.values()
-                for item in items
-            ),
+            # The Show control, while the viewer has a volunteer to-do or it is on.
+            "categories": bool(only)
+            or any(volunteer_todo.is_volunteer_item(item) for item in visible),
+            "league_choices": [(NO_LEAGUE, "No league"), *league_filter_groups(offered)],
+            "league_selected": state.values.get("league", []),
+            "wide_on": wide_on,
+            # "All volunteer to-dos" passes over the League filter and the switch: say so.
+            "every_note": only == volunteer_todo.ALL and bool(ticked or not wide_on),
         }
-        total = sum(
-            len(split_by_state(visible_items(items, self.staff))[State.OPEN])
-            for items in grouped.values()
-        )
-        if only:
-            grouped = {
-                league: [item for item in items if volunteer_todo.in_category(item, only)]
-                for league, items in grouped.items()
-            }
-        groups = []
-        for league, items in grouped.items():
-            panel = build_panel(
-                items,
-                staff=self.staff,
-                now=todo_ctx.now,
-                started=started,
-                read_only=self.tournament.is_archived,
-            )
-            if not panel.empty:
-                label = league.name if league else "Whole tournament"
-                groups.append(
-                    {
-                        "key": league.abbrev if league else "tournament",
-                        "card_id": f"todo-{league.abbrev if league else 'tournament'}",
-                        # Open while something is needed from the viewer, folded otherwise.
-                        "collapsed": not panel.needed_count,
-                        "label": label,
-                        "abbrev": league.abbrev if league else "",
-                        "tournament_wide": league is None,
-                        "panel": panel,
-                    }
-                )
         todo_filter |= filter_bar_context(
-            TODO_FILTER,
+            spec,
             state,
-            shown=sum(group["panel"].open_count for group in groups),
-            total=total,
+            shown=panel.open_count,
+            total=len(split_by_state(visible)[State.OPEN]),
             noun="open to-do",
-            choices=(("todo", "Show", labels),),
+            league_field="",
+            choices=(
+                (
+                    "league",
+                    "League",
+                    {
+                        NO_LEAGUE: "No league",
+                        **{str(league.pk): league_label(league) for league in offered},
+                    },
+                ),
+                ("wide", "Whole tournament", {"off": "hidden"}),
+                ("todo", "Show", labels),
+            ),
         )
-        if all(group["panel"].all_done for group in groups):
-            return [], todo_filter
-        # A group with nothing open must not claim "Everything is done" while another has tasks.
-        total_open = sum(group["panel"].open_count for group in groups)
-        for group in groups:
-            group["others_open"] = total_open - group["panel"].open_count
-        return groups, todo_filter
+        if (panel.empty or panel.all_done) and not state.values:
+            return None, todo_filter
+        # The card is open while something is needed from the viewer or a filter is on.
+        todo_filter["collapsed"] = not panel.needed_count and not state.values
+        return panel, todo_filter
 
     def staff_notify_toggle(self):
         """The own schedule-email switch for a staff or volunteer account that can run team

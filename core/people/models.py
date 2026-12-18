@@ -511,13 +511,18 @@ class Person(models.Model):
         related_name="+",
     )
     decided_at = models.DateTimeField(null=True, blank=True)
+    # db_default on the NOT NULL columns 0007 adds: the previous release leaves them out of its
+    # INSERT while a revert is deployed (docs/deploy.md).
     applied_late = models.BooleanField(
-        default=False, help_text="Applied after the tournament's application close date."
+        default=False,
+        db_default=False,
+        help_text="Applied after the tournament's application close date.",
     )
     held_side = models.CharField(
         max_length=13,
         blank=True,
         default="",
+        db_default="",
         choices=Side.choices,
         help_text="The side that approved this person, while they are Held.",
     )
@@ -528,6 +533,7 @@ class Person(models.Model):
         max_length=13,
         blank=True,
         default="",
+        db_default="",
         choices=Side.choices,
         help_text="The side that vetoed this person; empty for a regular-mode veto.",
     )
@@ -596,10 +602,14 @@ class Person(models.Model):
         """The tournament's leagues by case-folded name (``share_leagues`` fills it for a list)."""
         return {league.name.casefold(): league for league in self.tournament.leagues.all()}
 
-    def wish_leagues(self, role_name: str | None = None) -> list:
+    def wish_leagues(self, role_name: str | None = None, *, wishes=None) -> list:
         """The tournament's leagues their wishes name, best ranked first (only the wishes for
-        ``role_name`` if given). A league name that no longer exists is skipped."""
-        wishes = sorted(self.preferred_roles or [], key=lambda wish: wish["rank"])
+        ``role_name`` if given). A league name that no longer exists is skipped. ``wishes``
+        reads that list instead of their current wishes (the copy taken when they were accepted,
+        ``application_decided["wishes"]``)."""
+        if wishes is None:
+            wishes = self.preferred_roles
+        wishes = sorted(wishes or [], key=lambda wish: wish["rank"])
         names = [
             wish["league"].strip().casefold()
             for wish in wishes
@@ -616,13 +626,16 @@ class Person(models.Model):
         belong to a sport (``share_leagues`` fills it for a list)."""
         return _role_sports(self.tournament)
 
-    def wished_sports(self) -> set[str]:
+    def wished_sports(self, *, wishes=None) -> set[str]:
         """The sports their application is for: those of the leagues their wishes name, of the
         roles of no league their wishes name (a Referee wish: soccer) and of their join link's
         disciplines. Empty when it names none: then any sport's committee decides it if it has
-        no wishes, the organizers alone if it wishes only for roles of no sport (Ruling AM)."""
-        sports = {league.league_type for league in self.wish_leagues()}
-        for wish in self.preferred_roles or []:
+        no wishes, the organizers alone if it wishes only for roles of no sport (Ruling AM).
+        ``wishes`` as in :meth:`wish_leagues`."""
+        if wishes is None:
+            wishes = self.preferred_roles
+        sports = {league.league_type for league in self.wish_leagues(wishes=wishes)}
+        for wish in wishes or []:
             if wish["league"]:
                 continue
             name = wish["role_name"]

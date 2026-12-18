@@ -41,9 +41,9 @@ def run_timed_work(tournament, now) -> None:
     the digest no longer counts them. The digest day is stamped only when a digest was queued,
     so the activity log records only days one went out, and an application that arrives later
     on a quiet day still gets one."""
-    for decision, roles in expire_holds(tournament, now):
-        for n, mail in enumerate(acceptance_mails(decision.person, roles)):
-            mail.dedupe_key = f"hold-expired:{decision.pk}:{n}"
+    for outcome in expire_holds(tournament, now):
+        for n, mail in enumerate(acceptance_mails(outcome.person, outcome.newly)):
+            mail.dedupe_key = f"hold-expired:{outcome.decision.pk}:{n}"
             queue(mail)
     settle_changes(tournament, now)
     today = timezone.localdate(now, timezone=tournament_tz(tournament))

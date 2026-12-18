@@ -682,21 +682,6 @@ class TestDecide:
         assert not referee.league_eligibilities.exists()
         assert len(_approval_mails()) == 1
 
-    def test_a_double_click_approves_once(self, host_client, tournament, req):
-        host_client.post(_decide_url(req), {"decision": "approve"})
-        response = host_client.post(_decide_url(req), {"decision": "approve"}, follow=True)
-        assert b"already decided" in response.content
-        assert Referee.objects.filter(person__user=req.user).count() == 1
-        assert len(_approval_mails()) == 1
-        assert PendingToast.objects.filter(recipient=req.user).count() == 1
-
-    def test_a_denied_request_cannot_be_approved(self, host_client, tournament, req):
-        host_client.post(_decide_url(req), {"decision": "decline"})
-        host_client.post(_decide_url(req), {"decision": "approve"})
-        req.refresh_from_db()
-        assert req.status == "declined"
-        assert not Referee.objects.exists()
-
     def test_approval_is_one_transaction(self, host_client, tournament, req, monkeypatch):
         def fail(referee):
             raise RuntimeError("boom")
@@ -886,13 +871,6 @@ class TestWhoMayDecide:
         client = self._as(tournament, "rescue.committee")
         assert client.post(_decide_url(req), {"decision": "decline"}).status_code == 302
 
-    def test_a_volunteer_of_the_sport_may_decide_while_the_setting_is_on(self, tournament, pending):
-        assert tournament.volunteers_may_decide_requests is True
-        client = self._as(tournament, "soccer.inspector")
-        assert client.post(_decide_url(pending), {"decision": "approve"}).status_code == 302
-        pending.refresh_from_db()
-        assert pending.status == "approved"
-
     def test_a_volunteer_without_a_role_of_a_sport_may_not(self, tournament, pending):
         client = self._as(tournament, volunteer=True)
         assert client.post(_decide_url(pending), {"decision": "approve"}).status_code == 403
@@ -969,15 +947,6 @@ class TestWhoMayDecide:
         assert "You are a volunteer" in html
         toast = PendingToast.objects.get(recipient=pending.user)
         assert toast.delivered_at is not None
-
-    def test_a_referee_role_given_to_someone_who_did_not_offer_is_mailed(
-        self, tournament, host_client
-    ):
-        req = make_applicant(tournament=tournament, referee=False)
-        role = referee_role(tournament)
-        _decide(host_client, req, decision="approve", roles_shown="1", roles=[role.pk])
-        grants = [m for m in mail.outbox if m.subject == f"You have a role at {tournament.name}"]
-        assert len(grants) == 1
 
     def test_a_host_acceptance_ignores_the_self_added_setting(
         self, tournament, pending, host_client

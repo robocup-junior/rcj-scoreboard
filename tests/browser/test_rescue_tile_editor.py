@@ -17,8 +17,6 @@ from core.tests.factories import UserFactory
 from rescue.maps.tile_library import library
 from rescue.models import RescueTileDesign
 
-from .conftest import open_picklist
-
 
 def _sign_in(context, live_server):
     client = Client()
@@ -306,7 +304,7 @@ def test_the_problems_list_follows_the_role_of_the_tile(page, context, live_serv
     expect(page.locator("[data-problems] li")).to_have_count(0)
 
 
-def test_ticking_tiles_shows_the_bulk_bar_and_set_rule_sets_replaces_them(
+def test_ticking_tiles_shows_the_bulk_bar_and_add_label_labels_them_at_once(
     page, context, live_server
 ):
     _sign_in(context, live_server)
@@ -319,15 +317,10 @@ def test_ticking_tiles_shows_the_bulk_bar_and_set_rule_sets_replaces_them(
     page.get_by_label(f"Tick {second.name}", exact=True).check()
     expect(bar).to_be_visible()
     expect(bar.locator("[data-bulk-count]")).to_have_text("2 selected")
-    bar.get_by_role("button", name="Set rule sets").click()
-    dialog = page.locator("#tiles-rule-sets")
-    expect(dialog).to_be_visible()
-    open_picklist(dialog, 'input[name="rule_sets"]')
-    dialog.get_by_label("Rescue Line Entry 2026").check()
-    dialog.get_by_role("heading").click()  # closes the open list
-    dialog.get_by_text("Replace", exact=True).click()
-    dialog.get_by_role("button", name="Set rule sets").click()
+    bar.get_by_label("Label for the ticked tiles").fill("Mine")
+    bar.get_by_role("button", name="Add label").click()
     page.wait_for_url("**/rescue-line-tiles/")
-    names = lambda tile: {r.name for r in tile.rule_sets.all()}  # noqa: E731
-    assert names(first) == names(second) == {"Rescue Line Entry 2026"}
-    assert names(untouched) == {"Rescue Line 2026", "Rescue Line Entry 2026"}
+    for tile in (first, second, untouched):
+        tile.refresh_from_db()
+    assert first.labels[-1] == second.labels[-1] == "Mine"
+    assert "Mine" not in untouched.labels

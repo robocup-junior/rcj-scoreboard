@@ -91,7 +91,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name="tournament",
             name="todo_applications_days",
-            field=models.PositiveSmallIntegerField(blank=True, default=3, null=True),
+            field=models.PositiveSmallIntegerField(blank=True, db_default=3, default=3, null=True),
         ),
         migrations.AddField(
             model_name="tournament",
@@ -101,7 +101,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name="tournament",
             name="todo_changes_days",
-            field=models.PositiveSmallIntegerField(blank=True, default=7, null=True),
+            field=models.PositiveSmallIntegerField(blank=True, db_default=7, default=7, null=True),
         ),
         migrations.AddField(
             model_name="tournament",
@@ -111,7 +111,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name="tournament",
             name="todo_enquiries_days",
-            field=models.PositiveSmallIntegerField(blank=True, default=2, null=True),
+            field=models.PositiveSmallIntegerField(blank=True, db_default=2, default=2, null=True),
         ),
         migrations.AddField(
             model_name="tournament",
@@ -121,7 +121,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name="tournament",
             name="todo_notices_days",
-            field=models.PositiveSmallIntegerField(blank=True, default=2, null=True),
+            field=models.PositiveSmallIntegerField(blank=True, db_default=2, default=2, null=True),
         ),
         migrations.AddField(
             model_name="tournament",
@@ -131,7 +131,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name="tournament",
             name="todo_retractions_days",
-            field=models.PositiveSmallIntegerField(blank=True, default=7, null=True),
+            field=models.PositiveSmallIntegerField(blank=True, db_default=7, default=7, null=True),
         ),
         migrations.RunPython(date_earlier_assignments, migrations.RunPython.noop),
     ]

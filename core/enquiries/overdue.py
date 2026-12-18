@@ -46,7 +46,7 @@ def release_overdue_assignments(tournament, now) -> int:
                 enquiry,
                 None,
                 f"No longer assigned to {holder.get_full_name() or holder.email}: the reply was "
-                f"due {local:%a} {local.day} {local:%b}, {local:%H:%M}. Anyone who sees this "
+                f"due {local:%a} {local.day} {local:%b}, {local:%H:%M %Z}. Anyone who sees this "
                 "enquiry may answer it.",
             )
         released += 1

@@ -10,6 +10,8 @@
 .todo-row.todo-muted .todo-title { color: var(--mute, #6b6b6b); }
 .todo-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
 .todo-labels { display: inline-flex; gap: 4px; }
+/* The dashboard's league tags (RM, Soccer, Whole tournament) before the Needed pill. */
+.todo-league-tag { font-variant-numeric: tabular-nums; }
 .todo-title { font-weight: 500; overflow-wrap: anywhere; }
 /* The shared clash notice (components/clash_notice.html) stands in for the title. */
 .todo-main .clash-notice { margin: 0; flex: 1 1 auto; }
