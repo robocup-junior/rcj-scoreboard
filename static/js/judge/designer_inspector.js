@@ -149,7 +149,7 @@
     out += field("Label", "jd-chip-label", '<input class="form-control" id="jd-chip-label" data-f="chip-label" data-c="' + esc(c.id) + '" value="' + esc(c.label) + '" maxlength="200">');
     out += field("Linked to", "jd-chip-link", '<select class="form-select" id="jd-chip-link" data-f="chip-link" data-c="' + esc(c.id) + '">' + linkOptions("chip", c.link, { notLinked: true }) + "</select>",
       choice ? esc(choice.label) + (choice.note ? " · " + esc(choice.note) : "") : "Not linked: taps on this chip fill nothing.");
-    out += '<p><a href="' + esc(M.state().data.urls.elements) + '">This stage's element types are made in the map builder →</a></p>';
+    out += '<p><a href="' + esc(M.state().data.urls.elements) + '">This stage\'s element types are made in the map builder →</a></p>';
     return out;
   }
 

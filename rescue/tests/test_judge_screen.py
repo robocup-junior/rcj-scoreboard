@@ -158,11 +158,12 @@ def test_a_stage_without_rules_has_no_screen():
 
 
 @pytest.mark.django_db
-def test_a_stage_is_offered_its_own_element_types_and_no_other_stages(settings):
+def test_a_stage_is_offered_its_own_element_types_and_no_other_stages():
     from rescue.elements import copies
     from rescue.models import RescueElementType
 
-    first, second = _run_stage(), _run_stage()
+    first = _run_stage()
+    second = _run_stage(tournament=first.league.tournament, league=first.league)
     mine = copies.rows(first).get(document__id="speedbump")
     RescueElementType.objects.filter(pk=mine.pk).delete()
     assert "speedbump" not in screen.targets_for(first).types
