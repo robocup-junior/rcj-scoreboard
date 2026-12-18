@@ -541,7 +541,8 @@ pytest once with `--create-db`.
   models writes it. The `migrate` that `scripts/start-web.sh` runs at container start applies
   it before gunicorn starts. It deletes the skip notes, the change and assignment times and the
   tournaments' response times. The old code also runs before that migration, while the deploy
-  runs: the skip note has a database default, so its inserts still work.
+  runs: the skip note and the response times in days have database defaults, so its inserts
+  still work and its new tournaments get the usual response times.
 - **Assignees:** the drop also deletes who the scheduled job took an overdue enquiry from. To
   give the enquiries nobody has claimed since back to that person, run this in `psql` with
   writes paused, before the revert is deployed:
