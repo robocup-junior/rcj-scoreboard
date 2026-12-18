@@ -266,6 +266,25 @@ def test_the_loc_without_mail_rights_writes_to_a_group_of_volunteers_but_saves_n
     assert not Mailing.objects.filter(status=Mailing.Status.DRAFT).exists()
 
 
+def test_the_loc_s_message_is_sent_and_logged_like_any_other(tour, host_client):
+    user = _in_group(tour, Side.LOCAL)
+    volunteer = _accepted(tour)
+
+    signed_in(user).post(_url(tour, "mail_compose"), _to_volunteers(volunteer.pk))
+
+    sent = OutboundEmail.objects.get(to_email=volunteer.email)
+    assert (sent.status, sent.kind, sent.mailing.status, sent.mailing.created_by) == (
+        OutboundEmail.Status.SENT,
+        OutboundEmail.Kind.COMPOSE,
+        Mailing.Status.SENT,
+        user,
+    )
+    log = host_client.get(_url(tour, "mail_outgoing"), {"earlier": "1"}).context["past"]
+    assert [(row.to, row.subject) for row in log if row.key == f"mail-{sent.pk}"] == [
+        ([volunteer.email], "Your bed")
+    ]
+
+
 def test_the_loc_without_mail_rights_neither_opens_nor_sends_a_draft(tour):
     user = _in_group(tour, Side.LOCAL)
     loc, volunteer = signed_in(user), _accepted(tour)

@@ -105,9 +105,12 @@ class Role(models.Model):
         related_name="roles",
         help_text="The beds its volunteers sleep in (Accommodation); empty: the default block.",
     )
+    # db_default: code that doesn't know this column (the previous release) can still add roles
+    # (docs/deploy.md).
     beds_loc_only = models.BooleanField(
         "LOC confirms beds alone",
         default=False,
+        db_default=False,
         help_text="International approval mode only. Off: a bed of this role's volunteers needs "
         "the LOC and the international side, in either order. On: the LOC's confirmation alone "
         "is final.",
