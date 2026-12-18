@@ -1,8 +1,9 @@
 /*
  * The palette: every element type available to the map (its own and the rest of `environment.library`),
  * grouped, as chips to arm (the number keys pick the n-th chip); arming one the map does not hold yet
- * embeds a copy of it (with its source and hash) first. For a Line map also the tile designs of the
- * chosen tile set. The "Element groups" pick list hides the groups that are not ticked; the hidden
+ * embeds a copy of it (with its source and hash) first. For a Line map also the tile designs, filtered
+ * by the "Labels" pick list (it starts on `environment.tileLabels`; a design with none of the ticked
+ * labels is left out, and with nothing ticked every design is offered). The "Element groups" pick list hides the groups that are not ticked; the hidden
  * names are kept in this browser per map kind (localStorage), so a new group shows up by default.
  *
  * Browser: window.RCJEditor.palette.
@@ -127,8 +128,9 @@
       if (!designs) return;
       designs.replaceChildren();
       const palette = ed.env.palette || {};
-      const ids = Object.keys(palette).filter((k) => !ed.env.tileSet || ed.env.tileSet === "all" || palette[k].tagged !== false);
-      if (!ids.length) designs.appendChild(el("p", { class: "muted" }, ed.env.public ? "This site's tile library has no tiles yet." : "No tile designs in this tile set. Draw some in the tile library."));
+      const wanted = ed.env.tileLabels || [];
+      const ids = Object.keys(palette).filter((k) => !wanted.length || (palette[k].labels || []).some((l) => wanted.includes(l)));
+      if (!ids.length) designs.appendChild(el("p", { class: "muted" }, ed.env.public ? "No tile has these labels." : "No tile of this stage has these labels. The Tile set tab copies them from the site library."));
       ids.forEach((id, i) => {
         const d = palette[id];
         const b = el("button", { type: "button", class: "btn med-chip med-design-chip", "data-design": id, "aria-pressed": String(ed.armedDesign === id), title: d.name });
@@ -139,7 +141,10 @@
         b.appendChild(label);
         if (ed.env.notes && ed.env.notes[id]) b.appendChild(el("span", { class: "pill warn", title: ed.env.notes[id].join("; ") }, "!"));
         if (i < 9 && ed.tool === "tile") b.appendChild(el("kbd", {}, String(i + 1)));
-        b.addEventListener("click", () => ed.armDesign(id));
+        b.addEventListener("click", () => {
+          ed.armDesign(id);
+          if (ed.env.notes && ed.env.notes[id]) ed.say(ed.env.notes[id].join("; "), true);
+        });
         designs.appendChild(b);
       });
     }
@@ -155,29 +160,17 @@
       if (designsBox) designsBox.hidden = !tile;
     }
 
-    // The tile set (Line): which designs the palette offers.
-    const setBox = page.querySelector("[data-tile-set]");
-    if (setBox) {
-      setBox.addEventListener("picklist:change", (ev) => {
-        const id = (ev.detail.values || [])[0];
-        if (!id || id === ed.env.tileSet) return;
-        ed.env.tileSet = id;
-        ed.edit("tile set", (d) => { d.tile_set.id = id; });
+    // The label filter (Line): which designs the palette offers. It is not part of the map.
+    const labelBox = page.querySelector("[data-tile-labels]");
+    if (labelBox) {
+      labelBox.addEventListener("picklist:change", (ev) => {
+        ed.env.tileLabels = ev.detail.values || [];
         renderDesigns();
       });
     }
 
-    // An undo or redo can bring another tile set back: the pick list and the designs follow the document.
-    function syncTileSet() {
-      const id = ed.doc.tile_set && ed.doc.tile_set.id;
-      if (!setBox || !id || id === ed.env.tileSet) return;
-      ed.env.tileSet = id;
-      const list = setBox.querySelector("[data-picklist]");
-      if (list && list.picklist) list.picklist.set([id]);
-    }
-
     ["change", "tool"].forEach((n) => ed.on(n, (label) => {
-      if (n === "change") { if (label === "history") syncTileSet(); render(); }
+      if (n === "change") render();
       sync();
     }));
     render();

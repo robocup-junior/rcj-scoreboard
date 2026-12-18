@@ -233,7 +233,6 @@ def decidable_applications(user, tournament, staff, people) -> list[Person]:
         person.note_unread = note_unread(person)
         person.updated = person.wishes_changed or person.referee_updated or person.note_unread
         person.awaits_decision = person.status in WAITING
-        person.may_veto = kinds[person.pk] != PEER  # a peer approves and never vetoes
     add_role_picks(user, tournament, [person for person in people if person.awaits_decision], kinds)
     return people
 
@@ -251,13 +250,14 @@ def decidable_requests(user, tournament, staff) -> list[Person]:
 def liftable_vetoes(user, tournament, staff) -> list[Person]:
     """The rejected applications whose veto ``user`` may lift as a member of an approval group,
     oldest first: in the international mode those their group's side vetoed, in the regular mode
-    every one. The dashboard lists them; a group member opens no applications list."""
+    every one. The dashboard lists them; a group member opens no applications list. Each gets
+    ``can_lift`` for ``templates/people/_approval_actions.html``."""
     groups = group_sides(user, tournament)
     if not groups:
         return []
     now = timezone.now()
     rejected = tournament.people.filter(status=Person.Status.DECLINED, applied_at__isnull=False)
-    return [
+    liftable = [
         person
         for person in rejected.order_by("applied_at", "id")
         if may_move(
@@ -270,6 +270,9 @@ def liftable_vetoes(user, tournament, staff) -> list[Person]:
             groups=lambda: groups,
         )
     ]
+    for person in liftable:
+        person.can_lift = True
+    return liftable
 
 
 def offered_roles(user, tournament, kind, applicant=None) -> list[Role]:

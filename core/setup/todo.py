@@ -90,6 +90,41 @@ class TodoItem:
     tz: tzinfo = field(default=UTC, compare=False, repr=False)
     #: A schedule clash notice the row shows instead of its title (``components/clash_notice.html``).
     notice: object | None = field(default=None, compare=False, repr=False)
+    #: The leagues an item of no league counts for (a volunteer to-do: the leagues the
+    #: application wishes for), in tournament order, every league of ``sports`` included.
+    #: ``league`` stays None, so who sees, does and dismisses it is unchanged.
+    leagues: tuple[League, ...] = field(default=(), compare=False, repr=False)
+    #: The sports such an item names without one of their leagues (a Referee wish: soccer).
+    sports: tuple[str, ...] = field(default=(), compare=False, repr=False)
+
+    @property
+    def tournament_wide(self) -> bool:
+        """It counts for no league: the dashboard's "Whole tournament" rows."""
+        return self.league is None and not self.leagues
+
+    @property
+    def league_ids(self) -> set[int]:
+        """The ids of the leagues it counts for: the dashboard's League filter matches them."""
+        if self.league is not None:
+            return {self.league.pk}
+        return {league.pk for league in self.leagues}
+
+    @property
+    def tags(self) -> list[tuple[str, str]]:
+        """The row's league tags as ``(text, title)``: the league's code (its name on hover),
+        one per league it counts for, one naming each of its ``sports`` (instead of their
+        leagues); "Whole tournament" when it counts for no league."""
+        if self.league is not None:
+            return [(self.league.abbrev, self.league.name)]
+        tags = [
+            (league.abbrev, league.name)
+            for league in self.leagues
+            if league.league_type not in self.sports
+        ]
+        for sport in self.sports:
+            label = League.Type(sport).label
+            tags.append((label, f"Every {label} league"))
+        return tags or [("Whole tournament", "")]
 
     @property
     def state(self) -> str:

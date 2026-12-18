@@ -416,7 +416,13 @@ class VolunteerAccommodationForm(forms.Form):
         label="Note on the proof (optional)",
         help_text="For example the password of the link.",
     )
-    remove = forms.MultipleChoiceField(required=False, widget=forms.CheckboxSelectMultiple)
+    remove = forms.MultipleChoiceField(
+        required=False,
+        widget=forms.CheckboxSelectMultiple,
+        error_messages={
+            "invalid_choice": "The list of files has changed. Check the files and try again."
+        },
+    )
 
     def __init__(self, *args, tournament, request=None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -427,6 +433,10 @@ class VolunteerAccommodationForm(forms.Form):
         self.fields["files"].widget.attrs["accept"] = "application/pdf,image/*"
         localize_datetime_fields(self, tournament, "arrival_at", "departure_at")
         _style(self)
+
+    def clean_remove(self):
+        # A repeated checkbox value still deletes just one of this request's files.
+        return {int(pk) for pk in self.cleaned_data["remove"]}
 
     def clean_files(self):
         uploads = self.cleaned_data["files"]
@@ -464,7 +474,7 @@ class ConfirmForm(forms.Form):
     decision = forms.ChoiceField(
         label="Decision",
         choices=[
-            (APPROVE, "Approve: confirm the request as asked"),
+            (APPROVE, "Approve: confirm the current nights and block"),
             (CHANGE, "Approve with changes: edit the nights or the block, then confirm"),
             (REWORK, "Rework: send the request back to the volunteer with a note"),
         ],

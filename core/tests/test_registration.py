@@ -9,17 +9,20 @@ import re
 import pytest
 from django.contrib.messages import get_messages
 from django.core import mail
-from django.db import IntegrityError, connection
+from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
-from django.urls import reverse
+from django.test import RequestFactory
+from django.test.utils import CaptureQueriesContext
+from django.urls import resolve, reverse
 
 from core.forms.join import REGISTRATION_FIELDS
-from core.mail.models import MailTemplate
-from core.mail.volunteer_texts import ensure_volunteer_texts
+from core.mail.models import MailTemplate, OutboundEmail
+from core.mail.volunteer_texts import ensure_volunteer_texts, volunteer_mail_log
 from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, ApprovalMode, Side
 from core.people.checklist import checklist
 from core.people.cvent_export import HEADERS, cvent_league, person_league
 from core.people.models import Person
+from core.people.registration import mark_registered
 from core.people.registration_models import RegistrationCase
 from core.people.service import give_role
 from core.tests.factories import (
@@ -34,6 +37,7 @@ from core.tests.retract_helpers import signed_in
 from core.tests.volunteer_form_helpers import TICK, volunteer_url, wishes
 from core.tests.volunteer_form_helpers import clear_cache as clear_cache
 from core.tests.volunteer_form_helpers import volunteer as volunteer
+from core.web.context_processors import nav
 from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
@@ -226,13 +230,16 @@ def test_every_symposium_answer_is_counted(intl, tour):
     assert intl.get(_url(tour)).context["symposium"] == [both, only]
 
 
-def test_marking_registered_sends_the_saved_text_once(intl, intl_user, tour):
+def test_marking_registered_sends_the_saved_text_once(
+    intl, intl_user, tour, django_capture_on_commit_callbacks
+):
     text = ensure_volunteer_texts(tour)[MailTemplate.Purpose.CVENT_REGISTERED]
     text.subject = "In Cvent now"
     text.save()
     person = _accepted(tour, email="reg@example.test", registration_support=True)
 
-    intl.post(_url(tour), {"action": "registered", "person": person.pk})
+    with django_capture_on_commit_callbacks(execute=True):
+        intl.post(_url(tour), {"action": "registered", "person": person.pk})
     again = intl.post(_url(tour), {"action": "registered", "person": person.pk})
 
     assert [str(m) for m in get_messages(again.wsgi_request)][-1] == (
@@ -241,6 +248,53 @@ def test_marking_registered_sends_the_saved_text_once(intl, intl_user, tour):
     case = RegistrationCase.objects.get(person=person)
     assert (case.state, case.registered_by) == (State.REGISTERED, intl_user)
     assert [(m.to, m.subject) for m in mail.outbox] == [(["reg@example.test"], "In Cvent now")]
+
+
+def test_two_clicks_at_once_register_and_send_once(
+    intl_user, tour, django_capture_on_commit_callbacks
+):
+    """Both requests read the case as sent before either saved. The second, once it holds the
+    person's lock, reads the case again and sends nothing."""
+    person = _accepted(tour, email="twice@example.test", registration_support=True)
+    RegistrationCase.objects.create(person=person, state=State.SENT)
+    first, second = (
+        Person.objects.select_related("registration").get(pk=person.pk) for _ in range(2)
+    )
+    outcomes = []
+
+    with django_capture_on_commit_callbacks(execute=True):
+        changed = [mark_registered(copy, intl_user, outcomes.append) for copy in (first, second)]
+
+    assert changed == [True, False]
+    assert outcomes == [True]
+    assert [m.to for m in mail.outbox] == [["twice@example.test"]]
+
+
+def test_a_failed_registered_mail_can_be_sent_again_once(
+    intl, tour, monkeypatch, django_capture_on_commit_callbacks
+):
+    person = _accepted(tour, email="again@example.test", registration_support=True)
+
+    def down(backend, messages):
+        raise OSError("mail server down")
+
+    with monkeypatch.context() as broken, django_capture_on_commit_callbacks(execute=True):
+        broken.setattr("django.core.mail.backends.locmem.EmailBackend.send_messages", down)
+        intl.post(_url(tour), {"action": "registered", "person": person.pk})
+    assert 'value="resend"' in intl.get(_url(tour)).content.decode()
+
+    # The second click finds the first one's mail on its way and sends nothing.
+    with django_capture_on_commit_callbacks(execute=True):
+        intl.post(_url(tour), {"action": "resend", "person": person.pk})
+        intl.post(_url(tour), {"action": "resend", "person": person.pk})
+
+    assert [m.to for m in mail.outbox] == [["again@example.test"]]
+    # Both tries are in the e-mail send log, newest first.
+    assert [m.status for m in volunteer_mail_log(tour)] == [
+        OutboundEmail.Status.SENT,
+        OutboundEmail.Status.ERROR,
+    ]
+    assert 'value="resend"' not in intl.get(_url(tour)).content.decode()
 
 
 def test_only_someone_on_the_list_can_be_marked_registered(intl, tour):
@@ -343,6 +397,23 @@ def test_the_sidebar_links_the_page_for_the_international_side_only(intl, tour):
     assert "Everyone" in labels and "Cvent registration" not in labels
 
 
+def test_the_sidebar_asks_the_approval_groups_once(tour):
+    """A junior exec who is also an international approver: Roles and Cvent registration come
+    from one look at their groups."""
+    user = _in_group(tour, UserFactory(), ApprovalGroup.Kind.JUNIOR_EXECS)
+    _in_group(tour, user, ApprovalGroup.Kind.APPROVERS, Side.INTERNATIONAL)
+    path = _url(tour, "tournament:dashboard")
+    request = RequestFactory().get(path)
+    request.user, request.resolver_match = user, resolve(path)
+
+    with CaptureQueriesContext(connection) as queries:
+        shown = nav(request)["nav_people"]
+
+    assert [item["label"] for item in shown] == ["Roles", "Cvent registration"]
+    sql = [query["sql"] for query in queries.captured_queries]
+    assert sum('"core_approvalgroupmember"' in statement for statement in sql) == 1
+
+
 def _steps(tour, user):
     return {row["step"].key: row["state"] for row in checklist(tour, user)}
 
@@ -416,29 +487,26 @@ def test_a_join_link_keeps_an_accepted_volunteers_answers(client, auto):
     assert (person.registration_support, person.symposium_attending) == (True, True)
 
 
-@pytest.mark.django_db(transaction=True)
-def test_the_roll_forward_revert_lets_the_old_code_delete_a_person_with_a_case(tour):
-    """The way back is a migration that drops what ``0011_registration`` added (docs/deploy.md),
-    the same schema change as unapplying it. Before it, the old code, which does not know about
-    cases, cannot delete a person who has one: Django cascades in Python, and the foreign key in
-    the database has no ``ON DELETE``. After it, the delete goes through.
+@pytest.mark.skipif(connection.vendor != "postgresql", reason="Production PostgreSQL constraints")
+def test_previous_release_deletes_only_the_departing_volunteers_case(tour):
+    """Use the pre-registration collector. It knows neither the case nor its staff links."""
+    old = MigrationExecutor(connection).loader.project_state([("core", "0010_onsite")]).apps
+    staff = UserFactory()
+    leaving = _accepted(tour)
+    staying = _accepted(tour, registration_support=True, symposium_attending=True)
+    RegistrationCase.objects.create(person=leaving)
+    case = RegistrationCase.objects.create(
+        person=staying, state=State.REGISTERED, added_by=staff, sent_by=staff, registered_by=staff
+    )
 
-    Slow (real transactions, core migrated back and forth): it checks the schema on a database
-    with rows, as a deploy does."""
-    person = _accepted(tour)
-    RegistrationCase.objects.create(person=person)
-    latest = MigrationExecutor(connection).loader.graph.leaf_nodes("core")
-    before = [("core", "0010_onsite")]
+    old.get_model("core", "Person").objects.filter(pk=leaving.pk).delete()
+    old.get_model(staff._meta.label).objects.filter(pk=staff.pk).delete()
+    assert not RegistrationCase.objects.filter(person=leaving).exists()
+    case.refresh_from_db()
+    staying.refresh_from_db()
+    assert (case.added_by_id, case.sent_by_id, case.registered_by_id) == (None, None, None)
+    assert case.state == State.REGISTERED
+    assert staying.registration_support and staying.symposium_attending
 
-    def old_person():
-        apps = MigrationExecutor(connection).loader.project_state(before).apps
-        return apps.get_model("core", "Person").objects.filter(pk=person.pk)
-
-    with pytest.raises(IntegrityError):
-        old_person().delete()
-    try:
-        MigrationExecutor(connection).migrate(before)
-        old_person().delete()
-        assert not old_person().exists()
-    finally:
-        MigrationExecutor(connection).migrate(latest)
+    old.get_model("core", "Tournament").objects.filter(pk=tour.pk).delete()
+    assert not RegistrationCase.objects.filter(pk=case.pk).exists()

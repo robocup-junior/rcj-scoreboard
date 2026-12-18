@@ -190,24 +190,20 @@ the database, so code that does not know them can still add tournaments and role
 - **Mail:** a confirmed bed, or a change of its nights, sends its volunteer a mail, and the LOC
   can write to the volunteers from Mail. Going back does not take back a mail already sent:
   before going back, tell the volunteers with a confirmed bed whether it still holds.
-- **Going back:** roll forward (AGENTS.md § Migrations). A roll-forward PR restores the old code
-  and adds a core migration that drops the three tables and the new columns; `makemigrations
-  core` on the restored models writes it. The `migrate` that `scripts/start-web.sh` runs at
-  container start applies it before gunicorn starts. It deletes the blocks, the bed requests and
-  the proof rows, the tournaments' bed and availability-day settings, the roles' "LOC confirms
-  beds alone" and the block picked for roles and people. Do not deploy the old code without that
-  migration. The roll-forward PR keeps `proof_file_path` in
-  `core/people/accommodation_models.py`: 0013 names it as the proof files' `upload_to`, and
-  Django cannot load the migrations without it. Django deletes a person's bed request in Python
-  (`on_delete=CASCADE`, and `SET_NULL` for the accounts that confirmed, declined, sent back or
-  changed it), and the foreign keys in the database have no `ON DELETE`, so the code from before
-  this release cannot delete a volunteer who asked for a bed, an account that confirmed,
-  declined, sent back or changed a bed, or a tournament that has bed blocks or such a volunteer.
-- **Proof files:** the drop does not delete the uploaded files under
-  `MEDIA_ROOT/accommodation/` (`/data/media/accommodation/` in the container), and nothing serves
-  them once the old code is back. Only this release writes to that folder, so deleting it removes
-  nothing else. Delete it by hand once the drop has run: `docker exec <web> rm -rf
-  /data/media/accommodation`.
+- **Going back on PostgreSQL:** keep the schema. Apply `0014_accommodation_delete` with the
+  new image first. Stop web writes and scheduled jobs. On the web container with the production
+  media volume mounted, run `python manage.py prepare_accommodation_rollback` to count files.
+  Once you have approval to **permanently erase all travel proofs**, repeat with `--apply`.
+  This removes files, links and passwords for every tournament. It keeps bookings, dates and
+  blocks. If the command fails, keep writes paused, correct the storage problem and run it
+  again. Do not start the old app until it succeeds.
+- The previous app can now delete a volunteer with a booking or a tournament with blocks.
+  PostgreSQL removes the bookings with their owners and clears staff references when an
+  account is deleted. Do not run the old app alongside uploads: it cannot clean up files.
+  Pause archiving until the accommodation-aware archive job is back. Do not mix releases
+  on SQLite.
+- Keep the migrations, models and `proof_file_path` in any roll-forward revert PR.
+  Redeploying restores access to the surviving bookings, not to the erased proofs.
 - **Proxy:** remove the `location ~ ^/t/[^/]+/volunteer/accommodation/$` block from the nginx
   config (see the upload size table above).
 
@@ -219,15 +215,18 @@ RoboCup registration in Cvent, one registration case per volunteer. Migration co
 (`registration_support`, `symposium_attending`). Both columns default to false in the database,
 so code that does not know them can still add people.
 
-To go back, roll forward (AGENTS.md § Migrations). A revert PR restores the old code and adds a
-core migration that drops the table and the two columns; `makemigrations core` on the restored
-models writes it. The `migrate` that `scripts/start-web.sh` runs at container start applies it
-before gunicorn starts, and it deletes the registration cases (rows in `core_registrationcase`)
-and the volunteers' answers in `registration_support` and `symposium_attending`. Do not revert
-without that migration. Django deletes a person's registration case in Python
-(`on_delete=CASCADE`), and the foreign key in the database has no `ON DELETE`, so the code from
-before this release, which does not know about registration cases, cannot delete a person who has
-one, nor delete their volunteer application or the tournament they belong to.
+Before running the previous application on PostgreSQL, apply `0012_registration_delete` and
+`0013_archive_registration` with the new image. The latter clears symposium attendance for
+volunteers without retention consent in existing archives and when older workers archive.
+It keeps registration cases and requests for registration support.
+Leave the schema and migration history in place. Do not drop the registration
+table or the two answers. The previous application ignores them, and they will be available
+again when you redeploy. Keep the migration files and models in a roll-forward revert PR.
+
+Deleting a volunteer or tournament also deletes the corresponding cases, even from the previous
+application. Deleting a staff account clears its name from the case without deleting the case.
+These database rules are PostgreSQL-only. Do not run mixed releases on SQLite. A rollback cannot
+recall a registration email or a CSV already shared.
 
 ## Notes for the backups release (#644)
 
@@ -521,10 +520,10 @@ To go back to the old code instead: restore the rows from the backup table
 django_migrations_before_reset;`) before the old code starts.
 
 Local and demo databases: the same SQL (user and database from `compose.yml`: `-U rcj -d rcj`;
-for the default SQLite `db.sqlite3` run it via `uv run python manage.py dbshell`),
-or drop the database (SQLite: delete `db.sqlite3`) and run `migrate` (plus `seed_demo` for the demo tournament). Test
-databases kept by `--reuse-db` (local SQLite `test_db.sqlite3*`, or `test_*` on Postgres): run
-pytest once with `--create-db`.
+run it with `docker compose exec db psql -U rcj -d rcj`, or `uv run python manage.py dbshell`),
+or drop and recreate the `rcj` database and run `migrate` (plus `seed_demo` for the demo tournament).
+Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest once with
+`--create-db`.
 
 ## Notes for the people-and-misc release (migrations core 0058, 0060, 0061)
 
@@ -571,26 +570,28 @@ pytest once with `--create-db`.
   longer public after deploy: the committee ticks the rounds to publish on the Ranking page's
   Runs tab and publishes the Overall ranking on its Overall tab.
 
-## Notes for the volunteer to-dos release (#721, migration core 0012)
+## Notes for the volunteer to-dos release (#723, migration core 0012)
 
-- **Deploy:** core `0012` adds the response times, the skip notes, the change times and the
-  enquiry assignment times. It dates the enquiries assigned before the deploy to the deploy, so
-  the timed work frees only those whose reply falls due after it.
-- **Revert:** keep this release's `templates/enquiries/detail.html` in the revert. The timed work
-  writes staff notes without an author, and the previous template fails on them with a server
-  error on the enquiry's page.
-- **Columns:** the previous version runs with the new columns in place (the skip note has a
-  database default). The timed work frees an overdue assigned enquiry; to give the enquiries
-  still free back to whom they were taken from, run this in `psql` before anything else below:
+- **Deploy:** core `0012_volunteer_todo` adds response times, skip notes and timestamps for changes and
+  assignments. It dates existing assignments to the deploy. The scheduled job releases an
+  assignment only if the reply falls due after that time.
+- **Going back:** roll forward (AGENTS.md § Migrations). A revert PR restores the old code but
+  keeps this release's `templates/enquiries/detail.html`: the scheduled job writes staff notes
+  without an author, and the previous template fails on those notes. The revert also adds a
+  core migration that drops the columns `0012_volunteer_todo` adds; `makemigrations core` on the restored
+  models writes it. The `migrate` that `scripts/start-web.sh` runs at container start applies
+  it before gunicorn starts. It deletes the skip notes, the change and assignment times and the
+  tournaments' response times. The old code also runs before that migration, while the deploy
+  runs: the skip note and the response times in days have database defaults, so its inserts
+  still work and its new tournaments get the usual response times.
+- **Assignees:** the drop also deletes who the scheduled job took an overdue enquiry from. To
+  give the enquiries nobody has claimed since back to that person, run this in `psql` with
+  writes paused, before the revert is deployed:
 
   ```sql
   UPDATE core_enquiry SET assignee_id = unassigned_from_id
   WHERE assignee_id IS NULL AND unassigned_from_id IS NOT NULL;
   ```
-
-  To drop the columns as well, run `docker exec <web> python manage.py migrate core
-  0011_registration` on this release's image before the revert is deployed. That loses the
-  skip notes, the change times and the response times; the previous version reads none of them.
 
 ## Notes for the volunteer applications release (migration core 0007)
 
@@ -601,10 +602,34 @@ pytest once with `--create-db`.
   approval groups, group members, comments, decisions and drafts tables, and the new columns on
   person, role and tournament). Add by hand, as its first operation, a `RunPython` step that
   moves every Held person back to Waiting (`held` to `applied`) and writes its audit entry.
-  Container-start `migrate` applies it. The revert loses what those tables and columns hold:
+  Container-start `migrate` applies it. The old code also runs before that migration: the
+  columns `0007` adds to person and tournament that cannot be empty (`applied_late`,
+  `held_side`, `vetoed_side`, `approval_mode`, `approval_hold_hours`) have database defaults,
+  so its inserts still work. The revert loses what those tables and columns hold:
   approval groups and their members, comments, decisions, drafts, the late flag on each person
   and each tournament's approval settings. Mail templates with the new purposes and outbound
   mail of kind `volunteer` stay in the database, with values the old code does not list.
+
+## Notes for the On site release (#722)
+
+Let `manage.py migrate` finish core `0010_onsite` and `0011_archive_diet` before starting
+workers that collect dietary requirements. The web container does this at startup. If `0010`
+already ran, apply `0011` before archiving more tournaments.
+
+When a host archives a tournament from the Archive page or Django admin, the database clears
+any dietary choices and notes that an older worker missed. Volunteers who ticked "Retain my
+data" keep their answers. Current workers log the changes in Activity with the values hidden.
+Older workers do not log the fields that the database clears. They also omit volunteers with
+only dietary data from the count, but the database still clears those answers.
+
+For tournaments already archived, `0011` clears any remaining dietary answers from volunteers
+who did not tick "Retain my data". Activity records the count for each affected tournament.
+There is no need to reopen them.
+
+If you roll back to the previous application, leave both migrations in place. Reversing
+`0011` removes the database trigger. Do not let older workers archive tournaments on `0010`
+alone. Reversing `0010` drops all dietary data, check-in points, check-ins and voucher records.
+Neither rollback nor unarchiving restores cleared answers.
 
 ## Prometheus metrics
 
@@ -717,11 +742,29 @@ In addition to Django request counts and latencies, use these PromQL queries.
   Before rolling back enquiries, stop new replies and pause `fetch_enquiry_mail` and
   `send_due_notifications`. Check pending replies against the mail server's delivery log.
   Finish or cancel them on this version so the old worker cannot send them without their
-  reply headers. Back up the database to keep the enquiries and T-shirt settings. If reverting
-  to the application-flow version, reverse `core.0008_enquiries` with
-  `python manage.py migrate core 0007_application_flow` before starting the old code.
-  This drops enquiry data. Remove the fetch cron entry and `ENQUIRY_MAILBOXES`, then
-  restart the notification worker. A rollback cannot recall sent mail or restore IMAP flags.
+  reply headers. Back up the database to keep the enquiries and T-shirt settings.
+
+  Going back is a roll forward (AGENTS.md § Migrations). A revert PR restores the
+  application-flow code and adds a core migration that drops what `0008` adds: the tables of
+  enquiries, their messages and the tournaments' enquiry mailboxes, and the column
+  `tshirts_enabled`. `makemigrations core` on the restored models writes it. The `migrate` that
+  `scripts/start-web.sh` runs at container start applies it before gunicorn starts. It deletes
+  every enquiry with its messages, the mailbox each tournament selected, and whether a
+  tournament's volunteers get a T-shirt. Sent answers stay in the outbox with the kind
+  `enquiry`, a value the old code does not list.
+
+  The old code also runs while `0008`'s tables exist: during this release's deploy, from the
+  new container's migrate until every container runs the new code, and in the revert's deploy,
+  before the drop. Inserts still work, since `tshirts_enabled` has a database default, but some
+  deletes fail. Django carries out `on_delete` itself, and the old code does not know the
+  enquiry tables that point at tournaments, people and user accounts. In that window, deleting
+  a tournament with an enquiry or a mailbox, deleting or retracting an application whose person
+  has an enquiry, or deleting a user account that asked, was assigned or wrote a message fails
+  on the database's foreign key, the page shows an error and the delete is rolled back. Repeat
+  it after the deploy.
+
+  Remove the fetch cron entry and `ENQUIRY_MAILBOXES`, then restart the notification worker.
+  A rollback cannot recall sent mail or restore IMAP flags.
   Check the inbox in a mail client before handing it back to other readers.
 
   **Test mode:** unless `RCJ_PRODUCTION=1` is set, no mail is delivered: outgoing mail is

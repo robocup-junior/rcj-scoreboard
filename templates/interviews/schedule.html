@@ -52,12 +52,12 @@
     <p class="small muted mb-2" data-plan-status role="status"></p>
     <div class="table-wrap">
       <table class="table table-sm stack" aria-label="Planned interviews">
-        <thead><tr><th scope="col">Time</th><th scope="col">Room</th><th scope="col">Teams</th><th scope="col">Interviewers</th><th scope="col">Checks</th></tr></thead>
+        <thead><tr><th scope="col">Time</th><th scope="col">Location</th><th scope="col">Teams</th><th scope="col">Interviewers</th><th scope="col">Checks</th></tr></thead>
         <tbody>
         {% for slot, item in rows %}
           <tr data-slot="{{ forloop.counter0 }}">
             <td data-label="Time" data-slot-when>{{ item.when }}</td>
-            <td data-label="Room" data-slot-where>{{ item.where }}</td>
+            <td data-label="Location" data-slot-where>{{ item.where }}</td>
             <th scope="row" data-label="Teams">{% for t in slot.teams %}{{ t.name }}{% if not forloop.last %}, {% endif %}{% endfor %} <span class="muted">({% for i in slot.interviews %}{{ i.name }} · {{ i.league.abbrev }}{% if not forloop.last %}; {% endif %}{% endfor %})</span></th>
             <td data-label="Interviewers">{% for u in slot.interviewers %}<div>{{ u.get_full_name|default:u.email }}</div>{% empty %}<span class="muted">None assigned</span>{% endfor %}</td>
             <td data-label="Checks" data-slot-checks>{% for r in item.reasons %}<div class="doc-hint">{{ r }}</div>{% empty %}<span class="muted">No warnings</span>{% endfor %}</td>

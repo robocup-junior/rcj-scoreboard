@@ -24,11 +24,10 @@ from core.people.models import Person
 from core.people.updates import keep_application, referee_rows, settle_application, shown_state
 from core.scopes import StaffSnapshot, staff_snapshot
 from core.setup.todo import TodoItem, Urgency, build_panel, tournament_todo
-from core.tests.factories import LeagueFactory, UserFactory, make_applicant
+from core.tests.factories import LeagueFactory, UserFactory, group_member, make_applicant
 from core.tests.person_updates_helpers import _apply
 from core.tests.person_updates_helpers import tour as tour
 from core.tests.person_updates_helpers import volunteer as volunteer
-from core.tests.test_approval_rules import group_member
 from soccer.tests.factories import RefereeFactory
 from tests.helpers import make_caller
 
@@ -79,12 +78,57 @@ def _row(name, tournament, person):
 def _dashboard_keys(client, tournament, **query):
     """The keys of the open to-dos the dashboard shows, in their order."""
     response = client.get(_url("dashboard", tournament), query)
-    return [
-        row.item.key
-        for group in response.context["todo_groups"]
-        for _, _, rows in group["panel"].groups
-        for row in rows
-    ]
+    panel = response.context["todo_panel"]
+    return [row.item.key for _, _, rows in panel.groups for row in rows] if panel else []
+
+
+def test_a_volunteer_item_is_tagged_with_the_leagues_it_counts_for(tournament, host):
+    """A wished league tags the item; a wish of a sport only, every league of that sport at once."""
+    first = LeagueFactory(
+        tournament=tournament, abbrev="S1", name="First", league_type="soccer", order=1
+    )
+    LeagueFactory(tournament=tournament, abbrev="S2", name="Second", league_type="soccer", order=2)
+    named = make_applicant(tournament=tournament, leagues=[first], last_name="Named")
+    anywhere = make_applicant(tournament=tournament, last_name="Anywhere")  # Referee, no league
+    question = _question(tournament)
+
+    items = _volunteer_items(tournament, host)
+
+    assert items[_key("applications", named)].tags == [("S1", "First")]
+    sport = items[_key("applications", anywhere)]
+    assert sport.tags == [("Soccer", "Every Soccer league")]
+    assert {league.abbrev for league in sport.leagues} == {"S1", "S2"}
+    assert not sport.tournament_wide
+    general = items[_key("enquiries", question)]
+    assert general.tournament_wide and general.tags == [("Whole tournament", "")]
+
+
+def test_a_changed_application_counts_for_its_decided_and_its_new_leagues(tour, host, volunteer):
+    line = LeagueFactory(tournament=tour, abbrev="RL", name="Line", league_type="rescue", order=1)
+    maze = LeagueFactory(tournament=tour, abbrev="RM", name="Maze", league_type="rescue", order=2)
+    decided = {"role_name": "Judge", "league": "Line", "rank": 1}
+    volunteer.application_decided = {**volunteer.application_decided, "wishes": [decided]}
+    volunteer.preferred_roles = [{"role_name": "Judge", "league": "Maze", "rank": 1}]
+    volunteer.wishes_changed_at = timezone.now()
+    volunteer.save()
+
+    item = _volunteer_items(tour, host)[_key("changes", volunteer)]
+
+    assert item.leagues == (line, maze)
+    assert item.tags == [("RL", "Line"), ("RM", "Maze")]
+
+
+def test_narrowing_a_referee_wish_keeps_the_previous_leagues_on_the_change(tour, host, volunteer):
+    first = LeagueFactory(tournament=tour, league_type="soccer", name="First", order=1)
+    second = LeagueFactory(tournament=tour, league_type="soccer", name="Second", order=2)
+    any_league = {"role_name": "Referee", "league": None, "rank": 1}
+    volunteer.application_decided = {**volunteer.application_decided, "wishes": [any_league]}
+    volunteer.preferred_roles = [{**any_league, "league": first.name}]
+    volunteer.wishes_changed_at = timezone.now()
+    volunteer.save()
+
+    item = _volunteer_items(tour, host)[_key("changes", volunteer)]
+    assert {first.pk, second.pk} <= item.league_ids
 
 
 def test_each_application_is_an_item_for_those_who_decide_it(tournament, host):
@@ -225,6 +269,8 @@ def test_enquiries_are_items_for_those_who_answer_them_while_they_wait(tournamen
 
     mine = _volunteer_items(tournament, host)
     assert set(mine) == {_key("enquiries", q) for q in (league_soccer, league_rescue, general)}
+    # Without a Rescue league, the League picker can only find this under "No league".
+    assert mine[_key("enquiries", league_rescue)].tournament_wide
     assert mine[_key("enquiries", general)].title == (
         "Question from Ada Lovelace waits for a reply: Parking"
     )
@@ -368,6 +414,9 @@ def test_a_skipped_notice_stays_due_and_says_why_and_whom_it_asks(tournament, ho
 
     notice.refresh_from_db()
     assert notice.notice_state == "skipped"
+    entries = LogEntry.objects.get_for_object(notice)
+    assert any("notice_state" in entry.changes for entry in entries)
+    assert all("skip_note" not in entry.changes for entry in entries)
     mine = _volunteer_items(tournament, host)[_key("notices", notice)]
     theirs = _volunteer_items(tournament, soccer)[_key("notices", notice)]
     assert mine.due == theirs.due == due
@@ -383,6 +432,7 @@ def test_the_timed_job_frees_an_enquiry_whose_assignee_let_it_go_overdue(
 ):
     soccer = make_caller("soccer.committee", tournament)
     now = timezone.now()
+    tournament.timezone = "Asia/Tokyo"
     overdue, kept = _question(tournament, subject="Parking"), _question(tournament, subject="Lunch")
     for enquiry in (overdue, kept):
         message = enquiry.messages.get()
@@ -404,6 +454,7 @@ def test_the_timed_job_frees_an_enquiry_whose_assignee_let_it_go_overdue(
     assert kept.assignee == soccer
     [note] = overdue.messages.filter(kind=EnquiryMessage.Kind.NOTE)
     assert note.body.startswith(f"No longer assigned to {_name(soccer)}: the reply was due ")
+    assert "JST" in note.body
     [entry] = [
         entry
         for entry in LogEntry.objects.get_for_object(overdue)

@@ -125,11 +125,13 @@ class Tournament(models.Model):
         max_length=13,
         choices=ApprovalMode.choices,
         default=ApprovalMode.REGULAR,
+        db_default=ApprovalMode.REGULAR,
         help_text="Regular: one approval accepts. International: a hold until the other side confirms.",
     )
     approval_hold_hours = models.PositiveSmallIntegerField(
         "Hold hours",
         default=48,
+        db_default=48,
         help_text="International mode: how long a Held application waits for confirmation.",
     )
     peer_approval_from = models.DateField(
@@ -171,24 +173,29 @@ class Tournament(models.Model):
     tshirts_enabled = models.BooleanField(
         "Volunteers get a T-shirt",
         default=True,
+        db_default=True,
         help_text="Off: the volunteer form and the checklist do not ask for a T-shirt size.",
     )
     # On site (Shape 6): each is off until the organizers turn it on; People > On site shows
-    # what is on.
+    # what is on. db_default: the previous release leaves these columns out of its INSERT while
+    # a deploy or a rollback runs.
     checkin_enabled = models.BooleanField(
         "Check volunteers in on site",
         default=False,
+        db_default=False,
         help_text="On: volunteers are checked in at the tournament's check-in points (arrival, "
         "each day, referee training).",
     )
     vouchers_enabled = models.BooleanField(
         "Food vouchers",
         default=False,
+        db_default=False,
         help_text="On: the On site page records who collected their food voucher on each day.",
     )
     asks_dietary = models.BooleanField(
         "Ask for dietary requirements",
         default=False,
+        db_default=False,
         help_text="On: the volunteer form asks for them. Only the organizers and those who "
         "manage the volunteers see them; the caterer gets counts without names.",
     )
@@ -212,16 +219,28 @@ class Tournament(models.Model):
     #: starts on → its beds.
     accommodation_night_beds = models.JSONField(default=dict, db_default={}, blank=True)
     # How soon the volunteer to-dos are due (core.people.response_times): per kind, days after
-    # what started the wait and a date; the sooner wins, neither set: no due time.
-    todo_applications_days = models.PositiveSmallIntegerField(null=True, blank=True, default=3)
+    # what started the wait and a date; the sooner wins, neither set: no due time. db_default on
+    # the days: the previous release leaves these columns out of its INSERT while a deploy or a
+    # rollback runs, and a NULL there would mean no due time rather than the default.
+    todo_applications_days = models.PositiveSmallIntegerField(
+        null=True, blank=True, default=3, db_default=3
+    )
     todo_applications_by = models.DateField(null=True, blank=True)
-    todo_notices_days = models.PositiveSmallIntegerField(null=True, blank=True, default=2)
+    todo_notices_days = models.PositiveSmallIntegerField(
+        null=True, blank=True, default=2, db_default=2
+    )
     todo_notices_by = models.DateField(null=True, blank=True)
-    todo_enquiries_days = models.PositiveSmallIntegerField(null=True, blank=True, default=2)
+    todo_enquiries_days = models.PositiveSmallIntegerField(
+        null=True, blank=True, default=2, db_default=2
+    )
     todo_enquiries_by = models.DateField(null=True, blank=True)
-    todo_retractions_days = models.PositiveSmallIntegerField(null=True, blank=True, default=7)
+    todo_retractions_days = models.PositiveSmallIntegerField(
+        null=True, blank=True, default=7, db_default=7
+    )
     todo_retractions_by = models.DateField(null=True, blank=True)
-    todo_changes_days = models.PositiveSmallIntegerField(null=True, blank=True, default=7)
+    todo_changes_days = models.PositiveSmallIntegerField(
+        null=True, blank=True, default=7, db_default=7
+    )
     todo_changes_by = models.DateField(null=True, blank=True)
     pending_digest_sent_on = models.DateField(null=True, blank=True)
     external_ref = models.JSONField(default=dict, blank=True)

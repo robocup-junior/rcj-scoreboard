@@ -23,7 +23,9 @@ from core.people.registration import (
     mark_registered,
     not_asking,
     remove,
+    resend_registered,
     symposium_people,
+    unsent,
     works_cases,
 )
 from core.people.registration_models import RegistrationCase
@@ -37,6 +39,19 @@ def _int(value) -> int | None:
         return int(value)
     except TypeError, ValueError:
         return None
+
+
+def _report(request, sent: str, failed: str):
+    """Tell ``request`` whether the e-mail went out, once it went: after the commit
+    (``core.people.registration`` sends it then), before the response stores the messages."""
+
+    def report(went: bool) -> None:
+        if went:
+            messages.success(request, sent)
+        else:
+            messages.warning(request, failed)
+
+    return report
 
 
 class CventCasesGate(RoleRequiredMixin):
@@ -104,6 +119,7 @@ class RegistrationView(TournamentLockedPostMixin, CventCasesGate, TemplateView):
             download_id=download_id,
             downloads=downloads,
             rows=[(row, person_league(row.person)) for row in rows],
+            unsent=unsent(tournament, rows),
             open_count=len(open_ids),
             symposium=list(symposium_people(tournament)),
             addable=[(p.pk, p.full_name) for p in not_asking(tournament)],
@@ -148,15 +164,19 @@ class RegistrationView(TournamentLockedPostMixin, CventCasesGate, TemplateView):
             if not asked_or_added(person):
                 messages.error(request, f"{name} is not on the list.")
                 return back
-            changed, sent = mark_registered(person, request.user)
-            if changed and sent:
-                messages.success(request, f"{name} is registered and got the e-mail.")
-            elif changed:
-                messages.warning(
-                    request, f"{name} is registered, but the e-mail could not be sent."
-                )
-            else:
+            report = _report(
+                request,
+                f"{name} is registered and got the e-mail.",
+                f"{name} is registered, but the e-mail could not be sent. Use Send again.",
+            )
+            if not mark_registered(person, request.user, report):
                 messages.info(request, f"{name} is registered already.")
+        elif action == "resend":
+            report = _report(
+                request, f"{name} got the e-mail.", f"The e-mail to {name} could not be sent."
+            )
+            if not resend_registered(person, report):
+                messages.info(request, f"{name} is not registered, or the e-mail went out.")
         else:
             messages.error(request, "Nothing to record.")
         return back
