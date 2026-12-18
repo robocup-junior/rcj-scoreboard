@@ -1,4 +1,4 @@
-{% load ui %}{% comment %}
+{% load ui static %}{% comment %}
   The to-do cards of the dashboard, one per league and one for the whole tournament. A card is open
   while something is needed from the viewer and folded otherwise; the browser remembers each card's
   choice. Context: todo_groups, dates_in_past (core.views.tournament.TournamentDashboardView).
@@ -10,6 +10,7 @@
       {% if "tournament.settings" in caps %}<a href="{% url 'tournament:edit' slug=tournament.slug %}">Change the dates</a> to plan a new one.{% else %}Ask an organizer to change the dates to plan a new one.{% endif %}
     </p>
   {% endif %}
+  <script defer src="{% static 'js/todo_review.js' %}"></script>
   <div id="todo-dashboard">
     {% for group in todo_groups %}
       <div data-todo-league="{{ group.key }}">

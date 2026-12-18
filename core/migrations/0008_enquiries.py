@@ -20,7 +20,7 @@ class Migration(migrations.Migration):
         migrations.AlterField(
             model_name='outboundemail',
             name='kind',
-            field=models.CharField(choices=[('compose', 'Composed by an organizer'), ('enquiry', 'Answer to an enquiry'), ('welcome', 'Welcome'), ('reminder', 'Reminder'), ('change', 'Change notice'), ('follow_confirm', 'Follow confirmation'), ('handin_reminder', 'Document reminder'), ('review_digest', 'Review digest'), ('volunteer', 'Volunteer application')], default='compose', max_length=20),
+            field=models.CharField(choices=[('compose', 'Composed by an organizer'), ('enquiry', 'Answer to an enquiry'), ('welcome', 'Welcome'), ('reminder', 'Reminder'), ('change', 'Change notice'), ('follow_confirm', 'Follow confirmation'), ('handin_reminder', 'Document reminder'), ('review_digest', 'Review digest'), ('archive_prompt', 'Archive reminder'), ('volunteer', 'Volunteer application')], default='compose', max_length=20),
         ),
         migrations.CreateModel(
             name='Enquiry',

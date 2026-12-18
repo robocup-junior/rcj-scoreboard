@@ -16,7 +16,9 @@ from core.people.approval import seen_state
 from core.people.approval_models import ApprovalMode, Side
 from core.people.models import Person, PersonAvailability
 from core.people.qualifications import YES, PersonQualification, Qualification
+from core.people.retract import request_retraction
 from core.tests.factories import LeagueFactory, RoleFactory, group_member, make_applicant
+from core.tests.person_page_helpers import opened_page, person_url
 from documents.models import ReviewOffer
 from documents.tests.factories import DocumentFactory
 from tests.helpers import decide_data, submitted
@@ -119,3 +121,78 @@ def test_a_confirm_dialog_from_before_a_held_re_send_does_nothing(part, tourname
     person.refresh_from_db()
     assert person.status == Person.Status.HELD
     assert not RoleAssignment.objects.filter(person=person).exists()
+
+
+def _decide_url(person):
+    return reverse(
+        "tournament:application_decide", kwargs={"slug": person.tournament.slug, "pk": person.pk}
+    )
+
+
+def _said(response):
+    return " ".join(str(message) for message in get_messages(response.wsgi_request))
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "decision, status", [("approve", Person.Status.APPROVED), ("decline", Person.Status.DECLINED)]
+)
+def test_a_person_page_shown_again_after_a_failed_save_still_decides(
+    decision, status, tournament, host_client
+):
+    """The page shown again carries the posted fields in its form; its decide forms show the
+    application as stored, which nothing changed."""
+    person = make_applicant(tournament=tournament, last_name="Byron", languages="English")
+    page = opened_page(host_client, tournament, person, last_name="Lovelace", languages="German")
+    again = host_client.post(person_url(tournament, person), {**page, "first_name": ""})
+    assert again.context["form"].errors
+    url = _decide_url(person)
+
+    response = host_client.post(url, submitted(again.content.decode(), url, decision))
+    assert CHANGED not in _said(response)
+    person.refresh_from_db()
+    assert (person.status, person.last_name) == (status, "Byron")
+
+
+#: The roles of the join link the applicant came through before an organizer gives it a Rescue
+#: role instead: the acceptance reads the link's sports (``JoinLink.join_disciplines``, a link
+#: with no roles its ``seed_discipline``) and the person page shows its roles ("Asked for").
+LINK_ROLES = {"roles swapped": [("Inspector", "soccer")], "first role on a link with none": []}
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("before", LINK_ROLES)
+def test_an_accept_dialog_from_before_its_join_link_was_edited_does_nothing(
+    before, tournament, host_client
+):
+    link = JoinLink.objects.create(
+        tournament=tournament, label="Soccer", code="SOCC2345", seed_discipline="soccer"
+    )
+    roles = [RoleFactory(tournament=tournament, name=n, sport=s) for n, s in LINK_ROLES[before]]
+    link.roles.set(roles)
+    person = make_applicant(tournament=tournament, join_link=link)
+    page = host_client.get(person_url(tournament, person)).content.decode()
+    link.roles.set([RoleFactory(tournament=tournament, name="Runner", sport="rescue")])
+    url = _decide_url(person)
+
+    response = host_client.post(url, submitted(page, url, "approve"))
+    assert CHANGED in _said(response)
+    person.refresh_from_db()
+    assert person.status == Person.Status.APPLIED
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("decision", ["approve", "decline"])
+def test_a_decision_from_before_the_applicant_asked_to_retract_does_nothing(
+    decision, tournament, host_client
+):
+    person = make_applicant(tournament=tournament)
+    page = host_client.get(person_url(tournament, person)).content.decode()
+    request_retraction(person, "I cannot come after all")
+    url = _decide_url(person)
+
+    response = host_client.post(url, submitted(page, url, decision))
+    assert CHANGED in _said(response)
+    person.refresh_from_db()
+    assert person.status == Person.Status.APPLIED
+    assert person.retraction_reason == "I cannot come after all"
