@@ -3,7 +3,8 @@
 Committee and host only (``league.configure``). Overall orders the teams by the league's Overall graph
 (``rescue.ranking_overall``) and publishes the result;
 Runs sets how many runs count, how to aggregate them, and which rounds are public
-(``rescue.publishing``). Documents and Interviews are shared tabs.
+(``rescue.publishing``). Documents and Interviews are shared tabs. Overall and Runs set a team's
+place by hand, with a reason, or reset it to the computed one (``rescue.place_overrides``).
 """
 
 from django.http import Http404
@@ -14,6 +15,7 @@ from core.roles import Sport
 from documents.graphs.tab import ScoringGraphEditMixin, ScoringGraphListMixin
 from documents.ranking_page import DocumentsTabMixin, RankingPageMixin
 from interviews.ranking_page import InterviewsTabMixin
+from rescue import place_overrides
 from rescue.forms import RescuePublishingForm, RescueRankingConfigForm
 from rescue.models import RUN_STAGE_TYPES, RescuePublishedRound, RescueRankingConfig
 from rescue.publishing import (
@@ -23,7 +25,7 @@ from rescue.publishing import (
     set_overall_published,
     stage_rounds,
 )
-from rescue.ranking import compute_ranking
+from rescue.ranking import compute_ranking, ranking_config
 from rescue.ranking_overall import compute_overall
 from rescue.ranking_stages import stage_key, stages_of
 
@@ -59,6 +61,7 @@ class OverallView(_RescueRanking):
         cards = []
         for league in self.filtered(ctx):
             ranking = compute_overall(league)
+            place_overrides.apply(ranking.rows, place_overrides.overall_overrides(league))
             cards.append(
                 {
                     "league": league,
@@ -71,6 +74,8 @@ class OverallView(_RescueRanking):
         return ctx
 
     def act(self, request, action, league):
+        if action in PLACE_ACTIONS and league is not None:
+            return _place_override(request, league)
         if action in ("publish_overall", "unpublish_overall") and league is not None:
             published = action == "publish_overall"
             set_overall_published(league, published)
@@ -85,6 +90,58 @@ def _publishing_prefix(league) -> str:
     return f"publish-{league.pk}"
 
 
+#: The POST actions that set a place by hand or reset it to the computed one.
+PLACE_ACTIONS = ("set_place", "reset_place")
+
+
+def _place_override(request, league, stage=None) -> tuple[str | None, str]:
+    """Set or reset a team's place in the league's Overall ranking or, with ``stage``, in that
+    run stage's ranking: ``(error or None, confirmation text)``."""
+    post = request.POST
+    raw_team = post.get("team", "")
+    team = league.teams.filter(pk=raw_team).first() if raw_team.isdecimal() else None
+    if team is None:
+        return "Choose a team of this league.", ""
+    where = stage.name if stage is not None else "the Overall ranking"
+    if post.get("action") == "reset_place":
+        if stage is not None:
+            done = place_overrides.reset_stage(stage, team)
+        else:
+            done = place_overrides.reset_overall(league, team)
+        if done:
+            return None, f"{team.name} is back to the computed place in {where}."
+        return None, f"{team.name} was not overridden in {where}."
+    try:
+        place = int(post.get("place", "").strip())
+    except ValueError:
+        place = 0
+    reason = post.get("reason", "").strip()
+    if not 1 <= place <= place_overrides.MAX_PLACE:
+        return "The place must be a whole number from 1 up.", ""
+    if not reason:
+        return "Say why in a short reason.", ""
+    if stage is not None:
+        place_overrides.set_stage(stage, team, place, reason, request.user)
+    else:
+        place_overrides.set_overall(league, team, place, reason, request.user)
+    return None, f"{team.name} is shown in place {place} of {where} (overridden)."
+
+
+def _run_stage(league, post):
+    """The posted run stage of ``league``; 404 for any other."""
+    stage = next(
+        (
+            s
+            for s in stages_of(league)
+            if s.stage_type in RUN_STAGE_TYPES and str(s.pk) == post.get("stage")
+        ),
+        None,
+    )
+    if stage is None:
+        raise Http404
+    return stage
+
+
 class RunsView(_RescueRanking):
     template_name = "rescue/ranking_page/runs.html"
     active_tab = "runs"
@@ -97,8 +154,9 @@ class RunsView(_RescueRanking):
             for stage in stages_of(league):
                 if stage.stage_type not in RUN_STAGE_TYPES:
                     continue
-                config = RescueRankingConfig.objects.filter(stage=stage).first()
-                rows, _mode, best_n = compute_ranking(stage, config=config)
+                config = ranking_config(stage)
+                rows, mode, best_n = compute_ranking(stage, config=config)
+                place_overrides.apply(rows, place_overrides.stage_overrides(stage))
                 published = set(
                     RescuePublishedRound.objects.filter(stage=stage).values_list(
                         "round_id", flat=True
@@ -108,13 +166,12 @@ class RunsView(_RescueRanking):
                     {
                         "stage": stage,
                         "form": RescueRankingConfigForm(
-                            instance=config or RescueRankingConfig(stage=stage),
+                            instance=config,
                             prefix=stage_key(stage).replace(":", "-"),
                         ),
                         "rounds": [(r, r.pk in published) for r in stage_rounds(stage)],
                         "rows": rows,
-                        "mean": getattr(config, "count_mode", None)
-                        == RescueRankingConfig.Counting.MEAN,
+                        "mean": mode == RescueRankingConfig.Counting.MEAN,
                         "best_n": best_n,
                     }
                 )
@@ -139,21 +196,12 @@ class RunsView(_RescueRanking):
                 return "; ".join(msg for errors in form.errors.values() for msg in errors), ""
             form.save()
             return None, "Saved"
+        if action in PLACE_ACTIONS and league is not None:
+            return _place_override(request, league, _run_stage(league, request.POST))
         if action != "save_runs" or league is None:
             raise Http404
-        stage = next(
-            (
-                s
-                for s in stages_of(league)
-                if s.stage_type in RUN_STAGE_TYPES and str(s.pk) == request.POST.get("stage")
-            ),
-            None,
-        )
-        if stage is None:
-            raise Http404
-        config = RescueRankingConfig.objects.filter(stage=stage).first() or RescueRankingConfig(
-            stage=stage
-        )
+        stage = _run_stage(league, request.POST)
+        config = ranking_config(stage)
         form = RescueRankingConfigForm(
             request.POST, instance=config, prefix=stage_key(stage).replace(":", "-")
         )

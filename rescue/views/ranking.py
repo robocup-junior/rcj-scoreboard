@@ -8,6 +8,7 @@ from django.views.generic import TemplateView
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
 from core.roles import Cap
 from core.standings_pdf.render import Table
+from rescue import place_overrides
 from rescue.models import RescueRankingConfig
 from rescue.publishing import public_overall, round_tables
 from rescue.ranking import compute_ranking
@@ -22,10 +23,12 @@ from rescue.views.guards import (
 
 
 def _ranking_context(tournament, stage):
-    """Shared standings context for the ranking and print views: the internal stage ranking."""
+    """Shared standings context for the ranking and print views: the internal stage ranking,
+    with the places organizers set by hand."""
     rows, mode, best_n = compute_ranking(
         stage, config=getattr(stage, "rescue_ranking_config", None)
     )
+    place_overrides.apply(rows, place_overrides.stage_overrides(stage))
     return {
         "tournament": tournament,
         "league": stage.league,
@@ -90,8 +93,17 @@ def _league_tables(league):
         )
 
 
+def _rank(row):
+    """A staff table's place, with the computed one next to a place set by hand."""
+    place = str(row.rank or "—")
+    if row.overridden:
+        place += f" (overridden, computed {row.computed_place or '—'})"
+    return place
+
+
 def _internal_overall(league):
     ranking = compute_overall(league)
+    place_overrides.apply(ranking.rows, place_overrides.overall_overrides(league))
     return Table(
         f"{league.name} · Overall ranking · Internal",
         [
@@ -102,7 +114,7 @@ def _internal_overall(league):
         ],
         [
             [
-                str(row.rank or "—"),
+                _rank(row),
                 row.team.name,
                 *(floatformat(row.values[p.key], 2) for p in ranking.parts),
                 _total(row.total) + (" (incomplete)" if row.incomplete else ""),
@@ -135,7 +147,7 @@ def pdf_tables(league, stage, caps, *, overall):
             ["Rank", "Team", "Score", "Time", "Games used"],
             [
                 [
-                    str(row.rank),
+                    _rank(row),
                     row.team.name,
                     floatformat(row.final_score, 2),
                     f"{row.total_time_seconds}s",

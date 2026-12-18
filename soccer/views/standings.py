@@ -63,7 +63,7 @@ def _standings_context(league, stage, caps=frozenset()):
         and not state.blocking_count
         and context["has_results"]
     )
-    # The wording "Final ranking" is the declaration: published by hand (D-V4-14); the
+    # The wording "Final ranking" is the declaration: published by hand (D-V4-14); a points
     # table itself stays public as the live standings.
     context["is_final_table"] = context["final_ready"] and context["final_visible"]
     # Organizer overrides of the shown places (computed outcomes stay as they are).
@@ -83,7 +83,11 @@ def _standings_context(league, stage, caps=frozenset()):
         if state.cut is not None
         else ""
     )
-    if state.final_ranking is not None:
+    # A knockout's ranking stays internal until the final ranking is published (S08b); the
+    # hosts and staff who may publish it see it, marked internal (ranking_internal).
+    context["ranking_hidden"] = state.final_ranking is not None and not context["final_visible"]
+    context["ranking_internal"] = state.final_ranking is not None and not context["final_published"]
+    if state.final_ranking is not None and not context["ranking_hidden"]:
         context["ranking"] = place_overrides.apply_to_ranking(state.final_ranking, shown)
     context["can_override"] = Cap.SCHEDULE_EDIT in caps and not league.tournament.is_archived
     context["override_url"] = reverse(
@@ -219,6 +223,7 @@ def pdf_tables(league, stage, caps, *, overall):
         if (
             card["private_places"]
             or card["unpublished_ranking_change"]
+            or card["ranking_internal"]
             or (card["is_final_table"] and not card["final_published"])
         ):
             title += " · Internal"

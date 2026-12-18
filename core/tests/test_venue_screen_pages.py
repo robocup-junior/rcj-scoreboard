@@ -318,6 +318,11 @@ def test_standings_of_a_finished_knockout_show_its_places(public_tournament):
     (final,) = generate_single_elim(stage)
     report_match(final, 3, 1)
     setting = Setting(leagues=(stage.league,), panels=(STANDINGS,))
+    # A knockout's places stay internal until the final ranking is published (S08b).
+    (page,) = pages(t, setting, Shape(), now=_at(t, 12))
+    assert page.sections == []
+    stage.league.final_ranking_published_at = timezone.now()
+    stage.league.save(update_fields=["final_ranking_published_at"])
     (page,) = pages(t, setting, Shape(), now=_at(t, 12))
     (section,) = page.sections
     assert (section["kind"], section["detail"]) == ("ranking", "Finals")

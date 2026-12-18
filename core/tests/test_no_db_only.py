@@ -107,6 +107,7 @@ WRITERS: dict[str, str] = {
     "rescue.RescueElementType": "rescue:stage_element_type_edit",
     "rescue.RescueTileDesign": "rescue_tiles:library_edit",
     "rescue.RescueStageRules": "rescue:stage_rules",
+    "rescue.RescueOverallOverride": "rescue:ranking_overall",
 }
 
 #: DBONLY.md (a), "Intended or bookkeeping (listed, not a problem)": no screen is wanted.

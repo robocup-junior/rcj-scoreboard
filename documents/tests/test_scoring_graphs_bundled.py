@@ -139,7 +139,7 @@ def test_rescue_total_is_80_percent_run_and_20_percent_documents():
 
 
 def test_rescue_total_with_other_weights():
-    graph = library("rescue_line")
+    graph = bundled.default_definition("rescue_line")
     weights = next(n for n in graph["nodes"] if n["type"] == "weighted")
     for entry, weight in zip(weights["settings"]["entries"], ("50", "30", "10", "10"), strict=True):
         entry["weight"] = weight

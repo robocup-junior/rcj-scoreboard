@@ -3,7 +3,8 @@
 A library graph is written for a typical league (``run#1``, ``document#1``..``#3``, ``interview#1``,
 ``gameplay``) or names a document by its template (``document#<uid>``, ``templates.py``). ``bind``
 (a library graph to a league: when the league is added, Start from, Update from library, and every
-read of the league's stored graph) leaves the graph exactly as written. Only the *binding* of a node
+read of the league's stored graph) keeps custom graphs as written. The bundled Rescue graph
+gives the first Technical Challenge 20% when it binds alongside a Line or Maze stage. The binding of a node
 that names a role or a template changes: its ``part`` becomes the league's document, interview or
 stage (and its question list is read from that rubric). A role the league has no part for stays: the
 node is unlinked, shown with "None" and an error (``templates.unlinked_problems``), and scores 0.
@@ -230,7 +231,8 @@ def unbound_roles(graph) -> set[str]:
 def bind(definition, league, parts=None) -> dict:
     """``definition`` (a library graph, or a league's stored graph) with each node that names a role
     or a template bound to the league's part: a template to the one document or interview made from
-    it that counts, ``kind#n`` to the n-th part of that kind no template took. Nothing else changes:
+    it that counts, ``kind#n`` to the n-th part of that kind no template took. The bundled Rescue
+    graph splits the run weight when both stages bind. The structure stays the same:
     no node is added, removed or renamed, no link or layout touched. A role with no part stays as
     it is. Typed-in score links of an older graph are upgraded (``core.rule_graph.upgrade``).
     The same call runs when a league copies a library graph and whenever its graph is read, so a
@@ -247,6 +249,9 @@ def bind(definition, league, parts=None) -> dict:
     }
     if not moves:
         return definition
+    if "run#1" in moves and "challenge#1" in moves:
+        main = next(p.stage for p in parts if p.key == moves["run#1"])
+        bundled.bind_challenge_weights(graph, main)
     for node in graph["nodes"]:
         if node["type"] in ITEMS and node["settings"].get("part") in moves:
             node["settings"]["part"] = moves[node["settings"]["part"]]
