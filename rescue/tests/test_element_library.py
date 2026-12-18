@@ -3,7 +3,6 @@ how it is updated, and the re-score step that updates a locked map's types."""
 
 import importlib
 import json
-import re
 
 import pytest
 from auditlog.models import LogEntry
@@ -26,6 +25,7 @@ from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from rescue.tests.line_map_helpers import line_doc
 from rescue.tests.rules_helpers import host_client, stage_url
 from rescue.tests.views_helpers import _run_stage
+from tests.helpers import emptied_filter_bar
 
 pytestmark = pytest.mark.django_db
 
@@ -694,9 +694,8 @@ def test_the_site_page_keeps_working_with_its_league_filter_set_and_restores_it(
         assert response.context["entries"]
         assert {e["row"].league for e in response.context["entries"]} == {"maze"}
         assert "Rescue Maze" in str(response.context["chips"])
-    # Unticking the last box sends the bar's form with no box ticked: only its hidden inputs.
-    bar = re.search(r'<form class="fbar-row".*?</form>', response.content.decode(), re.S)[0]
-    emptied = dict(re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)"', bar))
+    # Unticking the last box sends the bar's form with no box ticked.
+    emptied = emptied_filter_bar(response)
     response = admin_client.get(page, emptied)
     assert {e["row"].league for e in response.context["entries"]} == {"line", "maze"}
     assert {e["row"].league for e in admin_client.get(page).context["entries"]} == {"line", "maze"}
