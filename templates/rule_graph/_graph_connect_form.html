@@ -1,0 +1,22 @@
+{% load picklist_tags %}
+{# The Connect pop-up of one node (editor_forms.connect_popup): a pick list for each port that can still take a link. The script posts "connect" with the chosen pair and swaps in a fresh [data-connections]. #}
+<form data-graph-form data-kind="node" data-node="{{ node.id }}" novalidate>
+  <h2 class="h5 mb-2" id="rg-popup-title" tabindex="-1">Connect “{{ title }}”</h2>
+  <section class="mb-3" data-connections aria-labelledby="rg-connections-title">
+    <h3 class="visually-hidden" id="rg-connections-title">Ports that can take a link</h3>
+    {% for b in targets %}
+    <div class="mb-2" data-connect-block data-direction="{{ b.direction }}" data-port="{{ b.port.id }}">
+      <span class="form-label d-block" aria-hidden="true">{{ b.state }}</span>
+      <div class="d-flex flex-wrap gap-2 align-items-end">
+        {% picklist b.name b.choices single=True label=b.state submit=False empty="Choose" id=b.name %}
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-connect="{{ b.direction }}" data-port="{{ b.port.id }}">Connect</button>
+      </div>
+      {% if b.more %}<div class="muted">and {{ b.more }} more not listed here; drag from the port on the canvas.</div>{% endif %}
+    </div>
+    {% empty %}<p class="muted mb-0">No other node can be connected to this one yet.</p>{% endfor %}
+    {% if more_target_ports %}<p class="muted mb-0">{{ more_target_ports }} more port{{ more_target_ports|pluralize }} can be connected: drag from the port on the canvas.</p>{% endif %}
+  </section>
+  <div class="d-flex flex-wrap gap-2 mt-3">
+    <button type="button" class="btn btn-primary" data-rg-close>Done</button>
+  </div>
+</form>

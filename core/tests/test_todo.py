@@ -564,7 +564,7 @@ def test_tournament_todo_groups_by_league_with_shared_items_once(tournament):
 
 
 def _busy_league(tournament, n):
-    league = LeagueFactory(tournament=tournament, abbrev=f"Q{n}", league_type="soccer", order=n)
+    league = LeagueFactory(tournament=tournament, abbrev=f"Q{n}", league_type="soccer")
     _setup_done(league)
     stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
     SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
@@ -580,7 +580,7 @@ def _count_queries(tournament, django_assert_max_num_queries, limit):
 
 
 def _swiss_awaiting_finals(tournament, n, *, complete=True):
-    league = LeagueFactory(tournament=tournament, abbrev=f"W{n}", league_type="soccer", order=n)
+    league = LeagueFactory(tournament=tournament, abbrev=f"W{n}", league_type="soccer")
     _setup_done(league)
     stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
     SoccerStageConfigFactory(stage=stage, swiss_rounds=1)
