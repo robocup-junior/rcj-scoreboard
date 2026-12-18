@@ -126,13 +126,16 @@ def test_grid_post_by_committee_for_committee_role_is_forbidden(client, tourname
             assert response.status_code == 403, (url, forged)
             assert response.json()["ok"] is False
     assert held_keys(tournament, person.user) == {"rescue.judge"}
-    # Nor can the committee give a role a permission it carries: the role pages are organizers'.
+    # The committee sets a role's rules; its form never renames or moves the role.
     custom = vocabulary["maze"]
+    before = (custom.name, custom.sport)
     response = client.post(
         _url("role_edit", tournament, pk=custom.pk),
-        {"name": custom.name, "position": 0, "league": custom.league_id, "sport": "rescue"},
+        {"name": "Renamed", "position": 0, "sport": "soccer", "description": "Keeps the maze log."},
     )
-    assert response.status_code == 403
+    assert response.status_code == 302
+    custom.refresh_from_db()
+    assert (custom.name, custom.sport, custom.description) == (*before, "Keeps the maze log.")
 
 
 def test_add_person_by_email_with_roles(client, host_client, tournament, vocabulary, mailoutbox):
@@ -1473,8 +1476,9 @@ def test_an_organizer_renames_a_built_in_role_but_not_what_it_carries(
     permission_role(tournament, "rescue.judge")
     url = _url("role_edit", tournament, pk=desk.pk)
     assert f'href="{url}"' in host_client.get(_url("roles", tournament)).content.decode()
-    # An organizer's form offers the name and position only, never what it carries.
-    assert set(host_client.get(url).context["form"].fields) == {"name", "position"}
+    # An organizer's form offers the name, the position and the description, never what it
+    # carries; the requirements are their own rows.
+    assert set(host_client.get(url).context["form"].fields) == {"name", "position", "description"}
 
     response = host_client.post(
         url,
@@ -1492,7 +1496,9 @@ def test_an_organizer_renames_a_built_in_role_but_not_what_it_carries(
         row for _group, rows in everyone.context["role_pick"] for row in rows
     ]
     assert ">Score desk</span>" in everyone.content.decode()
-    assert ">Score desk</th>" in host_client.get(_url("roles", tournament)).content.decode()
+    assert (
+        ">Score desk</th>" in host_client.get(_url("role_permissions", tournament)).content.decode()
+    )
     mail.outbox.clear()
     _grid_save(host_client, tournament, person, ["soccer.inspector"], shown=[])
     assert [m.subject for m in mail.outbox] == [f"You are now Score desk at {tournament.name}"]
@@ -1510,7 +1516,14 @@ def test_an_organizer_renames_a_built_in_role_but_not_what_it_carries(
     )
 
     _committee(client, tournament, "soccer")
-    assert client.post(url, {"name": "Mine", "position": 0}).status_code == 403
+    desk.refresh_from_db()
+    name = desk.name
+    age_row = f"req-{tournament.qualifications.get(name='Age').pk}-minimum"
+    response = client.post(url, {"name": "Mine", "position": 0, age_row: 16})
+    assert response.status_code == 302
+    desk.refresh_from_db()
+    assert desk.name == name
+    assert list(desk.requirements.values_list("qualification__name", "minimum")) == [("Age", "16")]
 
 
 def test_renaming_a_role_keeps_the_wishes_that_name_it(host_client, tournament):
@@ -1530,13 +1543,12 @@ def test_renaming_a_role_keeps_the_wishes_that_name_it(host_client, tournament):
     assert applicant.wished_sports() == {"rescue"}
 
 
-def test_roles_page_orders_built_in_custom_then_permissions(host_client, tour):
+def test_roles_page_orders_built_in_then_custom_then_new(host_client, tour):
     body = host_client.get(_url("roles", tour)).content.decode()
     assert "Back to Everyone" not in body and "Past tournaments" not in body
     built_in = body.index(">Built-in roles<")
     custom = body.index(">Custom roles<")
-    permissions = body.index("What each built-in role can do")
-    assert built_in < custom < body.index("New custom role") < permissions
+    assert built_in < custom < body.index("New custom role")
 
 
 def test_the_referee_role_is_a_general_token_on_the_forms_and_needs_no_email(
@@ -1569,7 +1581,7 @@ def test_roles_page_lists_the_referee_role_among_the_built_ins_only(host_client,
     assert entry["name"] == "Soccer: Referee"
     assert len(response.context["builtin_roles"]) == len(ROLES) + 1
     assert referee not in response.context["volunteer_roles"]
-    assert 'aria-label="Rename Soccer: Referee"' in body
+    assert 'aria-label="Modify Soccer: Referee"' in body
     delete = _url("role_delete", tour, pk=referee.pk)
     assert f'href="{delete}"' not in body
     assert host_client.get(delete).status_code == 404

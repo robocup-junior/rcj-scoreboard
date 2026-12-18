@@ -4,6 +4,7 @@ from django.urls import URLResolver, get_resolver
 from core import mixins
 from core.shorturl import SiteAdminRequiredMixin
 from core.views.applications import _ApplicationDeciderMixin
+from core.views.role_gates import RolesPageGate
 from core.views.volunteer_peers import _PeerRolesGate
 from documents.portal import TeamPortalMixin
 from documents.review import _ReviewerOrHostRequiredMixin, _ReviewerRequiredMixin
@@ -29,6 +30,7 @@ GATES = (
     _ScoreMixin,
     _ApplicationDeciderMixin,
     _PeerRolesGate,
+    RolesPageGate,
     mixins.CapabilityRequiredMixin,
     mixins.LoginRequiredVisibleMixin,
     mixins.PublicOrMemberMixin,
@@ -105,9 +107,13 @@ EXPECTED_GATES = {
         "rescue:stage_rescore",
         "rescue:stage_judge_screen",
         "rescue:stage_judge_screen_data",
-        "rescue:stage_element_types",
-        "rescue:stage_element_type_new",
-        "rescue:stage_element_type_edit",
+        "rescue:stage_map_element_types",
+        "rescue:stage_map_element_type_new",
+        "rescue:stage_map_element_type_edit",
+        "rescue:map_tiles",
+        "rescue:map_tile_new",
+        "rescue:map_tile_edit",
+        "rescue:map_tile_preview",
         "soccer:inspection_surplus_robots",
         "tournament:entry_activate",
         "tournament:entry_create",
@@ -372,11 +378,20 @@ EXPECTED_GATES = {
         "tournament:people_import",
         "tournament:people_import_confirm",
         "tournament:people_import_template",
-        "tournament:roles",
     },
-    "CapabilityRequiredMixin(TOURNAMENT_VOLUNTEERS_MANAGE; has_required_role=_RoleEditGate)": {
+    "RolesPageGate": {
+        "tournament:roles",
+        "tournament:role_permissions",
+    },
+    "CapabilityRequiredMixin(TOURNAMENT_VOLUNTEERS_MANAGE; has_required_role=RoleEditGate)": {
+        "tournament:qualification_create",
+        "tournament:qualification_delete",
+        "tournament:qualification_edit",
+        "tournament:qualifications",
         "tournament:role_create",
         "tournament:role_delete",
+    },
+    "CapabilityRequiredMixin(TOURNAMENT_VOLUNTEERS_MANAGE; has_required_role=RoleRulesGate)": {
         "tournament:role_edit",
     },
     "CapabilityRequiredMixin(TOURNAMENT_CATIGOAL_REFRESH)": {

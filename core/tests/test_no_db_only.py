@@ -91,6 +91,8 @@ WRITERS: dict[str, str] = {
     "interviews.InterviewAssignment": "interviews:assignments",
     "interviews.InterviewScore": "interviews:score_save",
     "core.PersonAvailability": "tournament:calendar_referees_paint",
+    "core.PersonQualification": "tournament:person_edit",  # the person form's fields
+    "core.RoleRequirement": "tournament:role_edit",  # the role form's Requirements
     "soccer.RefereeLeagueEligibility": "tournament:referee_edit",
     "soccer.MatchReferee": "soccer:match_referee_assign",
     "soccer.ResultSubmission": "soccer_api:match_result",
@@ -104,7 +106,7 @@ WRITERS: dict[str, str] = {
     "rescue.RunPerson": "rescue:stage_run",  # the run page's Judge picker
     "rescue.RescuePublishedRound": "rescue:ranking_runs",
     "rescue.RescueRuleSet": "rescue:rule_set_edit",
-    "rescue.RescueElementType": "rescue:stage_element_type_edit",
+    "rescue.RescueElementType": "rescue:stage_map_element_type_edit",
     "rescue.RescueTileDesign": "rescue_tiles:library_edit",
     "rescue.RescueStageRules": "rescue:stage_rules",
     "rescue.RescueJudgeScreen": "rescue:stage_judge_screen_data",  # the designer's Save

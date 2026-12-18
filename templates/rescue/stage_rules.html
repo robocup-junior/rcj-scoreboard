@@ -36,11 +36,5 @@
 {% else %}
 {% card title="In use" %}<p class="mb-0">This stage has no rule set yet. Choose one below.</p>{% endcard %}
 {% endif %}
-{% if stage.stage_type == "line" or stage.stage_type == "maze" %}
-{% card title="Element types" %}
-  <p class="mb-2">The markers a map can hold (victims, checkpoints, ramps, black tiles, ...) and what they do. This tournament has its own copies of the library's types; a map embeds the ones it uses.</p>
-  <a class="btn btn-outline-secondary" href="{% url 'rescue:stage_element_types' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Open the element types</a>
-{% endcard %}
-{% endif %}
 {% include "rescue/_rule_set_list.html" %}
 {% endblock %}

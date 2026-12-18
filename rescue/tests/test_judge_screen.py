@@ -155,3 +155,42 @@ def test_a_stage_without_rules_has_no_screen():
     with pytest.raises(NoRuleSet):
         screen.for_stage(stage)
     assert screen.todos_for(stage) is None
+
+
+@pytest.mark.django_db
+def test_a_stage_is_offered_its_own_element_types_and_no_other_stages(settings):
+    from rescue.elements import copies
+    from rescue.models import RescueElementType
+
+    first, second = _run_stage(), _run_stage()
+    mine = copies.rows(first).get(document__id="speedbump")
+    RescueElementType.objects.filter(pk=mine.pk).delete()
+    assert "speedbump" not in screen.targets_for(first).types
+    assert "speedbump" in screen.targets_for(second).types
+    row = screen.for_stage(first)
+    assert all(e["link"] != {"element_type": "speedbump"} for e in row.layout["chips"])
+
+
+@pytest.mark.django_db
+def test_copying_a_tournament_gives_the_twin_stage_the_edited_screen_linked_to_its_own_rules():
+    from core.setup.copy_tournament import copy_setup
+    from core.tests.factories import TournamentFactory
+    from rescue.tests.views_helpers import _rescue_league
+
+    source, target = TournamentFactory(), TournamentFactory()
+    league = _rescue_league(source, abbrev="RL")
+    from rescue.league_provisioning import provision_rescue_league
+
+    provision_rescue_league(league, "line")
+    stage = league.stages.get(name="Main competition")
+    row = screen.for_stage(stage)
+    row.layout["elements"][0]["label"] = "Lack of progress (ours)"
+    row.save()
+    copy_setup(source, target)
+    twin = target.leagues.get().stages.get(name="Main competition")
+    mine = RescueJudgeScreen.objects.get(stage=twin)
+    assert mine.layout["elements"][0]["label"] == "Lack of progress (ours)"
+    assert mine.layout["elements"][0]["link"] == {"input": "in_stretches", "field": "lop"}
+    assert RescueJudgeScreen.objects.get(stage=stage).layout["elements"][0]["label"] == (
+        "Lack of progress (ours)"
+    )

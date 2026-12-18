@@ -148,7 +148,8 @@ class RescueRuleSetVersion(models.Model):
 
 
 class RescueStageRules(models.Model):
-    """The rule set a Rescue run stage scores with."""
+    """The rule set a Rescue run stage scores with, and the library label its Line tiles were loaded
+    with (``tile_label``: the Map tab's label filter starts on it; the rules never pick a tile)."""
 
     stage = models.OneToOneField(
         "core.Stage", on_delete=models.CASCADE, related_name="rescue_rules"
@@ -156,6 +157,7 @@ class RescueStageRules(models.Model):
     rule_set = models.ForeignKey(
         RescueRuleSet, on_delete=models.RESTRICT, related_name="stage_links"
     )
+    tile_label = models.CharField(max_length=120, blank=True, default="")
 
     def __str__(self):
         return f"{self.stage}: {self.rule_set}"

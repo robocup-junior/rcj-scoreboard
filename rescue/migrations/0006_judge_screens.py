@@ -10,7 +10,7 @@ class Migration(migrations.Migration):
     dependencies = [
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
         ('core', '0003_system_mail_templates_and_log_indexes'),
-        ('rescue', '0003_run_numbers'),
+        ('rescue', '0005_stage_element_types'),
     ]
 
     operations = [

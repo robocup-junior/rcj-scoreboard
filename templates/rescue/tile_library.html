@@ -12,17 +12,17 @@
     <button type="submit" class="btn btn-outline-secondary btn-field">Load the bundled tiles</button>
   </form>
   <a class="btn btn-outline-secondary btn-field" href="{{ pdf_url }}">Export tile set (PDF)</a>
-  <p class="muted mt-3 mb-0">"Load the bundled tiles" adds the committee's tiles that ship with the app, tagged with the bundled Line rule sets, and brings in a newer version of one when the app ships it. A tile you edited is never overwritten, and tiles you copied or drew are never touched; tags you set stay. "New drawing" opens the tile editor; a drawn tile can be edited and copied, a shipped picture only has its name, rule sets and links changed. Tick tiles to set the rule sets of several at once. "Export tile set (PDF)" prints the tiles shown (with the filters below applied), each drawn to scale (1:5) with its name under it.</p>
+  <p class="muted mt-3 mb-0">"Load the bundled tiles" adds the committee's tiles that ship with the app, labelled with the names of the bundled Line rule sets, and brings in a newer version of one when the app ships it. A tile you edited is never overwritten, and tiles you copied or drew are never touched; labels you set stay. "New drawing" opens the tile editor; a drawn tile can be edited and copied, a shipped picture only has its name, labels and links changed. Tick tiles to add a label to several at once or take one off. "Export tile set (PDF)" prints the tiles shown (with the filters below applied), each drawn to scale (1:5) with its name under it.</p>
 {% endcard %}
 
 {% include "_saved_filter_bar.html" with controls="rescue/_tile_filter_controls.html" live=1 %}
 
 {% card title="Line tiles" count=rows|length flush=True %}
-  <p class="card-intro">A tile belongs to the rule sets it is tagged with: a map in a tournament can use the tiles of its stage's rule set, and the public builder can use all of them. A tile's links (gaps, intersections, seesaw, ...) point at the rule set's inputs and are kept when a map in a tournament takes the tile; a link the rule set lacks is cleared with a note. The role says whether a tile is a start or end tile, or the entrance or exit of the evacuation zone.</p>
+  <p class="card-intro">A new Line stage copies the tiles labelled with its default rule set's name, and each stage then edits its own copies on the Tile set tab of its map builder; the public builder offers all of these. A tile's links (gaps, intersections, seesaw, ...) point at the inputs of the Line rule sets: a stage keeps the ones its rules have and clears the others. The role says whether a tile is a start or end tile, or the entrance or exit of the evacuation zone.</p>
   {% if rows %}
   <div class="table-wrap">
     <table class="table table-sm table-borderless align-middle" data-sortable id="tile-designs" aria-label="Line tiles">
-      <thead><tr><th scope="col"><input type="checkbox" data-select-rows="tiles" aria-label="Tick every tile shown"></th><th>Picture</th><th>Name</th><th>Kind</th><th>Role</th><th>Links</th><th>Rule sets</th><th></th></tr></thead>
+      <thead><tr><th scope="col"><input type="checkbox" data-select-rows="tiles" aria-label="Tick every tile shown"></th><th>Picture</th><th>Name</th><th>Kind</th><th>Role</th><th>Links</th><th>Labels</th><th></th></tr></thead>
       <tbody>
         {% for row in rows %}
         {% with d=row.design %}
@@ -33,7 +33,7 @@
           <td>{{ d.get_kind_display }}</td>
           <td>{{ d.get_role_display }}</td>
           <td>{% for name, count in row.links %}{{ name }}{% if count != 1 %} × {{ count }}{% endif %}{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">none</span>{% endfor %}</td>
-          <td>{% for r in d.rule_sets.all %}{{ r.name }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">no rule set</span>{% endfor %}</td>
+          <td>{% for label in d.labels %}<span class="pill mute">{{ label }}</span> {% empty %}<span class="muted">none</span>{% endfor %}</td>
           <td class="d-flex flex-wrap gap-2 align-items-center"><a class="btn btn-sm btn-outline-secondary" href="{% url 'rescue_tiles:library_edit' pk=d.pk %}">Edit</a>{% include "_library_copy_form.html" with route="rescue_tiles:library_copy" pk=d.pk %}
             {% if d.builtin %}<span title="{{ d.name }} ships with the app and cannot be deleted"><button type="button" class="btn btn-sm btn-outline-danger" disabled aria-label="Delete {{ d.name }} (ships with the app)">Delete</button></span>
             {% else %}<form method="post" class="d-inline" data-confirm="Delete {{ d.name }}?" data-confirm-label="Delete the tile" data-confirm-danger>{% csrf_token %}<input type="hidden" name="action" value="delete"><input type="hidden" name="tiles" value="{{ d.pk }}"><button type="submit" class="btn btn-sm btn-outline-danger" aria-label="Delete {{ d.name }}">Delete</button></form>{% endif %}</td>
@@ -43,33 +43,8 @@
       </tbody>
     </table>
   </div>
-  <noscript><style>[data-bulk-bar][hidden] { display: flex !important; } [data-bulk-hint] { display: none; }</style></noscript>
-  <p class="panel-body muted mb-0 bulk-hint" data-bulk-hint="tiles">Tick tiles to change their rule sets or delete them.</p>
-  <form id="tiles-bulk" method="post" class="bulk-bar" role="region" aria-label="Actions for the ticked tiles" data-bulk-bar="tiles" hidden>{% csrf_token %}
-    <div class="bulk-sel">
-      <strong class="bulk-count" role="status" aria-live="polite" data-bulk-count>0 selected</strong>
-      <button type="button" class="btn btn-field btn-outline-secondary" data-bulk-clear>Unselect all</button>
-    </div>
-    <button type="button" class="btn btn-field btn-outline-secondary" data-open-dialog="tiles-rule-sets">Set rule sets…</button>
-    <dialog id="tiles-rule-sets" aria-labelledby="tiles-rule-sets-title">
-      <div class="p-3">
-        <h2 class="h5" id="tiles-rule-sets-title">Set the rule sets of the ticked tiles</h2>
-        <div class="mb-3"><span class="form-label d-block">Rule sets</span>
-          {% picklist "rule_sets" rule_set_choices noun="rule sets selected" label="Rule sets" id="bulk-rule-sets" rows=6 %}</div>
-        <div class="mb-3"><span class="form-label d-block" id="bulk-mode-label">What to do with them</span>
-          <div class="btn-group" role="group" aria-labelledby="bulk-mode-label">
-            <input type="radio" class="btn-check" name="mode" id="bulk-mode-replace" value="replace"><label class="btn btn-outline-secondary" for="bulk-mode-replace">Replace</label>
-            <input type="radio" class="btn-check" name="mode" id="bulk-mode-add" value="add" checked><label class="btn btn-outline-secondary" for="bulk-mode-add">Add</label>
-            <input type="radio" class="btn-check" name="mode" id="bulk-mode-remove" value="remove"><label class="btn btn-outline-secondary" for="bulk-mode-remove">Remove</label>
-          </div>
-          <div class="form-text">Replace gives each tile exactly the picked rule sets; Add keeps what it has and adds them; Remove takes them away.</div></div>
-        <button type="submit" class="btn btn-primary btn-field" name="action" value="bulk_rule_sets">Set rule sets</button>
-        <button type="button" class="btn btn-outline-secondary btn-field" data-close-dialog>Cancel</button>
-      </div>
-    </dialog>
-    <button type="submit" class="btn btn-field btn-outline-danger bulk-delete" name="action" value="delete" data-confirm-button="Delete the ticked tiles? Tiles that ship with the app are kept. Maps keep their own copy of a deleted tile." data-confirm-label="Delete" data-confirm-danger>Delete selected</button>
-  </form>
+  <p class="panel-body muted mb-0 bulk-hint" data-bulk-hint="tiles">Tick tiles to label or delete them.</p>
+  {% include "rescue/_tile_bulk_bar.html" with form_id="tiles-bulk" delete_note="Delete the ticked tiles? Tiles that ship with the app are kept. Maps keep their own copy of a deleted tile." %}
   {% else %}{% card_empty "No tiles match. Load the bundled tiles to start." %}{% endif %}
 {% endcard %}
-<script src="{% static 'js/rescue_tile_bulk.js' %}" defer></script>
 {% endblock %}

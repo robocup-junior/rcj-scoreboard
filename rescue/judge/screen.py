@@ -303,16 +303,10 @@ def targets_for(stage) -> Targets:
     """:class:`Targets` of ``stage``: its rule set's inputs and controls and the stage's element
     types. Raises :class:`rescue.rules.service.NoRuleSet` for a stage without usable rules."""
     from rescue.elements import copies
-    from rescue.elements import library as element_library
     from rescue.rules.service import rule_set_for
 
     rule_set = rule_set_for(stage)
-    # A tournament with no copies of the element library yet (a stage made before it existed) is
-    # offered the library's own types: the ids are the same ones.
-    rows = copies.rows(stage.league.tournament, stage.stage_type)
-    if not rows.exists():
-        rows = element_library.site_rows(stage.stage_type)
-    types = {row.document["id"]: row.document for row in rows}
+    types = {row.document["id"]: row.document for row in copies.rows(stage)}
     return Targets.of(rule_set.definition, rule_set.effective_layout(), types)
 
 
@@ -340,6 +334,25 @@ def for_stage(stage):
         except IntegrityError:  # another judge opened the stage's first screen at the same moment
             return RescueJudgeScreen.objects.select_related("template").get(stage=stage)
     return row
+
+
+def copy_stage(source_stage, stage):
+    """Give ``stage`` (the twin of ``source_stage`` in a copied tournament) a copy of the source's
+    screen, edits included, linked by id against the twin's own rules and element types. Nothing
+    when the source never opened its screen; the twin then starts from the library as any stage."""
+    from rescue.judge.models import RescueJudgeScreen
+
+    source = RescueJudgeScreen.objects.filter(stage=source_stage).first()
+    if source is None:
+        return None
+    return RescueJudgeScreen.objects.update_or_create(
+        stage=stage,
+        defaults={
+            "layout": link(source.layout, targets_for(stage)),
+            "template": source.template,
+            "template_hash": source.template_hash,
+        },
+    )[0]
 
 
 def _apply(row, template, targets: Targets) -> None:
