@@ -11,7 +11,7 @@ from django.utils import timezone
 
 from core.mail.models import OutboundEmail
 from core.mail.volunteer_texts import Purpose
-from core.models import RoleAssignment
+from core.models import PendingToast, RoleAssignment
 from core.models.hours import tournament_tz
 from core.people.applications import GROUP, add_role_picks, record_application
 from core.people.approval import Refused, Rejected, held_by, plan, record
@@ -33,6 +33,7 @@ from core.tests.factories import (
     group_member,
     make_applicant,
 )
+from soccer.models import Referee
 from tests.helpers import make_caller
 
 A = ApplicationDecision.Action
@@ -462,9 +463,15 @@ class TestRegularDecisions:
         person = make_applicant(tournament=tournament)
         _decide(host_client, tournament, person, "approve")
         _decide(_client(make_caller("soccer.committee", tournament)), tournament, person, "decline")
+        # A double click: the same approval again is refused and gives nothing twice.
+        again = host_client.get(_decide(host_client, tournament, person, "approve")["Location"])
+        assert b"already decided" in again.content
         person.refresh_from_db()
         assert person.status == S.APPROVED
         assert [d.action for d in person.application_decisions.all()] == [A.APPROVE]
+        assert Referee.objects.filter(person=person).count() == 1
+        assert OutboundEmail.objects.filter(to_email=person.email).count() == 1  # the acceptance
+        assert PendingToast.objects.filter(recipient=person.user).count() == 1
 
     def test_a_group_member_decides_an_applicant_of_any_league(self, tournament):
         person = make_applicant(tournament=tournament)
