@@ -8,6 +8,7 @@ the copied setup."""
 
 import datetime
 import zoneinfo
+from importlib import import_module
 from pathlib import Path
 
 import pytest
@@ -16,12 +17,15 @@ from django.contrib.messages import get_messages
 from django.core import mail
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
+from django.db.migrations.operations import AddField
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.datastructures import MultiValueDict
 
 from core.forms.accommodation import VolunteerAccommodationForm
 from core.forms.volunteer import VolunteerRoleForm
+from core.models import Tournament
 from core.people.accommodation import (
     MAX_FILES,
     ROLE_BLOCK,
@@ -43,7 +47,7 @@ from core.people.accommodation_models import AccommodationBlock, AccommodationRe
 from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, ApprovalMode, Side
 from core.people.availability import check_window_in_tournament
 from core.people.checklist import checklist
-from core.people.models import Person, PersonAvailability
+from core.people.models import Person, PersonAvailability, Role
 from core.people.retention import blank_unretained_people
 from core.people.service import give_role, take_role
 from core.scopes import staff_snapshot
@@ -887,3 +891,34 @@ def test_the_copied_setup_has_the_blocks_and_their_roles_but_no_request(tour):
     assert not AccommodationRequest.objects.filter(person__tournament=target).exists()
     target.refresh_from_db()
     assert not target.accommodation_enabled
+
+
+@pytest.mark.parametrize("model", [Tournament, Role])
+def test_the_previous_release_still_adds_rows_without_the_columns_0013_adds(model, tour):
+    """The previous release doesn't know the columns ``0013_accommodation`` adds and leaves them
+    out of its INSERT: the database fills them, the ones that can't be empty with their default
+    (docs/deploy.md)."""
+    added = [
+        model._meta.get_field(op.name)
+        for op in import_module("core.migrations.0013_accommodation").Migration.operations
+        if isinstance(op, AddField) and op.model_name == model._meta.model_name
+    ]
+    original = tour if model is Tournament else RoleFactory(tournament=tour, beds_loc_only=True)
+    columns = [
+        f.column for f in model._meta.concrete_fields if not f.primary_key and f not in added
+    ]
+    q = connection.ops.quote_name
+    unique = {"slug": "slug || '-old'", "name": "name || ' (old)'"}
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"INSERT INTO {q(model._meta.db_table)} ({', '.join(q(c) for c in columns)}) "
+            f"SELECT {', '.join(unique.get(c, q(c)) for c in columns)} "
+            f"FROM {q(model._meta.db_table)} WHERE id = %s RETURNING id",
+            [original.pk],
+        )
+        (pk,) = cursor.fetchone()
+
+    copy = model.objects.get(pk=pk)
+    assert {f.attname: getattr(copy, f.attname) for f in added} == {
+        f.attname: None if f.null else f.get_default() for f in added
+    }

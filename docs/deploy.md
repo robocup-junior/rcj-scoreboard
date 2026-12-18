@@ -178,6 +178,34 @@ Some of the release notes below say a change lives in core `0001_initial` until 
 That was the old practice. Now a PR with model changes adds one new migration per app, and migrations on `main`
 stay as they are (AGENTS.md § Migrations).
 
+## Notes for the accommodation release (Prehistoriq shape 4, migration core 0013)
+
+This release lets volunteers ask for a bed and give a proof of travel, and those who confirm
+beds confirm them in blocks. Migration core `0013_accommodation` adds the
+`core_accommodationblock`, `core_accommodationrequest` and `core_prooffile` tables, a block
+column on `core_person` and `core_role`, `beds_loc_only` on `core_role`, and the bed and
+availability settings on `core_tournament`. The new columns that can't be empty have a default in
+the database, so code that does not know them can still add tournaments and roles.
+
+- **Mail:** a confirmed or changed bed sends its volunteer a mail, and the LOC can write to the
+  volunteers from Mail. Going back does not take back a mail already sent: before going back,
+  tell the volunteers with a confirmed bed whether it still holds.
+- **Going back:** roll forward (AGENTS.md § Migrations). A revert PR restores the old code and
+  adds a core migration that drops the three tables and the new columns; `makemigrations core`
+  on the restored models writes it. The `migrate` that `scripts/start-web.sh` runs at container
+  start applies it before gunicorn starts. It deletes the blocks, the bed requests and the proof
+  rows, and the tournaments' bed and availability-day settings. Do not revert without that
+  migration. Django deletes a person's bed request in Python (`on_delete=CASCADE`, and
+  `SET_NULL` for the accounts that decided it), and the foreign keys in the database have no
+  `ON DELETE`, so the code from before this release cannot delete a volunteer who asked for a
+  bed, an account that decided a bed, or a tournament that has bed blocks.
+- **Proof files:** the drop does not delete the uploaded files under
+  `MEDIA_ROOT/accommodation/` (`/data/media/accommodation/` in the container), and nothing serves
+  them after it. Delete them once the drop has run: `docker exec <web> rm -rf
+  /data/media/accommodation`.
+- **Proxy:** remove the `location ~ ^/t/[^/]+/volunteer/accommodation/$` block from the nginx
+  config (see the upload size table above).
+
 ## Notes for the Cvent registration release (Prehistoriq shape 7)
 
 This release tracks where an accepted volunteer of an international tournament stands with their

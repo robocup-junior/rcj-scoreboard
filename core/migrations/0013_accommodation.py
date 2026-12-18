@@ -17,12 +17,12 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='role',
             name='beds_loc_only',
-            field=models.BooleanField(default=False, help_text="International approval mode only. Off: a bed of this role's volunteers needs the LOC and the international side, in either order. On: the LOC's confirmation alone is final.", verbose_name='LOC confirms beds alone'),
+            field=models.BooleanField(db_default=False, default=False, help_text="International approval mode only. Off: a bed of this role's volunteers needs the LOC and the international side, in either order. On: the LOC's confirmation alone is final.", verbose_name='LOC confirms beds alone'),
         ),
         migrations.AddField(
             model_name='tournament',
             name='accommodation_enabled',
-            field=models.BooleanField(default=False, help_text='On: volunteers ask for a bed on the nights they need one, and the bed confirmers confirm it.', verbose_name='Volunteers can ask for a bed'),
+            field=models.BooleanField(db_default=False, default=False, help_text='On: volunteers ask for a bed on the nights they need one, and the bed confirmers confirm it.', verbose_name='Volunteers can ask for a bed'),
         ),
         migrations.AddField(
             model_name='tournament',
@@ -32,17 +32,17 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='tournament',
             name='accommodation_night_beds',
-            field=models.JSONField(blank=True, default=dict),
+            field=models.JSONField(blank=True, db_default={}, default=dict),
         ),
         migrations.AddField(
             model_name='tournament',
             name='availability_days_after',
-            field=models.PositiveSmallIntegerField(default=0, help_text='Volunteers can also say they help this many days after the last day.', validators=[django.core.validators.MaxValueValidator(14)], verbose_name='Availability days after the tournament'),
+            field=models.PositiveSmallIntegerField(db_default=0, default=0, help_text='Volunteers can also say they help this many days after the last day.', validators=[django.core.validators.MaxValueValidator(14)], verbose_name='Availability days after the tournament'),
         ),
         migrations.AddField(
             model_name='tournament',
             name='availability_days_before',
-            field=models.PositiveSmallIntegerField(default=0, help_text='Volunteers can also say they help this many days before the first day.', validators=[django.core.validators.MaxValueValidator(14)], verbose_name='Availability days before the tournament'),
+            field=models.PositiveSmallIntegerField(db_default=0, default=0, help_text='Volunteers can also say they help this many days before the first day.', validators=[django.core.validators.MaxValueValidator(14)], verbose_name='Availability days before the tournament'),
         ),
         migrations.AlterField(
             model_name='mailtemplate',

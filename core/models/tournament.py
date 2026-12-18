@@ -152,16 +152,19 @@ class Tournament(models.Model):
     )
     # The days volunteers give their availability for (``core.calendar.hours.availability_days``):
     # the tournament's days and as many before (set-up) and after (tear-down). The beds offered
-    # follow them.
+    # follow them. db_default here and on the accommodation fields below: code that doesn't know
+    # these columns (the previous release) can still add tournaments (docs/deploy.md).
     availability_days_before = models.PositiveSmallIntegerField(
         "Availability days before the tournament",
         default=0,
+        db_default=0,
         validators=[MaxValueValidator(14)],
         help_text="Volunteers can also say they help this many days before the first day.",
     )
     availability_days_after = models.PositiveSmallIntegerField(
         "Availability days after the tournament",
         default=0,
+        db_default=0,
         validators=[MaxValueValidator(14)],
         help_text="Volunteers can also say they help this many days after the last day.",
     )
@@ -194,6 +197,7 @@ class Tournament(models.Model):
     accommodation_enabled = models.BooleanField(
         "Volunteers can ask for a bed",
         default=False,
+        db_default=False,
         help_text="On: volunteers ask for a bed on the nights they need one, and the bed "
         "confirmers confirm it.",
     )
@@ -206,7 +210,7 @@ class Tournament(models.Model):
     )
     #: The nights whose total differs from ``accommodation_total_beds``: the ISO date a night
     #: starts on → its beds.
-    accommodation_night_beds = models.JSONField(default=dict, blank=True)
+    accommodation_night_beds = models.JSONField(default=dict, db_default={}, blank=True)
     # How soon the volunteer to-dos are due (core.people.response_times): per kind, days after
     # what started the wait and a date; the sooner wins, neither set: no due time.
     todo_applications_days = models.PositiveSmallIntegerField(null=True, blank=True, default=3)
