@@ -6,10 +6,8 @@
 (function () {
   "use strict";
   var D = (window.RCJDesigner = window.RCJDesigner || {});
-  var esc = window.RCJJudge.util.esc;
+  var esc = D.BlocksUI.esc, pill = D.BlocksUI.pill;
   var KIND = { checkbox: "Checkbox", counter: "Counter", yesno: "Yes/No question", text: "Instruction text", list: "List of victims" };
-
-  function pill(text, tone) { return '<span class="pill ' + (tone || "mute") + '">' + esc(text) + "</span>"; }
 
   function num(label, f, value, min, max) {
     return '<label class="jd-num-f"><span>' + label + '</span><input class="form-control jd-num" type="number" inputmode="numeric" data-f="' + f + '" value="' + value

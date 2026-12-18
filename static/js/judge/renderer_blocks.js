@@ -16,7 +16,6 @@
   const U = J.util;
   const { esc, btn, pill } = U;
 
-  const KIND = { checkbox: "Checkbox", counter: "Counter", yesno: "Yes/No question", text: "Instruction text", list: "List" };
 
   // Sample values for the designer's preview.
   function sampleValue(el) {
@@ -160,5 +159,5 @@
     return `${head}${members.map((el) => `<div class="rj-el${unlinked(el) ? " is-unlinked" : ""}">${elementBody(ctx, el)}${note(el)}</div>`).join("")}`;
   }
 
-  J.blocks = { elementBody, blockTile, groupTile, KIND, unlinked };
+  J.blocks = { elementBody, blockTile, groupTile, unlinked };
 })(window);

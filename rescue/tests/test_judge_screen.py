@@ -159,6 +159,11 @@ def test_an_arrangement_that_does_not_fit_the_grid_is_refused_with_a_sentence(ch
         (lambda s: s["blocks"][0].update(kind="bogus"), "kind we do not know"),
         (lambda s: s.update(version=3), "version 3"),
         (lambda s: s.update(blocks=7), "malformed"),
+        (
+            lambda s: s["blocks"].extend({"id": f"x{i}", "kind": "text"} for i in range(300)),
+            "too many blocks",
+        ),
+        (lambda s: s.update(chips=[{"id": "c", "label": "x" * 201}]), "label of the chip"),
     ],
 )
 def test_blocks_and_groups_that_do_not_hold_together_are_refused(change, said):

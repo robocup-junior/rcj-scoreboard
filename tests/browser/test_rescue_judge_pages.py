@@ -281,6 +281,10 @@ def test_the_pages_fit_the_screen_and_every_target_is_big_enough(page, judged, s
                   .filter(([, , h]) => h < 55.5)"""
             )
             assert under == [], f"tablet scoring: targets under 56px: {under}"
+            dots = page.evaluate(
+                """() => [...document.querySelectorAll('#judge-app .rj-dot')].map((n) => n.getBoundingClientRect().width).filter((w) => w < 55.5)"""
+            )
+            assert dots == [], f"tablet scoring: stretch dots under 56px wide: {dots}"
 
 
 def test_design_mode_draws_the_grid_with_rows_of_exactly_56_px_and_inert_tiles(page, judged):

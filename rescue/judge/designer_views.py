@@ -132,7 +132,7 @@ class StageJudgeScreenDataView(TournamentLockedPostMixin, _StageMixin, View):
         stage = self._stage()
         try:
             payload = json.loads(request.body)
-        except ValueError:
+        except ValueError, RecursionError:
             payload = None
         if not isinstance(payload, dict):
             return JsonResponse({"error": "That request could not be read."}, status=400)

@@ -208,6 +208,7 @@ def test_a_save_over_a_newer_one_is_refused(client):
         ),
         (lambda b: b["controls"].pop("ended"), "needed by the rules"),
         (lambda b: reached(b)["when"][1].update(do=5), "malformed"),
+        (lambda b: b["layout"].update(version=1), "reload the page"),
     ],
 )
 def test_a_malformed_or_wrongly_linked_layout_is_refused_and_stores_nothing(client, change, said):
@@ -377,3 +378,10 @@ def test_a_rule_of_a_per_run_question_cannot_change_a_field_of_a_round(client):
     resp = post_json(client, stage, body)
     assert resp.status_code == 400 and "once per run" in resp.json()["error"]
     assert all(t["per_round_only"] == bool(t["field"]) for t in design["rule_targets"])
+
+
+def test_a_request_nested_too_deep_to_read_is_a_refusal_not_a_crash(client):
+    stage = _run_stage()
+    opened(client, stage)
+    resp = client.post(stage_url(DATA, stage), "[" * 100000, content_type="application/json")
+    assert resp.status_code == 400

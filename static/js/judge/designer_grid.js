@@ -15,9 +15,7 @@
   "use strict";
   var D = (window.RCJDesigner = window.RCJDesigner || {});
   var L = D.Layouts;
-  var esc = window.RCJJudge.util.esc;
-  var PAGES = { start: "Start", scoring: "Scoring", review: "Review and sign" };
-  var DEVICES = { land: "Tablet landscape", port: "Tablet portrait", phone: "Phone" };
+  var esc = D.BlocksUI.esc, PAGES = D.BlocksUI.PAGE, DEVICES = D.BlocksUI.DEVICE, clamp = L.clamp;
   var BADGE = { counter: "1,2,3", yesno: "Y/N", checkbox: "☐", list: "list", text: "Aa" };
   var COLS = L.COLS;
 
@@ -26,7 +24,6 @@
     var view = null, lastBundle = null, lastDoc = null, lastRev = -1, shown = {};
     var drag = null, pdrag = null, deferred = false, pendingFocus = null, error = "", swallow = false;
     var preview, pal, insp, tools;
-    var clamp = function (n, lo, hi) { return Math.max(lo, Math.min(n, hi)); };
 
     // --- reading the draft ------------------------------------------------------------------------
 

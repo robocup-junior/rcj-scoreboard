@@ -141,7 +141,7 @@
   }
 
   D.Layouts = {
-    COLS: COLS, DEVICES: DEVICES, PAGES: PAGES,
+    COLS: COLS, DEVICES: DEVICES, PAGES: PAGES, clamp: clamp,
     overlap: overlap, find: find, blocked: blocked, firstFree: firstFree, arrangement: arrangement,
     limits: limits, removeRef: removeRef, fitRef: fitRef, spot: spot, reflow: reflow,
   };

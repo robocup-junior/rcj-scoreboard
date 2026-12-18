@@ -144,8 +144,11 @@ class Draft:
 def read_draft(stage, payload: dict) -> Draft:
     """The posted work as a :class:`Draft`, or :class:`Refused`."""
     targets = screen.targets_for(stage)
+    posted = payload.get("layout")
+    if isinstance(posted, dict) and posted.get("version") != screen.VERSION:
+        raise Refused("The designer sends the current judge screen format; reload the page.")
     try:
-        layout = screen.read(payload.get("layout"))
+        layout = screen.read(posted)
     except screen.ScreenFormatError as error:
         raise Refused(str(error)) from error
     controls = clean_controls(payload.get("controls"), targets.controls, targets.nodes, layout)

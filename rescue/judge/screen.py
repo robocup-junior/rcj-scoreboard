@@ -63,6 +63,7 @@ ENTRIES = {
 SHOWS = ("always", "last_round")
 REPEATS = ("once", "stretch")
 LABEL_MAX = 200
+MAX_ITEMS = 300  # blocks, groups, chips (and a version 1 screen's elements) a screen may hold
 #: How a rule input is entered that nobody taps: the clock, a derived count, the flow's own tick.
 NOT_TAPPED = ("clock", "derived", "flow")
 #: List sources whose rows are the stretches of a Line run (the judge's rounds).
@@ -210,6 +211,8 @@ def _check_chips(chips_data) -> None:
         if not isinstance(c, dict) or not isinstance(c.get("id"), str) or c["id"] in chips:
             raise ScreenFormatError("A map chip of the judge screen has no id of its own.")
         chips.add(c["id"])
+        if not isinstance(c.get("label", ""), str) or len(c.get("label", "")) > LABEL_MAX:
+            raise ScreenFormatError(f"The label of the chip “{c['id']}” is too long.")
         _check_link(c.get("link"), f"The link of the chip “{c['id']}”")
 
 
@@ -223,6 +226,9 @@ def read(data) -> dict:
         raise ScreenFormatError(
             f"The judge screen is version {version}; this site reads version {VERSION} and older."
         )
+    for key in ("blocks", "groups", "chips", "elements"):
+        if isinstance(data.get(key), list) and len(data[key]) > MAX_ITEMS:
+            raise ScreenFormatError(f"The judge screen has too many {key} (at most {MAX_ITEMS}).")
     if version == 1:
         from rescue.judge import upgrade
 

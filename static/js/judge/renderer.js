@@ -286,5 +286,5 @@
     };
   }
 
-  J.Renderer = { create, ctxFor, tileBody, tileMeta, elementBody: (ctx, el, r) => J.blocks.elementBody(ctx, el, r) };
+  J.Renderer = { create, tileBody };
 })(window);
