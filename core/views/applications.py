@@ -384,6 +384,16 @@ class _ApplicationDeciderMixin(RoleRequiredMixin):
             "(if the organizers allow it) its other volunteers can decide a volunteer application."
         )
 
+    def _home(self, tab="applications") -> str:
+        """Where to go when the posting page sent no ``next``: the applications ``tab`` for those
+        who see Volunteer applications, else the dashboard (a group member or a peer)."""
+        name = tab if Cap.STAFF_GRANT in self.staff.caps() else "dashboard"
+        return reverse(f"tournament:{name}", kwargs={"slug": self.tournament.slug})
+
+    def _back(self):
+        """Back to the page that posted, if its ``next`` is safe; else :meth:`_home`."""
+        return redirect(safe_next_url(self.request) or self._home())
+
 
 class _ApplicationApproverMixin(_ApplicationDeciderMixin):
     """Only an approver of the application (``core.people.approvers``): a volunteer who decides
@@ -514,15 +524,6 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
         back = safe_next_url(self.request)
         return redirect(f"{url}?{urlencode({'next': back})}" if back else url)
 
-    def _back(self):
-        """Back to the page that posted; else to Volunteer applications for those who see it,
-        else the dashboard."""
-        if back := safe_next_url(self.request):
-            return redirect(back)
-        if Cap.STAFF_GRANT in self.staff.caps():
-            return redirect("tournament:applications", slug=self.tournament.slug)
-        return redirect("tournament:dashboard", slug=self.tournament.slug)
-
     def _tell_accepted(self, outcome):
         """Mail the applicant one mail per text, now that the acceptance is saved, and tell the
         decider."""
@@ -538,12 +539,6 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
             messages.warning(self.request, text)
 
 
-def _return_to(request, tournament):
-    """Back to the page that posted, if its ``next`` is safe, else to the applications list."""
-    url = reverse("tournament:applications", kwargs={"slug": tournament.slug})
-    return redirect(safe_next_url(request) or url)
-
-
 class ApplicationCommentView(_ApplicationApproverMixin, View):
     """POST ``body`` and ``visibility`` to comment on one application the caller approves
     (``core.people.comments``)."""
@@ -556,7 +551,7 @@ class ApplicationCommentView(_ApplicationApproverMixin, View):
         visibility = request.POST.get("visibility") or PersonComment.Visibility.SHARED
         if not 0 < len(body) <= self.MAX_LENGTH or visibility not in PersonComment.Visibility:
             messages.error(request, "A comment needs 1 to 2000 characters and a valid visibility.")
-            return _return_to(request, self.tournament)
+            return self._back()
         try:
             with transaction.atomic():
                 lock_tournament(self.tournament.pk)
@@ -565,7 +560,7 @@ class ApplicationCommentView(_ApplicationApproverMixin, View):
             messages.error(request, str(exc))
         except TournamentArchived as exc:
             return archived_response(request, exc.tournament)
-        return _return_to(request, self.tournament)
+        return self._back()
 
 
 class ApplicationRejectionView(_ApplicationApproverMixin, TemplateView):
@@ -581,9 +576,6 @@ class ApplicationRejectionView(_ApplicationApproverMixin, TemplateView):
         return open_rejection_notices(self.tournament).filter(person=self.target).first()
 
     def _editor(self, notice, subject, body):
-        rejected = reverse(
-            "tournament:applications_declined", kwargs={"slug": self.tournament.slug}
-        )
         return self.render_to_response(
             self.get_context_data(
                 person=self.target,
@@ -591,7 +583,7 @@ class ApplicationRejectionView(_ApplicationApproverMixin, TemplateView):
                 to=address(self.target),
                 subject=subject,
                 body=body,
-                back=safe_next_url(self.request) or rejected,
+                back=safe_next_url(self.request) or self._home("applications_declined"),
             )
         )
 
@@ -599,7 +591,7 @@ class ApplicationRejectionView(_ApplicationApproverMixin, TemplateView):
         notice = self._notice()
         if notice is None:
             messages.info(request, "No rejection notice is waiting for this applicant.")
-            return _return_to(request, self.tournament)
+            return self._back()
         text = rejection_text(self.tournament)
         return self._editor(notice, text.subject, text.html_body)
 
@@ -628,7 +620,7 @@ class ApplicationRejectionView(_ApplicationApproverMixin, TemplateView):
                 )
         else:
             messages.error(request, "Choose send or skip.")
-        return _return_to(request, self.tournament)
+        return self._back()
 
     def _send(self, request, decision) -> bool:
         """Whether the notice is settled. False leaves the editor open: a text is missing, or

@@ -472,6 +472,18 @@ class TestRegularDecisions:
         person.refresh_from_db()
         assert person.status == S.DECLINED
 
+    def test_a_veto_with_no_page_to_return_to_ends_where_the_member_may_look(self, tournament):
+        """A group member sees no Volunteer applications: a veto posted without ``next`` goes
+        on to the rejection e-mail and, once it is skipped, to the dashboard."""
+        member = _client(group_member(tournament, LOCAL))
+        person = make_applicant(tournament=tournament)
+        editor = _decide(member, tournament, person, "decline")["Location"]
+        back = member.get(editor).context["back"]
+        done = member.post(editor, {"action": "skip", "next": back})
+        dashboard = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+        assert (back, done["Location"]) == (dashboard, dashboard)
+        assert member.get(dashboard).status_code == 200
+
 
 @pytest.mark.django_db
 class TestResubmission:
