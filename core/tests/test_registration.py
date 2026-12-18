@@ -9,7 +9,7 @@ import re
 import pytest
 from django.contrib.messages import get_messages
 from django.core import mail
-from django.db import IntegrityError, connection
+from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 from django.test import RequestFactory
 from django.test.utils import CaptureQueriesContext
@@ -487,29 +487,26 @@ def test_a_join_link_keeps_an_accepted_volunteers_answers(client, auto):
     assert (person.registration_support, person.symposium_attending) == (True, True)
 
 
-@pytest.mark.django_db(transaction=True)
-def test_the_roll_forward_revert_lets_the_old_code_delete_a_person_with_a_case(tour):
-    """The way back is a migration that drops what ``0011_registration`` added (docs/deploy.md),
-    the same schema change as unapplying it. Before it, the old code, which does not know about
-    cases, cannot delete a person who has one: Django cascades in Python, and the foreign key in
-    the database has no ``ON DELETE``. After it, the delete goes through.
+@pytest.mark.skipif(connection.vendor != "postgresql", reason="Production PostgreSQL constraints")
+def test_previous_release_deletes_only_the_departing_volunteers_case(tour):
+    """Use the pre-registration collector. It knows neither the case nor its staff links."""
+    old = MigrationExecutor(connection).loader.project_state([("core", "0010_onsite")]).apps
+    staff = UserFactory()
+    leaving = _accepted(tour)
+    staying = _accepted(tour, registration_support=True, symposium_attending=True)
+    RegistrationCase.objects.create(person=leaving)
+    case = RegistrationCase.objects.create(
+        person=staying, state=State.REGISTERED, added_by=staff, sent_by=staff, registered_by=staff
+    )
 
-    Slow (real transactions, core migrated back and forth): it checks the schema on a database
-    with rows, as a deploy does."""
-    person = _accepted(tour)
-    RegistrationCase.objects.create(person=person)
-    latest = MigrationExecutor(connection).loader.graph.leaf_nodes("core")
-    before = [("core", "0010_onsite")]
+    old.get_model("core", "Person").objects.filter(pk=leaving.pk).delete()
+    old.get_model(staff._meta.label).objects.filter(pk=staff.pk).delete()
+    assert not RegistrationCase.objects.filter(person=leaving).exists()
+    case.refresh_from_db()
+    staying.refresh_from_db()
+    assert (case.added_by_id, case.sent_by_id, case.registered_by_id) == (None, None, None)
+    assert case.state == State.REGISTERED
+    assert staying.registration_support and staying.symposium_attending
 
-    def old_person():
-        apps = MigrationExecutor(connection).loader.project_state(before).apps
-        return apps.get_model("core", "Person").objects.filter(pk=person.pk)
-
-    with pytest.raises(IntegrityError):
-        old_person().delete()
-    try:
-        MigrationExecutor(connection).migrate(before)
-        old_person().delete()
-        assert not old_person().exists()
-    finally:
-        MigrationExecutor(connection).migrate(latest)
+    old.get_model("core", "Tournament").objects.filter(pk=tour.pk).delete()
+    assert not RegistrationCase.objects.filter(pk=case.pk).exists()
