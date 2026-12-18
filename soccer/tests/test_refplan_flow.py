@@ -517,7 +517,9 @@ def test_the_plan_preview_shows_each_matchs_importance_and_why(host_client, worl
     from soccer.importance import DECISIVE_SCORE
     from soccer.tests.factories import report_match
 
-    receiving_stage = StageFactory(league=world.league, order=2, stage_type="single_elim")
+    receiving_stage = StageFactory(
+        league=world.league, order=world.stage.order + 1, stage_type="single_elim"
+    )
     SoccerStageConfigFactory(stage=receiving_stage, seed_source_stage=world.stage, takes_to_place=2)
     teams = [TeamFactory(league=world.league) for _ in range(4)]
     for team in teams:
