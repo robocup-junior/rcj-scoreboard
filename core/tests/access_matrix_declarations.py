@@ -23,9 +23,6 @@ class Outcome(enum.Enum):
     LOGIN = "redirect to the login page"
 
 
-# ---------------------------------------------------------------------------
-# The declarations
-# ---------------------------------------------------------------------------
 # Shared-looking league views that only work on soccer leagues (a rescue league 404s for a host
 # too, and has its own ``rescue:stage_create``); the matrix does not point them at rescue.
 SOCCER_ONLY = frozenset(
@@ -888,10 +885,8 @@ EXCEPTIONS: dict[str, Rule] = {
     ),
     "tournament:volunteer_data": Rule(
         lambda c, w: c.sees(w.tournament.is_public),
-        "whoever can see the tournament, and whoever has a record there whatever its "
-        "visibility (a rejected applicant of a private tournament; no caller here has one): it "
-        "shows and changes only the caller's own answers, if they have an application (a "
-        "private tournament is a 404 for the rest; core/tests/test_consent_pages.py)",
+        "Own answers only. A record also grants access to a private tournament, even after "
+        "rejection (tested separately in test_consent_pages.py). Everyone else needs visibility.",
         denied=Outcome.NOT_FOUND,
     ),
     **{
