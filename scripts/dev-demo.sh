@@ -18,7 +18,8 @@ set -euo pipefail
 # Usage: scripts/dev-demo.sh [CHECKOUT]       run against another checkout or worktree,
 #                                             e.g. scripts/dev-demo.sh .claude/worktrees/221-demo
 #        PORT=8010 scripts/dev-demo.sh        (PORT=8000 by default)
-#        KEEP_DB=1 scripts/dev-demo.sh        keep the database and media; seed only if the demo tournament is missing
+#        KEEP_DB=1 scripts/dev-demo.sh        keep the database and media (seeds only if the
+#                                             demo tournament is missing)
 #        RESET_VENV=1 scripts/dev-demo.sh     also delete .venv
 #        BROWSER_CMD=firefox scripts/dev-demo.sh   force a browser (default: Windows
 #                                             Firefox under WSL if installed, else firefox)
@@ -80,28 +81,32 @@ wizard() {
     exit 0
   }
 
+  # The server log with the console emails' quoted-printable encoding undone.
+  decoded_log() {
+    uv run python -c 'import quopri, sys; sys.stdout.write(quopri.decodestring(open(sys.argv[1], "rb").read()).decode("utf-8", "replace"))' "$LOG"
+  }
+
   latest_login_link() {
-    uv run python -c '
-import quopri, re, sys
-text = quopri.decodestring(open(sys.argv[1], "rb").read()).decode("utf-8", "replace")
-found = re.findall(r"http://\S+/accounts/login/verify/\?\S+", text)
-print(found[-1] if found else "")
-' "$LOG"
+    decoded_log | grep -oE 'http://[^[:space:]]+/accounts/login/verify/\?[^[:space:]]+' | tail -n 1 || true
   }
 
   # Print the last email the console backend wrote to the server log.
   last_email() {
-    uv run python -c '
-import quopri, re, sys
-text = quopri.decodestring(open(sys.argv[1], "rb").read()).decode("utf-8", "replace")
-mails = re.findall(r"^Content-Type: .*?(?=^-{70,}$)", text, re.S | re.M)
+    decoded_log | uv run python -c '
+import re, sys
+mails = re.findall(r"^Content-Type: .*?(?=^-{70,}$)", sys.stdin.read(), re.S | re.M)
 if not mails:
     print("  (no emails in the server log yet)")
 else:
     head, _, body = mails[-1].partition("\n\n")
     keep = [l for l in head.splitlines() if l.startswith(("Subject:", "To:"))]
     print("\n".join("  " + l for l in keep + [""] + body.strip().splitlines()[:25]))
-' "$LOG"
+'
+  }
+
+  # Is the seeded tournament in the database?
+  demo_seeded() {
+    uv run python manage.py shell -c "import sys; from core.models import Tournament; sys.exit(not Tournament.objects.filter(slug='${SLUG}').exists())" >>"$SETUP_LOG" 2>&1
   }
 
   clear
@@ -110,8 +115,7 @@ else:
   say "Browser: ${browser}"
 
   : > "$SETUP_LOG"
-  # The database is the Postgres of compose.yml (.env.example points at it); SQLite cannot run
-  # the migrations.
+  # The database is the Postgres of compose.yml; SQLite cannot run the migrations.
   quiet docker compose up -d --wait db
   if [ "${KEEP_DB:-0}" = "1" ]; then
     step "1/4  Keeping the existing database and media (KEEP_DB=1)"
@@ -140,7 +144,7 @@ else:
   step "3/4  Preparing the database"
   quiet uv run python manage.py migrate --noinput
   ok "Migrations applied (Postgres)"
-  if [ "$kept" = 1 ] && uv run python manage.py shell -c "import sys; from core.models import Tournament; sys.exit(not Tournament.objects.filter(slug='${SLUG}').exists())" >>"$SETUP_LOG" 2>&1; then
+  if [ "$kept" = 1 ] && demo_seeded; then
     ok "Kept the existing data (the demo tournament is there)"
   else
     quiet uv run python manage.py seed_demo
@@ -207,19 +211,19 @@ test_guide() {
   local i=0 n key
   local steps=(
     "Landing page, signed out|nobody (private window: P)|/|The home page offers to sign in, join with a code or follow. Nothing is tournament-specific yet."
-    "Make the tournament public|demo-host@example.org|/t/demo-open-2027/edit/|Tick 'Public tournament' under Setup options and save. The seed leaves it off, so until then every tournament page asks signed-out visitors to sign in."
-    "Public tournament page|nobody (private window: P)|/t/demo-open-2027/|Demo Open 2027 shows its dates (9-11 April 2027), 27 teams in 4 leagues and a 'Find your team' picker. No organizer controls appear."
-    "Public schedule|nobody (private window: P)|/t/demo-open-2027/schedule/|The calendar loads the published round 1 matches, 39 of them over 8 tables on 3 days. Click a match for its details. A team's own schedule is at /t/demo-open-2027/leagues/SIR/teams/1/schedule/."
-    "Host dashboard|demo-host@example.org|/t/demo-open-2027/|The dashboard has the organizer view: leagues, teams, referees and a to-do list. You are already signed in from the previous screen."
-    "A league and its Swiss stage|demo-host@example.org|/t/demo-open-2027/leagues/SIR/|Soccer Infrared has 7 teams and a Swiss stage of 3 rounds with round 1 generated. Open the stage to see the pairings; the next round stays locked until round 1 has results."
-    "Teams|demo-host@example.org|/t/demo-open-2027/leagues/SIR/teams/|7 teams with seed, country region and contacts. Open one team's edit page, then its schedule."
-    "Tables and availability|demo-host@example.org|/t/demo-open-2027/fields/|Tables 1-8, each open 09:00-17:00 on all 3 days. Tables 1-4 serve the 2v2 leagues, tables 5-8 the entry leagues."
-    "Schedule calendar|demo-host@example.org|/t/demo-open-2027/calendar/|The grid shows round 1 placed on the tables. Move a match to another slot, then unplace it again; the grid warns about clashes."
-    "Referees|demo-host@example.org|/t/demo-open-2027/referees/|12 referees: one inactive (Liam Lopez), two with a conflict of interest (Maria Alvarez with Madrid Machines, Hiro Hayashi with Tokyo Tigers). Open a referee to see leagues and availability."
-    "Create a join link|demo-host@example.org|/t/demo-open-2027/people/join-links/new/|The seed makes no link. Give it a label and save: the link's page opens with its /join/CODE/ address, a QR code and the 8-character code. Copy the address."
+    "Make the tournament public|demo-host@example.org|/t/${SLUG}/edit/|Tick 'Public tournament' under Setup options and save. The seed leaves it off, so until then every tournament page asks signed-out visitors to sign in."
+    "Public tournament page|nobody (private window: P)|/t/${SLUG}/|Demo Open 2027 shows its dates (9-11 April 2027), 27 teams in 4 leagues and a 'Find your team' picker. No organizer controls appear."
+    "Public schedule|nobody (private window: P)|/t/${SLUG}/schedule/|The calendar loads the published round 1 matches, 39 of them on the first day (Friday 9 April), over Tables 1-8. Click a match for its details. A team's own schedule is at /t/${SLUG}/leagues/SIR/teams/1/schedule/."
+    "Host dashboard|demo-host@example.org|/t/${SLUG}/|The dashboard has the organizer view: leagues, teams, referees and a to-do list. You are already signed in from the previous screen."
+    "A league and its Swiss stage|demo-host@example.org|/t/${SLUG}/leagues/SIR/|Soccer Infrared has 7 teams and a Swiss stage of 3 rounds with round 1 generated. Open the stage to see the pairings; the next round stays locked until round 1 has results."
+    "Teams|demo-host@example.org|/t/${SLUG}/leagues/SIR/teams/|7 teams with seed, country region and contacts. Open one team's edit page, then its schedule."
+    "Tables and availability|demo-host@example.org|/t/${SLUG}/fields/|Tables 1-8, each open 09:00-17:00 on all 3 days. Tables 1-4 serve the 2v2 leagues, tables 5-8 the entry leagues."
+    "Schedule calendar|demo-host@example.org|/t/${SLUG}/calendar/|The grid shows round 1 placed on the tables. Move a match to another slot, then unplace it again; the grid warns about clashes."
+    "Referees|demo-host@example.org|/t/${SLUG}/referees/|12 referees: one inactive (Liam Lopez), two with a conflict of interest (Maria Alvarez with Madrid Machines, Hiro Hayashi with Tokyo Tigers). Open a referee to see leagues and availability."
+    "Create a join link|demo-host@example.org|/t/${SLUG}/people/join-links/new/|The seed makes no link. Give it a label and save: the link's page opens with its /join/CODE/ address, a QR code and the 8-character code. Copy the address."
     "Join with the link|a new person (private window: P)|/join/|Type the code from the previous step (or paste the full address into the browser). Signed out you are sent to sign in: submit any address such as guest@example.org, press m to open the magic link (it only works in the browser that asked for it, so ask in the private window), then fill in the volunteer form (pick at least one league under 'Leagues you can referee')."
-    "Decide the request|demo-host@example.org|/t/demo-open-2027/people/applications/|The new request is listed. Approve it (or decline); the person shows up under People. Press e to read the email the volunteer gets."
-    "Ask to organize your own tournament|a signed-in non-host (private window: P)|/tournaments/request/|A signed-in person gets the organizer request form instead of a 403. Fill in Region, name, web address, both dates and a message, then send. It is listed under Your requests as pending. The seed has no region admin or site admin, so nobody is emailed and nobody can review it."
+    "Decide the request|demo-host@example.org|/t/${SLUG}/people/applications/|The new request is listed. Approve it (or decline); the person shows up under People. Press e to read the email the volunteer gets."
+    "Ask to organize your own tournament|a signed-in non-host (private window: P)|/tournaments/request/|A signed-in person gets the organizer request form instead of a 403. Fill in Region, name, web address and both dates (a message is optional), then send. It is listed under Your requests as pending. The seed has no region admin or site admin, so nobody is emailed and nobody can review it."
   )
   n=${#steps[@]}
 
