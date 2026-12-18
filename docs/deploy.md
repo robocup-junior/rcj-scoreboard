@@ -640,11 +640,27 @@ In addition to Django request counts and latencies, use these PromQL queries.
   Before rolling back enquiries, stop new replies and pause `fetch_enquiry_mail` and
   `send_due_notifications`. Check pending replies against the mail server's delivery log.
   Finish or cancel them on this version so the old worker cannot send them without their
-  reply headers. Back up the database to keep the enquiries and T-shirt settings. If reverting
-  to the application-flow version, reverse `core.0008_enquiries` with
-  `python manage.py migrate core 0007_application_flow` before starting the old code.
-  This drops enquiry data. The old code also runs before the reverse: the one column 0008
-  adds to an existing table, `tshirts_enabled`, has a database default.
+  reply headers. Back up the database to keep the enquiries and T-shirt settings.
+
+  Going back is a roll forward (AGENTS.md § Migrations). A revert PR restores the
+  application-flow code and adds a core migration that drops what `0008` adds: the tables of
+  enquiries, their messages and the tournaments' enquiry mailboxes, and the column
+  `tshirts_enabled`. `makemigrations core` on the restored models writes it. The `migrate` that
+  `scripts/start-web.sh` runs at container start applies it before gunicorn starts. It deletes
+  every enquiry with its messages, the mailbox each tournament selected, and whether a
+  tournament's volunteers get a T-shirt. Sent answers stay in the outbox with the kind
+  `enquiry`, a value the old code does not list.
+
+  The old code also runs while `0008`'s tables exist: during this release's deploy, from the
+  new container's migrate until every container runs the new code, and in the revert's deploy,
+  before the drop. Inserts still work, since `tshirts_enabled` has a database default, but some
+  deletes fail. Django carries out `on_delete` itself, and the old code does not know the
+  enquiry tables that point at tournaments, people and user accounts. In that window, deleting
+  a tournament with an enquiry or a mailbox, deleting or retracting an application whose person
+  has an enquiry, or deleting a user account that asked, was assigned or wrote a message fails
+  on the database's foreign key, the page shows an error and the delete is rolled back. Repeat
+  it after the deploy.
+
   Remove the fetch cron entry and `ENQUIRY_MAILBOXES`, then restart the notification worker.
   A rollback cannot recall sent mail or restore IMAP flags.
   Check the inbox in a mail client before handing it back to other readers.
