@@ -15,7 +15,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='tournament',
             name='tshirts_enabled',
-            field=models.BooleanField(default=True, help_text='Off: the volunteer form and the checklist do not ask for a T-shirt size.', verbose_name='Volunteers get a T-shirt'),
+            field=models.BooleanField(db_default=True, default=True, help_text='Off: the volunteer form and the checklist do not ask for a T-shirt size.', verbose_name='Volunteers get a T-shirt'),
         ),
         migrations.AlterField(
             model_name='outboundemail',

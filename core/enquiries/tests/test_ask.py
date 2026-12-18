@@ -1,5 +1,6 @@
 """Asking: the public contact form and a signed-in volunteer's question."""
 
+import smtplib
 import time
 import types
 
@@ -7,10 +8,12 @@ import django_ratelimit.core
 import pytest
 from django.core import mail
 from django.core.cache import cache
+from django.test import Client
 from django.urls import reverse
 
 from core.enquiries import service
-from core.enquiries.models import Enquiry
+from core.enquiries.models import Enquiry, EnquiryMailbox, EnquiryMessage
+from core.mail.models import OutboundEmail
 from core.tests.factories import UserFactory, make_applicant
 
 pytestmark = pytest.mark.django_db
@@ -175,3 +178,61 @@ def test_the_asker_reads_the_answer_but_never_a_staff_note(client, host, public_
 
     assert "Do I need a visa?" not in someone_else
     assert user.email not in someone_else
+
+
+def _asked(tournament):
+    """A signed-in volunteer who asked a question, on a client of their own."""
+    asker = Client()
+    asker.force_login(UserFactory())
+    url = _url("volunteer_ask", tournament)
+    asker.post(url, {"message": "Do I need a visa?"})
+    return asker, url, Enquiry.objects.get()
+
+
+def test_the_asker_reads_an_answer_whose_e_mail_the_server_refused(
+    host, public_tournament, monkeypatch
+):
+    asker, url, enquiry = _asked(public_tournament)
+
+    def refuse(*args, **kwargs):
+        raise smtplib.SMTPException("delivery unavailable")
+
+    monkeypatch.setattr("django.core.mail.backends.locmem.EmailBackend.send_messages", refuse)
+    reply = service.queue_reply(enquiry, host, "No, not from the EU.")
+
+    assert not service.deliver_reply(reply)
+    assert reply.outbound.status == OutboundEmail.Status.ERROR
+    assert "No, not from the EU." in asker.get(url).content.decode()
+
+
+def test_the_asker_reads_an_answer_whose_e_mail_was_dropped_after_send(
+    host, public_tournament, settings
+):
+    asker, url, enquiry = _asked(public_tournament)
+    address = "help@example.org"
+    settings.ENQUIRY_MAILBOXES = {
+        address: {"host": "imap.example.org", "tournament_ids": [public_tournament.pk]}
+    }
+    EnquiryMailbox.objects.create(tournament=public_tournament, address=address)
+    reply = service.queue_reply(enquiry, host, "No, not from the EU.")
+    settings.ENQUIRY_MAILBOXES = {}  # the mailbox is withdrawn before the e-mail goes out
+
+    assert not service.deliver_reply(reply)
+    assert reply.outbound.status == OutboundEmail.Status.DROPPED
+    assert "No, not from the EU." in asker.get(url).content.decode()
+
+
+def test_a_reply_the_form_refuses_is_not_kept_and_the_asker_sees_no_answer(
+    host_client, public_tournament
+):
+    asker, url, enquiry = _asked(public_tournament)
+    detail = reverse(
+        "tournament:mail_enquiry_detail",
+        kwargs={"slug": public_tournament.slug, "pk": enquiry.pk},
+    )
+
+    refused = host_client.post(detail, {"action": "reply", "reply-body": "   "})
+
+    assert refused.status_code == 200  # the form again, with its error; a send redirects
+    assert not enquiry.messages.filter(kind=EnquiryMessage.Kind.REPLY).exists()
+    assert "Answer from the organizers" not in asker.get(url).content.decode()
