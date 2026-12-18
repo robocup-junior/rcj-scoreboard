@@ -155,7 +155,7 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
 
     def _draft(self, request):
         draft_id = request.POST.get("draft") or request.GET.get("draft")
-        if parse_pk(draft_id) is None:
+        if not self.mails_teams or parse_pk(draft_id) is None:  # the LOC's sends keep no draft
             return None
         drafts = Mailing.objects.filter(
             pk=parse_pk(draft_id), tournament=self.tournament, status=Mailing.Status.DRAFT
