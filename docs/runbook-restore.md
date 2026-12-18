@@ -19,13 +19,24 @@ backups private and store the stack configuration and secrets separately.
    `docker exec <web> ls -lt /backups` after the next 02:00 on the Docker host.
    A missing daily dump needs investigation even if no cron error arrived.
 
+Site admins see each run on the **Backups** page (`/backups/`, in the sidebar outside a
+tournament): when it started, how long it took, its size, whether it reached S3, and the
+error if it failed. The page turns red when the last good daily dump is more than 26 hours
+old, and inside a tournament window when no snapshot started in the last 15 minutes or no
+hourly one in the last 2 hours. A site admin's home page then lists it under "Your tasks".
+A run with no result after an hour (the container restarted mid-dump) is marked failed.
+
+**Back up now** on that page runs the same dump in the web container, for example before
+a risky change. One manual backup runs at a time, and each site admin can start four an
+hour.
+
 The job uses `DATABASE_URL`. Each custom-format dump has a UTC timestamp and is readable
 only by its owner. A failed dump leaves previous backups alone. Each successful dump
 keeps the last daily copy for each of the latest 30 days with backups and the last
 daily copy for each of the latest 12 completed months with backups. These can overlap.
-Rotation runs after each successful dump. Hourly snapshots expire after 48 hours and
-the extra five-minute snapshots expire after one hour. Reserve this directory for one
-scoreboard instance.
+Rotation runs after each successful dump. Hourly snapshots expire after 48 hours,
+the extra five-minute snapshots after one hour, and manual dumps (`rcj-manual-*.dump`)
+after 7 days. Reserve this directory for one scoreboard instance.
 
 ## During tournaments
 
@@ -41,8 +52,8 @@ inside the same window. Times in cron use the Docker host's clock.
 
 Before opening the event, time a dump with a representative database. Each is a full
 copy. Budget for 30 daily, 12 monthly, 48 hourly and about 11 intervening copies
-plus a new dump in progress. During the event, monitor the newest local and remote
-timestamps and investigate missed jobs or runs approaching five minutes.
+plus a new dump in progress. During the event, watch the **Backups** page and the newest
+remote timestamps, and investigate missed jobs or runs approaching five minutes.
 
 ## Encrypted off-host copies with rclone
 
