@@ -1,5 +1,5 @@
 """What a node's or a link's pop-up shows: its fields with their current values, the problems that
-belong under each field, the node's connections and the wires it may still be given.
+belong under each field (``_graph_node_form.html``), and the wires a node may still be given (its Connect pop-up, ``_graph_connect_form.html``).
 
 The templates (``_graph_node_form.html``, ``_graph_link_form.html``) only draw what is built here.
 """
@@ -123,12 +123,11 @@ def _field_views(fields, values, found, node_id) -> tuple[list[dict], list[Probl
         slot = _slot(p, keys)
         if slot:
             by_field.setdefault(slot, []).append(p.message)
-        elif not p.field.startswith("port:"):
+        else:  # a port's problem ("needs a link into …") has no field here: it is the node's own
             general.append(p)
     return [_field_view(f, values, by_field.get(f.key, [])) for f in fields], general
 
 
-MAX_PORT_ROWS = 200  # ports without a wire or a problem that the Connections list shows
 MAX_BLOCKS = 50  # ports that get a Connect pick list
 MAX_CHOICES = 1000  # entries of one Connect pick list (a graph has at most 400 nodes)
 
@@ -154,59 +153,8 @@ class PortIndex:
         return self._by_id[key].get(port_id)
 
 
-def _range(port) -> str:
-    return f"{port.min}..{'∞' if port.max is None else port.max}"
-
-
 def _ends(link: dict) -> tuple[dict, dict]:
     return link["from"], link["to"]
-
-
-def _connections(
-    node: dict, graph: dict, found: list[Problem], index: PortIndex
-) -> tuple[list[dict], int]:
-    """One row per port: its wires (each with the node at the other end) and its problems.
-
-    Every port with a wire or a problem gets its row, and the first ``MAX_PORT_ROWS`` others; the
-    count of the rest comes back too (a List can have tens of thousands of ports)."""
-    node_id = node["id"]
-    wires: dict[tuple[str, str], list[dict]] = {}
-    for link in graph["links"]:
-        a, b = _ends(link)
-        for mine, other, direction in ((a, b, "out"), (b, a, "in")):
-            if mine["node"] != node_id:
-                continue
-            far = model.node(graph, other["node"])
-            far_port = index.port(far, other["port"]) if far else None
-            wires.setdefault((direction, mine["port"]), []).append(
-                {
-                    "id": link["id"],
-                    "node": label_of(far),
-                    "port": far_port.label if far_port else other["port"],
-                }
-            )
-    problems: dict[str, list[str]] = {}
-    for p in found:
-        if p.field.startswith("port:") and _mine(p, node_id):
-            problems.setdefault(p.field[len("port:") :], []).append(p.message)
-    rows, hidden = [], 0
-    for port in index.ports(node):
-        mine = wires.get((port.dir, port.id), [])
-        said = problems.get(port.id, [])
-        if not mine and not said and len(rows) >= MAX_PORT_ROWS:
-            hidden += 1
-            continue
-        rows.append(
-            {
-                "port": port,
-                "range": _range(port) if port.dir == "in" else "",
-                "type": TYPE_WORDS.get(port.type, port.type),
-                "shape": SHAPE_WORDS.get(port.shape, ""),
-                "wires": mine,
-                "problems": said,
-            }
-        )
-    return rows, hidden
 
 
 def _closure(graph: dict, start: str, forward: bool) -> set[str]:
@@ -260,7 +208,7 @@ def _candidates(
     return to_in, from_out
 
 
-def _targets(node: dict, graph: dict, index: PortIndex | None = None) -> Targets:
+def _targets(node: dict, graph: dict) -> Targets:
     """The wires this node may still be given, one pick list per port that has any.
 
     The same answer ``can_connect`` gives for every pair of ports, worked out once: the nodes that
@@ -268,20 +216,21 @@ def _targets(node: dict, graph: dict, index: PortIndex | None = None) -> Targets
     ports. A huge List stays bounded: at most ``MAX_BLOCKS`` ports get a pick list, each with at most
     ``MAX_CHOICES`` entries (the rest is counted, and dragging on the canvas still reaches it).
     """
-    index = index or PortIndex()
+    index = PortIndex()
     node_id = node["id"]
     upstream, downstream = _closure(graph, node_id, False), _closure(graph, node_id, True)
     to_in, from_out = _candidates(graph, node_id, index, upstream, downstream)
     wired = {(link["from"]["node"], link["from"]["port"], link["to"]["node"], link["to"]["port"])
              for link in graph["links"]}  # fmt: skip
-    mine_taken = Counter(
-        link["to"]["port"] for link in graph["links"] if link["to"]["node"] == node_id
-    )
+    taken = {
+        "in": Counter(k["to"]["port"] for k in graph["links"] if k["to"]["node"] == node_id),
+        "out": Counter(k["from"]["port"] for k in graph["links"] if k["from"]["node"] == node_id),
+    }  # fmt: skip
     blocks = Targets()
     for port in index.ports(node):
         out = port.dir == "out"
         entries = (to_in if out else from_out).get(port.type, ())
-        if not out and port.max is not None and mine_taken[port.id] >= port.max:
+        if not out and port.max is not None and taken["in"][port.id] >= port.max:
             continue
         if not entries:
             continue
@@ -309,12 +258,13 @@ def _targets(node: dict, graph: dict, index: PortIndex | None = None) -> Targets
                 more += 1
         if not choices:
             continue
+        state = _state(port, taken[port.dir][port.id])
         blocks.append(
             {
                 "port": port,
                 "direction": "to" if out else "from",
                 "name": f"connect-{port.dir}-{port.id}",
-                "label": f"Connect {port.label} to…" if out else f"Connect to {port.label} from…",
+                "state": state,
                 "choices": choices,
                 "more": more,
             }
@@ -322,13 +272,30 @@ def _targets(node: dict, graph: dict, index: PortIndex | None = None) -> Targets
     return blocks
 
 
+def _state(port, count: int) -> str:
+    """How full a port is, for its Connect pick list: "terms, 1 linked, no limit"."""
+    if port.dir == "out":
+        return f"{port.label}, output, {count} link{'' if count == 1 else 's'}"
+    if port.max is None:
+        return f"{port.label}, {count} linked, no limit"
+    return f"{port.label}, {count} of {port.max}, can take {port.max - count} more"
+
+
+def connect_popup(node: dict, graph: dict) -> dict:
+    """The Connect pop-up of a node: one pick list for each port that can still take a link."""
+    targets = _targets(node, graph)
+    return {
+        "node": node,
+        "title": label_of(node),
+        "targets": targets,
+        "more_target_ports": targets.more_ports,
+    }
+
+
 def node_popup(node: dict, graph: dict, found: list[Problem], choices: dict | None = None) -> dict:
     spec = NODE_TYPES.get(node["type"])
     fields = fields_for(node, choices)
     fields_view, general = _field_views(fields, current_values(node), found, node["id"])
-    index = PortIndex()
-    connections, hidden_ports = _connections(node, graph, found, index)
-    targets = _targets(node, graph, index)
     return {
         "node": node,
         "type_label": spec.label if spec else node["type"],
@@ -336,10 +303,6 @@ def node_popup(node: dict, graph: dict, found: list[Problem], choices: dict | No
         "fields": fields_view,
         "errors": [p for p in general if p.level == "error"],
         "notes": [p for p in general if p.level == "note"],
-        "connections": connections,
-        "hidden_ports": hidden_ports,
-        "targets": targets,
-        "more_target_ports": targets.more_ports,
         "can_remove": not (spec and spec.kind == "final"),
     }
 

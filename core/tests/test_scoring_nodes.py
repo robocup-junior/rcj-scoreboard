@@ -8,7 +8,7 @@ from fractions import Fraction as F
 import pytest
 
 from core.rule_graph import catalogue, changes, dryrun, fields, model, summary, upgrade
-from core.rule_graph.check import check, errors
+from core.rule_graph.check import analyse, check, errors, port_kinds
 from core.rule_graph.evaluate import evaluate_scores
 from core.rule_graph.model import FORMAT, VERSION
 from core.web.widgets import PickGroup
@@ -362,6 +362,37 @@ def test_link_to_a_question_port_that_is_gone_is_port_missing():
     assert "port-missing" in codes(g, "error")
 
 
+def test_judges_scores_keep_one_kind_and_combine_gives_numbers_per_row():
+    g = judged("avg")
+    kinds = port_kinds(g, analyse(g)[1])
+    assert kinds["f"]["scores"] == ["scores"]
+    assert kinds["c"] == {"scores": ["scores"], "value": ["number_rows"]}
+    assert kinds["s"]["in"] == ["number_rows"] and kinds["r"]["score"] == ["number"]
+
+
+def test_a_port_shows_only_kinds_the_scoring_legend_has():
+    g = make(
+        "ranking",
+        [("h", "hand", None), ("i", "if", None), ("a", "number", None), ("b", "number", None)],
+    )
+    allowed = catalogue.link_kinds("ranking")
+    kinds = port_kinds(g, analyse(g)[1], allowed)
+    assert kinds["i"]["condition"] == ["yesno"]  # without the filter it also says yesno_rows
+    assert "yesno_rows" in port_kinds(g, analyse(g)[1])["i"]["condition"]
+    assert kinds["i"]["out"] == [
+        "number",
+        "number_rows",
+    ]  # nothing wired yet: it may follow a column
+    g = make(
+        "ranking",
+        [("i", "if", None), ("a", "number", None), ("b", "number", None)],
+        "a.value > i.then", "b.value > i.else",
+    )  # fmt: skip
+    # The condition is left unwired: that it takes no column comes from the legend, not from a link.
+    assert port_kinds(g, analyse(g)[1], allowed)["i"]["out"] == ["number"]
+    assert port_kinds(g, analyse(g)[1])["i"]["out"] == ["number", "number_rows"]
+
+
 def test_column_into_result_is_refused():
     g = make(
         "ranking",
@@ -473,6 +504,11 @@ def test_palette_holds_only_the_scope_of_the_graph():
     )
     assert "final" not in doc["types"] and "result" not in line["types"]
     assert "scores" in doc["linkTypes"]
+    assert list(line["linkTypes"]) == ["number", "yesno", "number_rows", "yesno_rows"]
+    assert list(doc["linkTypes"])[-1] == "scores"  # the legend ends with the judges' scores
+    assert (
+        "number_rows" in doc["linkTypes"] and "yesno_rows" not in doc["linkTypes"]
+    )  # nothing there gives it
     assert "scores" not in line["linkTypes"] and "assessed" not in line["types"]
     assert "Overall" not in line["groups"] and "Combine judges" in doc["groups"]
 

@@ -2,9 +2,9 @@
 
 The application is the visitor's ``Person`` with status ``applied``; the form page doubles as
 its status page. A join link opens the same form (``core.views.join``). Deciding it is the
-Volunteer applications page (``core.views.applications``), which approves with :func:`approve`
-and makes a referee with :func:`core.people.approval.make_referee` exactly like joining with
-the link.
+Volunteer applications page (``core.views.applications``), through
+:func:`core.people.approval.decide`; an auto-approve join link approves with :func:`approve` and
+makes a referee with :func:`core.people.approval.make_referee`.
 """
 
 from functools import cached_property
@@ -33,7 +33,7 @@ from core.people.applications import (
     record_application,
     wished_roles,
 )
-from core.people.approval import Rejected, accept_sports, make_referee
+from core.people.approval import Rejected, accept_sports, decision_toast_text, make_referee
 from core.people.availability import day_picks
 from core.people.default_roles import grant_default_roles
 from core.people.drafts import delete_draft, draft_for, save_draft
@@ -56,14 +56,6 @@ def volunteer_link(request, tournament) -> dict | None:
         reverse("tournament:volunteer_form", kwargs={"slug": tournament.slug})
     )
     return {"url": url, "qr_svg": qr_svg(url, title="QR code for the volunteer form link")}
-
-
-def _decision_toast_text(tournament, status, *, referee=True) -> str:
-    """The requester's toast for a decision; the status page matches on it to consume it."""
-    if status == Person.Status.APPROVED:
-        role = "referee" if referee else "volunteer"
-        return f"You are now a {role} at {tournament.name}."
-    return f"Your request to volunteer at {tournament.name} was declined."
 
 
 class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
@@ -242,7 +234,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         PendingToast.objects.filter(
             recipient=self.request.user,
             delivered_at__isnull=True,
-            text=_decision_toast_text(self.tournament, person.status, referee=self.as_referee),
+            text=decision_toast_text(self.tournament, person.status, referee=self.as_referee),
         ).update(delivered_at=timezone.now())
 
     def form_valid(self, form):

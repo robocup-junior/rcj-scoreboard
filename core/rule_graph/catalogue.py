@@ -5,6 +5,7 @@ is worked out by the check and the evaluator, not by the wire type (see the 2026
 """
 
 from dataclasses import asdict, dataclass, field, replace
+from functools import cache
 
 from core.rule_graph import model
 from core.rule_graph.units import decimal_text, parse_decimal
@@ -55,9 +56,12 @@ class NodeType:
     scopes: tuple = JUDGING_SCOPES  # the graph kinds (``graph["league"]``) that may hold this type
 
 
-LINK_TYPES = {
+LINK_TYPES = {  # the order of the legend
     "number": LinkType("Number", "#f26223"),
     "yesno": LinkType("Yes / no", "#15803d"),
+    # Not port types: a link out of a column carries one value per row.
+    "number_rows": LinkType("Numbers per row", "#7c3aed"),
+    "yesno_rows": LinkType("Yes / no per row", "#db2777"),
     "scores": LinkType("Judges' scores", "#a8740a"),
 }
 
@@ -457,6 +461,35 @@ def can_connect(graph, from_node, from_port, to_node, to_port) -> tuple[bool, st
     return True, ""
 
 
+def _row_kinds(types: dict) -> set[str]:
+    """The per-row kinds a graph of these node types can produce: a column comes out of a port that says so
+    (a rubric's per-question output) or of a List (any field kind); a node that follows its inputs then
+    carries it on, and gives yes / no per row only when a node of these types makes a yes / no from its inputs."""
+    sources = {p["type"] for t in types.values() for p in t["ports"] if p.get("shape") == "row"}
+    if "list" in types:
+        sources |= {"number", "yesno"}
+    if not sources:
+        return set()
+    makes_yesno = any(
+        t["kind"] == "calc" and any(p["dir"] == "out" and p["type"] == "yesno" for p in t["ports"])
+        for t in types.values()
+    )
+    return {"number_rows"} | ({"yesno_rows"} if "yesno" in sources or makes_yesno else set())
+
+
+@cache
+def link_kinds(scope=None) -> tuple[str, ...]:
+    """The kinds of link (``LINK_TYPES`` keys, legend order) a graph of ``scope`` can produce. The legend
+    lists exactly these, and no port shows a kind outside them."""
+    types = {
+        t.type: {"kind": t.kind, "ports": [asdict(p) for p in t.ports({"settings": t.defaults})]}
+        for t in NODE_TYPES.values()
+        if scope is None or scope in t.scopes
+    }
+    wires = {p["type"] for t in types.values() for p in t["ports"]} | _row_kinds(types)
+    return tuple(k for k in LINK_TYPES if scope is None or k in wires)
+
+
 def describe(scope=None) -> dict:
     """JSON for the palette: the types, groups and link types of ``scope`` (everything when ``None``)."""
     from core.rule_graph.node_help import (
@@ -477,13 +510,11 @@ def describe(scope=None) -> dict:
         for t in NODE_TYPES.values()
         if scope is None or scope in t.scopes
     }
-    wires = {p["type"] for t in types.values() for p in t["ports"]}
     return {
         "types": types,
         "groups": [g for g in GROUPS if any(t["group"] == g for t in types.values())],
         "linkTypes": {
-            k: {"label": v.label, "color": v.color}
-            for k, v in LINK_TYPES.items()
-            if scope is None or k in wires
+            k: {"label": LINK_TYPES[k].label, "color": LINK_TYPES[k].color}
+            for k in link_kinds(scope)
         },
     }

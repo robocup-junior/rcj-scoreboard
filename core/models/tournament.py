@@ -124,11 +124,13 @@ class Tournament(models.Model):
         max_length=13,
         choices=ApprovalMode.choices,
         default=ApprovalMode.REGULAR,
+        db_default=ApprovalMode.REGULAR,
         help_text="Regular: one approval accepts. International: a hold until the other side confirms.",
     )
     approval_hold_hours = models.PositiveSmallIntegerField(
         "Hold hours",
         default=48,
+        db_default=48,
         help_text="International mode: how long a Held application waits for confirmation.",
     )
     peer_approval_from = models.DateField(

@@ -465,10 +465,10 @@ To go back to the old code instead: restore the rows from the backup table
 django_migrations_before_reset;`) before the old code starts.
 
 Local and demo databases: the same SQL (user and database from `compose.yml`: `-U rcj -d rcj`;
-for the default SQLite `db.sqlite3` run it via `uv run python manage.py dbshell`),
-or drop the database (SQLite: delete `db.sqlite3`) and run `migrate` (plus `seed_demo` for the demo tournament). Test
-databases kept by `--reuse-db` (local SQLite `test_db.sqlite3*`, or `test_*` on Postgres): run
-pytest once with `--create-db`.
+run it with `docker compose exec db psql -U rcj -d rcj`, or `uv run python manage.py dbshell`),
+or drop and recreate the `rcj` database and run `migrate` (plus `seed_demo` for the demo tournament).
+Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest once with
+`--create-db`.
 
 ## Notes for the people-and-misc release (migrations core 0058, 0060, 0061)
 
@@ -524,7 +524,10 @@ pytest once with `--create-db`.
   approval groups, group members, comments, decisions and drafts tables, and the new columns on
   person, role and tournament). Add by hand, as its first operation, a `RunPython` step that
   moves every Held person back to Waiting (`held` to `applied`) and writes its audit entry.
-  Container-start `migrate` applies it. The revert loses what those tables and columns hold:
+  Container-start `migrate` applies it. The old code also runs before that migration: the
+  columns `0007` adds to person and tournament that cannot be empty (`applied_late`,
+  `held_side`, `vetoed_side`, `approval_mode`, `approval_hold_hours`) have database defaults,
+  so its inserts still work. The revert loses what those tables and columns hold:
   approval groups and their members, comments, decisions, drafts, the late flag on each person
   and each tournament's approval settings. Mail templates with the new purposes and outbound
   mail of kind `volunteer` stay in the database, with values the old code does not list.
