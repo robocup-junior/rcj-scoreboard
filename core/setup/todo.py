@@ -86,6 +86,8 @@ class TodoItem:
     covers: tuple[str, ...] = field(default=(), compare=False, repr=False)
     #: Belongs to the event's running (results), not to the set-up before it.
     during_event: bool = False
+    #: Requires a decision on its own page, even when the dashboard card is folded.
+    requires_confirmation: bool = False
     #: The tournament's zone, for "Today" (the local calendar day).
     tz: tzinfo = field(default=UTC, compare=False, repr=False)
     #: A schedule clash notice the row shows instead of its title (``components/clash_notice.html``).
@@ -380,8 +382,8 @@ def can_dismiss(staff, item: TodoItem) -> bool:
     Items no league owns (referees, rescue fields and rounds) stay host-only. The check is
     the league's ``league.configure`` capability, which a committee holds per sport.
     """
-    if item.key.startswith("wizard:"):
-        return False  # skip the step in the wizard instead; the banner counts it
+    if item.requires_confirmation or item.key.startswith("wizard:"):
+        return False  # Only the owning workflow can resolve this item.
     if item.league is None:
         return Cap.TOURNAMENT_SETTINGS in staff.caps()
     return Cap.LEAGUE_CONFIGURE in staff.caps(item.league)

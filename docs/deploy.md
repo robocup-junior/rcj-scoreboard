@@ -173,6 +173,35 @@ Some of the release notes below say a change lives in core `0001_initial` until 
 That was the old practice. Now a PR with model changes adds one new migration per app, and migrations on `main`
 stay as they are (AGENTS.md § Migrations).
 
+## Notes for the tournament export release (#646)
+
+Archive reminders are sent as a new message kind (`OutboundEmail.kind` `archive_prompt`), added by
+core migration `0005_outboundemail_archive_prompt_kind`. Choices are not stored in the database,
+so `migrate` records the migration without changing a table.
+
+Before removing reminder support, pause the notifier and wait for running passes to finish.
+Older workers cannot render `archive_prompt` messages. In `python manage.py shell`, check
+the count, then mark the pending reminders as dropped to keep their delivery history:
+
+```python
+from core.models import OutboundEmail
+
+pending = OutboundEmail.objects.filter(kind="archive_prompt", status__in=["queued", "sending"])
+print(pending.count())
+# After checking the count:
+pending.update(status="dropped", reason="Archive reminder rollback")
+```
+
+Keep migration `0005` on `main`. Deploy the change that disables reminders before restarting
+the notifier. You cannot recall delivered mail or ZIPs that hosts already downloaded.
+
+The tournament ZIP now holds judging: each submitted version of a team's document answers, the
+files and inline images it handed in (under `documents/`), each submitted review with its
+reviewer's name in `reviewers.csv`, and each submitted interview score with its interviewer's name
+in `interviewers.csv` and the team results in `interview-results.csv`. A download can be much
+larger than before. A handed-in file missing from storage is skipped and listed in the ZIP's
+`README.md` instead of failing the download.
+
 ## Notes for the backups release (#644)
 
 A tournament can set the date its five-minute backups start (`Tournament.goes_live_on`). Until the
@@ -627,6 +656,11 @@ In addition to Django request counts and latencies, use these PromQL queries.
   omitted. Delivery is at-least-once: a crash between the SMTP send and the status update
   can resend one message. Notification mail is tracked (sent, opened, link clicked) like
   composed mail, and the mail says so; see `docs/data-protection.md`.
+- **Archive reminders** use the same notifier. On day 30 after the tournament
+  ends in its local time zone, a pass queues a reminder for each active host
+  with email. It links to the archive confirmation page. Hosts decide whether
+  to archive. Run the notifier daily or more often. If it misses that whole
+  day, it skips the reminder to avoid emailing past hosts on rollout.
 - **Database** lives in the `postgres_data` volume. Install the [backup cron
   schedule](runbook-restore.md) on the Docker host for nightly dumps and optional
   five-minute copies during tournaments. The stack mounts `backup_data` at `/backups`.
