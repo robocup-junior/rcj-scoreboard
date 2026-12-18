@@ -8,6 +8,7 @@ from unittest import mock
 import pytest
 from django.urls import reverse
 
+from core import archive
 from core.rule_graph import editor_forms, model
 from core.rule_graph.catalogue import NODE_TYPES, can_connect, ports_of
 from core.rule_graph.check import check
@@ -631,7 +632,7 @@ def test_the_fast_connect_list_equals_what_can_connect_says_for_every_pair():
 
 def test_only_save_and_try_take_the_tournament_lock(client):
     _stage, _rule_set, url, graph = editor(client)
-    with mock.patch("core.archive_views.lock_tournament") as lock:
+    with mock.patch("core.archive_views.lock_tournament", wraps=archive.lock_tournament) as lock:
         for action, extra in (
             ("check", {}),
             ("node_form", {"node": "final"}),

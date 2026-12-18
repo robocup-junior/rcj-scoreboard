@@ -256,6 +256,12 @@ class JoinView(FormView):
                 # Re-checks the archive on the locked row: a tournament archived since the
                 # code was looked up takes no new referees.
                 lock_tournament(tournament.pk)
+                already_applied = tournament.people.filter(
+                    user=user, status=Person.Status.APPLIED
+                ).exists()
+                if already_applied and not link.approves_at_once:
+                    # A double submit: the first POST already left the application.
+                    return redirect("core:join_code", code=link.code)
                 if not form.check_application(tournament, user):
                     return self.render_to_response(self.get_context_data(form=form), status=409)
                 if link.approves_at_once:
@@ -266,9 +272,6 @@ class JoinView(FormView):
                         + ("as a referee." if referee else "as a volunteer."),
                         exclude=user,
                     )
-                elif tournament.people.filter(user=user, status=Person.Status.APPLIED).exists():
-                    # A double submit: the first POST already left the application.
-                    return redirect("core:join_code", code=link.code)
                 else:
                     applicant = self._ask(form, can, wanted)
                     if applicant.status == Person.Status.APPROVED:
