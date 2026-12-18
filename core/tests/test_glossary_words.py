@@ -531,6 +531,7 @@ PAGES = [
     "tournament:setup_review",
     "tournament:ical_links",
     "tournament:roles",
+    "tournament:role_permissions",
     "tournament:league_create",
     "tournament:league_detail",
     "tournament:league_select",

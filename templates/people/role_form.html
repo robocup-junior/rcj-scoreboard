@@ -1,0 +1,21 @@
+{% extends "crud/form.html" %}
+{% comment %}
+  A role's form with its requirements: one row per qualification of the tournament
+  (core.forms.role_requirements). Context adds ``requirements``, the formset.
+{% endcomment %}
+
+{% block form_fields %}
+  {{ block.super }}
+  <fieldset class="mb-3">
+    <legend class="h6">Requirements</legend>
+    <p class="form-text">
+      Giving this role to someone who falls short shows a warning; the role is still given.
+      {% if organizer %}Qualifications are managed on the <a href="{% url 'tournament:qualifications' slug=tournament.slug %}">Qualifications page</a>.{% endif %}
+    </p>
+    {% for row in requirements %}
+      {% include "tournament/_form_field.html" with field=row.minimum %}
+    {% empty %}
+      <p class="text-muted">This tournament has no qualifications.</p>
+    {% endfor %}
+  </fieldset>
+{% endblock %}
