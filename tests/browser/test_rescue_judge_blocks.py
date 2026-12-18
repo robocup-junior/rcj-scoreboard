@@ -189,6 +189,9 @@ def test_the_hint_for_a_per_run_question_asked_to_change_a_stretch_field_matches
     )
 
 
+@pytest.mark.console_errors_ok(
+    "the test plants a rule on a derived input; the preview refuses it with a 400"
+)
 def test_a_rule_the_graph_cannot_draw_is_kept_as_saved_when_another_chain_of_its_question_is_edited(
     designer,
 ):
