@@ -335,7 +335,11 @@ def test_an_acceptance_gives_the_roles_posted_and_no_other(tournament, host_clie
 
 def test_a_group_action_naming_no_group_by_number_is_refused(tournament, host_client):
     groups = _url("applications_groups", tournament)
-    for data in ({"action": "add", "group": "x"}, {"action": "remove", "member": "1 OR 1"}):
+    for data in (
+        {"action": "add", "group": "x"},
+        {"action": "remove", "member": "1 OR 1"},
+        {"action": "delete", "group": "²"},  # a digit to str.isdigit(), not to int()
+    ):
         assert host_client.post(groups, data).status_code == 400
 
 
