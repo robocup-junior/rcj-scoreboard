@@ -1,0 +1,785 @@
+{
+ "about": "Shared by rescue/tests/test_judge_controls_parity.py (rescue/judge/controls.py) and tests/browser/test_judge_controls_parity.py (static/js/judge/model.js controlEffect + resolveEntry): one control sits on the stretch list's field in_stretches.lop; `values` are the answers by control and row; `expect` is the number the judge's `entered` becomes.",
+ "cases": [
+  {
+   "name": "no answer: the entry stands",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round",
+     "when": [
+      {
+       "is": false,
+       "do": [
+        {
+         "op": "add",
+         "input": "in_stretches",
+         "field": "lop",
+         "n": 1
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "values": {},
+   "row": "cp:1",
+   "entered": 2,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 2
+  },
+  {
+   "name": "an unset answer (Undo) gives the entry back",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round",
+     "when": [
+      {
+       "is": false,
+       "do": [
+        {
+         "op": "add",
+         "input": "in_stretches",
+         "field": "lop",
+         "n": 1
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "values": {
+    "q": {
+     "cp:1": null
+    }
+   },
+   "row": "cp:1",
+   "entered": 2,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 2
+  },
+  {
+   "name": "an answer other than the rule's does nothing",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round",
+     "when": [
+      {
+       "is": false,
+       "do": [
+        {
+         "op": "add",
+         "input": "in_stretches",
+         "field": "lop",
+         "n": 1
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "values": {
+    "q": {
+     "cp:1": true
+    }
+   },
+   "row": "cp:1",
+   "entered": 2,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 2
+  },
+  {
+   "name": "add adds to the entry",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round",
+     "when": [
+      {
+       "is": false,
+       "do": [
+        {
+         "op": "add",
+         "input": "in_stretches",
+         "field": "lop",
+         "n": 1
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "values": {
+    "q": {
+     "cp:1": false
+    }
+   },
+   "row": "cp:1",
+   "entered": 2,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 3
+  },
+  {
+   "name": "adds of two controls sum",
+   "controls": {
+    "a": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round",
+     "when": [
+      {
+       "is": false,
+       "do": [
+        {
+         "op": "add",
+         "input": "in_stretches",
+         "field": "lop",
+         "n": 1
+        }
+       ]
+      }
+     ]
+    },
+    "b": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round",
+     "when": [
+      {
+       "is": true,
+       "do": [
+        {
+         "op": "add",
+         "input": "in_stretches",
+         "field": "lop",
+         "n": 2
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "values": {
+    "a": {
+     "cp:1": false
+    },
+    "b": {
+     "cp:1": true
+    }
+   },
+   "row": "cp:1",
+   "entered": 1,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 4
+  },
+  {
+   "name": "at least raises a lower entry",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round",
+     "when": [
+      {
+       "is": false,
+       "do": [
+        {
+         "op": "at_least",
+         "input": "in_stretches",
+         "field": "lop",
+         "value": 3
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "values": {
+    "q": {
+     "cp:1": false
+    }
+   },
+   "row": "cp:1",
+   "entered": 1,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 3
+  },
+  {
+   "name": "at least keeps a higher entry",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round",
+     "when": [
+      {
+       "is": false,
+       "do": [
+        {
+         "op": "at_least",
+         "input": "in_stretches",
+         "field": "lop",
+         "value": 3
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "values": {
+    "q": {
+     "cp:1": false
+    }
+   },
+   "row": "cp:1",
+   "entered": 4,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 4
+  },
+  {
+   "name": "at least keeps an entry equal to it",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round",
+     "when": [
+      {
+       "is": false,
+       "do": [
+        {
+         "op": "at_least",
+         "input": "in_stretches",
+         "field": "lop",
+         "value": 3
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "values": {
+    "q": {
+     "cp:1": false
+    }
+   },
+   "row": "cp:1",
+   "entered": 3,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 3
+  },
+  {
+   "name": "adds come first, then the floor (raised)",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round",
+     "when": [
+      {
+       "is": false,
+       "do": [
+        {
+         "op": "add",
+         "input": "in_stretches",
+         "field": "lop",
+         "n": 1
+        },
+        {
+         "op": "at_least",
+         "input": "in_stretches",
+         "field": "lop",
+         "value": 3
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "values": {
+    "q": {
+     "cp:1": false
+    }
+   },
+   "row": "cp:1",
+   "entered": 1,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 3
+  },
+  {
+   "name": "adds come first, then the floor (above it)",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round",
+     "when": [
+      {
+       "is": false,
+       "do": [
+        {
+         "op": "add",
+         "input": "in_stretches",
+         "field": "lop",
+         "n": 1
+        },
+        {
+         "op": "at_least",
+         "input": "in_stretches",
+         "field": "lop",
+         "value": 3
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "values": {
+    "q": {
+     "cp:1": false
+    }
+   },
+   "row": "cp:1",
+   "entered": 4,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 5
+  },
+  {
+   "name": "the highest of two floors holds",
+   "controls": {
+    "a": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round",
+     "when": [
+      {
+       "is": false,
+       "do": [
+        {
+         "op": "at_least",
+         "input": "in_stretches",
+         "field": "lop",
+         "value": 3
+        }
+       ]
+      }
+     ]
+    },
+    "b": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round",
+     "when": [
+      {
+       "is": false,
+       "do": [
+        {
+         "op": "at_least",
+         "input": "in_stretches",
+         "field": "lop",
+         "value": 5
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "values": {
+    "a": {
+     "cp:1": false
+    },
+    "b": {
+     "cp:1": false
+    }
+   },
+   "row": "cp:1",
+   "entered": 1,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 5
+  },
+  {
+   "name": "set replaces the entry",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round",
+     "when": [
+      {
+       "is": false,
+       "do": [
+        {
+         "op": "set",
+         "input": "in_stretches",
+         "field": "lop",
+         "value": 3
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "values": {
+    "q": {
+     "cp:1": false
+    }
+   },
+   "row": "cp:1",
+   "entered": 4,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 3
+  },
+  {
+   "name": "set beats adds and floors",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round",
+     "when": [
+      {
+       "is": false,
+       "do": [
+        {
+         "op": "add",
+         "input": "in_stretches",
+         "field": "lop",
+         "n": 1
+        },
+        {
+         "op": "at_least",
+         "input": "in_stretches",
+         "field": "lop",
+         "value": 9
+        },
+        {
+         "op": "set",
+         "input": "in_stretches",
+         "field": "lop",
+         "value": 2
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "values": {
+    "q": {
+     "cp:1": false
+    }
+   },
+   "row": "cp:1",
+   "entered": 4,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 2
+  },
+  {
+   "name": "the later set wins",
+   "controls": {
+    "a": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round",
+     "when": [
+      {
+       "is": false,
+       "do": [
+        {
+         "op": "set",
+         "input": "in_stretches",
+         "field": "lop",
+         "value": 1
+        }
+       ]
+      }
+     ]
+    },
+    "b": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round",
+     "when": [
+      {
+       "is": false,
+       "do": [
+        {
+         "op": "set",
+         "input": "in_stretches",
+         "field": "lop",
+         "value": 4
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "values": {
+    "a": {
+     "cp:1": false
+    },
+    "b": {
+     "cp:1": false
+    }
+   },
+   "row": "cp:1",
+   "entered": 0,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 4
+  },
+  {
+   "name": "advance changes nothing",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round",
+     "when": [
+      {
+       "is": true,
+       "do": [
+        {
+         "op": "advance"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "values": {
+    "q": {
+     "cp:1": true
+    }
+   },
+   "row": "cp:1",
+   "entered": 2,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 2
+  },
+  {
+   "name": "an answer on another row does not reach this row",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round",
+     "when": [
+      {
+       "is": false,
+       "do": [
+        {
+         "op": "add",
+         "input": "in_stretches",
+         "field": "lop",
+         "n": 1
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "values": {
+    "q": {
+     "cp:2": false
+    }
+   },
+   "row": "cp:1",
+   "entered": 2,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 2
+  },
+  {
+   "name": "the answer of this row reaches only this row",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round",
+     "when": [
+      {
+       "is": false,
+       "do": [
+        {
+         "op": "add",
+         "input": "in_stretches",
+         "field": "lop",
+         "n": 1
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "values": {
+    "q": {
+     "cp:1": false
+    }
+   },
+   "row": "cp:2",
+   "entered": 2,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 2
+  },
+  {
+   "name": "a result under the lowest is held at the lowest",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round",
+     "when": [
+      {
+       "is": false,
+       "do": [
+        {
+         "op": "add",
+         "input": "in_stretches",
+         "field": "lop",
+         "n": -5
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "values": {
+    "q": {
+     "cp:1": false
+    }
+   },
+   "row": "cp:1",
+   "entered": 2,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 0
+  },
+  {
+   "name": "a result over the highest is held at the highest",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round",
+     "when": [
+      {
+       "is": false,
+       "do": [
+        {
+         "op": "set",
+         "input": "in_stretches",
+         "field": "lop",
+         "value": 12
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "values": {
+    "q": {
+     "cp:1": false
+    }
+   },
+   "row": "cp:1",
+   "entered": 2,
+   "bounds": {
+    "min": 0,
+    "max": 10
+   },
+   "expect": 10
+  },
+  {
+   "name": "a floor over the highest is held at the highest",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round",
+     "when": [
+      {
+       "is": false,
+       "do": [
+        {
+         "op": "at_least",
+         "input": "in_stretches",
+         "field": "lop",
+         "value": 12
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "values": {
+    "q": {
+     "cp:1": false
+    }
+   },
+   "row": "cp:1",
+   "entered": 2,
+   "bounds": {
+    "min": 0,
+    "max": 10
+   },
+   "expect": 10
+  }
+ ]
+}

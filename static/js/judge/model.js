@@ -90,6 +90,20 @@
     return found;
   }
 
+  // The number an entry becomes under the controls: the entry plus every add, raised to the highest
+  // at-least, replaced by a set, then held inside the bounds. The browser's copy of
+  // rescue.judge.controls.resolve (display only: the server's number is the score); both are held to
+  // rescue/tests/fixtures/judge_controls.json. `fx` is controlEffect's answer (null: no rule applies).
+  function resolveEntry(fx, entered, bounds) {
+    let v = entered;
+    if (fx) {
+      v = fx.set != null ? fx.set : Math.max(entered + fx.add, fx.atLeast == null ? -Infinity : fx.atLeast);
+    }
+    if (bounds && bounds.min != null) v = Math.max(v, bounds.min);
+    if (bounds && bounds.max != null) v = Math.min(v, bounds.max);
+    return v;
+  }
+
   // Takes the answer of a round control back (Undo-able like any change).
   function clearAnswer(b, s, id, r) {
     const path = ["controls", id, controlRow(b, id, r)];
@@ -173,7 +187,7 @@
         const entry = typeof value === "number" ? value : 0;
         // Under an "at least" rule the number the judge sees is the raised one: a tap moves from it.
         const fx = controlEffect(b, s, el, r);
-        const shift = fx && fx.atLeast != null ? Math.max(entry + fx.add, fx.atLeast) - fx.add - entry : 0;
+        const shift = fx && fx.atLeast != null ? resolveEntry({ ...fx, set: null }, entry, null) - fx.add - entry : 0;
         if (shift > 0 && op === "dec") return null; // already at the floor
         const now = entry + shift;
         const next = Math.max(min, Math.min(max == null ? Infinity : max, now + (op === "inc" ? 1 : -1)));
@@ -349,7 +363,7 @@
 
   J.Model = {
     get, set, copy, rounds, round, isLastRound, sectionShown, input, label, control, controlRow,
-    controlValue, controlEffect, clearAnswer, closesLater, advances, elementPath, elementValue, elementEdit, endedEdit, bounds,
+    controlValue, controlEffect, resolveEntry, clearAnswer, closesLater, advances, elementPath, elementValue, elementEdit, endedEdit, bounds,
     listChoice, countOf, optionLabel, roundNumber, rowFields, rowEntry, rowState, rowToggle, rowStep,
     chipRows, chipLabel, rowName, perfectChange, correctedPaths, isRoundInput,
   };

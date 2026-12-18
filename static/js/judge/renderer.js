@@ -197,7 +197,7 @@
           return `<div class="rj-label">${esc(el.label)}</div>${stepper(ctx, el, r, n, bounds, false)}<div class="rj-note">Final: the checkpoint was reached. Clear the answer to change it. ${clear}</div>`;
         }
         if (fx && fx.atLeast != null) {
-          const shown = Math.max(n + fx.add, fx.atLeast);
+          const shown = M.resolveEntry({ ...fx, set: null }, n, bounds);
           const floor = shown <= fx.atLeast;
           const clear = btn(ctx, "Clear the answer", { a: "clear-answer", id: fx.by, round: r.id }, "rj-link");
           return `<div class="rj-label">${esc(el.label)}</div>${stepper(ctx, el, r, shown, { min: floor ? shown : bounds.min, max: bounds.max }, linked)}<div class="rj-note">${floor ? `At least ${fx.atLeast} because the checkpoint was not reached.` : `${shown} is more than the ${fx.atLeast} the checkpoint answer asks for.`} ${clear}</div>`;
