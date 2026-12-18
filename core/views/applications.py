@@ -22,7 +22,6 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.generic import TemplateView, View
 
-from core.activity.audit import audit_context
 from core.archive import TournamentArchived, lock_tournament
 from core.calendar.hours import day_label, tournament_days
 from core.forms.application_rules import ApplicationRulesForm
@@ -37,7 +36,7 @@ from core.mail.volunteer_texts import (
     skip_rejection_notice,
 )
 from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin, archived_response
-from core.models import League, PendingToast
+from core.models import League
 from core.people.applications import (
     GROUP,
     HOST_OR_COMMITTEE,
@@ -53,16 +52,7 @@ from core.people.applications import (
     prefilled_roles,
     shown_wishes,
 )
-from core.people.approval import (
-    A,
-    Move,
-    Refused,
-    give_picked_roles,
-    hold_roles,
-    hold_steps,
-    plan,
-    record,
-)
+from core.people.approval import A, Move, Refused, decide, hold_roles, hold_steps, plan
 from core.people.approval_models import ApprovalMode, PersonComment
 from core.people.approvers import (
     approver_move,
@@ -73,16 +63,13 @@ from core.people.comments import add_comment
 from core.people.drafts import unsent_drafts
 from core.people.models import REFEREE_WISH, VOLUNTEER_WISH, Person
 from core.people.nav import APPLICATION_TABS, APPLICATIONS_LIST
-from core.people.referee_answers import answer_names, describe, keep_decided, may_see_answers
+from core.people.referee_answers import answer_names, describe, may_see_answers
 from core.people.retract import application_email, markers_by_email
-from core.people.role_rules import role_warnings
 from core.people.service import GENERAL_GROUP_LABEL
 from core.people.slot_manager import SlotManagerNoticeMixin
-from core.people.updates import keep_application
 from core.roles import SPORTS_ORDERED, Cap, Sport
 from core.views.application_panels import mark_rows
 from core.views.application_settings import group_purposes
-from core.views.volunteer_form import _decision_toast_text, approve
 from core.web.nav import safe_next_url
 from core.web.saved_filters import (
     FilterSpec,
@@ -374,12 +361,6 @@ class ApplicationSettingsView(CapabilityRequiredMixin, TemplateView):
         )
 
 
-def _notify_requester(person, *, level, text):
-    """The applicant's in-app toast, on their account (a person without one gets none)."""
-    if person.user is not None:
-        PendingToast.objects.create(recipient=person.user, level=level, text=text)
-
-
 class _ApplicationDeciderMixin(RoleRequiredMixin):
     """Who may decide an application: organizers, the committees of the wished leagues' sports,
     the members of an approval group and, if the tournament allows it, its volunteers holding a
@@ -449,7 +430,6 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
         action = DECISIONS.get(request.POST.get("decision"))
         if action is None:
             return self._back()
-        newly, warnings = [], []
         try:
             with transaction.atomic():
                 lock_tournament(self.tournament.pk)
@@ -458,55 +438,42 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
                     raise Refused(
                         f"The application from {self.target.full_name} was already decided."
                     )
-                move, held_roles, hold = self._plan(person, action), [], None
-                if move.action == A.CONFIRM:
-                    # Read before ``record`` accepts it: the step that started the hold.
-                    hold = hold_steps([person]).get(person.pk)
-                elif move.action == A.APPROVE and move.status == Person.Status.HELD:
-                    # If nobody confirms or vetoes it, the hold runs out into this approval:
-                    # its roles are given then.
-                    held_roles = self._picked(person)
-                    if not held_roles:
-                        raise Refused(
-                            "Tick at least one role: the ticked roles are given if the hold "
-                            "runs out."
-                        )
-                    warnings = role_warnings(person, held_roles)
-                # ``record`` refuses a move planned from a state that is gone, so it runs before
-                # anything else is written: a double click or a second decider changes nothing.
-                decided = record(
-                    person, move, actor=request.user, warnings=warnings, roles=held_roles
+                move = self._plan(person, action)
+                # Read before ``decide`` accepts it: the step that started the hold.
+                hold = hold_steps([person]).get(person.pk) if move.action == A.CONFIRM else None
+                held = hold_roles(self.tournament, [hold]).get(person.pk, []) if hold else []
+                outcome = decide(
+                    person,
+                    move,
+                    actor=request.user,
+                    roles=self._picked(person, held) if action == A.APPROVE else (),
+                    hold=hold,
+                    sees_answers=may_see_answers(self.staff),
+                    warns=self.decider != PEER,
                 )
-                accepted = person.status == Person.Status.APPROVED
-                if accepted:
-                    newly = self._approve(person, hold)
-                    # A fellow volunteer sees no age, English level or qualification value.
-                    shown = newly if self.decider != PEER else []
-                    if warnings := role_warnings(person, shown):
-                        decided.warnings = warnings
-                        decided.save(update_fields=["warnings"])
-                elif person.status == Person.Status.HELD:
-                    notify_hold(person, decided)
+                if outcome.held:
+                    notify_hold(person, outcome.decision)
         except Refused as exc:
             messages.info(request, str(exc))
             return self._back()
+        decided = outcome.decision
         if decided.action == A.VETO:
             messages.info(request, f"Vetoed the application from {person.full_name}.")
             if self.decider in (HOST_OR_COMMITTEE, GROUP):
                 return self._to_rejection(person)
         elif decided.action == A.LIFT_VETO:
             messages.info(request, f"Lifted the veto on the application from {person.full_name}.")
-        elif not accepted:
+        elif not outcome.accepted:
             messages.info(
                 request,
                 f"Approved {person.full_name} for now. A volunteer of the other side has "
                 f"{self.tournament.approval_hold_hours} hours to confirm it; otherwise it is "
                 "accepted with the roles you ticked when the hold runs out.",
             )
-            for text in warnings:
+            for text in outcome.warnings:
                 messages.warning(request, text)
         else:
-            self._tell_accepted(person, newly, warnings)
+            self._tell_accepted(outcome)
         return self._back()
 
     def _plan(self, person, action) -> Move:
@@ -522,30 +489,6 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
             now=now,
             hold_hours=tournament.approval_hold_hours,
         )
-
-    def _approve(self, person, hold=None):
-        """Finish the acceptance of ``person`` and give the picked roles; returns the roles
-        newly given. ``hold``: on a confirmation, the approve step that held the application;
-        the roles it picked are offered too and, when kept, given as its approver's."""
-        actor = self.request.user
-        approve(
-            person,
-            decided_by=actor,
-            disciplines=person.join_link.join_disciplines if person.join_link_id else (),
-        )
-        # Any decider saw the application as it is now: what changes later is "updated".
-        keep_application(person)
-        if may_see_answers(self.staff):
-            # Only organizers and the Soccer committee read the referee answers: a Rescue or
-            # OnStage committee's decision leaves those rows for them.
-            keep_decided(person)
-        held = hold_roles(self.tournament, [hold]).get(person.pk, []) if hold else []
-        roles = self._picked(person, held)
-        kept = [role for role in roles if role in held]
-        added = [role for role in roles if role not in held]
-        with audit_context(additional_data={"reason": "volunteer application approved"}):
-            newly = give_picked_roles(person, kept, by=hold.actor) if kept else []
-            return newly + give_picked_roles(person, added, by=actor)
 
     def _picked(self, person, held=()):
         """The posted roles the picker offered; without a posted picker, its pre-filled ones.
@@ -580,25 +523,18 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
             return redirect("tournament:applications", slug=self.tournament.slug)
         return redirect("tournament:dashboard", slug=self.tournament.slug)
 
-    def _tell_accepted(self, person, newly, warnings):
-        """Tell the applicant (a toast and one mail per text) and the decider."""
-        referee = (
-            person.offers_to_referee
-            and self.tournament.referees.filter(person=person, active=True).exists()
-        )
-        _notify_requester(
-            person,
-            level=PendingToast.Level.SUCCESS,
-            text=_decision_toast_text(self.tournament, Person.Status.APPROVED, referee=referee),
-        )
-        for mail in acceptance_mails(person, newly):
+    def _tell_accepted(self, outcome):
+        """Mail the applicant one mail per text, now that the acceptance is saved, and tell the
+        decider."""
+        person = outcome.person
+        for mail in acceptance_mails(person, outcome.newly):
             send_now(mail)
         messages.success(
             self.request,
             f"Approved {person.full_name}: now a volunteer"
-            + (" and a referee." if referee else "."),
+            + (" and a referee." if outcome.referee else "."),
         )
-        for text in warnings:
+        for text in outcome.warnings:
             messages.warning(self.request, text)
 
 
