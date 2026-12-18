@@ -643,8 +643,10 @@ In addition to Django request counts and latencies, use these PromQL queries.
   reply headers. Back up the database to keep the enquiries and T-shirt settings. If reverting
   to the application-flow version, reverse `core.0008_enquiries` with
   `python manage.py migrate core 0007_application_flow` before starting the old code.
-  This drops enquiry data. Remove the fetch cron entry and `ENQUIRY_MAILBOXES`, then
-  restart the notification worker. A rollback cannot recall sent mail or restore IMAP flags.
+  This drops enquiry data. The old code also runs before the reverse: the one column 0008
+  adds to an existing table, `tshirts_enabled`, has a database default.
+  Remove the fetch cron entry and `ENQUIRY_MAILBOXES`, then restart the notification worker.
+  A rollback cannot recall sent mail or restore IMAP flags.
   Check the inbox in a mail client before handing it back to other readers.
 
   **Test mode:** unless `RCJ_PRODUCTION=1` is set, no mail is delivered: outgoing mail is
