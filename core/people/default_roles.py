@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from core.activity.audit import audit_context
 from core.people.builtin_roles import ensure_builtin_roles
 from core.people.models import Role
+from core.people.qualification_service import ensure_builtin_qualifications
 from core.people.service import (
     assignable_roles,
     give_role,
@@ -61,7 +62,8 @@ def default_roles_for(tournament, *, self_added: bool) -> list[Role]:
 def start_role_list(tournament) -> None:
     """A new tournament's built-in roles, with every one that may be a default ticked (as the
     form starts): not the committee roles nor the referee role. Runs for every new tournament
-    row (``post_save`` in ``core.models``)."""
+    row (``post_save`` in ``core.models``), which also gets the built-in qualifications."""
+    ensure_builtin_qualifications(tournament)
     roles = ensure_builtin_roles(tournament)
     tournament.default_roles.set([role for role in roles.values() if may_be_default(role)])
 

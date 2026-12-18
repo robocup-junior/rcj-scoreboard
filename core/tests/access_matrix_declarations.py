@@ -284,10 +284,12 @@ CAPABILITIES = {
             "people_import",
             "people_import_confirm",
             "people_import_template",
-            "roles",
             "role_create",
-            "role_edit",
             "role_delete",
+            "qualifications",
+            "qualification_create",
+            "qualification_edit",
+            "qualification_delete",
             "past_event_create",
             "past_event_edit",
             "past_event_delete",
@@ -350,9 +352,9 @@ CAPABILITIES = {
     "rescue:rule_set_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_rules": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_rescore": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
-    "rescue:stage_element_types": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
-    "rescue:stage_element_type_new": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
-    "rescue:stage_element_type_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:stage_map_element_types": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:stage_map_element_type_new": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:stage_map_element_type_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:map_tiles": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:map_tile_new": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:map_tile_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
@@ -561,9 +563,9 @@ NEEDS_HUB_SPORT = frozenset(
 )
 
 # Capability views whose gate is any of several capabilities, which a one-capability
-# ``CapabilityRule`` cannot say, or that also check the object (a person's page): they are pinned by
-# an EXCEPTIONS rule instead.
-ANY_OF_CAPS = frozenset({"inspection:hub", "tournament:person_edit"})
+# ``CapabilityRule`` cannot say, or that also check the object (a person's page, a role's
+# sport): they are pinned by an EXCEPTIONS rule instead.
+ANY_OF_CAPS = frozenset({"inspection:hub", "tournament:person_edit", "tournament:role_edit"})
 
 # Saved-screen rows read by their id. The world's display shows a soccer and a rescue league, so
 # past the gate it is a 404 for a caller who sets up screens in only one of those sports
@@ -689,7 +691,34 @@ _INSPECTION_HUB = Rule(
     ),
     "league.configure or inspection.record in a league of a sport with inspection (not OnStage)",
 )
+
+
+def _manages_some_sport(c, w):
+    return c.everything or any(
+        _holds(c, Cap.VOLUNTEERS_MANAGE, sp) for sp in (SOCCER, RESCUE, ONSTAGE)
+    )
+
+
+def _manages_role_sport(c, w):
+    sport = w.volunteer_role.sport
+    return c.everything or (bool(sport) and _holds(c, Cap.VOLUNTEERS_MANAGE, sport))
+
+
 EXCEPTIONS: dict[str, Rule] = {
+    "tournament:roles": Rule(
+        _manages_some_sport,
+        "volunteers.manage in some sport: an organizer, or a committee of a sport (the page lists "
+        "every role; committees edit only their sport's)",
+    ),
+    "tournament:role_permissions": Rule(
+        _manages_some_sport,
+        "volunteers.manage in some sport, like the Roles tab beside it",
+    ),
+    "tournament:role_edit": Rule(
+        _manages_role_sport,
+        "volunteers.manage in the role's sport: an organizer, or that sport's committee; the "
+        "world's role has no sport, so only organizers pass",
+    ),
     "soccer:dashboard_jump_to_match": Rule(
         lambda c, w: (
             _holds(c, Cap.RESULTS_ENTER, SOCCER)

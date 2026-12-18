@@ -13,6 +13,8 @@
   {% include "tournament/_form_field.html" with field=form.last_name %}
   {% include "tournament/_form_field.html" with field=form.gender %}
   {% include "tournament/_form_field.html" with field=form.age %}
+  {% include "tournament/_form_field.html" with field=form.english_proficiency %}
+  {% for field in form.qualification_fields %}{% include "tournament/_form_field.html" with field=field %}{% endfor %}
   {% include "tournament/_form_field.html" with field=form.tshirt_size %}
   {% include "tournament/_form_field.html" with field=form.languages %}
 {% endcard %}

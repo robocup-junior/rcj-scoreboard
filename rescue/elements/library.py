@@ -2,7 +2,7 @@
 link to, new ids and copies.
 
 Like the Line tile library and the rule set library: the bundled file (:mod:`rescue.elements.seeds`)
-is loaded by group and name and never touches a type an admin made. Tournaments copy from here
+is loaded by group and name and never touches a type an admin made. Stages copy from here
 (:mod:`rescue.elements.copies`); a map embeds what it uses (:mod:`rescue.elements.embed`).
 """
 
@@ -24,19 +24,17 @@ NAME_MAX = RescueElementType._meta.get_field("name").max_length
 
 
 def site_rows(league: str = ""):
-    rows = RescueElementType.objects.filter(tournament__isnull=True)
+    rows = RescueElementType.objects.filter(stage__isnull=True)
     return rows.filter(league=league) if league else rows
 
 
-def free_id(base: str, league: str, tournament) -> str:
-    """A type id made from ``base`` (a name or an id) that no row of this tournament (or the site
+def free_id(base: str, league: str, stage) -> str:
+    """A type id made from ``base`` (a name or an id) that no row of ``stage`` (``None``: the site
     library) holds for ``league`` and that is no built-in type: ``cone``, ``cone-2``, ..."""
     slug = re.sub(r"[^a-z0-9]+", "-", base.lower()).strip("-")[:50] or "type"
     taken = {
         row["document"].get("id")
-        for row in RescueElementType.objects.filter(tournament=tournament, league=league).values(
-            "document"
-        )
+        for row in RescueElementType.objects.filter(stage=stage, league=league).values("document")
     } | set(BUILTIN_TYPES)
     candidate, n = slug, 1
     while candidate in taken:
@@ -65,7 +63,7 @@ def load_bundled() -> int:
     for league in LEAGUES:
         for doc in seeds.seed_types(league).values():
             row = RescueElementType.objects.filter(
-                tournament=None, league=league, group=doc["group"], name=doc["name"]
+                stage=None, league=league, group=doc["group"], name=doc["name"]
             ).first()
             if row is None:
                 row = RescueElementType()
@@ -129,11 +127,9 @@ def _merge_fields(choice: dict, node: dict, entry: dict) -> None:
 
 def types_for_stage(stage) -> dict:
     """What the map editor's "Add type" picker offers on a map of ``stage``: the types every map
-    holds (``embedded_defaults``, the built-in ones) and the tournament's own copies for the stage's
-    league, by group (``library``), each type as a map embeds it (with its ``source`` and ``hash``)."""
-    rows = RescueElementType.objects.filter(
-        tournament=stage.league.tournament, league=stage.stage_type
-    )
+    holds (``embedded_defaults``, the built-in ones) and the stage's own types, by group
+    (``library``), each type as a map embeds it (with its ``source`` and ``hash``)."""
+    rows = RescueElementType.objects.filter(stage=stage, league=stage.stage_type)
     groups: dict[str, list[dict]] = {}
     for row in rows:
         groups.setdefault(row.group, []).append(embed.embedded(row))

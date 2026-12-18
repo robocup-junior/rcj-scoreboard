@@ -221,6 +221,9 @@ TAGS: dict[str, Tags] = {
     "core.Person": _none(SETUP, "people are tournament-wide"),
     "core.ApplicationMarker": _none(SETUP, "what stays of a deleted application"),
     "core.Role": Tags(SETUP, leagues=("league_id",)),  # league is null for a tournament-wide role
+    "core.Qualification": _none(SETUP, "a qualification is tournament-wide"),
+    "core.PersonQualification": _none(SETUP, "people are tournament-wide"),
+    "core.RoleRequirement": Tags(SETUP, leagues=("role__league_id",)),
     "core.VolunteerEvent": _none(SETUP, "volunteer setup"),
     "core.PersonAvailability": Tags(SETUP, referees=("person__referee__pk",)),
     "core.RoleAssignment": _none(ACCESS, "a role a person holds; its role may carry permissions"),
@@ -318,9 +321,7 @@ TAGS: dict[str, Tags] = {
     "rescue.RescueRound": Tags(SETUP, leagues=("stage__league_id",)),
     "rescue.RescueRuleSet": _none(SETUP, "a rule set is shared by the stages that score with it"),
     "rescue.RescueRuleSetVersion": _none(SETUP, "a frozen snapshot of a rule set"),
-    "rescue.RescueElementType": _none(
-        SETUP, "an element type is shared by the maps of a league's stages"
-    ),
+    "rescue.RescueElementType": Tags(SETUP, leagues=("stage__league_id",)),
     "rescue.RescueStageRules": Tags(SETUP, leagues=("stage__league_id",)),
     "rescue.RescueTileDesign": Tags(SETUP, leagues=("stage__league_id",)),
     "rescue.RescueMap": Tags(SETUP, leagues=("stage__league_id",)),
