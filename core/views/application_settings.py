@@ -12,6 +12,7 @@ from django.views.generic import View
 
 from core.archive import TournamentArchived, lock_tournament
 from core.forms.application_rules import ApplicationRulesForm
+from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, Side
 from core.people.approvers import may_join_group
@@ -126,7 +127,9 @@ class ApplicationGroupsView(_SettingsWrite):
         if handler is None:
             return HttpResponseBadRequest("Unknown group action.")
         if any(
-            not request.POST[key].isdigit() for key in ("group", "member") if key in request.POST
+            parse_pk(request.POST[key]) is None
+            for key in ("group", "member")
+            if key in request.POST
         ):
             return HttpResponseBadRequest("Unknown group or member.")
         handler(request, tournament)
@@ -182,9 +185,10 @@ class ApplicationRemindDraftsView(_SettingsWrite):
     done = "tournament:applications_drafts"
 
     def _apply(self, request, tournament):
-        only = request.POST.get("draft")
-        if only is not None and not only.isdigit():
+        posted = request.POST.get("draft")
+        only = parse_pk(posted)
+        if posted is not None and only is None:
             return HttpResponseBadRequest("Unknown draft.")
-        count = remind_drafts(tournament, request.user, only=int(only) if only else None)
+        count = remind_drafts(tournament, request.user, only=only)
         messages.success(request, f"Queued {count} draft reminder{'' if count == 1 else 's'}.")
         return None

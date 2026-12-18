@@ -1,15 +1,15 @@
-"""The Line tile library: shapes, the bundled tiles, which designs a rule set can use and what a
-design's links become under it, and the site admin page's actions."""
+"""The Line tile library: shapes, the bundled tiles, what a design's links become under a rule set,
+and the site admin page's actions."""
 
 import json
 import math
 import re
-from types import SimpleNamespace
 
 import pytest
 from django.contrib.staticfiles import finders
 from django.core.exceptions import ValidationError
 from django.urls import reverse
+from django.utils import timezone
 
 from rescue.maps.tile_library import (
     connections,
@@ -167,7 +167,7 @@ def test_shapes_are_drawn_in_their_colours_in_order_on_white():
 # --- the bundled tiles ------------------------------------------------------------------------
 
 
-def test_loading_the_bundled_tiles_tags_the_bundled_line_rule_sets_and_a_second_load_does_nothing():
+def test_loading_the_bundled_tiles_labels_them_with_the_bundled_line_rule_sets_and_a_second_load_does_nothing():
     first = library.load_bundled()
     assert first == library.Loaded(added=len(BUNDLED_TILES))
     assert RescueTileDesign.objects.count() == len(BUNDLED_TILES)
@@ -176,8 +176,8 @@ def test_loading_the_bundled_tiles_tags_the_bundled_line_rule_sets_and_a_second_
     assert again.message() == "The bundled tiles are already loaded."
     assert {r.name for r in rule_library.library_rows()} >= {LINE, ENTRY}
     kinds = set()
-    for design in RescueTileDesign.objects.prefetch_related("rule_sets"):
-        assert design.builtin and {r.name for r in design.rule_sets.all()} == {LINE, ENTRY}
+    for design in RescueTileDesign.objects.all():
+        assert design.builtin and design.labels == [LINE, ENTRY]
         kinds.add(design.kind)
         if design.kind == "picture":
             assert finders.find(library.PICTURES + design.image), design.image
@@ -219,11 +219,14 @@ def ship(monkeypatch, tmp_path, *tiles):
 DOWN = shape(points=((150, 0), (150, 300)))
 
 
-def test_a_newer_shipped_version_updates_an_unedited_tile_and_keeps_its_tags(monkeypatch, tmp_path):
+def test_a_newer_shipped_version_updates_an_unedited_tile_and_keeps_its_labels(
+    monkeypatch, tmp_path
+):
     ship(monkeypatch, tmp_path, ("t-1", 1, "One", [ACROSS]), ("t-2", 1, "Two", [ACROSS]))
     assert library.load_bundled() == library.Loaded(added=2)
     one = RescueTileDesign.objects.get(bundled_id="t-1")
-    one.rule_sets.clear()
+    one.labels = []
+    one.save()
     ship(monkeypatch, tmp_path, ("t-1", 2, "Uno", [DOWN]), ("t-2", 1, "Two", [ACROSS]))
     result = library.load_bundled()
     assert result == library.Loaded(updated=1, unchanged=1)
@@ -235,7 +238,7 @@ def test_a_newer_shipped_version_updates_an_unedited_tile_and_keeps_its_tags(mon
         [[150, 0], [150, 300]],
     )
     assert one.edges == [{"side": "north", "at": 150}, {"side": "south", "at": 150}]
-    assert not one.rule_sets.exists()
+    assert one.labels == []
 
 
 def test_a_tile_you_edited_is_kept_and_reported_whatever_the_edit(monkeypatch, tmp_path):
@@ -268,10 +271,11 @@ def test_saving_a_tile_without_changing_it_is_not_an_edit(monkeypatch, tmp_path)
     assert library.load_bundled() == library.Loaded(updated=1)
 
 
+@pytest.mark.audit_unlogged("site library rows belong to no tournament: nothing is logged")
 def test_a_renamed_shipped_tile_is_found_by_its_id_not_added_again(monkeypatch, tmp_path):
     ship(monkeypatch, tmp_path, ("t-1", 1, "One", [ACROSS]))
     library.load_bundled()
-    RescueTileDesign.objects.update(name="Something else")
+    RescueTileDesign.objects.update(name="Something else", updated_at=timezone.now())
     assert library.load_bundled() == library.Loaded(unchanged=1)
     assert RescueTileDesign.objects.count() == 1
 
@@ -294,13 +298,13 @@ def test_the_shipped_tiles_have_stable_unique_ids_and_versions():
 
 def test_the_bundle_gives_a_fresh_install_the_demo_tile_set():
     """The set on the 8003 demo when it was bundled: 83 tiles (one picture, one start, one end),
-    each tagged with both Line rule sets, tile-11 a version-2 gap tile counting one gap."""
+    each labelled with both Line rule sets' names, tile-11 a version-2 gap tile counting one gap."""
     result = library.load_bundled()
     rows = RescueTileDesign.objects.all()
     assert (result.added, rows.count()) == (83, 83)
     assert rows.filter(kind="picture").count() == 1
     assert (rows.filter(role="start").count(), rows.filter(role="end").count()) == (1, 1)
-    assert all(r.rule_sets.count() == 2 for r in rows)
+    assert all(r.labels == [LINE, ENTRY] for r in rows)
     assert rows.get(name="tile-11").bundled_version == 2
 
 
@@ -390,7 +394,7 @@ def test_copying_a_picture_gives_a_blank_drawing_and_copying_a_drawing_keeps_its
         [],
     )
     assert copy.shapes == [] and copy.paths == {} and copy.edges == []
-    assert set(copy.rule_sets.all()) == set(picture.rule_sets.all())
+    assert copy.labels == picture.labels == [LINE, ENTRY]
     copy.shapes = drawing.canonical_shapes([ACROSS])
     copy.role = "normal"
     copy.save()
@@ -412,25 +416,7 @@ def test_a_valid_drawing_gets_its_edge_points_when_it_is_checked():
     assert row.edges == [{"side": "east", "at": 150}, {"side": "west", "at": 150}]
 
 
-# --- which designs a rule set can use, and what their links become ---------------------------
-
-
-def design(*rule_sets, links=None):
-    return SimpleNamespace(
-        links=links or [],
-        rule_sets=SimpleNamespace(all=lambda: [SimpleNamespace(pk=p) for p in rule_sets]),
-    )
-
-
-def test_a_rule_set_can_use_the_designs_tagged_with_it_or_with_its_library_original():
-    tagged, other, untagged = design(1), design(2), design()
-    stage_copy = SimpleNamespace(pk=10, source_id=1)
-    assert sets.usable_designs([tagged, other, untagged], stage_copy) == [tagged]
-    assert sets.usable_designs(
-        [tagged, other, untagged], SimpleNamespace(pk=2, source_id=None)
-    ) == [other]
-    # no rule set to check: every design, tagged or not
-    assert sets.usable_designs([tagged, other, untagged], None) == [tagged, other, untagged]
+# --- what a design's links become under a rule set -------------------------------------------
 
 
 LAYOUT = {
@@ -460,7 +446,7 @@ def test_a_cleared_link_is_named_after_the_element_the_layout_scores_with_it():
 
 def test_with_no_rule_set_every_link_is_kept_and_there_are_no_notes():
     links = [{"input": "in_gap", "count": 2}, {"input": "in_obstacle", "count": 3}]
-    linked = sets.link_attrs(design(links=links), None)
+    linked = sets.link_attrs({"links": links}, None)
     assert linked.kept == links and linked.notes == []
 
 
@@ -507,7 +493,10 @@ def test_a_palette_design_carries_shapes_edges_links_and_the_documents_sides():
 
 
 def test_the_notes_name_the_designs_with_a_link_the_rule_set_lacks_and_public_mode_has_none():
-    shown = [{"id": "a", "links": [{"input": "in_seesaw", "count": 1}]}, {"id": "b", "links": []}]
+    shown = [
+        {"id": "a", "name": "A", "links": [{"input": "in_seesaw", "count": 1}], "lost_links": []},
+        {"id": "b", "name": "B", "links": [], "lost_links": []},
+    ]
     assert palette.notes_for(shown, LAYOUT) == {
         "a": ["Seesaw: not available with the current rule set"]
     }
@@ -530,14 +519,14 @@ def test_the_page_loads_the_bundled_tiles_and_filters_them(admin_client):
     ]
 
 
-def test_saving_a_tile_sets_its_rule_sets_and_links_with_whole_number_counts(admin_client):
+def test_saving_a_tile_sets_its_labels_and_links_with_whole_number_counts(admin_client):
     library.load_bundled()
     tile = RescueTileDesign.objects.get(name="tile-58")
-    line = rule_library.library_rows().get(name=LINE)
     url = reverse("rescue_tiles:library_edit", kwargs={"pk": tile.pk})
     data = {
         "name": "renamed",
-        "rule_sets": [line.pk],
+        "labels": [LINE],
+        "new_labels": "Mine,  Rescue  Line 2027 ,Mine",
         "link_inputs": ["in_gap", "in_intersection"],
         "count_in_gap": "1",
         "count_in_intersection": "3",
@@ -550,7 +539,11 @@ def test_saving_a_tile_sets_its_rule_sets_and_links_with_whole_number_counts(adm
         {"input": "in_gap", "count": 1},
         {"input": "in_intersection", "count": 3},
     ]
-    assert list(tile.rule_sets.all()) == [line]
+    assert tile.labels == [
+        LINE,
+        "Mine",
+        "Rescue Line 2027",
+    ]  # typed ones are cleaned and not doubled
     assert admin_client.post(url, {**data, "count_in_gap": "1.5"}).status_code == 200
     tile.refresh_from_db()
     assert tile.links[0] == {"input": "in_gap", "count": 1}
@@ -618,18 +611,13 @@ def test_a_shipped_drawing_can_have_its_name_and_shapes_changed_and_is_then_kept
     assert library.is_edited(tile) and library.load_bundled().kept_edited == 0  # nothing newer
 
 
-# --- the bulk rule set action ---------------------------------------------------------------------
+# --- the bulk label action ---------------------------------------------------------------------------
 
 
-def bulk(client, tiles, mode, rule_sets=()):
+def bulk(client, tiles, action, label="Mine"):
     return client.post(
         reverse("rescue_tiles:library"),
-        {
-            "action": "bulk_rule_sets",
-            "tiles": [t.pk for t in tiles],
-            "mode": mode,
-            "rule_sets": rule_sets,
-        },
+        {"action": action, "tiles": [t.pk for t in tiles], "label": label},
         follow=True,
     )
 
@@ -638,47 +626,31 @@ def said(response):
     return [str(m) for m in response.context["messages"]]
 
 
-def tags(tile):
-    return {r.name for r in tile.rule_sets.all()}
-
-
-def test_the_bulk_action_replaces_adds_or_removes_rule_sets_on_the_ticked_tiles_only(admin_client):
+def test_the_bulk_action_adds_or_removes_a_label_on_the_ticked_tiles_only(admin_client):
     library.load_bundled()
-    line = rule_library.library_rows().get(name=LINE)
-    entry = rule_library.library_rows().get(name=ENTRY)
     a, b, other = (RescueTileDesign.objects.get(name=n) for n in ("tile-0", "tile-1", "tile-2"))
-    b.rule_sets.set([line])
-    bulk(admin_client, [a, b], "replace", [entry.pk])
-    assert (tags(a), tags(b), tags(other)) == ({ENTRY}, {ENTRY}, {LINE, ENTRY})
-    response = bulk(admin_client, [a, b], "add", [line.pk])
-    assert (tags(a), tags(b)) == ({LINE, ENTRY}, {LINE, ENTRY})
-    assert said(response) == ["Changed the rule sets of 2 of 2 tiles."]
-    response = bulk(admin_client, [a, b], "add", [line.pk])
-    assert said(response) == ["Changed the rule sets of 0 of 2 tiles."]
-    response = bulk(admin_client, [a, b, other], "remove", [line.pk, entry.pk])
-    assert (tags(a), tags(b), tags(other)) == (set(), set(), set())
-    assert said(response) == ["Changed the rule sets of 3 of 3 tiles."]
-    bulk(admin_client, [a], "replace")  # replace with none leaves a tile with no rule set
-    assert tags(a) == set()
+    b.labels = ["Mine"]
+    b.save()
+    response = bulk(admin_client, [a, b], "label_add", "  Mine ")
+    assert said(response) == ["Added the label Mine to 1 tile."]  # b had it already
+    for tile in (a, b, other):
+        tile.refresh_from_db()
+    assert (a.labels, b.labels, other.labels) == ([LINE, ENTRY, "Mine"], ["Mine"], [LINE, ENTRY])
+    response = bulk(admin_client, [a, b, other], "label_remove", LINE)
+    assert said(response) == [f"Removed the label {LINE} from 2 tiles."]
+    for tile in (a, b, other):
+        tile.refresh_from_db()
+    assert (a.labels, b.labels, other.labels) == ([ENTRY, "Mine"], ["Mine"], [ENTRY])
 
 
 @pytest.mark.parametrize(
-    "ticked, mode, said_",
-    [
-        (False, "add", "Tick the tiles"),
-        (True, "add", "Pick the rule sets to add"),
-        (True, "swap", None),
-    ],
+    "ticked, label, said_",
+    [(False, "Mine", "Tick the tiles"), (True, "  ", "Type the label first")],
 )
-def test_the_bulk_action_refuses_no_tiles_no_rule_sets_and_unknown_modes(
-    admin_client, ticked, mode, said_
-):
+def test_the_bulk_action_refuses_no_tiles_and_no_label(admin_client, ticked, label, said_):
     library.load_bundled()
-    response = bulk(admin_client, [RescueTileDesign.objects.first()] if ticked else [], mode)
-    if said_ is None:
-        assert response.status_code == 400
-    else:
-        assert said_ in said(response)[0]
+    tiles = [RescueTileDesign.objects.first()] if ticked else []
+    assert said_ in said(bulk(admin_client, tiles, "label_add", label))[0]
 
 
 # --- the tile editor's save ----------------------------------------------------------------------
@@ -819,14 +791,11 @@ def test_a_snapped_marker_is_read_by_the_route_as_the_hand_it_names():
 
 
 def tile_rows():
-    rule_library.load_bundled()
-    line = rule_library.library_rows().get(name=LINE)
-    other = rule_library.library_rows().get(name=ENTRY)
     made = {}
-    for name, kind, sets_ in (
-        ("In line", "drawing", [line]),
-        ("In both", "drawing", [line, other]),
-        ("Only other", "drawing", [other]),
+    for name, kind, labels in (
+        ("In line", "drawing", [LINE]),
+        ("In both", "drawing", [LINE, ENTRY]),
+        ("Only other", "drawing", [ENTRY]),
         ("Nowhere", "picture", []),
     ):
         made[name] = RescueTileDesign.objects.create(
@@ -834,22 +803,20 @@ def tile_rows():
             kind=kind,
             shapes=[ACROSS] if kind == "drawing" else [],
             image="tile-58.png" if kind == "picture" else "",
+            labels=labels,
         )
-        made[name].rule_sets.set(sets_)
-    return line, other
 
 
 def test_the_tiles_to_export_are_the_ones_the_filter_shows():
-    line, other = tile_rows()
-    names = lambda values: sorted(views.shown_designs(values).values_list("name", flat=True))  # noqa: E731
+    tile_rows()
+    names = lambda values: sorted(  # noqa: E731
+        views.shown_designs(library.library_rows(), values).values_list("name", flat=True)
+    )
     assert names({}) == ["In both", "In line", "Nowhere", "Only other"]
-    assert names({"rule_set": [str(line.pk)]}) == ["In both", "In line"]
-    assert names({"rule_set": [str(line.pk), str(other.pk)]}) == [
-        "In both",
-        "In line",
-        "Only other",
-    ]
+    assert names({"label": [LINE]}) == ["In both", "In line"]
+    assert names({"label": [LINE, ENTRY]}) == ["In both", "In line", "Only other"]
     assert names({"kind": ["picture"]}) == ["Nowhere"]
+    assert names({"label": [LINE], "kind": ["picture"]}) == []
 
 
 def test_the_pdf_puts_twelve_tiles_on_a_page_each_with_its_name_and_role(monkeypatch):
@@ -878,10 +845,10 @@ def test_a_picture_tile_is_embedded_and_a_missing_one_leaves_its_square_blank():
 
 
 def test_the_export_downloads_a_pdf_of_the_tiles_the_page_shows(admin_client):
-    line, _ = tile_rows()
-    page = admin_client.get(reverse("rescue_tiles:library"), {"rule_set": line.pk})
+    tile_rows()
+    page = admin_client.get(reverse("rescue_tiles:library"), {"label": LINE})
     link = page.context["pdf_url"]
-    assert "rule_set=" in link and "Export tile set (PDF)" in page.content.decode()
+    assert "label=" in link and "Export tile set (PDF)" in page.content.decode()
     response = admin_client.get(link)
     assert response["Content-Type"] == "application/pdf"
     assert "attachment" in response["Content-Disposition"]

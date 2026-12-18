@@ -1,7 +1,7 @@
 /*
  * The map builder page: wires the editor core to the page. One code path serves the Maze and the Line
  * page and the public builder (`environment.public`: the map stays in the browser): it takes an
- * `environment` ({league, types, library, palette, ruleSet, inputs, ruleInputs, locked, tileSet...,
+ * `environment` ({league, types, library, palette, ruleSet, inputs, ruleInputs, locked, tileLabels...
  * draftKey}) and a `document` (rcj-rescue-map v2) from
  * two JSON scripts, `#map-document` and `#map-environment`, and knows nothing about where they come
  * from or where a save goes: here the page's form carries the document in `definition_json`.

@@ -122,3 +122,79 @@ def test_a_rescue_column_without_rescue_leagues_shows_only_under_a_calendar_item
     # A soccer committee neither sees a rescue league nor may set this field's hours.
     data = _calendar_data(client_for("soccer.committee"), tournament)
     assert (line_a.pk in {t["id"] for t in data["tables"]}) is with_item
+
+
+# --- A room set up from a calendar item (the new tab, from=item) -------------------------
+
+
+def _item_add(client, tournament, **data):
+    return client.post(
+        reverse("tournament:locations_add", kwargs={"slug": tournament.slug}),
+        {"from": "item", "group": "room", "count": "1", **data},
+    )
+
+
+def test_a_room_from_a_calendar_item_keeps_its_name_as_typed(host_client, tournament):
+    FieldFactory(tournament=tournament, group="room", name="Room 1", short_name="Room 1")
+    page = host_client.get(
+        reverse("tournament:locations_add", kwargs={"slug": tournament.slug}),
+        {"sport": "rooms", "from": "item", "name": "Room  B"},
+    )
+    assert page.status_code == 200
+    assert page.context["add_data"]["values"]["prefix"] == "Room B"
+    assert [g["group"] for g in page.context["add_data"]["groups"]] == ["room"]
+
+    response = _item_add(host_client, tournament, prefix="Room B")
+    assert response.status_code == 200
+    room = tournament.fields.get(name="Room B")  # no number, though "Room 1" exists
+    assert room.group == "room"
+
+
+def test_the_saved_page_hands_the_room_back_and_links_to_the_item(host_client, tournament):
+    back = reverse("tournament:team_event_create", kwargs={"slug": tournament.slug}) + "?day=1"
+    response = _item_add(host_client, tournament, prefix="Room B", next=back)
+    room = tournament.fields.get(name="Room B")
+    assert response.context["added"] == {
+        "type": "rcj:location-added",
+        "id": room.pk,
+        "label": "Room B",
+    }
+    html = response.content.decode()
+    assert "Room B is added" in html
+    assert f'href="{back.replace("&", "&amp;")}" data-loc-back' in html
+    assert "Back to the calendar item" in html
+
+
+def test_a_room_from_a_calendar_item_must_be_one_with_a_new_name(host_client, tournament):
+    FieldFactory(tournament=tournament, group="room", name="Room B", short_name="RB")
+    taken = _item_add(host_client, tournament, prefix=" room   b ")
+    assert taken.status_code == 400
+    assert "'Room B' is already in use; pick another name." in taken.context["error"]
+    several = _item_add(host_client, tournament, prefix="Hall", count="2")
+    assert several.status_code == 400
+    assert "Only one location" in several.context["error"]
+    assert tournament.fields.count() == 1
+
+
+def test_a_stored_name_with_more_spaces_is_the_same_name(host_client, tournament):
+    # An import keeps a name as it came.
+    FieldFactory(tournament=tournament, group="room", name="Room  B", short_name="RB")
+    taken = _item_add(host_client, tournament, prefix="room B")
+    assert taken.status_code == 400
+    assert "'Room  B' is already in use; pick another name." in taken.context["error"]
+    assert list(tournament.fields.values_list("name", flat=True)) == ["Room  B"]
+
+
+def test_a_room_from_a_calendar_item_asks_for_a_name(host_client, tournament):
+    empty = _item_add(host_client, tournament, prefix=" ")
+    assert empty.status_code == 400
+    assert empty.context["error"] == "Enter a name."
+    assert not tournament.fields.exists()
+
+
+def test_only_who_may_add_rooms_sets_one_up_from_a_calendar_item(client_for, tournament):
+    url = reverse("tournament:locations_add", kwargs={"slug": tournament.slug})
+    client = client_for("soccer.committee")
+    assert client.get(url, {"from": "item", "name": "Room B"}).status_code == 403
+    assert _item_add(client, tournament, prefix="Room B").status_code == 403
+    assert not tournament.fields.exists()

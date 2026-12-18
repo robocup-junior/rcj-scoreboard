@@ -1,39 +1,16 @@
-{% load static ui %}{# The approver's panels on a person's page (core.views.application_panels.person_panels): the hold and its steps, the decision log and the comments. Needs approval, person, tournament. Forms post to their own views, so this sits outside the page's form. An approval opens the role dialog: one that accepts (approval.accepts) gives the ticked roles, one that starts a hold keeps them for when it runs out. #}
-{% url 'tournament:application_decide' slug=tournament.slug pk=person.pk as decide_action %}
-{% if approval.hold or approval.can_approve or approval.can_veto or approval.can_lift or approval.open_notice %}
+{% load static ui %}{# The approver's panels on a person's page (core.views.application_panels.person_panels): the hold and its steps, the decision log and the comments. Needs approval, person (with the steps of core.views.application_panels.mark_steps), tournament. Forms post to their own views, so this sits outside the page's form. The steps are people/_approval_actions.html. #}
+{% if person.hold or person.can_approve or person.can_veto or person.can_lift or approval.open_notice %}
   <div class="alert alert-info py-2" data-application-steps>
-    {% if approval.hold %}Held until {{ approval.hold.until|date:"j M, H:i T" }}. {% if approval.hold.side %}{{ approval.hold.side }} approved. {% endif %}{% if approval.can_approve %}You can confirm now or veto.{% else %}It waits for {{ approval.hold.waits_for }}.{% endif %}
-    {% elif approval.can_approve %}This application waits for approval.
+    {% if person.hold %}Held until {{ person.hold.until|date:"j M, H:i T" }}. {% if person.hold.side %}{{ person.hold.side }} approved. {% endif %}{% if person.can_approve %}You can confirm now or veto.{% else %}It waits for {{ person.hold.waits_for }}.{% endif %}
+    {% elif person.can_approve %}This application waits for approval.
     {% elif approval.open_notice %}Vetoed. The rejection e-mail is not sent yet.
-    {% elif approval.can_lift %}Vetoed. They cannot apply again unless the veto is lifted.{% endif %}
-    <span class="row-actions ms-2">
-      {% if approval.can_approve %}
-        <button type="button" class="btn btn-sm btn-primary" data-open-dialog="accept-{{ person.pk }}">{% if approval.hold %}Confirm now{% elif approval.accepts %}Approve{% else %}Approve and start hold{% endif %}</button>
-      {% endif %}
-      {% if approval.can_veto %}
-        <form method="post" action="{{ decide_action }}" class="d-inline"
-              data-confirm-label="Veto the application" data-confirm="Veto the application from {{ person.full_name }}? They cannot apply again unless the veto is lifted. Nothing is sent yet: next you read the rejection e-mail, then send or skip it.">
-          {% csrf_token %}
-          <input type="hidden" name="next" value="{{ request.get_full_path }}">
-          <button type="submit" name="decision" value="decline" class="btn btn-sm btn-outline-danger">Veto</button>
-        </form>
-      {% endif %}
-      {% if approval.open_notice %}
-        <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:application_rejection' slug=tournament.slug pk=person.pk %}?next={{ request.get_full_path|urlencode }}">Send the e-mail</a>
-      {% endif %}
-      {% if approval.can_lift %}
-        <form method="post" action="{{ decide_action }}" class="d-inline">
-          {% csrf_token %}
-          <input type="hidden" name="next" value="{{ request.get_full_path }}">
-          <button type="submit" name="decision" value="lift" class="btn btn-sm btn-outline-secondary">Lift veto</button>
-        </form>
-      {% endif %}
-    </span>
+    {% elif person.can_lift %}Vetoed. They cannot apply again unless the veto is lifted.{% endif %}
+    {% include "people/_approval_actions.html" with actions_class="ms-2" %}
+    {% if approval.open_notice %}
+      <a class="btn btn-sm btn-outline-secondary ms-2" href="{% url 'tournament:application_rejection' slug=tournament.slug pk=person.pk %}?next={{ request.get_full_path|urlencode }}">Send the e-mail</a>
+    {% endif %}
   </div>
-  {% if approval.can_approve %}
-    {% include "people/_accept_dialog.html" %}
-    <script src="{% static 'js/dialogs.js' %}"></script>
-  {% endif %}
+  {% if person.can_approve %}<script src="{% static 'js/dialogs.js' %}"></script>{% endif %}
 {% endif %}
 {% card title="Decisions" id="decisions" flush=True %}
   <p class="card-intro">Every approval and veto, with who made it and when.</p>

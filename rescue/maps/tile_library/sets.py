@@ -1,11 +1,11 @@
-"""Which tile designs a rule set can use, and what a design's links become under it.
+"""What a design's links become under a stage's rules.
 
-The organizer's rule (D68, D73): a design belongs to the library rule sets it is tagged with. Inside a
-tournament a map takes a tile set and every per-tile link of a design (``links``: ``[{"input": rule
-set input id, "count": whole number}]``) is checked against the stage's rule set: a link to an input
-the layout has is kept; the others are cleared, each with a note. With no rule set (the public
-builder) every design is usable, every link is kept and there are no notes. Pure: no database, so the
-browser builder can run the same rule on the data in a map's file.
+Every per-tile link of a design (``links``: ``[{"input": rule set input id, "count": whole number}]``)
+is checked against the stage's rule set: a link to an input the layout has is kept; the others are
+cleared, each with a note. With no rule set (the public builder) every link is kept and there are no
+notes. Pure: no database, so the browser builder can run the same rule on the data in a map's file.
+Which tiles a stage offers is not decided here: a stage owns its tiles
+(:mod:`rescue.maps.tile_library.stage_tiles`), filtered by label, and its rules never pick one.
 """
 
 from __future__ import annotations
@@ -70,16 +70,6 @@ def input_name(input_id: str, layout: dict | None = None) -> str:
         if (t.get("scored_by") or {}).get("input") == input_id:
             return t["name"]
     return input_id.removeprefix("in_").replace("_", " ").capitalize()
-
-
-def usable_designs(designs, rule_set) -> list:
-    """The ``designs`` a map under ``rule_set`` may use. A design is tagged with library rule sets,
-    and a stage's rule set is a copy of one (``source``), so either matches. ``rule_set`` None (no
-    rule set to check): every design."""
-    if rule_set is None:
-        return list(designs)
-    wanted = {rule_set.pk, rule_set.source_id} - {None}
-    return [d for d in designs if wanted & {r.pk for r in d.rule_sets.all()}]
 
 
 def link_attrs(design, layout: dict | None) -> Linked:

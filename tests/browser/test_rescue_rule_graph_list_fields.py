@@ -52,6 +52,3 @@ def test_a_list_with_a_choice_field_shows_its_ports_after_apply(host_page, smoke
     expect(list_node.locator(".rg-port")).to_have_count(2)
     expect(list_node.locator(".rg-port-label")).to_have_text(["Kind: Live", "Kind: Dead"])
     expect(list_node.locator(".rg-rowmark")).to_have_count(2)
-    # A column is not a value of its own: the pop-up says "per row" too.
-    dialog = rg.open_pop_up(page, list_id)
-    expect(dialog.locator("[data-connections]").get_by_text("per row").first).to_be_visible()

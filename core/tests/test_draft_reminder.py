@@ -187,6 +187,12 @@ class TestReminderButton:
         assert one.last_reminded_at is not None
         assert one.updated_at == saved  # "last saved" stays the volunteer's own
 
+    @pytest.mark.parametrize("draft", ["x", "²"])  # "²" is a digit to str.isdigit(), not to int()
+    def test_a_draft_named_by_no_number_is_refused(self, tournament, host_client, draft):
+        _draft(tournament, timezone.now(), idle_days=0)
+        assert host_client.post(self._url(tournament), {"draft": draft}).status_code == 400
+        assert _reminded(tournament) == []
+
     def test_a_volunteer_manager_of_one_league_may_press_it(self, tournament):
         draft = _draft(tournament, timezone.now(), idle_days=0)
         committee = _client(make_caller("soccer.committee", tournament))

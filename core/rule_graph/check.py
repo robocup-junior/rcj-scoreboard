@@ -6,6 +6,7 @@ spike's graph-engine.js with the extra codes the plan lists.
 
 import copy
 import math
+from collections import deque
 from contextlib import suppress
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -99,10 +100,157 @@ def _str_end(end) -> bool:
 
 
 def check(graph: object) -> list[Problem]:
+    return analyse(graph)[0]
+
+
+def analyse(graph: object) -> tuple[list[Problem], list[str]]:
+    """The problems of ``graph`` and its row nodes: the nodes whose output is one value per row of a list
+    (a column), which the editor draws as Rows links. One walk gives both."""
+    found, shape = _analyse(graph)
+    return found, [i for i, s in shape.items() if s is not None]
+
+
+def port_kinds(
+    graph: dict, rows: list[str], allowed: tuple[str, ...] | None = None
+) -> dict[str, dict[str, list[str]]]:
+    """For every port of every node: the kinds of link it can still take (an input) or give (an output), as
+    ``LINK_TYPES`` keys in legend order, given how the graph is wired. ``rows`` are the row nodes ``analyse`` found; ``allowed`` (``catalogue.link_kinds(scope)``) drops the kinds a
+    graph of this kind cannot produce, so the editor never draws a kind its legend lacks.
+
+    A value is one value or one per row. Statically: a column node (a List, Sum's inputs, ...) fixes it, a scalar
+    node takes one value, any other node takes either and gives rows when any input is rows. Wiring narrows
+    that until nothing changes: a column into a node leaves its outputs rows only, and an output wired into a
+    one-value input leaves the node's inputs one-value only (and so on upstream, whichever end was wired last).
+    A port of judges' scores has one kind whatever the form."""
+    ONE, ROWS = "one", "rows"
+    both = frozenset((ONE, ROWS))
+    nodes = {
+        n["id"]: n
+        for n in graph["nodes"]
+        if n.get("type") in NODE_TYPES and isinstance(n.get("id"), str)
+    }
+    ports = {i: {p.id: p for p in ports_of(n)} for i, n in nodes.items()}
+    row_ids = set(rows)
+    form: dict[tuple[str, str], frozenset] = {}
+    through: set[str] = set()  # nodes whose outputs follow their inputs
+    for i, n in nodes.items():
+        spec, kind = NODE_TYPES[n["type"]], n["type"]
+        passing = spec.kind == "calc" and kind not in _REDUCERS + _SCALAR_ONLY + COMBINE_TYPES
+        if passing:
+            through.add(i)
+        for p in ports[i].values():
+            if p.shape == "row" or kind in COMBINE_TYPES:
+                fixed = {ROWS} if p.dir == "out" else both
+            elif p.dir == "in":
+                fixed = (
+                    {ROWS}
+                    if kind in _COLUMN_IN
+                    else {ONE}
+                    if kind in _SCALAR_ONLY or spec.kind == "final"
+                    else both
+                )
+            elif spec.kind == "input":
+                fixed = {ONE}
+            else:
+                fixed = both if passing else {ONE}
+            if (
+                allowed is not None and p.type != "scores"
+            ):  # a form this graph cannot carry is no form at all
+                carried = ({ONE} if p.type in allowed else set()) | (
+                    {ROWS} if f"{p.type}_rows" in allowed else set()
+                )
+                fixed = set(fixed) & carried or fixed
+            form[i, p.id] = frozenset(fixed)
+    links = []
+    for k in graph["links"]:
+        a, b = k.get("from") or {}, k.get("to") or {}
+        pa = ports.get(a.get("node"), {}).get(a.get("port"))
+        pb = ports.get(b.get("node"), {}).get(b.get("port"))
+        if pa and pb and pa.dir == "out" and pb.dir == "in":
+            carries = pa.shape == "row" or a["node"] in row_ids
+            links.append((a["node"], pa.id, b["node"], pb.id, ROWS if carries else ONE))
+    near: dict[str, set[str]] = {}  # the pass-through nodes a node's forms can change
+    for fn, _fp, tn, _tp, _how in links:
+        near.setdefault(fn, set()).add(tn)
+        near.setdefault(tn, set()).add(fn)
+    into: dict[str, list] = {}
+    outof: dict[str, list] = {}
+    for link in links:
+        into.setdefault(link[2], []).append(link)
+        outof.setdefault(link[0], []).append(link)
+    queue = deque(through)
+    queued = set(through)
+    while queue:
+        i = queue.popleft()
+        queued.discard(i)
+        outs = [(i, p.id) for p in ports[i].values() if p.dir == "out"]
+        ins = [(i, p.id) for p in ports[i].values() if p.dir == "in"]
+        wanted: dict[tuple, frozenset] = {}
+        if any(
+            how == ROWS for *_, how in into.get(i, ())
+        ):  # a column wired in: every output is a column
+            wanted.update({o: frozenset((ROWS,)) for o in outs})
+        for _fn, fp, tn, tp, _how in outof.get(
+            i, ()
+        ):  # the input it feeds says what this output may be
+            wanted[i, fp] = wanted.get((i, fp), both) & form[tn, tp]
+        moved = False
+        held: dict[tuple, list] = {}
+        for link in into.get(i, ()):
+            held.setdefault((i, link[3]), []).append(link)
+        for (
+            q,
+            got,
+        ) in (
+            held.items()
+        ):  # a full input fed only by outputs that are one value is a one-value input
+            limit = ports[i][q[1]].max
+            if (
+                limit is not None
+                and len(got) >= limit
+                and all(form[g[0], g[1]] == {ONE} for g in got)
+            ):
+                new = form[q] & {ONE}
+                if new and new != form[q]:
+                    form[q], moved = new, True
+        for o in outs:
+            new = form[o] & wanted.get(o, both)
+            if new and new != form[o]:
+                form[o], moved = new, True
+        for these, those in (
+            (outs, ins),
+            (ins, outs),
+        ):  # nothing on one side can be a column: nor the other
+            if all(form[q] == {ONE} for q in these):
+                for q in those:
+                    new = form[q] & {ONE}
+                    if new and new != form[q]:
+                        form[q], moved = new, True
+        if moved:
+            for other in (*near.get(i, ()), i):
+                if other in through and other not in queued:
+                    queue.append(other)
+                    queued.add(other)
+    order = list(LINK_TYPES)
+    answer: dict[str, dict[str, list[str]]] = {}
+    for i, by_port in ports.items():
+        answer[i] = {}
+        for p in by_port.values():
+            if p.type == "scores":
+                found = {"scores"}
+            else:
+                found = {p.type if f == ONE else f"{p.type}_rows" for f in form[i, p.id]}
+            keep = LINK_TYPES if allowed is None else allowed
+            answer[i][p.id] = sorted((k for k in found if k in keep), key=order.index) or [p.type]
+    return answer
+
+
+def _analyse(graph: object) -> tuple[list[Problem], dict]:
+    """The problems of ``graph`` and the shape of each node (see ``_check_shapes``)."""
     try:
         graph = model.read(graph)
     except model.GraphFormatError as exc:
-        return [Problem("error", "format", str(exc))]
+        return [Problem("error", "format", str(exc))], {}
     out: list[Problem] = []
     scoring = graph.get("league") in model.SCORING_SCOPES
 
@@ -276,13 +424,13 @@ def check(graph: object) -> list[Problem]:
 
     _check_setting_types(known, problem)
     _check_settings(known, problem)
-    _check_shapes(known, port_map, finals, into, feeders, outgoing, problem)
+    shape = _check_shapes(known, port_map, finals, into, feeders, outgoing, problem)
     _check_divisors(known, into, problem)
     _check_weighted_wiring(known, into, problem)
     _check_part_scores(known, feeders, problem)
     if not scoring:
         _check_binds(graph, known, problem)
-    return out
+    return out, shape
 
 
 def _find_cycle(known: dict, outgoing: dict) -> list[str]:
@@ -608,7 +756,8 @@ _FRAC_FROM = {
     "add": None, "subtract": None, "multiply": None, "min": None, "max": None, "sum": None,
     "product": None, "running_sum": None, "if": ("then", "else"), "power": ("base",),
 }  # fmt: skip
-_COLUMN_IN = ("sum", "product", "count_yes", "running_count", "running_sum")
+_REDUCERS = ("sum", "product", "count_yes")  # take a column, give one value
+_COLUMN_IN = (*_REDUCERS, "running_count", "running_sum")  # take a column
 
 
 def _decimals(value) -> bool:
@@ -621,7 +770,8 @@ def _decimals(value) -> bool:
 def _check_shapes(known, port_map, finals, into, feeders, outgoing, problem):
     """Walk the wiring from the inputs: is each value one number or one per row (of which list), and may it
     be a fraction? Reports mixed lists, reducers fed one value, a column or a fraction at Final, and a
-    fractional exponent. Nodes inside a loop are never reached (the cycle is reported on its own)."""
+    fractional exponent. Nodes inside a loop are never reached (the cycle is reported on its own).
+    Returns the shape of each node reached."""
     waiting = {i: len(feeders.get(i, ())) for i in known}
     order = [i for i, d in waiting.items() if d == 0]
     shape: dict[str, object] = {}  # None: one value; else the id of the list the column belongs to
@@ -692,6 +842,7 @@ def _check_shapes(known, port_map, finals, into, feeders, outgoing, problem):
             waiting[target] -= 1
             if waiting[target] == 0:
                 order.append(target)
+    return shape
 
 
 _SCALAR_ONLY = ("normalize", "places", "weighted", "mean", "part_score", "hand")
