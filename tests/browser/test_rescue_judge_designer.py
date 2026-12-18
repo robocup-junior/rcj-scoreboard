@@ -170,3 +170,18 @@ def test_moving_a_question_that_is_not_saved_yet_follows_its_place(designer):
     add_last_stretch_question(page, "Robot lifted")
     targets = targets_after_moving_to_every_stretch(page)
     expect(targets.locator("option", has_text="Lack of progress")).to_have_count(1)
+
+
+def test_a_card_the_organizer_closed_stays_closed_and_one_with_no_work_starts_closed(designer):
+    page = designer
+    checks = page.locator("details[data-card=checks]")
+    expect(checks).not_to_have_attribute("open", "")  # nothing to fix: closed
+    page.locator("details[data-card=checks] > summary").click()
+    expect(checks).to_have_attribute("open", "")
+    region(page, "el:in_exit").click()  # a redraw keeps what the organizer chose
+    expect(checks).to_have_attribute("open", "")
+    page.locator("details[data-card=checks] > summary").click()  # the organizer closes it again
+    expect(checks).not_to_have_attribute("open", "")
+    region(page, "el:in_exit").click()  # a redraw of the cards
+    expect(checks).not_to_have_attribute("open", "")
+    expect(checks).not_to_have_attribute("open", "")

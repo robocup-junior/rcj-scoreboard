@@ -198,6 +198,7 @@
     $("jd-cards").addEventListener("click", function (e) {
       var a = e.target.closest("[data-act]");
       if (a) {
+        D.Cards.remember("add", true); // the organizer is building: the Add card stays open
         var id = a.dataset.act === "sec-add" ? M.addSection(a.dataset.p) : M.addChip(a.dataset.k);
         if (a.dataset.act === "sec-add") { setPage(a.dataset.p); S.sel = { t: "sec", id: id, page: a.dataset.p }; } else S.sel = { t: "chip", id: id };
         S.adding = null;
@@ -215,9 +216,11 @@
     document.querySelectorAll("[data-zoom]").forEach(function (b) {
       b.addEventListener("click", function () { zoom = b.dataset.zoom; view.setZoom(zoom); renderToolbar(); });
     });
-    $("jd-cards").addEventListener("toggle", function (e) {
-      if (e.target.dataset && e.target.dataset.card) D.Cards.remember(e.target.dataset.card, e.target.open);
-    }, true);
+    // Only the organizer's own click on a card's title is remembered: a card drawn open by a redraw is not a choice.
+    $("jd-cards").addEventListener("click", function (e) {
+      var summary = e.target.closest("summary"), card = summary && summary.parentElement;
+      if (card && card.dataset.card) D.Cards.remember(card.dataset.card, !card.open);
+    });
     document.querySelectorAll("[data-device]").forEach(function (b) {
       b.addEventListener("click", function () { device = b.dataset.device; view.setDevice(device); renderToolbar(); });
     });
