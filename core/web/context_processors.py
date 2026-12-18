@@ -25,6 +25,7 @@ from core.models import (
 )
 from core.people.applications import decidable_count
 from core.people.approval_models import ApprovalGroup, ApprovalMode
+from core.people.approvers import group_sides
 from core.people.models import Person
 from core.people.registration import international_seats
 from core.people.role_edit import opens_roles_page
@@ -393,6 +394,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
             on_site=any(on_site),
             on_site_view=request.GET.get("view") == "onsite",
             registration=bool(seats),
+            accommodation=bool(accommodation) and bool(seats or group_sides(user, tournament_id)),
         ),
         "nav_application_count": application_count,
         # Sport-wide: a committee member has the results desk before the first soccer league

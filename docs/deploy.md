@@ -190,24 +190,20 @@ the database, so code that does not know them can still add tournaments and role
 - **Mail:** a confirmed bed, or a change of its nights, sends its volunteer a mail, and the LOC
   can write to the volunteers from Mail. Going back does not take back a mail already sent:
   before going back, tell the volunteers with a confirmed bed whether it still holds.
-- **Going back:** roll forward (AGENTS.md § Migrations). A roll-forward PR restores the old code
-  and adds a core migration that drops the three tables and the new columns; `makemigrations
-  core` on the restored models writes it. The `migrate` that `scripts/start-web.sh` runs at
-  container start applies it before gunicorn starts. It deletes the blocks, the bed requests and
-  the proof rows, the tournaments' bed and availability-day settings, the roles' "LOC confirms
-  beds alone" and the block picked for roles and people. Do not deploy the old code without that
-  migration. The roll-forward PR keeps `proof_file_path` in
-  `core/people/accommodation_models.py`: 0013 names it as the proof files' `upload_to`, and
-  Django cannot load the migrations without it. Django deletes a person's bed request in Python
-  (`on_delete=CASCADE`, and `SET_NULL` for the accounts that confirmed, declined, sent back or
-  changed it), and the foreign keys in the database have no `ON DELETE`, so the code from before
-  this release cannot delete a volunteer who asked for a bed, an account that confirmed,
-  declined, sent back or changed a bed, or a tournament that has bed blocks or such a volunteer.
-- **Proof files:** the drop does not delete the uploaded files under
-  `MEDIA_ROOT/accommodation/` (`/data/media/accommodation/` in the container), and nothing serves
-  them once the old code is back. Only this release writes to that folder, so deleting it removes
-  nothing else. Delete it by hand once the drop has run: `docker exec <web> rm -rf
-  /data/media/accommodation`.
+- **Going back on PostgreSQL:** keep the schema. Apply `0014_accommodation_delete` with the
+  new image first. Stop web writes and scheduled jobs. On the web container with the production
+  media volume mounted, run `python manage.py prepare_accommodation_rollback` to count files.
+  Once you have approval to **permanently erase all travel proofs**, repeat with `--apply`.
+  This removes files, links and passwords for every tournament. It keeps bookings, dates and
+  blocks. If the command fails, keep writes paused, correct the storage problem and run it
+  again. Do not start the old app until it succeeds.
+- The previous app can now delete a volunteer with a booking or a tournament with blocks.
+  PostgreSQL removes the bookings with their owners and clears staff references when an
+  account is deleted. Do not run the old app alongside uploads: it cannot clean up files.
+  Pause archiving until the accommodation-aware archive job is back. Do not mix releases
+  on SQLite.
+- Keep the migrations, models and `proof_file_path` in any roll-forward revert PR.
+  Redeploying restores access to the surviving bookings, not to the erased proofs.
 - **Proxy:** remove the `location ~ ^/t/[^/]+/volunteer/accommodation/$` block from the nginx
   config (see the upload size table above).
 
@@ -574,15 +570,15 @@ pytest once with `--create-db`.
   longer public after deploy: the committee ticks the rounds to publish on the Ranking page's
   Runs tab and publishes the Overall ranking on its Overall tab.
 
-## Notes for the volunteer to-dos release (#723, migration core 0010)
+## Notes for the volunteer to-dos release (#723, migration core 0012)
 
-- **Deploy:** core `0010` adds response times, skip notes and timestamps for changes and
+- **Deploy:** core `0012_volunteer_todo` adds response times, skip notes and timestamps for changes and
   assignments. It dates existing assignments to the deploy. The scheduled job releases an
   assignment only if the reply falls due after that time.
 - **Going back:** roll forward (AGENTS.md § Migrations). A revert PR restores the old code but
   keeps this release's `templates/enquiries/detail.html`: the scheduled job writes staff notes
   without an author, and the previous template fails on those notes. The revert also adds a
-  core migration that drops the columns `0010` adds; `makemigrations core` on the restored
+  core migration that drops the columns `0012_volunteer_todo` adds; `makemigrations core` on the restored
   models writes it. The `migrate` that `scripts/start-web.sh` runs at container start applies
   it before gunicorn starts. It deletes the skip notes, the change and assignment times and the
   tournaments' response times. The old code also runs before that migration, while the deploy
