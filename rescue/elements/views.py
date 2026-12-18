@@ -377,7 +377,7 @@ class StageElementTypesView(StageElementMixin, TemplateView):
                     update_plan_text(found.add, found.refresh, found.kept, "type", _picked(groups)),
                 )
                 return back
-            text = copies.apply(stage, groups, actor=request.user)
+            text = copies.apply(stage, actor=request.user, found=found)
             messages.success(
                 request, f"Updated this stage from the site library: {text} Maps were not changed."
             )

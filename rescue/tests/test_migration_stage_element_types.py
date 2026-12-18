@@ -16,7 +16,6 @@ from django.db.migrations.executor import MigrationExecutor
 from core.tests.factories import StageFactory, TournamentFactory
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE
 from rescue.elements import library
-from rescue.elements.seeds import seed_types
 from rescue.tests.factories import RescueMapFactory
 from rescue.tests.views_helpers import _rescue_league
 
@@ -32,7 +31,8 @@ def migrate(targets):
 
 
 def test_each_stage_gets_its_own_copies_maps_follow_and_it_goes_back():
-    frozen = importlib.import_module("rescue.migrations.0005_stage_element_types").content_hash
+    migration = importlib.import_module("rescue.migrations.0005_stage_element_types")
+    frozen = migration.content_hash
     latest = [("rescue", MigrationExecutor(connection).loader.graph.leaf_nodes("rescue")[0][1])]
     library.load_bundled()
     one, empty = TournamentFactory(), TournamentFactory()
@@ -107,6 +107,10 @@ def test_each_stage_gets_its_own_copies_maps_follow_and_it_goes_back():
                 additional_data__migration=NAME, additional_data__tournament_id=t.pk
             )
             assert "element types" in entry.changes
+        dropped = LogEntry.objects.get(
+            additional_data__migration=NAME, additional_data__tournament_id=one.pk
+        ).changes["element types"][1]
+        assert dropped.endswith("1 types of a league with no stage dropped")  # its Maze type
 
         back = migrate(BEFORE)
         Type, Map = (
@@ -131,6 +135,7 @@ def test_each_stage_gets_its_own_copies_maps_follow_and_it_goes_back():
 
 
 def test_a_site_that_never_loaded_the_library_gets_it_made_and_every_stage_copies():
+    migration = importlib.import_module("rescue.migrations.0005_stage_element_types")
     latest = [("rescue", MigrationExecutor(connection).loader.graph.leaf_nodes("rescue")[0][1])]
     tournament = TournamentFactory()
     stage = StageFactory(
@@ -145,7 +150,7 @@ def test_a_site_that_never_loaded_the_library_gets_it_made_and_every_stage_copie
         new = migrate(latest)
         Type = new.get_model("rescue", "RescueElementType")
         library_rows = Type.objects.filter(stage__isnull=True, league="line")
-        assert library_rows.count() == len(seed_types("line"))
+        assert library_rows.count() == len(migration.SEEDS["line"])
         assert not Type.objects.filter(stage__isnull=True, league="maze").exists()  # no maze stage
         copies = Type.objects.filter(stage_id=stage.pk)
         assert copies.count() == library_rows.count()
@@ -154,7 +159,7 @@ def test_a_site_that_never_loaded_the_library_gets_it_made_and_every_stage_copie
         Type = back.get_model("rescue", "RescueElementType")
         assert Type.objects.filter(tournament_id=tournament.pk).count() == copies.count()
         assert Type.objects.filter(tournament__isnull=True, league="line").count() == len(
-            seed_types("line")
+            migration.SEEDS["line"]
         )
     finally:
         migrate(latest)

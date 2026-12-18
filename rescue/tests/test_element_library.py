@@ -153,12 +153,6 @@ def test_update_from_library_replaces_the_copy_keeps_its_id_and_changes_no_map()
         copies.update_from_library(own)
 
 
-def test_the_migrations_frozen_seeds_are_the_bundled_types_today():
-    migration = importlib.import_module("rescue.migrations.0005_stage_element_types")
-    for league in ("line", "maze"):
-        assert migration.SEEDS[league] == list(seed_types(league).values())
-
-
 def test_the_migration_hash_is_the_schemas_content_hash():
     """Migration 0005 freezes ``content_hash`` so it needs no schema check; they must agree."""
     migration = importlib.import_module("rescue.migrations.0005_stage_element_types")

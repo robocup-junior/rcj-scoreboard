@@ -73,6 +73,7 @@ def to_stages(apps, schema_editor):
         Type.objects.filter(tournament__isnull=False).select_related("source").order_by("id")
     ):
         old.setdefault((row.tournament_id, row.league), []).append(row)
+    stage_leagues: set[tuple] = set()
     made: dict[int, list[int]] = {}  # tournament id -> [copies, stages]
     stages = Stage.objects.filter(league_app="rescue", stage_type__in=LEAGUES).select_related(
         "league"
@@ -125,20 +126,30 @@ def to_stages(apps, schema_editor):
             "tournament",
             "stage",
         )
+        stage_leagues.add((tournament_id, stage.stage_type))
         count = made.setdefault(tournament_id, [0, 0])
         count[0] += len(new)
         count[1] += 1
+    # types of a league the tournament has no stage for have no stage to go to: they are dropped
+    dropped: dict[int, int] = {}
+    for (tournament_id, league), rows in old.items():
+        if (tournament_id, league) not in stage_leagues:
+            dropped[tournament_id] = dropped.get(tournament_id, 0) + len(rows)
     Type.objects.filter(tournament__isnull=False).delete()
     # The rows above and their foreign keys are checked now: the schema steps after this one may
     # not run with checks still queued (PostgreSQL).
     if schema_editor.connection.vendor == "postgresql":
         schema_editor.execute("SET CONSTRAINTS ALL IMMEDIATE")
-    for tournament_id, (copies, stage_count) in made.items():
-        if copies:
+    for tournament_id in sorted({*made, *dropped}):
+        copies, stage_count = made.get(tournament_id, (0, 0))
+        if copies or dropped.get(tournament_id):
+            text = f"{copies} copies in {stage_count} stages"
+            if dropped.get(tournament_id):
+                text += f"; {dropped[tournament_id]} types of a league with no stage dropped"
             summary(
                 apps,
                 tournament_id=tournament_id,
-                changes={"element types": [None, f"{copies} copies in {stage_count} stages"]},
+                changes={"element types": [None, text]},
                 note="Each Line and Maze stage got its own copies of the tournament's element types.",
                 migration=MIGRATION,
             )
