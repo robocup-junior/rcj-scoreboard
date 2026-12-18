@@ -8,7 +8,11 @@
     {% with label=person.accepts|yesno:"Role on acceptance,Roles if the hold runs out" %}
       <div class="form-label mb-1">{{ label }}</div>
       <input type="hidden" name="roles_shown" value="1">
-      {% picklist "roles" person.role_picks|tick_choices selected=person.role_picks|ticked popover="Roles" empty="none" noun="roles selected" submit=False label=label id=person.role_idp %}
+      {% if person.role_picks %}
+        {% picklist "roles" person.role_picks|tick_choices selected=person.role_picks|ticked popover="Roles" empty="none" noun="roles selected" submit=False label=label id=person.role_idp %}
+      {% else %}
+        <p class="form-text mt-0 mb-1">They asked for no role you can give. The LOC gives roles on the People pages.</p>
+      {% endif %}
     {% endwith %}
     {% include "people/_role_warnings.html" with warnings=person.role_warnings %}
     {% if person.accepts %}
