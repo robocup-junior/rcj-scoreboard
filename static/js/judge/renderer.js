@@ -16,7 +16,8 @@
  *   view.setSelection({ t, id } | null);
  *   view.setState(state);           // judge: the judge log v2 plus { round, selected_row, floor, sync, score, ui }
  *   view.setDevice("land" | "port" | "phone");
- *   view.setZoom("fit" | "full"); // design: the frame scaled to the width, or at its real size (scrolls)
+ *   view.setZoom("fit" | "full"); // design: the whole frame in view (opts.fitHeight() = visible height), or real size (scrolls)
+ *   view.refit();                 // design: after the window or the page above the preview changed size
  *   view.destroy();
  *
  * Design mode draws sample state and no taps: every region is a focusable button with
@@ -546,7 +547,11 @@
       const stage = rootEl.querySelector(".rj-stage");
       if (!dev || !stage) return;
       const full = zoom === "full";
-      const z = full ? 1 : Math.min(1.25, Math.max(0.3, (rootEl.clientWidth - 8) / NATURAL[device]));
+      // Fit shows the whole frame, width and height, never larger than real size; the host says how
+      // tall the visible area is (opts.fitHeight), without it only the width limits.
+      const room = !full && opts.fitHeight ? opts.fitHeight() : null;
+      const byHeight = room ? Math.max(0, room - 28) / dev.offsetHeight : Infinity;
+      const z = full ? 1 : Math.min(1, Math.max(0.2, Math.min((rootEl.clientWidth - 8) / NATURAL[device], byHeight)));
       // Fit centres the frame; the real size starts at the left and scrolls sideways.
       dev.style.left = full ? "0" : "";
       dev.style.transformOrigin = full ? "top left" : "";
@@ -624,6 +629,7 @@
       setState(s) { state = design ? state : s; render(); },
       setDevice(d) { device = d; render(); },
       setZoom(mode) { zoom = mode; render(); },
+      refit() { if (design) fit(); },
       get page() { return page; },
       destroy() {
         rootEl.removeEventListener("click", onClick);

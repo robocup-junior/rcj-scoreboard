@@ -45,6 +45,13 @@
     document.querySelectorAll("[data-zoom]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.zoom === zoom)); });
   }
 
+  // The height from the top of the preview to the bottom of the window, measured as if the page were
+  // not scrolled: Fit then shows the whole device frame without the judge or organizer scrolling.
+  function visibleHeight() {
+    var box = $("jd-preview").getBoundingClientRect();
+    return Math.max(260, window.innerHeight - (box.top + window.scrollY) - 12);
+  }
+
   function refresh() {
     renderInspector();
     renderCards();
@@ -193,7 +200,7 @@
     url = data.urls.data;
     device = window.innerWidth < 700 ? "phone" : "land";
     data.bundle.page = page;
-    view = window.RCJJudge.Renderer.create($("jd-preview"), { bundle: data.bundle, mode: "design", device: device, onSelect: function (sel) { select(sel); } });
+    view = window.RCJJudge.Renderer.create($("jd-preview"), { bundle: data.bundle, mode: "design", device: device, fitHeight: visibleHeight, onSelect: function (sel) { select(sel); } });
     D.Inspector.bind($("jd-insp"), { changed: changed, select: select });
     $("jd-cards").addEventListener("click", function (e) {
       var a = e.target.closest("[data-act]");
@@ -228,6 +235,7 @@
     $("jd-redo").addEventListener("click", function () { undoRedo(true); });
     $("jd-save").addEventListener("click", save);
     document.addEventListener("keydown", onKey);
+    window.addEventListener("resize", function () { view.refit(); });
     window.addEventListener("beforeunload", function (e) { if (M.dirty()) { e.preventDefault(); e.returnValue = ""; } });
     if (data.readonly) document.querySelectorAll("[data-jd-edit]").forEach(function (n) { n.hidden = true; });
     refresh();
