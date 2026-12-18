@@ -700,3 +700,12 @@ def test_the_site_page_keeps_working_with_its_league_filter_set_and_restores_it(
     response = admin_client.get(page, emptied)
     assert {e["row"].league for e in response.context["entries"]} == {"line", "maze"}
     assert {e["row"].league for e in admin_client.get(page).context["entries"]} == {"line", "maze"}
+    # A ticked group rides beside those empty inputs; a type with no group stays out of it.
+    new = reverse("rescue_elements:library_new", kwargs={"league": "maze"})
+    data = {"name": "Loose", "group": "", "placement": "icon", "colour": "#2563eb"}
+    assert admin_client.post(new, data).status_code == 302
+    ticked = admin_client.get(page, {**emptied, "group": ["", "Maze common"]})
+    assert {e["row"].group for e in ticked.context["entries"]} == {"Maze common"}
+    no_group = next(v for v, text in ticked.context["group_choices"] if text == "No group")
+    ticked = admin_client.get(page, {**emptied, "group": ["", no_group]})
+    assert [e["row"].name for e in ticked.context["entries"]] == ["Loose"]

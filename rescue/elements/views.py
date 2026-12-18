@@ -35,6 +35,8 @@ from rescue.models import RescueElementType, RescueMap
 from rescue.views.guards import _is_maze_stage, _require_map_stage, _require_rescue_stage
 
 SITE_KEY = "rescue_elements_site"
+# The Group filter's value for "No group": the bar's empty field means nothing is picked.
+NO_GROUP = "__none__"
 LEAGUES = dict(RescueElementType.League.choices)
 
 
@@ -74,7 +76,8 @@ def _filtered(request, tournament, key, rows, *, with_league, extra_groups=()):
     """``rows`` narrowed by the saved filter bar (group and, on the site page, league).
     ``extra_groups``: groups to offer that no row is in yet. ``picked_groups`` is the groups picked
     (``None``: no group filter)."""
-    groups = {g: g or "No group" for g in sorted({*(r.group for r in rows), *extra_groups})}
+    names = sorted({*(r.group for r in rows), *extra_groups})
+    groups = {g or NO_GROUP: g or "No group" for g in names}
     fields = {"group": multi_cleaner(set(groups))}
     multi = {"group"}
     if with_league:
@@ -83,8 +86,10 @@ def _filtered(request, tournament, key, rows, *, with_league, extra_groups=()):
     spec = FilterSpec(key=key, fields=fields, multi=frozenset(multi))
     state = resolve_filters(request, tournament, spec)
     shown = list(rows)
+    picked = None
     if "group" in state.values:
-        shown = [r for r in shown if r.group in state.values["group"]]
+        picked = ["" if g == NO_GROUP else g for g in state.values["group"]]
+        shown = [r for r in shown if r.group in picked]
     if "league" in state.values:
         shown = [r for r in shown if r.league in state.values["league"]]
     choices = [("group", "Group", groups)] + (
@@ -104,7 +109,7 @@ def _filtered(request, tournament, key, rows, *, with_league, extra_groups=()):
         "group_choices": list(groups.items()),
         "league_choices": list(LEAGUES.items()),
         "with_league": with_league,
-        "picked_groups": state.values.get("group"),
+        "picked_groups": picked,
     }
 
 
