@@ -181,8 +181,11 @@ RoboCup registration in Cvent, one registration case per volunteer. Migration co
 (`registration_support`, `symposium_attending`). Both columns default to false in the database,
 so code that does not know them can still add people.
 
-Before running the previous application on PostgreSQL, apply `0012_registration_delete` with
-the new image. Leave the schema and migration history in place. Do not drop the registration
+Before running the previous application on PostgreSQL, apply `0012_registration_delete` and
+`0013_archive_registration` with the new image. The latter clears symposium attendance for
+volunteers without retention consent in existing archives and when older workers archive.
+It keeps registration cases and requests for registration support.
+Leave the schema and migration history in place. Do not drop the registration
 table or the two answers. The previous application ignores them, and they will be available
 again when you redeploy. Keep the migration files and models in a roll-forward revert PR.
 
