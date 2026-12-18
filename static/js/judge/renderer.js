@@ -99,7 +99,7 @@
     const bar = tiles.find((t) => t.ref === "f:sc_runctl");
     if (!bar || bar.w !== 12) return tiles;
     const rest = tiles.filter((t) => t !== bar).map((t) => (t.y >= bar.y + bar.h ? { ...t, y: t.y - bar.h } : t));
-    return rest.concat({ ...bar, y: rest.reduce((n, t) => Math.max(n, t.y + t.h), 0) });
+    return rest.concat({ ...bar, h: 1, y: rest.reduce((n, t) => Math.max(n, t.y + t.h), 0) });
   }
 
   // The judge sees no empty rows: a row that no shown tile covers is removed and the tiles below move

@@ -24,7 +24,7 @@
     const last = ctx.design ? null : (ctx.undoLabel || null);
     const score = s.score || {};
     const shown = score.pending ? "…" : score.value == null ? "–" : score.value;
-    const undo = btn(ctx, last ? `↶ Undo: ${esc(last)}` : "↶ Nothing to undo", { a: "undo" }, "rj-main", { disabled: !last || done });
+    const undo = btn(ctx, last ? `↶ Undo: ${esc(last)}` : "↶ Nothing to undo", { a: "undo" }, "rj-main rj-undo", { disabled: !last || done, aria: last ? `Undo: ${last}` : undefined, title: last ? `Undo: ${last}` : undefined });
     const tick = btn(ctx, "Tick everything", { a: "tick-all" }, "rj-main", { disabled: !b.perfect || done });
     const history = btn(ctx, `History${ctx.design ? "" : " · " + (s.events || []).length}`, { a: "history" }, "rj-main", { always: true });
     const end = done

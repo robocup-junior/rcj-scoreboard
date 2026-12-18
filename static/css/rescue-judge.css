@@ -196,10 +196,15 @@
 .rj-grid[data-device="phone"] .rj-then { display: none; }
 .rj-grid[data-device="phone"] .rj-time { font-size: 30px; }
 .rj-grid[data-device="phone"] .rj-big { font-size: 52px; }
-.rj-grid[data-device="phone"] .rj-foot-row { gap: 6px; }
-.rj-grid[data-device="phone"] .rj-foot-row .rj-btn { flex: 1 1 auto; min-width: 0; padding: 0 8px; }
-.rj-grid[data-device="phone"] .rj-foot-row .rj-btn { overflow-wrap: anywhere; }
-.rj-grid[data-device="phone"] .rj-foot-row .rj-score { order: -1; flex: 1 0 100%; margin: 0; text-align: left; }
+/* the phone's run controls, two rows: the score and Undo; then History, Tick everything and End of run */
+.rj-grid[data-device="phone"] .rj-runctl { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 6px; }
+.rj-grid[data-device="phone"] .rj-foot-row { display: contents; }
+.rj-grid[data-device="phone"] .rj-foot-row .rj-btn { min-width: 0; min-height: 48px; padding: 0 4px; font-size: 14px; grid-column: span 4; overflow-wrap: anywhere; }
+.rj-grid[data-device="phone"] .rj-foot-row .rj-undo { grid-column: span 6; order: 2; display: block; line-height: 44px; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 8px; }
+.rj-grid[data-device="phone"] .rj-foot-row .rj-score { grid-column: span 6; order: 1; margin: 0; text-align: left; font-size: 13px; align-self: center; }
+.rj-grid[data-device="phone"] .rj-foot-row .rj-score b { font-size: 22px; }
+.rj-grid[data-device="phone"] .rj-foot-row .rj-btn:not(.rj-undo) { order: 3; }
+.rj-grid[data-device="phone"] .rj-foot-row .rj-pill { grid-column: span 4; order: 3; }
 .rj-grid[data-device="phone"] .rj-tilepop { position: fixed !important; left: 0 !important; right: 0; bottom: 0; top: auto !important; width: auto; max-height: 62vh; border-radius: 14px 14px 0 0; z-index: 40; box-shadow: 0 -6px 24px rgba(44, 26, 16, 0.25); }
 /* on a tablet the Scoring page's targets are 56 px (D120) */
 .rj-judge .rj-grid[data-page="scoring"]:not([data-device="phone"]) :is(.rj-btn, .rj-toggle, .rj-maptile) { min-height: 56px; }
