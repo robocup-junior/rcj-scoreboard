@@ -29,3 +29,8 @@ class RescueConfig(AppConfig):
         tables.register("rescue", pdf_tables)
         register("rescue", inspection_gate.KIND)
         inspection_gate.KIND.connect_signals()
+
+        from core.setup import tournament_export
+        from rescue.views import tournament_export as export_provider
+
+        tournament_export.register("rescue", export_provider)
