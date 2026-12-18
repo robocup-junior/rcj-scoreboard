@@ -524,7 +524,10 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   approval groups, group members, comments, decisions and drafts tables, and the new columns on
   person, role and tournament). Add by hand, as its first operation, a `RunPython` step that
   moves every Held person back to Waiting (`held` to `applied`) and writes its audit entry.
-  Container-start `migrate` applies it. The revert loses what those tables and columns hold:
+  Container-start `migrate` applies it. The old code also runs before that migration: the
+  columns `0007` adds to person and tournament that cannot be empty (`applied_late`,
+  `held_side`, `vetoed_side`, `approval_mode`, `approval_hold_hours`) have database defaults,
+  so its inserts still work. The revert loses what those tables and columns hold:
   approval groups and their members, comments, decisions, drafts, the late flag on each person
   and each tournament's approval settings. Mail templates with the new purposes and outbound
   mail of kind `volunteer` stay in the database, with values the old code does not list.
