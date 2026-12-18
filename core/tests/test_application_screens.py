@@ -160,11 +160,12 @@ def test_a_persons_page_shows_an_approver_the_decisions_of_someone_who_applied(
 ):
     person = make_applicant(tournament=tournament)
     _decide(host_client, person, decision="decline")
-    approval = host_client.get(_url("person_edit", tournament, pk=person.pk)).context["approval"]
-    [decision] = approval["decisions"]
+    page = host_client.get(_url("person_edit", tournament, pk=person.pk)).context
+    [decision] = page["approval"]["decisions"]
     assert decision.what == "Vetoed. Rejection e-mail not sent yet."
-    assert approval["can_lift"] and approval["open_notice"]
-    assert not approval["can_approve"] and not approval["can_veto"]
+    shown = page["object"]
+    assert shown.can_lift and page["approval"]["open_notice"]
+    assert not shown.can_approve and not shown.can_veto
 
     added = PersonFactory(tournament=tournament)  # added by an organizer: never applied
     assert "approval" not in host_client.get(_url("person_edit", tournament, pk=added.pk)).context
@@ -352,17 +353,14 @@ def test_an_approval_that_starts_a_hold_picks_the_roles_it_gives_if_the_hold_run
     runner = RoleFactory(tournament=tournament, name="Runner")
     person = make_applicant(tournament=tournament)
     committee = client_for("soccer.committee")
-    # The list and the person's page open the role dialog; a committee's dashboard folds it out.
-    for page, picker in (
-        (host_client.get(_url("applications", tournament)), "Roles if the hold runs out"),
-        (
-            host_client.get(_url("person_edit", tournament, pk=person.pk)),
-            "Roles if the hold runs out",
-        ),
-        (committee.get(_url("dashboard", tournament)), "Roles they get if the hold runs out"),
+    # The list, the person's page and a committee's dashboard open the same role dialog.
+    for page in (
+        host_client.get(_url("applications", tournament)),
+        host_client.get(_url("person_edit", tournament, pk=person.pk)),
+        committee.get(_url("dashboard", tournament)),
     ):
         html = page.content.decode()
-        assert "Approve and start hold" in html and picker in html
+        assert "Approve and start hold" in html and "Roles if the hold runs out" in html
 
     # A hold with no role ticked is refused: it could only run out into an acceptance without one.
     refused = _decide(committee, person, decision="approve", roles_shown="1")
