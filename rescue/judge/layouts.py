@@ -1,0 +1,80 @@
+"""The arrangement a judge screen starts with: the fixed tiles where the judge expects them and
+every group and block not in a group in the first free cells, for each page and device.
+
+It is used when an old (version 1) screen is upgraded and for a new, empty template. Whatever the
+screen holds, the result has no overlap and nothing outside the grid: a tile that finds no room is
+left out of that device's arrangement (the designer's Checks then say the block is not on every
+device).
+"""
+
+from __future__ import annotations
+
+from rescue.judge import tiles
+
+#: Where the fixed tiles of each page go, per device: (fixed id, x, y, w, h). The first rows of the
+#: free space start under them.
+ANCHORS = {
+    "start": {
+        "land": [("st_clock", 8, 0, 4, 3), ("st_checks", 0, 0, 8, 8), ("st_actions", 8, 3, 4, 3)],
+        "port": [("st_clock", 0, 0, 6, 3), ("st_actions", 6, 0, 6, 3), ("st_checks", 0, 3, 12, 8)],
+        "phone": [
+            ("st_clock", 0, 0, 6, 3),
+            ("st_actions", 0, 3, 12, 3),
+            ("st_checks", 0, 6, 12, 10),
+        ],
+    },
+    "scoring": {
+        "land": [("sc_clock", 8, 0, 4, 2), ("sc_map", 0, 0, 8, 7), ("sc_runctl", 0, 7, 8, 2)],
+        "port": [("sc_clock", 0, 0, 6, 2), ("sc_runctl", 6, 0, 6, 2), ("sc_map", 0, 2, 12, 7)],
+        "phone": [("sc_clock", 0, 0, 6, 2), ("sc_map", 0, 2, 12, 6), ("sc_runctl", 0, 8, 12, 3)],
+    },
+    "review": {
+        "land": [("rv_list", 0, 0, 7, 11), ("rv_score", 7, 0, 5, 6), ("rv_sign", 7, 6, 5, 5)],
+        "port": [("rv_score", 0, 0, 12, 6), ("rv_list", 0, 6, 12, 7), ("rv_sign", 0, 13, 12, 5)],
+        "phone": [("rv_score", 0, 0, 12, 6), ("rv_list", 0, 6, 12, 10), ("rv_sign", 0, 16, 12, 5)],
+    },
+}
+#: How wide a block or group tile starts per device (None: its default width).
+WIDTH = {"land": None, "port": 6, "phone": 12}
+
+
+def _first_fit(placed: list[dict], w: int, h: int, rows: int) -> dict | None:
+    for y in range(rows - h + 1):
+        for x in range(tiles.COLS - w + 1):
+            spot = {"x": x, "y": y, "w": w, "h": h}
+            if not any(tiles.overlap(spot, t) for t in placed):
+                return spot
+    return None
+
+
+def default_layouts(doc: dict, pages: dict[str, list[str]] | None = None) -> dict:
+    """The arrangements of ``doc`` (a screen's ``blocks`` and ``groups``): the fixed tiles, then the
+    refs in ``pages`` (``{page: [ref, ...]}``, placed in order) on their page. By default every
+    group and every block outside a group goes on the Scoring page, the groups first."""
+    blocks, groups = doc.get("blocks", []), doc.get("groups", [])
+    if pages is None:
+        grouped = {m for g in groups for m in g["members"]}
+        pages = {
+            "scoring": [f"g:{g['id']}" for g in groups]
+            + [f"b:{b['id']}" for b in blocks if b["id"] not in grouped]
+        }
+    out: dict = {}
+    for page in tiles.PAGES:
+        out[page] = {}
+        for device in tiles.DEVICES:
+            rows = tiles.ROWS[device]
+            placed = [
+                {"ref": f"f:{ident}", "x": x, "y": y, "w": w, "h": h}
+                for ident, x, y, w, h in ANCHORS[page][device]
+            ]
+            for ref in pages.get(page, []):
+                lim = tiles.limits(ref, blocks, groups)
+                width = WIDTH[device] or lim["def"][0]
+                width = min(max(width, lim["min"][0]), lim["max"][0])
+                spot = _first_fit(placed, width, lim["def"][1], rows) or _first_fit(
+                    placed, *lim["min"], rows
+                )
+                if spot:
+                    placed.append({"ref": ref, **spot})
+            out[page][device] = placed
+    return out

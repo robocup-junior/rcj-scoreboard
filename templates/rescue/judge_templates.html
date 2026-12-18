@@ -25,7 +25,7 @@
 {% include "_saved_filter_bar.html" with controls="rescue/_rule_set_filter_controls.html" live=1 %}
 
 {% card title="Site library" count=rows|length flush=True %}
-  <p class="card-intro">A stage's judge screen starts as a copy of the template that matches its rule set's league, year and variant. A template links nothing: a stage links an element by its id when it copies the template. Editing a template here never changes a stage's screen; the stage offers "Update available".</p>
+  <p class="card-intro">A stage's judge screen starts as a copy of the template that matches its rule set's league, year and variant. A template links nothing: a stage links a block by its id when it copies the template. Editing a template here never changes a stage's screen; the stage offers "Update available".</p>
   {% if rows %}
   <div class="table-wrap">
     <table class="table table-sm table-borderless" aria-label="Judge screen templates">

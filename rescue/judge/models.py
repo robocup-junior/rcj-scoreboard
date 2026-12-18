@@ -45,8 +45,9 @@ class RescueJudgeScreenTemplate(models.Model):
 
 
 class RescueJudgeScreen(models.Model):
-    """One stage's judge screen: the presentation only (which elements show where, their labels,
-    links and kinds). What changes a score stays on the rule set (spec D108)."""
+    """One stage's judge screen: the presentation only (its blocks and groups, where each sits on
+    each page and device, their labels, links and kinds). What changes a score stays on the rule
+    set (spec D108)."""
 
     stage = models.OneToOneField(
         "core.Stage", on_delete=models.CASCADE, related_name="rescue_judge_screen"

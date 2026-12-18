@@ -2,7 +2,7 @@
 
 A template is the starting point of a stage's judge screen: copied into a stage when the stage's
 screen is first made, matched on league type, year and variant (:func:`rescue.rules.library.template_for`).
-It links nothing: the links are made per stage, by element id. Shaped like the rule set library
+It links nothing: the links are made per stage, by block id. Shaped like the rule set library
 (``rescue.rules.views``): a list with Library tools, an editor, Copy and Delete.
 """
 
@@ -58,14 +58,21 @@ def name_problem(name: str, row=None) -> str | None:
 
 
 def without_links(layout: dict) -> tuple[dict, int]:
-    """``layout`` with every element's and chip's link emptied (a template links nothing: a stage
-    makes the links when it copies the template), and how many links were there."""
-    out = {**layout, "chips": [dict(c) for c in layout["chips"]]}
-    out["elements"] = [dict(e) for e in layout["elements"]]
+    """``layout`` with every block's and chip's link emptied (a template links nothing: a stage
+    makes the links when it copies the template) and nothing marked as added in a stage, and how
+    many links were there."""
+    out = {
+        **layout,
+        "chips": [dict(c) for c in layout["chips"]],
+        "blocks": [dict(b) for b in layout["blocks"]],
+        "groups": [dict(g) for g in layout["groups"]],
+    }
     cleared = 0
-    for item in (*out["chips"], *out["elements"]):
+    for item in (*out["chips"], *out["blocks"]):
         cleared += item["link"] is not None
         item["link"] = None
+    for item in (*out["blocks"], *out["groups"]):
+        item.pop("origin", None)
     return out, cleared
 
 
@@ -76,8 +83,8 @@ class TemplateForm(forms.ModelForm):
             attrs={"rows": 26, "class": "font-monospace", "spellcheck": "false", "wrap": "off"}
         ),
         help_text=(
-            "The judge screen as JSON: its pages and sections, the map chips and the elements. "
-            "A template links nothing; any link in it is cleared when you save."
+            "The judge screen as JSON: its blocks, groups, map chips and the arrangement of each page "
+            "per device. A template links nothing; any link in it is cleared when you save."
         ),
     )
 

@@ -1,26 +1,34 @@
-"""The judge screen of a Rescue run stage (spec Round 12, D106 to D112): what the judge's Start,
-Scoring and Review pages show, where, and what each element is linked to.
+"""The judge screen of a Rescue run stage (spec Round 12, D106 to D112; version 2: blocks, groups and
+a grid): what the judge's Start, Scoring and Review pages show, where, and what each block is
+linked to.
 
-The format (``rcj-judge-screen``, version 1) holds the presentation only; what changes a score
+The format (``rcj-judge-screen``, version 2) holds the presentation only; what changes a score
 (how an input is entered, a control's rules) stays on the rule set (D108)::
 
-    {"format": "rcj-judge-screen", "version": 1,
-     "pages": {"start" | "scoring" | "review": {"sections": [{"id", "name", "show"}]}},
+    {"format": "rcj-judge-screen", "version": 2,
+     "blocks": [{"id", "kind", "label", "enter", "link", "show_points"?, "origin"?}],
+     "groups": [{"id", "label", "members": [block id], "repeat", "show", "origin"?}],
      "chips": [{"id", "label", "link": {"element_type": id} | {"input": id} | None}],
-     "elements": [{"id", "page", "section", "kind", "label", "enter", "link", ...}]}
+     "layouts": {"start" | "scoring" | "review": {"land" | "port" | "phone": [tile]}}}
 
-* A **section** is a region of a page the organizer can put elements in; ``show`` is ``always`` or
-  ``last_round`` (Line: only on the stretch after the last checkpoint, the evacuation zone, D19).
+* A **block** is something the organizer adds: ``checkbox``, ``counter``, ``yesno`` or ``text``
+  (D111), plus ``list`` (the victims in the order rescued). Its ``link`` is ``{"input", "field"?}``,
+  ``{"control"}`` (a Yes/No that fills no input: it has rules on the rule set, D36),
+  ``{"element_type"}`` (it fills the input that type names, D110) or ``None`` (*Not linked*: it
+  shows to the judge and fills nothing). ``show_points`` asks a counter to say the points of the
+  try (Lack of progress). A block is from the template unless it has ``"origin": "stage"``.
+* A **group** is a block made of blocks. ``repeat`` is ``once`` or ``stretch`` (Line: one copy per
+  stretch, its members are asked per round); ``show`` is ``always`` or ``last_round`` (only on the
+  stretch after the last checkpoint, the evacuation zone, D19). A block is in at most one group and
+  a grouped block is drawn only through its group's tile.
 * A **chip** is one kind of tap on the Scoring page's map (what the map holds is fixed by the map and
   its element types): linked to an **element type** (the type names its input, D110) or, for what
   comes from the Line tile graphics (a gap, an intersection), to a map-entered **input**.
-* An **element** is something the organizer adds: ``checkbox``, ``counter``, ``yesno`` or ``text``
-  (D111), plus ``list`` (the victims in the order rescued). Its ``link`` is ``{"input", "field"?}``,
-  ``{"control"}`` (a Yes/No that fills no input: it has rules on the rule set, D36) or ``None`` (*Not
-  linked*: it shows to the judge and fills nothing). ``show_points`` asks a counter to say the points
-  of the try (Lack of progress).
+* A **tile** is ``{"ref", "x", "y", "w", "h"}`` on a 12-column grid (:mod:`rescue.judge.tiles`); each
+  page has an arrangement per device, ``land`` required.
 
-A template's links are empty; copied into a stage, :func:`link` links every element and chip whose
+A version 1 screen (pages with sections) is read as version 2 (:mod:`rescue.judge.upgrade`). A
+template's links are empty; copied into a stage, :func:`link` links every block and chip whose
 **id** names an input (``in_exit``; ``in_stretches.lop`` for a field), a control or an element
 type of the stage, and leaves the rest *Not linked*. A stage keeps its screen when its rule set
 changes: :func:`resolved` links it again against the rules in force.
@@ -36,12 +44,13 @@ from dataclasses import dataclass, field
 from django.db import IntegrityError, transaction
 
 from core.rule_graph.catalogue import list_fields
+from rescue.judge import layouts, tiles
 from rescue.rules import library
 from rescue.rules.layout.starter import INPUT_TYPES
 
 FORMAT = "rcj-judge-screen"
-VERSION = 1
-PAGES = ("start", "scoring", "review")
+VERSION = 2
+PAGES = tiles.PAGES
 KINDS = ("checkbox", "counter", "yesno", "text", "list")
 #: The entry a judge uses, by kind (the first is the default).
 ENTRIES = {
@@ -52,16 +61,18 @@ ENTRIES = {
     "list": ("list",),
 }
 SHOWS = ("always", "last_round")
+REPEATS = ("once", "stretch")
 LABEL_MAX = 200
 #: How a rule input is entered that nobody taps: the clock, a derived count, the flow's own tick.
 NOT_TAPPED = ("clock", "derived", "flow")
 #: List sources whose rows are the stretches of a Line run (the judge's rounds).
 ROUND_ROWS = ("stretches", "last_stretch")
 
-#: What kind of link fits which element kind, by what the link points at.
+#: What kind of link fits which block kind, by what the link points at. A ``type`` (an element type)
+#: fits a checkbox or counter only when the input the type names fits it too (:func:`fits`).
 FITS = {
-    "checkbox": {"tick"},
-    "counter": {"number"},
+    "checkbox": {"tick", "type"},
+    "counter": {"number", "type"},
     "yesno": {"control", "tick"},
     "list": {"added"},
 }
@@ -72,8 +83,8 @@ class ScreenFormatError(ValueError):
 
 
 def empty() -> dict:
-    """A screen with the three pages and nothing on them."""
-    return canonical({})
+    """A screen with the three pages (their fixed tiles) and nothing else on them."""
+    return canonical({"layouts": layouts.default_layouts({})})
 
 
 def is_screen(data) -> bool:
@@ -81,79 +92,119 @@ def is_screen(data) -> bool:
 
 
 def canonical(layout: dict) -> dict:
-    """A deep copy with every section present and every default filled; hashed with
-    ``json.dumps(sort_keys=True)``."""
-    out = copy.deepcopy(layout)
-    out["format"], out["version"] = FORMAT, VERSION
-    pages = out.get("pages") if isinstance(out.get("pages"), dict) else {}
-    out["pages"] = {}
-    for page in PAGES:
-        sections = (pages.get(page) or {}).get("sections") or []
-        out["pages"][page] = {
-            "sections": [
-                {"id": s["id"], "name": s.get("name", ""), "show": s.get("show", "always")}
-                for s in sections
-            ]
-        }
-    out["chips"] = [
-        {"id": c["id"], "label": c.get("label", ""), "link": c.get("link")}
-        for c in out.get("chips") or []
-    ]
-    out["elements"] = [_element(e) for e in out.get("elements") or []]
-    return {k: out[k] for k in ("format", "version", "pages", "chips", "elements")}
-
-
-def _element(e: dict) -> dict:
-    out = {
-        "id": e["id"],
-        "page": e["page"],
-        "section": e["section"],
-        "kind": e["kind"],
-        "label": e.get("label", ""),
-        "enter": e.get("enter") or ENTRIES.get(e["kind"], ("",))[0],
-        "link": e.get("link"),
+    """A deep copy with every default filled and the tiles in a fixed order; hashed with
+    ``json.dumps(sort_keys=True)``. Meant for a document :func:`read` accepts."""
+    layout = copy.deepcopy(layout)
+    arranged = layout.get("layouts") or {}
+    return {
+        "format": FORMAT,
+        "version": VERSION,
+        "blocks": [_block(b) for b in layout.get("blocks") or []],
+        "groups": [_group(g) for g in layout.get("groups") or []],
+        "chips": [
+            {"id": c["id"], "label": c.get("label", ""), "link": c.get("link")}
+            for c in layout.get("chips") or []
+        ],
+        "layouts": {
+            page: {
+                device: sorted(
+                    (
+                        {k: t[k] for k in ("ref", "x", "y", "w", "h")}
+                        for t in arranged[page][device]
+                    ),
+                    key=lambda t: (t["y"], t["x"], t["ref"]),
+                )
+                for device in tiles.DEVICES
+                if device in arranged[page]
+            }
+            for page in PAGES
+            if page in arranged
+        },
     }
-    if e.get("show_points"):
+
+
+def _block(b: dict) -> dict:
+    out = {
+        "id": b["id"],
+        "kind": b["kind"],
+        "label": b.get("label", ""),
+        "enter": b.get("enter") or ENTRIES[b["kind"]][0],
+        "link": b.get("link"),
+    }
+    if b.get("show_points"):
         out["show_points"] = True
+    if b.get("origin"):
+        out["origin"] = b["origin"]
     return out
 
 
-def _check_sections(pages: dict) -> dict:
-    sections = {}
-    for page, body in pages.items():
-        for s in (body or {}).get("sections", []):
-            if not isinstance(s, dict) or not isinstance(s.get("id"), str) or not s["id"]:
-                raise ScreenFormatError("A section of the judge screen has no id.")
-            if s.get("show", "always") not in SHOWS:
-                raise ScreenFormatError(
-                    f"The section “{s['id']}” is shown at a time we do not know."
-                )
-            sections[(page, s["id"])] = s
-    if len(sections) != sum(len((b or {}).get("sections", [])) for b in pages.values()):
-        raise ScreenFormatError("Two sections of a page have the same id.")
-    return sections
+def _group(g: dict) -> dict:
+    out = {
+        "id": g["id"],
+        "label": g.get("label", ""),
+        "members": list(g.get("members") or []),
+        "repeat": g.get("repeat", "once"),
+        "show": g.get("show", "always"),
+    }
+    if g.get("origin"):
+        out["origin"] = g["origin"]
+    return out
 
 
-def _check_elements(elements: list, sections: dict) -> None:
+def _check_blocks(blocks) -> set[str]:
+    if not isinstance(blocks, list):
+        raise ScreenFormatError("The blocks of the judge screen are malformed.")
     seen = set()
-    for e in elements:
-        if not isinstance(e, dict) or not isinstance(e.get("id"), str) or not e["id"]:
-            raise ScreenFormatError("An element of the judge screen has no id.")
-        if e["id"] in seen:
-            raise ScreenFormatError(f"Two elements of the judge screen are called “{e['id']}”.")
-        seen.add(e["id"])
-        if e.get("kind") not in KINDS:
-            raise ScreenFormatError(f"The element “{e['id']}” is of a kind we do not know.")
-        if (e.get("page"), e.get("section")) not in sections:
-            raise ScreenFormatError(f"The element “{e['id']}” is in a section that does not exist.")
-        if e.get("enter") and e["enter"] not in ENTRIES[e["kind"]]:
-            raise ScreenFormatError(f"The element “{e['id']}” is entered in a way it cannot be.")
-        if not isinstance(e.get("label", ""), str) or len(e.get("label", "")) > LABEL_MAX:
-            raise ScreenFormatError(f"The label of “{e['id']}” is too long.")
-        _check_link(e.get("link"), f"The link of “{e['id']}”")
+    for b in blocks:
+        if not isinstance(b, dict) or not isinstance(b.get("id"), str) or not b["id"]:
+            raise ScreenFormatError("A block of the judge screen has no id.")
+        if b["id"] in seen:
+            raise ScreenFormatError(f"Two blocks of the judge screen are called “{b['id']}”.")
+        seen.add(b["id"])
+        if b.get("kind") not in KINDS:
+            raise ScreenFormatError(f"The block “{b['id']}” is of a kind we do not know.")
+        if b.get("enter") and b["enter"] not in ENTRIES[b["kind"]]:
+            raise ScreenFormatError(f"The block “{b['id']}” is entered in a way it cannot be.")
+        if not isinstance(b.get("label", ""), str) or len(b.get("label", "")) > LABEL_MAX:
+            raise ScreenFormatError(f"The label of “{b['id']}” is too long.")
+        if b.get("origin") not in (None, "stage"):
+            raise ScreenFormatError(f"The block “{b['id']}” comes from somewhere we do not know.")
+        _check_link(b.get("link"), f"The link of “{b['id']}”")
+    return seen
 
 
-def _check_chips(chips_data: list) -> None:
+def _check_groups(groups, block_ids: set[str]) -> None:
+    if not isinstance(groups, list):
+        raise ScreenFormatError("The groups of the judge screen are malformed.")
+    seen, grouped = set(), set()
+    for g in groups:
+        if not isinstance(g, dict) or not isinstance(g.get("id"), str) or not g["id"]:
+            raise ScreenFormatError("A group of the judge screen has no id.")
+        if g["id"] in seen:
+            raise ScreenFormatError(f"Two groups of the judge screen are called “{g['id']}”.")
+        seen.add(g["id"])
+        if not isinstance(g.get("label", ""), str) or len(g.get("label", "")) > LABEL_MAX:
+            raise ScreenFormatError(f"The label of the group “{g['id']}” is too long.")
+        if g.get("repeat", "once") not in REPEATS:
+            raise ScreenFormatError(f"The group “{g['id']}” is repeated in a way we do not know.")
+        if g.get("show", "always") not in SHOWS:
+            raise ScreenFormatError(f"The group “{g['id']}” is shown at a time we do not know.")
+        if g.get("origin") not in (None, "stage"):
+            raise ScreenFormatError(f"The group “{g['id']}” comes from somewhere we do not know.")
+        members = g.get("members", [])
+        if not isinstance(members, list):
+            raise ScreenFormatError(f"The members of the group “{g['id']}” are malformed.")
+        for m in members:
+            if not isinstance(m, str) or m not in block_ids:
+                raise ScreenFormatError(f"The group “{g['id']}” has a member that is not a block.")
+            if m in grouped:
+                raise ScreenFormatError(f"The block “{m}” is in two groups.")
+            grouped.add(m)
+
+
+def _check_chips(chips_data) -> None:
+    if not isinstance(chips_data, list):
+        raise ScreenFormatError("The map chips of the judge screen are malformed.")
     chips = set()
     for c in chips_data:
         if not isinstance(c, dict) or not isinstance(c.get("id"), str) or c["id"] in chips:
@@ -163,22 +214,25 @@ def _check_chips(chips_data: list) -> None:
 
 
 def read(data) -> dict:
-    """``data`` as a judge screen, or :class:`ScreenFormatError` (a higher version is refused, like
-    the graph's and the layout's)."""
+    """``data`` as a judge screen of the current version (a version 1 screen is upgraded), or
+    :class:`ScreenFormatError` (a higher version is refused, like the graph's and the layout's)."""
     if not is_screen(data):
         raise ScreenFormatError("The judge screen is not in the judge screen format.")
     version = data.get("version")
-    if not isinstance(version, int) or isinstance(version, bool) or version != VERSION:
+    if not isinstance(version, int) or isinstance(version, bool) or not 1 <= version <= VERSION:
         raise ScreenFormatError(
-            f"The judge screen is version {version}; this site reads version {VERSION}."
+            f"The judge screen is version {version}; this site reads version {VERSION} and older."
         )
-    pages = data.get("pages", {})
-    if not isinstance(pages, dict) or not pages.keys() <= set(PAGES):
-        raise ScreenFormatError("The judge screen's pages are malformed.")
-    if not all(body is None or isinstance(body, dict) for body in pages.values()):
-        raise ScreenFormatError("The judge screen's pages are malformed.")
-    _check_elements(data.get("elements", []), _check_sections(pages))
+    if version == 1:
+        from rescue.judge import upgrade
+
+        data = upgrade.upgrade(data)
+    _check_groups(data.get("groups", []), _check_blocks(data.get("blocks", [])))
     _check_chips(data.get("chips", []))
+    if found := tiles.problem(
+        data.get("layouts", {}), data.get("blocks", []), data.get("groups", [])
+    ):
+        raise ScreenFormatError(found)
     return canonical(data)
 
 
@@ -193,7 +247,7 @@ def _check_link(link, what: str) -> None:
 
 
 def layout_hash(layout: dict) -> str:
-    text = json.dumps(canonical(layout), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    text = json.dumps(read(layout), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(text.encode()).hexdigest()
 
 
@@ -220,6 +274,12 @@ class Targets:
     def rounds(self) -> list[str]:
         """The list inputs whose rows are the stretches of a Line run, in graph order."""
         return [i for i in self.nodes if self.inputs.get(i, {}).get("rows") in ROUND_ROWS]
+
+    def fed(self, link: dict) -> str | None:
+        """The rule input a (block or chip) link fills: its own, or the one its element type names."""
+        if "element_type" in link:
+            return ((self.types.get(link["element_type"]) or {}).get("link") or {}).get("input")
+        return link.get("input")
 
     def what(self, link) -> str | None:
         """What ``link`` points at: ``tick``, ``number``, ``added`` (a list the judge adds to),
@@ -255,44 +315,63 @@ class Targets:
         return "added" if entry.get("rows") == "added" else None
 
 
+def fits(kind: str | None, link: dict, targets: Targets) -> bool:
+    """Whether ``link`` suits a block of ``kind`` (a chip: None). An element type suits a checkbox
+    or counter only when the input it names does."""
+    what = targets.what(link)
+    if kind is None:  # a chip
+        return what in ("type", "ticks")
+    if what == "type":
+        return (
+            "type" in FITS.get(kind, ())
+            and targets.what({"input": targets.fed(link)}) in FITS[kind]
+        )
+    return what in FITS.get(kind, ())
+
+
 def link_by_id(ident: str, kind: str | None, targets: Targets) -> dict | None:
-    """The link an element or chip called ``ident`` gets when copied into a stage: an input (or an
+    """The link a block or chip called ``ident`` gets when copied into a stage: an input (or an
     ``input.field``), a control or an element type of that name that fits ``kind`` (a chip: None)."""
     candidates = []
     base, _, key = ident.partition(".")
     if key:
         candidates.append({"input": base, "field": key})
     candidates += [{"input": ident}, {"control": ident}, {"element_type": ident}]
-    for link in candidates:
-        what = targets.what(link)
-        if what is None:
-            continue
-        if kind is None:  # a chip
-            if what in ("type", "ticks"):
-                return link
-        elif what in FITS.get(kind, ()):
-            return link
-    return None
+    return next((c for c in candidates if fits(kind, c, targets)), None)
 
 
 def link(layout: dict, targets: Targets) -> dict:
-    """``layout`` with every link checked against ``targets``: one that points at nothing the stage
-    has (or at the wrong kind of thing) is dropped, and an element or chip with no link takes the
-    one its id names. The rest stays *Not linked*."""
-    out = canonical(layout)
-    for e in out["elements"]:
-        if e["kind"] == "text":
-            e["link"] = None
+    """``layout`` (read first) with every link checked against ``targets``: one that points at
+    nothing the stage has (or at the wrong kind of thing) is dropped, and a block or chip with no
+    link takes the one its id names. The rest stays *Not linked*. A link to an element type is
+    stored as that type alone; :func:`with_inputs` adds the input it fills for the judge."""
+    out = read(layout)
+    for b in out["blocks"]:
+        if b["kind"] == "text":
+            b["link"] = None
             continue
-        if e["link"] and targets.what(e["link"]) not in FITS[e["kind"]]:
-            e["link"] = None
-        if e["link"] is None:
-            e["link"] = link_by_id(e["id"], e["kind"], targets)
+        if b["link"] and "element_type" in b["link"]:
+            b["link"] = {"element_type": b["link"]["element_type"]}
+        if b["link"] and not fits(b["kind"], b["link"], targets):
+            b["link"] = None
+        if b["link"] is None:
+            b["link"] = link_by_id(b["id"], b["kind"], targets)
     for c in out["chips"]:
-        if c["link"] and targets.what(c["link"]) not in ("type", "ticks"):
+        if c["link"] and not fits(None, c["link"], targets):
             c["link"] = None
         if c["link"] is None:
             c["link"] = link_by_id(c["id"], None, targets)
+    return out
+
+
+def with_inputs(layout: dict, targets: Targets) -> dict:
+    """A linked ``layout`` as the judge's page reads it: a block linked to an element type also
+    names the input that type fills (``{"element_type", "input"}``), so the page needs no types."""
+    out = {**layout, "blocks": []}
+    for b in layout["blocks"]:
+        if b["link"] and "element_type" in b["link"] and (fed := targets.fed(b["link"])):
+            b = {**b, "link": {**b["link"], "input": fed}}
+        out["blocks"].append(b)
     return out
 
 
@@ -358,7 +437,13 @@ def copy_stage(source_stage, stage):
 def _apply(row, template, targets: Targets) -> None:
     row.template = template
     row.template_hash = template.source_hash if template else ""
-    row.layout = link(template.layout if template else empty(), targets)
+    layout = link(template.layout if template else empty(), targets)
+    for item in (
+        *layout["blocks"],
+        *layout["groups"],
+    ):  # what the template has is from the template
+        item.pop("origin", None)
+    row.layout = layout
 
 
 def apply_template(row, template) -> None:
@@ -373,8 +458,9 @@ def update_available(row) -> bool:
 
 
 def resolved(row, targets: Targets) -> dict:
-    """The row's layout linked against the rules in force now (nothing is written)."""
-    return link(read(row.layout), targets)
+    """The row's layout linked against the rules in force now, as the judge's page reads it
+    (:func:`with_inputs`); nothing is written."""
+    return with_inputs(link(row.layout, targets), targets)
 
 
 # --- To dos (D112) ------------------------------------------------------------------------------
@@ -383,23 +469,23 @@ def resolved(row, targets: Targets) -> dict:
 @dataclass
 class Todos:
     """What a judge screen still needs: rule inputs on no page and not tapped on the map, and
-    elements or map chips that are *Not linked*. One list for the designer's Checks, the tile's
+    blocks or map chips that are *Not linked*. One list for the designer's Checks, the tile's
     count and the Rules page's strip."""
 
     inputs: list[dict] = field(default_factory=list)
-    elements: list[dict] = field(default_factory=list)
+    blocks: list[dict] = field(default_factory=list)
     chips: list[dict] = field(default_factory=list)
 
     @property
     def count(self) -> int:
-        return len(self.inputs) + len(self.elements) + len(self.chips)
+        return len(self.inputs) + len(self.blocks) + len(self.chips)
 
     def sentence(self) -> str:
-        """``2 inputs not used, 1 element not linked``; empty when there is nothing to do."""
+        """``2 inputs not used, 1 block not linked``; empty when there is nothing to do."""
         parts = []
         for items, noun, what in (
             (self.inputs, "input", "not used"),
-            (self.elements, "element", "not linked"),
+            (self.blocks, "block", "not linked"),
             (self.chips, "map chip", "not linked"),
         ):
             if items:
@@ -407,25 +493,63 @@ class Todos:
         return ", ".join(parts)
 
 
+def placed_refs(layout: dict) -> set[str]:
+    """Every tile ref on some page and device of ``layout``."""
+    return {
+        t["ref"] for devices in layout["layouts"].values() for ts in devices.values() for t in ts
+    }
+
+
+def placed_blocks(layout: dict) -> set[str]:
+    """The ids of the blocks the judge can see somewhere: in a tile of their own or in a placed group."""
+    refs = placed_refs(layout)
+    shown = {r[2:] for r in refs if r.startswith("b:")}
+    for g in layout["groups"]:
+        if f"g:{g['id']}" in refs:
+            shown.update(g["members"])
+    return shown
+
+
+def partly_placed(layout: dict) -> list[dict]:
+    """The blocks outside a group and the groups that sit on a page for some devices and not for all
+    three: ``{"kind": "blk" | "grp", "id", "label", "page", "missing": [device names]}``. A device
+    with no arrangement of its own shows the landscape one."""
+    grouped = {m for g in layout["groups"] for m in g["members"]}
+    items = {f"b:{b['id']}": ("blk", b) for b in layout["blocks"] if b["id"] not in grouped}
+    items |= {f"g:{g['id']}": ("grp", g) for g in layout["groups"]}
+    out = []
+    for page in PAGES:
+        devices = layout["layouts"][page]
+        on = {d: {t["ref"] for t in devices.get(d, devices["land"])} for d in tiles.DEVICES}
+        for ref, (kind, item) in items.items():
+            missing = [d for d in tiles.DEVICES if ref not in on[d]]
+            if missing and len(missing) < len(tiles.DEVICES):
+                out.append(
+                    {
+                        "kind": kind,
+                        "id": item["id"],
+                        "label": item["label"],
+                        "page": page,
+                        "missing": [tiles.DEVICE_NAMES[d] for d in missing],
+                    }
+                )
+    return out
+
+
 def used_inputs(layout: dict, targets: Targets) -> set[str]:
-    """The rule inputs some element or chip of the (linked) ``layout`` reaches. A round field
+    """The rule inputs some placed block or chip of the (linked) ``layout`` reaches. A round field
     (Line's Lack of progress) is every round list's: the judge sees it on every stretch."""
     used: set[str] = set()
     rounds = targets.rounds()
-    for e in layout["elements"]:
-        if (link_ := e["link"]) and "input" in link_:
-            used.add(link_["input"])
-            if link_["input"] in rounds:
+    shown = placed_blocks(layout)
+    for b in layout["blocks"]:
+        if b["id"] in shown and b["link"] and (fed := targets.fed(b["link"])):
+            used.add(fed)
+            if fed in rounds:
                 used.update(rounds)
     for c in layout["chips"]:
-        if not (link_ := c["link"]):
-            continue
-        if "input" in link_:
-            used.add(link_["input"])
-        else:
-            fed = (targets.types[link_["element_type"]].get("link") or {}).get("input")
-            if fed:
-                used.add(fed)
+        if c["link"] and (fed := targets.fed(c["link"])):
+            used.add(fed)
     return used
 
 
@@ -439,12 +563,12 @@ def todos(layout: dict, targets: Targets) -> Todos:
         if ident not in used:
             label = node.get("label") or ident
             out.inputs.append({"id": ident, "label": label, "text": f"{label} is on no page."})
-    for e in layout["elements"]:
-        if e["kind"] != "text" and not e["link"]:
-            label = e["label"] or "An element"
-            out.elements.append(
+    for b in layout["blocks"]:
+        if b["kind"] != "text" and not b["link"]:
+            label = b["label"] or "A block"
+            out.blocks.append(
                 {
-                    "id": e["id"],
+                    "id": b["id"],
                     "label": label,
                     "text": f"{label} is not linked, so it fills nothing.",
                 }

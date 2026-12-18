@@ -1,5 +1,5 @@
-"""What the judge pages and the designer's preview get as JSON: the stage's judge screen with its links
-filled, the rules' side of every input (how it is entered, its fields and limits), the controls, the run
+"""What the judge pages and the designer's preview get as JSON: the stage's judge screen (blocks,
+groups, chips and arrangements) with its links filled, the grid's tables, the rules' side of every input (how it is entered, its fields and limits), the controls, the run
 limit and, for a Line or Maze stage with a map, what the map holds as chips.
 
 ``build(stage, run)`` is the one function: ``run`` None draws the designer's preview (the map of the
@@ -7,7 +7,9 @@ stage with the most elements, if it has one); a judge page gets :func:`for_run`,
 ``page``. Shape::
 
     {"league": "line" | "maze", "entry": bool, "limit": seconds | None,
-     "screen": <rescue.judge.screen layout, linked>,
+     "screen": <rescue.judge.screen layout, linked: a block linked to an element type also names its input>,
+     "tiles": {"grid": {"cols", "rows": {device: n}}, "fixed": {id: {page, name, why, min, max, def}},
+               "kinds": {kind: {min, max, def}}},                       # rescue.judge.tiles
      "inputs": {input id: {"label", "type", "enter", "rows", "fields": {key: {"label", "kind", "side",
                 "min", "max", "options": [{"key", "label"}]}}, "min", "max", "limit": {field: {option: n}}}},
      "controls": {control id: {"label", "kind", "per", "closes_later", "fills", "when"}},
@@ -26,7 +28,7 @@ belongs to (None off the route).
 from __future__ import annotations
 
 from core.rule_graph.catalogue import list_fields
-from rescue.judge import screen
+from rescue.judge import screen, tiles
 from rescue.judge.perfect import MaximumScoreError, perfect_inputs
 from rescue.judge.rows import Placed, line_stretches
 from rescue.maps import model as map_model
@@ -188,7 +190,7 @@ def build(stage, run=None, *, draft=None) -> dict:
         layout = screen.resolved(row, targets)
     else:
         targets.controls = draft["controls"]
-        layout = screen.link(draft["layout"], targets)
+        layout = screen.with_inputs(screen.link(draft["layout"], targets), targets)
     league, entry = stage.stage_type, wanted_variant(stage) == "entry"
     map_row = run.map if run is not None else _design_map(stage)
     doc = map_model.load(map_row) if map_row is not None else None
@@ -205,6 +207,7 @@ def build(stage, run=None, *, draft=None) -> dict:
         "entry": entry,
         "limit": time_limit(stage.pk),
         "screen": layout,
+        "tiles": tiles.bundle_part(),
         "inputs": inputs_part(targets, doc),
         "controls": targets.controls,
         "flow": [i for i, e in targets.inputs.items() if e.get("enter") == "flow"],

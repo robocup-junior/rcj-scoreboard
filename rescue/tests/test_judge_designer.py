@@ -47,7 +47,11 @@ def reached(body):
 
 
 def labelled(body, ident):
-    return next(e for e in body["layout"]["elements"] if e["id"] == ident)
+    return next(b for b in body["layout"]["blocks"] if b["id"] == ident)
+
+
+def tile(body, ref, device="land", page="scoring"):
+    return next(t for t in body["layout"]["layouts"][page][device] if t["ref"] == ref)
 
 
 # --- who sees the tile ----------------------------------------------------------------------------
@@ -72,15 +76,8 @@ def test_the_judge_screen_tile_shows_to_whoever_sees_rules_for_line_and_maze_wit
 def test_the_to_do_count_is_the_same_on_the_tile_the_rules_strip_and_the_designer(client):
     stage = _run_stage()
     row = screen.for_stage(stage)
-    row.layout["elements"].append(
-        {
-            "id": "el_1",
-            "page": "scoring",
-            "section": "sc_last",
-            "kind": "checkbox",
-            "label": "Silver strip crossed",
-            "link": None,
-        }
+    row.layout["blocks"].append(
+        {"id": "el_1", "kind": "checkbox", "label": "Silver strip crossed", "link": None}
     )
     row.save()
     host_client(client, stage.league.tournament)
@@ -107,7 +104,7 @@ def test_a_presentation_save_stores_the_screen_and_makes_no_new_rule_version(cli
     assert resp.status_code == 200 and resp.json()["scores_changed"] is False
     stored = RescueJudgeScreen.objects.get(stage=stage).layout
     assert stored == screen.link(screen.read(body["layout"]), screen.targets_for(stage))
-    assert next(e for e in stored["elements"] if e["id"] == "in_exit")["label"] == "Exit reached"
+    assert next(b for b in stored["blocks"] if b["id"] == "in_exit")["label"] == "Exit reached"
     rules.refresh_from_db()
     assert rules.layout == {} and rules.current_version() == version
 
@@ -153,25 +150,31 @@ def test_a_question_that_fills_nothing_is_a_control_and_goes_when_its_element_do
     stage = _run_stage()
     design = opened(client, stage)
     body = save_body(design)
-    body["layout"]["elements"].append(
+    body["layout"]["blocks"].append(
         {
             "id": "ctl_1",
-            "page": "scoring",
-            "section": "sc_last",
             "kind": "yesno",
             "label": "Robot lifted",
             "enter": "buttons",
             "link": {"control": "ctl_1"},
+            "origin": "stage",
         }
     )
-    body["controls"]["ctl_1"] = {"label": "Robot lifted", "kind": "yesno", "per": "run", "when": []}
+    body["controls"]["ctl_1"] = {
+        "label": "Robot lifted",
+        "kind": "yesno",
+        "per": "round",
+        "when": [],
+    }
     preview = post_json(client, stage, {**body, "action": "preview"}).json()
     assert "ctl_1" in preview["bundle"]["controls"]
     assert post_json(client, stage, body).json()["scores_changed"] is False
-    assert "ctl_1" in rule_set_for(stage).layout["controls"]
+    assert (
+        rule_set_for(stage).layout["controls"]["ctl_1"]["per"] == "run"
+    )  # a block outside a group
 
     again = save_body(opened(client, stage))
-    again["layout"]["elements"] = [e for e in again["layout"]["elements"] if e["id"] != "ctl_1"]
+    again["layout"]["blocks"] = [b for b in again["layout"]["blocks"] if b["id"] != "ctl_1"]
     del again["controls"]["ctl_1"]
     assert post_json(client, stage, again).status_code == 200
     assert "ctl_1" not in rule_set_for(stage).layout["controls"]
@@ -227,13 +230,13 @@ def test_start_again_and_update_available_replace_the_presentation(client):
     host_client(client, stage.league.tournament)
     row = screen.for_stage(stage)
     template = row.template
-    row.layout["elements"][0]["label"] = "Ours"
+    row.layout["blocks"][0]["label"] = "Ours"
     row.save()
     page = stage_url(DESIGNER, stage)
     resp = client.post(page, {"action": "apply", "template": template.pk}, follow=True)
     assert "now follows" in messages(resp)
     row.refresh_from_db()
-    assert row.layout["elements"][0]["label"] == "Lack of progress"
+    assert row.layout["blocks"][0]["label"] == "Lack of progress"
 
     template.layout = {**template.layout, "chips": []}
     template.source_hash = screen.layout_hash(template.layout)
@@ -259,7 +262,7 @@ def test_a_field_every_stretch_has_is_one_target_for_a_rule_and_a_rule_is_writte
     }
 
 
-def test_an_empty_screen_takes_a_new_section_and_a_chip_for_an_element_type_of_our_own(client):
+def test_an_empty_screen_takes_a_new_group_a_block_in_it_and_a_chip_for_an_element_type(client):
     stage = _run_stage()
     RescueMapFactory(stage=stage, definition=_map_with_two_checkpoints())
     rule_set = rule_set_for(stage)
@@ -267,19 +270,96 @@ def test_an_empty_screen_takes_a_new_section_and_a_chip_for_an_element_type_of_o
     rule_set.save()
     design = opened(client, stage)
     layout = design["bundle"]["screen"]
-    assert layout["chips"] == [] and not any(p["sections"] for p in layout["pages"].values())
+    assert layout["chips"] == [] and layout["blocks"] == [] and layout["groups"] == []
     types = [c for c in design["choices"] if c["group"] == "types"]
     assert types
-    layout["pages"]["scoring"]["sections"].append(
-        {"id": "sec_1", "name": "Section 1", "show": "always"}
+    layout["blocks"].append(
+        {"id": "blk_1", "kind": "checkbox", "label": "Silver", "enter": "checkbox", "link": None}
     )
+    layout["groups"].append(
+        {"id": "grp_1", "label": "Extras", "members": ["blk_1"], "repeat": "once", "show": "always"}
+    )
+    layout["layouts"]["scoring"]["land"].append({"ref": "g:grp_1", "x": 8, "y": 2, "w": 4, "h": 2})
     layout["chips"] = [{"id": "chip_1", "label": types[0]["title"], "link": types[0]["link"]}]
     resp = post_json(client, stage, save_body(design, layout=layout))
     assert resp.status_code == 200
     stored = RescueJudgeScreen.objects.get(stage=stage).layout
-    assert stored["pages"]["scoring"]["sections"][0]["id"] == "sec_1"
+    assert stored["groups"][0]["members"] == ["blk_1"]
     assert stored["chips"][0]["link"] == types[0]["link"]
     assert bundle.build(stage)["map"]["chips"]
+
+
+def test_a_new_question_is_per_round_when_its_block_is_in_a_group_repeated_per_stretch(client):
+    stage = _run_stage()
+    body = save_body(opened(client, stage))
+    body["layout"]["blocks"].append(
+        {
+            "id": "asked",
+            "kind": "yesno",
+            "label": "Asked",
+            "enter": "buttons",
+            "link": {"control": "asked"},
+        }
+    )
+    body["layout"]["groups"].append(
+        {
+            "id": "every",
+            "label": "Every stretch",
+            "members": ["asked"],
+            "repeat": "stretch",
+            "show": "always",
+        }
+    )
+    body["controls"]["asked"] = {"label": "Asked", "kind": "yesno", "per": "run", "when": []}
+    body["controls"]["reached"]["per"] = "run"  # an existing question keeps what it has
+    resp = post_json(client, stage, body)
+    assert resp.status_code == 200, resp.json()
+    controls = rule_set_for(stage).layout["controls"]
+    assert controls["asked"]["per"] == "round" and controls["reached"]["per"] == "round"
+
+
+# --- the arrangement of a page ----------------------------------------------------------------------
+
+
+def test_a_moved_tile_is_saved_and_one_on_top_of_another_is_refused(client):
+    stage = _run_stage()
+    body = save_body(opened(client, stage))
+    tile(body, "f:sc_clock", "phone").update(x=6)  # the free half of the phone's top row
+    assert post_json(client, stage, body).status_code == 200
+    stored = RescueJudgeScreen.objects.get(stage=stage).layout
+    assert stored["layouts"]["scoring"] == body["layout"]["layouts"]["scoring"]
+
+    again = save_body(opened(client, stage))
+    tile(again, "f:sc_clock").update(x=0, y=0)  # on top of the map
+    resp = post_json(client, stage, again)
+    assert resp.status_code == 400 and "overlap" in resp.json()["error"]
+
+
+@pytest.mark.parametrize(
+    "layout", [[], "text", None, {"format": "rcj-judge-screen", "version": 2, "layouts": 5}]
+)
+def test_a_layout_that_is_not_a_screen_is_a_refusal_not_a_crash(client, layout):
+    stage = _run_stage()
+    body = save_body(opened(client, stage), layout=layout)
+    assert post_json(client, stage, body).status_code == 400
+    assert post_json(client, stage, {**body, "action": "preview"}).status_code == 400
+
+
+def test_a_block_placed_on_some_devices_only_is_a_note_in_the_checks(client):
+    stage = _run_stage()
+    body = save_body(opened(client, stage))
+    body["layout"]["layouts"]["scoring"]["phone"] = [
+        t for t in body["layout"]["layouts"]["scoring"]["phone"] if t["ref"] != "g:sc_last"
+    ]
+    preview = post_json(client, stage, {**body, "action": "preview"}).json()
+    notes = [c for c in preview["checks"] if c["sel"] == "grp:sc_last"]
+    assert [c["level"] for c in notes] == ["note"] and "Phone" in notes[0]["text"]
+    assert preview["todos"]["count"] == design_count(stage)
+
+
+def design_count(stage):
+    """The To dos of the stored screen: a Note is not one."""
+    return screen.todos_for(stage).count
 
 
 def test_a_rule_of_a_per_run_question_cannot_change_a_field_of_a_round(client):

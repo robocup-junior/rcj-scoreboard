@@ -1,6 +1,6 @@
 """Saving the judge screen designer's work (spec D107, D108, D111).
 
-The stage's screen (what shows where, labels, links) is the stage's own. A Yes/No question that
+The stage's screen (blocks, groups, their arrangements, labels, links) is the stage's own. A Yes/No question that
 fills nothing is a *control* with rules, and those are the rule set's, shared by every stage on it:
 saving them writes ``RescueRuleSet.layout``, and what changes a score makes a new rule version
 (:func:`rescue.rules.models.version_hash`) the host then re-scores on purpose. The browser is never
@@ -65,14 +65,26 @@ def _actions(raw, what: str) -> list[dict]:
     return out
 
 
-def clean_controls(posted, stored: dict, nodes: dict) -> dict:
+def _per_round(layout: dict) -> set[str]:
+    """The controls whose Yes/No block sits in a group repeated per stretch."""
+    repeated = {m for g in layout["groups"] if g["repeat"] == "stretch" for m in g["members"]}
+    return {
+        b["link"]["control"]
+        for b in layout["blocks"]
+        if b["id"] in repeated and b["link"] and "control" in b["link"]
+    }
+
+
+def clean_controls(posted, stored: dict, nodes: dict, layout: dict) -> dict:
     """The rule set's controls as the designer posted them, cut down to what a browser may set: a
-    new question's label and place (``per``) and every question's label and rules. What the rules
-    own (``fills``, ``closes_later``, an existing control's ``per``) is read from ``stored``.
+    new question's label and every question's label and rules. What the rules own (``fills``,
+    ``closes_later``, an existing control's ``per``) is read from ``stored``; a new question is
+    asked per round when its block sits in a group repeated per stretch (``layout``), else per run.
     Raises :class:`Refused` for a malformed one, a rule the evaluator cannot read, or the removal
     of a control the rules need."""
     if not isinstance(posted, dict) or len(posted) > MAX_CONTROLS:
         raise Refused("The questions of this judge screen are malformed.")
+    per_round = _per_round(layout)
     out = {}
     for cid, raw in posted.items():
         if not isinstance(cid, str) or not CONTROL_ID.fullmatch(cid) or not isinstance(raw, dict):
@@ -84,9 +96,7 @@ def clean_controls(posted, stored: dict, nodes: dict) -> dict:
         if not isinstance(rules, list) or len(rules) > MAX_RULES:
             raise Refused(f"The rules of “{label}” are malformed.")
         old = stored.get(cid)
-        per = old.get("per") if old else raw.get("per")
-        if per not in ("round", "run"):
-            raise Refused(f"“{label}” is neither per round nor per run.")
+        per = old.get("per") if old else ("round" if cid in per_round else "run")
         if per == "run" and any(
             a.get("field")
             for r in rules
@@ -134,22 +144,22 @@ class Draft:
 def read_draft(stage, payload: dict) -> Draft:
     """The posted work as a :class:`Draft`, or :class:`Refused`."""
     targets = screen.targets_for(stage)
-    controls = clean_controls(payload.get("controls"), targets.controls, targets.nodes)
     try:
         layout = screen.read(payload.get("layout"))
     except screen.ScreenFormatError as error:
         raise Refused(str(error)) from error
+    controls = clean_controls(payload.get("controls"), targets.controls, targets.nodes, layout)
     targets.controls = controls
-    for e in layout["elements"]:
-        link = e["link"]
-        if link and targets.what(link) not in screen.FITS.get(e["kind"], ()):
-            raise Refused(f"“{e['label']}” cannot be linked to that.")
-        if link and "control" in link and e["enter"] != "buttons":
+    for b in layout["blocks"]:
+        link = b["link"]
+        if link and not screen.fits(b["kind"], link, targets):
+            raise Refused(f"“{b['label']}” cannot be linked to that.")
+        if link and "control" in link and b["enter"] != "buttons":
             raise Refused(
-                f"“{e['label']}” asks a question with rules, so it needs Yes and No buttons."
+                f"“{b['label']}” asks a question with rules, so it needs Yes and No buttons."
             )
     for c in layout["chips"]:
-        if c["link"] and targets.what(c["link"]) not in ("type", "ticks"):
+        if c["link"] and not screen.fits(None, c["link"], targets):
             raise Refused(f"The map chip “{c['label']}” cannot show that.")
     return Draft(layout, controls)
 
@@ -172,12 +182,13 @@ def kept_controls(stage, rule_set) -> list[str]:
         .exclude(stage=stage)
         .values("stage")
     )
-    used = {
-        key
-        for other in others
-        for e in (other.layout or {}).get("elements", [])
-        for key in (e.get("id"), (e.get("link") or {}).get("control"))
-    }
+    used = set()
+    for other in others:
+        try:
+            blocks = screen.read(other.layout)["blocks"]
+        except screen.ScreenFormatError:
+            continue  # a screen this site cannot read shows nothing
+        used.update(key for b in blocks for key in (b["id"], (b["link"] or {}).get("control")))
     return sorted(used | set(designer_state.builtin_controls(rule_set.definition)))
 
 
@@ -266,15 +277,15 @@ def template_changes(row: RescueJudgeScreen, targets: screen.Targets, limit: int
         return []
     theirs = screen.link(row.template.layout, targets)
     mine = screen.resolved(row, targets)
-    have = {e["id"]: e for e in mine["elements"]}
+    have = {b["id"]: b for b in mine["blocks"]}
     lines = []
-    for e in theirs["elements"]:
-        if e["id"] not in have:
-            lines.append(f"New: {e['label'] or e['id']}")
-        elif have[e["id"]]["label"] != e["label"]:
-            lines.append(f"Renamed: {have[e['id']]['label']} → {e['label']}")
-    ours = {e["id"] for e in theirs["elements"]}
-    lines += [f"Removed: {e['label'] or e['id']}" for e in mine["elements"] if e["id"] not in ours]
+    for b in theirs["blocks"]:
+        if b["id"] not in have:
+            lines.append(f"New: {b['label'] or b['id']}")
+        elif have[b["id"]]["label"] != b["label"]:
+            lines.append(f"Renamed: {have[b['id']]['label']} → {b['label']}")
+    ours = {b["id"] for b in theirs["blocks"]}
+    lines += [f"Removed: {b['label'] or b['id']}" for b in mine["blocks"] if b["id"] not in ours]
     chips = {c["id"] for c in mine["chips"]}
     lines += [f"New map chip: {c['label']}" for c in theirs["chips"] if c["id"] not in chips]
     return lines[:limit] + (["and more"] if len(lines) > limit else [])

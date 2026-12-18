@@ -55,28 +55,29 @@ def test_the_first_visit_loads_the_bundled_templates(admin_client):
 def test_saving_stores_the_layout_and_its_hash(admin_client):
     row = row_of()
     layout = copy.deepcopy(row.layout)
-    layout["elements"][0]["label"] = "Changed on purpose"
+    layout["blocks"][0]["label"] = "Changed on purpose"
 
     response = admin_client.post(edit_url(row), facts(row, layout=layout, notes="Edited"))
 
     row.refresh_from_db()
     assert response.status_code == 302
     assert row.notes == "Edited"
-    assert row.layout["elements"][0]["label"] == "Changed on purpose"
+    assert row.layout["blocks"][0]["label"] == "Changed on purpose"
     assert row.source_hash == screen.layout_hash(row.layout)
 
 
 def test_links_in_a_templates_layout_are_cleared(admin_client):
     row = row_of()
     layout = copy.deepcopy(row.layout)
-    layout["elements"][0]["link"] = {"input": "in_exit"}
+    layout["blocks"][0]["link"] = {"input": "in_exit"}
+    layout["blocks"][1]["origin"] = "stage"  # nothing in a template was added in a stage
     layout["chips"][0]["link"] = {"element_type": "ramp"}
     assert without_links(layout)[1] == 2
 
     admin_client.post(edit_url(row), facts(row, layout=layout))
 
     row.refresh_from_db()
-    assert all(e["link"] is None for e in row.layout["elements"])
+    assert all(b["link"] is None and "origin" not in b for b in row.layout["blocks"])
     assert all(c["link"] is None for c in row.layout["chips"])
 
 
@@ -85,7 +86,8 @@ def test_links_in_a_templates_layout_are_cleared(admin_client):
     [
         ("{not json", "not valid JSON"),
         ('{"format": "other"}', "not in the judge screen format"),
-        ('{"format": "rcj-judge-screen", "version": 2}', "version 2"),
+        ('{"format": "rcj-judge-screen", "version": 3}', "version 3"),
+        ('{"format": "rcj-judge-screen", "version": 2}', "no arrangement"),
     ],
 )
 def test_a_layout_the_site_cannot_read_is_refused_and_nothing_is_saved(

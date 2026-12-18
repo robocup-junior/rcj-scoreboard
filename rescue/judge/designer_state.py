@@ -1,4 +1,4 @@
-"""What the judge screen designer works with: the bundle of a draft, the links an element or chip
+"""What the judge screen designer works with: the bundle of a draft, the links a block or chip
 may take, the targets of a control's rules and the Checks (Must fix, To do, Note). Everything the
 page's script shows comes from here, so the tile, the Rules page's strip and the Checks count the
 same To dos (:func:`rescue.judge.screen.todos`)."""
@@ -6,7 +6,7 @@ same To dos (:func:`rescue.judge.screen.todos`)."""
 from __future__ import annotations
 
 from core.rule_graph.catalogue import list_fields
-from rescue.judge import bundle, screen
+from rescue.judge import bundle, screen, tiles
 from rescue.rules.layout import check as layout_check
 from rescue.rules.layout.starter import starter
 
@@ -14,7 +14,10 @@ NUMBER_FIELDS = ("count", "capped", "number")
 
 
 def link_key(link: dict) -> str:
-    """The same string for the same link whatever the order of its keys (JSON stores them sorted)."""
+    """The same string for the same link whatever the order of its keys (JSON stores them sorted).
+    A link to an element type is that type alone: the input the judge's page adds is not part of it."""
+    if "element_type" in link:
+        link = {"element_type": link["element_type"]}
     return "|".join(link.get(k, "") for k in ("input", "field", "control", "element_type"))
 
 
@@ -25,11 +28,12 @@ def _name(node: dict) -> str:
 def link_choices(targets: screen.Targets) -> list[dict]:
     """Everything a link can point at, each with what it is (:meth:`Targets.what`) and its group:
     ``types`` (element types on the map), ``inputs`` (rule inputs not on the map) or ``controls``.
-    The script offers an element the ones that fit its kind (``screen.FITS``) and a chip the ones
-    that fit a chip."""
+    The script offers a block the ones that fit its kind (``screen.FITS``) and a chip the ones
+    that fit a chip. A ``types`` choice has ``kinds``: the block kinds whose input the type fills
+    fits (a checkbox for a Yes/No input, a counter for a number)."""
     out = []
 
-    def add(link, group, label, note="", title=""):
+    def add(link, group, label, note="", title="", **more):
         if (what := targets.what(link)) is not None:
             out.append(
                 {
@@ -38,8 +42,9 @@ def link_choices(targets: screen.Targets) -> list[dict]:
                     "what": what,
                     "group": group,
                     "label": label,
-                    "title": title or label,  # what a new element made from it is called
+                    "title": title or label,  # what a new block made from it is called
                     "note": note,
+                    **more,
                 }
             )
 
@@ -61,6 +66,11 @@ def link_choices(targets: screen.Targets) -> list[dict]:
             "types",
             doc.get("name") or tid,
             f"fills {_name(fed)}" if fed else "fills nothing",
+            kinds=[
+                kind
+                for kind in ("checkbox", "counter")
+                if screen.fits(kind, {"element_type": tid}, targets)
+            ],
         )
     for cid, control in targets.controls.items():
         add({"control": cid}, "controls", control.get("label") or cid)
@@ -129,16 +139,18 @@ def builtin_controls(definition: dict) -> list[str]:
 
 def checks(layout: dict, targets: screen.Targets) -> list[dict]:
     """Must fix / To do / Note of a linked ``layout`` under ``targets``: ``{level, text, sel}``,
-    ``sel`` the region a click selects (``el:<id>``, ``chip:<id>``, ``np:<input>``) or None."""
+    ``sel`` the region a click selects (``blk:<id>``, ``grp:<id>``, ``chip:<id>``, ``np:<input>``)
+    or None. A tile arrangement the site would refuse never gets here: :func:`screen.read` refuses
+    it first."""
     found = []
-    for e in layout["elements"]:
-        if not e["label"].strip():
-            what = "instruction has no text" if e["kind"] == "text" else "element has no label"
-            found.append({"level": "must", "text": f"An {what}.", "sel": f"el:{e['id']}"})
+    for b in layout["blocks"]:
+        if not b["label"].strip():
+            what = "instruction has no text" if b["kind"] == "text" else "block has no label"
+            found.append({"level": "must", "text": f"An {what}.", "sel": f"blk:{b['id']}"})
     holders = {}
-    for e in layout["elements"]:
-        if e["link"] and "control" in e["link"]:
-            holders.setdefault(e["link"]["control"], e["id"])
+    for b in layout["blocks"]:
+        if b["link"] and "control" in b["link"]:
+            holders.setdefault(b["link"]["control"], b["id"])
     for cid, control in targets.controls.items():
         for p in layout_check.must_fix(
             layout_check._check_controls({"controls": {cid: control}}, targets.nodes)
@@ -147,15 +159,35 @@ def checks(layout: dict, targets: screen.Targets) -> list[dict]:
                 {
                     "level": "must",
                     "text": p.message,
-                    "sel": f"el:{holders[cid]}" if cid in holders else None,
+                    "sel": f"blk:{holders[cid]}" if cid in holders else None,
                 }
             )
     todos = screen.todos(layout, targets)
-    for items, prefix in ((todos.inputs, "np"), (todos.elements, "el"), (todos.chips, "chip")):
+    for items, prefix in ((todos.inputs, "np"), (todos.blocks, "blk"), (todos.chips, "chip")):
         found += [{"level": "todo", "text": t["text"], "sel": f"{prefix}:{t['id']}"} for t in items]
     for p in layout_check._check_controls({"controls": targets.controls}, targets.nodes):
         if p.level == layout_check.NOTE:
             found.append({"level": "note", "text": p.message, "sel": None})
+    for g in layout["groups"]:
+        if not g["members"]:
+            found.append(
+                {
+                    "level": "note",
+                    "text": f"The group {g['label'] or g['id']} has no blocks yet.",
+                    "sel": f"grp:{g['id']}",
+                }
+            )
+    for p in screen.partly_placed(layout):
+        found.append(
+            {
+                "level": "note",
+                "text": (
+                    f"{p['label'] or p['id']} is on the {tiles.PAGE_NAMES[p['page']]} page, "
+                    f"but not for {', '.join(p['missing'])}."
+                ),
+                "sel": f"{p['kind']}:{p['id']}",
+            }
+        )
     return found
 
 
@@ -164,7 +196,7 @@ def todos_json(todos: screen.Todos) -> dict:
         "count": todos.count,
         "sentence": todos.sentence(),
         "inputs": todos.inputs,
-        "elements": todos.elements,
+        "blocks": todos.blocks,
         "chips": todos.chips,
     }
 
