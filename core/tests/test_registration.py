@@ -14,12 +14,13 @@ from django.db.migrations.executor import MigrationExecutor
 from django.urls import reverse
 
 from core.forms.join import REGISTRATION_FIELDS
-from core.mail.models import MailTemplate
-from core.mail.volunteer_texts import ensure_volunteer_texts
+from core.mail.models import MailTemplate, OutboundEmail
+from core.mail.volunteer_texts import ensure_volunteer_texts, volunteer_mail_log
 from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, ApprovalMode, Side
 from core.people.checklist import checklist
 from core.people.cvent_export import HEADERS, cvent_league, person_league
 from core.people.models import Person
+from core.people.registration import mark_registered
 from core.people.registration_models import RegistrationCase
 from core.people.service import give_role
 from core.tests.factories import (
@@ -226,13 +227,16 @@ def test_every_symposium_answer_is_counted(intl, tour):
     assert intl.get(_url(tour)).context["symposium"] == [both, only]
 
 
-def test_marking_registered_sends_the_saved_text_once(intl, intl_user, tour):
+def test_marking_registered_sends_the_saved_text_once(
+    intl, intl_user, tour, django_capture_on_commit_callbacks
+):
     text = ensure_volunteer_texts(tour)[MailTemplate.Purpose.CVENT_REGISTERED]
     text.subject = "In Cvent now"
     text.save()
     person = _accepted(tour, email="reg@example.test", registration_support=True)
 
-    intl.post(_url(tour), {"action": "registered", "person": person.pk})
+    with django_capture_on_commit_callbacks(execute=True):
+        intl.post(_url(tour), {"action": "registered", "person": person.pk})
     again = intl.post(_url(tour), {"action": "registered", "person": person.pk})
 
     assert [str(m) for m in get_messages(again.wsgi_request)][-1] == (
@@ -241,6 +245,53 @@ def test_marking_registered_sends_the_saved_text_once(intl, intl_user, tour):
     case = RegistrationCase.objects.get(person=person)
     assert (case.state, case.registered_by) == (State.REGISTERED, intl_user)
     assert [(m.to, m.subject) for m in mail.outbox] == [(["reg@example.test"], "In Cvent now")]
+
+
+def test_two_clicks_at_once_register_and_send_once(
+    intl_user, tour, django_capture_on_commit_callbacks
+):
+    """Both requests read the case as sent before either saved. The second, once it holds the
+    person's lock, reads the case again and sends nothing."""
+    person = _accepted(tour, email="twice@example.test", registration_support=True)
+    RegistrationCase.objects.create(person=person, state=State.SENT)
+    first, second = (
+        Person.objects.select_related("registration").get(pk=person.pk) for _ in range(2)
+    )
+    outcomes = []
+
+    with django_capture_on_commit_callbacks(execute=True):
+        changed = [mark_registered(copy, intl_user, outcomes.append) for copy in (first, second)]
+
+    assert changed == [True, False]
+    assert outcomes == [True]
+    assert [m.to for m in mail.outbox] == [["twice@example.test"]]
+
+
+def test_a_failed_registered_mail_can_be_sent_again_once(
+    intl, tour, monkeypatch, django_capture_on_commit_callbacks
+):
+    person = _accepted(tour, email="again@example.test", registration_support=True)
+
+    def down(backend, messages):
+        raise OSError("mail server down")
+
+    with monkeypatch.context() as broken, django_capture_on_commit_callbacks(execute=True):
+        broken.setattr("django.core.mail.backends.locmem.EmailBackend.send_messages", down)
+        intl.post(_url(tour), {"action": "registered", "person": person.pk})
+    assert 'value="resend"' in intl.get(_url(tour)).content.decode()
+
+    # The second click finds the first one's mail on its way and sends nothing.
+    with django_capture_on_commit_callbacks(execute=True):
+        intl.post(_url(tour), {"action": "resend", "person": person.pk})
+        intl.post(_url(tour), {"action": "resend", "person": person.pk})
+
+    assert [m.to for m in mail.outbox] == [["again@example.test"]]
+    # Both tries are in the e-mail send log, newest first.
+    assert [m.status for m in volunteer_mail_log(tour)] == [
+        OutboundEmail.Status.SENT,
+        OutboundEmail.Status.ERROR,
+    ]
+    assert 'value="resend"' not in intl.get(_url(tour)).content.decode()
 
 
 def test_only_someone_on_the_list_can_be_marked_registered(intl, tour):
