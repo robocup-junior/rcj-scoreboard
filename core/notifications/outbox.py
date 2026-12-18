@@ -50,6 +50,7 @@ from core.models import (
     Tournament,
     tournament_tz,
 )
+from core.notifications.archive_prompt import prompt_due
 from core.notifications.audience import FollowerPrefs, audience
 from core.notifications.items import all_items
 from core.notifications.render import BaseUrlMissing, absolute_url, apply_rendered, render_delivery
@@ -194,6 +195,17 @@ def _drop_reason(delivery: OutboundEmail, now, *, conf=None, recipients=None, it
     )
     if tournament.is_archived:
         return "Tournament archived."
+    if delivery.kind == Kind.ARCHIVE_PROMPT:
+        if not tournament.memberships.filter(
+            user__is_active=True, user__email=delivery.to_email, role="host"
+        ).exists():
+            return "The recipient no longer hosts this tournament."
+        # A queued prompt still fits if the next pass lands on the revised day 30.
+        if tournament.end_date.isoformat() != delivery.payload["end_date"] and not prompt_due(
+            tournament, now
+        ):
+            return "The tournament end date changed."
+        return ""
     if not _is_notification(delivery) or delivery.kind == Kind.REVIEW_DIGEST:
         # Composed mail follows the host's send, the review digest the reviewer's role: neither
         # follows the schedule notification switches or opt-ins.
@@ -391,6 +403,9 @@ def _send_one(mail: OutboundEmail, connection, now, result: DrainResult) -> None
                     item_key=mail.item_key,
                     reminded_points__start=mail.payload["expires_at"],
                 ).update(reminded_for=None, reminded_points={})
+                fields["dedupe_key"] = None
+            if mail.kind == Kind.ARCHIVE_PROMPT and mail.sent_at is None:
+                # A changed end date or host can make a new prompt due later.
                 fields["dedupe_key"] = None
             _finish(mail, **fields)
         result.dropped += 1
