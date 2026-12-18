@@ -11,7 +11,7 @@ from core.models import JoinLink, TeamContact
 from core.people.join_links import ensure_default_join_links
 from core.people.models import Person
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory, make_applicant
-from tests.helpers import make_caller
+from tests.helpers import decide_data, make_caller
 
 pytestmark = pytest.mark.django_db
 
@@ -103,7 +103,7 @@ def test_requests_are_decided_under_people_with_a_count(client_for, public_t):
     assert "awaiting your review" not in _dash(host, public_t)
     req = Person.objects.get()
     decide = reverse("tournament:application_decide", kwargs={"slug": public_t.slug, "pk": req.pk})
-    response = host.post(decide, {"decision": "decline"})
+    response = host.post(decide, decide_data(req, "decline"))
     assert response.status_code == 302
     assert response.url == reverse(
         "tournament:application_rejection", kwargs={"slug": public_t.slug, "pk": req.pk}

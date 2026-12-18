@@ -47,7 +47,7 @@ from soccer.tests.factories import (
     RefereeFactory,
     StageFactory,
 )
-from tests.helpers import make_caller
+from tests.helpers import decide_data, make_caller
 
 pytestmark = pytest.mark.django_db
 
@@ -713,7 +713,7 @@ def test_deciding_an_approved_person_changes_nothing(client_for, tour, volunteer
 
     response = client_for("host").post(
         reverse("tournament:application_decide", kwargs={"slug": tour.slug, "pk": volunteer.pk}),
-        {"decision": "approve"},
+        decide_data(volunteer, "approve"),
     )
 
     assert response.status_code == 302

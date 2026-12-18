@@ -1,18 +1,19 @@
-"""The Settings tab's volunteer application rules: the approval mode and its hold, the dates the
-volunteers may approve and close on, the draft reminder and whether volunteers get a T-shirt.
-Choosing the international mode turns peer approval (``volunteers_may_decide_requests``) off:
-there the two sides decide. An organizer may turn it on again afterwards. The hold and the
-reminder take at least one hour or day: a zero hold would accept at once, and a zero-day reminder
-would go out on every run."""
+"""Volunteer application settings: approval mode, dates, draft reminders and T-shirts.
+
+Choosing international mode turns peer approval off. An organizer may turn it back on later.
+A hold lasts at least an hour and a reminder waits at least a day. The tournament token
+prevents an older settings page from overwriting another organizer's changes.
+"""
 
 from django import forms
 
+from core.concurrency import TokenFormMixin
 from core.models import Tournament
 from core.people.approval_models import ApprovalMode
 from core.web.widgets import PickList
 
 
-class ApplicationRulesForm(forms.ModelForm):
+class ApplicationRulesForm(TokenFormMixin, forms.ModelForm):
     approval_hold_hours = Tournament._meta.get_field("approval_hold_hours").formfield(min_value=1)
     # Empty still turns the reminder off.
     draft_reminder_days = Tournament._meta.get_field("draft_reminder_days").formfield(min_value=1)
