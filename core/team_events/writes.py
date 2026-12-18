@@ -109,7 +109,7 @@ def _check(tournament, data, *, event=None) -> list[str]:
         errors.append("The calendar item must end after it starts.")
     pitches = list(data.get("fields", ()))
     if any(p.tournament_id != tournament.pk for p in pitches):
-        errors.append("Choose a field of this tournament.")
+        errors.append("Choose a location of this tournament.")
     for name, label in (("leagues", "league"), ("teams", "team")):
         for row in data.get(name, ()):
             owner = row.tournament_id if name == "leagues" else row.league.tournament_id
@@ -184,11 +184,14 @@ def date_warnings(tournament, starts_at, ends_at) -> list[EventWarning]:
 
 
 def table_warnings(data) -> list[EventWarning]:
-    """Several tables: an event rarely spans tables, so say so (asks for the confirmation)."""
+    """Several locations: an item rarely uses more than one, so say so (asks for the confirmation)."""
     count = len(list(data.get("fields", ())))
     if count > 1:
         return [
-            EventWarning(MANY_TABLES, f"Calendar items rarely span fields: this one holds {count}.")
+            EventWarning(
+                MANY_TABLES,
+                f"Calendar items rarely use more than one location: this one holds {count}.",
+            )
         ]
     return []
 
@@ -267,8 +270,6 @@ def save_team_event(
     with transaction.atomic():
         lock_tournament(tournament.pk)
         data = with_audience(tournament, {**data})
-        if location := _new_room(tournament, data):
-            data["fields"] = [*(f for f in data.get("fields", ()) if f != location), location]
         if event is not None:
             event = TeamEvent.objects.get(pk=event.pk, tournament=tournament)
         if errors := _check(tournament, data, event=event):
@@ -282,16 +283,6 @@ def save_team_event(
         if warnings and not confirm:
             raise TeamEventNeedsConfirmation(warnings)
         return _write_event(tournament, data, event, warnings)
-
-
-def _new_room(tournament, data: dict):
-    """Take ``new_room`` (a typed room name) out of ``data``: the location of that name, made a
-    room when there is none yet (``core.fields.locations.room``), or ``None``. Called under the lock,
-    so a write that ends in a warning or an error leaves no room behind."""
-    from core.fields.locations import room
-
-    name = (data.pop("new_room", "") or "").strip()
-    return room(tournament, name) if name else None
 
 
 def _write_event(tournament, data, event, warnings) -> TeamEvent:
@@ -415,14 +406,6 @@ def save_team_events(
     with transaction.atomic():
         lock_tournament(tournament.pk)
         form_data = with_audience(tournament, {**form_data})
-        if location := _new_room(tournament, form_data):
-            items = [
-                {
-                    **item,
-                    "tables": [*(t for t in item.get("tables", []) if t != location), location],
-                }
-                for item in items
-            ]
         datas = []
         for item in items:
             data = {
