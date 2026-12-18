@@ -48,6 +48,9 @@ LEFT_OUT = {
     "rescue.RescueTileDesign": RULES,
     "rescue.RescueStageRules": RULES,
     "rescue.RescueElementType": RULES,
+    "rescue.RescueJudgeScreen": "how the judge app is laid out for a stage; not a result",
+    "rescue.RescueJudgeScreenTemplate": "site library of judge screen layouts, not tournament data",
+    "rescue.RunSignature": "drawn signature images of judge and captain; the run result is exported",
     "rescue.RunPerson": ACCOUNT,
 }
 
