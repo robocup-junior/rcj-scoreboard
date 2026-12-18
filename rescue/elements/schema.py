@@ -11,7 +11,7 @@ One pure module, used by the map format, the library pages and the public builde
      "effects": {"no_entry": false, "ends_stretch": false, "zone_entrance": false, "zone_exit": false},
      "fields": [{"key", "label", "kind": "text" | "number" | "tick" | "choice" | "rings",
                  "show_on_map": false, ...}],
-     "source": "library:cognitive" | "tournament:12" | "builtin" | "", "hash": ""}
+     "source": "library:cognitive" | "stage:12" | "builtin" | "", "hash": ""}
 
 ``link`` names the rule set input a placement feeds (``values``: the field values the type fixes);
 None: a map-only type. ``effects`` are what the algorithms read (:data:`EFFECTS`); a name this site

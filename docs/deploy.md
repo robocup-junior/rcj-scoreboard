@@ -194,6 +194,35 @@ application. Deleting a staff account clears its name from the case without dele
 These database rules are PostgreSQL-only. Do not run mixed releases on SQLite. A rollback cannot
 recall a registration email or a CSV already shared.
 
+## Notes for the tournament export release (#646)
+
+Archive reminders are sent as a new message kind (`OutboundEmail.kind` `archive_prompt`), added by
+core migration `0005_outboundemail_archive_prompt_kind`. Choices are not stored in the database,
+so `migrate` records the migration without changing a table.
+
+Before removing reminder support, pause the notifier and wait for running passes to finish.
+Older workers cannot render `archive_prompt` messages. In `python manage.py shell`, check
+the count, then mark the pending reminders as dropped to keep their delivery history:
+
+```python
+from core.models import OutboundEmail
+
+pending = OutboundEmail.objects.filter(kind="archive_prompt", status__in=["queued", "sending"])
+print(pending.count())
+# After checking the count:
+pending.update(status="dropped", reason="Archive reminder rollback")
+```
+
+Keep migration `0005` on `main`. Deploy the change that disables reminders before restarting
+the notifier. You cannot recall delivered mail or ZIPs that hosts already downloaded.
+
+The tournament ZIP now holds judging: each submitted version of a team's document answers, the
+files and inline images it handed in (under `documents/`), each submitted review with its
+reviewer's name in `reviewers.csv`, and each submitted interview score with its interviewer's name
+in `interviewers.csv` and the team results in `interview-results.csv`. A download can be much
+larger than before. A handed-in file missing from storage is skipped and listed in the ZIP's
+`README.md` instead of failing the download.
+
 ## Notes for the backups release (#644)
 
 A tournament can set the date its five-minute backups start (`Tournament.goes_live_on`). Until the
@@ -579,8 +608,8 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
 ## Notes for the On site release (#722)
 
 Let `manage.py migrate` finish core `0010_onsite` and `0011_archive_diet` before starting
-workers that collect dietary requirements. The web container does this at startup. If `0010`
-already ran, apply `0011` before archiving more tournaments.
+workers that collect dietary requirements. The web container does this at startup. If
+`0010_onsite` already ran, apply `0011_archive_diet` before archiving more tournaments.
 
 When a host archives a tournament from the Archive page or Django admin, the database clears
 any dietary choices and notes that an older worker missed. Volunteers who ticked "Retain my
@@ -719,15 +748,14 @@ In addition to Django request counts and latencies, use these PromQL queries.
   tournament's volunteers get a T-shirt. Sent answers stay in the outbox with the kind
   `enquiry`, a value the old code does not list.
 
-  The old code also runs while `0008`'s tables exist: during this release's deploy, from the
-  new container's migrate until every container runs the new code, and in the revert's deploy,
-  before the drop. Inserts still work, since `tshirts_enabled` has a database default, but some
-  deletes fail. Django carries out `on_delete` itself, and the old code does not know the
-  enquiry tables that point at tournaments, people and user accounts. In that window, deleting
-  a tournament with an enquiry or a mailbox, deleting or retracting an application whose person
-  has an enquiry, or deleting a user account that asked, was assigned or wrote a message fails
-  on the database's foreign key, the page shows an error and the delete is rolled back. Repeat
-  it after the deploy.
+  Apply `core.0009_enquiry_delete_actions` before accepting enquiries. If you already have
+  enquiries on `0008`, pause deletes on older workers until `0009` finishes. PostgreSQL
+  then handles deletes even for workers that do not know about the enquiry tables.
+  The database supplies the default for `tshirts_enabled`. Deleting a person
+  removes their enquiries and messages. Deleting a tournament also removes its mailbox
+  settings and all its enquiries, including those from unknown senders. Deleting a user
+  account or an outbox entry clears the links to it without deleting the conversation.
+  On SQLite, stop older workers before accepting enquiries.
 
   Remove the fetch cron entry and `ENQUIRY_MAILBOXES`, then restart the notification worker.
   A rollback cannot recall sent mail or restore IMAP flags.
@@ -751,6 +779,11 @@ In addition to Django request counts and latencies, use these PromQL queries.
   omitted. Delivery is at-least-once: a crash between the SMTP send and the status update
   can resend one message. Notification mail is tracked (sent, opened, link clicked) like
   composed mail, and the mail says so; see `docs/data-protection.md`.
+- **Archive reminders** use the same notifier. On day 30 after the tournament
+  ends in its local time zone, a pass queues a reminder for each active host
+  with email. It links to the archive confirmation page. Hosts decide whether
+  to archive. Run the notifier daily or more often. If it misses that whole
+  day, it skips the reminder to avoid emailing past hosts on rollout.
 - **Database** lives in the `postgres_data` volume. Install the [backup cron
   schedule](runbook-restore.md) on the Docker host for nightly dumps and optional
   five-minute copies during tournaments. The stack mounts `backup_data` at `/backups`.

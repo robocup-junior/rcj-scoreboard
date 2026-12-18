@@ -23,6 +23,11 @@
 - docs/ARCHITECTURE.md says where code lives. Put a new module in its domain's package, not at the top level of an app.
 - A source file is at most 1,000 lines. Run `scripts/check_file_size.py` yourself; CI runs it only at night.
 
+## Data model changes
+
+- A data model change (a new model with a foreign key path to a tournament, or a new, renamed or removed field of an exported model) updates the tournament export in the same change: export the model or field in `_FIELDS` in `core/setup/tournament_export.py`, or list it in `_LEFT_OUT` next to it with a reason. Soccer and Rescue models use `FIELDS` and `LEFT_OUT` in their own `tournament_export.py`.
+- `test_every_tournament_model_is_exported_or_left_out` and `test_every_field_of_an_exported_model_is_exported_or_left_out` (`core/tests/test_tournament_export.py`) fail until you do.
+
 ## Migrations
 
 - Every merge to `main` redeploys production, and `scripts/start-web.sh` runs `migrate` when the container starts, so a model change gets a new migration (`uv run python manage.py makemigrations`). Never edit, fold or delete a migration that is on `main`, and do not put a model change into `0001_initial` instead of a new migration.

@@ -31,7 +31,7 @@ from core.views import join as join_views
 from core.views.join import JoinView, join_link_context
 from soccer.models import Referee
 from soccer.tests.factories import RefereeFactory
-from tests.helpers import get_home, give_permission, held_keys, link_keys, roles
+from tests.helpers import decide_data, get_home, give_permission, held_keys, link_keys, roles
 
 pytestmark = pytest.mark.django_db
 
@@ -524,7 +524,7 @@ class TestJoinThroughALink:
                 "tournament:application_decide",
                 kwargs={"slug": tournament.slug, "pk": req.pk},
             ),
-            {"decision": "approve"},
+            decide_data(req, "approve"),
         )
         assert held_keys(tournament, joiner) == {"soccer.inspector"}
         assert Referee.objects.filter(tournament=tournament, person__user=joiner).exists()
@@ -550,7 +550,7 @@ class TestJoinThroughALink:
                 "tournament:application_decide",
                 kwargs={"slug": tournament.slug, "pk": req.pk},
             ),
-            {"decision": "approve"},
+            decide_data(req, "approve"),
         )
         req.refresh_from_db()
         assert req.status == Person.Status.APPROVED
@@ -739,7 +739,7 @@ class TestCanVersusWant:
                 "tournament:application_decide",
                 kwargs={"slug": tournament.slug, "pk": req.pk},
             ),
-            {"decision": "approve"},
+            decide_data(req, "approve"),
         )
         rows = {
             e.league.abbrev: e.wants

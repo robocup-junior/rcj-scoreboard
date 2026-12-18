@@ -409,7 +409,13 @@ def test_a_skipped_notice_stays_due_and_says_why_and_whom_it_asks(tournament, ho
     assert notice.notice_state == "pending"
 
     host_client.post(
-        editor, {"action": "skip", "skip_note": "Ask the venue first", "skip_asked": soccer.pk}
+        editor,
+        {
+            "action": "skip",
+            "skip_note": "Ask the venue first",
+            "skip_asked": soccer.pk,
+            "notice": notice.pk,
+        },
     )
 
     notice.refresh_from_db()
