@@ -1,6 +1,7 @@
-"""The element library: the site rows, a tournament's copies, the type form, what a map embeds and
+"""The element library: the site rows, a stage's own types, the type form, what a map embeds and
 how it is updated, and the re-score step that updates a locked map's types."""
 
+import importlib
 import json
 
 import pytest
@@ -18,11 +19,13 @@ from rescue.maps import format as map_format
 from rescue.models import RescueElementType, RescueRun
 from rescue.rules import library as rule_library
 from rescue.rules import rescore
+from rescue.rules.models import RescueStageRules
 from rescue.rules.service import compute_from_inputs
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from rescue.tests.line_map_helpers import line_doc
 from rescue.tests.rules_helpers import host_client, stage_url
 from rescue.tests.views_helpers import _run_stage
+from tests.helpers import emptied_filter_bar
 
 pytestmark = pytest.mark.django_db
 
@@ -39,8 +42,8 @@ def site(**changes):
     return row
 
 
-def mine(tournament, league="line"):
-    return RescueElementType.objects.filter(tournament=tournament, league=league)
+def mine(stage, league="line"):
+    return RescueElementType.objects.filter(stage=stage, league=league)
 
 
 def changed(row, **changes):
@@ -87,44 +90,52 @@ def test_a_copy_in_the_library_gets_its_own_id_and_name():
     assert library.copy_in_library(row).name == "Copy of Gate (2)"
 
 
-# --- a tournament's copies --------------------------------------------------------------------
+# --- a stage's types ---------------------------------------------------------------------------
 
 
-def test_a_new_stage_gives_its_tournament_a_copy_of_every_group_of_its_league_once():
+def test_a_new_stage_gets_a_copy_of_every_group_of_its_league_once_and_keeps_its_own():
     stage = _run_stage()
     tournament = stage.league.tournament
-    line = list(mine(tournament))
+    line = list(mine(stage))
     assert {r.group for r in line} == {"Line common"}
-    assert all(r.source and r.source.tournament_id is None for r in line)
-    assert not mine(tournament, "maze").exists()
-    _run_stage(tournament, stage_type=RESCUE_STAGE_TYPE_MAZE, league=stage.league)
-    assert mine(tournament, "maze").count() == len(seed_types("maze"))
-    assert copies.provision(tournament, "maze") == 0  # a tournament that has some keeps them
-    mine(tournament).filter(name="Seesaw").delete()
+    assert all(r.source and r.source.stage_id is None for r in line)
+    (entry,) = LogEntry.objects.filter(changes__has_key="element types", object_pk__isnull=False)[
+        :1
+    ]
+    assert entry.changes["element types"][1].endswith(
+        "copied from the site library when the stage was made"
+    )
+    assert not mine(stage, "maze").exists()
+    maze = _run_stage(tournament, stage_type=RESCUE_STAGE_TYPE_MAZE, league=stage.league)
+    assert mine(maze, "maze").count() == len(seed_types("maze"))
+    sibling = _run_stage(tournament, league=stage.league)
+    assert mine(sibling).count() == len(line)  # a stage of the same league has its own set
+    assert copies.provision(stage) == 0  # a stage that has some keeps them
+    mine(stage).filter(name="Seesaw").delete()
     stage.save()  # saving a stage again never brings back what the host deleted
-    assert not mine(tournament).filter(name="Seesaw").exists()
+    assert not mine(stage).filter(name="Seesaw").exists()
+    assert mine(sibling).filter(name="Seesaw").exists()
 
 
 def test_copying_a_group_copies_only_what_is_missing_and_never_clashes_names_or_ids():
-    tournament = _run_stage().league.tournament
-    row = mine(tournament).get(name="Ramp")
+    stage = _run_stage()
+    row = mine(stage).get(name="Ramp")
     row.delete()
     # the library gained a type of the same id; the host has a type of the same name
     other = site(id="ramp", name="Steep ramp", group="Line common")
-    changed(mine(tournament).get(name="Seesaw"), name="Ramp")
-    made = copies.copy_group(tournament, "line", "Line common")
+    changed(mine(stage).get(name="Seesaw"), name="Ramp")
+    made = copies.copy_group(stage, "Line common")
     assert [(r.name, r.document["id"]) for r in made] == [
         ("Ramp (2)", "ramp"),
         ("Steep ramp", "ramp-2"),
     ]
-    assert copies.copy_group(tournament, "line", "Line common") == []
-    assert other.pk in {r.source_id for r in mine(tournament)}
+    assert copies.copy_group(stage, "Line common") == []
+    assert other.pk in {r.source_id for r in mine(stage)}
 
 
 def test_update_from_library_replaces_the_copy_keeps_its_id_and_changes_no_map():
     stage = _run_stage()
-    tournament = stage.league.tournament
-    copy = mine(tournament).get(name="Ramp")
+    copy = mine(stage).get(name="Ramp")
     doc = embed.embed(line_doc(["h* h"]), [embed.embedded(copy)])
     source = copy.source
     changed(source, colour="#123456", name="Ramp up")
@@ -135,7 +146,7 @@ def test_update_from_library_replaces_the_copy_keeps_its_id_and_changes_no_map()
         "ramp",
     )
     assert [t["colour"] for t in doc["types"] if t["id"] == "ramp"] == ["#e8710a"]
-    own = RescueElementType(tournament=tournament, league="line")
+    own = RescueElementType(stage=stage, league="line")
     own.set_document(
         validate_type({"id": "own", "name": "Own", "league": "line", "placement": "icon"})
     )
@@ -143,15 +154,54 @@ def test_update_from_library_replaces_the_copy_keeps_its_id_and_changes_no_map()
         copies.update_from_library(own)
 
 
-def test_the_picker_offers_the_tournaments_copies_by_group_as_a_map_embeds_them():
+def test_the_migration_hash_is_the_schemas_content_hash():
+    """Migration 0005 freezes ``content_hash`` so it needs no schema check; they must agree."""
+    migration = importlib.import_module("rescue.migrations.0005_stage_element_types")
+    for league in ("line", "maze"):
+        for doc in seed_types(league).values():
+            assert migration.content_hash(doc) == content_hash(doc)
+
+
+def test_the_update_adds_missing_types_and_updates_unchanged_copies_but_keeps_those_changed_here():
+    stage = _run_stage()
+    other = _run_stage(stage.league.tournament, league=stage.league)
+    ramp, seesaw = (mine(stage).get(name=n) for n in ("Ramp", "Seesaw"))
+    site()  # the library gained a Gate this stage has no copy of
+    assert not (copies.changed_here(ramp) or copies.library_newer(ramp))
+    changed(seesaw, colour="#111111")
+    seesaw.edited = True  # edited here
+    seesaw.save()
+    assert copies.changed_here(seesaw) and not copies.library_newer(seesaw)
+    for source in (ramp.source, seesaw.source):
+        changed(source, colour="#222222")  # the library moves on
+    assert copies.library_newer(ramp) and copies.library_newer(seesaw)
+    plan = copies.plan(stage)
+    assert (
+        [r.name for r in plan.add],
+        [r.name for r in plan.refresh],
+        [r.name for r in plan.kept],
+    ) == (["Gate"], ["Ramp"], ["Seesaw"])
+    assert not copies.plan(stage, {"Elsewhere"})  # only the groups asked for
+    assert [r.name for r in copies.plan(stage, {"Mine"}).add] == ["Gate"]
+    assert not copies.plan(stage, {"Mine"}).refresh
+    copies.apply(stage)
+    ramp.refresh_from_db()
+    seesaw.refresh_from_db()
+    assert ramp.document["colour"] == "#222222" and not copies.library_newer(ramp)
+    assert seesaw.document["colour"] == "#111111" and copies.changed_here(seesaw)
+    assert mine(stage).filter(name="Gate").exists()
+    assert mine(other).get(name="Ramp").document["colour"] != "#222222"  # other stages keep theirs
+
+
+def test_the_picker_offers_the_stages_types_by_group_as_a_map_embeds_them():
     stage = _run_stage()
     offered = library.types_for_stage(stage)
     assert {t["id"] for t in offered["embedded_defaults"]} == {"floor_change"}
     (group,) = offered["library"]
     assert group["group"] == "Line common"
     ramp = next(t for t in group["types"] if t["id"] == "ramp")
-    row = mine(stage.league.tournament).get(name="Ramp")
-    assert ramp["source"] == f"tournament:{row.pk}" and ramp["hash"]
+    row = mine(stage).get(name="Ramp")
+    assert ramp["source"] == f"stage:{row.pk}" and ramp["hash"]
     embedded = embed.embed(line_doc(["h* h"]), [ramp])["types"]
     assert next(t for t in embedded if t["id"] == "ramp")["source"] == ramp["source"]
 
@@ -174,13 +224,13 @@ def test_embedding_stamps_the_source_and_hash_and_refuses_built_ins_and_the_othe
 
 def test_a_map_lists_the_types_whose_source_changed_and_takes_them_unless_it_is_locked():
     source = {**seed_types("line")["ramp"]}
-    doc = embed.embed(line_doc(["h* h"]), [{**source, "source": "tournament:1"}])
-    assert embed.diff_embedded(doc, {"tournament:1": source}) == []
+    doc = embed.embed(line_doc(["h* h"]), [{**source, "source": "stage:1"}])
+    assert embed.diff_embedded(doc, {"stage:1": source}) == []
     new = validate_type(
         {**source, "colour": "#000000", "link": None, "effects": {"ends_stretch": True}}
     )
-    (diff,) = embed.diff_embedded(doc, {"tournament:1": new})
-    assert (diff["id"], diff["source"]) == ("ramp", "tournament:1")
+    (diff,) = embed.diff_embedded(doc, {"stage:1": new})
+    assert (diff["id"], diff["source"]) == ("ramp", "stage:1")
     assert diff["changes"] == [
         "Colour: #e8710a → #000000.",
         "Link: in_ramp → not linked.",
@@ -191,24 +241,25 @@ def test_a_map_lists_the_types_whose_source_changed_and_takes_them_unless_it_is_
     got = next(t for t in updated["types"] if t["id"] == "ramp")
     assert (got["colour"], got["source"], got["hash"]) == (
         "#000000",
-        "tournament:1",
+        "stage:1",
         content_hash(new),
     )
-    assert embed.diff_embedded(updated, {"tournament:1": new}) == []
+    assert embed.diff_embedded(updated, {"stage:1": new}) == []
     with pytest.raises(embed.MapLocked):
         embed.update_embedded(doc, "ramp", new, locked=True)
     with pytest.raises(ValueError, match="no type nope"):
         embed.update_embedded(doc, "nope", new)
 
 
-def test_a_file_cannot_make_a_map_read_another_tournaments_types():
-    mine_, theirs = _run_stage().league.tournament, _run_stage().league.tournament
+def test_a_file_cannot_make_a_map_read_another_stages_types():
+    mine_ = _run_stage()
+    theirs = _run_stage(mine_.league.tournament, league=mine_.league)
     secret = mine(theirs).get(name="Ramp")
     doc = embed.embed(
-        line_doc(["h* h"]), [{**embed.embedded(secret), "source": f"tournament:{secret.pk}"}]
+        line_doc(["h* h"]), [{**embed.embedded(secret), "source": f"stage:{secret.pk}"}]
     )
     assert embed.sources_of(doc, mine_) == {}
-    assert list(embed.sources_of(doc, theirs)) == [f"tournament:{secret.pk}"]
+    assert list(embed.sources_of(doc, theirs)) == [f"stage:{secret.pk}"]
 
 
 # --- the type form -----------------------------------------------------------------------------
@@ -219,8 +270,8 @@ def form_for(row, **data):
     return ElementTypeForm(row, {**base, **data})
 
 
-def new_row(tournament=None):
-    return RescueElementType(tournament=tournament, league="line")
+def new_row(stage=None):
+    return RescueElementType(stage=stage, league="line")
 
 
 def test_the_form_builds_the_type_with_icon_effects_link_values_and_hand_fields():
@@ -430,13 +481,24 @@ def test_the_site_page_loads_the_bundled_types_makes_a_new_one_copies_and_delete
     )
 
 
-def test_a_host_copies_edits_updates_and_deletes_types_and_the_edits_are_audited(client):
+def test_a_host_copies_edits_updates_and_deletes_a_stages_types_and_other_stages_keep_theirs(
+    client,
+):
     stage = _run_stage()
     tournament = stage.league.tournament
+    other = _run_stage(tournament, league=stage.league)
     host_client(client, tournament)
-    page = stage_url("rescue:stage_element_types", stage)
-    copy = mine(tournament).get(name="Ramp")
-    assert client.get(page).status_code == 200
+    map_ = RescueMapFactory(stage=stage)
+    page = stage_url("rescue:stage_map_element_types", stage, map_pk=map_.pk)
+    copy = mine(stage).get(name="Ramp")
+    untouched = list(mine(other).values_list("name", "document"))
+    response = client.get(page)
+    assert response.status_code == 200 and response.context["builder_tabs"][2]["active"]
+    assert [t["label"] for t in response.context["builder_tabs"]] == [
+        "Map",
+        "Tile set",
+        "Element types",
+    ]
     changed(copy.source, colour="#123456")
     client.post(page, {"action": "update", "type": copy.pk})
     copy.refresh_from_db()
@@ -445,21 +507,103 @@ def test_a_host_copies_edits_updates_and_deletes_types_and_the_edits_are_audited
         content_type__model="rescueelementtype", object_pk=str(copy.pk)
     )
     assert update.latest("timestamp").additional_data["tournament_id"] == tournament.pk
-    edit = stage_url("rescue:stage_element_type_edit", stage, element=copy.pk)
+    edit = stage_url("rescue:stage_map_element_type_edit", stage, map_pk=map_.pk, element=copy.pk)
     form = {"name": "Ramp", "group": "Line common", "placement": "icon", "colour": "#000000"}
     assert client.post(edit, form).status_code == 302
     copy.refresh_from_db()
-    assert copy.document["colour"] == "#000000" and copy.source_id
+    assert copy.document["colour"] == "#000000" and copy.source_id and copies.changed_here(copy)
     client.post(page, {"action": "copy", "type": copy.pk})
-    (again,) = mine(tournament).filter(name="Ramp (2)", source=copy.source)
+    (again,) = mine(stage).filter(name="Ramp (2)")
+    assert again.source is None
     for gone in (again, copy):
         client.post(page, {"action": "delete", "type": gone.pk})
-    assert not mine(tournament).filter(name__startswith="Ramp").exists()
+    assert not mine(stage).filter(name__startswith="Ramp").exists()
     client.post(page, {"action": "copy_group", "group": "Line common"})
-    assert mine(tournament).filter(name="Ramp", source=copy.source).count() == 1
-    new = stage_url("rescue:stage_element_type_new", stage)
+    assert mine(stage).filter(name="Ramp", source=copy.source).count() == 1
+    new = stage_url("rescue:stage_map_element_type_new", stage, map_pk=map_.pk)
     assert client.post(new, {**form, "name": "Cone", "group": "Mine"}).status_code == 302
-    assert mine(tournament).get(name="Cone").source is None
+    assert mine(stage).get(name="Cone").source is None
+    assert list(mine(other).values_list("name", "document")) == untouched
+    other_map = RescueMapFactory(stage=other)
+    foreign = stage_url(
+        "rescue:stage_map_element_type_edit", other, map_pk=other_map.pk, element=copy.pk
+    )
+    assert client.get(foreign).status_code == 404  # a type of another stage is not this stage's
+    before = list(mine(stage).values_list("pk", "document"))
+    edit_here = stage_url(
+        "rescue:stage_map_element_type_edit",
+        stage,
+        map_pk=other_map.pk,
+        element=mine(stage).first().pk,
+    )
+    assert client.post(edit_here, {**form, "colour": "#999999"}).status_code == 404
+    assert (
+        client.post(
+            stage_url("rescue:stage_map_element_type_new", stage, map_pk=other_map.pk),
+            {**form, "name": "Sneaky", "group": "Mine"},
+        ).status_code
+        == 404
+    )  # a map of another stage: nothing is written
+    assert list(mine(stage).values_list("pk", "document")) == before
+
+
+def test_the_sync_posted_for_a_group_adds_and_refreshes_there_and_the_page_says_so_first(client):
+    stage = _run_stage()
+    host_client(client, stage.league.tournament)
+    map_ = RescueMapFactory(stage=stage)
+    page = stage_url("rescue:stage_map_element_types", stage, map_pk=map_.pk)
+    changed(mine(stage).get(name="Ramp").source, colour="#222222")  # the library moves on
+    site(group="Mine")  # and gains a type
+    other = site(id="elsewhere", name="Elsewhere", group="Other")
+    text = client.get(page, {"group": "Mine"}).context["plan_text"]
+    assert "1 new type" in text and "newer version" not in text
+    text = client.get(page).context["plan_text"]  # a plain visit keeps the saved filter: Mine
+    assert "1 new type" in text
+    other_stage = _run_stage(stage.league.tournament, league=stage.league)
+    other_map = RescueMapFactory(stage=other_stage)
+    seen = client.get(stage_url("rescue:stage_map_element_types", other_stage, map_pk=other_map.pk))
+    assert "every group" in seen.context["plan_text"]  # a pick is the stage's own
+    client.post(page, {"action": "sync", "group": "Mine"})
+    assert mine(stage).filter(name="Gate").exists()
+    assert not mine(stage).filter(source=other).exists()  # Other was not asked for
+    assert mine(stage).get(name="Ramp").document["colour"] != "#222222"  # nor Line common
+    per_type = LogEntry.objects.filter(content_type__model="rescueelementtype")
+    summaries = LogEntry.objects.filter(changes__has_key="element types")
+    types_before, summaries_before = per_type.count(), summaries.count()
+    client.post(page, {"action": "sync", "group": "Line common"})
+    assert mine(stage).get(name="Ramp").document["colour"] == "#222222"
+    assert summaries.count() == summaries_before + 1  # one entry per sync, not one per type
+    assert per_type.count() == types_before
+    done = client.post(page, {"action": "sync", "group": "Line common"}, follow=True)
+    assert "match the site library" in str(
+        list(done.context["messages"])[-1]
+    )  # the earlier posts left theirs
+    assert summaries.count() == summaries_before + 1  # nothing to do, nothing written
+    # a stage with no rules row has no entry to carry a summary: its types are logged one by one
+    RescueStageRules.objects.filter(stage=stage).delete()
+    changed(mine(stage).get(name="Ramp").source, colour="#555555")
+    types_before = per_type.count()
+    client.post(page, {"action": "sync", "group": "Line common"})
+    assert mine(stage).get(name="Ramp").document["colour"] == "#555555"
+    assert per_type.count() > types_before
+    assert "match the site library" in client.get(page, {"group": "Mine"}).context["plan_text"]
+    # only a copy changed here differs: nothing to do, and the page does not say it matches
+    ramp = mine(stage).get(name="Ramp")
+    changed(ramp, colour="#333333")
+    ramp.edited = True
+    ramp.save()
+    changed(ramp.source, colour="#444444")
+    text = client.get(page, {"group": "Line common"}).context["plan_text"]
+    assert text == "Ramp was changed here and keeps the edits."
+
+
+def test_a_maze_builder_has_a_map_and_an_element_types_tab_only(client):
+    stage = _run_stage(stage_type=RESCUE_STAGE_TYPE_MAZE)
+    host_client(client, stage.league.tournament)
+    map_ = RescueMapFactory(stage=stage)
+    for name in ("rescue:stage_map_element_types", "rescue:stage_map_editor"):
+        tabs = client.get(stage_url(name, stage, map_pk=map_.pk)).context["builder_tabs"]
+        assert [t["label"] for t in tabs] == ["Map", "Element types"]
 
 
 # --- re-scoring a locked map's types ----------------------------------------------------------
@@ -467,7 +611,7 @@ def test_a_host_copies_edits_updates_and_deletes_types_and_the_edits_are_audited
 
 def _locked_map_with_a_gate_that_does_not_end_a_stretch(stage):
     """A Line map embedding the host's ``Gate`` (no effect) on tiles 1 and 3, one judged run."""
-    gate = RescueElementType(tournament=stage.league.tournament)
+    gate = RescueElementType(stage=stage)
     gate.set_document(
         validate_type({"id": "gate", "name": "Gate", "league": "line", "placement": "icon"})
     )
@@ -539,3 +683,28 @@ def test_ticking_no_map_leaves_its_types_alone_and_scores_the_run_on_the_stored_
     assert (
         map_format.read(map_.definition)["types"][-1]["effects"]["ends_stretch"] is False
     )  # in memory only
+
+
+def test_the_site_page_keeps_working_with_its_league_filter_set_and_restores_it(admin_client):
+    page = reverse("rescue_elements:library")
+    admin_client.post(page, {"action": "load"})
+    for query in ({"league": "maze"}, {}):  # the plain second visit restores the saved filter
+        response = admin_client.get(page, query)
+        assert response.status_code == 200
+        assert response.context["entries"]
+        assert {e["row"].league for e in response.context["entries"]} == {"maze"}
+        assert "Rescue Maze" in str(response.context["chips"])
+    # Unticking the last box sends the bar's form with no box ticked.
+    emptied = emptied_filter_bar(response)
+    response = admin_client.get(page, emptied)
+    assert {e["row"].league for e in response.context["entries"]} == {"line", "maze"}
+    assert {e["row"].league for e in admin_client.get(page).context["entries"]} == {"line", "maze"}
+    # A ticked group rides beside those empty inputs; a type with no group stays out of it.
+    new = reverse("rescue_elements:library_new", kwargs={"league": "maze"})
+    data = {"name": "Loose", "group": "", "placement": "icon", "colour": "#2563eb"}
+    assert admin_client.post(new, data).status_code == 302
+    ticked = admin_client.get(page, {**emptied, "group": ["", "Maze common"]})
+    assert {e["row"].group for e in ticked.context["entries"]} == {"Maze common"}
+    no_group = next(v for v, text in ticked.context["group_choices"] if text == "No group")
+    ticked = admin_client.get(page, {**emptied, "group": ["", no_group]})
+    assert [e["row"].name for e in ticked.context["entries"]] == ["Loose"]
