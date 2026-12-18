@@ -244,6 +244,10 @@ def plan(
     if action == A.VETO:
         if status not in (S.APPLIED, S.HELD):
             raise Refused(DECIDED)
+        # A hold that has run out is accepted by the next hold check (``expire_holds``), which
+        # may come minutes later; until then it is too late to veto it.
+        if status == S.HELD and person.hold_until is not None and now >= person.hold_until:
+            raise Refused("The hold has run out, so the application is accepted: too late to veto.")
         side = _pick((sides - {held}) or sides) if international else ""
         return to(S.DECLINED, held, side, side=side)
 
