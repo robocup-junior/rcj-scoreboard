@@ -48,7 +48,7 @@
             {% if scope %}
               <a class="btn btn-sm btn-outline-secondary" href="{{ e.edit_url }}">Edit</a>
               {% if not archived %}
-              {% if e.row.source_id %}
+              {% if e.changed or e.newer %}
               <form method="post" class="d-inline" data-confirm="Replace {{ e.row.name }} with the library's current type?{% if e.changed %} It was changed here; its edits are lost.{% endif %} Maps are not changed." data-confirm-label="Update from library">{% csrf_token %}
                 <input type="hidden" name="action" value="update"><input type="hidden" name="type" value="{{ e.row.pk }}">
                 <button type="submit" class="btn btn-sm btn-outline-secondary">Update from library</button>

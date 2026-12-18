@@ -548,16 +548,20 @@ def test_the_sync_posted_for_a_group_adds_and_refreshes_there_and_the_page_says_
     site(group="Mine")  # and gains a type
     other = site(id="elsewhere", name="Elsewhere", group="Other")
     text = client.get(page, {"group": "Mine"}).context["plan_text"]
-    assert "add 1 missing type" in text and "up to date" not in text
+    assert "1 new type" in text and "newer version" not in text
     text = client.get(page).context["plan_text"]  # a plain visit keeps the saved filter: Mine
-    assert "add 1 missing type" in text
+    assert "1 new type" in text
+    other_stage = _run_stage(stage.league.tournament, league=stage.league)
+    other_map = RescueMapFactory(stage=other_stage)
+    seen = client.get(stage_url("rescue:stage_map_element_types", other_stage, map_pk=other_map.pk))
+    assert "every group" in seen.context["plan_text"]  # a pick is the stage's own
     client.post(page, {"action": "sync", "group": "Mine"})
     assert mine(stage).filter(name="Gate").exists()
     assert not mine(stage).filter(source=other).exists()  # Other was not asked for
     assert mine(stage).get(name="Ramp").document["colour"] != "#222222"  # nor Line common
     client.post(page, {"action": "sync", "group": "Line common"})
     assert mine(stage).get(name="Ramp").document["colour"] == "#222222"
-    assert "matches the site library" in client.get(page, {"group": "Mine"}).context["plan_text"]
+    assert "match the site library" in client.get(page, {"group": "Mine"}).context["plan_text"]
     # only a copy changed here differs: nothing to do, and the page does not say it matches
     ramp = mine(stage).get(name="Ramp")
     changed(ramp, colour="#333333")

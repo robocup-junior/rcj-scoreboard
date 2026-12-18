@@ -100,19 +100,17 @@ class Plan:
 
 
 def plan(stage, groups=None) -> Plan:
-    """The plan for ``stage`` over the library's ``groups`` (a collection of group names; ``None``:
-    every group)."""
+    """The plan for ``stage`` over the library's ``groups`` (a collection of group names, filtered by
+    :meth:`Plan.only`; ``None``: every group)."""
     have = {r.source_id: r for r in rows(stage) if r.source_id}
     found = Plan()
     for site in library.site_rows(stage.stage_type):
-        if groups is not None and site.group not in groups:
-            continue
         copy = have.get(site.pk)
         if copy is None:
             found.add.append(site)
         elif library_newer(copy):
             (found.kept if changed_here(copy) else found.refresh).append(copy)
-    return found
+    return found.only(groups)
 
 
 @transaction.atomic

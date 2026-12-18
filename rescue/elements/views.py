@@ -20,7 +20,7 @@ from core.archive_views import TournamentLockedPostMixin
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
 from core.roles import Cap
 from core.shorturl import SiteAdminRequiredMixin
-from core.web.library_copy import LibraryCopyView
+from core.web.library_copy import LibraryCopyView, update_plan_text
 from core.web.saved_filters import (
     FilterSpec,
     filter_bar_context,
@@ -34,7 +34,7 @@ from rescue.maps.tile_library import stage_tiles
 from rescue.models import RescueElementType, RescueMap
 from rescue.views.guards import _is_maze_stage, _require_map_stage, _require_rescue_stage
 
-SITE_KEY, TOURNAMENT_KEY = "rescue_elements_site", "rescue_elements"
+SITE_KEY = "rescue_elements_site"
 LEAGUES = dict(RescueElementType.League.choices)
 
 
@@ -247,24 +247,6 @@ def _picked(groups) -> str:
     return ", ".join(g or "no group" for g in groups) if groups else "every group"
 
 
-def _plan_sentence(plan: copies.Plan, picked) -> str:
-    """What "Update from the site library" will do, said before it does it."""
-    parts = []
-    if plan.add:
-        parts.append(f"add {len(plan.add)} missing type{'s' if len(plan.add) != 1 else ''}")
-    if plan.refresh:
-        n = len(plan.refresh)
-        parts.append(f"bring {n} unchanged cop{'ies' if n != 1 else 'y'} up to date")
-    text = f"For {_picked(picked)} it will {' and '.join(parts)}." if parts else ""
-    if plan.kept:
-        names = ", ".join(r.name for r in plan.kept)
-        text += (" " if text else "") + (
-            f"{names} {'were' if len(plan.kept) > 1 else 'was'} changed here"
-            f" and keep{'' if len(plan.kept) > 1 else 's'} the edits."
-        )
-    return text or f"This stage matches the site library for {_picked(picked)}."
-
-
 class StageElementMixin(TournamentLockedPostMixin, CapabilityRequiredMixin, StageScopedMixin):
     """The Element types tab of a map builder: the types are the stage's own, for its league."""
 
@@ -325,7 +307,7 @@ class StageElementTypesView(StageElementMixin, TemplateView):
         shown, bar = _filtered(
             self.request,
             self.tournament,
-            TOURNAMENT_KEY,
+            f"rescue_stage_elements_{stage.pk}",
             rows,
             with_league=False,
             extra_groups=[g["group"] for g in site],
@@ -364,7 +346,7 @@ class StageElementTypesView(StageElementMixin, TemplateView):
                 for g in site
             ],
             plan=plan,
-            plan_text=_plan_sentence(plan, picked),
+            plan_text=update_plan_text(plan.add, plan.refresh, plan.kept, "type", _picked(picked)),
             new_url=self.page_url("rescue:stage_map_element_type_new"),
             league_label=LEAGUES[league],
             is_site_admin=self.request.user.is_superuser,
