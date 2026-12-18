@@ -55,7 +55,7 @@ def _to_blobs(apps, schema_editor):
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("core", "0013_accommodation"),
+        ("core", "0014_accommodation_delete"),
     ]
 
     operations = [
