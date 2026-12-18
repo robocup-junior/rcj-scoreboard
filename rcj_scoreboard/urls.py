@@ -1,7 +1,10 @@
 from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
+from django.templatetags.static import static as static_url
 from django.urls import include, path
+from django.utils.functional import lazy
+from django.views.generic import RedirectView
 
 from core.health import healthz, metrics
 from documents import urls as documents_urls
@@ -18,6 +21,8 @@ from soccer.views.referee_app import (
 )
 
 urlpatterns = [
+    # Browsers ask for /favicon.ico when a response has no icon link (PDFs, images).
+    path("favicon.ico", RedirectView.as_view(url=lazy(static_url, str)("favicon.ico"))),
     path("healthz/", healthz, name="healthz"),
     path("metrics/", metrics, name="metrics"),
     path("admin/", admin.site.urls),
