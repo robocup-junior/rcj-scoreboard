@@ -187,18 +187,20 @@ column on `core_person` and `core_role`, `beds_loc_only` on `core_role`, and the
 availability settings on `core_tournament`. The new columns that can't be empty have a default in
 the database, so code that does not know them can still add tournaments and roles.
 
-- **Mail:** a confirmed or changed bed sends its volunteer a mail, and the LOC can write to the
-  volunteers from Mail. Going back does not take back a mail already sent: before going back,
-  tell the volunteers with a confirmed bed whether it still holds.
+- **Mail:** a confirmed bed, or a change of its nights, sends its volunteer a mail, and the LOC
+  can write to the volunteers from Mail. Going back does not take back a mail already sent:
+  before going back, tell the volunteers with a confirmed bed whether it still holds.
 - **Going back:** roll forward (AGENTS.md § Migrations). A revert PR restores the old code and
   adds a core migration that drops the three tables and the new columns; `makemigrations core`
   on the restored models writes it. The `migrate` that `scripts/start-web.sh` runs at container
   start applies it before gunicorn starts. It deletes the blocks, the bed requests and the proof
-  rows, and the tournaments' bed and availability-day settings. Do not revert without that
-  migration. Django deletes a person's bed request in Python (`on_delete=CASCADE`, and
-  `SET_NULL` for the accounts that decided it), and the foreign keys in the database have no
-  `ON DELETE`, so the code from before this release cannot delete a volunteer who asked for a
-  bed, an account that decided a bed, or a tournament that has bed blocks.
+  rows, the tournaments' bed and availability-day settings, the roles' "LOC confirms beds alone"
+  and the block picked for roles and people. Do not revert without that migration. Django
+  deletes a person's bed request in Python (`on_delete=CASCADE`, and `SET_NULL` for the accounts
+  that confirmed, declined, sent back or changed it), and the foreign keys in the database have
+  no `ON DELETE`, so the code from before this release cannot delete a volunteer who asked for a
+  bed, an account that confirmed, declined, sent back or changed a bed, or a tournament that has
+  bed blocks.
 - **Proof files:** the drop does not delete the uploaded files under
   `MEDIA_ROOT/accommodation/` (`/data/media/accommodation/` in the container), and nothing serves
   them after it. Delete them once the drop has run: `docker exec <web> rm -rf

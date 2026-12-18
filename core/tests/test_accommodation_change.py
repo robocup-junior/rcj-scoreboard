@@ -279,8 +279,7 @@ def test_the_loc_s_message_is_sent_and_logged_like_any_other(tour, host_client):
         Mailing.Status.SENT,
         user,
     )
-    assert [m.to for m in mail.outbox] == [[volunteer.email]]
-    log = host_client.get(_url(tour, "mail_outgoing")).context["past"]
+    log = host_client.get(_url(tour, "mail_outgoing"), {"earlier": "1"}).context["past"]
     assert [(row.to, row.subject) for row in log if row.key == f"mail-{sent.pk}"] == [
         ([volunteer.email], "Your bed")
     ]

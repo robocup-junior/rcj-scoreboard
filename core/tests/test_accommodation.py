@@ -903,6 +903,7 @@ def test_the_previous_release_still_adds_rows_without_the_columns_0013_adds(mode
         for op in import_module("core.migrations.0013_accommodation").Migration.operations
         if isinstance(op, AddField) and op.model_name == model._meta.model_name
     ]
+    assert added
     original = tour if model is Tournament else RoleFactory(tournament=tour, beds_loc_only=True)
     columns = [
         f.column for f in model._meta.concrete_fields if not f.primary_key and f not in added
