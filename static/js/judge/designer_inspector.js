@@ -85,7 +85,7 @@
       + '<select class="form-select" data-f="rule-is" ' + ids + ' aria-label="Answer">' + option("yes", "Yes", rule.is) + option("no", "No", !rule.is) + "</select>"
       + '<button type="button" class="btn btn-sm" data-act="rule-del" ' + ids + ' aria-label="Remove this rule">✕</button></div>'
       + '<select class="form-select" data-f="rule-op" ' + ids + ' aria-label="What happens">'
-      + option("advance", "→ Advance to the next round", rule.op === "advance") + option("add", "→ Add a number to an input", rule.op === "add") + option("at_least", "→ Raise an input to at least a number", rule.op === "at_least") + option("set", "→ Set an input to a number", rule.op === "set") + "</select>"
+      + option("advance", "→ Advance to the next round", rule.op === "advance") + option("add", "→ Add a number to an input", rule.op === "add") + option("at_least", "→ Raise an input to a minimum", rule.op === "at_least") + option("set", "→ Set an input to a number", rule.op === "set") + "</select>"
       + (detail ? '<div class="jd-rule-detail">' + detail + "</div>" : "")
       + (rule.op !== "advance" ? '<div>' + pill("Changes scores", "warn") + "</div>" : "")
       + (bad ? problem(bad) : "") + "</div>";
