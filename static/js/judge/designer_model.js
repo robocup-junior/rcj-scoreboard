@@ -13,7 +13,9 @@
   function init(data) {
     S = {
       data: data,
+      mode: data.mode || "stage", // "stage": a stage's screen; "library": a site library template
       doc: clone(data.bundle.screen),
+      facts: data.facts ? clone(data.facts) : null, // library: what the template is called and matched on
       controls: {},
       stored: {}, // control id -> its `per` as the server stores it
       tokens: data.tokens,
@@ -36,14 +38,14 @@
   }
 
   function state() { return S; }
-  function snapshot() { return JSON.stringify({ doc: S.doc, controls: S.controls }); }
+  function snapshot() { return JSON.stringify({ doc: S.doc, controls: S.controls, facts: S.facts }); }
   function dirty() { return snapshot() !== S.savedSnap; }
   // `snap` is the draft as the request left: what was typed while it was out stays unsaved.
   function markSaved(tokens, snap) {
     var saved = JSON.parse(snap).controls, stored = {};
     S.tokens = tokens;
     S.savedSnap = snap;
-    Object.keys(saved).forEach(function (cid) { stored[cid] = cid in S.stored ? S.stored[cid] : saved[cid].per; });
+    Object.keys(saved || {}).forEach(function (cid) { stored[cid] = cid in S.stored ? S.stored[cid] : saved[cid].per; });
     S.stored = stored;
   }
 
@@ -54,7 +56,7 @@
       var c = S.controls[cid];
       controls[cid] = { label: c.label, kind: "yesno", per: c.per, when: D.Rules.compile(c.rules, S.data.rule_targets) };
     });
-    return { layout: S.doc, controls: controls };
+    return S.mode === "library" ? { layout: S.doc, facts: S.facts } : { layout: S.doc, controls: controls };
   }
 
   // --- history: a change names itself; the same key typed within two seconds is one step -----------
@@ -75,6 +77,7 @@
     var o = JSON.parse(json);
     S.doc = o.doc;
     S.controls = o.controls;
+    S.facts = o.facts;
     S.rev += 1;
     var sel = S.sel;
     if (sel && ((sel.t === "blk" && !findBlock(sel.id)) || (sel.t === "grp" && !findGroup(sel.id)) || (sel.t === "chip" && !findChip(sel.id)))) S.sel = null;

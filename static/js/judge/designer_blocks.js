@@ -20,24 +20,24 @@
     function blocksTable(c) {
       return '<div class="panel"><div class="panel-head"><div class="panel-title">Blocks <span class="muted">· ' + c.doc.blocks.length + "</span></div>"
         + '<button type="button" class="btn btn-sm btn-primary" data-act="new-block"' + (api.readonly() ? " disabled" : "") + ">+ New block</button></div>"
-        + '<div class="table-wrap"><table class="table table-sm bk-table"><thead><tr><th scope="col">Block</th><th scope="col">Kind</th><th scope="col">Linked to</th><th scope="col">On screen</th><th scope="col">Source</th></tr></thead><tbody>'
+        + '<div class="table-wrap"><table class="table table-sm bk-table"><thead><tr><th scope="col">Block</th><th scope="col">Kind</th>' + (api.library() ? "" : '<th scope="col">Linked to</th>') + '<th scope="col">On screen</th>' + (api.library() ? "" : '<th scope="col">Source</th>') + '</tr></thead><tbody>'
         + (c.doc.blocks.map(function (b) {
           var g = O.groupOf(c.doc, b.id);
           return '<tr class="' + (isSel("blk", b.id) ? "is-selected" : "") + '" data-sel="blk:' + esc(b.id) + '"><td><button type="button" class="bk-pick" data-sel="blk:' + esc(b.id) + '"><b>' + esc(b.label || "Untitled block") + "</b></button>"
             + (g ? '<div class="jd-hint">in group ' + esc(g.label) + "</div>" : "") + "</td>"
-            + "<td>" + esc(U.KIND[b.kind]) + (O.controlOf(c, b) ? " " + U.pill("Question", "accent") : "") + "</td><td>" + I.linkWords(c, b) + "</td><td>" + I.whereChips(O.whereRef(c.doc, b.id)) + "</td><td>" + I.srcTag(c, b) + "</td></tr>";
-        }).join("") || '<tr><td colspan="5" class="jd-hint">No blocks yet.</td></tr>') + "</tbody></table></div></div>";
+            + "<td>" + esc(U.KIND[b.kind]) + (O.controlOf(c, b) ? " " + U.pill("Question", "accent") : "") + "</td>" + (api.library() ? "" : "<td>" + I.linkWords(c, b) + "</td>") + "<td>" + I.whereChips(O.whereRef(c.doc, b.id)) + "</td>" + (api.library() ? "" : "<td>" + I.srcTag(c, b) + "</td>") + "</tr>";
+        }).join("") || '<tr><td colspan="' + (api.library() ? 3 : 5) + '" class="jd-hint">No blocks yet.</td></tr>') + "</tbody></table></div></div>";
     }
 
     function groupsTable(c) {
       return '<div class="panel"><div class="panel-head"><div class="panel-title">Groups <span class="muted">· ' + c.doc.groups.length + "</span></div>"
         + '<button type="button" class="btn btn-sm btn-primary" data-act="new-group"' + (api.readonly() ? " disabled" : "") + ">+ New group</button></div>"
-        + '<div class="table-wrap"><table class="table table-sm bk-table"><thead><tr><th scope="col">Group</th><th scope="col">Made of</th><th scope="col">Repeats</th><th scope="col">On screen</th><th scope="col">Source</th></tr></thead><tbody>'
+        + '<div class="table-wrap"><table class="table table-sm bk-table"><thead><tr><th scope="col">Group</th><th scope="col">Made of</th><th scope="col">Repeats</th><th scope="col">On screen</th>' + (api.library() ? "" : '<th scope="col">Source</th>') + '</tr></thead><tbody>'
         + (c.doc.groups.map(function (g) {
           return '<tr class="' + (isSel("grp", g.id) ? "is-selected" : "") + '" data-sel="grp:' + esc(g.id) + '"><td><button type="button" class="bk-pick" data-sel="grp:' + esc(g.id) + '"><b>' + esc(g.label || "Untitled group") + "</b></button></td><td>"
-            + (g.members.map(function (m) { var b = O.block(c.doc, m); return b ? '<span class="bk-chip">' + esc(b.label) + "</span>" : ""; }).join("") || '<span class="jd-hint">Nothing yet</span>')
-            + "</td><td>" + (g.repeat === "stretch" ? "Once per stretch" : "Once") + (g.show === "last_round" ? ", last stretch only" : "") + "</td><td>" + I.whereChips(O.where(c.doc, "g:" + g.id)) + "</td><td>" + I.srcTag(c, g) + "</td></tr>";
-        }).join("") || '<tr><td colspan="5" class="jd-hint">No groups yet.</td></tr>') + "</tbody></table></div></div>";
+            + (g.members.map(function (m) { var b = O.block(c.doc, m); return b ? '<span class="pill mute bk-chip">' + esc(b.label) + "</span>" : ""; }).join("") || '<span class="jd-hint">Nothing yet</span>')
+            + "</td><td>" + (g.repeat === "stretch" ? "Once per stretch" : "Once") + (g.show === "last_round" ? ", last stretch only" : "") + "</td><td>" + I.whereChips(O.where(c.doc, "g:" + g.id)) + "</td>" + (api.library() ? "" : "<td>" + I.srcTag(c, g) + "</td>") + "</tr>";
+        }).join("") || '<tr><td colspan="' + (api.library() ? 4 : 5) + '" class="jd-hint">No groups yet.</td></tr>') + "</tbody></table></div></div>";
     }
 
     function checksPanel(c) {
@@ -95,7 +95,7 @@
     function saveBlock() {
       var f = form, id = null;
       if (!f.label.trim()) { f.err = f.kind === "text" ? "Write the instruction." : "Give it a label."; return render(); }
-      if (f.kind !== "text" && f.link === "__pick") { f.err = "Choose what it is linked to, or Not linked for now."; return render(); }
+      if (!api.library() && f.kind !== "text" && f.link === "__pick") { f.err = "Choose what it is linked to, or Not linked for now."; return render(); }
       change("Add block " + f.label.trim(), function (x) { id = O.addBlock(x, { kind: f.kind, label: f.label.trim(), link: f.kind === "text" ? "" : f.link }); });
       form = null;
       api.say("Added block " + f.label.trim() + ". It is on no page yet: place it on the Screen tab.");
@@ -122,7 +122,7 @@
     function act(a) {
       var id = a.dataset.id, g;
       switch (a.dataset.act) {
-        case "new-block": form = { t: "block", kind: "checkbox", label: "", link: "__pick", err: "" }; api.select(null); return render();
+        case "new-block": form = { t: "block", kind: "checkbox", label: "", link: api.library() ? "" : "__pick", err: "" }; api.select(null); return render();
         case "new-group": form = { t: "group", label: "", repeat: "once", members: [], err: "" }; api.select(null); return render();
         case "nb-save": return saveBlock();
         case "ng-save": return saveGroup();
@@ -150,7 +150,7 @@
     function onChange(e) {
       var t = e.target, f = t.dataset.f, id = t.dataset.id, v = t.value, c = ctx(), b = O.block(c.doc, id), ch;
       if (!f) return;
-      if (f === "nb-kind") { form.kind = v; form.link = v === "yesno" ? "none" : v === "text" ? "" : "__pick"; form.err = ""; return render(); }
+      if (f === "nb-kind") { form.kind = v; form.link = api.library() || v === "text" ? "" : v === "yesno" ? "none" : "__pick"; form.err = ""; return render(); }
       if (f === "nb-link") { form.link = v; form.err = ""; return; }
       if (f === "ng-repeat") { form.repeat = v; return; }
       if (f === "ng-m") { form.members = form.members.filter(function (m) { return m !== id; }); if (t.checked) form.members.push(id); return; }

@@ -12,14 +12,14 @@
  *   commit(label, fn, key?)  fn changes doc/controls; one named Undo step (the same key within two
  *                seconds is one step), marks the draft unsaved, draws again, asks the server for a preview
  *   select(sel) / sel()      {t: "blk"|"grp"|"tile"|"chip"|"node"|"np", id}; selecting opens the tab it lives in
- *   newId(prefix), limits(ref), say(text), setTab(name), rev(), readonly()
+ *   newId(prefix), limits(ref), say(text), setTab(name), rev(), readonly(), library()  (library: a site template, no links)
  * `dataChanged()` (optional) is called instead of render() when the server's answer arrives while
  * the organizer is typing in a field of the tab: it must not redraw that field. */
 (function () {
   "use strict";
   var D = (window.RCJDesigner = window.RCJDesigner || {});
   var M, S, csrf, url, timer = null, seq = 0, saved = null, saving = false, sayTimer = null;
-  var tab = "screen", tabs = {};
+  var tab = "screen", tabs = {}, facts = null;
   var $ = function (id) { return document.getElementById(id); };
   var TAB_OF = { tile: "screen", blk: "blocks", grp: "blocks", chip: "blocks", np: "blocks", node: "conditions" };
   var MODULE = { screen: "Grid", blocks: "Blocks", conditions: "Conditions" };
@@ -40,6 +40,8 @@
     data: function () { return S.data; },
     rev: function () { return S.rev; },
     readonly: function () { return !!S.data.readonly; },
+    library: function () { return S.mode === "library"; },
+    facts: function () { return S.facts; },
     sel: function () { return S.sel; },
     newId: function (prefix) { return M.newId(prefix); },
     limits: function (ref) { return D.Layouts.limits(S.doc, S.data.bundle.tiles, ref); },
@@ -64,6 +66,7 @@
 
   function renderCards() { $("jd-cards").innerHTML = D.Cards.html(S); }
 
+
   function renderToolbar() {
     var undo = M.nextUndo(), redo = M.nextRedo(), dirty = M.dirty(), status;
     $("jd-undo").disabled = !undo;
@@ -72,6 +75,7 @@
     $("jd-redo").textContent = redo ? "↷ Redo · " + redo : "↷ Redo";
     $("jd-save").disabled = !dirty || saving;
     if (dirty) status = '<span class="pill warn">Unsaved changes</span>';
+    else if (saved && S.mode === "library") status = '<span class="pill ok">Saved ' + saved.at + (saved.cleared ? " · Cleared " + saved.cleared + " link" + (saved.cleared === 1 ? "" : "s") + ": a template links nothing" : "") + "</span>";
     else if (saved) status = '<span class="pill ok">Saved ' + saved.at + (saved.scores ? " · Scores change" : " · No score changes") + "</span>";
     else status = '<span class="pill mute">No changes</span>';
     $("jd-status").innerHTML = status;
@@ -86,6 +90,7 @@
   }
 
   function refresh() {
+    if (facts) facts.render();
     renderTab(false);
     renderCards();
     renderToolbar();
@@ -124,16 +129,36 @@
       var on = k === name;
       tabs[k].el.hidden = !on;
       tabs[k].button.setAttribute("aria-selected", String(on));
+      tabs[k].button.classList.toggle("active", on);
       tabs[k].button.tabIndex = on ? 0 : -1;
     });
     var t = tabs[name], mod = D[MODULE[name]];
     if (!t.inst) {
       if (!mod) { t.el.innerHTML = '<p class="jd-hint">This tab did not load. Reload the page.</p>'; return; }
-      t.inst = mod.mount(t.el, api);
+      if (name === "conditions" && S.mode === "library") t.inst = mod.mount(conditionsBody(t.el), readOnlyApi());
+      else t.inst = mod.mount(t.el, api);
     } else t.inst.render();
     if (!quiet) {
       try { history.replaceState(null, "", "#" + name); } catch (e) { /* a frame without history: the tab stays in memory */ }
     }
+  }
+
+  // Library mode: a template carries no conditions (they belong to the rule set), so the tab shows
+  // the default rule set's graph, read only, under a note.
+  function conditionsBody(el) {
+    var note = document.createElement("p"), body = document.createElement("div");
+    note.className = "alert alert-info";
+    note.textContent = "Conditions belong to the rule set; edit them in the rule builder. This is the site's default rule set for the template's league, read only.";
+    el.appendChild(note);
+    el.appendChild(body);
+    return body;
+  }
+
+  function readOnlyApi() {
+    var ro = Object.create(api);
+    ro.readonly = function () { return true; };
+    ro.commit = function () { return false; };
+    return ro;
   }
 
   // --- the server ---------------------------------------------------------------------------------
@@ -154,6 +179,7 @@
       S.data = Object.assign({}, S.data, r.json);
       var same = JSON.stringify(r.json.bundle.screen) === JSON.stringify(S.doc);
       if (rev === S.rev && !same) S.doc = JSON.parse(JSON.stringify(r.json.bundle.screen));
+      if (facts) facts.render();
       renderTab(rev === S.rev && same);
       renderCards();
       renderToolbar();
@@ -170,7 +196,7 @@
     return sync().then(function () {
       if (S.problem) { notice(S.problem, "danger"); return; }
       var snap = M.snapshot();
-      return post(Object.assign({ action: "save", tokens: S.tokens }, M.payload())).then(function (r) {
+      return post(Object.assign({ action: "save" }, S.mode === "library" ? {} : { tokens: S.tokens }, M.payload())).then(function (r) {
         if (!r.ok) {
           var reload = null;
           if (r.status === 409) {
@@ -183,7 +209,7 @@
           return;
         }
         M.markSaved(r.json.tokens, snap);
-        saved = { at: r.json.saved_at, scores: r.json.scores_changed };
+        saved = { at: r.json.saved_at, scores: r.json.scores_changed, cleared: r.json.cleared || 0 };
         notice("", "info");
         showRescore(r.json.rescore || []);
         renderToolbar();
@@ -216,7 +242,7 @@
   }
 
   function onKey(e) {
-    if (document.querySelector("dialog[open]")) return;
+    if (document.querySelector("dialog[open], .jd-try")) return;
     var key = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
     if (mod && key === "z" && !e.shiftKey) { e.preventDefault(); undoRedo(false); }
     else if (mod && (key === "y" || (key === "z" && e.shiftKey))) { e.preventDefault(); undoRedo(true); }
@@ -243,6 +269,7 @@
       b.addEventListener("click", function () { setTab(b.dataset.tab); });
       b.addEventListener("keydown", onTabKey);
     });
+    if (S.mode === "library") facts = D.Facts.mount($("jd-facts"), api);
     $("jd-cards").addEventListener("click", function (e) {
       var b = e.target.closest("[data-sel]");
       if (!b) return;

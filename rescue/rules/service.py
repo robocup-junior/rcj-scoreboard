@@ -67,25 +67,52 @@ def unusable_reason(definition) -> str | None:
     return _VERDICTS[digest]
 
 
-def time_limits(stage_ids) -> dict[int, int | None]:
-    """``{stage id: run time limit in seconds}`` of the stages' rule sets (a graph's Time input
-    ``limit``); None when a stage has no rule set or its Time input sets none. One query for all
-    the stages, so a loop over many runs reads each rule set once."""
+def clock_node(graph: dict | None, linked: str | None = None) -> dict | None:
+    """The Time input the judge's clock fills: the one the stage's judge screen links (``linked``,
+    a node id), else the first one with a limit. None when the graph has no such node."""
+    times = [n for n in (graph or {}).get("nodes") or () if n.get("type") == "time"]
+    for node in times:
+        if linked is not None and node.get("id") == linked:
+            return node
+    return next((n for n in times if limit_of(n)), None)
+
+
+def limit_of(node: dict | None) -> int | None:
+    limit = ((node or {}).get("settings") or {}).get("limit")
+    return limit if isinstance(limit, int) and not isinstance(limit, bool) and limit > 0 else None
+
+
+def clock_links(stage_ids) -> dict[int, str | None]:
+    """``{stage id: node id its judge screen's clock is linked to}`` (None: not linked, or no screen
+    yet). Reads the stored document without upgrading it: only a version 2 screen has a link."""
+    from rescue.judge.models import RescueJudgeScreen
+
     found = dict.fromkeys(stage_ids)
+    for stage_id, layout in RescueJudgeScreen.objects.filter(stage_id__in=found).values_list(
+        "stage_id", "layout"
+    ):
+        link = ((layout or {}).get("clock") or {}).get("link") if isinstance(layout, dict) else None
+        found[stage_id] = link.get("input") if isinstance(link, dict) else None
+    return found
+
+
+def time_limits(stage_ids) -> dict[int, int | None]:
+    """``{stage id: run time limit in seconds}`` of the stages' rule sets: the ``limit`` of the Time
+    input the stage's judge screen links to its clock, else of the graph's first Time input with a
+    limit (:func:`clock_node`); None when a stage has no rule set or that input sets none. Two
+    queries for all the stages, so a loop over many runs reads each rule set once."""
+    found = dict.fromkeys(stage_ids)
+    links = clock_links(found)
     rows = RescueStageRules.objects.filter(stage_id__in=found).values_list(
         "stage_id", "rule_set__definition"
     )
     for stage_id, graph in rows:
-        for node in (graph or {}).get("nodes") or ():
-            limit = (node.get("settings") or {}).get("limit")
-            if node.get("type") == "time" and isinstance(limit, int) and limit > 0:
-                found[stage_id] = limit
-                break
+        found[stage_id] = limit_of(clock_node(graph, links[stage_id]))
     return found
 
 
 def time_limit(stage_id: int) -> int | None:
-    """``time_limits`` of one stage. One query."""
+    """``time_limits`` of one stage."""
     return time_limits([stage_id])[stage_id]
 
 
@@ -217,6 +244,7 @@ def score_log(run, log: dict, graph: dict, layout: dict) -> dict:
         _normalized_map(run),
         cleaned["inputs"],
         clock=cleaned["clock"].get("seconds"),
+        clock_input=(clock_node(graph, clock_links([run.stage_id])[run.stage_id]) or {}).get("id"),
         controls=scoring_controls,
         entry=wanted_variant(run.stage) == "entry",
     )

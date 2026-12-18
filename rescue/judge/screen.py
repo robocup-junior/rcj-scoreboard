@@ -9,6 +9,7 @@ The format (``rcj-judge-screen``, version 2) holds the presentation only; what c
      "blocks": [{"id", "kind", "label", "enter", "link", "show_points"?, "origin"?}],
      "groups": [{"id", "label", "members": [block id], "repeat", "show", "origin"?}],
      "chips": [{"id", "label", "link": {"element_type": id} | {"input": id} | None}],
+     "clock": {"link": {"input": <Time input id>} | None},      # optional: absent is not linked
      "layouts": {"start" | "scoring" | "review": {"land" | "port" | "phone": [tile]}}}
 
 * A **block** is something the organizer adds: ``checkbox``, ``counter``, ``yesno`` or ``text``
@@ -24,6 +25,8 @@ The format (``rcj-judge-screen``, version 2) holds the presentation only; what c
 * A **chip** is one kind of tap on the Scoring page's map (what the map holds is fixed by the map and
   its element types): linked to an **element type** (the type names its input, D110) or, for what
   comes from the Line tile graphics (a gap, an intersection), to a map-entered **input**.
+* The **clock** (optional) names the rule set's Time input the run clock fills; not linked (or
+  absent), it is the graph's first Time input with a limit (:func:`rescue.rules.service.clock_node`).
 * A **tile** is ``{"ref", "x", "y", "w", "h"}`` on a 12-column grid (:mod:`rescue.judge.tiles`); each
   page has an arrangement per device, ``land`` required.
 
@@ -97,6 +100,7 @@ def canonical(layout: dict) -> dict:
     ``json.dumps(sort_keys=True)``. Meant for a document :func:`read` accepts."""
     layout = copy.deepcopy(layout)
     arranged = layout.get("layouts") or {}
+    clock = ((layout.get("clock") or {}).get("link")) or None
     return {
         "format": FORMAT,
         "version": VERSION,
@@ -106,6 +110,7 @@ def canonical(layout: dict) -> dict:
             {"id": c["id"], "label": c.get("label", ""), "link": c.get("link")}
             for c in layout.get("chips") or []
         ],
+        **({"clock": {"link": clock}} if clock else {}),
         "layouts": {
             page: {
                 device: sorted(
@@ -235,11 +240,27 @@ def read(data) -> dict:
         data = upgrade.upgrade(data)
     _check_groups(data.get("groups", []), _check_blocks(data.get("blocks", [])))
     _check_chips(data.get("chips", []))
+    _check_clock(data.get("clock"))
     if found := tiles.problem(
         data.get("layouts", {}), data.get("blocks", []), data.get("groups", [])
     ):
         raise ScreenFormatError(found)
     return canonical(data)
+
+
+def _check_clock(clock) -> None:
+    if clock is None:
+        return
+    if not isinstance(clock, dict) or not clock.keys() <= {"link"}:
+        raise ScreenFormatError("The clock of the judge screen is malformed.")
+    link = clock.get("link")
+    if link is not None and not (
+        isinstance(link, dict)
+        and link.keys() == {"input"}
+        and isinstance(link["input"], str)
+        and link["input"]
+    ):
+        raise ScreenFormatError("The link of the clock is malformed.")
 
 
 def _check_link(link, what: str) -> None:
@@ -362,6 +383,10 @@ def link(layout: dict, targets: Targets) -> dict:
             b["link"] = None
         if b["link"] is None:
             b["link"] = link_by_id(b["id"], b["kind"], targets)
+    if (clock := out.get("clock")) and targets.nodes.get(clock["link"]["input"], {}).get(
+        "type"
+    ) != "time":
+        del out["clock"]  # it points at nothing that is a Time input here
     for c in out["chips"]:
         if c["link"] and not fits(None, c["link"], targets):
             c["link"] = None

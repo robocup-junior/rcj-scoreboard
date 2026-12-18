@@ -381,3 +381,86 @@ def test_copying_a_tournament_gives_the_twin_stage_the_edited_screen_linked_to_i
     assert block(RescueJudgeScreen.objects.get(stage=stage).layout, "in_stretches.lop")[
         "label"
     ] == ("Lack of progress (ours)")
+
+
+# --- the clock's link to a Time input -----------------------------------------------------------
+
+
+@pytest.fixture
+def two_clocks():
+    """A Line stage whose rules have a second Time input, ``time2``, limited to 120 s (the first,
+    ``time1``, is 300 s)."""
+    from rescue.models import RescueRun
+    from rescue.tests.factories import RescueMapFactory, RescueRunFactory
+    from rescue.tests.views_helpers import _map_with_two_checkpoints
+
+    stage = _run_stage()
+    rules = rule_set_for(stage)
+    rules.definition["nodes"].append(
+        {
+            "id": "time2",
+            "type": "time",
+            "label": "Short time",
+            "settings": {"limit": 120},
+            "pos": {"x": 0, "y": 0},
+        }
+    )
+    rules.save()
+    run = RescueRunFactory(
+        stage=stage, map=RescueMapFactory(stage=stage, definition=_map_with_two_checkpoints())
+    )
+    assert run.status == RescueRun.Status.PENDING
+    return stage, run
+
+
+def link_clock(stage, node):
+    row = screen.for_stage(stage)
+    row.layout = {**row.layout, "clock": {"link": {"input": node}}}
+    row.save()
+
+
+@pytest.mark.django_db
+def test_the_clock_fills_the_linked_time_input_and_by_default_the_first_one_with_a_limit(
+    two_clocks,
+):
+    from rescue.judge import bundle
+    from rescue.rules.service import time_limit
+    from rescue.run_writes import set_no_show
+
+    stage, run = two_clocks
+    assert bundle.build(stage)["limit"] == 300 and bundle.build(stage)["clock"] == {
+        "input": "time1",
+        "label": "Time",
+    }
+    link_clock(stage, "time2")
+    built = bundle.build(stage, run)
+    assert built["limit"] == 120 and built["clock"] == {"input": "time2", "label": "Short time"}
+    assert built["screen"]["clock"] == {"link": {"input": "time2"}}
+    assert time_limit(stage.pk) == 120
+    set_no_show(run, save=False)
+    assert run.time_seconds == 120  # the whole run time of the linked input
+
+
+@pytest.mark.django_db
+def test_the_judges_clock_seconds_go_to_the_linked_time_input_only():
+    from rescue.judge.values import build_values
+
+    graph = {"nodes": [{"id": t, "type": "time", "settings": {"limit": 300}} for t in ("t1", "t2")]}
+    layout = {"inputs": {"t1": {"enter": "clock"}, "t2": {"enter": "clock"}}}
+    assert build_values(layout, graph, None, {}, clock=90, clock_input="t2") == {"t2": 90}
+    assert build_values(layout, graph, None, {}, clock=90) == {"t1": 90, "t2": 90}
+
+
+def test_a_clock_link_that_is_not_a_time_input_is_dropped_and_a_screen_without_one_reads():
+    layout = line_screen()
+    assert "clock" not in layout  # the bundled templates link no clock
+    layout["clock"] = {"link": {"input": "in_exit"}}
+    assert screen.read(layout)["clock"] == {"link": {"input": "in_exit"}}
+    assert "clock" not in screen.link(layout, targets())  # a tick, not a Time input
+    layout["clock"] = {"link": {"input": "time1"}}
+    assert screen.link(layout, targets())["clock"] == {"link": {"input": "time1"}}
+    layout["clock"] = {"link": None}
+    assert "clock" not in screen.read(layout)
+    for bad in ({"link": {"input": ""}}, {"link": {"control": "x"}}, {"other": 1}, []):
+        with pytest.raises(screen.ScreenFormatError, match="clock"):
+            screen.read({**layout, "clock": bad})

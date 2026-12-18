@@ -23,13 +23,14 @@
   function html(ctx) {
     var t = ctx.tile, lim = ctx.lim, pills, out;
     if (ctx.kind === "f") pills = pill("Locked tile", "mute");
-    else if (ctx.kind === "g") pills = pill("Group") + source(ctx.item, ctx.template);
-    else pills = pill(KIND[ctx.item.kind] || ctx.item.kind) + source(ctx.item, ctx.template);
-    if (ctx.kind === "b" && ctx.item.kind !== "text" && !ctx.item.link) pills += pill("To do · Not linked", "warn");
+    else if (ctx.kind === "g") pills = pill("Group") + (ctx.library ? "" : source(ctx.item, ctx.template));
+    else pills = pill(KIND[ctx.item.kind] || ctx.item.kind) + (ctx.library ? "" : source(ctx.item, ctx.template));
+    if (ctx.kind === "b" && ctx.item.kind !== "text" && !ctx.item.link && !ctx.library) pills += pill("To do · Not linked", "warn");
     out = '<h3 class="jd-h">' + esc(ctx.name) + '</h3><div class="jd-pills">' + pills + "</div>";
     if (ctx.locked) {
       out += "<p>" + esc(ctx.why) + '</p><p class="jd-hint">Locked: it cannot be removed. It can be moved and resized within the limits below.</p>';
     }
+    if (ctx.clock) out += clockField(ctx.clock);
     out += '<div class="jd-ro">Columns <b>' + (t.x + 1) + "–" + (t.x + t.w) + "</b> · rows <b>" + (t.y + 1) + "–" + (t.y + t.h) + "</b> · " + t.w + " × " + t.h + "</div>"
       + '<div class="jd-ro">Width ' + lim.min[0] + "–" + lim.max[0] + " columns · height " + lim.min[1] + "–" + lim.max[1] + " rows</div>"
       + '<p class="jd-hint">This arrangement is for ' + esc(ctx.pageName) + " · " + esc(ctx.deviceName) + " only.</p>"
@@ -39,11 +40,22 @@
       + (ctx.error ? '<div class="jd-err" role="alert">' + esc(ctx.error) + "</div>" : "")
       + '<p class="jd-hint">Keyboard: <kbd>←↑↓→</kbd> move the tile, <kbd>Shift</kbd> + arrows resize it' + (ctx.locked ? "" : ", <kbd>Delete</kbd> removes it") + ".</p>";
     if (!ctx.locked) {
-      out += '<div class="jd-actions"><button type="button" class="btn btn-sm" data-act="open">Edit ' + (ctx.kind === "g" ? "the group" : "the block") + " →</button>"
+      out += '<div class="jd-actions"><button type="button" class="btn btn-sm btn-outline-secondary" data-act="open">Edit ' + (ctx.kind === "g" ? "the group" : "the block") + " →</button>"
         + '<button type="button" class="btn btn-sm btn-outline-danger" data-act="remove">Remove from this screen</button></div>'
-        + (ctx.kind === "g" ? '<p class="jd-hint">Its blocks stay in the group and in the stage.</p>' : '<p class="jd-hint">It stays a block of the stage.</p>');
+        + (ctx.kind === "g" ? '<p class="jd-hint">Its blocks stay in the group and in the ' + (ctx.library ? "template" : "stage") + '.</p>' : '<p class="jd-hint">It stays a block of the ' + (ctx.library ? "template" : "stage") + '.</p>');
     }
     return out;
+  }
+
+  function mmss(sec) { return Math.floor(sec / 60) + ":" + ("0" + (sec % 60)).slice(-2); }
+
+  // The Time input of the rules the run clock fills: one choice for the whole screen.
+  function clockField(c) {
+    var opts = '<option value=""' + (c.current ? "" : " selected") + ">The rules’ first Time input (default)</option>" + c.inputs.map(function (i) {
+      return '<option value="' + esc(i.id) + '"' + (i.id === c.current ? " selected" : "") + ">" + esc(i.label) + " · " + (i.limit == null ? "no limit" : mmss(i.limit)) + "</option>";
+    }).join("");
+    return '<div class="jd-field"><label class="form-label" for="jd-clock">Time input</label><select class="form-select" id="jd-clock" data-f="clock">' + opts + "</select>"
+      + '<div class="jd-hint">One choice for the whole screen: both run clocks follow it.</div></div>';
   }
 
   function none() {
@@ -54,6 +66,7 @@
     root.addEventListener("change", function (e) {
       var f = e.target.dataset && e.target.dataset.f;
       if (!f) return;
+      if (f === "clock") { hooks.clock(e.target.value); return; }
       var v = parseInt(e.target.value, 10);
       if (isNaN(v)) { hooks.refresh(); return; }
       hooks.rect(f === "x" || f === "y" ? { [f]: v - 1 } : { [f]: v });

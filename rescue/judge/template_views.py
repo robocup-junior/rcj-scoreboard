@@ -9,19 +9,19 @@ It links nothing: the links are made per stage, by block id. Shaped like the rul
 from __future__ import annotations
 
 import datetime
-import json
 
 from django import forms
 from django.contrib import messages
 from django.db import transaction
 from django.db.models import Count
-from django.http import HttpResponseBadRequest
+from django.http import HttpResponseBadRequest, JsonResponse
+from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
-from django.views.generic import TemplateView, UpdateView
+from django.utils import timezone
+from django.views.generic import TemplateView, View
 
 from core.shorturl import SiteAdminRequiredMixin
-from core.web.crud import FailedSaveStatusMixin
 from core.web.library_copy import LibraryCopyView, library_copy_name
 from core.web.saved_filters import (
     FilterSpec,
@@ -30,7 +30,9 @@ from core.web.saved_filters import (
     multi_cleaner,
     resolve_filters,
 )
-from rescue.judge import screen
+from rescue.judge import designer_state, screen
+from rescue.judge.designer_save import Refused
+from rescue.judge.designer_views import json_body
 from rescue.judge.models import RescueJudgeScreenTemplate
 from rescue.rules import library
 from rescue.rules.models import RescueRuleSet
@@ -60,7 +62,7 @@ def name_problem(name: str, row=None) -> str | None:
 def without_links(layout: dict) -> tuple[dict, int]:
     """``layout`` with every block's and chip's link emptied (a template links nothing: a stage
     makes the links when it copies the template) and nothing marked as added in a stage, and how
-    many links were there."""
+    many links were there (the clock's included)."""
     out = {
         **layout,
         "chips": [dict(c) for c in layout["chips"]],
@@ -73,38 +75,18 @@ def without_links(layout: dict) -> tuple[dict, int]:
         item["link"] = None
     for item in (*out["blocks"], *out["groups"]):
         item.pop("origin", None)
+    if out.get("clock"):
+        cleared += 1
+        del out["clock"]
     return out, cleared
 
 
-class TemplateForm(forms.ModelForm):
-    layout_json = forms.CharField(
-        label="Layout",
-        widget=forms.Textarea(
-            attrs={"rows": 26, "class": "font-monospace", "spellcheck": "false", "wrap": "off"}
-        ),
-        help_text=(
-            "The judge screen as JSON: its blocks, groups, map chips and the arrangement of each page "
-            "per device. A template links nothing; any link in it is cleared when you save."
-        ),
-    )
+class FactsForm(forms.ModelForm):
+    """What a template is matched on and called: the facts the designer's header card edits."""
 
     class Meta:
         model = RescueJudgeScreenTemplate
         fields = ("name", "league_type", "year", "variant", "notes")
-        labels = {"variant": "Variant"}
-        help_texts = {
-            "year": "A stage's screen is copied from the template with its rule set's league, year and variant.",
-            "variant": "Leave empty for the main competition; Line Entry is “entry”.",
-        }
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.cleared = 0
-        self.layout = None
-        if self.instance.pk and not self.is_bound:
-            self.initial["layout_json"] = json.dumps(
-                self.instance.layout, indent=2, ensure_ascii=False
-            )
 
     def clean_name(self):
         name = " ".join(self.cleaned_data["name"].split())
@@ -113,26 +95,27 @@ class TemplateForm(forms.ModelForm):
             raise forms.ValidationError(problem)
         return name
 
-    def clean_layout_json(self):
-        try:
-            data = json.loads(self.cleaned_data["layout_json"])
-        except json.JSONDecodeError as error:
-            raise forms.ValidationError(
-                f"This is not valid JSON (line {error.lineno}, column {error.colno}): {error.msg}."
-            ) from None
-        try:
-            layout = screen.read(data)
-        except screen.ScreenFormatError as error:
-            raise forms.ValidationError(str(error)) from None
-        self.layout, self.cleared = without_links(layout)
-        return self.cleaned_data["layout_json"]
 
-    def save(self, commit=True):
-        row = super().save(commit=False)
-        row.layout, row.source_hash = self.layout, screen.layout_hash(self.layout)
-        if commit:
-            row.save()
-        return row
+def facts_of(row, stage_count: int | None = None) -> dict:
+    """The facts of ``row`` as the designer's header card holds them."""
+    return {
+        "name": row.name,
+        "league_type": row.league_type,
+        "year": row.year,
+        "variant": row.variant,
+        "notes": row.notes,
+        "stage_count": row.screens.count() if stage_count is None else stage_count,
+        "league_choices": [list(c) for c in LEAGUE_TYPES],
+    }
+
+
+def rules_for(row, facts: dict | None = None):
+    """The site's default rule set for the league and variant of ``row`` (or of the ``facts`` being
+    edited): what the designer draws the template on; None when the site has none for them."""
+    facts = facts or {}
+    return library.default_for(
+        facts.get("league_type", row.league_type), facts.get("variant", row.variant)
+    )
 
 
 class LibraryView(SiteAdminRequiredMixin, TemplateView):
@@ -243,33 +226,118 @@ def _posted_pk(request) -> int:
     return int(value) if value.isascii() and value.isdigit() else 0
 
 
-class LibraryEditView(SiteAdminRequiredMixin, FailedSaveStatusMixin, UpdateView):
-    template_name = "rescue/judge_template_edit.html"
-    form_class = TemplateForm
+class LibraryEditView(SiteAdminRequiredMixin, TemplateView):
+    """A template in the judge screen designer (``templates/rescue/judge/designer.html``), library
+    mode: the stage designer's page and script without a stage, with the facts of the template in
+    its header card. ``design`` is the one JSON the script starts from (``#jd-data``)."""
 
-    def get_object(self, queryset=None):
-        return get_object_or_404(
-            library_rows().annotate(stage_count=Count("screens")), pk=self.kwargs["pk"]
-        )
+    template_name = "rescue/judge/designer.html"
 
     def get_context_data(self, **kwargs):
-        return super().get_context_data(**kwargs, list_url=self.get_success_url())
-
-    def get_success_url(self):
-        return reverse("rescue_judge_templates:library")
-
-    def form_valid(self, form):
-        row = form.save()
-        messages.success(
-            self.request,
-            f"Saved {row.name}."
-            + (
-                f" Cleared {form.cleared} link{'s' if form.cleared != 1 else ''}: a template links nothing."
-                if form.cleared
-                else ""
-            ),
+        row = get_object_or_404(library_rows(), pk=self.kwargs["pk"])
+        rules = rules_for(row)
+        entry = row.variant == "entry"
+        design = None
+        if rules is not None:
+            design = {
+                "mode": "library",
+                **designer_state.library_state(
+                    rules, row.league_type, entry, screen.read(row.layout)
+                ),
+                "facts": facts_of(row),
+                "tokens": {},
+                "kept": [],
+                "shared": row.screens.count(),
+                "readonly": False,
+                "csrf": get_token(self.request),
+                "stage_name": row.name,
+                "rule_set_name": rules.name,
+                "urls": {
+                    "data": reverse("rescue_judge_templates:library_edit_data", args=[row.pk]),
+                    "list": reverse("rescue_judge_templates:library"),
+                },
+            }
+        return super().get_context_data(
+            **kwargs,
+            mode="library",
+            base_template="documents/_site_frame.html",
+            template=row,
+            object=row,
+            rule_set=rules,
+            design=design,
+            list_url=reverse("rescue_judge_templates:library"),
         )
-        return redirect(self.get_success_url())
+
+
+class LibraryDataView(SiteAdminRequiredMixin, View):
+    """The library designer's JSON: ``{"action": "preview" | "save", "layout", "facts"?}``. Links
+    in the layout are cleared (a template links nothing); ``cleared`` says how many there were."""
+
+    http_method_names = ["post", "options"]
+
+    def post(self, request, pk):
+        row = get_object_or_404(library_rows(), pk=pk)
+        payload = json_body(request)
+        if payload is None:
+            return JsonResponse({"error": "That request could not be read."}, status=400)
+        try:
+            action = payload.get("action")
+            if action not in ("preview", "save"):
+                raise Refused("That request could not be read.")
+            try:
+                layout, cleared = without_links(screen.read(payload.get("layout")))
+            except screen.ScreenFormatError as error:
+                raise Refused(str(error)) from error
+            form = self.facts_form(row, payload.get("facts"))
+            if action == "save":
+                return self.save(row, form, layout, cleared)
+            rules = rules_for(row, form.data)
+            if rules is None:
+                raise Refused("The site has no scoring rules for that league yet.")
+            return JsonResponse(
+                {
+                    **designer_state.library_state(
+                        rules, form.data["league_type"], form.data["variant"] == "entry", layout
+                    ),
+                    "cleared": cleared,
+                }
+            )
+        except Refused as refused:
+            return JsonResponse({"error": refused.message}, status=refused.status)
+
+    @staticmethod
+    def facts_form(row, posted) -> FactsForm:
+        """A :class:`FactsForm` of the posted facts over what ``row`` has; Refused when invalid."""
+        if posted is not None and not isinstance(posted, dict):
+            raise Refused("The facts of the template are malformed.")
+        data = {
+            k: v
+            for k, v in {**facts_of(row, 0), **(posted or {})}.items()
+            if k in FactsForm.Meta.fields
+        }
+        if not all(v is None or isinstance(v, (str, int)) for v in data.values()):
+            raise Refused("The facts of the template are malformed.")
+        form = FactsForm({k: "" if v is None else v for k, v in data.items()}, instance=row)
+        if not form.is_valid():
+            raise Refused(next(iter(form.errors.values()))[0])
+        return form
+
+    def save(self, row, form, layout: dict, cleared: int):
+        with transaction.atomic():
+            row = form.save(commit=False)
+            row.layout, row.source_hash = layout, screen.layout_hash(layout)
+            row.save()
+        return JsonResponse(
+            {
+                "ok": True,
+                "saved_at": timezone.localtime().strftime("%H:%M %Z"),
+                "tokens": {},
+                "scores_changed": False,
+                "rescore": [],
+                "cleared": cleared,
+                "facts": facts_of(row),
+            }
+        )
 
 
 class LibraryCopyTemplateView(LibraryCopyView):

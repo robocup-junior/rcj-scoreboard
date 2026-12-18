@@ -97,7 +97,7 @@
       return `<div class="rj-tile-row">${toggle}${steps}</div>`;
     }).join("");
     const title = `Column ${x + 1}, row ${y + 1}${(ctx.map.floors || 1) > 1 ? `, floor ${z + 1}` : ""}`;
-    return `<section class="rj-tilepop" role="dialog" aria-label="${ctx.esc(title)}" data-tile="${sel}"><div class="rj-row rj-between"><h3>${ctx.esc(title)}</h3>${ctx.btn(ctx, "Close", { a: "select-tile", id: "" }, "rj-link", { always: true })}</div>${items}</section>`;
+    return `<section class="rj-tilepop" role="dialog" aria-label="${ctx.esc(title)}" data-tile="${sel}"><div class="rj-row rj-between"><h3>${ctx.esc(title)}</h3>${ctx.btn(ctx, "Close", { a: "select-tile", id: "" }, "rj-link rj-secondary", { always: true })}</div>${items}</section>`;
   }
 
   // --- the design preview ---------------------------------------------------------------------------
@@ -114,7 +114,7 @@
       while (used.has(`${x},${y}`)) x = (x + 1) % cols;
       used.add(`${x},${y}`);
       const r = geo.rect(map, x, y);
-      const unlinked = !c.link;
+      const unlinked = !c.link && !ctx.library;
       const on = i % 2 === 0 && !unlinked;
       return `<span class="rj-maptile${on ? " is-on" : ""}${unlinked ? " is-unlinked" : ""}" style="left:${pct(r.l)};top:${pct(r.t)};width:${pct(r.w)};height:${pct(r.h)}"><span class="rj-box" aria-hidden="true">${on ? "✓" : unlinked ? "?" : ""}</span><span class="rj-maptile-t">${ctx.esc(c.label || "Tile")}</span></span>`;
     }).join("");
@@ -152,13 +152,11 @@
 
   // --- after a draw -------------------------------------------------------------------------------
 
-  // A tile stays at least 52 px wide (56 on a tablet, D120): the map scrolls sideways before it shrinks below that.
+  // A tile stays at least 44 px wide: the map scrolls sideways before it shrinks below that.
   function fitMap(rootEl) {
     rootEl.querySelectorAll(".rj-mapscroll").forEach((scroll) => {
       const frac = Number(scroll.dataset.tile) || 0.1;
-      const grid = scroll.closest(".rj-grid");
-      const min = grid && grid.dataset.device !== "phone" && grid.closest(".rj-judge") ? 56 : 52;
-      scroll.firstElementChild.style.minWidth = `${Math.ceil(min / frac)}px`;
+      scroll.firstElementChild.style.minWidth = `${Math.ceil(44 / frac)}px`;
     });
   }
 

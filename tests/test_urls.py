@@ -596,6 +596,7 @@ EXPECTED_GATES = {
         "rescue_rules:library_copy",
         "rescue_judge_templates:library",
         "rescue_judge_templates:library_edit",
+        "rescue_judge_templates:library_edit_data",
         "rescue_judge_templates:library_copy",
         "rescue_tiles:library",
         "rescue_tiles:library_edit",

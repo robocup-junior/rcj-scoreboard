@@ -27,6 +27,11 @@ NAMESPACES = {
             name="library_edit",
         ),
         path(
+            "judge-screen-templates/<int:pk>/data/",
+            template_views.LibraryDataView.as_view(),
+            name="library_edit_data",
+        ),
+        path(
             "judge-screen-templates/<int:pk>/copy/",
             template_views.LibraryCopyTemplateView.as_view(),
             name="library_copy",

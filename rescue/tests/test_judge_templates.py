@@ -27,18 +27,32 @@ def row_of(name=LINE):
     return RescueJudgeScreenTemplate.objects.get(name=name)
 
 
-def facts(row, **changes):
-    """The editor's form data for ``row``: its facts and its layout as JSON."""
-    layout = changes.pop("layout", row.layout)
-    return {
-        "name": row.name,
-        "league_type": row.league_type,
-        "year": row.year,
-        "variant": row.variant,
-        "notes": row.notes,
-        "layout_json": layout if isinstance(layout, str) else json.dumps(layout),
-        **changes,
-    }
+def data_url(row):
+    return reverse("rescue_judge_templates:library_edit_data", kwargs={"pk": row.pk})
+
+
+def post_json(client, row, body):
+    return client.post(data_url(row), json.dumps(body), content_type="application/json")
+
+
+def save_body(row, **changes):
+    """The body of a Save of the designer as the page opened ``row``."""
+    return {"action": "save", "layout": copy.deepcopy(row.layout), **changes}
+
+
+def page_context(row):
+    """What the designer page is given (the view's context; the markup is the designer template's)."""
+    from django.test import RequestFactory
+
+    from rescue.judge.template_views import LibraryEditView
+
+    view = LibraryEditView()
+    view.setup(RequestFactory().get(edit_url(row)), pk=row.pk)
+    return view.get_context_data()
+
+
+def tile(layout, ref, device="land", page="scoring"):
+    return next(t for t in layout["layouts"][page][device] if t["ref"] == ref)
 
 
 def test_the_first_visit_loads_the_bundled_templates(admin_client):
@@ -52,56 +66,115 @@ def test_the_first_visit_loads_the_bundled_templates(admin_client):
     assert LINE in html
 
 
-def test_saving_stores_the_layout_and_its_hash(admin_client):
-    row = row_of()
-    layout = copy.deepcopy(row.layout)
-    layout["blocks"][0]["label"] = "Changed on purpose"
+@pytest.mark.parametrize("name", [n for n in library.bundled_template_names()])
+def test_the_designer_gets_every_bundled_template_and_its_preview_has_no_to_dos(admin_client, name):
+    row = row_of(name)
 
-    response = admin_client.post(edit_url(row), facts(row, layout=layout, notes="Edited"))
+    page = page_context(row)
+    design = page["design"]
+    preview = post_json(admin_client, row, {**save_body(row), "action": "preview"}).json()
+
+    assert page["template"] == row and page["rule_set"] is not None
+    assert design["mode"] == "library" and design["facts"]["name"] == name
+    assert design["urls"]["data"] == data_url(row) and page["list_url"] == LIBRARY
+    assert (
+        design["facts"]["stage_count"] == 0
+        and ["line", "Rescue Line"] in design["facts"]["league_choices"]
+    )
+    for shown in (design, preview):
+        assert shown["bundle"]["map"] is None and shown["bundle"]["screen"]["blocks"]
+        assert shown["choices"] == [] and shown["checks"] == [] and shown["todos"]["count"] == 0
+
+
+def test_saving_stores_the_layout_its_hash_and_the_facts_and_a_moved_tile_comes_back(admin_client):
+    row = row_of()
+    body = save_body(row, facts={"name": "Line, our way", "notes": "Edited", "year": 2027})
+    tile(body["layout"], "f:sc_clock", "phone").update(w=6)  # narrower: a different fit
+    body["layout"]["blocks"][0]["label"] = "Changed on purpose"
+
+    response = post_json(admin_client, row, body)
 
     row.refresh_from_db()
-    assert response.status_code == 302
-    assert row.notes == "Edited"
+    assert response.status_code == 200, response.json()
+    assert response.json()["cleared"] == 0
+    assert response.json()["facts"]["name"] == "Line, our way" and response.json()["tokens"] == {}
+    assert (row.name, row.notes, row.year, row.variant) == ("Line, our way", "Edited", 2027, "")
     assert row.layout["blocks"][0]["label"] == "Changed on purpose"
+    assert tile(row.layout, "f:sc_clock", "phone")["w"] == 6
     assert row.source_hash == screen.layout_hash(row.layout)
+    reopened = page_context(row)["design"]["bundle"]["screen"]
+    assert tile(reopened, "f:sc_clock", "phone")["w"] == 6
 
 
-def test_links_in_a_templates_layout_are_cleared(admin_client):
+def test_links_in_a_templates_layout_are_cleared_and_counted(admin_client):
     row = row_of()
     layout = copy.deepcopy(row.layout)
     layout["blocks"][0]["link"] = {"input": "in_exit"}
     layout["blocks"][1]["origin"] = "stage"  # nothing in a template was added in a stage
     layout["chips"][0]["link"] = {"element_type": "ramp"}
-    assert without_links(layout)[1] == 2
+    layout["clock"] = {"link": {"input": "time1"}}
+    assert without_links(layout)[1] == 3
 
-    admin_client.post(edit_url(row), facts(row, layout=layout))
+    answer = post_json(admin_client, row, save_body(row, layout=layout)).json()
 
     row.refresh_from_db()
+    assert answer["cleared"] == 3
     assert all(b["link"] is None and "origin" not in b for b in row.layout["blocks"])
-    assert all(c["link"] is None for c in row.layout["chips"])
+    assert all(c["link"] is None for c in row.layout["chips"]) and "clock" not in row.layout
 
 
 @pytest.mark.parametrize(
-    ("layout", "problem"),
+    ("change", "problem"),
     [
-        ("{not json", "not valid JSON"),
-        ('{"format": "other"}', "not in the judge screen format"),
-        ('{"format": "rcj-judge-screen", "version": 3}', "version 3"),
-        ('{"format": "rcj-judge-screen", "version": 2}', "no arrangement"),
+        (
+            lambda b: b["layout"]["layouts"]["scoring"]["land"].append(
+                {"ref": "g:sc_last", "x": 0, "y": 0, "w": 4, "h": 4}
+            ),
+            "placed twice",
+        ),
+        (lambda b: tile(b["layout"], "f:sc_clock").update(x=0, y=0), "overlap"),
+        (lambda b: b["layout"].update(version=3), "version 3"),
+        (lambda b: b.update(layout="{not json"), "not in the judge screen format"),
+        (lambda b: b.update(facts={"name": ""}), "required"),
+        (lambda b: b.update(facts={"name": "Rescue Maze 2026"}), "already a template called"),
+        (lambda b: b.update(facts={"name": "rescue maze 2027"}), "already a template called"),
+        (lambda b: b.update(facts={"league_type": "soccer"}), "valid choice"),
+        (lambda b: b.update(facts=["name"]), "malformed"),
+        (lambda b: b.update(action="delete"), "could not be read"),
     ],
 )
-def test_a_layout_the_site_cannot_read_is_refused_and_nothing_is_saved(
-    admin_client, layout, problem
+def test_a_layout_or_facts_the_site_refuses_is_a_400_and_stores_nothing(
+    admin_client, change, problem
 ):
     row = row_of()
+    body = save_body(row)
+    change(body)
     before = row.layout
 
-    response = admin_client.post(edit_url(row), facts(row, layout=layout, notes="Lost"))
+    response = post_json(admin_client, row, body)
 
     row.refresh_from_db()
-    assert response.status_code == 400
-    assert problem in response.context["form"].errors["layout_json"][0]
-    assert row.layout == before and row.notes != "Lost"
+    assert response.status_code == 400 and problem in response.json()["error"]
+    assert row.layout == before and row.name == LINE
+    if body["action"] == "save":
+        assert post_json(admin_client, row, {**body, "action": "preview"}).status_code == 400
+
+
+def test_a_request_that_is_not_a_json_object_is_a_400(admin_client):
+    row = row_of()
+    for raw in ("{not json", "[]", "7"):
+        response = admin_client.post(data_url(row), raw, content_type="application/json")
+        assert response.status_code == 400
+
+
+def test_only_a_site_admin_opens_or_saves_a_template(client):
+    from core.tests.factories import UserFactory
+
+    row = row_of()
+    client.force_login(UserFactory())
+    assert client.get(edit_url(row)).status_code == 403
+    assert client.post(data_url(row), "{}", content_type="application/json").status_code == 403
+    assert post_json(client, row, save_body(row)).status_code == 403
 
 
 def test_a_bundled_name_is_refused_for_a_new_or_renamed_template_but_kept_by_its_own_row(
@@ -113,15 +186,15 @@ def test_a_bundled_name_is_refused_for_a_new_or_renamed_template_but_kept_by_its
 
     admin_client.post(LIBRARY, {"action": "create", "name": LINE.upper(), "league_type": "line"})
     refused = admin_client.post(LIBRARY, {"action": "create", "name": LINE, "league_type": "line"})
-    renamed = admin_client.post(edit_url(mine), facts(mine, name="Rescue Maze 2026"))
-    kept = admin_client.post(edit_url(row), facts(row, notes="Still bundled"))
+    renamed = post_json(admin_client, mine, save_body(mine, facts={"name": "Rescue Maze 2026"}))
+    kept = post_json(admin_client, row, save_body(row, facts={"notes": "Still bundled"}))
 
     assert refused.status_code == 302
     assert RescueJudgeScreenTemplate.objects.filter(name__iexact=LINE).count() == 1
     assert renamed.status_code == 400
     mine.refresh_from_db()
     assert mine.name == "Mine"
-    assert kept.status_code == 302
+    assert kept.status_code == 200
 
 
 def test_loading_the_bundled_templates_never_takes_an_admins_row(admin_client):

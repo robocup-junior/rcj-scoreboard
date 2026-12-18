@@ -391,6 +391,7 @@ def _global_kwargs(route: Route, world: World) -> dict:
             "rescue_rules:library_edit": world.site_rule_set.pk,
             "rescue_rules:library_copy": world.site_rule_set.pk,
             "rescue_judge_templates:library_edit": world.site_judge_template.pk,
+            "rescue_judge_templates:library_edit_data": world.site_judge_template.pk,
             "rescue_judge_templates:library_copy": world.site_judge_template.pk,
             "rescue_tiles:library_edit": world.site_tile.pk,
             "rescue_tiles:library_copy": world.site_tile.pk,

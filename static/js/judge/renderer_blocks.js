@@ -32,7 +32,12 @@
     if (el.enter === "checkbox") {
       return `<div class="rj-yn">${btn(ctx, `<span class="rj-box" aria-hidden="true">${v === true ? "✓" : ""}</span> ${esc(el.label)}`, act(el, r, "toggle"), `rj-toggle ${v === true ? "is-on" : ""}`, { pressed: v === true, disabled: !linked })}</div>`;
     }
-    let html = `<div class="rj-label">${esc(el.label)}</div><div class="rj-yn">${btn(ctx, "✓ Yes", act(el, r, "yes"), `rj-main ${v === true ? "is-yes" : ""}`, { pressed: v === true, disabled: !linked })}${btn(ctx, "✕ No", act(el, r, "no"), `rj-main ${v === false ? "is-no" : ""}`, { pressed: v === false, disabled: !linked })}</div>`;
+    // Two icon buttons: a pressed one is filled (a shape as well as a colour). The checkpoint question
+    // says what Yes and No mean; any other question just says Yes and No, inside the labelled group.
+    const reached = (el.link || {}).control === "reached";
+    const yes = reached ? "Yes, reached" : "Yes", no = reached ? "No, not reached" : "No";
+    const pick = (text, op, on, cls, name) => btn(ctx, text, act(el, r, op), `rj-icon ${cls} ${on ? "is-pressed" : ""}`, { pressed: on, disabled: !linked, aria: name, title: name });
+    let html = `<div class="rj-ask" role="group" aria-label="${esc(el.label)}"><div class="rj-label">${esc(el.label)}</div><div class="rj-yn rj-yn-icons">${pick("✓", "yes", v === true, "is-yes", yes)}${pick("✕", "no", v === false, "is-no", no)}</div></div>`;
     const ender = M.closesLater(b);
     const id = (el.link || {}).control;
     if (ender && id && id !== ender && !ctx.design && v === false && b.controls[id].per === "round") {
@@ -60,7 +65,7 @@
     const items = rows
       .map((row, i) => {
         const word = ctx.design ? (row._s === 2 ? "Dead" : "Live") : M.optionLabel(b, el, row[choice.key]);
-        return `<li><span><b>${i + 1}.</b> ${esc(word)}</span>${btn(ctx, "Remove", { a: "el", id: el.id, op: `remove:${i}`, round: "" }, "", { aria: `Remove ${word} ${i + 1}`, disabled: !linked })}</li>`;
+        return `<li><span><b>${i + 1}.</b> ${esc(word)}</span>${btn(ctx, "Remove", { a: "el", id: el.id, op: `remove:${i}`, round: "" }, "rj-secondary", { aria: `Remove ${word} ${i + 1}`, disabled: !linked })}</li>`;
       })
       .join("");
     return `${lab}<div class="rj-plus">${buttons}</div><ol class="rj-list">${items || `<li class="rj-note">None yet.</li>`}</ol>`;
@@ -72,7 +77,7 @@
     const fx = ctx.design ? null : M.controlEffect(b, ctx.s, el, r);
     const bounds = ctx.design ? { min: 0, max: null } : M.bounds(b, el, r);
     const step = (shown, bnd, on) => U.stepper(ctx, el.label, shown, bnd, (op) => act(el, r, op), on);
-    const clear = () => btn(ctx, "Clear the answer", { a: "clear-answer", id: fx.by, round: r.id }, "rj-link");
+    const clear = () => btn(ctx, "Clear the answer", { a: "clear-answer", id: fx.by, round: r.id }, "rj-link rj-secondary");
     const lab = `<div class="rj-label">${esc(el.label)}</div>`;
     if (fx && fx.set != null) {
       return `${lab}${step(fx.set, bounds, false)}<div class="rj-note">Set to ${fx.set} because the checkpoint was not reached. Switch back to Yes or clear it to change. ${clear()}</div>`;
@@ -113,8 +118,9 @@
     }
   }
 
-  const unlinked = (el) => !el.link && el.kind !== "text";
-  const note = (el) => (unlinked(el) ? `<div class="rj-note">Not linked: this block fills nothing.</div>` : "");
+  // A template (the designer's library mode, D109) links nothing, so it is never flagged as unlinked.
+  const unlinked = (ctx, el) => !ctx.library && !el.link && el.kind !== "text";
+  const note = (ctx, el) => (unlinked(ctx, el) ? `<div class="rj-note">Not linked: this block fills nothing.</div>` : "");
 
   // --- the stretch heading and navigator of a group repeated per stretch --------------------------
 
@@ -148,7 +154,7 @@
 
   const blockTile = (ctx, id) => {
     const el = M.block(ctx.b, id);
-    return el ? `<div class="rj-el${unlinked(el) ? " is-unlinked" : ""}">${elementBody(ctx, el)}${note(el)}</div>` : "";
+    return el ? `<div class="rj-el${unlinked(ctx, el) ? " is-unlinked" : ""}">${elementBody(ctx, el)}${note(ctx, el)}</div>` : "";
   };
 
   function groupTile(ctx, id) {
@@ -156,7 +162,7 @@
     if (!g) return "";
     const head = g.repeat === "stretch" ? stretchNav(ctx, g) : `<h3 class="rj-gh">${esc(g.label)}</h3>`;
     const members = g.members.map((m) => M.block(ctx.b, m)).filter(Boolean);
-    return `${head}${members.map((el) => `<div class="rj-el${unlinked(el) ? " is-unlinked" : ""}">${elementBody(ctx, el)}${note(el)}</div>`).join("")}`;
+    return `${head}${members.map((el) => `<div class="rj-el${unlinked(ctx, el) ? " is-unlinked" : ""}">${elementBody(ctx, el)}${note(ctx, el)}</div>`).join("")}`;
   }
 
   J.blocks = { elementBody, blockTile, groupTile, unlinked };

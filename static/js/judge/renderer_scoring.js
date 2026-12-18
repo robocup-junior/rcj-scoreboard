@@ -1,7 +1,7 @@
 /*
  * The Scoring page: its header and banners and the three fixed tiles, "f:sc_clock" (the run clock),
- * "f:sc_map" (the league's map with its tappable tiles, map_view.js) and "f:sc_runctl" (Undo,
- * History, Tick everything, the score so far, End of run or the link to Review and sign).
+ * "f:sc_map" (the league's map with its tappable tiles, map_view.js) and "f:sc_runctl" (Undo, Redo,
+ * the score so far, End of run or the link to Review and sign).
  * Registers RCJJudge.pages.scoring and RCJJudge.tiles["f:sc_*"].
  */
 (function (root) {
@@ -19,18 +19,19 @@
   };
 
   J.tiles["f:sc_runctl"] = (ctx) => {
-    const { b, s } = ctx;
+    const { s } = ctx;
     const done = U.ended(s);
     const last = ctx.design ? null : (ctx.undoLabel || null);
+    const again = ctx.design ? null : (ctx.redoLabel || null);
     const score = s.score || {};
     const shown = score.pending ? "…" : score.value == null ? "–" : score.value;
-    const undo = btn(ctx, last ? `↶ Undo: ${esc(last)}` : "↶ Nothing to undo", { a: "undo" }, "rj-main rj-undo", { disabled: !last || done, aria: last ? `Undo: ${last}` : undefined, title: last ? `Undo: ${last}` : undefined });
-    const tick = btn(ctx, "Tick everything", { a: "tick-all" }, "rj-main", { disabled: !b.perfect || done });
-    const history = btn(ctx, `History${ctx.design ? "" : " · " + (s.events || []).length}`, { a: "history" }, "rj-main", { always: true });
+    const say = (verb, label, off) => ({ aria: label ? `${verb}: ${label}` : `Nothing to ${verb.toLowerCase()}`, title: label ? `${verb}: ${label}` : `Nothing to ${verb.toLowerCase()}`, disabled: !label || off });
+    const undo = btn(ctx, "↶ Undo", { a: "undo" }, "rj-undo", say("Undo", last, done));
+    const redo = btn(ctx, "↷ Redo", { a: "redo" }, "rj-redo", say("Redo", again, done));
     const end = done
       ? `${pill(`✓ Ended at ${mmss(s.clock.seconds)}`, "ok")}${linkBtn(ctx, "Review and sign →", ctx.run.urls.review, "rj-main rj-fill")}`
       : `${btn(ctx, "End of run", { a: "end" }, "rj-main rj-fill", { disabled: !(s.clock || {}).started_ms && !ctx.design })}<span class="rj-then">then Review and sign →</span>`;
-    return `<div class="rj-card rj-runctl"><div class="rj-foot-row">${undo}${history}${tick}<span class="rj-score" role="status" aria-live="polite" aria-busy="${!!score.pending}"><span class="rj-k">Score so far</span> <b data-score>${esc(ctx.design ? "112" : shown)}</b></span></div><div class="rj-foot-row">${end}</div></div>`;
+    return `<div class="rj-card rj-runctl"><div class="rj-foot-row">${undo}${redo}<span class="rj-score" role="status" aria-live="polite" aria-busy="${!!score.pending}"><span class="rj-k">Score so far</span> <b data-score>${esc(ctx.design ? "112" : shown)}</b></span></div><div class="rj-foot-row">${end}</div></div>`;
   };
 
   J.pages.scoring = (ctx) => {

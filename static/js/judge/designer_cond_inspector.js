@@ -33,7 +33,7 @@
     var next = Gr.NEXT[n.type], out = "<h4>Connections</h4>", mine = G.links.filter(function (l) { return l.from === n.id || l.to === n.id; });
     out += mine.map(function (l) {
       var a = Gr.node(G, l.from), b = Gr.node(G, l.to), x = esc(Gr.title(ctx, G, a) + " → " + Gr.title(ctx, G, b));
-      return '<div class="bk-member"><span>' + x + '</span><button type="button" class="btn btn-sm" data-act="unlink" data-from="' + esc(l.from) + '" data-to="' + esc(l.to) + '" aria-label="Remove the link ' + x + '">✕</button></div>';
+      return '<div class="bk-member"><span>' + x + '</span><button type="button" class="btn btn-sm btn-outline-secondary" data-act="unlink" data-from="' + esc(l.from) + '" data-to="' + esc(l.to) + '" aria-label="Remove the link ' + x + '">✕</button></div>';
     }).join("") || '<p class="jd-hint">Not connected.</p>';
     if (next) {
       out += field("Connect to", "cg-connect", '<select class="form-select" id="cg-connect" data-f="n-connect" data-id="' + esc(n.id) + '"><option value="">Choose a ' + KIND[next].toLowerCase() + "…</option>"
@@ -52,7 +52,7 @@
         r && r.pending ? "This block asks nothing yet. It becomes a question with rules once a complete chain starts here." : "A Yes/No block. Its answer starts the chain.");
       if (r && r.bad) out += problem("That block is linked to an input, so it cannot start a rule.");
       if (r && r.cid) out += Gr.keptText(ctx, r.cid).map(function (t) { return '<p class="jd-hint">Kept as saved: ' + esc(t) + "</p>"; }).join("");
-      if (r && r.block) out += '<p><button type="button" class="btn btn-sm" data-act="open-block" data-id="' + esc(r.block.id) + '">Open the block →</button></p>';
+      if (r && r.block) out += '<p><button type="button" class="btn btn-sm btn-outline-secondary" data-act="open-block" data-id="' + esc(r.block.id) + '">Open the block →</button></p>';
     } else if (n.type === "cond") {
       out += field("The answer is", "cg-is", '<select class="form-select" id="cg-is" data-f="n-is" data-id="' + id + '">' + option("yes", "Yes", n.is) + option("no", "No", !n.is) + "</select>");
     } else if (n.type === "act") {

@@ -43,7 +43,7 @@
     }
     if (ctx.s.ui && ctx.s.ui.asking === key) {
       const reasons = REASONS[key].map((text, i) => btn(ctx, esc(text), { a: "check-bad", k: key, i }, "rj-wide")).join("");
-      return `<div class="rj-card"><h3>${title} · what is wrong?</h3>${body}<div class="rj-col">${reasons}${btn(ctx, "Cancel", { a: "check-ask", k: "" }, "rj-link")}</div></div>`;
+      return `<div class="rj-card"><h3>${title} · what is wrong?</h3>${body}<div class="rj-col">${reasons}${btn(ctx, "Cancel", { a: "check-ask", k: "" }, "rj-link rj-secondary")}</div></div>`;
     }
     const choose = st === "ok"
       ? btn(ctx, "Undo", act("check-undo"), "")
@@ -89,8 +89,7 @@
     return `<div class="rj-card">${over ? `<div class="rj-banner is-bad">✕ The time limit of ${mmss(lim)} is reached. If the team is not here, mark No show.</div>` : ""}<h2>Run clock</h2>
       <div class="rj-kv"><span>Scheduled</span><b>${esc(run.scheduled_label || "")}${sched ? ` · <span data-late>${esc(U.lateText(sched, now))}</span>` : ""}</b></div>
       <div class="rj-kv"><span>Time limit</span><b>${lim == null ? "No limit" : `${mmss(lim)} · from the rules`}</b></div>
-      ${U.clockBlock(ctx, false)}
-      <div class="rj-row">${(s.clock || {}).started_ms ? "" : btn(ctx, "Start clock", { a: "start-clock" }, "rj-main rj-fill")}</div>
+      ${U.clockBlock(ctx, true)}
       <p class="rj-note">The clock can run before the team arrives. Once started it cannot be paused or reset.</p></div>`;
   };
 

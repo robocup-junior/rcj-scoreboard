@@ -16,9 +16,10 @@
  *     mode: "judge" | "design" | "try",
  *     device: "land" | "port" | "phone",   // design and try: the frame the page is drawn in
  *     onAction(action),          // judge: { type, ...data } for every tap (see app.js)
- *     nowMs(), undoLabel(),      // judge: the server's clock; the text of what Undo would undo
+ *     nowMs(), undoLabel(), redoLabel(),   // judge: the server's clock; the text of what Undo / Redo would do
  *     fitHeight(),               // design, try: the visible height for the frame
  *     onRender(rootEl),          // after every draw (the designer puts its overlay back)
+ *     library,                   // design, try: a template (D109) links nothing, so no "Not linked" notes or marks
  *   });
  *   view.setPage("start" | "scoring" | "review");
  *   view.setScreen(screenV2);       // the designer's changed document
@@ -103,7 +104,8 @@
   }
 
   // The judge sees no empty rows: a row that no shown tile covers is removed and the tiles below move
-  // up (x, w and h stay; a tile never shrinks, as every row of its span is covered by itself).
+  // up (x, w and h stay; a tile never shrinks, as every row of its span is covered by itself). On a
+  // phone a tile left alone in its rows takes the full width.
   function compact(ctx, tiles) {
     const shown = tiles.filter((t) => {
       const g = t.ref.startsWith("g:") ? M.group(ctx.b, t.ref.slice(2)) : null;
@@ -112,7 +114,11 @@
     const covered = new Set();
     shown.forEach((t) => { for (let r = t.y; r < t.y + t.h; r++) covered.add(r); });
     const before = (y) => { let n = 0; for (const r of covered) if (r < y) n++; return n; };
-    return shown.map((t) => ({ ...t, y: before(t.y) }));
+    const moved = shown.map((t) => ({ ...t, y: before(t.y) }));
+    if (ctx.device !== "phone") return moved;
+    // A phone has room for one column: a tile alone in its rows (its neighbour is hidden) takes the width.
+    const alone = (t) => moved.every((o) => o === t || o.y >= t.y + t.h || t.y >= o.y + o.h);
+    return moved.map((t) => (alone(t) ? { ...t, x: 0, w: 12 } : t));
   }
 
   function gridHtml(ctx) {
@@ -130,9 +136,9 @@
     const design = o.mode === "design";
     return {
       b: bundle, s: o.state || sampleState(bundle), design, frame: o.mode !== "judge", mode: o.mode,
-      ro: o.mode === "judge" && !!(bundle.run && bundle.run.locked), device: o.device, page: o.page,
+      library: !!o.library && o.mode !== "judge", ro: o.mode === "judge" && !!(bundle.run && bundle.run.locked), device: o.device, page: o.page,
       act: o.act, map: bundle.map || (o.mode !== "judge" ? J.maps.FAKE : null), run: bundle.run || DEMO,
-      nowMs: o.nowMs || (() => Date.now()), undoLabel: o.undoLabel || null,
+      nowMs: o.nowMs || (() => Date.now()), undoLabel: o.undoLabel || null, redoLabel: o.redoLabel || null,
       corrected: M.correctedPaths((o.state || {}).events), grid: gridHtml,
       esc, mmss: U.mmss, btn: U.btn, linkBtn: U.linkBtn, pill: U.pill, head: U.head, runSub: U.runSub, lockedBanner: U.lockedBanner, syncPill: U.syncPill,
     };
@@ -166,7 +172,8 @@
     function ctx() {
       return ctxFor(bundle, {
         mode, device: framed() ? device : deviceFor(rootEl.clientWidth), page, state,
-        nowMs: opts.nowMs, undoLabel: mode === "try" ? tryer.undoLabel() : opts.undoLabel ? opts.undoLabel() : null,
+        library: !!opts.library, nowMs: opts.nowMs, undoLabel: mode === "try" ? tryer.undoLabel() : opts.undoLabel ? opts.undoLabel() : null,
+        redoLabel: mode === "try" ? tryer.redoLabel() : opts.redoLabel ? opts.redoLabel() : null,
         act: dispatch,
       });
     }

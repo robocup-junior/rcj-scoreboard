@@ -10,7 +10,7 @@
  * one `.jd-ot` per `.rj-tile`, placed with the same CSS grid lines, so a tile is dragged, resized
  * and focused without any pixel arithmetic beyond the size of one cell. Tiles move by pointer
  * (drag, corner handle) or keyboard (arrows, Shift + arrows, Delete); the palette places by drag or
- * Enter. A change that would overlap is refused and nothing changes. */
+ * Enter. Try it opens the page full screen in the real judge renderer (try mode). A change that would overlap is refused and nothing changes. */
 (function () {
   "use strict";
   var D = (window.RCJDesigner = window.RCJDesigner || {});
@@ -20,7 +20,7 @@
   var COLS = L.COLS;
 
   function mount(el, api) {
-    var page = "scoring", device = window.innerWidth < 700 ? "phone" : "land", zoom = "fit", mode = "edit";
+    var page = "scoring", device = window.innerWidth < 700 ? "phone" : "land", zoom = "fit", tryer = null;
     var view = null, lastBundle = null, lastDoc = null, lastRev = -1, shown = {};
     var drag = null, pdrag = null, deferred = false, pendingFocus = null, error = "", swallow = false;
     var preview, pal, insp, tools;
@@ -58,8 +58,8 @@
     // --- the skeleton ------------------------------------------------------------------------------
 
     function seg(label, key, values, current) {
-      return '<div class="jd-seg" role="group" aria-label="' + label + '">' + Object.keys(values).map(function (k) {
-        return '<button type="button" class="btn" data-' + key + '="' + k + '" aria-pressed="' + (k === current) + '">' + values[k] + "</button>";
+      return '<div class="btn-group" role="group" aria-label="' + label + '">' + Object.keys(values).map(function (k) {
+        return '<button type="button" class="btn btn-sm ' + (k === current ? "btn-primary" : "btn-outline-secondary") + '" data-' + key + '="' + k + '" aria-pressed="' + (k === current) + '">' + values[k] + "</button>";
       }).join("") + "</div>";
     }
 
@@ -79,12 +79,12 @@
       var landscape = device === "land", a = arr(), ae = document.activeElement, keep = null;
       if (ae && tools.contains(ae)) keep = Object.keys(ae.dataset).map(function (k) { return "[data-" + k + '="' + ae.dataset[k] + '"]'; }).join("");
       var from = el.closest("[data-jd]").dataset.template;
-      tools.innerHTML = '<div class="jd-trow"><span class="jd-lbl">Page</span>' + seg("Page", "page", PAGES, page) + "</div>"
-        + '<div class="jd-trow"><span class="jd-lbl">Device</span>' + seg("Device", "device", DEVICES, device)
-        + (landscape || readonly() ? "" : '<button type="button" class="btn" data-act="copy">Copy from tablet landscape</button>') + "</div>"
-        + '<div class="jd-trow">' + seg("Mode", "mode", { edit: "Edit layout", try: "Try it" }, mode)
+      tools.innerHTML = '<div class="jd-trow"><span class="form-label jd-lbl">Page</span>' + seg("Page", "page", PAGES, page) + "</div>"
+        + '<div class="jd-trow"><span class="form-label jd-lbl">Device</span>' + seg("Device", "device", DEVICES, device)
+        + (landscape || readonly() ? "" : '<button type="button" class="btn btn-sm btn-outline-secondary" data-act="copy">Copy from tablet landscape</button>') + "</div>"
+        + '<div class="jd-trow"><button type="button" class="btn btn-sm btn-outline-secondary" data-act="try" aria-haspopup="dialog">Try it</button>'
         + seg("Preview size", "zoom", { fit: "Fit", full: "100%" }, zoom) + "</div>"
-        + '<span class="jd-tpl">' + esc((from ? "From template " + from : "Started empty") + " · stage copy") + "</span>"
+        + (api.library() ? "" : '<span class="pill mute jd-tpl">' + esc((from ? "From template " + from : "Started empty") + " · stage copy") + "</span>")
         + (a ? "" : '<p class="jd-hint jd-stack-note">The ' + PAGES[page] + " page has no arrangement for " + DEVICES[device]
           + ": the judge sees the tablet landscape tiles one under the other. Copy it to arrange this device.</p>");
       var again = keep && tools.querySelector("button" + keep.replace(/\[data-(aria-pressed)[^\]]*\]/g, ""));
@@ -92,35 +92,32 @@
     }
 
     function chip(ref) {
-      var g = ref[0] === "g", x = item(ref), here = placedHere(ref), warn = !g && x.kind !== "text" && !x.link;
+      var g = ref[0] === "g", x = item(ref), here = placedHere(ref), warn = !g && x.kind !== "text" && !x.link && !api.library();
       var from = x.origin === "stage" ? "Added in this stage" : "From template";
-      return '<button type="button" class="jd-pchip' + (g ? " grp" : "") + (here ? " is-placed" : "") + '" data-pal="' + esc(ref) + '" aria-label="' + esc(nameOf(ref)) + (g ? ", group" : "")
+      return '<button type="button" class="btn btn-sm ' + (g ? "btn-outline-primary" : "btn-outline-secondary") + ' jd-pchip' + (g ? " grp" : "") + (here ? " is-placed" : "") + '" data-pal="' + esc(ref) + '" aria-label="' + esc(nameOf(ref)) + (g ? ", group" : "")
         + (here ? ", on this arrangement already" : ", place it") + '" title="' + (here ? "On this arrangement already" : "Drag onto the grid, or press Enter to place it") + " · " + from + '">'
-        + '<span class="jd-k">' + (g ? "▦" : BADGE[x.kind]) + "</span>" + esc(nameOf(ref))
-        + (warn ? ' <span class="pill warn">Not linked</span>' : "") + '<span class="jd-src">' + (x.origin === "stage" ? "Added in this stage" : "From template") + "</span></button>";
+        + '<span class="pill mute">' + (g ? "group" : BADGE[x.kind]) + "</span>" + esc(nameOf(ref))
+        + (warn ? ' <span class="pill warn">Not linked</span>' : "") + (api.library() ? "" : '<span class="jd-src">' + (x.origin === "stage" ? "Added in this stage" : "From template") + "</span>") + "</button>";
     }
 
     function renderPalette() {
       var doc = api.doc(), blocks = doc.blocks.filter(function (b) { return !grouped(b.id); });
       var ae = document.activeElement, keep = ae && ae.dataset && ae.dataset.pal && pal.contains(ae) ? ae.dataset.pal : null;
-      pal.hidden = mode === "try";
-      pal.innerHTML = '<span class="jd-pal-t">Blocks</span>' + (blocks.map(function (b) { return chip("b:" + b.id); }).join("") || '<span class="jd-hint">None yet: make one in the Blocks tab.</span>')
-        + '<span class="jd-pal-t">Groups</span>' + (doc.groups.map(function (g) { return chip("g:" + g.id); }).join("") || '<span class="jd-hint">None yet.</span>');
+      pal.innerHTML = '<span class="form-label jd-pal-t">Blocks</span>' + (blocks.map(function (b) { return chip("b:" + b.id); }).join("") || '<span class="jd-hint">None yet: make one in the Blocks tab.</span>')
+        + '<span class="form-label jd-pal-t">Groups</span>' + (doc.groups.map(function (g) { return chip("g:" + g.id); }).join("") || '<span class="jd-hint">None yet.</span>');
       if (keep) { var n = pal.querySelector('[data-pal="' + keep + '"]'); if (n) n.focus({ preventScroll: true }); }
     }
 
     function renderInspector() {
       var t = selTile(), s = api.sel(), body;
-      if (mode === "try") {
-        insp.innerHTML = '<h3 class="jd-h">Try it</h3><p class="jd-hint">Tap, count and answer as a judge would. Nothing here is saved and no run changes. Switch back to Edit layout to move tiles.</p>';
-        return;
-      }
       if (!t) { insp.innerHTML = D.Inspector.none(); return; }
       var ref = s.id, kind = ref[0], fixedInfo = kind === "f" ? info().fixed[ref.slice(2)] : null;
       body = D.Inspector.html({
         name: nameOf(ref), why: fixedInfo ? fixedInfo.why : "", locked: kind === "f", kind: kind, item: kind === "f" ? null : item(ref),
         template: el.closest("[data-jd]").dataset.template, tile: t, lim: api.limits(ref), rows: rows(),
         pageName: PAGES[page], deviceName: DEVICES[device], error: error,
+        library: api.library(),
+        clock: !api.library() && /^f:(st|sc)_clock$/.test(ref) ? { inputs: api.data().time_inputs || [], current: ((api.doc().clock || {}).link || {}).input || "" } : null,
       });
       insp.innerHTML = '<fieldset class="jd-fields"' + (readonly() ? " disabled" : "") + ">" + body + "</fieldset>";
     }
@@ -129,7 +126,8 @@
 
     function visibleHeight() {
       var box = preview.getBoundingClientRect();
-      return Math.max(260, window.innerHeight - (box.top + window.scrollY) - 12);
+      var bar = document.querySelector(".page-actions");
+      return Math.max(260, window.innerHeight - (box.top + window.scrollY) - 12 - (bar ? bar.offsetHeight : 0));
     }
 
     function bundleNow() { return Object.assign({}, api.data().bundle, { screen: api.doc(), page: page }); }
@@ -137,16 +135,14 @@
     function syncView() {
       var b = api.data().bundle;
       if (!view) {
-        view = window.RCJJudge.Renderer.create(preview, { bundle: bundleNow(), mode: "design", device: device, fitHeight: visibleHeight, onRender: decorate });
+        view = window.RCJJudge.Renderer.create(preview, { bundle: bundleNow(), mode: "design", device: device, library: api.library(), fitHeight: visibleHeight, onRender: decorate });
         view.setZoom(zoom);
-        shown = { page: page, device: device, mode: "design" };
+        shown = { page: page, device: device };
         lastBundle = b; lastDoc = api.doc(); lastRev = api.rev();
         return;
       }
       if (shown.page !== page) { view.setPage(page); shown.page = page; }
       if (shown.device !== device) { view.setDevice(device); shown.device = device; }
-      var m = mode === "try" ? "try" : "design";
-      if (shown.mode !== m) { view.setMode(m); shown.mode = m; }
       if (b !== lastBundle) { lastBundle = b; lastDoc = api.doc(); lastRev = api.rev(); view.setBundle(bundleNow()); }
       else if (api.doc() !== lastDoc || api.rev() !== lastRev) { lastDoc = api.doc(); lastRev = api.rev(); view.setScreen(api.doc()); }
       else view.refit();
@@ -159,7 +155,7 @@
       if (!grid) return;
       var old = grid.querySelector(":scope > .jd-ov");
       if (old) old.remove();
-      if (mode !== "edit" || grid.dataset.stacked || !a) return;
+      if (grid.dataset.stacked || !a) return;
       var ov = document.createElement("div");
       ov.className = "jd-ov";
       ov.innerHTML = '<div class="jd-cells">' + new Array(COLS * rows() + 1).join("<i></i>") + '</div><div class="jd-ots">' + a.map(otHtml).join("") + "</div>";
@@ -175,7 +171,7 @@
     function place(t) { return "grid-column:" + (t.x + 1) + " / span " + t.w + ";grid-row:" + (t.y + 1) + " / span " + t.h; }
 
     function otHtml(t) {
-      var lock = t.ref[0] === "f", name = tileName(t.ref), b = t.ref[0] === "b" ? item(t.ref) : null, warn = b && b.kind !== "text" && !b.link;
+      var lock = t.ref[0] === "f", name = tileName(t.ref), b = t.ref[0] === "b" ? item(t.ref) : null, warn = b && b.kind !== "text" && !b.link && !api.library();
       return '<div class="jd-ot' + (lock ? " lock" : "") + (warn ? " warn" : "") + '" data-ref="' + esc(t.ref) + '" style="' + place(t) + '" tabindex="0" role="group" aria-label="'
         + esc(name) + (lock ? ", locked" : "") + ", column " + (t.x + 1) + ", row " + (t.y + 1) + ", " + t.w + " by " + t.h + '. Arrows move, Shift and arrows resize.">'
         + '<span class="jd-ttag">' + (lock ? "🔒 " : "") + esc(name) + (warn ? " · Not linked" : "") + "</span>"
@@ -283,7 +279,7 @@
 
     function onPointerDown(e) {
       var ot = e.target.closest && e.target.closest(".jd-ot");
-      if (mode !== "edit" || !ot || e.target.closest("[data-rm]") || e.button > 0) return;
+      if (!ot || e.target.closest("[data-rm]") || e.button > 0) return;
       var ref = ot.dataset.ref, t = L.find(arr(), ref), g = geometry();
       if (!t || !g || readonly()) { api.select({ t: "tile", id: ref }); return; }
       api.select({ t: "tile", id: ref });
@@ -330,7 +326,7 @@
 
     function onPalDown(e) {
       var c = e.target.closest("[data-pal]");
-      if (!c || e.button > 0 || mode !== "edit") return;
+      if (!c || e.button > 0) return;
       pdrag = { ref: c.dataset.pal, sx: e.clientX, sy: e.clientY, moved: false, chip: c, cell: null, id: e.pointerId };
       document.addEventListener("pointermove", onPalMove);
       document.addEventListener("pointerup", onPalUp);
@@ -351,7 +347,7 @@
       if (!pdrag.moved) {
         pdrag.moved = true;
         pdrag.ghost = document.createElement("div");
-        pdrag.ghost.className = "jd-pchip jd-pghost" + (pdrag.ref[0] === "g" ? " grp" : "");
+        pdrag.ghost.className = "btn btn-sm btn-outline-secondary jd-pghost";
         pdrag.ghost.textContent = nameOf(pdrag.ref);
         document.body.appendChild(pdrag.ghost);
         pdrag.chip.classList.add("drag");
@@ -387,7 +383,7 @@
 
     function onKeyDown(e) {
       var ot = e.target.closest && e.target.closest(".jd-ot");
-      if (!ot || mode !== "edit" || e.target.closest("[data-rm]")) return;
+      if (!ot || e.target.closest("[data-rm]")) return;
       var ref = ot.dataset.ref, k = e.key;
       var dx = k === "ArrowRight" ? 1 : k === "ArrowLeft" ? -1 : 0, dy = k === "ArrowDown" ? 1 : k === "ArrowUp" ? -1 : 0;
       if (dx || dy) { e.preventDefault(); lines(true); nudge(ref, dx, dy, e.shiftKey); setTimeout(function () { lines(false); }, 1100); }
@@ -396,12 +392,12 @@
 
     function onClick(e) {
       var rm = e.target.closest("[data-rm]");
-      if (rm && mode === "edit") removeTile(rm.closest(".jd-ot").dataset.ref);
+      if (rm) removeTile(rm.closest(".jd-ot").dataset.ref);
     }
 
     function onFocusIn(e) {
       var ot = e.target.closest && e.target.closest(".jd-ot"), s = api.sel();
-      if (ot && mode === "edit" && !(s && s.t === "tile" && s.id === ot.dataset.ref)) api.select({ t: "tile", id: ot.dataset.ref });
+      if (ot && !(s && s.t === "tile" && s.id === ot.dataset.ref)) api.select({ t: "tile", id: ot.dataset.ref });
     }
 
     function onToolsClick(e) {
@@ -410,18 +406,65 @@
       if (b.dataset.page) page = b.dataset.page;
       else if (b.dataset.device) device = b.dataset.device;
       else if (b.dataset.zoom) { zoom = b.dataset.zoom; view.setZoom(zoom); }
-      else if (b.dataset.mode) mode = b.dataset.mode;
       else if (b.dataset.act === "copy") return copyFromLand();
+      else if (b.dataset.act === "try") return openTry(b);
       else return;
       error = "";
-      if (mode === "try") api.select(null);
       render();
     }
 
     function onPalClick(e) {
       var c = e.target.closest("[data-pal]");
-      if (!c || swallow || mode !== "edit") return;
+      if (!c || swallow) return;
       placeRef(c.dataset.pal, null);
+    }
+
+    // --- Try it: the selected page full screen, as the judge sees it ------------------------------
+
+    function openTry(opener) {
+      if (tryer) return;
+      var bundle = bundleNow(), ov = document.createElement("div"), host = document.createElement("div"), close = document.createElement("button");
+      var held = [], inner;
+      ov.className = "jd-try";
+      ov.setAttribute("role", "dialog");
+      ov.setAttribute("aria-modal", "true");
+      ov.setAttribute("aria-label", "Try " + PAGES[page] + " on " + DEVICES[device]);
+      close.type = "button";
+      close.className = "btn jd-try-close";
+      close.textContent = "Close";
+      host.className = "jd-try-host";
+      ov.appendChild(host);
+      ov.appendChild(close);
+      Array.prototype.forEach.call(document.body.children, function (n) {
+        if (n.tagName !== "SCRIPT" && !n.inert) { n.inert = true; held.push(n); }
+      });
+      document.body.appendChild(ov);
+      inner = window.RCJJudge.Renderer.create(host, { bundle: bundle, mode: "try", device: device, library: api.library(), fitHeight: function () { return window.innerHeight - 8; } });
+      function shut() {
+        document.removeEventListener("keydown", onTryKey, true);
+        window.removeEventListener("resize", refit);
+        inner.destroy();
+        ov.remove();
+        held.forEach(function (n) { n.inert = false; });
+        tryer = null;
+        if (document.contains(opener)) opener.focus();
+        else { var again = tools.querySelector('[data-act="try"]'); if (again) again.focus(); }
+      }
+      function refit() { inner.refit(); }
+      function onTryKey(e) {
+        if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); shut(); return; }
+        if (e.key !== "Tab") return;
+        var items = [].slice.call(ov.querySelectorAll("button, input, select, textarea, a[href], [tabindex]:not([tabindex='-1'])")).filter(function (n) { return !n.disabled && n.offsetParent !== null; });
+        var first = items[0], last = items[items.length - 1];
+        if (!ov.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+        else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+      close.addEventListener("click", shut);
+      document.addEventListener("keydown", onTryKey, true);
+      window.addEventListener("resize", refit);
+      tryer = { shut: shut };
+      close.focus();
     }
 
     // --- drawing -----------------------------------------------------------------------------------
@@ -458,6 +501,13 @@
         c.y = clamp(c.y, 0, rows() - c.h);
         if (!setRect(s.id, c, c.w !== t.w || c.h !== t.h ? "Resize" : "Move")) renderInspector();
       },
+      clock: function (id) {
+        var inputs = api.data().time_inputs || [], found = inputs.filter(function (i) { return i.id === id; })[0];
+        api.commit("Link the clock to " + (found ? found.label : "the rules’ first Time input"), function () {
+          if (id) api.doc().clock = { link: { input: id } };
+          else delete api.doc().clock;
+        });
+      },
       remove: function () { var s = api.sel(); if (s) removeTile(s.id); },
       open: function () {
         var s = api.sel();
@@ -470,6 +520,7 @@
     return {
       render: render,
       destroy: function () {
+        if (tryer) tryer.shut();
         document.removeEventListener("pointermove", onPalMove);
         document.removeEventListener("pointerup", onPalUp);
         document.removeEventListener("pointercancel", onPalUp);

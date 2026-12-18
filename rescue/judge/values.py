@@ -228,12 +228,14 @@ def build_values(
     inputs: dict,
     *,
     clock: int | None = None,
+    clock_input: str | None = None,
     controls: dict | None = None,
     entry: bool = False,
 ) -> dict:
     """``{input node id: run value}`` for ``graph`` from the judge's ``inputs`` (log v2) on the
     normalized map ``definition`` (None: a league without a map), the ``clock`` seconds and the
-    ``controls`` values. ``entry``: Line Entry (one ramp per run of ramp tiles). Inputs the layout
+    ``controls`` values (the clock fills the Time input ``clock_input``, or every Time input the layout
+    has the clock enter when None). ``entry``: Line Entry (one ramp per run of ramp tiles). Inputs the layout
     has no entry for get no value (the graph scores them as nothing entered). Raises
     :class:`InvalidJudgeLog`."""
     reader = _Reader(layout, graph, definition, inputs, controls, entry)
@@ -258,7 +260,7 @@ def build_values(
             case "list":
                 values[node_id] = reader.list_rows(node, spec)
             case "time":
-                if clock is not None:
+                if clock is not None and clock_input in (None, node_id):
                     values[node_id] = number(clock, *bounds(node))
             case _ if enter == "derived":
                 derived[node_id] = spec["derived"]

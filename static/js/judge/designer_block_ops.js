@@ -115,6 +115,7 @@
 
   function addBlock(ctx, spec) {
     var b = { id: ctx.api.newId("blk"), kind: spec.kind, label: spec.label, enter: ctx.data.entries[spec.kind][0], link: null, origin: "stage" };
+    if (ctx.api.library()) delete b.origin; // a template's blocks are all the template's
     ctx.doc.blocks.push(b);
     if (spec.kind !== "text" && spec.link) applyLink(ctx, b, spec.link);
     return b.id;
@@ -137,6 +138,7 @@
 
   function addGroup(ctx, spec) {
     var g = { id: ctx.api.newId("grp"), label: spec.label, members: [], repeat: spec.repeat, show: spec.show || "always", origin: "stage" };
+    if (ctx.api.library()) delete g.origin;
     ctx.doc.groups.push(g);
     (spec.members || []).forEach(function (m) { addMember(ctx, g, m); });
     return g.id;

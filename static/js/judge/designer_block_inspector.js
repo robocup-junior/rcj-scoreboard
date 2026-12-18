@@ -8,8 +8,8 @@
   var esc = U.esc, pill = U.pill, option = U.option, field = U.field, problem = U.problem;
 
   function srcTag(ctx, o) {
-    var name = ctx.data.template_name;
-    return o.origin ? '<span class="bk-src is-own">Added in this stage</span>' : '<span class="bk-src">' + esc(name ? "From template " + name : "From the template") + "</span>";
+    if (ctx.api.library()) return "";
+    return o.origin ? '<span class="pill accent">Added in this stage</span>' : '<span class="pill mute">' + "From template" + "</span>";
   }
 
   // Where it is drawn, as chips: "Scoring" or "Scoring · Tablet landscape, Phone".
@@ -17,7 +17,7 @@
     if (!list.length) return '<span class="jd-hint">Not on any screen</span>';
     return list.map(function (w) {
       var all = w.devices.length === D.Layouts.DEVICES.length;
-      return '<span class="bk-chip">' + esc(U.PAGE[w.page] + (all ? "" : " · " + w.devices.map(function (d) { return U.DEVICE[d]; }).join(", "))) + "</span>";
+      return '<span class="pill mute bk-chip">' + esc(U.PAGE[w.page] + (all ? "" : " · " + w.devices.map(function (d) { return U.DEVICE[d]; }).join(", "))) + "</span>";
     }).join("");
   }
 
@@ -67,14 +67,14 @@
     var kinds = U.KIND_ORDER.filter(function (k) { return k === b.kind || O.fits(ctx.data, k, b.link); });
     var linkValue = !b.link ? "" : b.link.control ? "none" : O.linkKey(b.link);
     out = '<h3 class="jd-h">' + esc(b.label || "Untitled block") + '</h3><div class="jd-pills">' + pill(U.KIND[b.kind]) + (cid ? pill("Question with rules", "accent") : "")
-      + srcTag(ctx, b) + (b.kind !== "text" && !b.link ? pill("To do · Not linked", "warn") : "") + "</div>";
+      + srcTag(ctx, b) + (b.kind !== "text" && !b.link && !ctx.api.library() ? pill("To do · Not linked", "warn") : "") + "</div>";
     out += field(b.kind === "text" ? "Text" : "Label", "bk-label", '<input class="form-control" id="bk-label" data-f="b-label" data-id="' + id + '" value="' + esc(b.label) + '" maxlength="' + U.LABEL_MAX + '">'
       + (b.label.trim() ? "" : problem("Give it " + (b.kind === "text" ? "text." : "a label."))));
     out += field("Kind", "bk-kind", '<select class="form-select" id="bk-kind" data-f="b-kind" data-id="' + id + '">'
       + kinds.map(function (k) { return option(k, U.KIND[k], k === b.kind); }).join("") + "</select>",
     "Only kinds the link still fits.");
     if (b.kind !== "text") {
-      out += field("Linked to", "bk-link", linkSelect(ctx, b.kind, linkValue, 'id="bk-link" data-f="b-link" data-id="' + id + '"', {}), linkNote(ctx, b));
+      if (!ctx.api.library()) out += field("Linked to", "bk-link", linkSelect(ctx, b.kind, linkValue, 'id="bk-link" data-f="b-link" data-id="' + id + '"', {}), linkNote(ctx, b));
       if (entries.length > 1 && !cid) {
         out += '<div class="jd-field"><span class="form-label">How the judge enters it</span>' + entries.map(function (e) {
           return '<label class="form-check"><input type="radio" name="bk-enter" data-f="b-enter" data-id="' + id + '" value="' + e + '"' + (b.enter === e ? " checked" : "") + "> " + (e === "buttons" ? "Yes / No buttons" : "Checkbox") + "</label>";
@@ -95,7 +95,7 @@
         + '<button type="button" class="btn btn-link btn-sm p-0" data-act="goto-conditions">Open Conditions →</button></div>';
     }
     out += '</div><div class="jd-actions"><button type="button" class="btn btn-sm btn-outline-danger" data-act="del-block" data-id="' + id + '">Delete block</button></div>'
-      + '<p class="jd-hint">' + (b.origin ? "" : "The template keeps it: this changes this stage's copy only. ") + "Deleting it also removes it from its group and from every page.</p>";
+      + '<p class="jd-hint">' + (b.origin || ctx.api.library() ? "" : "The template keeps it: this changes this stage's copy only. ") + "Deleting it also removes it from its group and from every page.</p>";
     return out;
   }
 
@@ -112,9 +112,9 @@
     out += "<h4>Made of</h4>" + (g.members.map(function (m, i) {
       var b = O.block(ctx.doc, m);
       return b ? '<div class="bk-member"><span><b>' + esc(b.label) + "</b> <span class=\"jd-hint\">" + esc(U.KIND[b.kind]) + '</span></span><span class="bk-member-btns">'
-        + '<button type="button" class="btn btn-sm" data-act="gm-up" data-id="' + id + '" data-m="' + esc(m) + '"' + (i ? "" : " disabled") + ' aria-label="Move ' + esc(b.label) + ' up">↑</button>'
-        + '<button type="button" class="btn btn-sm" data-act="gm-down" data-id="' + id + '" data-m="' + esc(m) + '"' + (i < g.members.length - 1 ? "" : " disabled") + ' aria-label="Move ' + esc(b.label) + ' down">↓</button>'
-        + '<button type="button" class="btn btn-sm" data-act="gm-del" data-id="' + id + '" data-m="' + esc(m) + '" aria-label="Take ' + esc(b.label) + ' out of the group">✕</button></span></div>' : "";
+        + '<button type="button" class="btn btn-sm btn-outline-secondary" data-act="gm-up" data-id="' + id + '" data-m="' + esc(m) + '"' + (i ? "" : " disabled") + ' aria-label="Move ' + esc(b.label) + ' up">↑</button>'
+        + '<button type="button" class="btn btn-sm btn-outline-secondary" data-act="gm-down" data-id="' + id + '" data-m="' + esc(m) + '"' + (i < g.members.length - 1 ? "" : " disabled") + ' aria-label="Move ' + esc(b.label) + ' down">↓</button>'
+        + '<button type="button" class="btn btn-sm btn-outline-secondary" data-act="gm-del" data-id="' + id + '" data-m="' + esc(m) + '" aria-label="Take ' + esc(b.label) + ' out of the group">✕</button></span></div>' : "";
     }).join("") || '<p class="jd-hint">No blocks yet.</p>');
     out += avail.length ? field("Add a block", "bk-g-add", '<select class="form-select" id="bk-g-add" data-f="g-add" data-id="' + id + '"><option value="">Choose a block…</option>'
       + avail.map(function (b) { return option(b.id, b.label + " · " + U.KIND[b.kind]); }).join("") + "</select>",
@@ -127,13 +127,13 @@
 
   function newBlock(ctx, f) {
     var kinds = U.KIND_ORDER;
-    return '<h3 class="jd-h">New block</h3><p class="jd-hint">Added to this stage only.</p>'
+    return '<h3 class="jd-h">New block</h3><p class="jd-hint">' + (ctx.api.library() ? "Added to this template." : "Added to this stage only.") + '</p>'
       + field("Kind", "bk-n-kind", '<select class="form-select" id="bk-n-kind" data-f="nb-kind">' + kinds.map(function (k) { return option(k, U.KIND[k], k === f.kind); }).join("") + "</select>")
       + field(f.kind === "text" ? "Text" : "Label", "bk-n-label", '<input class="form-control" id="bk-n-label" data-f="nb-label" value="' + esc(f.label) + '" maxlength="' + U.LABEL_MAX + '">')
-      + (f.kind === "text" ? "" : field("Linked to", "bk-n-link", linkSelect(ctx, f.kind, f.link, 'id="bk-n-link" data-f="nb-link"', { pick: true }),
+      + (f.kind === "text" || ctx.api.library() ? "" : field("Linked to", "bk-n-link", linkSelect(ctx, f.kind, f.link, 'id="bk-n-link" data-f="nb-link"', { pick: true }),
         f.kind === "yesno" ? "Nothing: a question for the judge that runs rules. Only a Yes/No block may fill nothing." : "A block can fill a rule input or an element type of the map."))
       + (f.err ? problem(f.err) : "")
-      + '<div class="jd-actions"><button type="button" class="btn btn-primary btn-sm" data-act="nb-save">Add block</button><button type="button" class="btn btn-sm" data-act="nb-cancel">Cancel</button></div>';
+      + '<div class="jd-actions"><button type="button" class="btn btn-primary btn-sm" data-act="nb-save">Add block</button><button type="button" class="btn btn-sm btn-outline-secondary" data-act="nb-cancel">Cancel</button></div>';
   }
 
   function newGroup(ctx, f) {
@@ -145,12 +145,12 @@
         return '<label class="form-check"><input type="checkbox" data-f="ng-m" data-id="' + esc(b.id) + '"' + (f.members.indexOf(b.id) >= 0 ? " checked" : "") + "> " + esc(b.label) + ' <span class="jd-hint">' + esc(U.KIND[b.kind]) + "</span></label>";
       }).join("") || '<p class="jd-hint">Every block is in a group already.</p>') + "</fieldset>"
       + (f.err ? problem(f.err) : "")
-      + '<div class="jd-actions"><button type="button" class="btn btn-primary btn-sm" data-act="ng-save">Add group</button><button type="button" class="btn btn-sm" data-act="ng-cancel">Cancel</button></div>';
+      + '<div class="jd-actions"><button type="button" class="btn btn-primary btn-sm" data-act="ng-save">Add group</button><button type="button" class="btn btn-sm btn-outline-secondary" data-act="ng-cancel">Cancel</button></div>';
   }
 
   function intro() {
     return '<h3 class="jd-h">Blocks and groups</h3><p class="jd-hint">Blocks are what the judge fills in. Choose a block or a group to change it, or make a new one. Where they sit on the pages is set on the Screen tab.</p>'
-      + '<div class="jd-actions"><button type="button" class="btn btn-sm btn-primary" data-act="new-block">+ New block</button><button type="button" class="btn btn-sm" data-act="new-group">+ New group</button></div>';
+      + '<div class="jd-actions"><button type="button" class="btn btn-sm btn-primary" data-act="new-block">+ New block</button><button type="button" class="btn btn-sm btn-outline-secondary" data-act="new-group">+ New group</button></div>';
   }
 
   D.BlockInspector = {

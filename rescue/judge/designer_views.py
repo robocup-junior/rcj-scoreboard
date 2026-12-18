@@ -123,6 +123,15 @@ class StageJudgeScreenView(TournamentLockedPostMixin, _StageMixin, TemplateView)
         return redirect(request.path)
 
 
+def json_body(request) -> dict | None:
+    """The request's JSON object, or None when the body is not one."""
+    try:
+        payload = json.loads(request.body)
+    except ValueError, RecursionError:
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
 class StageJudgeScreenDataView(TournamentLockedPostMixin, _StageMixin, View):
     """The designer's JSON: ``{"action": "preview" | "save", "layout", "controls", "tokens"}``."""
 
@@ -130,11 +139,8 @@ class StageJudgeScreenDataView(TournamentLockedPostMixin, _StageMixin, View):
 
     def locked_post(self, request, *args, **kwargs):
         stage = self._stage()
-        try:
-            payload = json.loads(request.body)
-        except ValueError, RecursionError:
-            payload = None
-        if not isinstance(payload, dict):
+        payload = json_body(request)
+        if payload is None:
             return JsonResponse({"error": "That request could not be read."}, status=400)
         try:
             rule_set = rule_set_for(stage)

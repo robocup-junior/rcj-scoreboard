@@ -927,6 +927,7 @@ GLOBAL = {
     "rescue_rules:library_copy": G_SITE_ADMIN,
     "rescue_judge_templates:library": G_SITE_ADMIN,  # the site judge screen template library
     "rescue_judge_templates:library_edit": G_SITE_ADMIN,
+    "rescue_judge_templates:library_edit_data": G_SITE_ADMIN,
     "rescue_judge_templates:library_copy": G_SITE_ADMIN,
     "rescue_tiles:library": G_SITE_ADMIN,  # the site Line tile library
     "rescue_tiles:library_edit": G_SITE_ADMIN,

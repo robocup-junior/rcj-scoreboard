@@ -385,3 +385,22 @@ def test_a_request_nested_too_deep_to_read_is_a_refusal_not_a_crash(client):
     opened(client, stage)
     resp = client.post(stage_url(DATA, stage), "[" * 100000, content_type="application/json")
     assert resp.status_code == 400
+
+
+def test_the_designer_offers_the_time_inputs_and_round_trips_the_clock_link(client):
+    stage = _run_stage()
+    design = opened(client, stage)
+    assert design["time_inputs"] == [{"id": "time1", "label": "Time", "limit": 300}]
+    body = save_body(design)
+    body["layout"]["clock"] = {"link": {"input": "time1"}}
+    assert post_json(client, stage, body).status_code == 200
+    assert RescueJudgeScreen.objects.get(stage=stage).layout["clock"] == {
+        "link": {"input": "time1"}
+    }
+    body["layout"]["clock"] = {
+        "link": {"input": "in_exit"}
+    }  # not a Time input: dropped, not stored
+    assert post_json(client, stage, {**body, "action": "preview"}).json()["bundle"]["clock"] == {
+        "input": "time1",
+        "label": "Time",
+    }

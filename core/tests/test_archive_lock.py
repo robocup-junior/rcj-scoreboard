@@ -515,6 +515,7 @@ ROOT = {
     "rescue_rules:library_copy": R_NONE,
     "rescue_judge_templates:library": R_NONE,  # the site judge screen template library
     "rescue_judge_templates:library_edit": R_NONE,
+    "rescue_judge_templates:library_edit_data": R_NONE,
     "rescue_judge_templates:library_copy": R_NONE,
     "rescue_tiles:library": R_NONE,  # the site Line tile library, not tournament rows
     "rescue_tiles:library_edit": R_NONE,

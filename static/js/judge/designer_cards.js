@@ -23,7 +23,7 @@
       + (inputs.length
         ? inputs.map(function (i) {
           return '<div class="jd-np' + (isSel(S.sel, "np:" + i.id) ? " is-selected" : "") + '"><span><b>' + esc(i.label) + '</b><br><span class="jd-hint">' + esc(i.text) + '</span></span>'
-            + '<button type="button" class="btn btn-sm" data-sel="np:' + esc(i.id) + '">Add a block…</button></div>';
+            + '<button type="button" class="btn btn-sm btn-outline-secondary" data-sel="np:' + esc(i.id) + '">Add a block…</button></div>';
         }).join("")
         : '<p class="jd-hint">Every input of the rules is on a page.</p>')
       + "</div>", inputs.length > 0);
@@ -35,7 +35,7 @@
     if (S.problem) list.unshift({ level: "must", text: S.problem, sel: null });
     var counts = { must: 0, todo: 0, note: 0 };
     list.forEach(function (c) { counts[c.level] += 1; });
-    var pills = ["must", "todo", "note"].map(function (l) { return '<span class="pill ' + PILL[l][0] + '">' + counts[l] + " " + PILL[l][1] + "</span>"; }).join("");
+    var pills = (S.mode === "library" ? ["must"] : ["must", "todo", "note"]).map(function (l) { return '<span class="pill ' + PILL[l][0] + '">' + counts[l] + " " + PILL[l][1] + "</span>"; }).join("");
     var rows = list.map(function (c) {
       var pill = '<span class="pill ' + PILL[c.level][0] + '">' + PILL[c.level][1] + "</span>";
       return c.sel
@@ -47,7 +47,7 @@
   }
 
   D.Cards = {
-    html: function (S) { return notPlaced(S) + checks(S); },
+    html: function (S) { return (S.mode === "library" ? "" : notPlaced(S)) + checks(S); }, // a template links nothing: no inputs to place
     remember: function (key, open) { chosen[key] = open; },
   };
 })();

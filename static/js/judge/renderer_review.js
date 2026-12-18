@@ -68,7 +68,7 @@
   // One group (a card with Edit): `items` is html; `edit` the group's id for the Edit button.
   function group(ctx, id, title, items, can) {
     const open = !!can && !!(ctx.s.ui && ctx.s.ui.edit && ctx.s.ui.edit[id]);
-    const btn = ctx.design ? ctx.btn(ctx, "Edit", {}, "") : ctx.btn(ctx, open ? "✓ Done" : "Edit", { a: "edit", id }, "", { disabled: !can });
+    const btn = ctx.design ? ctx.btn(ctx, "Edit", {}, "rj-secondary") : ctx.btn(ctx, open ? "✓ Done" : "Edit", { a: "edit", id }, "rj-secondary", { disabled: !can });
     return { html: `<div class="rj-card rj-grp"><h3><span>${ctx.esc(title)}</span>${btn}</h3>${items(open)}</div>` };
   }
 
@@ -76,7 +76,7 @@
     const { b, s } = ctx;
     if (ctx.design) {
       const chips = b.screen.chips;
-      return group(ctx, "map", "On the map", () => `<div class="rj-items">${chips.map((c, i) => `<div class="rj-item"><span class="rj-item-t">${ctx.esc(c.label)}${c.link ? "" : " · Not linked"}</span><b>${i % 2 ? "✕ none" : "✓ ×1"}</b></div>`).join("") || `<p class="rj-note">No chips on this screen.</p>`}</div>`, true);
+      return group(ctx, "map", "On the map", () => `<div class="rj-items">${chips.map((c, i) => `<div class="rj-item"><span class="rj-item-t">${ctx.esc(c.label)}${c.link || ctx.library ? "" : " · Not linked"}</span><b>${i % 2 ? "✕ none" : "✓ ×1"}</b></div>`).join("") || `<p class="rj-note">No chips on this screen.</p>`}</div>`, true);
     }
     const rows = M.chipRows(b);
     if (!rows.length) return null;
@@ -173,9 +173,9 @@
     const ui = ctx.s.ui || {};
     if (ctx.design) return `<div class="rj-pad rj-pad-none">Signature pad</div>`;
     if (ui[typedKey]) {
-      return `<div class="rj-typed" aria-live="polite">${ctx.esc(ui[textKey] || "") || `<span class="rj-note">Type the name below</span>`}</div><input type="text" class="rj-input" data-in="${textKey}" data-fk="${textKey}" value="${ctx.esc(ui[textKey] || "")}" placeholder="Type the name" aria-label="Typed signature" style="margin-top:8px">${ctx.btn(ctx, "Draw the signature instead", { a: "typed", role, v: 0 }, "rj-link")}`;
+      return `<div class="rj-typed" aria-live="polite">${ctx.esc(ui[textKey] || "") || `<span class="rj-note">Type the name below</span>`}</div><input type="text" class="rj-input" data-in="${textKey}" data-fk="${textKey}" value="${ctx.esc(ui[textKey] || "")}" placeholder="Type the name" aria-label="Typed signature" style="margin-top:8px">${ctx.btn(ctx, "Draw the signature instead", { a: "typed", role, v: 0 }, "rj-link rj-secondary")}`;
     }
-    return `<canvas class="rj-pad${role === "captain" ? " is-big" : ""}" data-pad="${role}" aria-label="Signature pad. Draw the signature with a finger or a pen."></canvas><div class="rj-row">${ctx.btn(ctx, "Clear", { a: "pad-clear", role }, "")}${ctx.btn(ctx, "Type the name instead", { a: "typed", role, v: 1 }, "rj-link")}</div>`;
+    return `<canvas class="rj-pad${role === "captain" ? " is-big" : ""}" data-pad="${role}" aria-label="Signature pad. Draw the signature with a finger or a pen."></canvas><div class="rj-row">${ctx.btn(ctx, "Clear", { a: "pad-clear", role }, "")}${ctx.btn(ctx, "Type the name instead", { a: "typed", role, v: 1 }, "rj-link rj-secondary")}</div>`;
   }
 
   const signedLine = (ctx, role) => {
@@ -239,7 +239,7 @@
       : `${nameField}<div class="rj-label" style="margin-top:12px">Captain's signature</div>${padBlock(ctx, "captain", "capTyped", "capTypedText", "capDrawn")}`;
     return `<div class="rj-cap" role="dialog" aria-modal="true" aria-label="Captain: read the score and sign"><div class="rj-cap-in"><div class="rj-k">${ctx.esc(ctx.run.team_name)} · ${ctx.esc(ctx.run.round || "")}</div><div class="rj-big${sc.pending ? " is-pending" : ""}" role="status" aria-busy="${!!sc.pending}" data-score>${ctx.esc(scoreText(sc))}</div><div class="rj-k">${sc.pending ? "Checking the score…" : "points"}</div>${scoreFailed(ctx, sc)}<ol>${lines}</ol>
       <div class="rj-banner${left ? "" : " is-bad"}">${left ? `You have 1 minute to read this and sign. <span data-cap>${left}</span> s left` : "Time is up. Hand the tablet back to the judge."}</div>
-      <div class="rj-card">${answer}</div><div class="rj-card">${sign}</div>${ctx.btn(ctx, "Done · hand the tablet back", { a: "captain-sign" }, "rj-main rj-fill rj-wide", { disabled: !ok })}${ctx.btn(ctx, "Cancel", { a: "captain-close" }, "rj-link")}</div></div>`;
+      <div class="rj-card">${answer}</div><div class="rj-card">${sign}</div>${ctx.btn(ctx, "Done · hand the tablet back", { a: "captain-sign" }, "rj-main rj-fill rj-wide", { disabled: !ok })}${ctx.btn(ctx, "Cancel", { a: "captain-close" }, "rj-link rj-secondary")}</div></div>`;
   }
 
   J.tiles["f:rv_list"] = (ctx) => [mapGroup(ctx), ...tileGroups(ctx), timeGroup(ctx)].filter(Boolean).map((g) => g.html).join("");
@@ -249,7 +249,7 @@
   function pageReview(ctx) {
     const { run } = ctx;
     const cap = !ctx.design && sig(ctx, "captain") && !run.locked
-      ? `<div class="rj-banner">The captain's signature is on this run, so editing is off. ${ctx.btn(ctx, "Remove captain's signature", { a: "unsign-captain" }, "rj-link")}</div>` : "";
+      ? `<div class="rj-banner">The captain's signature is on this run, so editing is off. ${ctx.btn(ctx, "Remove captain's signature", { a: "unsign-captain" }, "rj-link rj-secondary")}</div>` : "";
     const back = !ctx.design && !ctx.frame && (run.locked ? run.urls.schedule : run.urls.scoring)
       ? ctx.linkBtn(ctx, run.locked ? "← My schedule" : "← Scoring page", run.locked ? run.urls.schedule : run.urls.scoring, "") : "";
     const open = !ctx.design && ctx.s.ui && ctx.s.ui.capOpen && !run.locked;

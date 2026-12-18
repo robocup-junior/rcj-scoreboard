@@ -368,19 +368,6 @@
     return same.length > 1 && dir && b.league === "line" ? `${word} · direction ${Number(dir[1]) + 1}` : word;
   }
 
-  // --- Tick everything (D59) ------------------------------------------------------------------------
-
-  function perfectChange(b) {
-    if (!b.perfect) return null;
-    return {
-      label: "Tick everything",
-      edits: [
-        { path: ["inputs"], to: b.perfect.inputs },
-        { path: ["controls"], to: b.perfect.controls },
-      ],
-    };
-  }
-
   // The paths a review correction touched, as strings, for the "Corrected in review" mark.
   function correctedPaths(events) {
     const out = new Set();
@@ -440,6 +427,6 @@
     get, set, copy, rounds, round, isLastRound, input, label, control, controlRow,
     block, group, groupShown, arrangement, controlValue, controlEffect, resolveEntry, clearAnswer, closesLater, advances, elementPath, elementValue, elementEdit, endedEdit, bounds,
     listChoice, countOf, optionLabel, roundNumber, rowFields, rowEntry, rowState, rowToggle, rowStep,
-    chipRows, tileRows, tileSummary, chipLabel, rowName, perfectChange, correctedPaths, isRoundInput, tap,
+    chipRows, tileRows, tileSummary, chipLabel, rowName, correctedPaths, isRoundInput, tap,
   };
 })(window);

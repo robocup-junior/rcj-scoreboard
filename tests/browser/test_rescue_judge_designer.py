@@ -7,9 +7,12 @@ import re
 import pytest
 from django.conf import settings
 from django.test import Client
+from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.models import TournamentMembership
+from rescue.judge.models import RescueJudgeScreenTemplate
+from rescue.rules import library
 from rescue.tests.factories import RescueMapFactory
 from rescue.tests.rules_helpers import stage_url
 from rescue.tests.views_helpers import _map_with_two_checkpoints, _member, _run_stage
@@ -71,14 +74,24 @@ def problems(page):
 
 def cell_step(page):
     """Pixels between two cells, across and down (the preview may be scaled)."""
-    boxes = [page.locator("#jd-preview .jd-cells > i").nth(i).bounding_box() for i in (0, 1, 12)]
+    boxes = [box_of(page.locator("#jd-preview .jd-cells > i").nth(i)) for i in (0, 1, 12)]
     return boxes[1]["x"] - boxes[0]["x"], boxes[2]["y"] - boxes[0]["y"]
+
+
+def box_of(locator):
+    """The box of a control the page may be drawing again (the server's preview answer redraws it)."""
+    for _ in range(20):
+        found = locator.bounding_box()
+        if found:
+            return found
+        locator.page.wait_for_timeout(100)
+    raise AssertionError(f"{locator} is not on screen")
 
 
 def drag(page, source, dx, dy, steps=6):
     """Press on `source` (a locator or a point) and release `dx` cells across and `dy` down."""
     sx, sy = cell_step(page)
-    box = source.bounding_box()
+    box = box_of(source)
     x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
     page.mouse.move(x, y)
     page.mouse.down()
@@ -112,8 +125,8 @@ def test_a_dragged_chip_places_a_group_where_it_is_dropped_and_undo_takes_it_bac
     chip = page.locator(f'#jd-pal [data-pal="{ref}"]')
     expect(chip).not_to_have_class(re.compile("is-placed"))
 
-    cell = page.locator("#jd-preview .jd-cells > i").nth(free[1] * 12 + free[0]).bounding_box()
-    box = chip.bounding_box()
+    cell = box_of(page.locator("#jd-preview .jd-cells > i").nth(free[1] * 12 + free[0]))
+    box = box_of(chip)
     page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
     page.mouse.down()
     page.mouse.move(cell["x"] + 4, cell["y"] + 4, steps=8)
@@ -195,6 +208,50 @@ def test_copying_the_tablet_landscape_arrangement_gives_a_valid_phone_arrangemen
     expect(page.locator("#jd-undo")).to_be_disabled()
 
 
+def test_try_it_opens_the_page_full_screen_closes_with_escape_and_a_tap_works(designer):
+    page = designer
+    page.get_by_role("button", name="Try it").click()
+    overlay = page.get_by_role("dialog")
+    expect(overlay).to_be_visible()
+    box = overlay.bounding_box()
+    assert (box["x"], box["y"], box["width"], box["height"]) == (0, 0, *page.viewport_size.values())
+    for ref in (MAP, CLOCK, "f:sc_runctl"):
+        expect(overlay.locator(f'.rj-tile[data-ref="{ref}"]')).to_have_count(1)
+    expect(overlay.get_by_role("button", name="Close")).to_be_focused()
+    # nothing of the designer can be reached: its tabs are inert
+    assert page.evaluate(
+        "() => document.querySelector('#jd-tab-blocks').closest('[inert]') !== null"
+    )
+    page.keyboard.press("Tab")
+    assert page.evaluate("() => !!document.activeElement.closest('.jd-try')")
+
+    more = overlay.get_by_role("button", name=re.compile("One more: Lack of progress"))
+    more.click()  # the real judge page: a tap changes its own sample state
+    expect(overlay.get_by_label(re.compile("Lack of progress: 1"))).to_be_visible()
+    expect(page.locator("#jd-undo")).to_be_disabled()  # nothing of the draft changed
+
+    page.keyboard.press("Escape")
+    expect(overlay).to_have_count(0)
+    expect(page.get_by_role("button", name="Try it")).to_be_focused()
+    expect(page.locator("#jd-preview .jd-ot").first).to_be_visible()
+
+
+def test_the_clock_tile_lists_the_time_inputs_and_the_choice_is_one_for_the_screen(designer):
+    page = designer
+    tile(page, CLOCK).click()
+    picker = page.locator("#jd-insp").get_by_label("Time input")
+    expect(picker).to_have_value("")  # the default: the rules' first Time input
+    expect(picker.locator("option")).to_have_count(2)  # the default and the world's one Time input
+    picker.select_option(index=1)
+    expect(page.locator("#jd-undo")).to_contain_text("Link the clock to")
+    assert page.evaluate("() => RCJDesigner.App.api.doc().clock.link.input") == "time1"
+    tile(page, "f:sc_runctl").click()
+    tile(page, CLOCK).click()
+    expect(page.locator("#jd-insp").get_by_label("Time input")).to_have_value("time1")
+    page.locator("#jd-undo").click()
+    assert page.evaluate("() => RCJDesigner.App.api.doc().clock") is None
+
+
 def test_a_saved_arrangement_is_the_one_a_reload_shows(designer):
     page = designer
     tile(page, MAP).focus()
@@ -237,3 +294,51 @@ def test_a_card_the_organizer_closed_stays_closed_and_one_with_no_work_starts_cl
     expect(checks).not_to_have_attribute("open", "")
     tile(page, MAP).click()  # a redraw of the cards
     expect(checks).not_to_have_attribute("open", "")
+
+
+@pytest.fixture
+def library_designer(db, context, live_server, page, admin_user):
+    """A site admin in the designer on the bundled Rescue Line template (library mode)."""
+    library.load_bundled_templates()
+    row = RescueJudgeScreenTemplate.objects.get(name="Rescue Line 2026")
+    client = Client()
+    client.force_login(admin_user)
+    cookie = client.cookies[settings.SESSION_COOKIE_NAME].value
+    context.add_cookies(
+        [{"name": settings.SESSION_COOKIE_NAME, "value": cookie, "url": live_server.url}]
+    )
+    page.goto(live_server.url + reverse("rescue_judge_templates:library_edit", args=[row.pk]))
+    expect(page.locator("#jd-preview .jd-ot").first).to_be_visible()
+    page.row = row
+    return page
+
+
+def test_a_template_opens_in_the_designer_and_keeps_a_moved_tile_and_a_new_name(library_designer):
+    page = library_designer
+    row = page.row
+    expect(page.locator("#jd-save")).to_have_text("Save template")
+    expect(page.locator("#jd-facts").get_by_label("Name")).to_have_value("Rescue Line 2026")
+
+    tile(page, MAP).focus()
+    page.keyboard.press("Shift+ArrowLeft")
+    arranged = arrangement(page)
+    page.locator("#jd-facts").get_by_label("Name").fill("Rescue Line, tidied")
+    expect(page.locator("#jd-status")).to_contain_text("Unsaved changes")
+    page.locator("#jd-save").click()
+    expect(page.locator("#jd-status")).to_contain_text("Saved")
+
+    page.reload()
+    expect(page.locator("#jd-preview .jd-ot").first).to_be_visible()
+    expect(page.locator("#jd-facts").get_by_label("Name")).to_have_value("Rescue Line, tidied")
+    assert arrangement(page) == arranged
+    row.refresh_from_db()
+    assert row.name == "Rescue Line, tidied"
+
+    # a template links nothing, so nothing talks about links; Conditions only show
+    page.get_by_role("tab", name="Blocks").click()
+    for word in ("Not linked", "To do", "Linked to", "Rules:", "Start again"):
+        for area in ("#jd-panel-blocks", "#jd-cards", ".page-actions", "[data-jd] .meta-row"):
+            expect(page.locator(area).get_by_text(word, exact=False)).to_have_count(0)
+    page.get_by_role("tab", name="Conditions").click()
+    expect(page.get_by_text("edit them in the rule builder", exact=False)).to_be_visible()
+    expect(page.get_by_role("button", name=re.compile(r"^\+ ")).first).to_be_disabled()

@@ -145,6 +145,7 @@
   const view = J.Renderer.create(host, {
     bundle, mode: "judge", state, nowMs: clock.now, onAction: handle,
     undoLabel: () => { const e = U.ended(state) ? null : events.lastUndoable(); return e ? e.label : null; },
+    redoLabel: () => (U.ended(state) ? null : events.redoLabel()),
   });
   function draw() { view.setState(state); }
   view.setPage(page);
@@ -251,25 +252,6 @@
     logged({ label: `Run ended at ${U.mmss(seconds)}`, edits: [{ path: ["clock", "seconds"], to: seconds }] });
   }
 
-  async function tickAll() {
-    if (!scoringOpen()) return;
-    if (!(await ask({ title: "Tick everything?", body: "Everything on the map and every checkbox is marked as done: the best run this map allows. You can undo it.", ok: "Tick everything" }))) return;
-    commit(M.perfectChange(bundle));
-  }
-
-  function showHistory() {
-    const list = document.createElement("ul");
-    const all = state.events.slice().reverse();
-    all.forEach((e) => {
-      const li = document.createElement("li");
-      const at = events.atSeconds(e);
-      li.textContent = `${at == null ? "Before the start" : U.mmss(at)} · ${e.label}${e.review ? " · Corrected in review" : ""}`;
-      list.appendChild(li);
-    });
-    if (!all.length) list.textContent = "Nothing yet.";
-    ask({ title: "History", body: list, cancel: "Close" });
-  }
-
   function parseTime(text) {
     const m = /^\s*(\d{1,3}):?(\d{2})\s*$/.exec(text);
     return m ? Number(m[1]) * 60 + Number(m[2]) : null;
@@ -337,8 +319,9 @@
       case "undo":
         if (scoringOpen() && !signed() && events.undo()) refreshScore();
         return;
-      case "history": showHistory(); return;
-      case "tick-all": tickAll(); return;
+      case "redo":
+        if (scoringOpen() && !signed() && events.redo()) refreshScore();
+        return;
       case "end": endGame(); return;
       case "start-clock": startClock(); return;
       case "no-show": noShow(); return;

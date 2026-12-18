@@ -132,9 +132,32 @@ def rule_targets(targets: screen.Targets) -> list[dict]:
     return out
 
 
+def time_inputs(targets: screen.Targets) -> list[dict]:
+    """The graph's Time inputs, in graph order: what the clock can be linked to."""
+    return [
+        {
+            "id": ident,
+            "label": _name(node),
+            "limit": (node.get("settings") or {}).get("limit"),
+        }
+        for ident, node in targets.nodes.items()
+        if node["type"] == "time"
+    ]
+
+
 def builtin_controls(definition: dict) -> list[str]:
     """The controls the rules themselves have (the starter's): the designer never removes them."""
     return list(starter(definition)["controls"])
+
+
+def label_checks(layout: dict) -> list[dict]:
+    """The Must fix of a block with nothing to read."""
+    found = []
+    for b in layout["blocks"]:
+        if not b["label"].strip():
+            what = "instruction has no text" if b["kind"] == "text" else "block has no label"
+            found.append({"level": "must", "text": f"An {what}.", "sel": f"blk:{b['id']}"})
+    return found
 
 
 def checks(layout: dict, targets: screen.Targets) -> list[dict]:
@@ -142,11 +165,7 @@ def checks(layout: dict, targets: screen.Targets) -> list[dict]:
     ``sel`` the region a click selects (``blk:<id>``, ``grp:<id>``, ``chip:<id>``, ``np:<input>``)
     or None. A tile arrangement the site would refuse never gets here: :func:`screen.read` refuses
     it first."""
-    found = []
-    for b in layout["blocks"]:
-        if not b["label"].strip():
-            what = "instruction has no text" if b["kind"] == "text" else "block has no label"
-            found.append({"level": "must", "text": f"An {what}.", "sel": f"blk:{b['id']}"})
+    found = label_checks(layout)
     holders = {}
     for b in layout["blocks"]:
         if b["link"] and "control" in b["link"]:
@@ -213,8 +232,29 @@ def state(stage, draft: dict | None = None) -> dict:
         "choices": link_choices(targets),
         "fits": {kind: sorted(what) for kind, what in screen.FITS.items()},
         "entries": {kind: list(entries) for kind, entries in screen.ENTRIES.items()},
+        "time_inputs": time_inputs(targets),
         "rounds": targets.rounds(),
         "rule_targets": rule_targets(targets),
         "todos": todos_json(found),
         "checks": checks(built["screen"], targets),
+    }
+
+
+def library_state(rule_set, league: str, entry: bool, layout: dict) -> dict:
+    """What the designer draws for a library template: ``layout`` (a read screen with its links
+    empty) on the site's default ``rule_set`` for its league, no map and nothing to link. Same keys
+    as :func:`state`; the To dos, the link choices and every Check about links are empty (a template
+    links nothing, D109): only the Must fix of the document itself stay."""
+    built = bundle.build_for_rules(rule_set, league, entry, layout)
+    targets = screen.Targets.of(rule_set.definition, rule_set.effective_layout())
+    return {
+        "bundle": built,
+        "choices": [],
+        "fits": {kind: sorted(what) for kind, what in screen.FITS.items()},
+        "entries": {kind: list(entries) for kind, entries in screen.ENTRIES.items()},
+        "time_inputs": time_inputs(targets),
+        "rounds": targets.rounds(),
+        "rule_targets": rule_targets(targets),
+        "todos": todos_json(screen.Todos()),
+        "checks": label_checks(layout),
     }

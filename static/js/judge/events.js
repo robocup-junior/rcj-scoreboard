@@ -8,6 +8,8 @@
  * `to` / `from` null means the key is absent. Undo applies the inverse and appends an event of its
  * own (`undoes: <seq>`), so the list is the audit trail; events with `system` (the clock, the
  * start checks, the end of the run) are never undone this way; `server` events come from the server.
+ * Redo applies what the last Undo took back again, as a new event (a new seq; the log only grows). The
+ * redo stack lives in memory only: a reload, an adopted server copy or any new edit empties it.
  *
  * Every change is written to sessionStorage at once (a reload loses nothing once the run has
  * started) and sent with PUT urls.draft within about a second: one request in flight, retries with
@@ -140,8 +142,17 @@
       return Object.assign({ seq: lastSeq(state.events) + 1, at: opts.nowMs(), label }, flags);
     }
 
-    // change: { label, edits: [{ path, to }] }; flags: { review, system }. Returns the event.
+    // What Undo took back, newest last: { label, edits: [{ path, to }] } to apply again.
+    const redoStack = [];
+
+    // change: { label, edits: [{ path, to }] }; flags: { review, system }. Returns the event. Any edit
+    // the score reads is new work, so the redo stack goes (the clock and the checks do not touch it).
     function apply(change, flags) {
+      if (!(flags && flags.system)) redoStack.length = 0;
+      return write(change, flags);
+    }
+
+    function write(change, flags) {
       const sets = change.edits.map(({ path, to }) => {
         const from = M.copy(M.get(state, path));
         M.set(state, path, to);
@@ -182,13 +193,22 @@
       const e = lastUndoable();
       if (!e) return null;
       const edits = editsOf(e).slice().reverse().map((x) => ({ path: x.path, to: x.from }));
-      return apply({ label: `Undid: ${e.label}`, edits }, { undoes: e.seq });
+      redoStack.push({ label: e.label, edits: editsOf(e).map((x) => ({ path: x.path, to: x.to })) });
+      return write({ label: `Undid: ${e.label}`, edits }, { undoes: e.seq });
+    }
+
+    const redoLabel = () => (redoStack.length ? redoStack[redoStack.length - 1].label : null);
+
+    function redo() {
+      const next = redoStack.pop();
+      return next ? write(next) : null;
     }
 
     // The server's copy of the log (after it added an event of its own): carry on from it.
     function adopt(draft) {
       const next = normalise(draft);
       LOG_KEYS.forEach((k) => { state[k] = next[k]; });
+      redoStack.length = 0;
       remember();
     }
 
@@ -204,7 +224,7 @@
 
     // A tablet that kept entries the server never got (a reload while offline) sends them now.
     if (aheadOfServer) schedule(0);
-    return { state, log, apply, note, undo, lastUndoable, adopt, flush, forget, atSeconds, stopped: () => stopped };
+    return { state, log, apply, note, undo, redo, redoLabel, lastUndoable, adopt, flush, forget, atSeconds, stopped: () => stopped };
   }
 
   J.Events = { create, lastSeq };

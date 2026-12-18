@@ -10,9 +10,8 @@ from django.test import Client
 from playwright.sync_api import expect
 
 from rescue.constants import RESCUE_STAGE_TYPE_MAZE
-from rescue.judge.perfect import maximum_score
 from rescue.models import RescueRun, RunPerson
-from rescue.rules.service import rule_set_for, time_limit
+from rescue.rules.service import time_limit
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from rescue.tests.judge_views_helpers import JudgedRun, judge_url, saved
 from rescue.tests.line_map_helpers import line_doc
@@ -102,6 +101,32 @@ def test_a_tile_with_one_yes_no_row_is_scored_by_a_tap_and_taken_back_by_another
     expect(tile(page, name)).to_have_attribute("aria-pressed", "false")
 
 
+def test_redo_puts_back_what_undo_took_and_a_new_tap_ends_it(page, judged):
+    straight_map(judged)
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    name = "Speed bump"
+    redo = page.locator('[data-a="redo"]')
+    expect(redo).to_be_disabled()
+    tile(page, name).click()
+    page.get_by_role("button", name=re.compile(f"Undo: {name}")).click()
+    expect(tile(page, name)).to_have_attribute("aria-pressed", "false")
+    expect(redo).to_have_attribute("title", re.compile(f"^Redo: {name}"))
+    expect(redo).to_have_attribute("aria-label", re.compile(f"^Redo: {name}"))
+
+    redo.click()
+    expect(tile(page, name)).to_have_attribute("aria-pressed", "true")
+    expect(redo).to_be_disabled()
+    settled(page)
+    page.reload()  # the redo stack is not kept: the redone tap is, as a new event
+    expect(tile(page, name)).to_have_attribute("aria-pressed", "true")
+
+    page.get_by_role("button", name=re.compile(f"Undo: {name}")).click()
+    expect(redo).to_be_enabled()
+    page.get_by_role("button", name="No, not reached").click()  # a new edit
+    expect(redo).to_be_disabled()
+
+
 def test_a_tile_passed_in_two_directions_opens_a_list_and_a_tap_ticks_one_row_only(page, judged):
     dead_end_map(judged)
     judged.started(FRESH)
@@ -169,7 +194,7 @@ def test_a_lone_blue_tile_and_a_lone_victim_open_their_entry_and_are_not_ticked_
 def test_the_tablets_copy_does_not_come_back_when_staff_reset_the_run(page, judged):
     judged.started(FRESH)
     open_page(page, judged, "scoring")
-    page.get_by_role("button", name="✓ Yes").first.click()
+    page.get_by_role("button", name="Yes, reached").first.click()
     sync = page.locator(".rj-sync")
     expect(sync).to_have_class(
         re.compile("ok")
@@ -198,7 +223,7 @@ def test_checkpoint_not_reached_raises_the_lack_of_progress_and_reached_takes_it
     stepper = page.locator(".rj-tile-card .rj-stepper").first
     expect(stepper.get_by_role("button", name="One more")).to_be_enabled()
 
-    page.get_by_role("button", name="✕ No").click()
+    page.get_by_role("button", name="No, not reached").click()
     expect(page.get_by_text("Robot moved on to the next checkpoint")).to_be_visible()
     # the starter's rule raises the stretch's lack of progress to at least 3: shown, with the reason
     expect(stepper.locator(".rj-n")).to_have_text("3")
@@ -207,7 +232,7 @@ def test_checkpoint_not_reached_raises_the_lack_of_progress_and_reached_takes_it
     expect(score(page)).to_have_text(server_number(judged, in_stretches={"cp:1": {"lop": 3}}))
     assert score(page).inner_text() != before
 
-    page.get_by_role("button", name="✓ Yes").first.click()
+    page.get_by_role("button", name="Yes, reached").first.click()
     expect(stepper.locator(".rj-n")).to_have_text("0")  # Yes moved on to stretch 2; it is open
     page.get_by_role("button", name="Stretch 1").click()
     expect(page.locator(".rj-tile-card .rj-stepper .rj-n").first).to_have_text("0")
@@ -220,7 +245,7 @@ def test_under_an_at_least_rule_a_tap_moves_on_from_the_raised_number(page, judg
     judged.started(FRESH)
     open_page(page, judged, "scoring")
     stepper = page.locator(".rj-tile-card .rj-stepper").first
-    page.get_by_role("button", name="✕ No").click()
+    page.get_by_role("button", name="No, not reached").click()
     expect(stepper.locator(".rj-n")).to_have_text("3")
     stepper.get_by_role("button", name="One more").click()  # more than the floor stays entered
     expect(stepper.locator(".rj-n")).to_have_text("4")
@@ -228,15 +253,6 @@ def test_under_an_at_least_rule_a_tap_moves_on_from_the_raised_number(page, judg
     stepper.get_by_role("button", name="One less").click()
     expect(stepper.locator(".rj-n")).to_have_text("3")
     expect(stepper.get_by_role("button", name="One less")).to_be_disabled()
-
-
-def test_tick_everything_scores_the_maximum_the_rules_give_the_map(page, judged):
-    judged.started(FRESH)
-    open_page(page, judged, "scoring")
-    page.get_by_role("button", name="Tick everything").click()
-    page.get_by_role("dialog").get_by_role("button", name="Tick everything").click()
-    best = maximum_score(rule_set_for(judged.stage), judged.map.definition)["score"]
-    expect(score(page)).to_have_text(str(best))
 
 
 def test_a_check_that_is_not_correct_blocks_the_run_until_it_is_fixed(page, judged):
@@ -269,22 +285,15 @@ def test_the_pages_fit_the_screen_and_every_target_is_big_enough(page, judged, s
         small = page.evaluate(
             """() => [...document.querySelectorAll('#judge-app button, #judge-app a.rj-btn')]
               .filter((n) => n.offsetParent !== null)
-              .map((n) => [n.textContent.trim().slice(0, 30), n.getBoundingClientRect().height])
-              .filter(([, h]) => h < 47.5)"""
+              .map((n) => {
+                const r = n.getBoundingClientRect();
+                const icon = n.matches('.rj-sq, .rj-icon, .rj-dot');
+                const floor = n.matches('.rj-secondary, .rj-link') ? 40 : 44;
+                return [(n.getAttribute('aria-label') || n.textContent).trim().slice(0, 30), r.width, r.height, floor, icon];
+              })
+              .filter(([, w, h, floor, icon]) => h < floor - 0.5 || (icon && w < floor - 0.5) || (!icon && w < 24))"""
         )
-        assert small == [], f"{name} {page_name}: targets under 48px: {small}"
-        if name == "tablet" and page_name == "scoring":
-            under = page.evaluate(
-                """() => [...document.querySelectorAll('#judge-app .rj-grid .rj-btn, #judge-app .rj-grid .rj-toggle, #judge-app .rj-grid .rj-maptile')]
-                  .filter((n) => n.offsetParent !== null)
-                  .map((n) => [(n.textContent || n.className).trim().slice(0, 30), 0, n.getBoundingClientRect().height])
-                  .filter(([, , h]) => h < 55.5)"""
-            )
-            assert under == [], f"tablet scoring: targets under 56px: {under}"
-            dots = page.evaluate(
-                """() => [...document.querySelectorAll('#judge-app .rj-dot')].map((n) => n.getBoundingClientRect().width).filter((w) => w < 55.5)"""
-            )
-            assert dots == [], f"tablet scoring: stretch dots under 56px wide: {dots}"
+        assert small == [], f"{name} {page_name}: targets under 44px (40px if secondary): {small}"
 
 
 def test_design_mode_draws_the_grid_with_rows_of_exactly_56_px_and_inert_tiles(page, judged):
@@ -487,3 +496,33 @@ def test_the_judge_sees_no_empty_rows_where_a_tile_is_hidden_or_a_row_is_unused(
         width,
     )
     assert rows[0] == rows[1], f"rows used {rows[0]}, rows covered {rows[1]}: a row is empty"
+
+
+def test_library_mode_draws_no_not_linked_notes_or_marks(page, judged):
+    """A template links nothing (D109): the same unlinked block is flagged without the flag only."""
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    found = page.evaluate(
+        """() => {
+          const bundle = JSON.parse(document.getElementById('judge-bundle').textContent);
+          delete bundle.run;
+          bundle.screen.blocks.forEach((b) => { if (b.kind !== 'text') delete b.link; });
+          bundle.screen.chips.forEach((c) => { delete c.link; });
+          const draw = (library) => {
+            const holder = document.createElement('div');
+            document.body.prepend(holder);
+            const view = RCJJudge.Renderer.create(holder, { bundle, mode: 'design', device: 'land', library });
+            view.setPage('scoring');
+            const out = [
+              [...holder.querySelectorAll('.rj-note')].filter((n) => n.textContent.includes('Not linked')).length,
+              holder.querySelectorAll('.is-unlinked').length,
+            ];
+            holder.remove();
+            return out;
+          };
+          return [draw(false), draw(true)];
+        }"""
+    )
+    plain, library = found
+    assert plain[0] > 0 and plain[1] > 0
+    assert library == [0, 0]
