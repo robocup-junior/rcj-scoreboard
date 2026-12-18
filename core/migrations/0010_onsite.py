@@ -16,27 +16,27 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='person',
             name='dietary',
-            field=models.JSONField(blank=True, default=list, help_text='Dietary requirements (Diet values), asked while the tournament asks for them.'),
+            field=models.JSONField(blank=True, db_default=[], default=list, help_text='Dietary requirements (Diet values), asked while the tournament asks for them.'),
         ),
         migrations.AddField(
             model_name='person',
             name='dietary_note',
-            field=models.CharField(blank=True, default='', max_length=200, verbose_name='Other dietary requirements'),
+            field=models.CharField(blank=True, db_default='', default='', max_length=200, verbose_name='Other dietary requirements'),
         ),
         migrations.AddField(
             model_name='tournament',
             name='asks_dietary',
-            field=models.BooleanField(default=False, help_text='On: the volunteer form asks for them. Only the organizers and those who manage the volunteers see them; the caterer gets counts without names.', verbose_name='Ask for dietary requirements'),
+            field=models.BooleanField(db_default=False, default=False, help_text='On: the volunteer form asks for them. Only the organizers and those who manage the volunteers see them; the caterer gets counts without names.', verbose_name='Ask for dietary requirements'),
         ),
         migrations.AddField(
             model_name='tournament',
             name='checkin_enabled',
-            field=models.BooleanField(default=False, help_text="On: volunteers are checked in at the tournament's check-in points (arrival, each day, referee training).", verbose_name='Check volunteers in on site'),
+            field=models.BooleanField(db_default=False, default=False, help_text="On: volunteers are checked in at the tournament's check-in points (arrival, each day, referee training).", verbose_name='Check volunteers in on site'),
         ),
         migrations.AddField(
             model_name='tournament',
             name='vouchers_enabled',
-            field=models.BooleanField(default=False, help_text='On: the On site page records who collected their food voucher on each day.', verbose_name='Food vouchers'),
+            field=models.BooleanField(db_default=False, default=False, help_text='On: the On site page records who collected their food voucher on each day.', verbose_name='Food vouchers'),
         ),
         migrations.CreateModel(
             name='CheckinPoint',
