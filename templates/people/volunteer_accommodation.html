@@ -56,8 +56,8 @@
         <span class="form-check form-check-inline ms-2"><input class="form-check-input" type="checkbox" name="remove" value="{{ file.pk }}" id="remove-{{ file.pk }}"><label class="form-check-label" for="remove-{{ file.pk }}">Delete</label></span></li>
       {% endfor %}
     </ul>
-    {% include "people/_field_errors.html" with field=form.remove %}
     {% endif %}
+    {% include "people/_field_errors.html" with field=form.remove %}
     {% for field in form %}{% if field.name == "files" or field.name == "proof_link" or field.name == "proof_note" %}
     <div class="mb-2">
       <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>

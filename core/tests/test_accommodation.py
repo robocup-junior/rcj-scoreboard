@@ -62,6 +62,7 @@ from core.tests.factories import (
 )
 from core.tests.person_page_helpers import post_person_page
 from core.tests.retract_helpers import signed_in
+from tests.helpers import race_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -605,6 +606,66 @@ def test_a_request_holds_at_most_ten_files(tour, stored, removed, uploads, valid
     form = _form(tour, [_upload(f"new{n}.pdf") for n in range(uploads)], bed, remove)
 
     assert form.is_valid() is valid
+
+
+@pytest.mark.usefixtures("media")
+def test_repeating_one_removal_does_not_make_room_for_two_uploads(tour):
+    person = _accepted(tour)
+    bed = _bed(person, uploads=[_upload(f"{n}.pdf") for n in range(10)])
+    original = set(bed.files.values_list("pk", flat=True))
+    remove = min(original)
+
+    response = signed_in(person.user).post(
+        _url(tour, "volunteer_accommodation"),
+        {
+            "need_bed": "on",
+            "nights": bed.nights,
+            "remove": [remove, remove],
+            "files": [_upload("train.pdf"), _upload("flight.pdf")],
+        },
+    )
+
+    assert set(bed.files.values_list("pk", flat=True)) == original
+    assert "files" in response.context["form"].errors
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
+@pytest.mark.usefixtures("media")
+def test_two_uploads_cannot_both_take_the_last_slot(tour):
+    """Two database connections need real commits and a database flush after the race."""
+    person = _accepted(tour)
+    bed = _bed(person, uploads=[_upload(f"{n}.pdf") for n in range(9)])
+    first, second = signed_in(person.user), signed_in(person.user)
+    url = _url(tour, "volunteer_accommodation")
+    data = {"need_bed": "on", "nights": bed.nights}
+
+    response = race_writes(
+        lambda: first.post(url, data | {"files": [_upload("train.pdf")]}),
+        lambda: second.post(url, data | {"files": [_upload("flight.pdf")]}),
+    )
+
+    assert "files" in response.context["form"].errors
+    assert set(bed.files.values_list("original_name", flat=True)) == {
+        *(f"{n}.pdf" for n in range(9)),
+        "train.pdf",
+    }
+
+
+@pytest.mark.usefixtures("media")
+def test_a_stale_removal_explains_the_failed_save_even_when_no_files_remain(tour):
+    person = _accepted(tour)
+    bed = _bed(person, uploads=[_upload()])
+    client = signed_in(person.user)
+    url = _url(tour, "volunteer_accommodation")
+    data = {"need_bed": "on", "nights": bed.nights, "remove": [bed.files.get().pk]}
+    client.post(url, data)
+
+    response = client.post(url, data | {"files": [_upload("train.pdf")]})
+
+    assert not bed.files.exists()
+    error = response.context["form"].errors["remove"][0]
+    assert error in response.content.decode()
 
 
 def test_a_file_over_the_size_limit_is_refused(tour, monkeypatch):

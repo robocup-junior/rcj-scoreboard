@@ -65,6 +65,7 @@ STATE_PILLS = {
     State.REWORK: ("warn", "sent back"),
     State.DECLINED: ("danger", "declined"),
 }
+PROVISIONAL_STATES = (State.CONFIRMED_LOCAL, State.CONFIRMED_INTERNATIONAL)
 #: A bed confirmed by all it needs whose change by the LOC waits for the international side.
 CHANGE_PILL = ("warn", "change by the LOC")
 
@@ -96,7 +97,7 @@ def _waits(ledger, request) -> str:
     """Whom a bed one side confirmed, or a change of the LOC, waits for; empty for any other."""
     if _changing(request):
         return "the international side"
-    if request.state not in (State.CONFIRMED_LOCAL, State.CONFIRMED_INTERNATIONAL):
+    if request.state not in PROVISIONAL_STATES:
         return ""
     return "the LOC" if ledger.waits_for(request, Side.LOCAL) else "the international side"
 
@@ -112,7 +113,7 @@ def _said(request, done, name, side, *, hold_hours=None):
         )
     elif not done.final:
         other = "the international side" if side == Side.LOCAL else "the LOC"
-        messages.success(request, f"Confirmed {name}'s bed. It waits for {other}.")
+        messages.success(request, f"Saved your approval of {name}'s bed. It waits for {other}.")
     elif done.mailed is False:
         messages.warning(request, f"Confirmed {name}'s bed, but the e-mail could not be sent.")
     else:
@@ -274,13 +275,17 @@ class AccommodationConfirmView(TournamentLockedPostMixin, BedConfirmersGate, Tem
         local = self.side == Side.LOCAL
         final = bed.state == State.CONFIRMED
         changing = _changing(bed)
+        different = bed.confirmed_nights != bed.nights
         form = kwargs["form"]
         kwargs.update(
             bed=bed,
             roles=roles_label(bed.person),
             nights=night_words(bed.nights),
             confirmed=night_words(bed.confirmed_nights)
-            if bed.state in CONFIRMED_STATES and (changing or bed.confirmed_nights != bed.nights)
+            if final and (changing or different)
+            else "",
+            proposed=night_words(bed.confirmed_nights)
+            if bed.state in PROVISIONAL_STATES and different
             else "",
             change=night_words(bed.change_nights) if changing else "",
             change_block=ledger.names.get(bed.change_block_id, "") if changing else "",
@@ -511,6 +516,9 @@ class VolunteerAccommodationView(
             form = VolunteerAccommodationForm(
                 tournament=self.tournament, request=bed, initial=initial
             )
+        pill = STATE_PILLS[bed.state] if bed else None
+        if bed and bed.state in PROVISIONAL_STATES:
+            pill = ("warn", "pending confirmation")
         kwargs.update(
             person=person,
             bed=bed,
@@ -518,10 +526,10 @@ class VolunteerAccommodationView(
             days=night_days(form["nights"]) if form else [],
             files=list(bed.files.all()) if bed else [],
             proof=bool(bed) and has_proof(bed),
-            pill=STATE_PILLS[bed.state] if bed else None,
-            # Only the final nights: a change the LOC made shows once it is final.
+            pill=pill,
+            # While a change waits, confirmed_nights still holds the last final stay.
             confirmed=night_words(bed.confirmed_nights, long=True)
-            if bed and bed.state in CONFIRMED_STATES and bed.confirmed_nights != bed.nights
+            if bed and bed.state == State.CONFIRMED and bed.confirmed_nights != bed.nights
             else "",
             asked=night_words(bed.nights, long=True) if bed else "",
             approved=person is not None and person.status == Person.Status.APPROVED,
@@ -537,6 +545,7 @@ class VolunteerAccommodationView(
         if not may_ask(person):
             messages.error(request, "You cannot ask for a bed at this tournament.")
             return back
+        # Read the stored files under the tournament lock so two uploads cannot use one slot.
         bed = request_of(person)
         form = VolunteerAccommodationForm(
             request.POST, request.FILES, tournament=self.tournament, request=bed
@@ -561,7 +570,7 @@ class VolunteerAccommodationView(
             proof_link=data["proof_link"],
             proof_note=data["proof_note"],
             uploads=data["files"],
-            remove=[int(pk) for pk in data["remove"]],
+            remove=data["remove"],
         )
         messages.success(
             request,

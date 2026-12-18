@@ -129,6 +129,30 @@ def test_the_loc_takes_a_change_back_by_saving_the_confirmed_nights_again(tour):
     assert mail.outbox == []
 
 
+@pytest.mark.parametrize("first", [Side.LOCAL, Side.INTERNATIONAL])
+def test_a_shorter_stay_is_only_proposed_until_both_sides_agree(tour, host_client, first):
+    bed = _bed(_accepted(tour), nights=[THU, FRI, SAT])
+    volunteer = signed_in(bed.person.user)
+    own = _url(tour, "volunteer_accommodation")
+    decision = _url(tour, "accommodation_confirm", pk=bed.person.pk)
+    confirm(bed, side=first, by=UserFactory(), nights=[THU, FRI])
+
+    assert "Thu 8 \u2013 Sat 10" not in volunteer.get(own).content.decode()
+    staff = host_client.get(decision).context
+    assert not staff["confirmed"]
+    assert staff["proposed"] == "Thu 8 \u2013 Sat 10"
+
+    other = Side.INTERNATIONAL if first == Side.LOCAL else Side.LOCAL
+    confirm(bed, side=other, by=UserFactory())
+    assert volunteer.get(own).context["confirmed"] == "Thu 8 \u2013 Sat 10 Apr"
+
+    confirm(bed, side=Side.LOCAL, by=UserFactory(), nights=[FRI, SAT])
+    assert volunteer.get(own).context["confirmed"] == "Thu 8 \u2013 Sat 10 Apr"
+    staff = host_client.get(decision).context
+    assert staff["confirmed"] == "Thu 8 \u2013 Sat 10"
+    assert staff["change"] == "Fri 9 \u2013 Sun 11"
+
+
 def test_the_volunteer_sees_only_the_final_nights_while_a_change_waits(tour):
     bed = _confirmed(tour, [THU, FRI, SAT])
     confirm(bed, side=Side.LOCAL, by=UserFactory(), nights=[THU])
