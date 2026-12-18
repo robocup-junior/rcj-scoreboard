@@ -195,6 +195,25 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     To avoid importing the same message twice, the app keeps its Message-ID or, if missing,
     its IMAP UID with a hash that identifies the mailbox and folder generation.
 
+## Tournament downloads
+
+Hosts can download a private ZIP from Tournament settings before or after archiving.
+The copy includes internal results, referee names and assignments, every submitted
+version of a team's document answers with the files and inline images it handed in,
+every submitted review with its scores, comments and reviewer name (the full name,
+or the e-mail address when no name is set, as the review pages show organizers), and
+every submitted interview score with its comments, interviewer name and the team's
+interview result. For a review or score marked as a conflict of interest the copy
+includes the reason the reviewer or interviewer gave, and it says when one was
+unassigned. The owner decided on 2026-12-16 and 2026-12-17 that judging is part of the
+competition record. Drafts and scores or reviews not yet submitted stay out. A
+handed-in file missing from storage is skipped and listed in the ZIP's README. The
+audit CSV lists actions, actor and object IDs, and changed field names. It leaves out
+record descriptions and field values, which may contain personal data even after
+deletion. The JSON snapshot includes selected competition fields and excludes login
+credentials, contact records, private notes and other uploaded files. Updates and
+deletions on the server cannot change a copy a host has downloaded.
+
 ## Open
 
 - **Retention of team contact and mentor emails in the audit log.** Whether and when those

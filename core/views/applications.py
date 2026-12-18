@@ -606,8 +606,16 @@ class ApplicationCommentView(_ApplicationApproverMixin, View):
             return self._back()
         try:
             with transaction.atomic():
-                lock_tournament(self.tournament.pk)
-                add_comment(self.target, request.user, self.staff, body, visibility)
+                tournament = lock_tournament(self.tournament.pk)
+                # The application and the caller's rights as they are now: the check before
+                # the lock read their groups and roles as they were then.
+                person = tournament.people.filter(pk=self.target.pk).first()
+                if person is None:
+                    raise PermissionDenied(
+                        f"The application from {self.target.full_name} was deleted."
+                    )
+                staff = staff_snapshot(request.user, tournament)
+                add_comment(person, request.user, staff, body, visibility)
         except PermissionDenied as exc:
             messages.error(request, str(exc))
         except TournamentArchived as exc:
@@ -673,8 +681,9 @@ class ApplicationRejectionView(_ApplicationApproverMixin, TemplateView):
             if skipped:
                 messages.success(request, "Skipped the rejection notice.")
         elif action == "send":
-            # Sent once the tournament lock is let go, so a slow mail server holds up nobody
-            # else; the notice's own row lock still lets only one of two approvers send it.
+            # Sent once the tournament lock is let go, so a slow mail server holds up only a
+            # lift of this veto, which waits for the notice's row lock; that lock also lets
+            # only one of two approvers send it.
             if not self._send(request, decision):  # keep what was typed
                 return self._editor(
                     decision, request.POST.get("subject", ""), request.POST.get("body", "")
@@ -694,6 +703,12 @@ class ApplicationRejectionView(_ApplicationApproverMixin, TemplateView):
         try:
             if send_rejection_notice(decision, subject, body, by=request.user):
                 messages.success(request, "Sent the rejection notice.")
+            else:
+                messages.warning(
+                    request,
+                    f"The rejection e-mail for {self.target.full_name} was not sent: it went "
+                    "out already, or the veto was lifted.",
+                )
         except NoticeNotSent:
             messages.error(
                 request,

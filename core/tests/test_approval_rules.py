@@ -141,6 +141,14 @@ def test_a_veto_on_a_held_application_keeps_which_side_held_it():
     assert (move.status, move.vetoed_side) == (S.DECLINED, LOCAL)
 
 
+def test_a_hold_that_has_run_out_takes_no_veto():
+    # Accepted once the hold check runs (``expire_holds``), which may come minutes later.
+    for until in (NOW, NOW - datetime.timedelta(minutes=1)):
+        expired = _person(S.HELD, held=LOCAL, hold_until=until)
+        with pytest.raises(Refused, match="hold has run out"):
+            _plan(expired, A.VETO, mode=INTERNATIONAL, sides=frozenset({INTL}))
+
+
 def test_a_decided_application_takes_no_further_approval_or_veto():
     for status in (S.DECLINED, S.APPROVED):
         for action in (A.APPROVE, A.VETO):
@@ -363,6 +371,20 @@ class TestInternationalDecisions:
         steps = person.application_decisions.order_by("id").values_list("action", "side")
         assert list(steps) == [(A.APPROVE, LOCAL), (A.CONFIRM, INTL)]
         assert OutboundEmail.objects.filter(to_email=person.email).count() == 1
+
+    def test_a_veto_after_the_hold_ran_out_is_refused_with_a_message(self, host_client, tournament):
+        committee = make_caller("soccer.committee", tournament)
+        person = make_applicant(tournament=tournament)
+        _decide(host_client, tournament, person, "hold")
+        person.refresh_from_db()
+        person.hold_until = timezone.now() - datetime.timedelta(minutes=1)
+        person.save(update_fields=["hold_until"])
+
+        response = _decide(_client(committee), tournament, person, "decline")
+        assert "hold has run out" in _said(response)
+        person.refresh_from_db()
+        assert (person.status, person.held_side) == (S.HELD, LOCAL)
+        assert not person.application_decisions.filter(action=A.VETO).exists()
 
     def test_a_confirmer_keeps_the_roles_of_the_hold_though_she_cannot_give_them(
         self, host, host_client, tournament

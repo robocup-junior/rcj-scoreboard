@@ -20,6 +20,7 @@ from django.views.generic import FormView, TemplateView
 from core.archive_views import TournamentLockedPostMixin
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
 from core.roles import Cap
+from core.web.library_copy import update_plan_text
 from core.web.saved_filters import filter_bar_context, resolve_filters
 from rescue.constants import RESCUE_STAGE_TYPE_LINE
 from rescue.maps.tile_library import drawing, library, sets, stage_tiles
@@ -77,24 +78,6 @@ class StageTilesMixin(TournamentLockedPostMixin, LineStageMixin):
             "base_template": "tournament/_base_tournament.html",
             "builder_tabs": stage_tiles.builder_tabs(self.line_stage, self.map_row, "tiles"),
         }
-
-
-def plan_text(found: stage_tiles.Plan, filter_text: str) -> str:
-    """What "Update from the site library" would do, as the page says it."""
-    parts = []
-    if found.add:
-        parts.append(f"{len(found.add)} new tile{'s' if len(found.add) != 1 else ''}")
-    if found.refresh:
-        parts.append(f"{len(found.refresh)} newer version{'s' if len(found.refresh) != 1 else ''}")
-    text = f"The site library has {' and '.join(parts)} for {filter_text}." if parts else ""
-    if found.kept:
-        names = ", ".join(t.name for t in found.kept)
-        many = len(found.kept) != 1
-        text += (" " if text else "") + (
-            f"{names} {'were' if many else 'was'} changed here and keep{'' if many else 's'} "
-            "the edits."
-        )
-    return text or f"The tiles here match the site library for {filter_text}."
 
 
 class StageTilesView(StageTilesMixin, TemplateView):
@@ -162,7 +145,7 @@ class StageTilesView(StageTilesMixin, TemplateView):
             label_choices=list(known.items()),
             start_label=stage_tiles.stage_label(stage),
             plan=found,
-            plan_text=plan_text(found, filter_text),
+            plan_text=update_plan_text(found.add, found.refresh, found.kept, "tile", filter_text),
             filter_raw=state.raw,
             relink=sum(1 for r in rows if r["lost"]),
             rules_name=link.rule_set.name if link else "",
@@ -189,7 +172,16 @@ class StageTilesView(StageTilesMixin, TemplateView):
             kinds = [v for v in request.POST.getlist("kind") if v in KINDS]
             found = stage_tiles.plan(stage, labels, kinds)
             if not found.changes:
-                messages.info(request, plan_text(found, ", ".join(labels) or "every label"))
+                messages.info(
+                    request,
+                    update_plan_text(
+                        found.add,
+                        found.refresh,
+                        found.kept,
+                        "tile",
+                        ", ".join(labels) or "every label",
+                    ),
+                )
             else:
                 done = stage_tiles.apply(
                     stage, found, ", ".join(labels) or "every label", actor=request.user

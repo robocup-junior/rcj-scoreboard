@@ -52,10 +52,21 @@ def _state(person) -> tuple:
     return (person.status, person.held_side, person.vetoed_side, person.hold_until)
 
 
+def _link(link) -> list:
+    """The join link an application came through: its roles, which the pages show ("Asked
+    for") and the role picker starts from, and its sports (``JoinLink.join_disciplines``, from
+    ``seed_discipline`` for a link without roles), which an acceptance gives."""
+    if link is None:
+        return []
+    return [link.pk, sorted(role.pk for role in link.roles.all()), link.join_disciplines]
+
+
 def _sent(person) -> dict:
     """What ``person`` sent, JSON-safe: every part a re-send rewrites
-    (``core.people.applications.record_application``; a held one keeps when they applied). Reads
-    their days, custom qualification values and review offers, which the lists prefetch."""
+    (``core.people.applications.record_application``; a held one keeps when they applied), their
+    request to retract it, and the join link as an organizer may edit it (:func:`_link`). Reads
+    their days, custom qualification values, review offers and the link's roles, which the
+    lists prefetch."""
     from core.people.applications import DETAILS  # it imports this module
 
     return {
@@ -63,7 +74,8 @@ def _sent(person) -> dict:
         "name": [person.first_name, person.last_name],
         "details": [getattr(person, name) for name in DETAILS],
         "referee": person.referee_answers or {},
-        "join_link": person.join_link_id,
+        "join_link": _link(person.join_link),
+        "retraction": str(person.retraction_requested_at or ""),
         "days": sorted(
             [row.starts_at.isoformat(), row.ends_at.isoformat()]
             for row in person.availability.all()
@@ -90,7 +102,8 @@ def seen_state(person, mode) -> str:
     when they applied, and a keyed digest of what they sent (:func:`_sent`). The decide view
     refuses a decision whose token no longer matches: it would take a step the decider never
     saw, such as confirming a hold started while their dialog was open, or decide an
-    application sent again since, with other wishes or through another join link."""
+    application sent again since, with other wishes or through another join link, one whose
+    join link was edited since or one its applicant asked to retract."""
     status, held, vetoed, until = _state(person)
     return "|".join(
         (
@@ -231,6 +244,10 @@ def plan(
     if action == A.VETO:
         if status not in (S.APPLIED, S.HELD):
             raise Refused(DECIDED)
+        # A hold that has run out is accepted by the next hold check (``expire_holds``), which
+        # may come minutes later; until then it is too late to veto it.
+        if status == S.HELD and person.hold_until is not None and now >= person.hold_until:
+            raise Refused("The hold has run out, so the application is accepted: too late to veto.")
         side = _pick((sides - {held}) or sides) if international else ""
         return to(S.DECLINED, held, side, side=side)
 

@@ -106,6 +106,9 @@ def test_adding_a_row_or_column_leaves_the_pan_and_zoom_and_the_tiles_where_they
     tool(page, "shape")
     page.evaluate("rcjEditor.view.zoomBy(0.6)")  # room round the map for the + at its border
     page.evaluate("rcjEditor.view.panBy(7, -5)")
+    page.evaluate(
+        "window.scrollBy(0, 150)"
+    )  # the tab bar above the map pushes its south rim below the fold
     before = page.evaluate("[rcjEditor.view.scale, rcjEditor.view.ox, rcjEditor.view.oy]")
     tile_point = at(page, *tile_before)
     click(page, *rim_at)
