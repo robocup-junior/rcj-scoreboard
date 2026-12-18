@@ -12,7 +12,7 @@ from core.people.service import referee_role
 from core.tests.factories import LeagueFactory, UserFactory, make_applicant
 from core.views.join import link_role_labels
 from soccer.models import Referee
-from tests.helpers import give_permission, link_keys, roles
+from tests.helpers import decide_data, give_permission, link_keys, roles
 
 pytestmark = pytest.mark.django_db
 
@@ -305,7 +305,8 @@ class TestSlotManagerWaiting:
         page = host_client.get(applications)
         assert b"Volunteers apply in the" not in page.content and b"Byron" in page.content
         host_client.post(
-            _url("application_decide", tournament, pk=applicant.pk), {"decision": "approve"}
+            _url("application_decide", tournament, pk=applicant.pk),
+            decide_data(applicant, "approve"),
         )
         applicant.refresh_from_db()
         assert applicant.status == Person.Status.APPROVED

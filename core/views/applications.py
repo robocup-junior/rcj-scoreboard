@@ -52,7 +52,7 @@ from core.people.applications import (
     prefilled_roles,
     shown_wishes,
 )
-from core.people.approval import A, Move, Refused, decide, hold_roles, hold_steps, plan
+from core.people.approval import A, Move, Refused, decide, hold_roles, hold_steps, plan, seen_state
 from core.people.approval_models import ApprovalMode, PersonComment
 from core.people.approvers import (
     approver_move,
@@ -410,7 +410,13 @@ class _ApplicationApproverMixin(_ApplicationDeciderMixin):
 
 
 class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, View):
-    """POST ``decision=approve|decline|lift`` on one application the caller may decide.
+    """POST ``decision=approve|decline|lift`` and ``seen`` on one application the caller may
+    decide.
+
+    ``seen`` is the state the form showed (``core.people.approval.seen_state``): which step the
+    button names follows from it. When the application changed since, say a hold started while
+    an approval dialog was open, the decision is refused and nothing happens: it would take a
+    step the decider never saw.
 
     Where the application goes is ``core.people.approval``: in regular mode ``approve`` accepts
     a waiting applicant; in international mode it holds the application for the other side, and
@@ -442,13 +448,18 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
             return self._back()
         try:
             with transaction.atomic():
-                lock_tournament(self.tournament.pk)
+                tournament = lock_tournament(self.tournament.pk)
                 person = Person.objects.select_for_update().filter(pk=self.target.pk).first()
                 if person is None:
                     raise Refused(
                         f"The application from {self.target.full_name} was already decided."
                     )
-                move = self._plan(person, action)
+                if request.POST.get("seen") != seen_state(person, tournament.approval_mode):
+                    raise Refused(
+                        f"The application from {person.full_name} changed while your page was "
+                        "open, so nothing was done. Look at it again."
+                    )
+                move = self._plan(person, action, tournament)
                 # Read before ``decide`` accepts it: the step that started the hold.
                 hold = hold_steps([person]).get(person.pk) if move.action == A.CONFIRM else None
                 held = hold_roles(self.tournament, [hold]).get(person.pk, []) if hold else []
@@ -486,9 +497,10 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
             self._tell_accepted(outcome)
         return self._back()
 
-    def _plan(self, person, action) -> Move:
-        """The move ``action`` makes on ``person`` for this decider, or ``Refused``."""
-        tournament, now = self.tournament, timezone.now()
+    def _plan(self, person, action, tournament) -> Move:
+        """The move ``action`` makes on ``person`` for this decider, or ``Refused``.
+        ``tournament``: the row as locked, in the approval mode the form was checked against."""
+        now = timezone.now()
         if self.decider != PEER:
             return approver_move(self.request.user, tournament, self.staff, person, action, now=now)
         return plan(

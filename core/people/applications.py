@@ -433,7 +433,9 @@ def add_role_picks(user, tournament, people, kinds) -> list[Person]:
     started with too, which are the ones pre-ticked (:func:`confirm_offer`); ``role_warnings``,
     what the pre-ticked roles ask that the person falls short of (for the approvers: a fellow
     volunteer sees no age, English level or qualification value); ``role_idp``, the ids'
-    prefix; and ``accepts`` (:func:`approval_accepts`: false when the approval starts a hold).
+    prefix; ``accepts`` (:func:`approval_accepts`: false when the approval starts a hold); and
+    ``cannot_hold``, an approval that would start a hold though ``user`` gives no role, which
+    a hold needs (a junior exec holds none): the page offers no dialog, which could only refuse.
     ``kinds`` maps each person's pk to how ``user`` decides it; a peer's offer also depends on
     the person's wished sports."""
     offered, defaults = {}, {}
@@ -468,6 +470,7 @@ def add_role_picks(user, tournament, people, kinds) -> list[Person]:
         person.role_warnings = role_warnings(person, shown)
         person.role_idp = f"application-{person.pk}-role"
         person.accepts = approval_accepts(person, tournament, kind)
+        person.cannot_hold = not person.accepts and not roles
     return list(people)
 
 

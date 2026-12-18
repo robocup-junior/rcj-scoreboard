@@ -1,9 +1,10 @@
-{% load picklist_tags %}
-{# The dialog of an approval: the roles to give with it. Needs person (role_picks, role_warnings, role_idp, accepts of core.people.applications.add_role_picks) and decide_action; the page loads js/dialogs.js. Only the ticked roles are given. An approval that starts a hold (person.accepts false) needs one: its ticked roles are given if the hold runs out. #}
+{% load approval_tags picklist_tags %}
+{# The dialog of an approval: the roles to give with it. Needs person (role_picks, role_warnings, role_idp, accepts of core.people.applications.add_role_picks), tournament and decide_action; the page loads js/dialogs.js. Only the ticked roles are given. An approval that starts a hold (person.accepts false) needs one: its ticked roles are given if the hold runs out. It posts the state it shows as seen, so it never takes another step than its button names. #}
 <dialog class="wizard-dialog text-start" id="accept-{{ person.pk }}" aria-labelledby="accept-{{ person.pk }}-title">
   <form method="post" action="{{ decide_action }}">
     {% csrf_token %}
     <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <input type="hidden" name="seen" value="{{ person|seen:tournament }}">
     <h2 class="h6" id="accept-{{ person.pk }}-title">{% if person.accepts %}Accept {{ person.full_name }}{% else %}Approve {{ person.full_name }} and start the hold{% endif %}</h2>
     {% with label=person.accepts|yesno:"Role on acceptance,Roles if the hold runs out" %}
       <div class="form-label mb-1">{{ label }}</div>

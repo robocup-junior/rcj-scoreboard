@@ -3,12 +3,13 @@
 :func:`plan` is the whole transition table as a pure function: it gives the next state of an
 application, or raises :class:`Refused` with the reason for the decider. :func:`record` writes
 that state and its step in the decision log, and refuses when the application changed since
-``plan`` read it. :func:`decide` is the one way a decision is made: it records the move and, when
-the move accepts, finishes the acceptance. Regular mode: one approval accepts. International
-mode: an approval holds the application, with the roles its approver picked, until another
-volunteer of the other side confirms or vetoes it; if neither does, the hold runs out into that
-approval and its roles (:func:`expire_holds`). An application nobody approved never runs out. A
-veto rejects it until the side that vetoed lifts it.
+``plan`` read it; :func:`seen_state` is what a decide form saw, for the view to refuse a form
+older than the state. :func:`decide` is the one way a decision is made: it records the move
+and, when the move accepts, finishes the acceptance. Regular mode: one approval accepts.
+International mode: an approval holds the application, with the roles its approver picked,
+until another volunteer of the other side confirms or vetoes it; if neither does, the hold runs
+out into that approval and its roles (:func:`expire_holds`). An application nobody approved
+never runs out. A veto rejects it until the side that vetoed lifts it.
 
 Who holds which side is :mod:`core.people.approvers`; this module does not import it.
 """
@@ -45,6 +46,16 @@ class Rejected(Exception):
 
 def _state(person) -> tuple:
     return (person.status, person.held_side, person.vetoed_side, person.hold_until)
+
+
+def seen_state(person, mode) -> str:
+    """What a decide form shows of ``person``'s application, as the ``seen`` token it posts: the
+    approval mode and the state (status, sides and the hold's end, which tells two holds
+    apart). The step a decision button names follows from these two (:func:`plan`): the decide
+    view refuses a decision whose token no longer matches, which would take a step the decider
+    never saw, such as confirming a hold started while their dialog was open."""
+    status, held, vetoed, until = _state(person)
+    return "|".join((mode, status, held, vetoed, until.isoformat() if until else ""))
 
 
 @dataclass(frozen=True)

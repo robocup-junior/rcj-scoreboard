@@ -32,6 +32,7 @@ from core.tests.factories import (
     group_member,
     make_applicant,
 )
+from tests.helpers import decide_data
 
 pytestmark = pytest.mark.django_db
 
@@ -41,7 +42,8 @@ def _url(name, tournament, **kwargs):
 
 
 def _decide(client, person, **data):
-    return client.post(_url("application_decide", person.tournament, pk=person.pk), data)
+    url = _url("application_decide", person.tournament, pk=person.pk)
+    return client.post(url, decide_data(person, **data))
 
 
 def _tabs(page):

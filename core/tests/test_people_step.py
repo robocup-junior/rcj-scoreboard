@@ -13,7 +13,7 @@ from core.people.service import give_role, link_people, permission_role, referee
 from core.roles import ROLES
 from core.tests.factories import TournamentFactory, UserFactory, make_applicant
 from soccer.tests.factories import RefereeFactory
-from tests.helpers import give_permission, held_keys, permission_assignments
+from tests.helpers import decide_data, give_permission, held_keys, permission_assignments
 
 pytestmark = pytest.mark.django_db
 
@@ -38,7 +38,9 @@ def _grant(tournament, user, *roles):
 
 
 def _decide(client, req, **extra):
-    return client.post(_url("application_decide", req.tournament, pk=req.pk), extra)
+    return client.post(
+        _url("application_decide", req.tournament, pk=req.pk), decide_data(req, **extra)
+    )
 
 
 def _approve(client, req, roles=None):

@@ -5,6 +5,7 @@ import datetime
 from types import SimpleNamespace
 
 import pytest
+from django.contrib.messages import get_messages
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
@@ -34,7 +35,7 @@ from core.tests.factories import (
     make_applicant,
 )
 from soccer.models import Referee
-from tests.helpers import make_caller
+from tests.helpers import decide_data, make_caller, submitted
 
 A = ApplicationDecision.Action
 S = Person.Status
@@ -286,11 +287,26 @@ class TournamentlessUser:
         return TournamentFactory(region=tournament.region)
 
 
-def _decide(client, tournament, person, decision, **data):
-    url = reverse(
+def _decide_url(tournament, person):
+    return reverse(
         "tournament:application_decide", kwargs={"slug": tournament.slug, "pk": person.pk}
     )
-    return client.post(url, {"decision": decision, **data})
+
+
+def _decide(client, tournament, person, decision, **data):
+    """``decision`` posted from a page loaded now (:func:`tests.helpers.decide_data`)."""
+    return client.post(_decide_url(tournament, person), decide_data(person, decision, **data))
+
+
+def _dashboard(client, tournament):
+    return client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
+
+
+def _said(response) -> str:
+    return " ".join(str(message) for message in get_messages(response.wsgi_request))
+
+
+CHANGED = "changed while your page was open, so nothing was done"
 
 
 def _client(user):
@@ -371,6 +387,116 @@ class TestInternationalDecisions:
             person.refresh_from_db()
             assert person.status == S.HELD
         assert person.application_decisions.count() == 1
+
+    def test_a_start_hold_dialog_left_open_cannot_confirm_a_hold_started_meanwhile(
+        self, host_client, tournament
+    ):
+        # Two approvers open the same Waiting application; the organizer starts the hold first.
+        helper = RoleFactory(tournament=tournament, name="Helper")
+        committee = _client(make_caller("soccer.committee", tournament))
+        person = make_applicant(tournament=tournament)
+        url = _decide_url(tournament, person)
+        page = _dashboard(committee, tournament).content.decode()
+        assert "Approve and start hold" in page
+        _decide(host_client, tournament, person, "approve", roles_shown="1", roles=[helper.pk])
+
+        assert CHANGED in _said(committee.post(url, submitted(page, url, "approve")))
+        person.refresh_from_db()
+        assert (person.status, person.held_side) == (S.HELD, LOCAL)
+        assert [(d.action, d.roles) for d in person.application_decisions.all()] == [
+            (A.APPROVE, [helper.pk])
+        ]
+        assert not RoleAssignment.objects.filter(person=person).exists()
+        assert not OutboundEmail.objects.filter(to_email=person.email).exists()
+
+    def test_a_junior_exec_page_from_before_a_hold_cannot_accept_without_its_roles(
+        self, host_client, tournament
+    ):
+        # Mira waits. A junior exec has the dashboard open while the organizer starts a hold
+        # with roles; then she posts the approval her page offered (it showed her no role).
+        roles = [RoleFactory(tournament=tournament, name=f"Role {n}").pk for n in range(3)]
+        mia = _client(junior_exec(tournament))
+        person = make_applicant(tournament=tournament, first_name="Mira")
+        url = _decide_url(tournament, person)
+        page = _dashboard(mia, tournament).content.decode()
+        _decide(host_client, tournament, person, "approve", roles_shown="1", roles=roles)
+
+        stale = {**submitted(page, url, "decline"), "decision": "approve", "roles_shown": "1"}
+        assert CHANGED in _said(mia.post(url, stale))
+        person.refresh_from_db()
+        assert person.status == S.HELD
+        assert [d.roles for d in person.application_decisions.all()] == [roles]
+        assert not RoleAssignment.objects.filter(person=person).exists()
+        assert not OutboundEmail.objects.filter(to_email=person.email).exists()
+
+    def test_a_stale_start_hold_dialog_says_nothing_was_done_and_the_reload_confirms(
+        self, host_client, tournament
+    ):
+        helper = RoleFactory(tournament=tournament, name="Helper")
+        committee = _client(make_caller("soccer.committee", tournament))
+        person = make_applicant(tournament=tournament)
+        url = _decide_url(tournament, person)
+        page = _dashboard(committee, tournament).content.decode()
+        _decide(host_client, tournament, person, "approve", roles_shown="1", roles=[helper.pk])
+
+        said = _said(committee.post(url, submitted(page, url, "approve")))
+        assert CHANGED in said and "Accepted" not in said and "Approved" not in said
+        # Looked at again, the page names the step that is open now: confirming the hold.
+        page = _dashboard(committee, tournament).content.decode()
+        assert "Confirm now" in page and "Approve and start hold" not in page
+        committee.post(url, submitted(page, url, "approve"))
+        person.refresh_from_db()
+        assert person.status == S.APPROVED
+        given = RoleAssignment.objects.filter(person=person).values_list("role", flat=True)
+        assert list(given) == [helper.pk]
+
+    def test_a_start_hold_dialog_from_before_the_mode_changed_does_not_accept(
+        self, host_client, tournament
+    ):
+        committee = _client(make_caller("soccer.committee", tournament))
+        person = make_applicant(tournament=tournament)
+        url = _decide_url(tournament, person)
+        page = _dashboard(committee, tournament).content.decode()
+        rules = reverse("tournament:applications_rules", kwargs={"slug": tournament.slug})
+        host_client.post(
+            rules,
+            {"approval_mode": REGULAR, "approval_hold_hours": tournament.approval_hold_hours},
+        )
+        tournament.refresh_from_db()
+        assert tournament.approval_mode == REGULAR
+
+        assert CHANGED in _said(committee.post(url, submitted(page, url, "approve")))
+        person.refresh_from_db()
+        assert person.status == S.APPLIED
+
+    def test_a_junior_exec_who_gives_no_role_gets_a_note_instead_of_an_empty_hold_dialog(
+        self, host_client, tournament
+    ):
+        helper = RoleFactory(tournament=tournament, name="Helper")
+        mia = _client(junior_exec(tournament))
+        person = make_applicant(tournament=tournament)
+        url = _decide_url(tournament, person)
+        page = _dashboard(mia, tournament).content.decode()
+        assert f'id="accept-{person.pk}"' not in page and "Approve and start hold" not in page
+        assert "you cannot start the hold" in page
+        assert submitted(page, url, "decline")  # she may still veto
+
+        # Once the other side holds it, she confirms it with the hold's roles.
+        _decide(host_client, tournament, person, "approve", roles_shown="1", roles=[helper.pk])
+        page = _dashboard(mia, tournament).content.decode()
+        assert "Confirm now" in page
+        mia.post(url, submitted(page, url, "approve"))
+        person.refresh_from_db()
+        assert person.status == S.APPROVED
+
+    def test_a_decision_that_does_not_say_what_its_page_showed_is_refused(
+        self, host_client, tournament
+    ):
+        person = make_applicant(tournament=tournament)
+        response = host_client.post(_decide_url(tournament, person), {"decision": "approve"})
+        assert CHANGED in _said(response)
+        person.refresh_from_db()
+        assert person.status == S.APPLIED
 
     def test_whoever_approved_cannot_confirm_through_a_group_of_the_other_side(
         self, host, host_client, tournament
