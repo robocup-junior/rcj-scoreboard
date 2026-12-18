@@ -470,7 +470,9 @@ class TestRegularDecisions:
         assert person.status == S.APPROVED
         assert [d.action for d in person.application_decisions.all()] == [A.APPROVE]
         assert Referee.objects.filter(person=person).count() == 1
-        assert OutboundEmail.objects.filter(to_email=person.email).count() == 1  # the acceptance
+        # One mail: the roles text, as the approval gives the tournament's default roles.
+        (sent,) = OutboundEmail.objects.filter(to_email=person.email)
+        assert Purpose.ROLE_ASSIGNED in sent.types
         assert PendingToast.objects.filter(recipient=person.user).count() == 1
 
     def test_a_group_member_decides_an_applicant_of_any_league(self, tournament):
