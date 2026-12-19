@@ -77,9 +77,9 @@
 
   // The limits of `ref` changed (a group got another member): bring each of its tiles inside them. A
   // tile that cannot grow where it sits goes from that arrangement (the Checks note it).
-  function fitRef(doc, ref, lim, rows) {
+  function fitRef(doc, ref, lim, grid) {
     eachArrangement(doc, function (arr, page, device) {
-      var t = find(arr, ref), c;
+      var t = find(arr, ref), c, rows = page === "review" ? grid.review_rows : grid.rows;
       if (!t) return;
       c = {
         x: t.x, y: t.y,
@@ -100,7 +100,7 @@
   function refitGroups(doc, info) {
     doc.groups.forEach(function (g) {
       var lim = limits(doc, info, "g:" + g.id);
-      if (lim) fitRef(doc, "g:" + g.id, lim, info.grid.rows);
+      if (lim) fitRef(doc, "g:" + g.id, lim, info.grid);
     });
   }
 

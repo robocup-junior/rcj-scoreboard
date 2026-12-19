@@ -1,6 +1,8 @@
 """The Review page's scoring zone is one screen (D134): what the list holds depends on the stage's
 maps, so the designer measures the Review arrangement against each map."""
 
+import copy
+
 import pytest
 
 from rescue.judge import review_fit, screen
@@ -40,7 +42,7 @@ def test_a_map_no_tile_could_hold_is_a_note_because_the_list_scrolls_inside_its_
     many = {"name": "Finals 2", "stretches": 8, "map_rows": 20}
 
     found = review_fit.checks(layout, targets, [many])
-    assert {c["level"] for c in found} == {"note"}  # the tablets, both
+    assert [c["level"] for c in found] == ["note", "note"]  # one per tablet
     assert (
         "Map “Finals 2” (8 stretches)" in found[0]["text"] and "scrolls inside" in found[0]["text"]
     )
@@ -57,11 +59,29 @@ def test_a_stored_review_arrangement_from_before_the_zone_is_repaired_when_read(
                 {"ref": "f:rv_sign", "x": 7, "y": 6, "w": 5, "h": 5},
                 {"ref": "b:note", "x": 0, "y": 6, "w": 4, "h": 1},
             ],
-            "port": [{"ref": "f:rv_sign", "x": 0, "y": 13, "w": 12, "h": 5}],
+            "port": [
+                {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 6},
+                {"ref": "f:rv_list", "x": 0, "y": 6, "w": 12, "h": 7},
+                {"ref": "f:rv_sign", "x": 0, "y": 13, "w": 12, "h": 5},
+            ],
         }
     }
     fixed = layouts.repair_review(old)["review"]
     land = {t["ref"]: t for t in fixed["land"]}
     assert "f:rv_sign" not in land and "f:rv_sign" not in {t["ref"] for t in fixed["port"]}
+    assert {t["ref"] for t in fixed["port"]} == {"f:rv_score", "f:rv_list"}
     assert land["f:rv_list"]["h"] == 8  # reached below the zone: the default arrangement
     assert land["f:rv_score"]["h"] == 8 and "b:note" not in land  # the defaults fill the zone
+
+
+def test_a_map_no_tile_holds_does_not_hide_the_map_a_bigger_tile_would_fix(client):
+    stage = _run_stage()
+    layout = copy.deepcopy(opened(client, stage)["bundle"]["screen"])
+    next(t for t in layout["layouts"]["review"]["land"] if t["ref"] == "f:rv_list").update(w=4, h=5)
+    many = {"name": "Finals 2", "stretches": 8, "map_rows": 20}
+    medium = {"name": "Finals 1", "stretches": 3, "map_rows": 3}
+
+    found = review_fit.checks(layout, screen.targets_for(stage), [many, medium])
+
+    land = {c["level"]: c["text"] for c in found if "Tablet landscape" in c["text"]}
+    assert "Finals 1" in land["must"] and "Finals 2" in land["note"]

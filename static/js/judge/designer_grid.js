@@ -22,7 +22,7 @@
   function mount(el, api) {
     var page = "scoring", device = window.innerWidth < 700 ? "phone" : "land", zoom = "fit", tryer = null;
     var view = null, lastBundle = null, lastDoc = null, lastRev = -1, shown = {};
-    var lastPicked = "", drag = null, pdrag = null, deferred = false, pendingFocus = null, error = "", swallow = false;
+    var lastPicked = null, drag = null, pdrag = null, deferred = false, pendingFocus = null, error = "", swallow = false;
     var preview, pal, insp, tools;
 
     // --- reading the draft ------------------------------------------------------------------------
@@ -499,10 +499,10 @@
 
     function render() {
       if (drag || pdrag) { deferred = true; return; }
-      var picked = api.sel(), pickedKey = picked ? picked.t + ":" + picked.id : "";
-      // a Check about the Review list selects it: show the page it is on once (a tablet: the check is about tablets)
-      if (pickedKey !== lastPicked && picked && picked.t === "tile" && picked.id.indexOf("f:rv_") === 0 && page !== "review") { page = "review"; if (device === "phone") device = "land"; }
-      lastPicked = pickedKey;
+      var picked = api.sel();
+      // a Check about the Review list selects it: show the page it is on once per selection (a tablet: the check is about tablets)
+      if (picked !== lastPicked && picked && picked.t === "tile" && picked.id.indexOf("f:rv_") === 0 && page !== "review") { page = "review"; if (device === "phone") device = "land"; }
+      lastPicked = picked;
       renderTools();
       renderPalette();
       syncView();

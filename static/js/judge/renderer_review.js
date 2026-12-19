@@ -148,7 +148,7 @@
     return group(ctx, "time", "Time", (open) => {
       const mark = badge(corrected(ctx, ["clock", "seconds"]));
       if (open && !ctx.design) return `<div class="rj-row"><input type="text" class="rj-input rj-time-in" data-in="time" data-fk="time" value="${ctx.mmss(secs || 0)}" inputmode="numeric" aria-label="Run time, mm:ss"><span class="rj-note">mm:ss${b.limit != null ? `, at most ${ctx.mmss(b.limit)}` : ""}</span> ${mark}</div>`;
-      return `<div class="rj-item"><span class="rj-item-t"><span class="rj-time">${secs == null ? "Not recorded" : ctx.mmss(secs)}</span>${b.limit != null ? `<span class="rj-note">of ${ctx.mmss(b.limit)}</span>` : ""} ${mark}</span></div>`;
+      return `<div class="rj-items"><div class="rj-item"><span class="rj-item-t"><span class="rj-time">${secs == null ? "Not recorded" : ctx.mmss(secs)}</span>${b.limit != null ? `<span class="rj-note">of ${ctx.mmss(b.limit)}</span>` : ""} ${mark}</span></div></div>`;
     }, !locked(ctx));
   }
 
@@ -263,8 +263,8 @@
     const back = !ctx.design && !ctx.frame && (run.locked ? run.urls.schedule : run.urls.scoring)
       ? ctx.linkBtn(ctx, run.locked ? "← My schedule" : "← Scoring page", run.locked ? run.urls.schedule : run.urls.scoring, "") : "";
     const open = !ctx.design && ctx.s.ui && ctx.s.ui.capOpen && !run.locked;
-    const next = ctx.design ? `<div class="rj-fold" role="separator"><span>Fold: Next: sign → sits here, signing is always below</span></div>` : `<div class="rj-next">${ctx.btn(ctx, run.locked ? "Signatures ↓" : "Next: sign →", { a: "sign-next" }, "rj-main rj-fill")}</div>`;
-    const prev = ctx.design ? "" : `<div class="rj-sign-up">${ctx.btn(ctx, "↑ Scoring", { a: "sign-prev" }, "rj-link rj-secondary")}</div>`;
+    const next = ctx.design ? `<div class="rj-fold" role="separator"><span>Fold: Next: sign → sits here, signing is always below</span></div>` : `<div class="rj-next">${ctx.btn(ctx, run.locked ? "Signatures ↓" : "Next: sign →", { a: "sign-next" }, "rj-main rj-fill", { always: true })}</div>`;
+    const prev = ctx.design ? "" : `<div class="rj-sign-up">${ctx.btn(ctx, "↑ Scoring", { a: "sign-prev" }, "rj-link rj-secondary", { always: true })}</div>`;
     return `${ctx.head(ctx, "Review and sign", `${run.team_name} · ${ctx.runSub(run)}`, ctx.syncPill(ctx), back)}${ctx.lockedBanner(ctx)}${cap}<div class="rj-zone rj-zone-score" tabindex="-1" aria-label="Scoring">${ctx.grid(ctx)}${next}</div><section class="rj-zone rj-zone-sign${ctx.design ? " is-locked" : ""}" id="rj-sign" tabindex="-1" aria-label="Signing">${prev}${signCard(ctx)}</section>${open ? captainView(ctx) : ""}`;
   }
 
@@ -280,10 +280,14 @@
       if (over()) body.classList.add("is-tight");
       if (over()) body.classList.add("is-scroll");
       const more = () => body.toggleAttribute("data-more", body.classList.contains("is-scroll") && body.scrollTop + body.clientHeight < body.scrollHeight - 2);
+      body.removeEventListener("scroll", body.rjMore);
+      body.rjMore = more;
       body.addEventListener("scroll", more, { passive: true });
       more();
     });
   }
+
+  J.resettle = settle; // the window changed size without changing device: measure again
 
   // Signature pads are canvases: mounted after every draw, strokes live in RCJJudge.pads.
   const previous = J.afterRender;

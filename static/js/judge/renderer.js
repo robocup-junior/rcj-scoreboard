@@ -301,6 +301,7 @@
       observer = new ResizeObserver(() => {
         if (framed()) fit();
         else if (deviceFor(rootEl.clientWidth) !== sizeWatch) { sizeWatch = deviceFor(rootEl.clientWidth); render(); }
+        else if (page === "review" && J.resettle) J.resettle(rootEl);
       });
       observer.observe(rootEl);
     }

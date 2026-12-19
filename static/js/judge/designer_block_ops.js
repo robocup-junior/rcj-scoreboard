@@ -92,7 +92,7 @@
 
   function refit(ctx, ref) {
     var lim = D.Layouts.limits(ctx.doc, ctx.data.bundle.tiles, ref);
-    if (lim) D.Layouts.fitRef(ctx.doc, ref, lim, ctx.data.bundle.tiles.grid.rows);
+    if (lim) D.Layouts.fitRef(ctx.doc, ref, lim, ctx.data.bundle.tiles.grid);
   }
 
   // Tiles of a block's kind or of a group's members changed their limits.

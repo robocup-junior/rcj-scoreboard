@@ -122,14 +122,17 @@ def checks(layout: dict, targets, facts_list: list[dict]) -> list[dict]:
         height, over = _worst(layout, targets, facts_list, device, tile["w"], tile["h"])
         if not over:
             continue
-        need, worst = over[0]
-        # does any legal shape of the list hold the worst map? (the score tile keeps its least size)
-        room = any(
-            not _worst(layout, targets, [worst], device, w, h)[1] for w, h in _shapes(device)
-        )
-        more = f" and {len(over) - 1} more" if len(over) > 1 else ""
+        # a map some legal shape of the list holds (the score tile keeps its least size) is a Must fix: a
+        # bigger tile would fix it; one no shape holds is a Note: the list scrolls inside its tile
+        holds = [
+            (need, f)
+            for need, f in over
+            if any(not _worst(layout, targets, [f], device, w, h)[1] for w, h in _shapes(device))
+        ]
         where = tiles.DEVICE_NAMES[device]
-        if room:
+        if holds:
+            need, worst = holds[0]
+            more = f" and {len(holds) - 1} more" if len(holds) > 1 else ""
             found.append(
                 {
                     "level": "must",
@@ -141,12 +144,16 @@ def checks(layout: dict, targets, facts_list: list[dict]) -> list[dict]:
                     "sel": "tile:f:rv_list",
                 }
             )
-        else:
+        scrolls = [f for _, f in over if (_, f) not in holds]
+        if scrolls:
+            worst = scrolls[0]
+            more = f" and {len(scrolls) - 1} more" if len(scrolls) > 1 else ""
+            what = _what(worst)
             found.append(
                 {
                     "level": "note",
                     "text": (
-                        f"{_what(worst)[0].upper()}{_what(worst)[1:]}{more} has more than the Review list can hold on one "
+                        f"{what[0].upper()}{what[1:]}{more} has more than the Review list can hold on one "
                         f"screen ({where}): the list scrolls inside its tile."
                     ),
                     "sel": "tile:f:rv_list",

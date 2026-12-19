@@ -47,7 +47,7 @@ def test_next_sign_scrolls_to_the_signing_under_the_fold_and_back(page, judged):
 
     assert page.evaluate("scrollY") == 0
     assert bottom(page, ".rj-next .rj-btn") <= TABLET["height"]
-    assert top(page, ".rj-zone-sign") >= bottom(page, ".rj-t-rv_list")  # signing is under the fold
+    assert top(page, ".rj-zone-sign") >= TABLET["height"] - 1  # signing is under the fold
 
     page.get_by_role("button", name="Next: sign →").click()
     expect(page.locator('[data-in="judgeName"]')).to_be_in_viewport()
@@ -91,7 +91,7 @@ def test_the_template_sample_fits_one_screen_and_a_bigger_map_scrolls_inside_the
     open_review(page, judged)
     body = page.locator(".rj-t-rv_list > .rj-tile-body")
     assert body.evaluate("e => e.scrollHeight <= e.clientHeight + 1")
-    expect(body).not_to_have_class(re.compile(r"\bis-scroll\b"))
+    expect(body).not_to_have_class(re.compile(r"\bis-(tight|scroll)\b"))
 
     page.unroute_all()
     with_map(page, stretches=8, gaps=20)  # the designer's Note: no tile holds it
@@ -110,3 +110,15 @@ def test_the_template_sample_fits_one_screen_and_a_bigger_map_scrolls_inside_the
     body.evaluate("e => e.querySelectorAll('.rj-grp h3 .rj-btn')[2].click()")
     expect(page.get_by_role("button", name="✓ Done")).to_have_count(1)
     assert body.evaluate("e => e.scrollTop") == before
+
+
+def test_on_a_locked_run_the_button_still_scrolls_to_the_signatures(page, judged):
+    with_flows(page, lambda bundle: bundle["run"].update(locked=True))
+    open_review(page, judged)
+
+    button = page.get_by_role("button", name="Signatures ↓")
+    expect(button).to_be_enabled()
+    button.click()
+    expect(page.locator(".rj-zone-sign")).to_be_in_viewport()
+    page.get_by_role("button", name="↑ Scoring").click()
+    expect(page.locator(".rj-t-rv_list")).to_be_in_viewport()
