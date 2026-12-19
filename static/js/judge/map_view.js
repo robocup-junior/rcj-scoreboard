@@ -115,7 +115,11 @@
       const rows = (map.chips || {})[c.id] || [];
       let [x, y] = rows.length ? tileOf(rows[0].tile) : [0, 0];
       if (!rows.length) { x = (i * 2 + 1) % cols; y = Math.min(1 + 2 * Math.floor((i * 2 + 1) / cols), map.length - 1); }
-      while (used.has(`${x},${y}`)) x = (x + 1) % cols;
+      // the next free tile, row by row (a map with fewer tiles than chips ends the search: the samples overlap)
+      for (let left = cols * map.length; used.has(`${x},${y}`) && left > 0; left--) {
+        x += 1;
+        if (x >= cols) { x = 0; y = (y + 1) % map.length; }
+      }
       used.add(`${x},${y}`);
       const r = geo.rect(map, x, y);
       const unlinked = !c.link && !ctx.library;

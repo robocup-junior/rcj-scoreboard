@@ -133,6 +133,12 @@ class StageJudgeScreenView(TournamentLockedPostMixin, _StageMixin, TemplateView)
         return redirect(request.path)
 
 
+def _pk(value) -> int | None:
+    """The posted map id as a number, None for anything else (the stage's first map then)."""
+    text = str(value)
+    return int(text) if text.isascii() and text.isdigit() else None
+
+
 def json_body(request) -> dict | None:
     """The request's JSON object, or None when the body is not one."""
     try:
@@ -197,6 +203,7 @@ class StageJudgeScreenDataView(TournamentLockedPostMixin, _StageMixin, View):
                 "score_rules": draft.score_rules,
                 "blocked": draft.blocked,
             },
+            map_pk=_pk(payload.get("map")),
         )
 
     def checks_of(self, stage, payload: dict) -> list[dict]:

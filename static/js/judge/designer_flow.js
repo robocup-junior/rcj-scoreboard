@@ -122,7 +122,7 @@
     function started() {
       RG = window.RuleGraph;
       RG.makeId = function (prefix) { return prefix === "l" ? null : F.newNodeId(api.doc(), /^act_(set|add|raise)$/.test(prefix)); };
-      RG.extra = function () { return { payload: D.Model.payload(), flow: cur }; };
+      RG.extra = function () { return { payload: Object.assign(D.Model.payload(), api.map() ? { map: api.map() } : {}), flow: cur }; };
       RG.confirmRemove = confirmRemove;
       RG.on("change", onGraph);
       RG.on("select", onSelect);

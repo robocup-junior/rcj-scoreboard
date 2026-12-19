@@ -462,11 +462,21 @@
       host.className = "jd-try-host";
       ov.appendChild(host);
       ov.appendChild(close);
+      if (!api.library()) {
+        var pick = document.createElement("label"), maps = document.createElement("select");
+        pick.className = "jd-try-map";
+        pick.textContent = "Map ";
+        maps.className = "form-select form-select-sm";
+        api.fillMaps(maps);
+        maps.addEventListener("change", function () { api.setMap(maps.value).then(function () { inner.setBundle(bundleNow()); }); });
+        pick.appendChild(maps);
+        ov.appendChild(pick);
+      }
       Array.prototype.forEach.call(document.body.children, function (n) {
         if (n.tagName !== "SCRIPT" && !n.inert) { n.inert = true; held.push(n); }
       });
       document.body.appendChild(ov);
-      inner = window.RCJJudge.Renderer.create(host, { bundle: bundle, mode: "try", device: device, library: api.library(), fitHeight: function () { return device === "phone" ? null : window.innerHeight - 8; } }); // a phone is fitted by width and scrolls, as in the preview
+      inner = window.RCJJudge.Renderer.create(host, { bundle: bundle, mode: "try", device: device, library: api.library(), fitHeight: function () { return device === "phone" ? null : window.innerHeight - 64; } }); // a phone is fitted by width and scrolls, as in the preview
       function shut() {
         document.removeEventListener("keydown", onTryKey, true);
         window.removeEventListener("resize", refit);

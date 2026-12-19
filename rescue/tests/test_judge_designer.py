@@ -397,3 +397,18 @@ def test_a_changed_clock_link_asks_for_a_re_score_of_this_stage_only(client):
     assert post_json(client, stage, body).json()["scores_changed"] is True
     again = save_body(opened(client, stage))
     assert post_json(client, stage, again).json()["scores_changed"] is False
+
+
+def test_the_preview_is_drawn_on_the_map_asked_for_else_the_stages_first(client):
+    stage = _run_stage()
+    first = RescueMapFactory(stage=stage, definition=_map_with_two_checkpoints())
+    second = RescueMapFactory(stage=stage, definition=_map_with_two_checkpoints())
+    design = opened(client, stage)
+    assert design["bundle"]["map"]["id"] == first.pk
+    assert [m["id"] for m in design["maps"]] == [first.pk, second.pk]
+
+    body = {**save_body(design), "action": "preview"}
+    asked = post_json(client, stage, {**body, "map": second.pk}).json()
+    assert asked["bundle"]["map"]["id"] == second.pk
+    odd = post_json(client, stage, {**body, "map": "not a number"}).json()
+    assert odd["bundle"]["map"]["id"] == first.pk

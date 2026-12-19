@@ -20,6 +20,7 @@
   var D = (window.RCJDesigner = window.RCJDesigner || {});
   var M, S, csrf, url, timer = null, seq = 0, saved = null, saving = false, sayTimer = null;
   var tab = "screen", tabs = {}, facts = null, saveLabel = "";
+  var MAP_KEY = "rcj:judge-designer:map:" + location.pathname;
   var $ = function (id) { return document.getElementById(id); };
   var TAB_OF = { tile: "screen", blk: "blocks", grp: "blocks", chip: "blocks", np: "blocks", node: "flow", flow: "flow" };
   var MODULE = { screen: "Grid", blocks: "Blocks", flow: "FlowTab" };
@@ -53,6 +54,16 @@
       return true;
     },
     select: select,
+    map: function () { return S.map; },
+    // The map the preview is drawn on (stage mode): kept per stage in this browser; resolves when the server has drawn it.
+    setMap: function (id) {
+      S.map = Number(id);
+      try { localStorage.setItem(MAP_KEY, String(id)); } catch (e) { /* the choice just is not remembered */ }
+      renderToolbar();
+      return sync();
+    },
+    // Fill a <select> with the stage's maps (or the template sample when it has none).
+    fillMaps: fillMaps,
   };
 
   function say(text) {
@@ -79,7 +90,23 @@
     if (card) { card.scrollIntoView({ behavior: "smooth", block: "center" }); say(mustCount() + " problem" + (mustCount() === 1 ? "" : "s") + " to fix before saving. They are listed under Checks."); }
   }
 
+  function fillMaps(select) {
+    var maps = (S.data.maps || []), sig = JSON.stringify([maps, S.map]);
+    if (select.dataset.sig === sig) return;
+    select.dataset.sig = sig;
+    select.textContent = "";
+    (maps.length ? maps : [{ id: "", name: "Template sample" }]).forEach(function (m) {
+      var o = document.createElement("option");
+      o.value = m.id;
+      o.textContent = m.name;
+      o.selected = String(m.id) === String(S.map);
+      select.appendChild(o);
+    });
+    select.disabled = !maps.length;
+  }
+
   function renderToolbar() {
+    if ($("jd-map")) fillMaps($("jd-map"));
     var undo = M.nextUndo(), redo = M.nextRedo(), dirty = M.dirty(), status;
     $("jd-undo").disabled = !undo;
     $("jd-undo").textContent = undo ? "↶ Undo · " + undo : "↶ Undo";
@@ -177,7 +204,7 @@
   function sync() {
     clearTimeout(timer);
     var rev = S.rev, mine = ++seq;
-    return post(Object.assign({ action: "preview" }, M.payload())).then(function (r) {
+    return post(Object.assign({ action: "preview" }, M.payload(), S.map ? { map: S.map } : {})).then(function (r) {
       if (mine !== seq) return;
       if (!r.ok) { S.problem = r.json.error || "The server could not draw this change."; renderCards(); renderToolbar(); return; }
       S.problem = "";
@@ -263,11 +290,23 @@
     tabs[tab].button.focus();
   }
 
+  // The map drawn first is the stage's first; this browser's choice for the stage wins when that map is still there.
+  function chooseMap() {
+    var drawn = S.data.bundle.map && S.data.bundle.map.id, stored = null;
+    S.map = drawn || null;
+    try { stored = localStorage.getItem(MAP_KEY); } catch (e) { /* no stored choice */ }
+    if (stored && String(drawn) !== stored && (S.data.maps || []).some(function (m) { return String(m.id) === stored; })) {
+      S.map = Number(stored);
+      scheduleSync();
+    }
+  }
+
   function start() {
     var data = JSON.parse($("jd-data").textContent);
     M = D.Model;
     data.template_name = document.querySelector("[data-jd]").dataset.template || "";
     S = M.init(data);
+    chooseMap();
     csrf = data.csrf;
     url = data.urls.data;
     document.querySelectorAll("[data-tab]").forEach(function (b) {
@@ -291,6 +330,7 @@
     $("jd-redo").addEventListener("click", function () { undoRedo(true); });
     saveLabel = $("jd-save").textContent;
     $("jd-save").addEventListener("click", function () { if (!M.dirty()) return; save(); });
+    if ($("jd-map")) $("jd-map").addEventListener("change", function () { api.setMap($("jd-map").value); });
     document.addEventListener("keydown", onKey);
     window.addEventListener("hashchange", function () { var h = location.hash.slice(1); if (tabs[h] && h !== tab) setTab(h, true); });
     window.addEventListener("beforeunload", function (e) { if (M.dirty()) { e.preventDefault(); e.returnValue = ""; } });

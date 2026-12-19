@@ -300,16 +300,19 @@ def shared_with(stage) -> list[str]:
     ]
 
 
-def state(stage, draft: dict | None = None) -> dict:
+def state(stage, draft: dict | None = None, map_pk: int | None = None) -> dict:
     """Everything the designer draws for ``stage``: the stored screen, or ``draft`` (``{"layout": a
     read screen, "controls": clean controls, "score_rules": what its flows compile to}``) in its
-    place."""
-    built = bundle.build(stage, draft=draft)
+    place, on the stage's map ``map_pk`` (default: its first)."""
+    built = bundle.build(stage, draft=draft, map_pk=map_pk)
     targets = screen.targets_for(stage)
     targets.controls = built["controls"]
     found = screen.todos(built["screen"], targets)
     return {
         "bundle": built,
+        "maps": [
+            {"id": m.pk, "name": m.name or f"Map {m.pk}"} for m in stage.rescue_maps.order_by("pk")
+        ],
         "choices": link_choices(targets),
         "fits": {kind: sorted(what) for kind, what in screen.FITS.items()},
         "entries": {kind: list(entries) for kind, entries in screen.ENTRIES.items()},

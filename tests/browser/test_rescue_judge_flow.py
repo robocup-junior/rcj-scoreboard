@@ -139,7 +139,9 @@ def test_undoing_a_move_puts_the_node_back_on_the_canvas(designer):
     el = panel.locator(f"#rg-node-{loop}")
     start = api(page, f"a.doc().flows.run.nodes.find(n => n.id === '{loop}').x")
     left = el.evaluate("e => e.style.left")
-    el.evaluate("e => e.scrollIntoView({block: 'center', behavior: 'instant'})")  # clear of the sticky bars
+    el.evaluate(
+        "e => e.scrollIntoView({block: 'center', behavior: 'instant'})"
+    )  # clear of the sticky bars
     head = el.locator(".rg-node-head").bounding_box()
     page.mouse.move(head["x"] + 20, head["y"] + 10)
     page.mouse.down()

@@ -220,11 +220,10 @@ def _map_part(
     }
 
 
-def _design_map(stage):
-    """The stage's map the designer draws its preview on: the one holding the most elements."""
-    maps = list(stage.rescue_maps.all())
-    best = max(maps, key=lambda m: len((m.definition or {}).get("elements") or []), default=None)
-    return best
+def _design_map(stage, map_pk=None):
+    """The stage's map the designer draws its preview on: the one asked for (``map_pk``), else the stage's first."""
+    maps = stage.rescue_maps.order_by("pk")
+    return (maps.filter(pk=map_pk).first() if map_pk else None) or maps.first()
 
 
 def review_facts(stage, targets: screen.Targets, layout: dict) -> list[dict]:
@@ -244,10 +243,10 @@ def review_facts(stage, targets: screen.Targets, layout: dict) -> list[dict]:
     return out
 
 
-def build(stage, run=None, *, draft=None) -> dict:
+def build(stage, run=None, *, draft=None, map_pk=None) -> dict:
     """The JSON of ``stage``'s judge screen for ``run`` (None: the designer's preview). ``draft``
     (the designer's unsaved work: ``{"layout": a read screen, "controls": the rule set's controls,
-    "score_rules": the score rules the flows compile to}``) is drawn in place of what is stored.
+    "score_rules": the score rules the flows compile to}``) is drawn in place of what is stored; the preview is drawn on the stage's map ``map_pk`` (default: its first).
     Raises :class:`rescue.rules.service.NoRuleSet` for a stage without usable rules."""
     rule_set = rule_set_for(stage)
     row = screen.for_stage(stage)
@@ -262,7 +261,7 @@ def build(stage, run=None, *, draft=None) -> dict:
         if score_rules is None:  # the flows do not compile yet: the stored ones stand
             score_rules = rule_set.effective_layout().get("score_rules", [])
     league, entry = stage.stage_type, wanted_variant(stage) == "entry"
-    map_row = run.map if run is not None else _design_map(stage)
+    map_row = run.map if run is not None else _design_map(stage, map_pk)
     return _assemble(rule_set, targets, layout, league, entry, map_row, score_rules)
 
 

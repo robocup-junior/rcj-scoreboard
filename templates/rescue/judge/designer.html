@@ -62,6 +62,7 @@
       <button type="button" class="btn btn-sm" id="jd-undo" title="Undo (Ctrl+Z)" disabled>&#8630; Undo</button>
       <button type="button" class="btn btn-sm" id="jd-redo" title="Redo (Ctrl+Y)" disabled>&#8631; Redo</button>
     </div>
+    {% if mode != "library" %}<label class="jd-map form-label m-0">Map <select class="form-select form-select-sm" id="jd-map"></select></label>{% endif %}
     <p class="map-editor-status jd-status" id="jd-status" role="status"></p>
     <div class="builder-actions" data-jd-edit>
       {% if mode != "library" %}

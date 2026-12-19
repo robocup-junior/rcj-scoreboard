@@ -14,6 +14,7 @@ from core.models import TournamentMembership
 from rescue.judge.models import RescueJudgeScreenTemplate
 from rescue.rules import library
 from rescue.tests.factories import RescueMapFactory
+from rescue.tests.line_map_helpers import line_doc
 from rescue.tests.rules_helpers import stage_url
 from rescue.tests.views_helpers import _map_with_two_checkpoints, _member, _run_stage
 
@@ -22,12 +23,21 @@ CLOCK = "f:sc_clock"
 MAP = "f:sc_map"
 
 
-def open_designer(context, live_server, page, archived=False):
+def open_designer(context, live_server, page, archived=False, second_map=False):
     stage = _run_stage()
     if archived:
         stage.league.tournament.is_archived = True
         stage.league.tournament.save()
     RescueMapFactory(stage=stage, definition=_map_with_two_checkpoints())
+    if second_map:  # one checkpoint fewer: two stretches instead of three
+        short = line_doc(
+            ["t0* t1 t2 t3 t4", ". . . . ."],
+            {(2, 0): {"checkpoint": True}},
+            extra_designs={f"t{n}": {"paths": {"west": "east", "east": "west"}} for n in range(5)},
+        )
+        RescueMapFactory(
+            stage=stage, name="Short", definition={**short, "name": "Short", "finished": True}
+        )
     client = Client()
     client.force_login(_member(stage.league.tournament, TournamentMembership.Role.HOST))
     cookie = client.cookies[settings.SESSION_COOKIE_NAME].value
@@ -326,6 +336,52 @@ def test_the_try_it_frame_keeps_its_size_when_a_group_appears_and_the_tiles_keep
     assert after["size"] == before["size"] and after["scale"] == before["scale"]
     assert after["stage"] == before["stage"]
     assert {k: v for k, v in after["rows"].items() if k != "g:sc_last"} == before["rows"]
+
+
+def test_the_map_picker_redraws_the_preview_and_try_it_on_another_map_inside_the_same_frame(
+    db, context, live_server, page
+):
+    page = open_designer(context, live_server, page, second_map=True)
+    picker = page.locator("#jd-map")
+    expect(picker.locator("option")).to_have_count(2)
+    first_name = picker.locator("option").first.inner_text()  # the stage's first map is drawn first
+    expect(picker.locator("option:checked")).to_have_text(first_name)
+    page.get_by_role("button", name="Scoring").click()
+
+    def dots(root):
+        return root.locator(".rj-rounds .rj-dot").count()
+
+    frame = "() => { const d = document.querySelector('.jd-try .rj-dev'); return [d.offsetWidth, d.offsetHeight, d.style.transform]; }"
+    assert dots(page.locator("#jd-preview")) == 3
+    page.get_by_role("button", name="Try it").click()
+    overlay = page.get_by_role("dialog")
+    first = page.evaluate(frame)
+    assert dots(overlay) == 3
+
+    overlay.get_by_label("Map").select_option(label="Short")  # the picker of the overlay's header
+    expect(overlay.locator(".rj-rounds .rj-dot")).to_have_count(2)
+    assert page.evaluate(frame) == first  # the frame does not move or resize
+    page.keyboard.press("Escape")
+    expect(picker).to_have_value(
+        page.evaluate(
+            "() => localStorage.getItem(Object.keys(localStorage).find(k => k.includes('judge-designer:map')))"
+        )
+    )
+    expect(page.locator("#jd-preview .rj-rounds .rj-dot")).to_have_count(2)  # the preview follows
+
+    page.reload()  # the choice is kept for this stage in this browser
+    expect(picker.locator("option:checked")).to_have_text("Short")
+    expect(page.locator("#jd-preview .rj-tile").first).to_be_visible()
+    page.get_by_role("button", name="Scoring").click()
+    expect(page.locator("#jd-preview .rj-rounds .rj-dot")).to_have_count(2)
+
+    page.get_by_role("button", name="Review and sign").click()
+    page.get_by_role("button", name="Try it").click()
+    short_rows = overlay.locator(".rj-t-rv_list .rj-item").count()
+    overlay.get_by_label("Map").select_option(label=first_name)
+    expect(overlay.locator(".rj-t-rv_list .rj-item")).not_to_have_count(
+        short_rows
+    )  # more stretches, more rows
 
 
 def test_the_clock_tile_lists_the_time_inputs_and_the_choice_is_one_for_the_screen(designer):
