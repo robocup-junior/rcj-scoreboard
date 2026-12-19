@@ -203,7 +203,7 @@ def plan(
     (never vetoes, lifts or confirms). ``same_user``: the decider's own approval holds the
     application (they may not confirm it). ``runs_out``: whether the hold check accepts a Held
     ``person`` once the hold has ended (a callable, asked only then; :func:`expiring_holds`).
-    Without it a hold that has ended still takes a veto.
+    Without it a hold that has ended still takes a veto or confirmation.
     """
     held, vetoed = person.held_side, person.vetoed_side
     status = person.status
@@ -226,6 +226,17 @@ def plan(
         raise Refused("Only the approvers can decide this application.")
     hold = now + timedelta(hours=hold_hours)
 
+    # The next hold check accepts these roles. A late confirmation must not replace them.
+    if (
+        action in (A.APPROVE, A.VETO)
+        and status == S.HELD
+        and person.hold_until is not None
+        and now >= person.hold_until
+        and runs_out is not None
+        and runs_out()
+    ):
+        raise Refused("The hold has run out. The next hold check will accept the application.")
+
     if action == A.APPROVE:
         if status == S.APPLIED:
             if not international:
@@ -247,17 +258,6 @@ def plan(
     if action == A.VETO:
         if status not in (S.APPLIED, S.HELD):
             raise Refused(DECIDED)
-        # A hold that has run out is accepted by the next hold check (``expire_holds``), which
-        # may come minutes later; until then it is too late to veto it. One the check leaves
-        # Held (:func:`expiring_holds`) takes a veto still.
-        if (
-            status == S.HELD
-            and person.hold_until is not None
-            and now >= person.hold_until
-            and runs_out is not None
-            and runs_out()
-        ):
-            raise Refused("The hold has run out, so the application is accepted: too late to veto.")
         side = _pick((sides - {held}) or sides) if international else ""
         return to(S.DECLINED, held, side, side=side)
 
