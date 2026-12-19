@@ -155,8 +155,8 @@ def test_a_map_with_infinity_in_it_is_refused_not_a_server_error(client, name):
 @pytest.fixture
 def _freeze_ratelimit_window(monkeypatch):
     """Keep every request in one rate-limit window (as in core/tests/test_volunteer_form.py): a
-    test that straddles a window edge splits its posts over two counters and never reaches the
-    limit."""
+    test that straddles a window edge splits its posts over two counters, so a post that should be
+    limited may not be."""
     frozen = time.time()
     monkeypatch.setattr(django_ratelimit.core, "time", types.SimpleNamespace(time=lambda: frozen))
 
