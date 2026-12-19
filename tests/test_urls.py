@@ -514,6 +514,7 @@ EXPECTED_GATES = {
         "core:organizer_request_list",
         "core:organizer_request_review",
         "core:sport_order",
+        "core:whats_new",
     },
     "LoginRequiredVisibleMixin": {
         "tournament:sidebar_pin",
