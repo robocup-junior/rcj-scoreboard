@@ -6,7 +6,15 @@ from core import shorturl
 from core.ical import views as ical_views
 from core.mail import views as mail_views
 from core.notifications import views as notification_views
-from core.views import catigoal_import, changelog, join, organizer_request, sport, tournament
+from core.views import (
+    catigoal_import,
+    changelog,
+    join,
+    onsite,
+    organizer_request,
+    sport,
+    tournament,
+)
 
 app_name = "core"
 

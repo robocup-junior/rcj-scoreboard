@@ -563,9 +563,8 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
 
 ## Notes for the On site release (#722)
 
-Let `manage.py migrate` finish core `0010_onsite` and `0011_archive_diet` before starting
-workers that collect dietary requirements. The web container does this at startup. If
-`0010_onsite` already ran, apply `0011_archive_diet` before archiving more tournaments.
+Let `manage.py migrate` finish core `0010_onsite` before starting workers that collect
+dietary requirements. The web container does this at startup.
 
 When a host archives a tournament from the Archive page or Django admin, the database clears
 any dietary choices and notes that an older worker missed. Volunteers who ticked "Retain my
