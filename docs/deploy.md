@@ -546,7 +546,7 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
 
 ## Notes for the volunteer applications release (migration core 0007)
 
-- **Mail:** volunteers get mail when they apply, are accepted, are rejected or get a role,
+- **Mail:** volunteers get an e-mail when they apply, are accepted, are declined or get a role,
   and approvers get a daily digest. Going back does not recall mail already sent.
 - **Going back:** roll forward, as AGENTS.md § Migrations says. A revert PR restores the old
   code and adds one core migration. `makemigrations` writes the drop of what `0007` added (the
@@ -683,9 +683,8 @@ In addition to Django request counts and latencies, use these PromQL queries.
   tournament's volunteers get a T-shirt. Sent answers stay in the outbox with the kind
   `enquiry`, a value the old code does not list.
 
-  Apply `core.0009_enquiry_delete_actions` before accepting enquiries. If you already have
-  enquiries on `0008`, pause deletes on older workers until `0009` finishes. PostgreSQL
-  then handles deletes even for workers that do not know about the enquiry tables.
+  Apply `core.0008_enquiries` before accepting enquiries. PostgreSQL then handles
+  deletes even for workers that do not know about the enquiry tables.
   The database supplies the default for `tshirts_enabled`. Deleting a person
   removes their enquiries and messages. Deleting a tournament also removes its mailbox
   settings and all its enquiries, including those from unknown senders. Deleting a user

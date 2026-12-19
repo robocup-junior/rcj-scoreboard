@@ -4,7 +4,7 @@
 
 {% block page_title %}{{ email.subject }} · {% endblock %}
 {% block tournament_content %}
-<p class="mb-2"><a href="{% url 'tournament:applications_mail' slug=tournament.slug %}">&larr; Mail sent to volunteers</a></p>
+<p class="mb-2"><a href="{% url 'tournament:applications_mail' slug=tournament.slug %}">&larr; Messages sent to volunteers</a></p>
 <h2 class="h4 mb-3">{{ email.subject }}</h2>
 {% card title="Details" %}
   <dl class="row mb-0">

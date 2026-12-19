@@ -14,6 +14,7 @@ from django.template.defaultfilters import pluralize
 
 from core.activity.audit import audit_context
 from core.archive import lock_tournament
+from core.mail.volunteer_texts import lock_rejection_notices_for_archive
 from core.models import TeamContact
 from core.people.retention import blank_unretained_people
 

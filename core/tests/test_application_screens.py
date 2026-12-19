@@ -1,5 +1,5 @@
 """What the Volunteer applications screens add (#686): the tabs each approver gets, the Held
-tab, the order of the Rejected tab, the way from a veto to its e-mail text and back, a role's
+tab, the order of the Declined tab, the way from a veto to its e-mail text and back, a role's
 own acceptance text, the approver's panels on a person's page, and the warnings kept with a
 decision."""
 
@@ -64,12 +64,12 @@ def test_the_drafts_tab_counts_the_drafts_for_those_who_manage_volunteers(
         "Drafts (1)",
         "Waiting",
         "Accepted",
-        "Rejected",
+        "Declined",
         "Settings",
     ]
     # A committee manages its sport's volunteers and sets no tournament rules.
     committee = client_for("soccer.committee")
-    assert _tabs(committee.get(waiting)) == ["Drafts (1)", "Waiting", "Accepted", "Rejected"]
+    assert _tabs(committee.get(waiting)) == ["Drafts (1)", "Waiting", "Accepted", "Declined"]
 
 
 def test_an_approval_under_peer_approval_moves_the_application_to_the_held_tab(

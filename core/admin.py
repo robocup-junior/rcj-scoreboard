@@ -12,6 +12,7 @@ from core.forms.league import (
     rescue_subleague_field,
 )
 from core.forms.team import TeamContactForm, check_unique_contact_emails
+from core.mail.volunteer_texts import lock_rejection_notices_for_archive
 from core.models import (
     Field,
     League,
