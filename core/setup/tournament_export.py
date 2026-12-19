@@ -84,6 +84,7 @@ TEMPLATE = (
 INSPECTION_SETUP = "inspection setup; each exported inspection keeps its result"
 
 _LEFT_OUT = {
+    "core.Tournament.archived_without_deletion": "archive policy, not a competition record",
     "core.Tournament.description": "public page text, not a competition record",
     "core.Tournament.points_win": "legacy CatiGoal import default; each league's points are exported",
     "core.Tournament.points_draw": "legacy CatiGoal import default; each league's points are exported",

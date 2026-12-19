@@ -34,9 +34,7 @@ from core.models import (
     TournamentMembership,
     tournament_tz,
 )
-from core.notifications.archive import purge_for_archive as purge_notifications_for_archive
 from core.people import todo as volunteer_todo
-from core.people.accommodation import proofs_to_delete
 from core.people.applications import (
     WAITING,
     decidable_count,
@@ -45,11 +43,11 @@ from core.people.applications import (
 )
 from core.people.join_links import shown_join_links
 from core.people.peers import may_manage_peers, peer_rows, viewer_columns
-from core.people.retention import drafts_to_delete, people_to_blank
 from core.referees.schedule import (
     partition_assignments,
     published_assignments,
 )
+from core.retention_switch import deletes_data
 from core.roles import Cap
 from core.scopes import (
     can_create_tournaments,
@@ -69,7 +67,12 @@ from core.setup.todo import (
     visible_items,
 )
 from core.sports import SPORTS_BY_KEY
-from core.teams.contact_retention import archive_tournament, contacts_to_purge
+from core.teams.contact_retention import (
+    NOTHING_DELETED,
+    archive_tournament,
+    kept_data,
+    purge_kept_data,
+)
 from core.teams.contacts import linked_teams
 from core.views.application_panels import mark_rows
 from core.views.join import join_link_context
@@ -689,10 +692,12 @@ class TournamentArchiveView(CapabilityRequiredMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["purge_count"] = contacts_to_purge(self.tournament).count()
-        ctx["blank_count"] = people_to_blank(self.tournament).count()
-        ctx["draft_count"] = drafts_to_delete(self.tournament).count()
-        ctx["proof_count"] = proofs_to_delete(self.tournament).count()
+        ctx["deletes_data"] = deletes_data()
+        ctx["kept"] = kept = kept_data(self.tournament)
+        ctx["purge_count"] = kept.contacts
+        ctx["blank_count"] = kept.people
+        ctx["draft_count"] = kept.drafts
+        ctx["proof_count"] = kept.proofs
         return ctx
 
     def post(self, request, *args, **kwargs):
@@ -700,14 +705,36 @@ class TournamentArchiveView(CapabilityRequiredMixin, TemplateView):
         if target is None:
             return HttpResponseBadRequest("Missing archive direction.")
         with transaction.atomic():
-            tournament, purged = archive_tournament(
-                self.tournament.pk, actor=request.user, archived=target
-            )
-            if target and tournament.archive_changed:
-                purge_notifications_for_archive(tournament)
-        if target:
+            _, purged = archive_tournament(self.tournament.pk, actor=request.user, archived=target)
+        if not target:
+            message = "Tournament unarchived; editing is enabled again."
+        elif deletes_data():
             message = f"Tournament archived; it is now read-only. {purged.summary()}".rstrip()
         else:
-            message = "Tournament unarchived; editing is enabled again."
+            message = f"Tournament archived; it is now read-only. {NOTHING_DELETED}"
         messages.success(request, message)
         return redirect(self.url("tournament:dashboard"))
+
+
+class TournamentArchiveDeleteKeptView(CapabilityRequiredMixin, View):
+    """POST "Delete kept data": delete what an archive kept while ``ARCHIVE_DELETES_DATA``
+    was off (#692). Writes nothing while it is off or the tournament is live."""
+
+    required_caps = Cap.TOURNAMENT_SETTINGS
+    allow_when_archived = True  # it exists for archived tournaments only
+
+    def post(self, request, *args, **kwargs):
+        with transaction.atomic():
+            tournament = lock_tournament(self.tournament.pk, refuse_archived=False)
+            if not deletes_data():
+                messages.error(request, NOTHING_DELETED)
+            elif not tournament.is_archived:
+                messages.error(
+                    request,
+                    "Only an archived tournament has kept data to delete; archiving this one "
+                    "deletes it.",
+                )
+            else:
+                purged = purge_kept_data(tournament, request.user)
+                messages.success(request, purged.summary() or "Nothing was left to delete.")
+        return redirect(self.url("tournament:archive"))

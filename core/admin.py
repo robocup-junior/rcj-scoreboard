@@ -27,9 +27,10 @@ from core.models import (
     TournamentMembership,
     _leagues_error,
 )
+from core.notifications.archive import drop_queued_mail
 from core.people.consent import NOTICE_MAX, NOTICE_TOO_LONG, clean_text, save_notice, site_notice
-from core.people.retention import blank_unretained_people
-from core.teams.contact_retention import Purged, purge_unconsented_messaging
+from core.retention_switch import deletes_data
+from core.teams.contact_retention import NOTHING_DELETED, purge_kept_data
 from core.web.widgets import PickList
 from soccer.match_codes import MatchCodeTaken, renaming_matches
 
@@ -98,28 +99,37 @@ class TournamentModelAdmin(admin.ModelAdmin):
     )
 
     def get_form(self, request, obj=None, **kwargs):
-        kwargs["help_texts"] = {
-            "is_archived": (
+        if deletes_data():
+            archive_help = (
                 "Archiving makes the tournament read-only and deletes for good: the Discord "
                 "handles and phone numbers of team contacts who did not agree to keep them, the "
                 'personal details of volunteers who did not tick "Retain my data" (their names '
-                "and roles stay), and the application drafts nobody sent. Unarchiving brings "
-                "none of it back."
+                "and roles stay), the application drafts nobody sent, the proofs of travel and "
+                "the e-mail addresses of visitors who follow teams. Unarchiving brings none of "
+                "it back."
             )
-        }
+        else:
+            archive_help = (
+                "Archiving makes the tournament read-only. Deleting personal data is switched "
+                "off on this server (ARCHIVE_DELETES_DATA), so archiving deletes nothing."
+            )
+        kwargs["help_texts"] = {"is_archived": archive_help}
         return super().get_form(request, obj, **kwargs)
 
     def save_model(self, request, obj, form, change):
-        # Archiving from here purges contacts' Discord/phone (#384) and blanks volunteers not
-        # retained (#692) like the Archive page does, under the same tournament lock; the
-        # admin changeform is one transaction.
+        # Archiving from here drops the queued mail and deletes what the Archive page deletes
+        # (#384, #692), under the same tournament lock; the admin changeform is one
+        # transaction.
         if change and "is_archived" in form.changed_data and obj.is_archived:
             locked = lock_tournament(obj.pk, refuse_archived=False)
             if not locked.is_archived:
                 lock_rejection_notices_for_archive(locked)
-                contacts = purge_unconsented_messaging(locked, request.user)
-                purged = Purged(contacts, *blank_unretained_people(locked, request.user))
-                if summary := purged.summary():
+                obj.archived_without_deletion = not deletes_data()
+                drop_queued_mail(locked)
+                purged = purge_kept_data(locked, request.user)
+                if not deletes_data():
+                    messages.info(request, NOTHING_DELETED)
+                elif summary := purged.summary():
                     messages.warning(request, summary)
         super().save_model(request, obj, form, change)
 

@@ -10,7 +10,7 @@ from django.urls import reverse
 from core.models import OutboundEmail, Team, TeamFollow
 from core.notifications import optin as optins
 from core.notifications import outbox
-from core.notifications.archive import purge_for_archive
+from core.notifications.archive import drop_queued_mail, forget_followers
 from core.notifications.planner import plan_tournament
 from core.tests.factories import (
     FieldFactory,
@@ -22,7 +22,8 @@ from core.tests.notification_retention_helpers import world as world
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
 from tests.helpers import make_caller
 
-pytestmark = pytest.mark.django_db
+# Archive retention: what archiving deletes with ARCHIVE_DELETES_DATA on.
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("archive_deletes_data")]
 
 
 def _notification_history(client, world, email, *, sent, ordinary=""):
@@ -86,7 +87,8 @@ def test_archive_removes_visitor_address_from_actual_reminder_and_change_rows(cl
     ids = _notification_history(client, world, email, sent=sent)
     before = OutboundEmail.objects.count()
 
-    purge_for_archive(world.tournament)
+    drop_queued_mail(world.tournament)
+    forget_followers(world.tournament)
 
     assert not TeamFollow.objects.filter(tournament=world.tournament).exists()
     assert OutboundEmail.objects.count() == before
@@ -118,7 +120,8 @@ def test_archive_removes_confirmation_address_after_the_last_followed_team_is_de
     delivery.refresh_from_db()
     assert delivery.team_id is None and not delivery.teams.exists()
 
-    purge_for_archive(world.tournament)
+    drop_queued_mail(world.tournament)
+    forget_followers(world.tournament)
 
     delivery.refresh_from_db()
     assert _address_locations(delivery, email) == {}
@@ -142,7 +145,8 @@ def test_archive_keeps_opted_in_address_and_ordinary_notification_history(client
     rows = OutboundEmail.objects.filter(tournament=world.tournament).order_by("pk")
     before = list(rows.values_list(*fields))
 
-    purge_for_archive(world.tournament)
+    drop_queued_mail(world.tournament)
+    forget_followers(world.tournament)
 
     assert not TeamFollow.objects.filter(tournament=world.tournament).exists()
     assert list(rows.values_list(*fields)) == before
@@ -209,7 +213,8 @@ def test_archive_preserves_action_trail_without_retaining_visitor_address(
     if action == "held_dont_send":
         assert before[0]["changes"]["to_email"] == ["None", email]
 
-    purge_for_archive(world.tournament)
+    drop_queued_mail(world.tournament)
+    forget_followers(world.tournament)
 
     delivery.refresh_from_db()
     after = list(entries.order_by("pk").values())

@@ -50,6 +50,7 @@ _EXACT: dict[str, Section] = {
     "tournament:edit": _SETTINGS,
     "tournament:delete": _SETTINGS,
     "tournament:archive": _SETTINGS,
+    "tournament:archive_delete_kept": _SETTINGS,
     "tournament:schedule_settings": _SETTINGS,
     "tournament:my_matches": _MY_MATCHES,
     "documents:my_reviews": _MY_REVIEWS,
