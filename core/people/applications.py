@@ -27,6 +27,7 @@ from django.utils import timezone
 from core.calendar.hours import day_label
 from core.models import Tournament
 from core.models.hours import tournament_tz
+from core.people.accommodation import block_choices
 from core.people.approval import Rejected, hold_roles, hold_steps
 from core.people.approval_models import ApplicationDecision, ApprovalMode
 from core.people.approvers import committee_decides, group_sides, may_move
@@ -280,6 +281,8 @@ def offered_roles(user, tournament, kind, applicant=None) -> list[Role]:
     roles they may pass on (:func:`core.people.default_roles.assignable_keys`: those they hold). A
     fellow volunteer (``PEER``) gives only the roles they hold themselves
     (:func:`peer_roles`) of the sports ``applicant`` wishes, never a committee role (Ruling AW).
+    An approval group member (``GROUP``) is also offered the roles ``applicant`` wished for, but
+    no committee role: the group accepts what the volunteer asked for, and may untick it.
     """
     if kind == PEER:
         sports = applicant.wished_sports() if applicant is not None else set()
@@ -291,6 +294,10 @@ def offered_roles(user, tournament, kind, applicant=None) -> list[Role]:
     wanted = Q(pk__in=assignable_roles(user, tournament).values("pk")) | Q(
         permission__in=assignable_keys(user, tournament)
     )
+    if kind == GROUP and applicant is not None:
+        roles = Role.objects.filter(tournament=tournament).select_related("league")
+        asked = wished_roles(applicant, roles)
+        wanted |= Q(pk__in=[role.pk for role in asked if not is_committee(role)])
     return in_role_order(
         Role.objects.filter(wanted, tournament=tournament).select_related("league")
     )
@@ -373,13 +380,14 @@ def rename_role_wishes(role, old_name: str, old_league: str | None, *, to=None) 
             person.save(update_fields=["preferred_roles", "application_decided"])
 
 
-def prefilled_roles(person, roles, defaults) -> list[Role]:
+def prefilled_roles(person, roles, defaults, *, every_wish=False) -> list[Role]:
     """The roles of ``roles`` the picker starts with for ``person``: the role of their first
-    wish unless it carries a permission (an applicant never pre-ticks permissions for the
-    decider; the referee role has none, so a Referee wish pre-ticks it, Ruling AO), plus
-    the roles of the join link they came by, never a committee role (the decider ticks one by
-    hand). A new application without a link starts from ``defaults``
-    (:func:`decision_defaults`); wishes changed after approval only from what they asked for."""
+    wish (``every_wish``: of each wish, for an approval group, :func:`offered_roles`) unless it
+    carries a permission (an applicant never pre-ticks permissions for the decider; the
+    referee role has none, so a Referee wish pre-ticks it, Ruling AO), plus the roles of the
+    join link they came by, never a committee role (the decider ticks one by hand). A new
+    application without a link starts from ``defaults`` (:func:`decision_defaults`); wishes
+    changed after approval only from what they asked for."""
     if person.join_link_id:
         base = list(person.join_link.roles.all())
     elif wishes_changed(person):
@@ -387,9 +395,11 @@ def prefilled_roles(person, roles, defaults) -> list[Role]:
     else:
         base = defaults
     ids = {role.pk for role in base}
-    wished = wished_role(person, roles)
-    if wished is not None and not wished.permission:
-        ids.add(wished.pk)
+    if every_wish:
+        wishes = wished_roles(person, roles)
+    else:
+        wishes = [wished] if (wished := wished_role(person, roles)) is not None else []
+    ids |= {role.pk for role in wishes if not role.permission}
     return [role for role in roles if role.pk in ids and not is_committee(role)]
 
 
@@ -438,18 +448,25 @@ def add_role_picks(user, tournament, people, kinds) -> list[Person]:
     started with too, which are the ones pre-ticked (:func:`confirm_offer`); ``role_warnings``,
     what the pre-ticked roles ask that the person falls short of (for the approvers: a fellow
     volunteer sees no age, English level or qualification value); ``role_idp``, the ids'
-    prefix; ``step`` (:func:`approval_step`: the step the approval button posts); and
+    prefix; ``block_picks``, the accommodation blocks to pick from (none for a fellow
+    volunteer); ``step`` (:func:`approval_step`: the step the approval button posts); and
     ``cannot_hold``, an approval that would start a hold though ``user`` gives no role, which
     a hold needs (a junior exec holds none): the page offers no dialog, which could only refuse.
     ``kinds`` maps each person's pk to how ``user`` decides it; a peer's offer also depends on
     the person's wished sports."""
     offered, defaults = {}, {}
+    blocks = block_choices(tournament)
     prefetch_related_objects(list(people), "qualification_values")
     held = hold_roles(tournament, hold_steps(people).values())
     prefetch_requirements([role for roles in held.values() for role in roles])
     for person in people:
         kind = kinds[person.pk]
-        key = (kind, frozenset(person.wished_sports())) if kind == PEER else kind
+        if kind == PEER:
+            key = (kind, frozenset(person.wished_sports()))
+        elif kind == GROUP:  # a group's offer holds the person's wishes
+            key = (kind, person.pk)
+        else:
+            key = kind
         if key not in offered:
             offered[key] = offered_roles(user, tournament, kind, person)
             prefetch_requirements(offered[key])
@@ -460,7 +477,8 @@ def add_role_picks(user, tournament, people, kinds) -> list[Person]:
             roles = confirm_offer(roles, picked)
             ticked = {role.pk for role in picked}
         else:
-            ticked = {role.pk for role in prefilled_roles(person, roles, defaults[kind])}
+            prefilled = prefilled_roles(person, roles, defaults[kind], every_wish=kind == GROUP)
+            ticked = {role.pk for role in prefilled}
         person.role_picks = [
             RoleTick(
                 key=str(role.pk),
@@ -474,6 +492,7 @@ def add_role_picks(user, tournament, people, kinds) -> list[Person]:
         shown = [] if kind == PEER else [role for role in roles if role.pk in ticked]
         person.role_warnings = role_warnings(person, shown)
         person.role_idp = f"application-{person.pk}-role"
+        person.block_picks = [] if kind == PEER else blocks
         person.step = approval_step(person, tournament, kind)
         person.cannot_hold = person.step == "hold" and not roles
     return list(people)

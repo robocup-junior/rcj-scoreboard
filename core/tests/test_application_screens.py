@@ -318,6 +318,22 @@ def test_a_group_member_sees_the_warnings_with_their_values_and_they_are_kept(to
     assert decision.warnings == shown
 
 
+def test_a_group_member_who_can_give_none_of_the_roles_asked_for_is_told_why(tournament):
+    # The group gives no committee role, and this member holds no role to pass on.
+    committee = permission_role(tournament, "soccer.committee")
+    person = record_application(
+        tournament, UserFactory(), first_name="Ada", last_name="Chair", wishes=[committee]
+    )
+    member = Client()
+    member.force_login(group_member(tournament, "local"))
+    page = member.get(_url("dashboard", tournament))
+    [row] = page.context["decidable_requests"]
+    assert row.role_picks == []
+    dialog = page.content.decode().split(f'id="accept-{person.pk}"')[1].split("</dialog>")[0]
+    none = "They asked for no role you can give. The LOC gives roles on the People pages."
+    assert none in dialog
+
+
 def _rules(client, tournament, **data):
     """The rules form posted as the Settings tab shows it now, with ``data`` changed."""
     page = client.get(_url("applications_settings", tournament))

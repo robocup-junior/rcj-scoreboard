@@ -195,7 +195,10 @@ def evaluate(rule, tournament=None, now=None) -> Recipients:
         if not scope.get("referees"):
             out.referees = []
         if not scope.get("people"):
-            out.volunteers, out.users = [], []
+            out.users = []
+        # A rule saved before the "volunteers" key existed allowed volunteers with "people".
+        if not scope.get("volunteers", scope.get("people")):
+            out.volunteers = []
     # One person is one address: a referee who also volunteers is counted once, as a referee.
     seen: set[str] = set()
     for attr in ("referees", "volunteers", "users"):

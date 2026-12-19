@@ -47,6 +47,7 @@ VOLUNTEER_LOG_PURPOSES = (
     Purpose.DRAFT_REMINDER,
     Purpose.NOTICE_CHANGED,
     Purpose.CVENT_REGISTERED,
+    Purpose.ACCOMMODATION_CONFIRMED,
 )
 #: A rejection notice nobody has sent yet.
 OPEN_NOTICES = (NoticeState.PENDING, NoticeState.SKIPPED)
@@ -108,13 +109,15 @@ def compose(
     role_names: str = "",
     page: str = VOLUNTEER_PAGE,
     waiting: str = "",
+    nights: str = "",
     dedupe_key: str | None = None,
 ) -> OutboundEmail:
     """An unsaved volunteer mail with its text filled in. ``${first_name}`` and ``${last_name}``
     are ``applicant``'s, empty for no applicant; ``${role_names}`` names the roles the mail is
     about, ``${my_page_url}`` is the address of ``page``, the reader's own page in the
-    tournament, and ``${waiting}`` is what the approval digest says waits. ``html`` is cleaned
-    here, so a caller may pass what a staff member typed."""
+    tournament, ``${waiting}`` is what the approval digest says waits and ``${nights}`` the
+    nights of a confirmed bed. ``html`` is cleaned here, so a caller may pass what a staff
+    member typed."""
     variables = {
         "first_name": getattr(applicant, "first_name", ""),
         "last_name": getattr(applicant, "last_name", ""),
@@ -123,6 +126,7 @@ def compose(
         "role_names": role_names,
         "my_page_url": page_url(tournament, page),
         "waiting": waiting,
+        "nights": nights,
     }
     return OutboundEmail(
         tournament=tournament,

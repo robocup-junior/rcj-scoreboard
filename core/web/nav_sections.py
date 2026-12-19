@@ -93,6 +93,7 @@ _PREFIXES: tuple[tuple[str, Section], ...] = (
     ("tournament:past_event_", _PEOPLE),
     ("tournament:onsite", _PEOPLE),
     ("tournament:registration", _PEOPLE),
+    ("tournament:accommodation", _PEOPLE),
     ("tournament:mail_", _MAIL),
     ("tournament:notification_", _MAIL),
     ("tournament:calendar", _CALENDAR),

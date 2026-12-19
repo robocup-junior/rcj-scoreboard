@@ -1,7 +1,8 @@
 """The volunteer to-dos of the tournament's list (Shape 9): one item for each application that
 waits for the viewer's decision, each enquiry that waits for a reply, each rejection notice
-nobody has sent, each request to retract an application, and each accepted volunteer whose
-changed application nobody has looked at.
+nobody has sent, each request to retract an application, each accepted volunteer whose
+changed application nobody has looked at, and each bed whose hand-picked or confirmed block no
+longer matches its volunteer's roles.
 
 An item is made only for a viewer who may act on it, by the rules of the page that acts on it:
 
@@ -12,14 +13,18 @@ An item is made only for a viewer who may act on it, by the rules of the page th
 - rejection notices: those of applicants they approve for (``approver_sides``), who handle them;
 - requests to retract: for those who may delete the application (the organizers);
 - changed applications: those of accepted volunteers they decide on, as approvers
-  (``decidable_applications``), who settle the change on the Accepted tab.
+  (``decidable_applications``), who settle the change on the Accepted tab;
+- bed blocks: for the LOC (``core.people.accommodation.confirm_side``), whose domain the beds
+  are, each bed it has yet to decide or has confirmed that a role change left in a block none
+  of the roles names (``core.people.accommodation.beds_astray``).
 
 Each item is due by the tournament's response time for its kind (``core.people.response_times``);
-a held application is due when its hold ends. A dismissal is stored per viewer
+a held application is due when its hold ends, and a bed block has no due time (nothing records
+when the role changed). A dismissal is stored per viewer
 (``TodoItem.covers``): an organizer's dismissal hides nothing from a committee. A dismissed
 enquiry comes back when the asker writes again. ``core.setup.todo.tournament_todo`` adds the
 items to those no single league owns; the dashboard's ``?todo=`` filter picks one of
-:data:`CATEGORIES`.
+:data:`CATEGORIES`. A dismissed bed block comes back when the roles name other blocks.
 
 Each item counts for the leagues of its application (``TodoItem.leagues``, the dashboard's tags
 and League filter): those the wishes name and every league of a sport they name without one of
@@ -28,7 +33,7 @@ for when it was accepted. An enquiry about a league counts for that sport's leag
 counts for the whole tournament.
 
 A new kind of item is a source function in :data:`_SOURCES`, an entry in :data:`CATEGORIES`, and
-its response time (``core.people.response_times.KINDS``).
+its response time (``core.people.response_times.KINDS``) when something dates it.
 """
 
 from __future__ import annotations
@@ -46,7 +51,9 @@ from core.enquiries.models import Enquiry, EnquiryMessage
 from core.mail.volunteer_texts import open_rejection_notices
 from core.models import League
 from core.people import response_times
+from core.people.accommodation import astray_where, beds_astray, confirm_side
 from core.people.applications import decidable_applications
+from core.people.approval_models import Side
 from core.people.approvers import (
     approver_sides,
     approves_any,
@@ -72,6 +79,7 @@ CATEGORIES = (
     ("notices", "Rejection notices"),
     ("retractions", "Requests to retract"),
     ("changes", "Changed applications"),
+    ("blocks", "Bed blocks to check"),
 )
 
 
@@ -403,7 +411,7 @@ def _changes(ctx: TodoContext, viewer: _Viewer):
             )
             if shown
         ]
-        # A change made before its time was kept (migration 0009) counts from the decision.
+        # A change made before its time was kept (migration 0012) counts from the decision.
         fallback = person.decided_at or person.applied_at
         times = [
             when or fallback
@@ -432,5 +440,29 @@ def _changes(ctx: TodoContext, viewer: _Viewer):
         )
 
 
+def _blocks(ctx: TodoContext, viewer: _Viewer):
+    if confirm_side(viewer.user, ctx.tournament, ctx.staff) != Side.LOCAL:
+        return  # the LOC allocates the beds
+    for bed, block, names in beds_astray(ctx.tournament):
+        theirs = " and ".join(names)
+        yield (
+            bed.created_at,
+            _item(
+                ctx,
+                "blocks",
+                bed.person_id,
+                title=f"{bed.person.full_name}'s bed block no longer matches their roles",
+                hint=(
+                    f"Their bed is in {astray_where(bed, block)}; their roles name {theirs}. "
+                    "Keep it, or move the bed with Approve with changes."
+                ),
+                url=viewer.url("accommodation_confirm", pk=bed.person_id),
+                due=None,
+                # Covers the blocks: a dismissed item comes back when the roles name others.
+                cover=f":{block.pk}:{theirs}",
+            ),
+        )
+
+
 #: Where the items come from, each a generator of ``(since, item)``.
-_SOURCES = (_applications, _enquiries, _notices, _retractions, _changes)
+_SOURCES = (_applications, _enquiries, _notices, _retractions, _changes, _blocks)
