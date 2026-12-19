@@ -259,6 +259,7 @@ def score_log(run, log: dict, graph: dict, layout: dict, *, clock_input=_READ) -
         controls=scoring_controls,
         clock_running=bool(cleaned["clock"].get("started_ms"))
         and cleaned["clock"].get("seconds") is None,
+        round_name=run.round.name if run.round_id else "",
         entry=wanted_variant(run.stage) == "entry",
     )
     return _scored(run, graph, values, {**cleaned, **judge_log.server_part(run.judge_log)})

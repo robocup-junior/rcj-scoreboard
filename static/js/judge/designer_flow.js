@@ -40,7 +40,14 @@
 
     function flow() { return F.flowOf(api.doc(), cur); }
     function nodeIn(id) { return F.node(flow(), id); }
-    function locked(n) { return lib() && n && n.type === "act" && F.isScore(n.do); }
+    // In a template the rule set owns the score actions and what feeds them: they only show.
+    function locked(n) { return !!n && lib() && !!F.lockedSet(flow())[n.id]; }
+
+    // One step of Undo; a change of the Run flow may grow a group's tile, so every group is refitted
+    // in the same step (the server refuses a tile under its group's minimum).
+    function commit(label, fn, key) {
+      return api.commit(label, function () { fn(); D.Layouts.refitGroups(api.doc(), api.data().bundle.tiles); }, key);
+    }
 
     // --- the checks of the server, by node ----------------------------------------------------------
 
@@ -70,15 +77,17 @@
       }).join("") + '</div><span class="jd-hint">' + (cur === "run" ? "Which groups the judge sees, driven by the map." : "What happens inside this group: conditions on its blocks, the map and the run.") + "</span>";
     }
 
+    // "Add node": one menu per kind of node (app dropdown), so the canvas keeps the room.
+    var MENU = ["Loop", "Source", "Logic", "Screen action", "Score action"];
     function paletteHtml() {
       var off = api.readonly(), all = F.palette();
-      return all.map(function (g, gi) {
-        var score = g[2] === "score", dis = off || (score && lib());
+      return '<span class="form-label m-0">Add node</span>' + all.map(function (g, gi) {
+        var score = g[2] === "score", dis = off || (score && lib()), name = MENU[gi];
         if (g[2] === "run" && cur !== "run") return "";
-        return '<div class="rg-pgroup"><div class="rg-palette-title">' + g[0] + '</div><div class="rg-palette-items">' + g[3].map(function (it, i) {
-          return '<button type="button" class="btn btn-sm rg-chip" style="--c:' + g[1] + '" data-act="add-node" data-p="' + gi + '" data-i="' + i + '"' + (dis ? " disabled" : "") + ">" + esc(it[0]) + "</button>";
-        }).join("") + "</div></div>";
-      }).join("") + (lib() ? '<p class="jd-hint">Score actions belong to the rule set: add them on a stage.</p>' : "");
+        if (dis) return '<button type="button" class="btn btn-sm rg-chip" style="--c:' + g[1] + '" disabled>' + name + " ▾</button>";
+        return '<details class="jd-menu fw-add"><summary class="btn btn-sm rg-chip" style="--c:' + g[1] + '">' + name + ' ▾</summary><div class="jd-menu-body fw-menu" role="group" aria-label="' + esc(g[0]) + '">'
+          + g[3].map(function (it, i) { return '<button type="button" class="btn btn-sm btn-outline-secondary" data-act="add-node" data-p="' + gi + '" data-i="' + i + '">' + esc(it[0]) + "</button>"; }).join("") + "</div></details>";
+      }).join("") + (lib() ? '<span class="jd-hint">Score actions belong to the rule set: add them on a stage.</span>' : "");
     }
 
     function port(dir, label, id) {
@@ -135,7 +144,7 @@
       if (!built) {
         built = true;
         el.classList.add("fw");
-        el.innerHTML = '<div class="fw-main"><div class="fw-sub-bar"></div><div class="panel"><div class="panel-body fw-pal rg-palette"></div></div>'
+        el.innerHTML = '<div class="fw-main"><div class="fw-sub-bar"></div><div class="fw-pal fw-addbar"></div>'
           + '<div class="rg-canvas fw-canvas" tabindex="0" aria-label="Flow graph"><div class="rg-view"><div class="rg-inner"><svg class="rg-links" width="1" height="1"></svg><div class="fw-nodes"></div><div class="fw-lx"></div></div></div></div>'
           + '<p class="rg-hint" role="status"></p><div class="panel"><div class="panel-head"><div class="panel-title">Checks for this flow</div></div><div class="panel-body fw-checks"></div></div></div>'
           + '<aside class="fw-insp panel" aria-label="Flow inspector"><div class="panel-body"></div></aside>';
@@ -174,30 +183,46 @@
       hint.textContent = HINT;
       hint.classList.remove("is-bad");
       label = "Connect “" + title(a) + "” to “" + title(b) + "”";
-      api.commit(label, function () { done = F.connect(ctx(), cur, a, b); });
+      commit(label, function () { done = F.connect(ctx(), cur, a, b); });
       if (done) say("Connected " + title(a) + " to " + title(b) + ".");
     }
 
     function addNode(a) {
       var spec = Object.assign({}, F.palette()[Number(a.dataset.p)][3][Number(a.dataset.i)][1]), made = null;
-      api.commit("Add node “" + spec.type + "”", function () { made = F.addNode(ctx(), cur, spec); });
+      commit("Add node “" + spec.type + "”", function () { made = F.addNode(ctx(), cur, spec, Math.round(-pan.y)); });
       if (!made) return;
       linkSel = null;
       api.select(nodeSel(made.id));
+      reveal(made.id);
       say("Added " + F.kindText(made).toLowerCase() + " " + title(made.id) + ".");
+    }
+
+    // Pan the canvas so a node is inside it (a new node may land below what is on show).
+    function reveal(id) {
+      var n = nodeEl(id), r, c;
+      if (!n) return;
+      r = n.getBoundingClientRect();
+      c = canvas.getBoundingClientRect();
+      if (r.bottom > c.bottom - 8) pan.y -= r.bottom - c.bottom + 16;
+      if (r.top < c.top + 8) pan.y += c.top - r.top + 16;
+      if (r.right > c.right - 8) pan.x -= r.right - c.right + 16;
+      if (r.left < c.left + 8) pan.x += c.left - r.left + 16;
+      inner.style.transform = "translate(" + pan.x + "px," + pan.y + "px)";
+      drawLinks();
     }
 
     function deleteNode(id) {
       var name = title(id), n = nodeIn(id);
       if (!n || locked(n)) return;
-      api.commit("Delete node “" + name + "”", function () { F.removeNode(F.ensureFlow(api.doc(), cur), id); });
+      commit("Delete node “" + name + "”", function () { F.removeNode(F.ensureFlow(api.doc(), cur), id); });
       if (selNode() === id) api.select(null);
       say("Deleted " + name + ".");
     }
 
     function unlink(from, to) {
+      if (locked(nodeIn(to))) return;
       var name = title(from) + " to " + title(to);
-      api.commit("Delete link " + name, function () { F.disconnect(F.ensureFlow(api.doc(), cur), from, to); });
+      commit("Delete link " + name, function () { F.disconnect(F.ensureFlow(api.doc(), cur), from, to); });
       linkSel = null;
       say("Removed the link " + name + ".");
       render();
@@ -206,11 +231,11 @@
     function setField(id, k, v) {
       var n = nodeIn(id), before = n && title(id);
       if (!n || locked(n)) return;
-      api.commit("Change “" + before + "”", function () {
+      commit("Change “" + before + "”", function () {
         var c = ctx(), x = F.node(F.ensureFlow(c.doc, cur), id);
         if (k === "n") x.n = v === "" ? "" : Number(v);
         else x[k] = v;
-        if (k === "do" || k === "key" || k === "block") F.fixNode(c.doc, x, c.data);
+        if (k === "do" || k === "key" || k === "block" || k === "tgt") F.fixNode(c.doc, x, c.data);
         if (k === "key" || k === "block") F.fixConds(c, F.flowOf(c.doc, cur));
       }, k === "n" ? "nn:" + id : null);
     }
@@ -223,7 +248,7 @@
       if (!a || !el.contains(a)) return;
       switch (a.dataset.act) {
         case "flow": linkSel = null; cur = a.dataset.key; api.select({ t: "flow", id: cur }); return;
-        case "add-node": return addNode(a);
+        case "add-node": closeMenus(null); return addNode(a);
         case "del-node": return deleteNode(a.dataset.id);
         case "unlink": return unlink(a.dataset.from, a.dataset.to);
         case "open-block": return api.select({ t: "blk", id: a.dataset.id });
@@ -254,7 +279,7 @@
         n = nodeIn(node.dataset.n);
         step = e.shiftKey ? 40 : 10;
         e.preventDefault();
-        api.commit("Move node “" + title(n.id) + "”", function () {
+        commit("Move node “" + title(n.id) + "”", function () {
           var x = F.node(F.ensureFlow(api.doc(), cur), n.id);
           if (e.key === "ArrowLeft") x.x = Math.max(0, x.x - step);
           if (e.key === "ArrowRight") x.x += step;
@@ -345,11 +370,17 @@
         if (d.moved) {
           d.n.x = d.ox;
           d.n.y = d.oy; // the step of Undo starts from where the node was
-          api.commit("Move node “" + F.nodeTitle(ctx(), flow(), d.n, cur) + "”", function () { var x = F.node(F.ensureFlow(api.doc(), cur), d.id); x.x = d.nx; x.y = d.ny; });
+          commit("Move node “" + F.nodeTitle(ctx(), flow(), d.n, cur) + "”", function () { var x = F.node(F.ensureFlow(api.doc(), cur), d.id); x.x = d.nx; x.y = d.ny; });
         } else { linkSel = null; api.select(nodeSel(d.id)); }
       } else if (!d.moved && (linkSel || selNode())) { linkSel = null; api.select(null); }
     }
 
+    function closeMenus(except) {
+      el.querySelectorAll("details.fw-add[open]").forEach(function (d) { if (d !== except) d.open = false; });
+    }
+    function onOutside(e) { if (!e.target.closest || !e.target.closest("details.fw-add")) closeMenus(null); }
+    el.addEventListener("toggle", function (e) { if (e.target.open) closeMenus(e.target); }, true);
+    document.addEventListener("click", onOutside);
     el.addEventListener("click", onClick);
     el.addEventListener("change", onChange);
     el.addEventListener("input", onInput);
@@ -360,6 +391,7 @@
       render: render,
       destroy: function () {
         ["click", "change", "input", "keydown", "pointerdown"].forEach(function (t) { el.removeEventListener(t, { click: onClick, change: onChange, input: onInput, keydown: onKey, pointerdown: onDown }[t]); });
+        document.removeEventListener("click", onOutside);
         document.removeEventListener("pointermove", onMove);
         document.removeEventListener("pointerup", onUp);
         document.removeEventListener("pointercancel", onUp);

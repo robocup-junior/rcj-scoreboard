@@ -296,3 +296,84 @@ def test_flows_are_copied_not_shared_by_a_read():
     again = screen.read(copy.deepcopy(doc))
     again["flows"]["run"]["nodes"].clear()
     assert doc["flows"]["run"]["nodes"]
+
+
+# --- what the compiled rules would be refused for -----------------------------------------------
+
+
+def test_a_score_action_whose_scope_does_not_fit_its_input_is_a_must_fix_on_that_action():
+    doc, targets = line()
+    node(doc, "sc_stretch", "n5")["scope"] = "run"  # the whole run, on the rows of a stretch list
+    found = checks_of(doc, targets) + designer_state._rule_problems(doc, targets, "line")
+    assert any(
+        c["level"] == "must"
+        and c["sel"] == "node:sc_stretch:n5"
+        and "The rows of this list are stretches" in c["text"]
+        and c["text"].startswith("“Raise ")
+        for c in found
+    )
+
+
+def test_a_score_action_on_a_maze_number_in_this_stretch_is_a_must_fix():
+    graph = RULES["Rescue Maze 2026"]
+    targets = screen.Targets.of(graph, starter(graph), {})
+    doc = screen.link(screen.read(TEMPLATES["Rescue Maze 2026"]), targets)
+    src = add_node(doc, "sc_run", id="q1", type="src", key="r_clock")
+    cond = add_node(doc, "sc_run", id="q2", type="cond", op="is", val="yes")
+    act = add_node(
+        doc, "sc_run", id="q3", type="act", do="raise", tgt="i:in_lop", scope="stretch", n=2
+    )
+    wire(doc, "sc_run", src, cond)
+    wire(doc, "sc_run", cond, act)
+    found = designer_state._rule_problems(doc, targets, "maze")
+    assert [c["sel"] for c in found] == ["node:sc_run:q3"]
+    assert "belongs to a tile or to the run" in found[0]["text"]
+
+
+# --- how much a flow may hold ---------------------------------------------------------------
+
+
+def test_a_digit_that_is_not_an_ascii_digit_is_no_number_and_no_crash():
+    doc, _ = line()
+    flow = doc["flows"]["sc_stretch"]
+    flow["nodes"][4]["n"] = "²"
+    assert flows.problem(doc["flows"], ["sc_stretch"]) is None
+    assert flows.canonical(doc["flows"], ["sc_stretch"])["sc_stretch"]["nodes"][4]["n"] is None
+    flow["nodes"][4]["n"] = "9" * 5000  # more digits than any number we keep
+    assert flows.canonical(doc["flows"], ["sc_stretch"])["sc_stretch"]["nodes"][4]["n"] is None
+    flow["nodes"][4]["n"] = " 12 "
+    assert flows.canonical(doc["flows"], ["sc_stretch"])["sc_stretch"]["nodes"][4]["n"] == 12
+    flow["nodes"][4]["x"] = "²"
+    assert "position" in flows.problem(doc["flows"], ["sc_stretch"])
+
+
+def test_flows_that_are_too_big_are_refused_and_a_crafted_big_one_is_read_quickly():
+    import time
+
+    def big(nodes, links):
+        pairs = [(a, b) for a in range(nodes) for b in range(nodes) if a != b][:links]
+        return {
+            "nodes": [
+                {"id": f"n{i}", "type": "cond", "op": "is", "val": "yes"} for i in range(nodes)
+            ],
+            "links": [{"from": f"n{a}", "to": f"n{b}"} for a, b in pairs],
+        }
+
+    assert "too big" in flows.problem({"run": big(201, 0)}, [])
+    assert "too big" in flows.problem({"run": big(30, 401)}, [])
+    groups = [f"g{i}" for i in range(61)]
+    assert "too big" in flows.problem({g: big(1, 0) for g in groups}, groups)
+    spread = [f"g{i}" for i in range(20)]
+    assert "too big" in flows.problem({g: big(150, 0) for g in spread}, spread)  # 3000 nodes in all
+    # the most the limits allow: 60 flows of 33 nodes and 400 links (a chain with cross links), as JSON
+    ok = [f"g{i}" for i in range(59)]
+    body = {g: big(33, 400) for g in ok}
+    body["run"] = big(33, 400)
+    assert len(json.dumps(body)) > 400_000
+    started = time.perf_counter()
+    assert flows.problem(body, ok) is None
+    canon = flows.canonical(body, ok)
+    for flow in canon.values():  # what every Check and derivation does with a flow
+        flows.in_index(flow)
+        flow_checks._has_cycle(flow)
+    assert time.perf_counter() - started < 1.0

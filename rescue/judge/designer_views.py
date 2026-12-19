@@ -120,6 +120,11 @@ class StageJudgeScreenView(TournamentLockedPostMixin, _StageMixin, TemplateView)
         screen.apply_template(row, template)
         row.save()
         messages.success(request, f"The judge screen now follows {template.name}.")
+        if designer_save.sync_score_rules(stage):
+            messages.warning(
+                request,
+                "Its score actions changed the rules' score rules. Re-score the runs from the Rules page.",
+            )
         return redirect(request.path)
 
 

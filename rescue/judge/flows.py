@@ -17,6 +17,8 @@ action back to its loop and what it gives (:func:`repeat_of`); the Checks are in
 
 from __future__ import annotations
 
+import re
+
 RUN = "run"
 NODE_TYPES = ("loop", "src", "cond", "cmp", "and", "or", "not", "act")
 OVERS = ("stretches", "tiles", "once")
@@ -76,7 +78,8 @@ SOURCES = {
         "cat": "Run fact",
     },
 }
-MAX_NODES, MAX_LINKS = 200, 400
+MAX_NODES, MAX_LINKS = 200, 400  # per flow
+MAX_FLOWS, MAX_TOTAL_NODES = 60, 2000  # flows that hold nodes, and nodes in all of them
 #: A group's repeat by the loop its Run flow action hangs on.
 REPEAT_OF_LOOP = {"stretches": "stretch", "tiles": "tile", "once": "once"}
 
@@ -90,6 +93,9 @@ def empty_flow() -> dict:
     return {"nodes": [], "links": []}
 
 
+_DIGITS = re.compile(r"-?[0-9]{1,12}")  # ASCII digits only: "²" is no number, a long string no int
+
+
 def _int(value) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
@@ -98,7 +104,7 @@ def _whole(value):
     """``value`` as a whole number when it is one (a number or its digits), else None."""
     if _int(value):
         return value
-    if isinstance(value, str) and value.strip().lstrip("-").isdigit():
+    if isinstance(value, str) and _DIGITS.fullmatch(value.strip()):
         return int(value)
     return None
 
@@ -150,11 +156,20 @@ def problem(flows, group_ids) -> str | None:
         return None
     if not isinstance(flows, dict):
         return "The flows of the judge screen are malformed."
+    total, held = 0, 0
     for key, flow in flows.items():
         if key != RUN and key not in group_ids:
             continue  # the flow of a group that is gone: dropped
         if found := _flow_problem(key, flow):
             return found
+        count = len(flow.get("nodes", []))
+        total += count
+        held += bool(count)
+    if held > MAX_FLOWS or total > MAX_TOTAL_NODES:
+        return (
+            f"The flows are too big (at most {MAX_FLOWS} flows with nodes and "
+            f"{MAX_TOTAL_NODES} nodes in all)."
+        )
     return None
 
 
@@ -223,22 +238,34 @@ def _node_problem(n: dict, where: str) -> str | None:
 # --- walking a flow -----------------------------------------------------------------------------
 
 
-def ins(flow: dict, node_id: str) -> list[dict]:
-    """The nodes that feed ``node_id``."""
+def in_index(flow: dict) -> dict[str, list[dict]]:
+    """``{node id: the nodes that feed it}`` of a (validated) flow, in link order: build it once per
+    flow and pass it to :func:`ins` and :func:`up_loop`."""
     by_id = {n["id"]: n for n in flow["nodes"]}
-    return [by_id[link["from"]] for link in flow["links"] if link["to"] == node_id]
+    out: dict[str, list[dict]] = {}
+    for link in flow["links"]:
+        out.setdefault(link["to"], []).append(by_id[link["from"]])
+    return out
 
 
-def up_loop(flow: dict, node_id: str, seen: set | None = None) -> dict | None:
+def ins(flow: dict, node_id: str, ix: dict | None = None) -> list[dict]:
+    """The nodes that feed ``node_id`` (``ix``: :func:`in_index` of the flow, to not rebuild it)."""
+    return (ix if ix is not None else in_index(flow)).get(node_id, [])
+
+
+def up_loop(
+    flow: dict, node_id: str, seen: set | None = None, ix: dict | None = None
+) -> dict | None:
     """The loop upstream of ``node_id`` (the first found, walking its inputs back), or None."""
+    ix = ix if ix is not None else in_index(flow)
     seen = seen if seen is not None else set()
     if node_id in seen:
         return None
     seen.add(node_id)
-    for n in ins(flow, node_id):
+    for n in ins(flow, node_id, ix):
         if n["type"] == "loop":
             return n
-        if found := up_loop(flow, n["id"], seen):
+        if found := up_loop(flow, n["id"], seen, ix):
             return found
     return None
 
@@ -262,52 +289,58 @@ def placed_groups(doc: dict) -> set[str]:
     }
 
 
-def root_slot(doc: dict, group_id: str, depth: int = 0) -> str:
+def root_slot(doc: dict, group_id: str, placed: set | None = None, depth: int = 0) -> str:
     """The group whose tile ``group_id`` is drawn in: itself when it has a tile, else the group
     whose flow switches to it (a group reached only by a switch takes its place)."""
-    if group_id in placed_groups(doc) or depth > 6:
+    placed = placed if placed is not None else placed_groups(doc)
+    if group_id in placed or depth > 6:
         return group_id
     for key, flow in doc["flows"].items():
         if key != RUN and acts(flow, "switch", f"g:{group_id}"):
-            return root_slot(doc, key, depth + 1)
+            return root_slot(doc, key, placed, depth + 1)
     return group_id
 
 
-def run_shows(doc: dict, group_id: str) -> list[dict]:
+def run_shows(doc: dict, group_id: str, ix: dict | None = None) -> list[dict]:
     """The Run flow's connected ``show`` actions for the group."""
     run = doc["flows"][RUN]
-    return [a for a in acts(run, "show", f"g:{group_id}") if ins(run, a["id"])]
+    ix = ix if ix is not None else in_index(run)
+    return [a for a in acts(run, "show", f"g:{group_id}") if ins(run, a["id"], ix)]
 
 
-def repeat_of(doc: dict, group_id: str) -> str | None:
+def repeat_of(
+    doc: dict, group_id: str, *, ix: dict | None = None, placed: set | None = None
+) -> str | None:
     """How often the Run flow draws the group: ``stretch`` (once per stretch), ``tile`` (once per
     tile the judge opens), ``once``, or None when nothing in the Run flow shows it. A group shown by
     several actions takes the loop of the first one that hangs on a loop; a group shown by a condition
     alone (the evacuation zone) is drawn once. A group drawn in another group's tile (a switch)
-    repeats as that group does."""
-    slot = root_slot(doc, group_id)
-    shows = run_shows(doc, slot)
+    repeats as that group does. ``ix``, ``placed``: what :func:`repeats` works out once."""
+    run = doc["flows"][RUN]
+    ix = ix if ix is not None else in_index(run)
+    shows = run_shows(doc, root_slot(doc, group_id, placed), ix)
     if not shows:
         return None
-    run = doc["flows"][RUN]
     for act in shows:
-        if loop := up_loop(run, act["id"]):
+        if loop := up_loop(run, act["id"], None, ix):
             return REPEAT_OF_LOOP[loop["over"]]
     return "once"
 
 
 def repeats(doc: dict) -> dict[str, str | None]:
     """:func:`repeat_of` of every group."""
-    return {g["id"]: repeat_of(doc, g["id"]) for g in doc["groups"]}
+    ix, placed = in_index(doc["flows"][RUN]), placed_groups(doc)
+    return {g["id"]: repeat_of(doc, g["id"], ix=ix, placed=placed) for g in doc["groups"]}
 
 
 def shown_groups(doc: dict) -> set[str]:
     """The groups some connected Run flow action shows, and those reached from them by a switch."""
     run = doc["flows"][RUN]
+    ix = in_index(run)
     shown = {
         a["tgt"][2:]
         for a in acts(run, "show")
-        if (a["tgt"] or "")[:2] == "g:" and ins(run, a["id"])
+        if (a["tgt"] or "")[:2] == "g:" and ins(run, a["id"], ix)
     }
     grew = True
     while grew:

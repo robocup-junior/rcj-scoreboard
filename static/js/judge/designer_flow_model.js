@@ -292,6 +292,26 @@
   }
   function scoreBlocks(doc) { return doc.blocks.filter(function (b) { return b.kind === "counter"; }); }
 
+  // The rule target a score action's target ref names (a block: the input it is linked to).
+  function targetInfo(c, ref) {
+    var b, l;
+    if (!ref) return null;
+    if (ref.charAt(0) === "i") return ruleTarget(c, ref);
+    if (ref.charAt(0) !== "b" || !(b = block(c.doc, ref.slice(2))) || !(l = b.link) || !l.input) return null;
+    return (c.data.rule_targets || []).filter(function (t) { return t.input === l.input && (t.field || null) === (l.field || null); })[0] || null;
+  }
+
+  // The scopes a score action on this target may have (the server's layout check): a field of a
+  // stretch list is read per stretch, a field of a list of tiles per tile, a count once per run or once
+  // per tile it holds on. A target the rules do not name takes any.
+  function scopesFor(c, ref) {
+    var t = targetInfo(c, ref);
+    if (!t) return ["stretch", "tile", "run"];
+    if (t.scopes) return t.scopes;
+    if (t.field || t.per_round_only) return t.round ? ["stretch"] : ["tile"];
+    return ["run", "tile"];
+  }
+
   // Make a node's fields agree with its type and action (new ones get a default target).
   function fixNode(doc, n, data) {
     var d, t;
@@ -309,7 +329,8 @@
         t = scoreBlocks(doc)[0];
         n.tgt = t ? "b:" + t.id : (data && data.rule_targets && data.rule_targets[0] ? "i:" + data.rule_targets[0].input + (data.rule_targets[0].field ? "." + data.rule_targets[0].field : "") : "");
       }
-      if (!SCOPE[n.scope]) n.scope = "stretch";
+      var ok = scopesFor({ doc: doc, data: data || {} }, n.tgt);
+      if (ok.indexOf(n.scope) < 0) n.scope = ok[0];
       if (n.n == null || n.n === "") n.n = 3;
     } else { delete n.tgt; delete n.scope; delete n.n; }
   }
@@ -324,15 +345,16 @@
   }
 
   var COLUMN = { loop: 10, src: 10, cond: 250, cmp: 250, and: 250, or: 250, not: 250, act: 500 };
-  // A free spot in the node's column, so a new node never lands on another one.
-  function place(f, type) {
-    var x = COLUMN[type], y = 20;
+  // A free spot in the node's column (from `top` down: the part of the canvas on show), so a new node
+  // never lands on another one.
+  function place(f, type, top) {
+    var x = COLUMN[type], y = Math.max(20, top || 0);
     while (f.nodes.some(function (z) { return Math.abs(z.x - x) < 140 && Math.abs(z.y - y) < 120; })) y += 40;
-    return { x: x, y: Math.min(y, 900) };
+    return { x: x, y: y };
   }
 
-  function addNode(c, key, spec) {
-    var f = ensureFlow(c.doc, key), n = Object.assign({ id: newNodeId(c.doc), type: spec.type }, spec, place(f, spec.type));
+  function addNode(c, key, spec, top) {
+    var f = ensureFlow(c.doc, key), n = Object.assign({ id: newNodeId(c.doc), type: spec.type }, spec, place(f, spec.type, top));
     if (n.type === "src" && n.key === "answer") {
       var g = key === "run" ? null : group(c.doc, key), own = answerBlocks(c.doc).filter(function (b) { return !g || g.members.indexOf(b.id) >= 0; });
       if (spec.other) own = answerBlocks(c.doc).filter(function (b) { return g && g.members.indexOf(b.id) < 0; });
@@ -358,6 +380,19 @@
 
   function disconnect(f, from, to) {
     f.links = f.links.filter(function (l) { return !(l.from === from && l.to === to); });
+  }
+
+  // The nodes of a template that its rule set owns: score actions and everything upstream of them
+  // (they decide when a score rule runs). `{node id: true}`.
+  function lockedSet(f) {
+    var out = {};
+    function up(id) {
+      if (out[id]) return;
+      out[id] = true;
+      f.links.forEach(function (l) { if (l.to === id) up(l.from); });
+    }
+    f.nodes.forEach(function (n) { if (n.type === "act" && isScore(n.do)) up(n.id); });
+    return out;
   }
 
   function removeNode(f, id) {
@@ -412,8 +447,8 @@
         ["+ Disable", { type: "act", do: "disable" }], ["+ Switch group", { type: "act", do: "switch", scope: "tile" }],
         ["+ Advance", { type: "act", do: "advance" }], ["+ Go back", { type: "act", do: "back" }]]],
       ["Score actions · changes scores", COLOR.score, "score", [
-        ["+ Set to N", { type: "act", do: "set", n: 3, scope: "stretch" }], ["+ Add N", { type: "act", do: "add", n: 1, scope: "stretch" }],
-        ["+ Raise to at least N", { type: "act", do: "raise", n: 3, scope: "stretch" }]]],
+        ["+ Set to N", { type: "act", do: "set", n: 3 }], ["+ Add N", { type: "act", do: "add", n: 1 }],
+        ["+ Raise to at least N", { type: "act", do: "raise", n: 3 }]]],
     ];
   }
 
@@ -423,7 +458,7 @@
     flowKeys: flowKeys, flowName: flowName, upLoop: upLoop, repeatOf: repeatOf, perOf: perOf, srcLabel: srcLabel, condOptions: condOptions,
     valLabel: valLabel, ruleTarget: ruleTarget, tgtName: tgtName, actText: actText, exprText: exprText, nodeTitle: nodeTitle, kindText: kindText,
     colorOf: colorOf, ruleSentences: ruleSentences, whenInfo: whenInfo, canLink: canLink, whyNot: whyNot, answerBlocks: answerBlocks,
-    scoreBlocks: scoreBlocks, fixNode: fixNode, fixConds: fixConds, addNode: addNode, connect: connect, disconnect: disconnect,
+    scoreBlocks: scoreBlocks, scopesFor: scopesFor, lockedSet: lockedSet, fixNode: fixNode, fixConds: fixConds, addNode: addNode, connect: connect, disconnect: disconnect,
     removeNode: removeNode, removeBlockRefs: removeBlockRefs, removeGroupRefs: removeGroupRefs, usesOfBlock: usesOfBlock,
     usesOfGroup: usesOfGroup, palette: palette, esc: esc,
   };

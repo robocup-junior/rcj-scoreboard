@@ -26,12 +26,17 @@ def test_the_server_resolves_an_entry_as_the_fixture_says(case):
 
 
 def context_of(raw: dict) -> FlowContext:
+    """The context a caller builds: the round number and the time left come from the raw facts of
+    the run (the browser derives them from the same ones)."""
+    facts = raw["raw"]
     return FlowContext(
-        **{
-            **raw,
-            "rounds": tuple(Round(**r) for r in raw["rounds"]),
-            "entered": tuple(raw["entered"]),
-        }
+        rounds=tuple(Round(**r) for r in raw["rounds"]),
+        victims=raw["victims"],
+        tiles=raw["tiles"],
+        entered=tuple(raw["entered"]),
+        clock_running=facts["clock_running"],
+        time_left=controls.time_left(facts["limit"], facts["clock_seconds"]),
+        round=controls.round_number(facts["round_name"]),
     )
 
 

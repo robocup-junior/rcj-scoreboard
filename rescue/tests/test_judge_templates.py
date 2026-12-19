@@ -121,6 +121,37 @@ def test_a_templates_flows_are_saved_with_it(admin_client):
     assert row.source_hash == screen.layout_hash(row.layout)
 
 
+def test_a_templates_score_actions_are_not_edited_in_the_library_and_a_flow_problem_blocks_the_save(
+    admin_client,
+):
+    row = row_of()
+    body = save_body(row)
+    body["layout"]["flows"]["sc_stretch"]["nodes"][4]["n"] = 4  # raise to 4, not 3
+    refused = post_json(admin_client, row, body)
+    assert (
+        refused.status_code == 400
+        and "Score actions belong to a rule set" in refused.json()["error"]
+    )
+
+    body = save_body(row)
+    body["layout"]["flows"]["sc_stretch"]["nodes"][0].update(block="in_exit")  # a different answer
+    assert post_json(admin_client, row, body).status_code == 400  # the same rule, read elsewhere
+
+    body = save_body(row)
+    flow = body["layout"]["flows"]["sc_stretch"]
+    flow["nodes"][3]["x"] = 700  # moving a node is no change of score
+    assert post_json(admin_client, row, body).status_code == 200
+
+    body = save_body(row)
+    body["layout"]["flows"]["run"]["nodes"][0]["until"] = "never"
+    refused = post_json(admin_client, row, body)
+    assert refused.status_code == 400 and "has no exit" in refused.json()["error"]
+    body["action"] = "preview"
+    assert any(
+        "has no exit" in c["text"] for c in post_json(admin_client, row, body).json()["checks"]
+    )
+
+
 def test_links_in_a_templates_layout_are_cleared_and_counted(admin_client):
     row = row_of()
     layout = copy.deepcopy(row.layout)

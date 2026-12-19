@@ -30,6 +30,7 @@ numbers (display only) in ``static/js/judge/model.js`` and ``flow_eval.js``; bot
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
@@ -57,7 +58,9 @@ class FlowContext:
     * ``entered``: the tile ids the judge entered rows for; with the tiles of the tile questions
       answered they are the rows of a ``tile`` scope.
     * ``clock_running``, ``time_left``: whether the clock runs, the seconds left (None: not known).
-    * ``round``: the round number in a row that is not a stretch (the run, a tile).
+    * ``round``: the competition round of the run (:func:`round_number`), read in a run or tile row;
+      a stretch row's round number is its place in ``rounds``.
+    * ``time_left``: :func:`time_left` of the clock's Time input.
     """
 
     rounds: tuple[Round, ...] = ()
@@ -67,6 +70,20 @@ class FlowContext:
     clock_running: bool = False
     time_left: int | None = None
     round: int = 1
+
+
+def round_number(name: str) -> int:
+    """The competition round of a run from its round's name: the first number in it ("Round 2" is
+    2, "R10 final" 10); 1 for a run without a round, a name with no number, or 0. The browser reads
+    it the same way (``flow_eval.js`` ``roundNo``)."""
+    found = re.search(r"\d+", name or "")
+    return int(found.group()) or 1 if found else 1
+
+
+def time_left(limit: int | None, seconds: int | None) -> int | None:
+    """The seconds left of the run: the limit less the recorded time (the whole limit until the run
+    ends, never below 0); None when the Time input has no limit."""
+    return None if limit is None else max(limit - (seconds or 0), 0)
 
 
 class _Row(NamedTuple):

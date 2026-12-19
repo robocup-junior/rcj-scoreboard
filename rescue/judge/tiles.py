@@ -217,6 +217,16 @@ def _check_arrangement(tiles, page, device, where, by_id, grouped, blocks, group
         if not sizes:  # the shape only: what a tile may measure depends on the Run flow
             placed.append(t)
             continue
+        if kind == "g" and lim["min"][0] <= t["w"] <= lim["max"][0] and t["h"] < lim["min"][1]:
+            label = next(g.get("label") or ident for g in groups if g["id"] == ident)
+            because = {
+                "stretch": " because it repeats per stretch",
+                "tile": " because it repeats per tile",
+            }.get((repeats or {}).get(ident), "")
+            return (
+                f"The group “{label}” needs at least {lim['min'][1]} rows{because} "
+                f"(on the {where})."
+            )
         if (
             not lim["min"][0] <= t["w"] <= lim["max"][0]
             or not lim["min"][1] <= t["h"] <= lim["max"][1]

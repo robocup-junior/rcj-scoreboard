@@ -46,6 +46,12 @@ def pick_flow(panel, name):
     panel.get_by_role("button", name=re.compile(name)).click()
 
 
+def add_node(panel, menu, label):
+    """Open the menu of one kind of node and choose one."""
+    panel.locator("details.fw-add > summary", has_text=menu).click()
+    panel.get_by_role("button", name=label, exact=True).click()
+
+
 def node(panel, text):
     return panel.locator(".rg-node").filter(has_text=text)
 
@@ -66,7 +72,7 @@ def test_the_run_flow_shows_the_groups_and_a_group_flow_its_rules_as_nodes(desig
     expect(node(panel, "Raise")).to_have_count(1)
     expect(node(panel, "Raise").get_by_text("Changes scores")).to_be_visible()
     expect(
-        node(panel, "Advance to next stretch").get_by_text("no score effect", exact=False)
+        node(panel, "Advance to next stretch").first.get_by_text("no score effect", exact=False)
     ).to_be_visible()
 
 
@@ -74,9 +80,9 @@ def test_a_node_is_added_and_wired_with_connect_to_and_each_step_is_named_in_und
     page = designer
     panel = flow_tab(page)
     before = links(page)
-    panel.get_by_role("button", name="+ Clock running", exact=True).click()
+    add_node(panel, "Source", "+ Clock running")
     expect(page.locator("#jd-undo")).to_contain_text("Add node")
-    panel.get_by_role("button", name="+ is / is not", exact=True).click()
+    add_node(panel, "Logic", "+ is / is not")
     expect(node(panel, "is Yes").last).to_be_visible()
 
     node(panel, "Clock is running").locator(".rg-node-head").click()
@@ -93,13 +99,18 @@ def test_a_node_is_added_and_wired_with_connect_to_and_each_step_is_named_in_und
 def test_a_port_dragged_onto_a_port_makes_a_link_and_its_x_deletes_it(designer):
     page = designer
     panel = flow_tab(page)
-    panel.get_by_role("button", name="+ Clock running", exact=True).click()
-    panel.get_by_role("button", name="+ is / is not", exact=True).click()
+    add_node(panel, "Source", "+ Clock running")
+    add_node(panel, "Logic", "+ is / is not")
     before = links(page)
 
+    panel.locator(".fw-canvas").evaluate(
+        "e => { e.style.height = '900px'; }"
+    )  # room for every node: no panning here
     source = node(panel, "Clock is running").locator(".rg-port-out .rg-dot")
     target = node(panel, "is Yes").last.locator(".rg-port-in .rg-dot")
-    source.scroll_into_view_if_needed()
+    source.evaluate(
+        "e => e.scrollIntoView({block: 'center', behavior: 'instant'})"
+    )  # clear of the sticky bars
     a, b = source.bounding_box(), target.bounding_box()
     page.mouse.move(a["x"] + a["width"] / 2, a["y"] + a["height"] / 2)
     page.mouse.down()
@@ -120,7 +131,7 @@ def test_a_port_dragged_onto_a_port_makes_a_link_and_its_x_deletes_it(designer):
 def test_save_waits_for_a_must_fix_and_the_checks_list_it(designer):
     page = designer
     panel = flow_tab(page)
-    panel.get_by_role("button", name="+ Loop over the map", exact=True).click()
+    add_node(panel, "Loop", "+ Loop over the map")
     panel.get_by_label("Until").select_option("never")  # a loop with no exit
     save = page.locator("#jd-save")
     expect(save).to_have_text(re.compile(r"Fix \d+ problems? to save"))
@@ -170,3 +181,48 @@ def test_a_screen_button_can_be_hidden_until_a_flow_shows_it(designer):
     assert api(page, "a.doc().blocks.at(-1).kind") == "button"
     assert api(page, "a.doc().blocks.at(-1).start_hidden") is True
     assert api(page, "a.doc().blocks.at(-1).link") is None
+
+
+def test_wiring_a_loop_to_a_new_group_grows_its_tile_so_the_preview_is_accepted(designer):
+    """A group drawn per stretch is one row taller at least: the Flow tab grows the tile in the same step."""
+    page = designer
+    page.locator("#jd-tab-blocks").click()
+    blocks = page.locator("#jd-panel-blocks")
+    blocks.locator(".bk-main").get_by_role("button", name="+ New block").click()
+    inspector = blocks.locator(".bk-insp")
+    inspector.get_by_label("Kind").select_option("counter")
+    inspector.get_by_label("Label", exact=True).fill("Gate count")
+    inspector.get_by_label("Linked to").select_option(label="Not linked")
+    inspector.get_by_role("button", name="Add block").click()
+    blocks.locator(".bk-main").get_by_role("button", name="+ New group").click()
+    inspector.get_by_label("Label", exact=True).fill("Gate")
+    inspector.get_by_label("Gate count").check()
+    inspector.get_by_role("button", name="Add group").click()
+
+    page.locator("#jd-tab-screen").click()
+    chip = page.locator("#jd-pal [data-pal^='g:']", has_text="Gate")
+    chip.focus()
+    page.keyboard.press("Enter")
+    gate = api(page, "a.doc().groups.at(-1).id")
+    tile_h = f"a.doc().layouts.scoring.land.find(t => t.ref === 'g:{gate}').h"
+    once = api(page, tile_h)
+
+    panel = flow_tab(page)
+    add_node(panel, "Screen action", "+ Show")
+    panel.get_by_label("Target").select_option(label="Group Gate")
+    show = api(page, "a.doc().flows.run.nodes.at(-1).id")
+    add_node(panel, "Loop", "+ Loop over the map")
+    panel.locator("#fw-connect").select_option(value=show)
+    assert api(page, tile_h) == once + 1  # the heading row of a group drawn per stretch
+    page.wait_for_timeout(900)  # the preview answer
+    expect(page.locator("#jd-save")).to_have_text("Save judge screen")
+
+
+def test_a_score_action_offers_only_the_scopes_its_target_can_have(designer):
+    page = designer
+    panel = flow_tab(page)
+    pick_flow(panel, "Group · Stretch")
+    add_node(panel, "Score action", "+ Add N")
+    scopes = panel.locator(".fw-insp select[data-f=nf-scope] option")
+    expect(scopes).to_have_text(["this stretch"])  # Lack of progress is a field of the stretch list
+    assert api(page, "a.doc().flows.sc_stretch.nodes.at(-1).scope") == "stretch"

@@ -68,7 +68,7 @@ def try_it(rule_set, graph, run_pk) -> dict | None:
         )
         if stage.stage_type != "simulation" and run_map is None:
             return None
-        run = SimpleNamespace(stage=stage, map=run_map, score=None, judge_log={})
+        run = SimpleNamespace(stage=stage, map=run_map, score=None, judge_log={}, round_id=None)
         payload = {"score": 0, "minutes": 0, "seconds": 0} if run_map is None else {"v": 2}
     try:
         if judge_log.is_v2(payload):

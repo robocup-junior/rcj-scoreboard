@@ -6,8 +6,8 @@
  * Each tab is a module `mount(el, api) -> {render(), destroy(), dataChanged?()}` (D.Grid, D.Blocks,
  * D.FlowTab). It is mounted the first time it opens, drawn again on every change while it is
  * the open one, and given this `api`:
- *   doc()        the screen document (version 2), live: change it only inside commit
- *   controls()   the rule set's controls as the draft holds them (rules flattened by D.Rules)
+ *   doc()        the screen document (version 3: blocks, groups, flows, layouts), live: change it only inside commit
+ *   controls()   the registry of the rule set's Yes/No questions as the draft holds them
  *   data()       what the server sent: bundle, choices, fits, entries, rule_targets, todos, checks...
  *   commit(label, fn, key?)  fn changes doc/controls; one named Undo step (the same key within two
  *                seconds is one step), marks the draft unsaved, draws again, asks the server for a preview

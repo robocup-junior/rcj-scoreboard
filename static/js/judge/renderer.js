@@ -88,7 +88,7 @@
     if (!ref.startsWith("g:")) return true;
     const g = M.group(ctx.b, ref.slice(2));
     if (!g) return true;
-    return M.groupShown(ctx.b, ctx.s, g) && !(J.Flow && J.Flow.has(ctx.b) && J.Flow.repeatOf(ctx.b, g) === "tile");
+    return M.groupShown(ctx.b, ctx.s, g) && J.Flow.repeatOf(ctx.b, g) !== "tile";
   }
 
   function tileHtml(ctx, t) {

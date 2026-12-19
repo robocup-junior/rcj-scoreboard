@@ -10,6 +10,7 @@ checked like any other layout."""
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
 
@@ -24,7 +25,7 @@ from rescue.rules import rescore
 from rescue.rules.layout import check as layout_check
 from rescue.rules.layout import model as layout_model
 from rescue.rules.models import RescueRuleSet, RescueStageRules, version_hash
-from rescue.rules.service import clock_node, rule_set_for
+from rescue.rules.service import NoRuleSet, clock_node, rule_set_for
 
 CONTROL_ID = re.compile(r"[A-Za-z0-9_.-]{1,60}")
 MAX_CONTROLS = 60
@@ -163,7 +164,9 @@ def kept_controls(stage, rule_set) -> list[str]:
             blocks = screen.read(other.layout)["blocks"]
         except screen.ScreenFormatError:
             continue  # a screen this site cannot read shows nothing
-        used.update(key for b in blocks for key in (b["id"], (b["link"] or {}).get("control")))
+        used.update(
+            key for b in blocks for key in (b["id"], (b["link"] or {}).get("control")) if key
+        )
     return sorted(used | set(designer_state.builtin_controls(rule_set.definition)))
 
 
@@ -206,7 +209,7 @@ def save(stage, payload: dict) -> Saved:
     ]
     if must:
         raise Refused(must[0]["text"] + " Fix it before saving.")
-    rules = _compile(layout, targets, strict=True)
+    rules = union_rules(rule_set, stage, _compile(layout, targets, strict=True), stored)
     clock_changed = _clock_id(rule_set, row.layout) != _clock_id(rule_set, layout)
     rules_changed = False
     if _rules_only(draft.controls) != _rules_only(stored) or _bare(rules) != _bare(
@@ -228,6 +231,65 @@ def save(stage, payload: dict) -> Saved:
         rules_changed,
         clock_changed,
     )
+
+
+def _stage_rules(stage, controls: dict) -> list[dict]:
+    """The score rules the stored screen of ``stage`` compiles to (none when it has never been
+    opened or cannot be read: it shows, and so asks for, nothing). A screen older than version 3 gets
+    its flows from ``controls``, the rule set's before this save took their rules away."""
+    from rescue.judge import flow_rules
+
+    row = RescueJudgeScreen.objects.filter(stage=stage).first()
+    if row is None:
+        return []
+    try:
+        targets = screen.targets_for(stage)
+        targets.controls = controls
+        return flow_rules.compile(screen.link(row.layout, targets), targets)
+    except screen.ScreenFormatError, flow_rules.FlowError, NoRuleSet:
+        return []
+
+
+def union_rules(rule_set, stage, mine: list[dict] | None, controls: dict) -> list[dict]:
+    """The rule set's ``score_rules``: the rules of every stage that scores with it, so one stage
+    saving never takes another's away. ``mine``: what the draft of ``stage`` compiles to (None: its
+    stored screen). Stages in the order of their ids, each stage's rules in the order its flows
+    give them; a rule two stages share (same op, input, field, amount, scope and condition) is one;
+    ids ``<flow key>.<node id>`` get a number added when two stages use the same one."""
+    out, seen, ids = [], set(), set()
+    links = RescueStageRules.objects.filter(rule_set=rule_set).select_related("stage")
+    for link in sorted(links, key=lambda link: link.stage_id):
+        if link.stage_id == stage.pk and mine is not None:
+            rules = mine
+        else:
+            rules = _stage_rules(link.stage, controls)
+        for rule in rules:
+            content = json.dumps({k: v for k, v in rule.items() if k != "id"}, sort_keys=True)
+            if content in seen:
+                continue
+            seen.add(content)
+            ident, number = rule["id"], 1
+            while ident in ids:
+                number += 1
+                ident = f"{rule['id']}.{number}"
+            ids.add(ident)
+            out.append({**rule, "id": ident})
+    return out
+
+
+@transaction.atomic
+def sync_score_rules(stage) -> bool:
+    """Bring the rule set's score rules in line with the stored screens of all its stages (after a
+    screen is replaced by a template). True when that made a new rule version."""
+    rule_set = RescueRuleSet.objects.select_for_update().get(pk=rule_set_for(stage).pk)
+    layout = rule_set.effective_layout()
+    rules = union_rules(rule_set, stage, None, layout.get("controls") or {})
+    if _bare(rules) == _bare(layout.get("score_rules")):
+        return False
+    before = version_hash(rule_set.definition, rule_set.layout)
+    rule_set.layout = layout_model.canonical({**layout, "score_rules": rules})
+    rule_set.save(update_fields=["layout", "updated_at"])
+    return version_hash(rule_set.definition, rule_set.layout) != before
 
 
 def _clock_id(rule_set, layout: dict) -> str | None:

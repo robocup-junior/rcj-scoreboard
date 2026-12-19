@@ -1,5 +1,5 @@
 {
- "about": "Shared by rescue/tests/test_judge_controls_parity.py (rescue/judge/controls.py) and tests/browser/test_judge_controls_parity.py (static/js/judge/model.js controlEffect + resolveEntry): one control sits on the stretch list's field in_stretches.lop; `values` are the answers by control and row; `expect` is the number the judge's `entered` becomes. `flow_cases`: the same, with the score rules (layout `score_rules`) and the context (`context`: rounds with zone, victims, tiles {id: {kind, linear}}, entered tile ids, clock_running, time_left, round); `key` = [input, row id, field] of the entry (a tile rule on a list field also needs `tile`, the tile its row is on); `controls` is the registry (`per` says at which row an answer is read).",
+ "about": "Shared by rescue/tests/test_judge_controls_parity.py (rescue/judge/controls.py) and tests/browser/test_judge_controls_parity.py (static/js/judge/model.js controlEffect + resolveEntry): one control sits on the stretch list's field in_stretches.lop; `values` are the answers by control and row; `expect` is the number the judge's `entered` becomes. `flow_cases`: the same, with the score rules (layout `score_rules`) and the context (`context`: rounds with zone, victims, tiles {id: {kind, linear}}, entered tile ids, and `raw` {round_name, limit (seconds or null), clock_seconds (null until the run ends), clock_running}, from which BOTH runners work out the run's round number (the first number in round_name, else 1) and the time left (limit - clock_seconds, the whole limit while clock_seconds is null, 0 at the lowest, no value without a limit)); `key` = [input, row id, field] of the entry (a tile rule on a list field also needs `tile`, the tile its row is on); `controls` is the registry (`per` says at which row an answer is read).",
  "cases": [
   {
    "name": "no answer: the entry stands",
@@ -841,9 +841,12 @@
     "victims": 0,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_stretches",
@@ -916,9 +919,12 @@
     "victims": 0,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_stretches",
@@ -991,9 +997,12 @@
     "victims": 0,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_stretches",
@@ -1066,9 +1075,12 @@
     "victims": 0,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_stretches",
@@ -1141,9 +1153,12 @@
     "victims": 0,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_stretches",
@@ -1216,9 +1231,12 @@
     "victims": 0,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_stretches",
@@ -1287,9 +1305,12 @@
     "victims": 0,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_stretches",
@@ -1362,9 +1383,12 @@
     "victims": 0,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_stretches",
@@ -1435,9 +1459,12 @@
     "victims": 0,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_stretches",
@@ -1510,9 +1537,12 @@
     "victims": 0,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_stretches",
@@ -1585,9 +1615,12 @@
     "victims": 0,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_stretches",
@@ -1660,9 +1693,12 @@
     "victims": 0,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_stretches",
@@ -1731,9 +1767,12 @@
     "victims": 3,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_count",
@@ -1802,9 +1841,12 @@
     "victims": 2,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_count",
@@ -1873,9 +1915,12 @@
     "victims": 0,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": 59,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": 300,
+     "clock_seconds": 241,
+     "clock_running": false
+    }
    },
    "key": [
     "in_count",
@@ -1944,9 +1989,12 @@
     "victims": 0,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": 60,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": 300,
+     "clock_seconds": 240,
+     "clock_running": false
+    }
    },
    "key": [
     "in_count",
@@ -1962,7 +2010,7 @@
    "expect": 1
   },
   {
-   "name": "unknown time left compares false",
+   "name": "a Time input without a limit has no time left: the comparison is false",
    "controls": {
     "q": {
      "label": "Q",
@@ -2015,9 +2063,12 @@
     "victims": 0,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": 10,
+     "clock_running": false
+    }
    },
    "key": [
     "in_count",
@@ -2118,9 +2169,12 @@
     "victims": 4,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_count",
@@ -2189,9 +2243,12 @@
     "victims": 0,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_stretches",
@@ -2260,9 +2317,12 @@
     "victims": 0,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_stretches",
@@ -2331,9 +2391,12 @@
     "victims": 0,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_stretches",
@@ -2402,9 +2465,12 @@
     "victims": 0,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_stretches",
@@ -2474,9 +2540,12 @@
     "victims": 0,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_stretches",
@@ -2559,9 +2628,12 @@
     "victims": 0,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_stretches",
@@ -2644,9 +2716,12 @@
     "victims": 0,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_stretches",
@@ -2729,9 +2804,12 @@
     "victims": 0,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_stretches",
@@ -2814,9 +2892,12 @@
     "victims": 0,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_stretches",
@@ -2887,9 +2968,12 @@
     "victims": 2,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_count",
@@ -2954,9 +3038,12 @@
     "victims": 0,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_count",
@@ -3021,9 +3108,12 @@
     "victims": 0,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_count",
@@ -3091,9 +3181,12 @@
     "victims": 0,
     "tiles": {},
     "entered": [],
-    "clock_running": true,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": true
+    }
    },
    "key": [
     "in_count",
@@ -3161,9 +3254,12 @@
     "victims": 0,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_count",
@@ -3248,9 +3344,12 @@
      "2,1,0",
      "3,1,0"
     ],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_count",
@@ -3334,9 +3433,12 @@
      "1,1,0",
      "2,1,0"
     ],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_count",
@@ -3419,9 +3521,12 @@
     "entered": [
      "2,1,0"
     ],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_count",
@@ -3494,9 +3599,12 @@
     "victims": 0,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_count",
@@ -3592,9 +3700,12 @@
      }
     },
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_count",
@@ -3678,9 +3789,12 @@
     "entered": [
      "1,1,0"
     ],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_blue",
@@ -3765,9 +3879,12 @@
      "1,1,0",
      "2,1,0"
     ],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_blue",
@@ -3851,9 +3968,12 @@
     "entered": [
      "1,1,0"
     ],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_blue",
@@ -3936,9 +4056,12 @@
     "entered": [
      "1,1,0"
     ],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_count",
@@ -4020,9 +4143,12 @@
      }
     },
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_stretches",
@@ -4110,9 +4236,12 @@
     "victims": 0,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_stretches",
@@ -4200,9 +4329,12 @@
     "victims": 0,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_stretches",
@@ -4279,9 +4411,12 @@
     "victims": 0,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_stretches",
@@ -4369,9 +4504,12 @@
     "victims": 0,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_stretches",
@@ -4459,9 +4597,12 @@
     "victims": 0,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_stretches",
@@ -4538,9 +4679,12 @@
     "victims": 0,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_stretches",
@@ -4606,9 +4750,12 @@
     "victims": 0,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_stretches",
@@ -4674,9 +4821,12 @@
     "victims": 0,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_stretches",
@@ -4749,9 +4899,12 @@
     "victims": 0,
     "tiles": {},
     "entered": [],
-    "clock_running": false,
-    "time_left": null,
-    "round": 1
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
    },
    "key": [
     "in_stretches",
@@ -4765,6 +4918,977 @@
     "max": null
    },
    "expect": 3
+  },
+  {
+   "name": "before the clock starts the time left is the whole limit",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "cmp": {
+       "run": "left"
+      },
+      "op": "=",
+      "n": 300
+     },
+     "op": "add",
+     "input": "in_count",
+     "n": 1,
+     "scope": "run"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "raw": {
+     "round_name": "",
+     "limit": 300,
+     "clock_seconds": null,
+     "clock_running": false
+    }
+   },
+   "key": [
+    "in_count",
+    null,
+    null
+   ],
+   "tile": null,
+   "entered": 0,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 1
+  },
+  {
+   "name": "a running clock without a recorded time still has the whole limit",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "cmp": {
+       "run": "left"
+      },
+      "op": "=",
+      "n": 300
+     },
+     "op": "add",
+     "input": "in_count",
+     "n": 1,
+     "scope": "run"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "raw": {
+     "round_name": "",
+     "limit": 300,
+     "clock_seconds": null,
+     "clock_running": true
+    }
+   },
+   "key": [
+    "in_count",
+    null,
+    null
+   ],
+   "tile": null,
+   "entered": 0,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 1
+  },
+  {
+   "name": "the time left never goes below 0",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "cmp": {
+       "run": "left"
+      },
+      "op": "=",
+      "n": 0
+     },
+     "op": "add",
+     "input": "in_count",
+     "n": 1,
+     "scope": "run"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "raw": {
+     "round_name": "",
+     "limit": 300,
+     "clock_seconds": 400,
+     "clock_running": false
+    }
+   },
+   "key": [
+    "in_count",
+    null,
+    null
+   ],
+   "tile": null,
+   "entered": 0,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 1
+  },
+  {
+   "name": "without a limit there is no time left before the clock starts either",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "cmp": {
+       "run": "left"
+      },
+      "op": "≥",
+      "n": 0
+     },
+     "op": "add",
+     "input": "in_count",
+     "n": 1,
+     "scope": "run"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
+   },
+   "key": [
+    "in_count",
+    null,
+    null
+   ],
+   "tile": null,
+   "entered": 0,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 0
+  },
+  {
+   "name": "not of a comparison on a source with no value is true",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "not": {
+       "cmp": {
+        "run": "left"
+       },
+       "op": "<",
+       "n": 60
+      }
+     },
+     "op": "add",
+     "input": "in_count",
+     "n": 1,
+     "scope": "run"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
+   },
+   "key": [
+    "in_count",
+    null,
+    null
+   ],
+   "tile": null,
+   "entered": 0,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 1
+  },
+  {
+   "name": "a comparison on a tile row reads the same time left",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "cmp": {
+       "run": "left"
+      },
+      "op": ">",
+      "n": 100
+     },
+     "op": "add",
+     "input": "in_count",
+     "n": 1,
+     "scope": "tile"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [
+     "1,1,0"
+    ],
+    "raw": {
+     "round_name": "",
+     "limit": 300,
+     "clock_seconds": 100,
+     "clock_running": false
+    }
+   },
+   "key": [
+    "in_count",
+    null,
+    null
+   ],
+   "tile": null,
+   "entered": 0,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 1
+  },
+  {
+   "name": "a comparison on a source with no value is false on a tile row",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "cmp": {
+       "run": "left"
+      },
+      "op": ">",
+      "n": 100
+     },
+     "op": "add",
+     "input": "in_count",
+     "n": 1,
+     "scope": "tile"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [
+     "1,1,0"
+    ],
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
+   },
+   "key": [
+    "in_count",
+    null,
+    null
+   ],
+   "tile": null,
+   "entered": 0,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 0
+  },
+  {
+   "name": "the round number of the run comes from its round's name: Round 2",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "cmp": {
+       "run": "round"
+      },
+      "op": "=",
+      "n": 2
+     },
+     "op": "add",
+     "input": "in_count",
+     "n": 1,
+     "scope": "run"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "raw": {
+     "round_name": "Round 2",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
+   },
+   "key": [
+    "in_count",
+    null,
+    null
+   ],
+   "tile": null,
+   "entered": 0,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 1
+  },
+  {
+   "name": "the first number in the round's name counts: R10 final",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "cmp": {
+       "run": "round"
+      },
+      "op": "=",
+      "n": 10
+     },
+     "op": "add",
+     "input": "in_count",
+     "n": 1,
+     "scope": "run"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "raw": {
+     "round_name": "R10 final",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
+   },
+   "key": [
+    "in_count",
+    null,
+    null
+   ],
+   "tile": null,
+   "entered": 0,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 1
+  },
+  {
+   "name": "a run without a round, or a name with no number, is round 1",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "cmp": {
+       "run": "round"
+      },
+      "op": "=",
+      "n": 1
+     },
+     "op": "add",
+     "input": "in_count",
+     "n": 1,
+     "scope": "run"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "raw": {
+     "round_name": "Final",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
+   },
+   "key": [
+    "in_count",
+    null,
+    null
+   ],
+   "tile": null,
+   "entered": 0,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 1
+  },
+  {
+   "name": "round 0 in a name is round 1",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "cmp": {
+       "run": "round"
+      },
+      "op": "=",
+      "n": 1
+     },
+     "op": "add",
+     "input": "in_count",
+     "n": 1,
+     "scope": "run"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "raw": {
+     "round_name": "Round 0",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
+   },
+   "key": [
+    "in_count",
+    null,
+    null
+   ],
+   "tile": null,
+   "entered": 0,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 1
+  },
+  {
+   "name": "a tile row has the run's round number",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "cmp": {
+       "run": "round"
+      },
+      "op": "=",
+      "n": 3
+     },
+     "op": "add",
+     "input": "in_count",
+     "n": 1,
+     "scope": "tile"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [
+     "1,1,0"
+    ],
+    "raw": {
+     "round_name": "Round 3",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
+   },
+   "key": [
+    "in_count",
+    null,
+    null
+   ],
+   "tile": null,
+   "entered": 0,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 1
+  },
+  {
+   "name": "on a stretch row round is the stretch's place, not the run's round",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round"
+    },
+    "r": {
+     "label": "R",
+     "kind": "yesno",
+     "per": "run"
+    },
+    "t": {
+     "label": "T",
+     "kind": "yesno",
+     "per": "tile"
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "cmp": {
+       "run": "round"
+      },
+      "op": "=",
+      "n": 2
+     },
+     "op": "add",
+     "input": "in_stretches",
+     "field": "lop",
+     "n": 4,
+     "scope": "stretch"
+    }
+   ],
+   "values": {},
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "raw": {
+     "round_name": "Round 7",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
+   },
+   "key": [
+    "in_stretches",
+    "cp:2",
+    "lop"
+   ],
+   "tile": null,
+   "entered": 0,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 4
   }
  ]
 }

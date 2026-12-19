@@ -88,8 +88,19 @@
       };
       if (c.x + c.w > COLS) c.x = COLS - c.w;
       if (c.y + c.h > rows[device]) c.y = rows[device] - c.h;
-      if (blocked(arr, c, rows[device], ref)) arr.splice(arr.indexOf(t), 1);
-      else { t.x = c.x; t.y = c.y; t.w = c.w; t.h = c.h; }
+      if (blocked(arr, c, rows[device], ref)) {
+        arr.splice(arr.indexOf(t), 1); // grow it where it stands, else in the first free spot, else it leaves
+        var free = firstFree(arr, c.w, c.h, rows[device]);
+        if (free) arr.push({ ref: ref, x: free.x, y: free.y, w: c.w, h: c.h });
+      } else { t.x = c.x; t.y = c.y; t.w = c.w; t.h = c.h; }
+    });
+  }
+
+  // Every group's tile inside its limits (a Run-flow edit can make a group's limits grow).
+  function refitGroups(doc, info) {
+    doc.groups.forEach(function (g) {
+      var lim = limits(doc, info, "g:" + g.id);
+      if (lim) fitRef(doc, "g:" + g.id, lim, info.grid.rows);
     });
   }
 
@@ -143,6 +154,6 @@
   D.Layouts = {
     COLS: COLS, DEVICES: DEVICES, PAGES: PAGES, clamp: clamp,
     overlap: overlap, find: find, blocked: blocked, firstFree: firstFree, arrangement: arrangement,
-    limits: limits, removeRef: removeRef, fitRef: fitRef, spot: spot, reflow: reflow,
+    limits: limits, removeRef: removeRef, fitRef: fitRef, refitGroups: refitGroups, spot: spot, reflow: reflow,
   };
 })();

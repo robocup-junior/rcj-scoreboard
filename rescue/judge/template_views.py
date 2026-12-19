@@ -30,7 +30,7 @@ from core.web.saved_filters import (
     multi_cleaner,
     resolve_filters,
 )
-from rescue.judge import designer_state, screen
+from rescue.judge import designer_state, flow_checks, flows, screen
 from rescue.judge.designer_save import Refused
 from rescue.judge.designer_views import json_body
 from rescue.judge.models import RescueJudgeScreenTemplate
@@ -107,6 +107,31 @@ def facts_of(row, stage_count: int | None = None) -> dict:
         "stage_count": row.screens.count() if stage_count is None else stage_count,
         "league_choices": [list(c) for c in LEAGUE_TYPES],
     }
+
+
+def _score_actions(layout: dict, rules):
+    """What the score actions of ``layout``'s flows are worth: the rules they compile to on the site's
+    ``rules`` for the league (links made by block id, as a stage will), or, where that cannot be
+    worked out, the flows that hold a score action, wiring and all: a template may change none."""
+    from rescue.judge import flow_rules
+
+    if rules is not None:
+        targets = screen.Targets.of(rules.definition, rules.effective_layout())
+        try:
+            found = flow_rules.compile(screen.link(layout, targets), targets)
+        except flow_rules.FlowError:
+            found = None
+        else:
+            return [{k: v for k, v in r.items() if k != "id"} for r in found]
+    return [
+        (
+            key,
+            [{k: v for k, v in n.items() if k not in ("x", "y")} for n in flow["nodes"]],
+            flow["links"],
+        )
+        for key, flow in layout["flows"].items()
+        if any(n["type"] == "act" and n["do"] in flows.SCORE_ACTS for n in flow["nodes"])
+    ]
 
 
 def rules_for(row, facts: dict | None = None):
@@ -323,6 +348,18 @@ class LibraryDataView(SiteAdminRequiredMixin, View):
         return form
 
     def save(self, row, form, layout: dict, cleared: int):
+        league = form.cleaned_data["league_type"]
+        must = designer_state.label_checks(layout) + flow_checks.flow_checks(
+            layout, league=league, linked=False
+        )
+        if problem := next((c for c in must if c["level"] == "must"), None):
+            raise Refused(problem["text"] + " Fix it before saving.")
+        if _score_actions(layout, rules_for(row, form.data)) != _score_actions(
+            screen.read(row.layout), rules_for(row, form.data)
+        ):
+            raise Refused(
+                "Score actions belong to a rule set. Edit them on a stage, not in the library."
+            )
         with transaction.atomic():
             row = form.save(commit=False)
             row.layout, row.source_hash = layout, screen.layout_hash(layout)

@@ -208,23 +208,23 @@
   // The taps that change what the judge entered or what the page shows of it (Model.tap): the change is
   // logged, page state (stretch, open tile, floor) is set, a toast says what happened.
   const ENTRY_TAPS = ["el", "clear-answer", "ended", "tile", "row", "row-step", "unswitch"];
-  let stripTimer = null;
-  // "Stretch 1 closed · Undo": shown for a few seconds after a flow advances the stretch (Undo takes it back).
-  function showStrip(text) {
+  // "Stretch 1 closed · Undo": told after a flow advances the stretch, until the judge's next tap (Undo takes
+  // it back). `closed` is the stretch it closed: its follow-up question stays there (renderer_blocks.js).
+  function showStrip(text, closed) {
     state.ui.strip = { text };
-    clearTimeout(stripTimer);
-    stripTimer = setTimeout(() => { state.ui.strip = null; draw(); }, 6000);
+    state.ui.closed = closed;
   }
   function tapped(a) {
     const t = M.tap(bundle, state, a, page);
+    // The question about the stretch a flow closed stays until the next tap, but answering it.
+    if (t && a.type !== "ended") state.ui.closed = null;
     if (!t) return false;
     if (ENTRY_TAPS.includes(a.type) && !scoringOpen()) return true;
     if (t.set) Object.assign(state, t.set);
     const done = commit(t.change);
     if (done && t.toast) toast(t.toast);
-    if (done && t.strip) showStrip(t.strip);
-    if (done && t.after) Object.assign(state, t.after);
-    if (!done || t.after || !t.change) draw();
+    if (done && t.strip) showStrip(t.strip, t.closed);
+    if (!done || !t.change) draw();
     return true;
   }
 
@@ -336,6 +336,7 @@
     switch (a.type) {
       case "undo":
         state.ui.strip = null;
+        state.ui.closed = null;
         if (scoringOpen() && !signed() && events.undo()) refreshScore();
         return;
       case "redo":

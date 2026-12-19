@@ -141,7 +141,7 @@
     } else {
       const cur = M.round(b, s);
       // A tile has a button when something is scored on it or a flow shows blocks on it (a blue tile's visits).
-      const flowed = Object.keys((map && map.tiles) || {}).filter((k) => J.Flow && J.Flow.tileGroups(b, s, k).length);
+      const flowed = Object.keys((map && map.tiles) || {}).filter((k) => J.Flow.tileGroups(b, s, k).length);
       const keys = [...new Set([...M.chipRows(b).map((x) => x.row.tile), ...flowed])].filter((k) => tileOf(k)[2] === z);
       const png = ctx.run.urls.map_png;
       const img = png ? `<img class="rj-img" src="${ctx.esc(png)}${png.includes("?") ? "&" : "?"}floor=${z}" alt="The map${(map.floors || 1) > 1 ? `, floor ${z + 1}` : ""}" draggable="false">` : lines;

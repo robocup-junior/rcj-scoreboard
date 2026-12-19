@@ -1,6 +1,7 @@
 """What the judge pages' browser tests share: the fixture's starting log, opening a page, the score, a
 map tile by its name and the Maze world."""
 
+import json
 import re
 
 from playwright.sync_api import expect
@@ -57,3 +58,49 @@ def maze_world(world):
     )
     world.run = RescueRunFactory(stage=stage, map=world.map, team=world.team)
     RunPerson.objects.create(run=world.run, user=world.judge, role="rescue.judge")
+
+
+BUNDLE = re.compile(r'(<script id="judge-bundle" type="application/json">)(.*?)(</script>)', re.S)
+
+
+def with_flows(page, change):
+    """Every scoring or review page the browser loads gets ``change(bundle)`` applied to its bundle first
+    (the page's own code, taps, log and reload run as they do for a real bundle)."""
+
+    def handler(route):
+        response = route.fetch()
+        body = response.text()
+        found = BUNDLE.search(body)
+        bundle = json.loads(found.group(2))
+        change(bundle)
+        text = (
+            json.dumps(bundle)
+            .replace("<", "\\u003c")
+            .replace(">", "\\u003e")
+            .replace("&", "\\u0026")
+        )
+        route.fulfill(response=response, body=body[: found.start(2)] + text + body[found.end(2) :])
+
+    page.route(re.compile(r".*/judge/(scoring|review)/$"), handler)
+
+
+def block(bundle, block_id):
+    return next(b for b in bundle["screen"]["blocks"] if b["id"] == block_id)
+
+
+def add_act(bundle, flow, after, **act):
+    """An act node in ``flow`` wired from the node ``after``."""
+    nodes = bundle["screen"]["flows"][flow]
+    node_id = f"x{len(nodes['nodes']) + 1}"
+    nodes["nodes"].append({"id": node_id, "type": "act", "x": 0, "y": 0, **act})
+    nodes["links"].append({"from": after, "to": node_id})
+    return node_id
+
+
+def no_advance(bundle):
+    """The Line template moves on after Yes and after No; a test that wants the judge to stay on the stretch
+    takes the advance actions out."""
+    for flow in bundle["screen"]["flows"].values():
+        gone = {n["id"] for n in flow["nodes"] if n["type"] == "act" and n["do"] == "advance"}
+        flow["nodes"] = [n for n in flow["nodes"] if n["id"] not in gone]
+        flow["links"] = [x for x in flow["links"] if x["to"] not in gone]

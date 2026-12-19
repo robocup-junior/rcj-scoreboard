@@ -165,7 +165,7 @@ def test_a_version_2_screen_gets_its_run_flow_and_the_flows_of_its_controls_rule
         (lambda t, layout: layout["layouts"]["scoring"].update(tiny=[]), "malformed"),
         (
             lambda t, layout: tile(layout, "g:sc_stretch").update(h=3),
-            "can be 3 to 12 columns wide and 5 to 12 rows",  # two members and the stretch heading
+            "needs at least 5 rows because it repeats per stretch",  # two members and the heading
         ),
         (
             lambda t, layout: layout["layouts"]["scoring"]["land"].append(
@@ -545,3 +545,37 @@ def test_a_button_block_links_to_nothing_needs_no_link_and_has_a_tile_of_its_own
     layout["layouts"]["scoring"]["land"][-1].update(w=1)
     with pytest.raises(screen.ScreenFormatError, match="can be 2 to 12 columns"):
         screen.read(layout)
+
+
+def test_a_control_whose_block_is_in_no_group_adds_to_the_run_flow_without_replacing_it():
+    controls = {
+        "solo": {
+            "label": "Solo",
+            "kind": "yesno",
+            "per": "run",
+            "when": [{"is": True, "do": [{"op": "add", "input": "in_exit", "n": 5}]}],
+        }
+    }
+    doc = v2_line()
+    doc["blocks"] = [
+        *doc["blocks"],
+        {
+            "id": "solo",
+            "kind": "yesno",
+            "label": "Solo",
+            "enter": "buttons",
+            "link": {"control": "solo"},
+        },
+    ]
+    doc["layouts"]["scoring"]["land"].append({"ref": "b:solo", "x": 0, "y": 9, "w": 3, "h": 2})
+    layout = screen.read(doc, controls)
+    run = layout["flows"]["run"]
+    assert flows.repeats(layout) == {
+        "sc_stretch": "stretch",
+        "sc_last": "once",
+    }  # the loops are still there
+    assert {n["id"] for n in run["nodes"]} >= {"r1", "r2", "n1", "n2", "n3"}
+    assert len({n["id"] for n in run["nodes"]}) == len(run["nodes"])
+    added = next(n for n in run["nodes"] if n["type"] == "act" and n["do"] == "add")
+    assert (added["tgt"], added["scope"], added["n"]) == ("i:in_exit", "run", 5)
+    assert added["y"] > max(n["y"] for n in run["nodes"] if n["id"].startswith("r"))

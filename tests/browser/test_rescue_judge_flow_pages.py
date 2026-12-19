@@ -3,47 +3,22 @@ disables or switches, how the stretch moves, and that a reload brings the stretc
 real bundle is used; a test changes its flows on the way to the browser (the scoring page's HTML is
 rewritten), so what is checked is the page's own code, taps, log and reload."""
 
-import json
 import re
 
 from playwright.sync_api import expect
 
-from tests.browser.judge_pages import FRESH, maze_world, open_page, score, settled, tile
-
-BUNDLE = re.compile(r'(<script id="judge-bundle" type="application/json">)(.*?)(</script>)', re.S)
-
-
-def with_flows(page, change):
-    """Every scoring page the browser loads gets ``change(bundle)`` applied to its bundle first."""
-
-    def handler(route):
-        response = route.fetch()
-        body = response.text()
-        found = BUNDLE.search(body)
-        bundle = json.loads(found.group(2))
-        change(bundle)
-        text = (
-            json.dumps(bundle)
-            .replace("<", "\\u003c")
-            .replace(">", "\\u003e")
-            .replace("&", "\\u0026")
-        )
-        route.fulfill(response=response, body=body[: found.start(2)] + text + body[found.end(2) :])
-
-    page.route(re.compile(r".*/judge/scoring/$"), handler)
-
-
-def block(bundle, block_id):
-    return next(b for b in bundle["screen"]["blocks"] if b["id"] == block_id)
-
-
-def add_act(bundle, flow, after, **act):
-    """An act node in ``flow`` wired from the node ``after``."""
-    nodes = bundle["screen"]["flows"][flow]
-    node_id = f"x{len(nodes['nodes']) + 1}"
-    nodes["nodes"].append({"id": node_id, "type": "act", "x": 0, "y": 0, **act})
-    nodes["links"].append({"from": after, "to": node_id})
-    return node_id
+from tests.browser.judge_pages import (
+    FRESH,
+    add_act,
+    block,
+    maze_world,
+    no_advance,
+    open_page,
+    score,
+    settled,
+    tile,
+    with_flows,
+)
 
 
 def stretch_dots(page):
@@ -56,15 +31,15 @@ def test_a_group_repeats_as_the_run_flow_says(page, judged):
     found = page.evaluate(
         """() => {
           const b = JSON.parse(document.getElementById('judge-bundle').textContent);
-          const F = RCJJudge.Flow;
-          return [F.has(b), ...b.screen.groups.map((g) => [g.id, F.repeatOf(b, g)])];
+          return b.screen.groups.map((g) => [g.id, RCJJudge.Flow.repeatOf(b, g)]);
         }"""
     )
-    assert found == [True, ["sc_stretch", "stretch"], ["sc_last", "once"]]
+    assert found == [["sc_stretch", "stretch"], ["sc_last", "once"]]
 
 
 def test_a_block_a_flow_starts_hidden_appears_when_the_flow_shows_it(page, judged):
     def change(bundle):
+        no_advance(bundle)
         block(bundle, "in_stretches.lop")["start_hidden"] = True
         add_act(bundle, "sc_stretch", "n3", do="show", tgt="b:in_stretches.lop")
 
@@ -79,6 +54,7 @@ def test_a_block_a_flow_starts_hidden_appears_when_the_flow_shows_it(page, judge
 
 def test_a_block_a_flow_disables_cannot_be_tapped(page, judged):
     def change(bundle):
+        no_advance(bundle)
         add_act(bundle, "sc_stretch", "n3", do="disable", tgt="b:in_stretches.lop")
 
     with_flows(page, change)
@@ -121,6 +97,7 @@ def test_the_stretch_dots_take_no_tap_and_have_no_arrows(page, judged):
 
 def test_a_switched_group_says_so_and_back_takes_it_away(page, judged):
     def change(bundle):
+        no_advance(bundle)
         add_act(bundle, "sc_stretch", "n3", do="switch", tgt="g:sc_last", scope="run")
 
     with_flows(page, change)
@@ -214,3 +191,46 @@ def test_a_tile_can_be_switched_to_another_group_and_back(page, judged):
     banner.get_by_role("button", name=re.compile("^Back")).click()
     expect(dialog.locator(".rj-switched")).to_have_count(0)
     expect(dialog.get_by_text("Exit bonus reached")).to_have_count(0)
+
+
+def test_after_no_the_stretch_moves_on_and_its_question_stays_until_the_next_tap(page, judged):
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    page.get_by_role("button", name="No, not reached").click()
+    expect(page.locator(".rj-strip")).to_contain_text("Stretch 1 closed")
+    expect(page.get_by_role("listitem", name=re.compile("Stretch 2.*current"))).to_be_visible()
+    expect(page.get_by_text("Stretch 1: the checkpoint was not reached")).to_be_visible()
+
+    ended = page.get_by_role("button", name=re.compile("The run ended here"))
+    ended.click()
+    expect(ended).to_have_attribute("aria-pressed", "true")  # answering is not the next tap
+    expect(page.locator(".rj-banner.is-bad")).to_contain_text("End of run")
+
+    page.locator(".rj-tile-card .rj-stepper").first.get_by_role("button", name="One more").click()
+    expect(page.get_by_text("Stretch 1: the checkpoint was not reached")).to_have_count(0)
+    log = settled_log(page, judged)
+    assert log["controls"]["reached"]["cp:1"] is False
+
+
+def settled_log(page, judged):
+    """The draft the server holds, once the page says it is saved."""
+    expect(page.locator(".rj-sync")).to_have_class(re.compile("ok"))
+    from rescue.tests.judge_views_helpers import saved
+
+    return saved(judged.refresh())
+
+
+def test_an_answer_corrected_in_review_does_not_move_the_stretch(page, judged):
+    """Flows react on the Scoring page only: Review changes the answer and the score."""
+    judged.started({**FRESH, "clock": {"seconds": 100}})
+    open_page(page, judged, "review")
+    page.get_by_role("button", name="Edit").first.click()
+    page.get_by_role("button", name="No, not reached").first.click()
+    log = settled_log(page, judged)
+    assert log["controls"]["reached"]["cp:1"] is False
+    paths = [
+        x["path"][0]
+        for e in log["events"]
+        for x in (e.get("sets") or [e["set"]] if "set" in e else [])
+    ]
+    assert "flow" not in paths

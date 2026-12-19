@@ -215,6 +215,22 @@ def _action(action: dict, control: dict) -> dict | None:
     }
 
 
+def _append(flow: dict, more: dict) -> None:
+    """Add the nodes and links of ``more`` to ``flow`` under ids that are free, below its nodes."""
+    taken = {n["id"] for n in flow["nodes"]}
+    below = max((n["y"] for n in flow["nodes"]), default=-STEP_Y) + STEP_Y
+    names = {}
+    for n in more["nodes"]:
+        ident, number = n["id"], 1
+        while ident in taken:
+            number += 1
+            ident = f"{n['id']}_{number}"
+        taken.add(ident)
+        names[n["id"]] = ident
+        flow["nodes"].append({**n, "id": ident, "y": n["y"] + below})
+    flow["links"] += [{"from": names[k["from"]], "to": names[k["to"]]} for k in more["links"]]
+
+
 def v2_to_v3(data: dict, controls: dict | None = None) -> dict:
     """``data`` (a version 2 document) as an unvalidated version 3 one. A malformed group is left
     for the reader's checks."""
@@ -235,6 +251,9 @@ def v2_to_v3(data: dict, controls: dict | None = None) -> dict:
         flows = {"run": _run_flow([{"repeat": "once", "show": "always", **g} for g in groups])}
         blocks = data.get("blocks") if isinstance(data.get("blocks"), list) else []
         if controls and all(isinstance(b, dict) and isinstance(b.get("id"), str) for b in blocks):
-            flows |= _control_flows(out["groups"], blocks, controls)
+            extra = _control_flows(out["groups"], blocks, controls)
+            if "run" in extra:  # a control whose block is in no group: beside the Run flow's nodes
+                _append(flows["run"], extra.pop("run"))
+            flows |= extra
         out["flows"] = flows
     return out

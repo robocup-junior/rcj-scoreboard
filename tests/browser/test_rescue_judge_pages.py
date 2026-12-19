@@ -11,7 +11,16 @@ from rescue.models import RescueRun
 from rescue.rules.service import time_limit
 from rescue.tests.judge_views_helpers import saved
 from rescue.tests.line_map_helpers import line_doc
-from tests.browser.judge_pages import FRESH, maze_world, open_page, score, settled, tile
+from tests.browser.judge_pages import (
+    FRESH,
+    maze_world,
+    no_advance,
+    open_page,
+    score,
+    settled,
+    tile,
+    with_flows,
+)
 
 
 def dead_end_map(world):
@@ -153,7 +162,9 @@ def server_number(judged, **inputs):
     return str(judged.post("preview", {"log": log}).json()["score"])
 
 
-def test_checkpoint_not_reached_raises_the_lack_of_progress_and_reached_takes_it_back(page, judged):
+def test_checkpoint_not_reached_raises_the_lack_of_progress_and_moves_on_and_reached_moves_on(
+    page, judged
+):
     judged.started(FRESH)
     open_page(page, judged, "scoring")
     before = settled(page)
@@ -162,34 +173,37 @@ def test_checkpoint_not_reached_raises_the_lack_of_progress_and_reached_takes_it
     expect(stepper.get_by_role("button", name="One more")).to_be_enabled()
 
     page.get_by_role("button", name="No, not reached").click()
-    expect(page.get_by_text("Robot moved on to the next checkpoint")).to_be_visible()
-    # the starter's rule raises the stretch's lack of progress to at least 3: shown, with the reason
-    expect(stepper.locator(".rj-n")).to_have_text("3")
-    expect(stepper.get_by_role("button", name="One less")).to_be_disabled()
-    expect(page.get_by_text("At least 3 because the checkpoint was not reached")).to_be_visible()
-    expect(score(page)).to_have_text(server_number(judged, in_stretches={"cp:1": {"lop": 3}}))
-    assert score(page).inner_text() != before
-
-    page.get_by_role("button", name="Yes, reached").first.click()
-    expect(stepper.locator(".rj-n")).to_have_text("0")  # Yes advanced to stretch 2
+    # the stretch is closed and the judge is on the next one; the question about the closed one stays
     expect(page.locator(".rj-strip")).to_contain_text("Stretch 1 closed")
     expect(page.get_by_role("listitem", name=re.compile("Stretch 2.*current"))).to_be_visible()
+    expect(page.get_by_text("Stretch 1: the checkpoint was not reached")).to_be_visible()
     expect(page.get_by_role("button", name=re.compile("^Stretch "))).to_have_count(
         0
     )  # dots only show
-    expect(score(page)).to_have_text(before)
+    expect(stepper.locator(".rj-n")).to_have_text("0")  # stretch 2's own count
+    # the starter's rule raised stretch 1's lack of progress to at least 3
+    expect(score(page)).to_have_text(server_number(judged, in_stretches={"cp:1": {"lop": 3}}))
+    assert score(page).inner_text() != before
 
     page.locator(".rj-strip").get_by_role("button", name=re.compile("Undo")).click()
-    expect(stepper.locator(".rj-n")).to_have_text("3")  # back on stretch 1, answered No again
+    expect(page.get_by_role("listitem", name=re.compile("Stretch 1.*current"))).to_be_visible()
     expect(page.locator(".rj-strip")).to_have_count(0)
+    expect(score(page)).to_have_text(before)
+
+    page.get_by_role("button", name="Yes, reached").first.click()
+    expect(page.locator(".rj-strip")).to_contain_text("Stretch 1 closed")
+    expect(page.get_by_role("listitem", name=re.compile("Stretch 2.*current"))).to_be_visible()
+    expect(score(page)).to_have_text(before)
 
 
 def test_under_an_at_least_rule_a_tap_moves_on_from_the_raised_number(page, judged):
+    with_flows(page, no_advance)  # the judge stays on the stretch to see its number
     judged.started(FRESH)
     open_page(page, judged, "scoring")
     stepper = page.locator(".rj-tile-card .rj-stepper").first
     page.get_by_role("button", name="No, not reached").click()
     expect(stepper.locator(".rj-n")).to_have_text("3")
+    expect(page.get_by_text("At least 3 because the checkpoint was not reached")).to_be_visible()
     stepper.get_by_role("button", name="One more").click()  # more than the floor stays entered
     expect(stepper.locator(".rj-n")).to_have_text("4")
     expect(score(page)).to_have_text(server_number(judged, in_stretches={"cp:1": {"lop": 4}}))

@@ -8,9 +8,8 @@
  *   FLOW = { nodes: [{ id, type: loop|src|cond|cmp|and|or|not|act, ... }], links: [{ from, to }] }
  *   bundle.screen.flows = { run: FLOW, "<group id>": FLOW, ... }
  *
- * A screen without `flows` (a v1 or v2 document that the server did not upgrade) is read the old way:
- * a group repeats when its `repeat` says "stretch" and shows on the last stretch when its `show`
- * says "last_round".
+ * The server upgrades every document to the flow format on read, so `bundle.screen.flows` is always there.
+ * rescue/judge/flows.py (repeat_of, root_slot, run_shows) is the server's twin of the group functions.
  *
  * The state a flow adds is `state.flow = { round, switched: { "<slot>@t<tile>" | "<slot>": group } }`.
  * `round` is the stretch the judge is on (Model.set mirrors it into `state.round`, which the rest of
@@ -32,14 +31,13 @@
   const EVENT = ["advance", "back", "switch"];
   const LOOP = { stretches: "stretch", tiles: "tile", once: "once" };
 
-  const flowsOf = (b) => (b.screen && b.screen.flows) || null;
-  const has = (b) => !!flowsOf(b);
-  const flowOf = (b, key) => (flowsOf(b) || {})[key] || { nodes: [], links: [] };
+  const flowsOf = (b) => (b.screen && b.screen.flows) || {};
+  const flowOf = (b, key) => flowsOf(b)[key] || { nodes: [], links: [] };
   const ins = (f, id) => (f.links || []).filter((l) => l.to === id).map((l) => f.nodes.find((n) => n.id === l.from)).filter(Boolean);
 
   function allActs(b) {
     const out = [];
-    Object.entries(flowsOf(b) || {}).forEach(([key, f]) => (f.nodes || []).filter((n) => n.type === "act").forEach((act) => out.push({ key, f, act })));
+    Object.entries(flowsOf(b)).forEach(([key, f]) => (f.nodes || []).filter((n) => n.type === "act").forEach((act) => out.push({ key, f, act })));
     return out;
   }
 
@@ -163,40 +161,45 @@
 
   // --- groups: slots, repeat, shown, switched -----------------------------------------------------------
 
-  // The group a switch started from: the tile of a group shows whatever it is switched to, in the group's own place.
-  function slotOf(b, gid) {
-    const from = {};
-    Object.entries(flowsOf(b) || {}).forEach(([key, f]) => (f.nodes || []).forEach((n) => {
-      if (n.type === "act" && n.do === "switch" && (n.tgt || "")[0] === "g") from[n.tgt.slice(2)] = key;
-    }));
-    let slot = gid;
-    for (let i = 0; i < 8 && from[slot] && from[slot] !== "run" && from[slot] !== slot; i++) slot = from[slot];
-    return slot;
-  }
-
-  const showActs = (b, gid) => {
-    const run = flowOf(b, "run");
-    return (run.nodes || []).filter((n) => n.type === "act" && n.do === "show" && n.tgt === `g:${gid}`);
+  // The groups that have a tile on some page and device.
+  const placedGroups = (b) => {
+    const out = new Set();
+    Object.values((b.screen && b.screen.layouts) || {}).forEach((devices) => Object.values(devices).forEach((tiles) => tiles.forEach((t) => { if (t.ref.startsWith("g:")) out.add(t.ref.slice(2)); })));
+    return out;
   };
 
-  // "stretch" | "tile" | "once" | "never": from the loop above the Run flow's act that shows the group.
-  function repeatOf(b, g) {
-    if (!has(b)) return g.repeat === "stretch" ? "stretch" : "once";
-    const slot = slotOf(b, g.id);
+  // The group whose tile `gid` is drawn in: itself when it has a tile, else the group whose flow switches to
+  // it (a group reached only by a switch takes that group's place). Python: flows.root_slot.
+  function slotOf(b, gid, depth) {
+    depth = depth || 0;
+    if (placedGroups(b).has(gid) || depth > 6) return gid;
+    for (const [key, f] of Object.entries(flowsOf(b))) {
+      if (key !== "run" && (f.nodes || []).some((n) => n.type === "act" && n.do === "switch" && n.tgt === `g:${gid}`)) return slotOf(b, key, depth + 1);
+    }
+    return gid;
+  }
+
+  // The Run flow's connected show actions for the group. Python: flows.run_shows.
+  const showActs = (b, gid) => {
     const run = flowOf(b, "run");
-    const acts = showActs(b, slot);
+    return (run.nodes || []).filter((n) => n.type === "act" && n.do === "show" && n.tgt === `g:${gid}` && ins(run, n.id).length);
+  };
+
+  // "stretch" | "tile" | "once" | "never": from the loop above the Run flow's action that shows the group (the
+  // first one that hangs on a loop); a group shown by a condition alone is "once". Python: flows.repeat_of.
+  function repeatOf(b, g) {
+    const run = flowOf(b, "run");
+    const acts = showActs(b, slotOf(b, g.id));
     if (!acts.length) return "never";
     for (const a of acts) {
       const loop = upLoop(run, a.id);
-      if (loop) return LOOP[loop.over] || "once";
+      if (loop) return LOOP[loop.over];
     }
     return "once";
   }
 
   // Does the Run flow show the group (its slot) now: for the stretch and tile of `c`?
   function runShows(b, s, gid, c) {
-    const g = M().group(b, gid);
-    if (!has(b)) return !g || g.show !== "last_round" || M().isLastRound(b, c.round);
     const slot = slotOf(b, gid);
     const run = flowOf(b, "run");
     const shown = showActs(b, slot).some((a) => active(b, s, run, a, c));
@@ -230,7 +233,7 @@
   // The tile groups the judge sees for the open tile `key`: [{ slot, group, blocks }], each shown by the
   // Run flow for this tile and holding at least one visible block.
   function tileGroups(b, s, key) {
-    if (!has(b) || !key) return [];
+    if (!key) return [];
     const c = cursor(b, s, { tile: key });
     const out = [];
     b.screen.groups.forEach((g) => {
@@ -269,12 +272,11 @@
   // The tap on block `id` changed the state by `change` (or pressed a button): the edits the screen events
   // (advance, back, switch) it triggers add. Returns { edits, label, strip, toast } or null.
   function reaction(b, s, change, id, c) {
-    if (!has(b)) return null;
     const after = stateCopy(s);
     (change ? change.edits : []).forEach((e) => M().set(after, e.path, e.to));
     const rounds = M().rounds(b);
     let round = c.round;
-    let strip = null, toast = null;
+    let strip = null, closed = null, toast = null;
     const edits = [];
     allActs(b).filter(({ act }) => EVENT.includes(act.do)).forEach(({ key, f, act }) => {
       if (!upBlocks(f, act.id).has(id) || !active(b, after, f, act, { ...c, round })) return;
@@ -285,7 +287,7 @@
           if (act.do === "advance") toast = "This is the last stretch.";
           return;
         }
-        if (act.do === "advance") strip = `Stretch ${at + 1} closed`;
+        if (act.do === "advance") { strip = `Stretch ${at + 1} closed`; closed = round.id; }
         edits.push({ path: ["flow", "round"], to: to.id });
         round = to;
       } else {
@@ -297,16 +299,16 @@
         toast = to === slot ? null : `Switched ${act.scope === "run" ? "the run" : "this tile"} to ${g ? g.label : to}`;
       }
     });
-    return edits.length || toast ? { edits, strip, toast } : null;
+    return edits.length || toast ? { edits, strip, closed, toast } : null;
   }
 
   // `change` (a Model change or null) with the edits the flows add for block `id`; the label stays the
   // change's own (or the button's), so one tap is one entry in the log and one Undo.
   function withReaction(b, s, change, id, c, label) {
     const r = reaction(b, s, change, id, c);
-    if (!r) return { change, strip: null, toast: null };
+    if (!r) return { change, strip: null, closed: null, toast: null };
     const edits = [...(change ? change.edits : []), ...r.edits];
-    return { change: edits.length ? { label: change ? change.label : label, edits } : null, strip: r.strip, toast: r.toast };
+    return { change: edits.length ? { label: change ? change.label : label, edits } : null, strip: r.strip, closed: r.closed, toast: r.toast };
   }
 
   // Back to the group a tile was switched from: the change that clears the switch.
@@ -390,7 +392,7 @@
         case "last": return row.scope === "stretch" ? yn(row.last) : undefined;
         case "victims": return ((b.map && b.map.facts) || {}).victims || 0;
         case "kind": case "linear": return row.tile != null ? tileFact(b, row.tile, name) : undefined;
-        case "clock": return yn(!!(s.clock || {}).started_ms && (s.clock || {}).seconds == null);
+        case "clock": return yn(o.clockRunning !== undefined ? o.clockRunning : !!(s.clock || {}).started_ms && (s.clock || {}).seconds == null);
         case "left": return o.timeLeft !== undefined ? o.timeLeft : b.limit == null ? undefined : Math.max(0, b.limit - secondsIn(b, s, now));
         default: return row.number;
       }
@@ -440,9 +442,31 @@
     return { set: fx.set == null ? null : fx.set, atLeast: fx.atLeast == null ? null : fx.atLeast, add: fx.add, by: rule ? answersIn(rule.if)[0] : null };
   }
 
+  // What the answers `values` ({ control: { row: bool } }) and the score rules do to the entry `key` =
+  // [input, row id, field] in the run `context` ({ rounds: [{ id, zone }], victims, tiles, entered, raw: {
+  // round_name, limit, clock_seconds, clock_running } }): { set, atLeast, add } or null. The call the parity
+  // test makes: the controls' own `when` rules and the score rules, as the server's controls.derive +
+  // _slot_for, from the raw facts of the run (round number, time left and the clock as the server derives them).
+  function effectOn(b, values, context, key, tile) {
+    const x = context, raw = x.raw;
+    const bb = {
+      controls: b.controls, score_rules: b.score_rules, limit: raw.limit, run: { round: raw.round_name },
+      map: { rounds: x.rounds.map((r) => ({ ...r, input: key[0] })), facts: { victims: x.victims }, tiles: x.tiles, chips: {} },
+      inputs: { [key[0]]: { rows: "stretches", fields: key[2] ? { [key[2]]: {} } : {} } },
+    };
+    const s = { controls: values, clock: {} };
+    const o = {
+      roundNo: roundNo(bb), clockRunning: raw.clock_running, entered: x.entered,
+      timeLeft: raw.limit == null ? undefined : Math.max(raw.limit - (raw.clock_seconds == null ? 0 : raw.clock_seconds), 0),
+    };
+    const row = bb.map.rounds.find((r) => r.id === key[1]);
+    if (row && key[2]) return M().controlEffect(bb, s, { link: { input: key[0], field: key[2] } }, row, o);
+    return ruleEffects(bb, s, key, tile, o);
+  }
+
   // The control whose answer made an advance act run on stretch `r` (the number is final there), or null.
   function closedBy(b, s, r) {
-    if (!has(b) || !r) return null;
+    if (!r) return null;
     const c = cursor(b, s, { round: r });
     for (const { f, act } of allActs(b)) {
       if (act.do !== "advance" || !active(b, s, f, act, c)) continue;
@@ -455,8 +479,8 @@
   }
 
   J.Flow = {
-    has, flowOf, flowsOf, ins, ev, active, cursor, facts, answer, rowOf,
+    flowOf, flowsOf, ins, ev, active, cursor, facts, answer, rowOf,
     repeatOf, runShows, slotOf, drawnGroup, switchKey, blockState, tileGroups, roundsShown,
-    reaction, withReaction, unswitch, restore, expr, ruleEffects, scoreEffect, closedBy,
+    reaction, withReaction, unswitch, restore, expr, ruleEffects, scoreEffect, effectOn, closedBy, placedGroups,
   };
 })(window);

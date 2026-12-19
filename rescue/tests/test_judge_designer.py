@@ -426,3 +426,99 @@ def test_a_changed_clock_link_asks_for_a_re_score_of_this_stage_only(client):
     assert post_json(client, stage, body).json()["scores_changed"] is True
     again = save_body(opened(client, stage))
     assert post_json(client, stage, again).json()["scores_changed"] is False
+
+
+# --- stages that share a rule set; the bundled templates --------------------------------------
+
+
+def share_rule_set(stage):
+    other = _run_stage(league=stage.league)
+    RescueStageRules.objects.filter(stage=other).update(rule_set=rule_set_for(stage))
+    return other
+
+
+def raise_to(body, n):
+    flow_node(body, "n5")["n"] = n
+
+
+def test_stages_on_one_rule_set_keep_each_others_score_rules_whoever_saves(client):
+    stage = _run_stage()
+    other = share_rule_set(stage)
+    rules = rule_set_for(stage)
+
+    first = save_body(opened(client, stage))
+    raise_to(first, 4)
+    assert post_json(client, stage, first).json()["scores_changed"] is True
+    assert {r["value"] for r in rules.__class__.objects.get(pk=rules.pk).layout["score_rules"]} == {
+        4
+    }
+
+    second = save_body(opened(client, other))  # the other stage opens: its template says 3
+    assert post_json(client, other, second).json()["scores_changed"] is True
+    stored = rules.__class__.objects.get(pk=rules.pk).layout["score_rules"]
+    # a rule two stages share is one; the stages' different ones are both there
+    assert sorted((r["input"], r["value"]) for r in stored) == [
+        ("in_stretches", 3),
+        ("in_stretches", 4),
+        ("list1", 3),
+        ("list1", 4),
+    ]
+    assert len({r["id"] for r in stored}) == len(stored)
+
+    again = save_body(opened(client, stage))  # saving the first again, nothing changed
+    assert post_json(client, stage, again).json()["scores_changed"] is False
+    assert len(rules.__class__.objects.get(pk=rules.pk).layout["score_rules"]) == 4
+
+    gone = save_body(opened(client, other))  # the second drops its action: only its rule goes
+    flow = gone["layout"]["flows"]["sc_stretch"]
+    flow["nodes"] = [n for n in flow["nodes"] if n["id"] != "n5"]
+    flow["links"] = [link for link in flow["links"] if link["to"] != "n5"]
+    assert post_json(client, other, gone).json()["scores_changed"] is True
+    assert {r["value"] for r in rules.__class__.objects.get(pk=rules.pk).layout["score_rules"]} == {
+        4
+    }
+
+
+def test_applying_a_template_does_not_drop_the_score_rules_of_the_other_stages(client):
+    stage = _run_stage()
+    other = share_rule_set(stage)
+    mine = save_body(opened(client, stage))
+    raise_to(mine, 5)
+    post_json(client, stage, mine)
+    theirs = save_body(opened(client, other))
+    raise_to(theirs, 4)
+    post_json(client, other, theirs)
+    rules = rule_set_for(stage)
+    assert {r["value"] for r in rules.layout["score_rules"]} == {4, 5}
+
+    template = RescueJudgeScreen.objects.get(stage=stage).template
+    client.post(
+        stage_url(DESIGNER, stage), {"action": "apply", "template": template.pk}
+    )  # back to 3
+
+    rules.refresh_from_db()
+    assert {r["value"] for r in rules.layout["score_rules"]} == {3, 4}
+
+
+@pytest.mark.parametrize(
+    ("league", "rule_set_name", "entry"),
+    [
+        ("line", "Rescue Line 2026", False),
+        ("line", "Rescue Line Entry 2026", True),
+        ("maze", "Rescue Maze 2026", False),
+        ("maze", "Rescue Maze 2027", False),
+    ],
+)
+def test_a_stage_that_takes_a_bundled_template_and_saves_it_unchanged_makes_no_new_rule_version(
+    client, league, rule_set_name, entry
+):
+    from rescue.tests.maze_map_editor_helpers import use_rule_set
+
+    stage = _run_stage(stage_type=league)
+    rules = use_rule_set(stage, rule_set_name)
+    version = rules.current_version()
+    answer = post_json(client, stage, save_body(opened(client, stage))).json()
+    rules.refresh_from_db()
+    assert answer["scores_changed"] is False and answer["rescore"] == []
+    assert rules.current_version() == version
+    assert screen.for_stage(stage).template.name == rule_set_name

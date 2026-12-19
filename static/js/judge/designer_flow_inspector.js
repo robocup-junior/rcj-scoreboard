@@ -111,13 +111,13 @@
   }
 
   function nodeHtml(c, key, n) {
-    var f = F.flowOf(c.doc, key), score = n.type === "act" && F.isScore(n.do), lib = c.api.library(), lockScore = lib && score, out = "", problems = problemsOf(c.data.checks || [], key, n.id);
+    var f = F.flowOf(c.doc, key), score = n.type === "act" && F.isScore(n.do), lockScore = c.api.library() && !!F.lockedSet(f)[n.id], out = "", problems = problemsOf(c.data.checks || [], key, n.id);
     var pills = pill(n.type === "act" ? (score ? "Score action" : "Screen action") : n.type === "src" ? "Source" : n.type === "loop" ? "Loop" : "Logic")
       + (score ? pill("Changes scores", "warn") : n.type === "act" ? pill("No score effect") : "")
       + problems.map(function (k) { return '<span class="pill ' + LEVEL[k.level][0] + '">' + LEVEL[k.level][1] + "</span>"; }).join("");
     out += '<h3 class="jd-h">' + esc(F.nodeTitle(c, f, n, key)) + '</h3><div class="jd-pills">' + pills + "</div>";
     out += problems.map(function (k) { return U.problem(k.text); }).join("");
-    if (lockScore) out += '<p class="jd-hint">Score actions belong to the rule set: edit them on a stage. This one is kept with the template.</p>';
+    if (lockScore) out += '<p class="jd-hint">' + (score ? "Score actions" : "What decides a score action") + " belong to the rule set: edit them on a stage. This one is kept with the template.</p>";
     out += '<fieldset class="jd-fields"' + (lockScore ? " disabled" : "") + ">";
     if (n.type === "loop") {
       out += select(n, "over", "Loop over", Object.keys(F.OVER).map(function (k) { return [k, F.OVER[k].replace(/^For each /, "").replace(/^Once for/, "once for")]; }), n.over)
@@ -137,7 +137,7 @@
       if (n.do !== "advance" && n.do !== "back") out += select(n, "tgt", n.do === "switch" ? "Switch to group" : "Target", targetItems(c, n), n.tgt);
       if (n.do === "switch") out += select(n, "scope", "Applies to", [["tile", "the selected tile"], ["run", "the whole run"]], n.scope);
       if (score) {
-        out += select(n, "scope", "Applies to", Object.keys(F.SCOPE).map(function (k) { return [k, F.SCOPE[k]]; }), n.scope) + number(n, "n", "Number", 0)
+        out += select(n, "scope", "Applies to", F.scopesFor(c, n.tgt).map(function (k) { return [k, F.SCOPE[k]]; }), n.scope) + number(n, "n", "Number", 0)
           + '<p class="jd-hint">' + ({ set: "Value = N, whatever was entered; the stepper is locked.", add: "Value = what the judge entered plus N.", raise: raiseHint(n) })[n.do] + "</p>";
       } else {
         out += '<p class="jd-hint">' + ({ show: "Makes the group or block visible.", hide: "Hides it.", enable: "Lets the judge use the block.", disable: "Greys the block out.", switch: "Draws another group's blocks in this group's tile.", advance: "Closes the stretch and opens the next one.", back: "Goes back to the stretch before." })[n.do] + " No score effect.</p>";
@@ -156,7 +156,7 @@
     var targets;
     if (!F.OUT[n.type]) return "";
     targets = f.nodes.filter(function (t) {
-      return t !== n && F.canLink(c, n, t) && !f.links.some(function (l) { return l.from === n.id && l.to === t.id; }) && !(c.api.library() && t.type === "act" && F.isScore(t.do));
+      return t !== n && F.canLink(c, n, t) && !f.links.some(function (l) { return l.from === n.id && l.to === t.id; }) && !(c.api.library() && F.lockedSet(f)[t.id]);
     });
     return '<div class="jd-field"><label class="form-label" for="fw-connect">Connect to</label><select class="form-select" id="fw-connect" data-f="connect" data-id="' + esc(n.id) + '">'
       + option("", targets.length ? "Choose a node…" : "No node to connect to", true, true)
@@ -164,12 +164,12 @@
   }
 
   function linkList(c, key, f, n) {
-    var mine = f.links.filter(function (l) { return l.from === n.id || l.to === n.id; });
+    var mine = f.links.filter(function (l) { return l.from === n.id || l.to === n.id; }), lockedIds = c.api.library() ? F.lockedSet(f) : {};
     if (!mine.length) return "";
     return "<h4>Links</h4>" + mine.map(function (l) {
       var a = F.node(f, l.from), b = F.node(f, l.to);
       if (!a || !b) return "";
-      return '<div class="bk-member"><span>' + esc(F.nodeTitle(c, f, a, key)) + " → " + esc(F.nodeTitle(c, f, b, key)) + '</span><button type="button" class="btn btn-sm btn-outline-secondary" data-act="unlink" data-from="' + esc(l.from) + '" data-to="' + esc(l.to) + '" aria-label="Delete the link ' + esc(F.nodeTitle(c, f, a, key)) + " to " + esc(F.nodeTitle(c, f, b, key)) + '">✕</button></div>';
+      return '<div class="bk-member"><span>' + esc(F.nodeTitle(c, f, a, key)) + " → " + esc(F.nodeTitle(c, f, b, key)) + '</span>' + (lockedIds[l.to] ? "" : '<button type="button" class="btn btn-sm btn-outline-secondary" data-act="unlink" data-from="' + esc(l.from) + '" data-to="' + esc(l.to) + '" aria-label="Delete the link ' + esc(F.nodeTitle(c, f, a, key)) + " to " + esc(F.nodeTitle(c, f, b, key)) + '">✕</button>') + "</div>";
     }).join("");
   }
 

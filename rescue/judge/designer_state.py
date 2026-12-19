@@ -160,6 +160,19 @@ def label_checks(layout: dict) -> list[dict]:
     return found
 
 
+def _rule_problems(layout: dict, targets: screen.Targets, league: str) -> list[dict]:
+    """What the score actions of the flows cannot be turned into score rules for: the flows' own
+    failure (:class:`flow_rules.FlowError`) or a compiled rule the rule set would refuse."""
+    from rescue.judge import flow_rules
+
+    try:
+        rules = flow_rules.compile(layout, targets)
+    except flow_rules.FlowError as error:
+        sel = f"node:{error.flow}:{error.node}" if error.flow and error.node else None
+        return [{"level": "must", "text": str(error), "sel": sel}]
+    return flow_checks.rule_checks(layout, rules, targets, league)
+
+
 def checks(layout: dict, targets: screen.Targets, league: str) -> list[dict]:
     """Must fix / To do / Note of a linked ``layout`` under ``targets`` (``league``: ``line`` or
     ``maze``): ``{level, text, sel}``, ``sel`` the region a click selects (``blk:<id>``,
@@ -167,6 +180,7 @@ def checks(layout: dict, targets: screen.Targets, league: str) -> list[dict]:
     refused while a Must fix is open. A tile arrangement the site would refuse never gets here: :func:`screen.read` refuses
     it first."""
     found = label_checks(layout) + flow_checks.flow_checks(layout, league=league, targets=targets)
+    found += _rule_problems(layout, targets, league)
     holders = {}
     for b in layout["blocks"]:
         if b["link"] and "control" in b["link"]:

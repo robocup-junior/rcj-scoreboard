@@ -407,11 +407,33 @@ def test_a_score_rule_reads_the_clock_the_time_left_and_a_run_scoped_answer():
     def score(**kwargs):
         return build_values(layout, SIM, None, {"in_score": 40}, **kwargs)["in_score"]
 
-    assert score() == 40  # no clock: nothing known about the time left
-    assert score(clock=65) == 50  # 600 - 65 seconds left
-    assert score(clock=105) == 40
-    assert score(clock_running=True) == 41
-    assert score(controls={"ok": {"run": True}}) == 140
+    assert score() == 50  # the clock has not started: the whole 600 seconds are left
+    assert score(clock=65) == 50  # 535 seconds left
+    assert score(clock=105) == 40  # 495
+    assert score(clock_running=True) == 51
+    assert score(controls={"ok": {"run": True}}) == 150
+
+
+def test_a_score_rule_reads_the_round_number_from_the_round_name_in_a_run_row_and_a_tile_row():
+    layout = layout_of(SIM)
+    layout["score_rules"] = [
+        rule({"cmp": {"run": "round"}, "op": "=", "n": 2}, "add", "in_score", "run", 5)
+    ]
+
+    def score(name):
+        return build_values(layout, SIM, None, {"in_score": 0}, round_name=name)["in_score"]
+
+    assert (score("Round 2"), score("R2 final"), score("Round 3"), score("")) == (5, 5, 0, 0)
+
+    maze = layout_of(MAZE)
+    maze["score_rules"] = [
+        rule({"cmp": {"run": "round"}, "op": "=", "n": 4}, "add", "in_lop", "tile", 1)
+    ]
+    definition = maze_map(("blue", 1, 0, 0))
+    inputs = {"in_blue": {"blue@1,0,0#0": {"visits": 1}}}
+    for name, expected in (("Round 4", 1), ("Round 1", 0)):
+        values = build_values(maze, MAZE, definition, inputs, round_name=name)
+        assert values["in_lop"] == expected
 
 
 def test_a_tile_rule_reads_the_tile_kind_and_the_tiles_the_judge_entered_rows_for():

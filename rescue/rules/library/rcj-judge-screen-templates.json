@@ -111,13 +111,15 @@
               {"id": "n2", "type": "cond", "x": 245, "y": 20, "op": "is", "val": "yes"},
               {"id": "n3", "type": "cond", "x": 245, "y": 230, "op": "is", "val": "no"},
               {"id": "n4", "type": "act", "x": 480, "y": 20, "do": "advance", "tgt": null},
-              {"id": "n5", "type": "act", "x": 480, "y": 210, "do": "raise", "tgt": "b:in_stretches.lop", "scope": "stretch", "n": 3}
+              {"id": "n5", "type": "act", "x": 480, "y": 210, "do": "raise", "tgt": "b:in_stretches.lop", "scope": "stretch", "n": 3},
+              {"id": "n6", "type": "act", "x": 480, "y": 330, "do": "advance", "tgt": null}
             ],
             "links": [
               {"from": "n1", "to": "n2"},
               {"from": "n1", "to": "n3"},
               {"from": "n2", "to": "n4"},
-              {"from": "n3", "to": "n5"}
+              {"from": "n3", "to": "n5"},
+              {"from": "n3", "to": "n6"}
             ]
           },
           "sc_last": {
@@ -297,13 +299,13 @@
               {"id": "n2", "type": "cond", "x": 245, "y": 20, "op": "is", "val": "yes"},
               {"id": "n3", "type": "cond", "x": 245, "y": 230, "op": "is", "val": "no"},
               {"id": "n4", "type": "act", "x": 480, "y": 20, "do": "advance", "tgt": null},
-              {"id": "n5", "type": "act", "x": 480, "y": 210, "do": "raise", "tgt": "b:in_stretches.lop", "scope": "stretch", "n": 3}
+              {"id": "n6", "type": "act", "x": 480, "y": 330, "do": "advance", "tgt": null}
             ],
             "links": [
               {"from": "n1", "to": "n2"},
               {"from": "n1", "to": "n3"},
               {"from": "n2", "to": "n4"},
-              {"from": "n3", "to": "n5"}
+              {"from": "n3", "to": "n6"}
             ]
           },
           "sc_last": {

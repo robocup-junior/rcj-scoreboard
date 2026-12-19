@@ -47,9 +47,8 @@
 
   const block = (b, id) => b.screen.blocks.find((x) => x.id === id) || null;
   const group = (b, id) => b.screen.groups.find((x) => x.id === id) || null;
-  // Does the Run flow show the group now (for the stretch the judge is on)? flow_eval.js reads the flow;
-  // a screen without flows draws a group made for the evacuation zone (show: last_round) on the last stretch only.
-  const groupShown = (b, s, g) => (J.Flow ? J.Flow.runShows(b, s, g.id, J.Flow.cursor(b, s)) : g.show !== "last_round" || isLastRound(b, round(b, s)));
+  // Does the Run flow show the group now (for the stretch the judge is on)? flow_eval.js reads the flow.
+  const groupShown = (b, s, g) => J.Flow.runShows(b, s, g.id, J.Flow.cursor(b, s));
 
   // The tiles of `page` for `device`: the stored arrangement, or (the device has none) the landscape
   // one stacked full width in reading order, top to bottom, left to right.
@@ -72,19 +71,14 @@
   const controlValue = (s, id, row) => ((s.controls || {})[id] || {})[row];
   // The control that asks "Robot moved on / The run ended here" after a No, if the rules have one.
   const closesLater = (b) => Object.keys(b.controls).find((id) => b.controls[id].closes_later) || null;
-  const advances = (b, id, value) =>
-    (control(b, id).when || []).some(
-      (rule) => rule.is === value && (rule.do || []).some((a) => a.op === "advance"),
-    );
 
   // What the answers of the round controls do to a counter that fills a field of the round's list
   // (display only; the server derives the number from the log): { set, atLeast, add, by, done } or
   // null. Adds sum, an at-least raises the sum to its number, a set replaces it all.
-  function controlEffect(b, s, el, r) {
-    const legacy = legacyEffect(b, s, el, r);
+  function controlEffect(b, s, el, r, o) {
     const F = J.Flow;
-    const flow = F ? F.scoreEffect(b, s, el, r) : null;
-    let fx = legacy;
+    const flow = F.scoreEffect(b, s, el, r, o);
+    let fx = legacyEffect(b, s, el, r);
     if (flow) {
       fx = fx || { set: null, atLeast: null, add: 0, by: flow.by };
       fx.add += flow.add;
@@ -92,7 +86,7 @@
       if (flow.set != null) fx.set = flow.set;
     }
     const link = el.link || {};
-    if (F && F.has(b) && link.field && r && r.input && isRoundInput(b, link.input)) {
+    if (link.field && r && r.input && isRoundInput(b, link.input)) {
       const by = F.closedBy(b, s, r);
       if (by) { fx = fx || { set: null, atLeast: null, add: 0, by }; fx.done = true; fx.by = fx.by || by; }
     }
@@ -111,11 +105,6 @@
       (c.when || []).forEach((rule) => {
         if (rule.is !== v) return;
         (rule.do || []).forEach((a) => {
-          if (a.op === "advance") {
-            found = found || { set: null, atLeast: null, add: 0, by: id };
-            found.done = true;
-            return;
-          }
           if (a.input !== r.input || a.field !== link.field || (a.op !== "set" && a.op !== "add" && a.op !== "at_least")) return;
           found = found || { set: null, atLeast: null, add: 0, by: id };
           if (a.op === "set") found.set = a.value;
@@ -378,7 +367,7 @@
       if (f.numbers.length) { numbers = true; count += st.values[f.numbers[0].key]; }
     });
     // A tile a flow shows blocks on (the tile groups) opens its list even when it holds one plain tick.
-    const extra = !!J.Flow && J.Flow.tileGroups(b, s, key).length > 0;
+    const extra = J.Flow.tileGroups(b, s, key).length > 0;
     return { rows, ticks, done, count, numbers, extra, lone: rows.length === 1 && ticks === 1 && !numbers && !extra };
   }
 
@@ -408,30 +397,26 @@
 
   // The effect of a tap `a` ({ type, id, op, ... } from the renderer): { change, set, after, toast },
   // or null when the tap is not about the screen's entries. `change` is a Model change to log,
-  // `set` page state to set at once ({ round, selected_row, floor }), `after` page state to set only
-  // when the change was accepted (Yes on a control that advances moves on to the next stretch).
+  // `set` page state to set at once ({ selected_row, floor }), `strip` the words of the strip that tells
+  // the stretch a flow closed (`closed`: its id), `toast` a word for the judge. The flows react to a tap
+  // (advance, back, switch) on the Scoring page only: an answer corrected in Review changes the answer
+  // and the score, not where the judge is.
   function tap(b, s, a, page) {
     const r = (id) => rounds(b).find((x) => x.id === id) || round(b, s);
     switch (a.type) {
       case "el": {
         const el = block(b, a.id);
         const cur = a.tile ? { id: a.tile, tile: true } : r(a.round);
-        const F = J.Flow;
         const change = el && el.kind !== "button" ? elementEdit(b, s, el, cur, a.op) : null;
-        if (F && F.has(b) && el) {
-          // The flows react to the answer (advance, back, switch) in the same entry of the log.
-          const c = F.cursor(b, s, a.tile ? { tile: a.tile } : { round: cur });
-          const out = F.withReaction(b, s, change, el.id, el.kind === "button" ? { ...c, pressed: el.id } : c, `${el.label}: pressed`);
-          return { change: out.change, strip: out.strip, toast: out.toast };
-        }
-        const next = cur && rounds(b)[rounds(b).findIndex((x) => x.id === cur.id) + 1];
-        const adv = !!el && a.op === "yes" && el.link && el.link.control && advances(b, el.link.control, true) && page === "scoring" && next;
-        return { change, after: adv ? { round: next.id } : null };
+        if (!el || page !== "scoring") return { change };
+        // The flows react to the answer in the same entry of the log (one Undo takes both).
+        const c = J.Flow.cursor(b, s, a.tile ? { tile: a.tile } : { round: cur });
+        const out = J.Flow.withReaction(b, s, change, el.id, el.kind === "button" ? { ...c, pressed: el.id } : c, `${el.label}: pressed`);
+        return { change: out.change, strip: out.strip, closed: out.closed, toast: out.toast };
       }
-      case "unswitch": return { change: J.Flow ? J.Flow.unswitch(b, s, a.slot, a.tile || null) : null };
+      case "unswitch": return { change: J.Flow.unswitch(b, s, a.slot, a.tile || null) };
       case "clear-answer": return { change: clearAnswer(b, s, a.id, r(a.round)) };
       case "ended": return { change: endedEdit(b, s, r(a.round), a.how) };
-      case "round": return a.id ? { set: { round: a.id } } : null;
       case "floor": return { set: { floor: Number(a.id), selected_row: null } };
       case "select-tile": return { set: { selected_row: a.id || null } };
       case "tile": {
@@ -458,7 +443,7 @@
 
   J.Model = {
     get, set, copy, rounds, round, isLastRound, input, label, control, controlRow,
-    block, group, groupShown, arrangement, controlValue, controlEffect, resolveEntry, clearAnswer, closesLater, advances, elementPath, elementValue, elementEdit, endedEdit, bounds,
+    block, group, groupShown, arrangement, controlValue, controlEffect, resolveEntry, clearAnswer, closesLater, elementPath, elementValue, elementEdit, endedEdit, bounds,
     listChoice, countOf, optionLabel, roundNumber, rowFields, rowEntry, rowState, rowToggle, rowStep,
     chipRows, tileRows, tileSummary, chipLabel, rowName, correctedPaths, isRoundInput, tap,
   };

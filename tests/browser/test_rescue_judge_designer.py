@@ -343,8 +343,8 @@ def test_a_template_opens_in_the_designer_and_keeps_a_moved_tile_and_a_new_name(
         for area in ("#jd-panel-blocks", "#jd-cards", ".page-actions", "[data-jd] .meta-row"):
             expect(page.locator(area).get_by_text(word, exact=False)).to_have_count(0)
     page.get_by_role("tab", name="Flow").click()
-    expect(page.get_by_role("button", name="+ Show", exact=True)).to_be_enabled()
-    expect(page.get_by_role("button", name="+ Add N", exact=True)).to_be_disabled()
+    expect(page.locator("details.fw-add > summary", has_text="Screen action")).to_be_visible()
+    expect(page.get_by_role("button", name="Score action ▾")).to_be_disabled()
     expect(page.get_by_text("belong to the rule set", exact=False).first).to_be_visible()
 
 
@@ -354,3 +354,23 @@ def test_an_archived_tournament_says_it_is_read_only_and_offers_no_editing(
     page = open_designer(context, live_server, page, archived=True)
     expect(page.locator("#jd-status")).to_have_text("Archived: read only")
     expect(page.locator("#jd-save")).to_be_hidden()
+
+
+def test_a_templates_score_actions_and_what_feeds_them_cannot_be_changed(library_designer):
+    page = library_designer
+    page.get_by_role("tab", name="Flow").click()
+    panel = page.locator("#jd-panel-flow")
+    panel.get_by_role("button", name=re.compile("Group · Stretch")).click()
+    nodes = panel.locator(".rg-node")
+    total = page.evaluate("() => RCJDesigner.App.api.doc().flows.sc_stretch.links.length")
+    assert (
+        panel.locator(".fw-x").count() == total - 2
+    )  # the links into the rule set's nodes have no ✕
+    for text in ("Raise", "Checkpoint reached"):  # the score action and the answer that decides it
+        nodes.filter(has_text=text).first.locator(".rg-node-head").click()
+        expect(panel.get_by_role("button", name="Delete node")).to_have_count(0)
+        expect(panel.locator(".fw-insp fieldset[disabled]")).to_have_count(1)
+    nodes.filter(has_text="Advance to next stretch").first.locator(".rg-node-head").click()
+    expect(panel.get_by_role("button", name="Delete node")).to_have_count(
+        1
+    )  # a screen action stays yours

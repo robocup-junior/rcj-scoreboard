@@ -47,7 +47,9 @@ def _container(value, kind):
 class _Reader:
     """One pass over the entries of one run."""
 
-    def __init__(self, layout, graph, definition, inputs, controls, entry, clock=None):
+    def __init__(
+        self, layout, graph, definition, inputs, controls, entry, clock=None, round_name=""
+    ):
         """``controls``: the answers (None: no entry is read, only the rows); ``clock``: ``(seconds,
         Time input id or None, running)`` for the facts the score rules read."""
         self.layout, self.definition, self.graph = layout, definition or {}, graph
@@ -58,6 +60,7 @@ class _Reader:
         self.placed = Placed(
             graph.get("league", ""), self.definition, layout.get("inputs") or {}, entry=entry
         )
+        self.round_name = round_name
         self._stretches = None
         self.lops: dict[str, int] = {}  # row id -> lack of progress, for the derived counts
         self.effects = (
@@ -77,14 +80,14 @@ class _Reader:
         if not self.layout.get("score_rules"):
             return None
         seconds, clock_input, running = clock or (None, None, False)
-        context = controls_module.FlowContext(clock_running=running)
-        limits = [
-            bounds(n)[1]
-            for i, n in self.nodes.items()
-            if n["type"] == "time" and clock_input in (None, i)
-        ]
-        if seconds is not None and limits and limits[0] is not None:
-            context.time_left = max(limits[0] - seconds, 0)
+        from rescue.rules.service import clock_node, limit_of  # service imports this module
+
+        limit = limit_of(clock_node(self.graph, clock_input))  # what the judge page's clock shows
+        context = controls_module.FlowContext(
+            clock_running=running,
+            time_left=controls_module.time_left(limit, seconds),
+            round=controls_module.round_number(self.round_name),
+        )
         doc = self.definition
         if self.graph.get("league") == "line" and doc:
             zone = map_model.evacuation_lop_index(doc) if map_model.has_zone(doc) else None
@@ -290,11 +293,12 @@ def build_values(
     clock_input: str | None = None,
     controls: dict | None = None,
     clock_running: bool = False,
+    round_name: str = "",
     entry: bool = False,
 ) -> dict:
     """``{input node id: run value}`` for ``graph`` from the judge's ``inputs`` (log v2) on the
     normalized map ``definition`` (None: a league without a map), the ``clock`` seconds and the
-    ``controls`` values (``clock_running``: the clock is running, for the score rules; the clock fills the Time input ``clock_input``, or every Time input the layout
+    ``controls`` values (``clock_running`` and ``round_name`` (the run's round): facts for the score rules; the clock fills the Time input ``clock_input``, or every Time input the layout
     has the clock enter when None). ``entry``: Line Entry (one ramp per run of ramp tiles). Inputs the layout
     has no entry for get no value (the graph scores them as nothing entered). Raises
     :class:`InvalidJudgeLog`."""
@@ -306,6 +310,7 @@ def build_values(
         controls or {},
         entry,
         (clock, clock_input, clock_running),
+        round_name,
     )
     entries = layout.get("inputs") or {}
     if not isinstance(inputs, dict) or not inputs.keys() <= entries.keys() & reader.nodes.keys():

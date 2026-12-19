@@ -12,7 +12,7 @@
 .jd-menu-body .btn { width: 100%; justify-content: flex-start; }
 .jd-update form { margin-left: 8px; }
 
-/* Tabs: Screen, Blocks, Conditions (the app's .page-tabs, on buttons). */
+/* Tabs: Screen, Blocks, Flow (the app's .page-tabs, on buttons). */
 button.page-tab { background: none; font-family: inherit; cursor: pointer; }
 button.page-tab.active { background: var(--surface); }
 .jd-panel[hidden] { display: none; }

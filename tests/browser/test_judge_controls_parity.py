@@ -41,28 +41,97 @@ def test_the_browser_resolves_an_entry_as_the_fixture_says(model_page, case):
     assert model_page.evaluate(RUN, [case]) == case["expect"]
 
 
-RUN_FLOW = """([c]) => {
-  const M = window.RCJJudge.Model, F = window.RCJJudge.Flow, x = c.context;
-  const b = {
-    controls: c.controls,
-    score_rules: c.score_rules,
-    limit: null,
-    run: { round: `Round ${x.round}` },
-    map: { rounds: x.rounds.map((r) => ({ ...r, input: "in_stretches" })), facts: { victims: x.victims }, tiles: x.tiles, chips: {} },
-  };
-  const s = { controls: c.values, clock: x.clock_running ? { started_ms: 1 } : {} };
-  // A rule set that still has controls with `when` rules is read through the model (it joins both).
-  const legacy = Object.values(c.controls).some((k) => (k.when || []).length);
-  const row = b.map.rounds.find((r) => r.id === c.key[1]);
-  b.inputs = { [c.key[0]]: { rows: "stretches", fields: c.key[2] ? { [c.key[2]]: {} } : {} } };
-  const fx = legacy && row
-    ? M.controlEffect(b, s, { link: { input: c.key[0], field: c.key[2] } }, row)
-    : F.ruleEffects(b, s, c.key, c.tile, { timeLeft: x.time_left, entered: x.entered, roundNo: x.round });
-  const effect = fx && { set: fx.set == null ? null : fx.set, atLeast: fx.atLeast == null ? null : fx.atLeast, add: fx.add };
-  return M.resolveEntry(effect, c.entered, c.bounds);
+RUN_FLOW = """([c, b]) => {
+  const fx = window.RCJJudge.Flow.effectOn(b, c.values, c.context, c.key, c.tile);
+  return window.RCJJudge.Model.resolveEntry(fx, c.entered, c.bounds);
 }"""
 
 
 @pytest.mark.parametrize("case", FLOW_CASES, ids=[c["name"] for c in FLOW_CASES])
 def test_the_browser_applies_score_rules_as_the_fixture_says(model_page, case):
-    assert model_page.evaluate(RUN_FLOW, [case]) == case["expect"]
+    assert (
+        model_page.evaluate(
+            RUN_FLOW, [case, {"controls": case["controls"], "score_rules": case["score_rules"]}]
+        )
+        == case["expect"]
+    )
+
+
+def node(node_id, kind, **fields):
+    return {"id": node_id, "type": kind, "x": 0, "y": 0, **fields}
+
+
+def doc_of(run_nodes, run_links, groups=("a",), flows=None, placed=("a",)):
+    return {
+        "groups": [{"id": g, "label": g, "members": []} for g in groups],
+        "layouts": {"scoring": {"land": [{"ref": f"g:{g}"} for g in placed]}},
+        "flows": {"run": {"nodes": run_nodes, "links": run_links}, **(flows or {})},
+    }
+
+
+LOOP = node("l", "loop", over="stretches", until="end")
+FLOW_DOCS = {
+    "a group shown under a stretches loop": doc_of(
+        [LOOP, node("s", "act", do="show", tgt="g:a")], [{"from": "l", "to": "s"}]
+    ),
+    "a tiles loop": doc_of(
+        [node("l", "loop", over="tiles", until="end"), node("s", "act", do="show", tgt="g:a")],
+        [{"from": "l", "to": "s"}],
+    ),
+    "a show action with no input is not a show": doc_of(
+        [node("s", "act", do="show", tgt="g:a")], []
+    ),
+    "a show with a condition and no loop is once": doc_of(
+        [
+            node("c", "src", key="m_zone"),
+            node("k", "cond", op="is", val="yes"),
+            node("s", "act", do="show", tgt="g:a"),
+        ],
+        [{"from": "c", "to": "k"}, {"from": "k", "to": "s"}],
+    ),
+    "the first show that hangs on a loop decides": doc_of(
+        [
+            node("c", "src", key="m_zone"),
+            node("s1", "act", do="show", tgt="g:a"),
+            LOOP,
+            node("s2", "act", do="show", tgt="g:a"),
+        ],
+        [{"from": "c", "to": "s1"}, {"from": "l", "to": "s2"}],
+    ),
+    "a group only a switch reaches takes the place of the group that switches": doc_of(
+        [LOOP, node("s", "act", do="show", tgt="g:a")],
+        [{"from": "l", "to": "s"}],
+        groups=("a", "b"),
+        flows={
+            "a": {"nodes": [node("w", "act", do="switch", tgt="g:b")], "links": []},
+            "b": {"nodes": [], "links": []},
+        },
+    ),
+    "a group that has its own tile does not follow a switch": doc_of(
+        [LOOP, node("s", "act", do="show", tgt="g:a")],
+        [{"from": "l", "to": "s"}],
+        groups=("a", "b"),
+        placed=("a", "b"),
+        flows={
+            "a": {"nodes": [node("w", "act", do="switch", tgt="g:b")], "links": []},
+            "b": {"nodes": [], "links": []},
+        },
+    ),
+}
+
+
+@pytest.mark.parametrize("name", FLOW_DOCS)
+def test_the_browser_gives_every_group_the_repeat_the_server_gives(model_page, name):
+    from rescue.judge import flows
+
+    doc = FLOW_DOCS[name]
+    for group in doc["groups"]:
+        ours = model_page.evaluate(
+            "([doc, id]) => RCJJudge.Flow.repeatOf({ screen: doc }, doc.groups.find((g) => g.id === id))",
+            [doc, group["id"]],
+        )
+        assert ours == (flows.repeat_of(doc, group["id"]) or "never"), group["id"]
+        slot = model_page.evaluate(
+            "([doc, id]) => RCJJudge.Flow.slotOf({ screen: doc }, id)", [doc, group["id"]]
+        )
+        assert slot == flows.root_slot(doc, group["id"]), group["id"]

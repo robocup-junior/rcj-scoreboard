@@ -49,7 +49,7 @@
         const t = M.tap(b, s, a, env.page());
         if (!t) return;
         if (t.set) Object.assign(s, t.set);
-        if (commit(t.change) && t.after) Object.assign(s, t.after);
+        commit(t.change);
       }
       env.redraw();
     }

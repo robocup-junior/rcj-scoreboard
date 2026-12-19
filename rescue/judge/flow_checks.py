@@ -94,21 +94,21 @@ def _src_label(d: _Doc, n: dict, key: str) -> str:
     return f"{g['label']} › {label}" if g and g["id"] != key and key != RUN else label  # noqa: RUF001
 
 
-def _opts(flow: dict, n: dict) -> list:
-    source = (flows.ins(flow, n["id"]) or [None])[0]
+def _opts(flow: dict, n: dict, ix: dict) -> list:
+    source = (flows.ins(flow, n["id"], ix) or [None])[0]
     if source and source["type"] == "src":
         return flows.SOURCES[source["key"]].get("options") or flows.YES_NO
     return flows.YES_NO
 
 
-def _title(d: _Doc, flow: dict, n: dict, key: str) -> str:
+def _title(d: _Doc, flow: dict, n: dict, key: str, ix: dict) -> str:
     match n["type"]:
         case "loop":
             return OVER[n["over"]]
         case "src":
             return _src_label(d, n, key)
         case "cond":
-            val = dict(_opts(flow, n)).get(n["val"], n["val"])
+            val = dict(_opts(flow, n, ix)).get(n["val"], n["val"])
             return f"{'is not' if n['op'] == 'isnot' else 'is'} {val}"
         case "cmp":
             return f"compare {n['op']} {n['n']}"
@@ -138,16 +138,16 @@ def _act_text(d: _Doc, a: dict) -> str:
     return "?"
 
 
-def _upstream_answers(flow: dict, node_id: str, seen=None, out=None) -> set[str]:
+def _upstream_answers(flow: dict, node_id: str, ix: dict, seen=None, out=None) -> set[str]:
     seen = seen if seen is not None else set()
     out = out if out is not None else set()
     if node_id in seen:
         return out
     seen.add(node_id)
-    for n in flows.ins(flow, node_id):
+    for n in flows.ins(flow, node_id, ix):
         if n["type"] == "src" and n["key"] == "answer" and n.get("block"):
             out.add(n["block"])
-        _upstream_answers(flow, n["id"], seen, out)
+        _upstream_answers(flow, n["id"], ix, seen, out)
     return out
 
 
@@ -176,8 +176,9 @@ def flow_checks(doc: dict, *, league: str, linked: bool = True, targets=None) ->
     found: list[dict] = []
     for key in (RUN, *(g["id"] for g in doc["groups"])):
         flow = doc["flows"].get(key) or flows.empty_flow()
+        ix = flows.in_index(flow)
         for n in flow["nodes"]:
-            for level, text in _node_checks(d, flow, n, key):
+            for level, text in _node_checks(d, flow, n, key, ix):
                 found.append({"level": level, "text": text, "sel": f"node:{key}:{n['id']}"})
         if _has_cycle(flow):
             name = "The Run flow" if key == RUN else f"The flow of {d.groups[key]['label']}"
@@ -192,9 +193,9 @@ def flow_checks(doc: dict, *, league: str, linked: bool = True, targets=None) ->
     return found
 
 
-def _node_checks(d: _Doc, flow: dict, n: dict, key: str):
-    inputs = flows.ins(flow, n["id"])
-    name = _title(d, flow, n, key)
+def _node_checks(d: _Doc, flow: dict, n: dict, key: str, ix: dict):
+    inputs = flows.ins(flow, n["id"], ix)
+    name = _title(d, flow, n, key, ix)
     kind = n["type"]
     if kind == "loop":
         if key != RUN:
@@ -216,7 +217,7 @@ def _node_checks(d: _Doc, flow: dict, n: dict, key: str):
         spec = flows.SOURCES[inputs[0]["key"]]
         if kind == "cond" and spec["type"] == "num":
             yield LEVEL_MUST, f"“{_src_label(d, inputs[0], key)}” is a number: use a comparison."
-        if kind == "cond" and spec["type"] == "enum" and n["val"] not in dict(_opts(flow, n)):
+        if kind == "cond" and spec["type"] == "enum" and n["val"] not in dict(_opts(flow, n, ix)):
             yield LEVEL_MUST, f"“{name}”: choose one of the answers of its source."
         if kind == "cmp" and spec["type"] != "num":
             yield LEVEL_MUST, f"“{_src_label(d, inputs[0], key)}” is not a number: use “is”."
@@ -225,7 +226,7 @@ def _node_checks(d: _Doc, flow: dict, n: dict, key: str):
     if kind == "src" and n["key"] == "answer":
         yield from _answer_checks(d, n, key)
     if kind == "act":
-        yield from _act_checks(d, flow, n, key, inputs, name)
+        yield from _act_checks(d, flow, n, key, inputs, name, ix)
 
 
 def _answer_checks(d: _Doc, n: dict, key: str):
@@ -258,7 +259,7 @@ def _answer_checks(d: _Doc, n: dict, key: str):
             )
 
 
-def _act_checks(d: _Doc, flow: dict, n: dict, key: str, inputs: list, name: str):
+def _act_checks(d: _Doc, flow: dict, n: dict, key: str, inputs: list, name: str, ix: dict):
     if not inputs:
         yield LEVEL_TODO, f"“{name}” never runs. Connect a condition (or a loop) to it."
     if any(link["from"] == n["id"] for link in flow["links"]):
@@ -294,7 +295,7 @@ def _act_checks(d: _Doc, flow: dict, n: dict, key: str, inputs: list, name: str)
         if "input" not in link and "element_type" not in link:
             yield LEVEL_MUST, f"“{name}”: {d.blocks[tgt[2:]]['label']} is linked to no rule input."
     if d.linked:
-        for block_id in sorted(_upstream_answers(flow, n["id"])):
+        for block_id in sorted(_upstream_answers(flow, n["id"], ix)):
             block = d.blocks.get(block_id)
             if block and not (block["kind"] == "yesno" and "control" in (block["link"] or {})):
                 yield (
@@ -334,12 +335,14 @@ def _group_checks(d: _Doc) -> list[dict]:
                     "sel": f"grp:{g['id']}",
                 }
             )
-    revealed = {
-        a["tgt"][2:]
-        for flow in d.doc["flows"].values()
-        for a in flows.acts(flow, "show")
-        if (a["tgt"] or "")[:2] == "b:" and flows.ins(flow, a["id"])
-    }
+    revealed = set()
+    for flow in d.doc["flows"].values():
+        ix = flows.in_index(flow)
+        revealed |= {
+            a["tgt"][2:]
+            for a in flows.acts(flow, "show")
+            if (a["tgt"] or "")[:2] == "b:" and flows.ins(flow, a["id"], ix)
+        }
     for b in d.doc["blocks"]:
         if b.get("start_hidden") and b["id"] not in revealed:
             found.append(
@@ -347,6 +350,56 @@ def _group_checks(d: _Doc) -> list[dict]:
                     "level": LEVEL_NOTE,
                     "text": f"{b['label'] or b['id']} is hidden at the start and no flow shows it.",
                     "sel": f"blk:{b['id']}",
+                }
+            )
+    return found
+
+
+def _where(doc: dict, rule_id: str) -> tuple[str, str] | None:
+    """The ``(flow key, act node id)`` a compiled rule (id ``<flow key>.<node id>[.<input>]``) came from."""
+    for key in sorted(doc["flows"], key=len, reverse=True):
+        if rule_id.startswith(key + "."):
+            node_id = rule_id[len(key) + 1 :].split(".")[0]
+            if any(n["id"] == node_id for n in doc["flows"][key]["nodes"]):
+                return key, node_id
+    return None
+
+
+def rule_checks(doc: dict, rules: list[dict], targets, league: str) -> list[dict]:
+    """Must fix for the compiled ``rules`` the rule set would refuse (a scope that does not fit its
+    input, a field that is no number, a value outside its limits, too many rules), each marked on
+    the action that made it. Save is refused while any is open."""
+    from rescue.rules.layout import check as layout_check
+    from rescue.rules.layout import score_rules
+
+    d = _Doc(doc, league, True, targets)
+    base = {"controls": targets.controls, "inputs": targets.inputs}
+    found = []
+    if len(rules) > score_rules.MAX_RULES:
+        found.append(
+            {
+                "level": LEVEL_MUST,
+                "text": f"The flows make {len(rules)} score rules; at most {score_rules.MAX_RULES}.",
+                "sel": None,
+            }
+        )
+    for rule in rules[: score_rules.MAX_RULES]:
+        problems = layout_check.must_fix(
+            layout_check._check_score_rules({**base, "score_rules": [rule]}, targets.nodes)
+        )
+        where = _where(doc, rule.get("id", ""))
+        for p in problems:
+            text = p.message.partition(": ")[2] or p.message
+            if where:
+                key, node_id = where
+                flow = doc["flows"][key]
+                act = next(n for n in flow["nodes"] if n["id"] == node_id)
+                text = f"“{_act_text(d, act)}”: {text}"
+            found.append(
+                {
+                    "level": LEVEL_MUST,
+                    "text": text,
+                    "sel": f"node:{where[0]}:{where[1]}" if where else None,
                 }
             )
     return found
