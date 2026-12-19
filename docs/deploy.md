@@ -546,7 +546,7 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
 
 ## Notes for the volunteer applications release (migration core 0007)
 
-- **Mail:** volunteers get mail when they apply, are accepted, are rejected or get a role,
+- **Mail:** volunteers get an e-mail when they apply, are accepted, are declined or get a role,
   and approvers get a daily digest. Going back does not recall mail already sent.
 - **Going back:** roll forward, as AGENTS.md § Migrations says. A revert PR restores the old
   code and adds one core migration. `makemigrations` writes the drop of what `0007` added (the

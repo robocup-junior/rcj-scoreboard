@@ -1,4 +1,4 @@
-"""The Volunteer applications page (People): the tabs Waiting, Held, Accepted and Rejected over
+"""The Volunteer applications page (People): the tabs Waiting, Held, Accepted and Declined over
 the applications the caller may decide (``core.people.applications``), and Drafts for those who
 manage volunteers (:func:`application_tabs`), each its own URL, and the decision with its role
 picker.

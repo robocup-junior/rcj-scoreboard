@@ -98,7 +98,7 @@ def _sync_interview_assignments_of(person, old_user_id=None) -> None:
 def set_status(person, status: str, *, by, held_side="", vetoed_side="", hold_until=None) -> None:
     """Move ``person`` to ``status``, recording who decided and when; their reviewer rows follow.
     The hold and the veto of their application go with it: none unless given, so an approval by
-    any path leaves neither. Leaving Rejected cancels the rejection notice still owed. Setting
+    any path leaves neither. Leaving Declined cancels the rejection notice still owed. Setting
     the status they have changes nothing."""
     if person.status == status:
         return

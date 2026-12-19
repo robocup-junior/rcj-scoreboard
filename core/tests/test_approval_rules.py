@@ -182,7 +182,7 @@ def test_lifting_a_veto_on_a_held_application_holds_it_again_with_a_fresh_hold()
 
 def test_only_a_rejected_application_has_a_veto_to_lift():
     for person in (_person(), _held(), _person(S.APPROVED)):
-        with pytest.raises(Refused, match="Only a rejected"):
+        with pytest.raises(Refused, match="Only a declined"):
             _plan(person, A.LIFT_VETO, mode=INTERNATIONAL)
 
 

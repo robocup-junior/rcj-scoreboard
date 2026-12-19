@@ -263,7 +263,7 @@ def plan(
 
     if action == A.LIFT_VETO:
         if status != S.DECLINED:
-            raise Refused("Only a rejected application can have its veto lifted.")
+            raise Refused("Only a declined application can have its veto lifted.")
         if international and vetoed and vetoed not in sides:
             raise Refused("Only the side that vetoed it can lift the veto.")
         if held:
@@ -280,7 +280,7 @@ def record(person, move: Move, *, actor, warnings=(), roles=()) -> ApplicationDe
     The person's row is locked and read again first. If it is no longer in the state ``move``
     was planned from, someone else decided it in the meantime: the move is :class:`Refused` and
     nothing is written, so of two people deciding at once only one succeeds. The status goes
-    through :func:`core.people.service.set_status` (reviewer rows follow; leaving Rejected
+    through :func:`core.people.service.set_status` (reviewer rows follow; leaving Declined
     cancels the open rejection notice). A veto leaves its row as a pending rejection notice.
     """
     with transaction.atomic():
