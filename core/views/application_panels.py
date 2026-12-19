@@ -2,6 +2,7 @@
 comments, the decision log, the hold and the steps still open to them. Shared by the tabs of
 Volunteer applications and by the person's page."""
 
+from datetime import timedelta
 from functools import cache, partial
 
 from django.utils import timezone
@@ -29,13 +30,16 @@ _NOTICE_NOTES = {
 _STEP_NOTES = {A.APPROVE: "Hold started.", A.HOLD_EXPIRED: "Accepted."}
 
 
-def hold_facts(person, step) -> dict:
-    """Who holds ``person``'s application (``step``: the approve step that holds it), since when,
-    and who has to confirm it."""
+def hold_facts(person, step, now) -> dict:
+    """Who holds ``person``'s application (``step``: the approve step that holds it), until when,
+    and who has to confirm it. ``soon``: under a minute is left, or the hold ran out and waits for
+    the hold check, where ``timeuntil`` would say "0 minutes"."""
+    until = person.hold_until
     return {
         "side": SIDE_NAMES.get(person.held_side, ""),
         "step": step,
-        "until": person.hold_until,
+        "until": until,
+        "soon": until is not None and until - now < timedelta(minutes=1),
         "waits_for": _CONFIRMS.get(person.held_side, "the other side"),
     }
 
@@ -68,7 +72,7 @@ def mark_steps(user, tournament, staff, person, *, viewer, step, now, groups=Non
     else:
         person.can_approve = status == Person.Status.APPLIED
         person.can_veto = person.can_lift = False
-    person.hold = hold_facts(person, step) if held else None
+    person.hold = hold_facts(person, step, now) if held else None
 
 
 def _notice_rank(person) -> int:
