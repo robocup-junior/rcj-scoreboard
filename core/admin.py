@@ -116,6 +116,7 @@ class TournamentModelAdmin(admin.ModelAdmin):
         if change and "is_archived" in form.changed_data and obj.is_archived:
             locked = lock_tournament(obj.pk, refuse_archived=False)
             if not locked.is_archived:
+                lock_rejection_notices_for_archive(locked)
                 contacts = purge_unconsented_messaging(locked, request.user)
                 purged = Purged(contacts, *blank_unretained_people(locked, request.user))
                 if summary := purged.summary():
