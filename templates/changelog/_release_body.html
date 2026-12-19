@@ -1,0 +1,10 @@
+{% for section in release.sections %}
+  <section class="changelog-section changelog-{{ section.kind }}">
+    <h3 class="changelog-category">{{ section.title }}</h3>
+    <ul class="changelog-entries">
+      {% for entry in section.entries %}
+        <li class="changelog-entry">{{ entry.html|safe }}</li>
+      {% endfor %}
+    </ul>
+  </section>
+{% endfor %}

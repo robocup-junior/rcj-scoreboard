@@ -4,6 +4,48 @@ import django.db.models.deletion
 from django.conf import settings
 from django.db import migrations, models
 
+from ._delete_actions import set_delete_actions
+
+
+def install_delete_actions(apps, editor):
+    set_delete_actions(apps, editor, {
+        "RegistrationCase": ("person", "added_by", "sent_by", "registered_by"),
+    })
+
+
+TRIGGER = """
+    CREATE TRIGGER core_archive_symposium
+    AFTER UPDATE OF is_archived ON core_tournament
+    FOR EACH ROW WHEN (NOT OLD.is_archived AND NEW.is_archived)
+"""
+CLEAR = """
+    UPDATE core_person SET symposium_attending = FALSE
+    WHERE tournament_id = NEW.id AND retain_data_at IS NULL AND symposium_attending;
+"""
+
+
+def install(apps, editor):
+    if editor.connection.vendor == "postgresql":
+        editor.execute(f"""
+            CREATE FUNCTION core_archive_symposium() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                {CLEAR}
+                RETURN NULL;
+            END;
+            $$
+        """)
+        editor.execute(f"{TRIGGER} EXECUTE FUNCTION core_archive_symposium()")
+    elif editor.connection.vendor == "sqlite":
+        editor.execute(f"{TRIGGER} BEGIN {CLEAR} END")
+
+
+def remove(apps, editor):
+    if editor.connection.vendor == "postgresql":
+        editor.execute("DROP TRIGGER core_archive_symposium ON core_tournament")
+        editor.execute("DROP FUNCTION core_archive_symposium()")
+    elif editor.connection.vendor == "sqlite":
+        editor.execute("DROP TRIGGER core_archive_symposium")
+
 
 class Migration(migrations.Migration):
 
@@ -25,7 +67,7 @@ class Migration(migrations.Migration):
         migrations.AlterField(
             model_name='mailtemplate',
             name='purpose',
-            field=models.CharField(blank=True, choices=[('handin_reminder', 'Document reminder'), ('application_received', 'Application received'), ('approval_waiting', 'Waiting for the other side'), ('accepted', 'Accepted'), ('role_assigned', 'Role assigned'), ('rejected', 'Rejected'), ('pending_approvals', 'Pending approvals'), ('new_comment', 'New comment'), ('draft_reminder', 'Draft reminder'), ('notice_changed', 'Privacy notice changed'), ('cvent_registered', 'Registered in Cvent')], default='', max_length=24),
+            field=models.CharField(blank=True, choices=[('handin_reminder', 'Document reminder'), ('application_received', 'Application received'), ('approval_waiting', 'Waiting for the other side'), ('accepted', 'Accepted'), ('role_assigned', 'Role assigned'), ('rejected', 'Declined'), ('pending_approvals', 'Pending approvals'), ('new_comment', 'New comment'), ('draft_reminder', 'Draft reminder'), ('notice_changed', 'Privacy notice changed'), ('cvent_registered', 'Registered in Cvent')], default='', max_length=24),
         ),
         migrations.CreateModel(
             name='RegistrationCase',
@@ -41,4 +83,6 @@ class Migration(migrations.Migration):
                 ('sent_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to=settings.AUTH_USER_MODEL)),
             ],
         ),
+        migrations.RunPython(install_delete_actions, migrations.RunPython.noop),
+        migrations.RunPython(install, remove),
     ]
