@@ -125,8 +125,11 @@ class OutboundEmail(models.Model):
         HANDIN_REMINDER = "handin_reminder", "Document reminder"
         REVIEW_DIGEST = "review_digest", "Review digest"
         ARCHIVE_PROMPT = "archive_prompt", "Archive reminder"
+        VOLUNTEER = "volunteer", "Volunteer application"
 
-    #: The reviewer digest and host archive prompt follow roles, outside schedule opt-ins.
+    #: Kinds the notifier queues and sends. Composed and volunteer mail are not here, so the
+    #: schedule notification switches do not gate them. The reviewer digest and the host archive
+    #: prompt follow roles, outside schedule opt-ins.
     NOTIFICATION_KINDS = (
         Kind.WELCOME,
         Kind.REMINDER,
@@ -381,6 +384,14 @@ class MailTemplate(models.Model):
 
     class Purpose(models.TextChoices):
         HANDIN_REMINDER = "handin_reminder", "Document reminder"
+        APPLICATION_RECEIVED = "application_received", "Application received"
+        APPROVAL_WAITING = "approval_waiting", "Waiting for the other side"
+        ACCEPTED = "accepted", "Accepted"
+        ROLE_ASSIGNED = "role_assigned", "Role assigned"
+        REJECTED = "rejected", "Declined"
+        PENDING_APPROVALS = "pending_approvals", "Pending approvals"
+        NEW_COMMENT = "new_comment", "New comment"
+        DRAFT_REMINDER = "draft_reminder", "Draft reminder"
 
     #: A *saved text* (glossary): the tournament's text for one purpose, which every send of
     #: that purpose opens in the editor prefilled. Blank for an ordinary template.

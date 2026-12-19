@@ -1,22 +1,104 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load ui %}
-{# Volunteer applications, Settings tab (organizers): who may decide applications, and the past tournaments a volunteer can tick. #}
+{% load ui picklist_tags %}
+{# Volunteer applications, Settings tab (organizers): the rules, who may approve, the draft reminder, and the past tournaments a volunteer can tick. #}
 
 {% block tournament_content %}
 {% include "_back_link.html" %}
 <h2 class="h4 mb-3">Volunteer applications</h2>
 {% page_tabs tabs label="Volunteer applications" %}
 
-{% card title="Who may decide applications" id="applications-deciders" %}
+{% card title="Peer approval" id="applications-deciders" %}
   <form method="post" action="{% url 'tournament:join_link_settings' slug=tournament.slug %}">
     {% csrf_token %}
     <input type="hidden" name="fields" value="volunteers_may_decide_requests">
     <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <input type="hidden" name="token" value="{{ tournament.updated_at.isoformat }}">
     <p class="form-text mt-0">Organizers and the committees of the wished leagues' sports always may.</p>
     <div class="form-check"><input class="form-check-input" type="checkbox" id="decide-peers" name="volunteers_may_decide_requests" aria-describedby="decide-peers-help"{% if tournament.volunteers_may_decide_requests %} checked{% endif %}><label class="form-check-label" for="decide-peers">Other volunteers may accept or decline volunteer requests</label></div>
     <p class="form-text mt-0 ms-4 mb-2" id="decide-peers-help">Only for applications of their own sport: a volunteer holding a role of a sport (a referee: soccer) decides the applications for that sport and gives only roles of it they hold themselves.</p>
     <button class="btn btn-sm" type="submit">Save</button>
   </form>
+{% endcard %}
+{% if is_organizer %}
+{% card title="Applications and who decides" id="applications-rules" %}
+  <form method="post" action="{% url 'tournament:applications_rules' slug=tournament.slug %}">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    {% for field in rules_form.hidden_fields %}{{ field }}{% endfor %}
+    {% for field in rules_form.visible_fields %}
+      <div class="mb-2">
+        <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+        {{ field }}
+        {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+        {% for error in field.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+      </div>
+    {% endfor %}
+    <button class="btn btn-sm btn-primary" type="submit">Save</button>
+  </form>
+{% endcard %}
+
+{% card title="Approvers and junior execs" id="applications-groups" %}
+  <p class="card-intro">Approver groups: people who approve applications for one side. Junior execs: people who approve applications for the international side and edit the description of every role, only while the approval mode is International. Only someone already in the tournament can join a group.</p>
+  {% for group in approval_groups %}
+    <div class="mb-3" data-approval-group>
+      <div class="d-flex justify-content-between align-items-center mb-1">
+        <strong>{{ group.name }} <span class="text-muted small fw-normal">· {% if group.kind == "junior_execs" %}Junior execs{% if tournament.approval_mode != "international" %}, no effect in Regular mode{% endif %}{% else %}{{ group.get_side_display }}{% endif %}</span></strong>
+        <form method="post" action="{% url 'tournament:applications_groups' slug=tournament.slug %}">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="delete">
+          <input type="hidden" name="group" value="{{ group.pk }}">
+          <input type="hidden" name="next" value="{{ request.get_full_path }}">
+          <button class="btn btn-sm btn-outline-danger" type="submit">Delete group</button>
+        </form>
+      </div>
+      <ul class="list-unstyled small mb-2">
+        {% for member in group.members.all %}
+          <li class="d-flex justify-content-between align-items-center">
+            <span>{{ member.user.email }}</span>
+            <form method="post" action="{% url 'tournament:applications_groups' slug=tournament.slug %}">
+              {% csrf_token %}
+              <input type="hidden" name="action" value="remove">
+              <input type="hidden" name="member" value="{{ member.pk }}">
+              <input type="hidden" name="next" value="{{ request.get_full_path }}">
+              <button class="btn btn-sm btn-link text-danger p-0" type="submit">Remove</button>
+            </form>
+          </li>
+        {% empty %}
+          <li class="text-muted">No members yet.</li>
+        {% endfor %}
+      </ul>
+      <form method="post" action="{% url 'tournament:applications_groups' slug=tournament.slug %}" class="d-flex gap-2">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="add">
+        <input type="hidden" name="group" value="{{ group.pk }}">
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <input class="form-control form-control-sm" type="email" name="email" placeholder="Member's e-mail" aria-label="Member's e-mail" required>
+        <button class="btn btn-sm btn-outline-secondary" type="submit">Add member</button>
+      </form>
+    </div>
+  {% empty %}
+    {% card_empty "No groups yet." %}
+  {% endfor %}
+  <form method="post" action="{% url 'tournament:applications_groups' slug=tournament.slug %}" class="d-flex flex-wrap gap-2 align-items-end border-top pt-3">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="create">
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <div>
+      <label class="form-label small mb-1" for="new-group-name">Group name</label>
+      <input class="form-control form-control-sm" id="new-group-name" name="name" maxlength="60" required>
+    </div>
+    <div>
+      <div class="form-label small mb-1">For</div>
+      {% picklist "purpose" group_purposes selected=group_purposes.0.0 single=True label="What the group is for" id="new-group-purpose" %}
+    </div>
+    <button class="btn btn-sm btn-primary" type="submit">Create group</button>
+  </form>
+{% endcard %}
+{% endif %}
+
+{% card title="Draft reminders" id="applications-drafts" %}
+  <p class="card-intro">Volunteers who saved a draft of their application and have not sent it get the text Draft reminder. Edit it under Messages, Templates. The days until the reminder are in the rules above.</p>
+  <p class="mb-0">{{ draft_count }} draft{{ draft_count|pluralize }} saved. <a href="{% url 'tournament:applications_drafts' slug=tournament.slug %}">Open Drafts</a> to see who was reminded, or to remind them now.</p>
 {% endcard %}
 
 {% card title="Past tournaments" count=volunteer_events|length id="past-tournaments" flush=True %}

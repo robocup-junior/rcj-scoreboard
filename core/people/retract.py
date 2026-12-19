@@ -37,6 +37,8 @@ DELETED_WITH_APPLICATION = frozenset(
         "core.Person_experience",
         "core.RoleAssignment",
         "core.PersonAvailability",
+        "core.ApplicationDecision",
+        "core.PersonComment",
         "core.PersonQualification",
         "documents.ReviewOffer",
         "soccer.Referee",
@@ -61,7 +63,7 @@ LOCKED_LINE = (
 
 #: The statuses Retract application is shown for, and the only ones an application is deleted in: a
 #: declined person keeps their record (the decline and the organizers' notes).
-_RETRACTABLE = (Person.Status.APPLIED, Person.Status.APPROVED)
+_RETRACTABLE = (Person.Status.APPLIED, Person.Status.HELD, Person.Status.APPROVED)
 
 
 class RetractRefused(Exception):

@@ -41,6 +41,11 @@
 
 <div class="d-flex gap-2 mb-4 form-actions">
   <button type="submit" class="btn btn-primary">{{ submit_label }}</button>
+  {% if draft_button %}
+    <button type="submit" name="save_draft" value="1" class="btn btn-outline-secondary">
+      Save
+    </button>
+  {% endif %}
   <a href="{{ cancel_url }}" class="btn btn-outline-secondary">Cancel</a>
 </div>
 <p class="form-text" data-marker-notice>{% include "people/_marker_notice.txt" %}</p>

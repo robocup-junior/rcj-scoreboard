@@ -19,7 +19,7 @@ from soccer.tests.factories import (
     RefereeTeamConflictFactory,
     report_match,
 )
-from tests.helpers import give_permission, make_caller
+from tests.helpers import decide_data, give_permission, make_caller
 
 pytestmark = pytest.mark.django_db
 
@@ -347,12 +347,12 @@ def test_approving_a_referee_sends_only_the_approval_mail(client_for, tournament
     applicant = make_applicant(tournament=tournament)
     client_for("host").post(
         _url("application_decide", tournament, pk=applicant.pk),
-        {"decision": "approve", "roles_shown": "1", "roles": [referee_role(tournament).pk]},
+        decide_data(applicant, "approve", roles_shown="1", roles=[referee_role(tournament).pk]),
     )
     assert Referee.objects.filter(person=applicant).exists()
     assert RoleAssignment.objects.filter(person=applicant, role=referee_role(tournament)).exists()
     mails = [m for m in mail.outbox if m.to == [applicant.user.email]]
-    assert [m.subject for m in mails] == [f"You are a referee at {tournament.name}"]
+    assert [m.subject for m in mails] == [f"You are a volunteer at {tournament.name}"]
 
 
 def test_referee_import_with_an_unknown_email_takes_the_email_less_person_of_the_name(

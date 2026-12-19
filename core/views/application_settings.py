@@ -1,0 +1,157 @@
+"""The changes the Settings tab of Volunteer applications posts: the decision rules and the
+groups, approvers or junior execs (organizers), and the draft reminder (anyone who manages
+volunteers). Each change runs under the tournament lock and an archived tournament refuses it."""
+
+from django.contrib import messages
+from django.contrib.auth import get_user_model
+from django.db import transaction
+from django.http import HttpResponseBadRequest
+from django.shortcuts import get_object_or_404, redirect
+from django.views.generic import View
+
+from core.archive import TournamentArchived, lock_tournament
+from core.forms.application_rules import ApplicationRulesForm
+from core.ids import parse_pk
+from core.mixins import CapabilityRequiredMixin, archived_response
+from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, Side
+from core.people.approvers import may_join_group
+from core.people.drafts import remind_drafts
+from core.roles import Cap
+from core.web.nav import safe_next_url
+
+GROUP_NAME_MAX = 60
+
+
+def group_purposes() -> list[tuple[str, str]]:
+    """What a new group is for, as the create form picks it: approving for a side (the side's
+    value), or junior execs."""
+    return [
+        *((side.value, f"Approves for the {side.label.lower()} side") for side in Side),
+        (
+            ApprovalGroup.Kind.JUNIOR_EXECS.value,
+            "Junior execs: approve for the international side and edit role descriptions",
+        ),
+    ]
+
+
+class _SettingsWrite(CapabilityRequiredMixin, View):
+    """A change posted from the Settings tab: POST only, under the tournament lock."""
+
+    http_method_names = ["post"]
+    done = "tournament:applications_settings"
+
+    def post(self, request, *args, **kwargs):
+        try:
+            with transaction.atomic():
+                tournament = lock_tournament(self.tournament.pk)
+                response = self._apply(request, tournament)
+        except TournamentArchived as exc:
+            return archived_response(request, exc.tournament)
+        if response is not None:
+            return response
+        return redirect(safe_next_url(request) or self.url(self.done))
+
+
+class ApplicationRulesView(_SettingsWrite):
+    """The volunteer application rules: approval mode, hold, dates and the draft reminder."""
+
+    required_caps = Cap.TOURNAMENT_SETTINGS
+
+    def _apply(self, request, tournament):
+        form = ApplicationRulesForm(request.POST, instance=tournament)
+        if form.is_valid():
+            turned_off = form.peer_approval_turned_off
+            form.save()
+            messages.success(request, "Saved the volunteer application rules.")
+            if turned_off:
+                messages.info(
+                    request,
+                    "Peer approval is now off: in the international mode the two sides decide. "
+                    "You can turn it on again under Peer approval.",
+                )
+        else:
+            errors = [error for errs in form.errors.values() for error in errs]
+            messages.error(request, " ".join(errors))
+
+
+class ApplicationGroupsView(_SettingsWrite):
+    """The groups, approvers or junior execs: ``create``, ``add`` a member by e-mail, ``remove``
+    a member or ``delete`` a group. Only someone already in the tournament can join a group."""
+
+    required_caps = Cap.TOURNAMENT_SETTINGS
+
+    def _apply(self, request, tournament):
+        handler = {
+            "create": self._create,
+            "add": self._add,
+            "remove": self._remove,
+            "delete": self._delete,
+        }.get(request.POST.get("action"))
+        if handler is None:
+            return HttpResponseBadRequest("Unknown group action.")
+        if any(
+            parse_pk(request.POST[key]) is None
+            for key in ("group", "member")
+            if key in request.POST
+        ):
+            return HttpResponseBadRequest("Unknown group or member.")
+        handler(request, tournament)
+        return None
+
+    def _create(self, request, tournament):
+        name = " ".join((request.POST.get("name") or "").split())
+        purpose = request.POST.get("purpose")
+        if not 0 < len(name) <= GROUP_NAME_MAX:
+            messages.error(request, f"A group needs a name of 1 to {GROUP_NAME_MAX} characters.")
+        elif tournament.approval_groups.filter(name=name).exists():
+            messages.error(request, f'There is already a group called "{name}".')
+        elif purpose not in dict(group_purposes()):
+            messages.error(request, "Pick what the group is for.")
+        else:
+            if purpose == ApprovalGroup.Kind.JUNIOR_EXECS:
+                fields = {"kind": ApprovalGroup.Kind.JUNIOR_EXECS}
+            else:
+                fields = {"side": purpose}
+            ApprovalGroup.objects.create(tournament=tournament, name=name, **fields)
+            messages.success(request, f'Created the group "{name}".')
+
+    def _add(self, request, tournament):
+        group = get_object_or_404(tournament.approval_groups, pk=request.POST.get("group"))
+        email = (request.POST.get("email") or "").strip()
+        user = get_user_model().objects.filter(email__iexact=email).first() if email else None
+        if user is None or not may_join_group(user, tournament):
+            messages.error(request, "Only someone already in this tournament can join a group.")
+            return
+        _, created = ApprovalGroupMember.objects.get_or_create(group=group, user=user)
+        if created:
+            messages.success(request, f"Added {user.email} to {group.name}.")
+        else:
+            messages.info(request, f"{user.email} is already in {group.name}.")
+
+    def _remove(self, request, tournament):
+        member = get_object_or_404(
+            ApprovalGroupMember, pk=request.POST.get("member"), group__tournament=tournament
+        )
+        member.delete()
+
+    def _delete(self, request, tournament):
+        group = get_object_or_404(tournament.approval_groups, pk=request.POST.get("group"))
+        group.delete()
+        messages.success(request, f'Deleted the group "{group.name}".')
+
+
+class ApplicationRemindDraftsView(_SettingsWrite):
+    """Remind volunteers with an unsent draft now (``core.people.drafts``): all of them, or the
+    one posted as ``draft``. For anyone who manages volunteers, of any league or sport."""
+
+    required_caps = Cap.VOLUNTEERS_MANAGE
+    done = "tournament:applications_drafts"
+
+    def _apply(self, request, tournament):
+        posted = request.POST.get("draft")
+        only = parse_pk(posted)
+        if posted is not None and only is None:
+            return HttpResponseBadRequest("Unknown draft.")
+        count = remind_drafts(tournament, request.user, only=only)
+        messages.success(request, f"Queued {count} draft reminder{'' if count == 1 else 's'}.")
+        return None

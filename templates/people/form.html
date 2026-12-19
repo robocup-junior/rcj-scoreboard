@@ -20,6 +20,7 @@
       <span class="person-pills">
         {% if object.status == "approved" %}<span class="pill ok">Approved</span>
         {% elif object.status == "applied" %}<span class="pill accent">Waiting for approval</span>
+        {% elif object.status == "held" %}<span class="pill accent">Held</span>
         {% else %}<span class="pill mute">Declined</span>{% endif %}
         {% if is_referee %}<span class="pill mute">{% if is_referee.active %}Referee{% else %}Referee, not active{% endif %}</span>{% endif %}
         {% if updated %}<span class="pill warn">Updated</span>{% endif %}
@@ -29,7 +30,7 @@
       {% if object.email %}{{ object.email }}{% endif %}
       {% if object.join_link %}&middot; via {{ object.join_link.label }}{% endif %}
       {% if object.applied_at %}&middot; applied {{ object.applied_at|date:"j M" }}{% endif %}
-      {% if object.decided_at and object.status != "applied" %}&middot; {% if object.status == "approved" %}approved{% else %}declined{% endif %}{% if object.decided_by %} by {{ object.decided_by.email }}{% endif %}, {{ object.decided_at|date:"j M" }}{% endif %}
+      {% if object.decided_at and object.status != "applied" and object.status != "held" %}&middot; {% if object.status == "approved" %}approved{% else %}declined{% endif %}{% if object.decided_by %} by {{ object.decided_by.email }}{% endif %}, {{ object.decided_at|date:"j M" }}{% endif %}
     </p>
     {% if object.retraction_requested_at %}
       <div class="alert alert-danger py-2" role="status" data-retraction-request>
@@ -43,7 +44,7 @@
         {{ marker.verb }} on {{ marker.created_at|date:"j M Y" }}.{% if marker.reason %} Reason: &ldquo;{{ marker.reason }}&rdquo;{% endif %}
       </div>
     {% endfor %}
-    {% if object.status == "applied" %}
+    {% if object.status == "applied" or object.status == "held" %}
       <div class="alert alert-info py-2" role="status">Waiting for approval: decide on <a href="{% url 'tournament:applications' slug=tournament.slug %}#person-{{ object.pk }}">Volunteer applications</a>.</div>
     {% endif %}
     {% if delete_application_url and not object.retraction_requested_at %}
@@ -180,6 +181,8 @@
     <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>
   </div>
 </form>
+
+{% if object.pk and approval %}{% include "people/_application_panels.html" with person=stored_person %}{% endif %}
 
 {% if object.pk and note_unread %}
   <form method="post" id="note-read-form" action="{{ request.path }}">{% csrf_token %}<input type="hidden" name="shown_note" value="{{ shown.note }}"></form>
