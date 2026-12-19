@@ -44,3 +44,24 @@ def test_a_map_no_tile_could_hold_is_a_note_because_the_list_scrolls_inside_its_
     assert (
         "Map “Finals 2” (8 stretches)" in found[0]["text"] and "scrolls inside" in found[0]["text"]
     )
+
+
+def test_a_stored_review_arrangement_from_before_the_zone_is_repaired_when_read():
+    from rescue.judge import layouts
+
+    old = {
+        "review": {
+            "land": [
+                {"ref": "f:rv_list", "x": 0, "y": 0, "w": 7, "h": 11},
+                {"ref": "f:rv_score", "x": 7, "y": 0, "w": 5, "h": 6},
+                {"ref": "f:rv_sign", "x": 7, "y": 6, "w": 5, "h": 5},
+                {"ref": "b:note", "x": 0, "y": 6, "w": 4, "h": 1},
+            ],
+            "port": [{"ref": "f:rv_sign", "x": 0, "y": 13, "w": 12, "h": 5}],
+        }
+    }
+    fixed = layouts.repair_review(old)["review"]
+    land = {t["ref"]: t for t in fixed["land"]}
+    assert "f:rv_sign" not in land and "f:rv_sign" not in {t["ref"] for t in fixed["port"]}
+    assert land["f:rv_list"]["h"] == 8  # reached below the zone: the default arrangement
+    assert land["f:rv_score"]["h"] == 8 and "b:note" not in land  # the defaults fill the zone

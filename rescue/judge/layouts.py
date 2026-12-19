@@ -100,7 +100,7 @@ def repair_review(layouts: dict) -> dict:
             and t["y"] + t["h"] > tiles.REVIEW_ROWS[device]
             for t in kept
         )
-        if low:
+        if low:  # the defaults fill the zone, so a block tile placed here before goes too
             kept = [
                 {"ref": f"f:{ident}", "x": x, "y": y, "w": w, "h": h}
                 for ident, x, y, w, h in ANCHORS["review"][device]

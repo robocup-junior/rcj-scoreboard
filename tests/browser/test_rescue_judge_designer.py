@@ -425,3 +425,12 @@ def test_a_templates_score_actions_and_what_feeds_them_cannot_be_changed(library
     expect(panel.get_by_role("button", name="Delete node")).to_have_count(
         1
     )  # a screen action stays yours
+
+
+def test_a_selected_review_tile_does_not_pull_the_designer_back_to_the_review_page(designer):
+    designer.get_by_role("button", name="Review and sign").click()
+    tile(designer, "f:rv_list").click()
+    expect(designer.locator("#jd-inspector, .jd-insp").first).to_contain_text("What was scored")
+
+    designer.get_by_role("button", name="Start", exact=True).click()
+    expect(designer.locator('#jd-preview .rj-tile[data-ref="f:st_clock"]')).to_be_visible()
