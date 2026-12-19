@@ -154,7 +154,12 @@ def send_outbound_email(
         # belt-and-braces note). SMTPException/OSError: backend down, DNS
         # failure, connection refused, etc.
         logger.warning("send_outbound_email failed for %s: %s", outbound_email.to_email, exc)
-        outbound_email.record_event("error", status=OutboundEmail.Status.ERROR)
+        try:
+            outbound_email.record_event("error", status=OutboundEmail.Status.ERROR)
+        except OutboundEmail.NotUpdated:
+            # Archiving can delete an enquiry reply during the SMTP call.
+            if outbound_email.kind != OutboundEmail.Kind.ENQUIRY:
+                raise
         if connection is not None:
             connection.close()
             _open_connection(connection)

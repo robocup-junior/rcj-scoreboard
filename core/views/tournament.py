@@ -18,6 +18,7 @@ from core.archive_views import TournamentLockedPostMixin
 from core.calendar.public import page_context, public_data
 from core.calendar.ready_displays import public_choices
 from core.changelog.loader import latest_release
+from core.enquiries.retention import enquiries_to_delete
 from core.forms.schedule_template import ScheduleTemplateForm
 from core.forms.tournament import TournamentCreateForm, TournamentUpdateForm
 from core.mixins import (
@@ -698,6 +699,13 @@ class TournamentArchiveView(CapabilityRequiredMixin, TemplateView):
         ctx["blank_count"] = kept.people
         ctx["draft_count"] = kept.drafts
         ctx["proof_count"] = kept.proofs
+        ctx["archive_enquiries"] = enquiries = list(
+            enquiries_to_delete(self.tournament)
+            .annotate(message_count=Count("messages"))
+            .order_by("-last_message_at", "-id")
+        )
+        ctx["waiting_count"] = sum(e.awaits_staff and not e.is_done for e in enquiries)
+        ctx["mail_count"] = kept.mails
         return ctx
 
     def post(self, request, *args, **kwargs):

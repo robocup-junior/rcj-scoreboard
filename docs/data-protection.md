@@ -9,8 +9,9 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   Decided 2026-12-17: deleting on archive is switched off on the server (`ARCHIVE_DELETES_DATA`,
   off unless set; see `docs/deploy.md`). Archiving makes the tournament read-only and drops its
   queued mail, nothing more. Every archive deletion below (team contacts' Discord and phone,
-  volunteers' details, unsent drafts, proofs of travel, visitors' follow addresses) runs only
-  with the switch on. While it is off, nothing rewrites or deletes an audit log entry either.
+  volunteers' details, their enquiries and the mail sent to them, unsent drafts, proofs of
+  travel, visitors' follow addresses) runs only with the switch on. While it is off, nothing
+  rewrites or deletes an audit log entry either.
   The volunteer form texts still say what archiving deletes, and that promise is kept later:
   with the switch on, "Delete kept data" on an archived tournament's Archive page deletes what
   its archive kept, and the page shows how much that is.
@@ -201,10 +202,13 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     a volunteer is shown with that volunteer, with the note that a sender's address can be
     forged. Only a reply to one of our e-mails (its signed Message-ID) joins an existing
     enquiry.
-  - *How long:* an enquiry linked to a volunteer's application is deleted with it; the others
-    stay until the tournament is deleted. No automatic deletion yet.
-  - *Audit log:* the sender's name, address and subject are masked; the text of a message is
-    never logged.
+  - *How long:* deleting an application deletes its enquiries. With `ARCHIVE_DELETES_DATA`
+    on, archiving also deletes enquiries from volunteers who did not tick "Retain my data".
+    Other enquiries stay until the tournament is deleted.
+  - *Audit log:* the log masks the sender's name, address and subject in field changes. It
+    never records message text. Entries show the subject as their label. When deletion is
+    enabled, deleting an enquiry replaces that label with "[redacted]" on all its entries.
+    With deletion off, the labels stay as they were.
   - *Mailbox access:* the server operator names the tournaments that may use each address in
     `ENQUIRY_MAILBOXES`. Only those tournaments can choose or share the inbox. The password
     stays in the deployment settings. It is not in the database, the audit log or any page.
@@ -244,13 +248,21 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     decisions and comments on the application, the Cvent registration, and the two answers. Match records do not
     change. Archiving also deletes every application draft of the tournament that nobody sent,
     with "Retain my data" ticked or not: a draft was never sent, so its tick was never given.
-    The archive page says how many volunteers it will blank and how many drafts it will
-    delete, and the message after archiving says how many it did. Archiving in the Django
-    admin gives the same counts as a warning after saving. Unarchiving does not bring anything
-    back. Nobody is e-mailed. The activity log records that each field was cleared
-    and who archived (`archive_purge`), never a value before or after: every blanked field is
-    masked there (decided 2026-12-15). Entries written before that date keep what they held
-    (see "Audit log and deleted people" under Open). Those who ticked "Retain my data" keep
+    It also deletes the enquiries linked to a volunteer without "Retain my data", with their
+    messages, and the e-mails sent to that volunteer: the replies to those enquiries and the
+    mail the volunteer mail log lists to the address they applied with or their account's
+    (decided 2026-12-17). An enquiry from a sender who is no volunteer stays, and so does
+    mail to an address that a volunteer with "Retain my data" also uses. The archive page
+    says how many volunteers it will blank, how many drafts and how many e-mails it will
+    delete; it lists the enquiries it will delete (last message, sender, subject, status,
+    number of messages) and marks those still waiting for an answer, which does not stop the
+    archive. The message after archiving says how many it did. Archiving in the Django admin
+    gives the same counts as a warning after saving. Unarchiving does not bring anything back.
+    Nobody is e-mailed. The activity log records that each field was cleared and who archived
+    (`archive_purge`), never a value before or after: every blanked field is masked there
+    (decided 2026-12-15). Entries written before that date keep what they held (see "Audit
+    log and deleted people" under Open). The entries about the deleted enquiries and e-mails
+    stay, with the subject and the address masked. Those who ticked "Retain my data" keep
     everything. Withdrawing that tick after the archive blanks nothing; the volunteer asks the
     organizers, as for any deletion.
   - *The next tournament:* the answers are stored per tournament. A volunteer's first form

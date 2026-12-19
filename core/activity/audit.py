@@ -55,6 +55,7 @@ from core.activity.tags import (
     source_of,
     write_context_of,
 )
+from core.retention_switch import deletes_data
 
 _SCOPES: dict[type[Model], str] = {}
 
@@ -279,13 +280,33 @@ def audit_scope(model: type[Model], *, tournament: str) -> None:
 
 
 def audit_register(
-    model: type[Model], *, tournament: str, unscoped_rows: bool = False, **auditlog_kwargs
+    model: type[Model],
+    *,
+    tournament: str,
+    unscoped_rows: bool = False,
+    mask_label_on_delete: bool = False,
+    **auditlog_kwargs,
 ) -> None:
+    """``mask_label_on_delete``: when a row is deleted, its entries (the delete's too) keep
+    ``REDACTED`` in place of its ``str()``, for a label that is personal data while the row is
+    shown to those who may read it. Not while deleting personal data is switched off
+    (``core.retention_switch``): then no entry is rewritten."""
     audit_scope(model, tournament=tournament)
     if unscoped_rows:
         _UNSCOPED_ROWS.add(model)
     auditlog.register(model, **auditlog_kwargs)
     _log_exact_links(model)
+    if mask_label_on_delete:
+        # Connected after auditlog's own receiver, so the delete's entry exists already.
+        post_delete.connect(_mask_label, sender=model, dispatch_uid=f"audit_mask_label_{model}")
+
+
+def _mask_label(sender, instance, **kwargs) -> None:
+    if not deletes_data():
+        return
+    LogEntry.objects.filter(
+        content_type=ContentType.objects.get_for_model(sender), object_id=instance.pk
+    ).update(object_repr=REDACTED)
 
 
 def audit_register_site(model: type[Model], **auditlog_kwargs) -> None:
