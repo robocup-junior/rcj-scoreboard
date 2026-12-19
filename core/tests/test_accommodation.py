@@ -49,7 +49,7 @@ from core.people.availability import check_window_in_tournament
 from core.people.checklist import checklist
 from core.people.models import Person, PersonAvailability, Role
 from core.people.retention import blank_unretained_people
-from core.people.service import give_role, take_role
+from core.people.service import give_role, permission_role, referee_role, take_role
 from core.scopes import staff_snapshot
 from core.setup.copy_tournament import copy_setup
 from core.setup.todo import tournament_todo
@@ -952,6 +952,20 @@ def test_the_copied_setup_has_the_blocks_and_their_roles_but_no_request(tour):
     assert not AccommodationRequest.objects.filter(person__tournament=target).exists()
     target.refresh_from_db()
     assert not target.accommodation_enabled
+
+
+def test_a_copied_builtin_role_keeps_who_confirms_its_beds(tour):
+    for role in (referee_role(tour), permission_role(tour, "soccer.inspector")):
+        role.beds_loc_only = True
+        role.save(update_fields=["beds_loc_only"])
+    target = TournamentFactory(slug="next")
+    referee, inspector = referee_role(target), permission_role(target, "soccer.inspector")
+
+    copy_setup(tour, target)
+
+    referee.refresh_from_db()
+    inspector.refresh_from_db()
+    assert (referee.beds_loc_only, inspector.beds_loc_only) == (True, True)
 
 
 @pytest.mark.parametrize("model", [Tournament, Role])
