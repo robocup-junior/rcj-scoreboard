@@ -2,8 +2,8 @@
 groups, chips and arrangements) with its links filled, the grid's tables, the rules' side of every input (how it is entered, its fields and limits), the controls, the run
 limit and, for a Line or Maze stage with a map, what the map holds as chips.
 
-``build(stage, run)`` is the one function: ``run`` None draws the designer's preview (the map of the
-stage with the most elements, if it has one); a judge page gets :func:`for_run`, which adds ``run`` and
+``build(stage, run)`` is the one function: ``run`` None draws the designer's preview (on the map the
+designer picked, else the stage's first, if it has one); a judge page gets :func:`for_run`, which adds ``run`` and
 ``page``. Shape::
 
     {"league": "line" | "maze", "entry": bool, "limit": seconds | None,
