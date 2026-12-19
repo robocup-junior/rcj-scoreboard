@@ -95,13 +95,15 @@
     if (fx && fx.set != null) {
       return `${lab}${step(fx.set, bounds, false)}<div class="rj-note">Set to ${fx.set} because the checkpoint was not reached. Switch back to Yes or clear it to change. ${clear()}</div>`;
     }
-    if (fx && fx.done) {
-      return `${lab}${step(n, bounds, false)}<div class="rj-note">Final: the checkpoint was reached. Clear the answer to change it. ${clear()}</div>`;
-    }
     if (fx && fx.atLeast != null) {
       const shown = M.resolveEntry({ ...fx, set: null }, n, bounds);
       const floor = shown <= fx.atLeast;
       return `${lab}${step(shown, { min: floor ? shown : bounds.min, max: bounds.max }, linked)}<div class="rj-note">${floor ? `At least ${fx.atLeast} because the checkpoint was not reached.` : `${shown} is more than the ${fx.atLeast} the checkpoint answer asks for.`} ${clear()}</div>`;
+    }
+    // Closed by an answer and nothing raises or sets the number: it is final. (A No also closes the stretch, but
+    // the at-least rule above says what it scores.)
+    if (fx && fx.done && !fx.add) {
+      return `${lab}${step(n, bounds, false)}<div class="rj-note">Final: the checkpoint was reached. Clear the answer to change it. ${clear()}</div>`;
     }
     const plus = fx && fx.add ? `<div class="rj-note">+${fx.add} from the checkpoint answer</div>` : "";
     return `${lab}${step(n, bounds, linked)}${plus}`;

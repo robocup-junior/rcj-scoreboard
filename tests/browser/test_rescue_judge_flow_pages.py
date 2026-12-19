@@ -252,3 +252,44 @@ def test_the_strip_and_the_question_show_at_once_even_when_the_score_is_slow(pag
         route.continue_()
     page.unroute(preview)
     settled(page)  # the held request is answered before the test ends
+
+
+NO_ON_STRETCH_ONE = {
+    **FRESH,
+    "clock": {"seconds": 100},
+    "inputs": {"in_stretches": {"cp:1": {"lop": 1}}},
+    "controls": {"reached": {"cp:1": False}},
+}
+
+
+def test_a_stretch_answered_no_shows_the_raised_number_on_review(page, judged):
+    """The server scores at least 3 on a stretch answered No (the flow also closes it): Review says 3 and why."""
+    judged.started(NO_ON_STRETCH_ONE)
+    open_page(page, judged, "review")
+    page.get_by_role("button", name="Edit").first.click()
+    stepper = page.locator(
+        ".rj-stepper", has=page.get_by_role("button", name="One more: Lack of progress")
+    ).first
+    expect(stepper.locator(".rj-n")).to_have_text("3")
+    expect(
+        page.get_by_text("At least 3 because the checkpoint was not reached").first
+    ).to_be_visible()
+    expect(page.get_by_text("Final: the checkpoint was reached")).to_have_count(0)
+
+
+def test_scoring_draws_a_closed_stretch_answered_no_as_review_does(page, judged):
+    judged.started(NO_ON_STRETCH_ONE)
+    open_page(page, judged, "scoring")
+    drawn = page.evaluate(
+        """() => {
+          const bundle = JSON.parse(document.getElementById('judge-bundle').textContent);
+          const holder = document.createElement('div');
+          holder.style.width = '1280px';
+          document.body.prepend(holder);
+          const state = { start: { checks: {} }, controls: { reached: { 'cp:1': false } }, inputs: { in_stretches: { 'cp:1': { lop: 1 } } }, round: 'cp:1', ui: {} };
+          const view = RCJJudge.Renderer.create(holder, { bundle, mode: 'judge', state });
+          view.setPage('scoring');
+          return [holder.querySelector('.rj-n').textContent, holder.textContent.includes('Final: the checkpoint was reached'), holder.textContent.includes('At least 3 because')];
+        }"""
+    )
+    assert drawn == ["3", False, True]

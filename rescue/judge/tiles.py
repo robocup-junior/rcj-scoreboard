@@ -61,7 +61,7 @@ FIXED = {
     },
     "sc_runctl": {
         "page": "scoring",
-        "name": "Undo, History, End of run",
+        "name": "Undo, Redo, End of run",
         "why": "Undo names the last change. End of run is the only way to end a run early. Review and sign opens the Review page.",
         "min": [4, 2],
         "max": [12, 3],

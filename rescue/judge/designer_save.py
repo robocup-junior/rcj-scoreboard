@@ -24,6 +24,7 @@ from rescue.judge.models import RescueJudgeScreen
 from rescue.rules import rescore
 from rescue.rules.layout import check as layout_check
 from rescue.rules.layout import model as layout_model
+from rescue.rules.layout import score_rules
 from rescue.rules.models import RescueRuleSet, RescueStageRules, version_hash
 from rescue.rules.service import NoRuleSet, clock_node, rule_set_for
 
@@ -213,6 +214,11 @@ def save(stage, payload: dict) -> Saved:
     if must:
         raise Refused(must[0]["text"] + " Fix it before saving.")
     rules = union_rules(rule_set, stage, _compile(layout, targets, strict=True), stored)
+    if len(rules) > score_rules.MAX_RULES:
+        raise Refused(
+            f"With the other stages' score actions this rule set would have {len(rules)} score "
+            f"rules; at most {score_rules.MAX_RULES}. Remove some score actions."
+        )
     clock_changed = _clock_id(rule_set, row.layout) != _clock_id(rule_set, layout)
     rules_changed = False
     if _rules_only(draft.controls) != _rules_only(stored) or designer_state.bare_rules(
@@ -238,15 +244,15 @@ def save(stage, payload: dict) -> Saved:
 
 
 def _stage_rules(stage, controls: dict) -> list[dict]:
-    """The score rules the stored screen of ``stage`` compiles to (none when it has never been
-    opened or cannot be read: it shows, and so asks for, nothing). A screen older than version 3 gets
+    """The score rules the screen of ``stage`` compiles to: its stored one, or the library
+    template it will get when it has never been opened (none when it cannot be read). A screen older than version 3 gets
     its flows from ``controls``, the rule set's before this save took their rules away."""
     from rescue.judge import flow_rules
 
     row = RescueJudgeScreen.objects.filter(stage=stage).first()
-    if row is None:
-        return []
     try:
+        if row is None:  # never opened: the screen it will get is the library template's
+            row = screen.new_for(stage)
         targets = screen.targets_for(stage)
         targets.controls = controls
         return flow_rules.compile(screen.link(row.layout, targets), targets)

@@ -232,6 +232,26 @@ def test_a_score_action_offers_only_the_scopes_its_target_can_have(designer):
     assert api(page, "a.doc().flows.sc_stretch.nodes.at(-1).scope") == "stretch"
 
 
+def test_a_decimal_in_a_score_actions_number_is_cut_to_a_whole_number_and_the_preview_is_accepted(
+    designer,
+):
+    page = designer
+    panel = flow_tab(page)
+    pick_flow(panel, "Group · Stretch")
+    add_node(panel, "Score action", "+ Add N")
+    number = panel.locator(".fw-insp input[data-f=nf-n]")
+    with page.expect_response(
+        lambda r: r.request.method == "POST" and r.url.rstrip("/").endswith("data")
+    ) as preview:
+        number.fill("2.5")
+    assert api(page, "a.doc().flows.sc_stretch.nodes.at(-1).n") == 2
+    assert preview.value.status == 200, preview.value.text()
+    number.fill("")
+    assert (
+        api(page, "a.doc().flows.sc_stretch.nodes.at(-1).n") == ""
+    )  # incomplete: the server's check names the node
+
+
 EVIL = 'x"><img src=x onerror="window.__xss = 1">'
 
 

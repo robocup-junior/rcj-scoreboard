@@ -434,21 +434,29 @@ def targets_for(stage) -> Targets:
     return Targets.of(rule_set.definition, rule_set.effective_layout(), types)
 
 
+def new_for(stage):
+    """The screen ``stage`` gets on first use, not stored: its library template, linked against its
+    rules (or an empty one when none fits). Raises ``NoRuleSet`` for a stage without rules."""
+    from rescue.judge.models import RescueJudgeScreen
+    from rescue.rules.service import rule_set_for
+
+    template = library.template_for(rule_set_for(stage))
+    row = RescueJudgeScreen(stage=stage)
+    _apply(row, template, targets_for(stage))
+    return row
+
+
 @transaction.atomic
 def for_stage(stage):
     """The stage's :class:`~rescue.judge.models.RescueJudgeScreen`, made from the library template
     that matches its rule set (league type, year, variant) on first use, or empty when none does.
     Raises ``NoRuleSet`` for a stage without rules."""
     from rescue.judge.models import RescueJudgeScreen
-    from rescue.rules.service import rule_set_for
 
     existing = RescueJudgeScreen.objects.filter(stage=stage).select_related("template").first()
     if existing is not None:
         return existing
-    rule_set = rule_set_for(stage)
-    template = library.template_for(rule_set)
-    row = RescueJudgeScreen(stage=stage)
-    _apply(row, template, targets_for(stage))
+    row = new_for(stage)
     if (
         not stage.league.tournament.is_archived
     ):  # an archived tournament is read-only, even to a GET

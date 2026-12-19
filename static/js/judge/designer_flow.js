@@ -228,12 +228,18 @@
       render();
     }
 
+    // The server only takes whole numbers: 2.5 becomes 2; empty or not a number leaves the node incomplete.
+    function wholeNumber(v) {
+      var x = v === "" ? NaN : Number(v);
+      return isFinite(x) ? Math.trunc(x) : "";
+    }
+
     function setField(id, k, v) {
       var n = nodeIn(id), before = n && title(id);
       if (!n || locked(n)) return;
       commit("Change “" + before + "”", function () {
         var c = ctx(), x = F.node(F.ensureFlow(c.doc, cur), id);
-        if (k === "n") x.n = v === "" ? "" : Number(v);
+        if (k === "n") x.n = wholeNumber(v);
         else x[k] = v;
         if (k === "do" || k === "key" || k === "block" || k === "tgt") F.fixNode(c.doc, x, c.data);
         if (k === "key" || k === "block") F.fixConds(c, F.flowOf(c.doc, cur));

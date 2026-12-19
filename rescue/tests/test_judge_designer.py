@@ -129,7 +129,10 @@ def test_a_score_action_in_a_flow_goes_to_the_rule_set_and_asks_for_a_re_score(c
     }
     assert all("/rules/rescore/" in s["url"] for s in resp["rescore"])
     rules.refresh_from_db()
-    assert {r["value"] for r in rules.layout["score_rules"]} == {4}
+    assert {r["value"] for r in rules.layout["score_rules"]} == {
+        3,
+        4,
+    }  # the other stage's template says 3
     assert rules.layout["controls"]["reached"]["when"] == []  # the rules live in the flows now
     assert rules.current_version() != version
     stored = RescueJudgeScreen.objects.get(stage=stage).layout
@@ -450,11 +453,12 @@ def test_stages_on_one_rule_set_keep_each_others_score_rules_whoever_saves(clien
     raise_to(first, 4)
     assert post_json(client, stage, first).json()["scores_changed"] is True
     assert {r["value"] for r in rules.__class__.objects.get(pk=rules.pk).layout["score_rules"]} == {
-        4
-    }
+        3,
+        4,
+    }  # the other stage has not opened its screen: its template's rule stays
 
     second = save_body(opened(client, other))  # the other stage opens: its template says 3
-    assert post_json(client, other, second).json()["scores_changed"] is True
+    assert post_json(client, other, second).json()["scores_changed"] is False  # already counted
     stored = rules.__class__.objects.get(pk=rules.pk).layout["score_rules"]
     # a rule two stages share is one; the stages' different ones are both there
     assert sorted((r["input"], r["value"]) for r in stored) == [
@@ -597,4 +601,34 @@ def test_a_template_whose_score_actions_the_rules_refuse_leaves_the_old_rules_an
     assert {r["value"] for r in rules.layout["score_rules"]} == {4}  # not replaced
     assert "not changed" in messages(resp) or "were not changed" in "".join(
         str(m) for m in resp.context["messages"]
+    )
+
+
+def test_a_stage_that_never_opened_its_screen_keeps_the_rules_its_template_will_give_it(client):
+    stage = _run_stage()
+    other = share_rule_set(stage)
+    body = save_body(opened(client, stage))
+    raise_to(body, 4)
+    post_json(client, stage, body)
+    stored = rule_set_for(stage).layout["score_rules"]
+    assert sorted((r["input"], r["value"]) for r in stored) == [
+        ("in_stretches", 3),
+        ("in_stretches", 4),
+        ("list1", 3),
+        ("list1", 4),
+    ]
+    assert not RescueJudgeScreen.objects.filter(stage=other).exists()  # reading it stored nothing
+
+
+def test_a_save_that_would_give_the_rule_set_too_many_score_rules_is_refused(client, monkeypatch):
+    from rescue.rules.layout import score_rules
+
+    stage = _run_stage()
+    share_rule_set(stage)  # its template makes two rules too, and they differ from ours
+    body = save_body(opened(client, stage))
+    raise_to(body, 4)
+    monkeypatch.setattr(score_rules, "MAX_RULES", 3)  # ours are two; with the other stage's, four
+    resp = post_json(client, stage, body)
+    assert (
+        resp.status_code == 400 and "With the other stages' score actions" in resp.json()["error"]
     )
