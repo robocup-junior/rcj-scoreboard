@@ -75,11 +75,16 @@ def _field_paths(graph: dict, one_per_type: bool):
         yield (key,)
 
 
-def _sweep(graph: dict, one_per_type: bool = False):
-    """The graph with one field replaced by each of ``SWEEP``."""
-    for path in _field_paths(graph, one_per_type):
-        for wrong in SWEEP:
-            yield f"{'.'.join(map(str, path))}={wrong!r}", _put(graph, path, wrong)
+def _cases(graph: dict, one_per_type: bool) -> list:
+    """Every (field path, wrong value) pair ``_sweep`` forges, without copying the graph."""
+    return [(path, wrong) for path in _field_paths(graph, one_per_type) for wrong in SWEEP]
+
+
+def _sweep(graph: dict, one_per_type: bool = False, part: slice = slice(None)):
+    """The graph with one field replaced by each of ``SWEEP``; ``part`` picks a slice of them
+    before any is copied."""
+    for path, wrong in _cases(graph, one_per_type)[part]:
+        yield f"{'.'.join(map(str, path))}={wrong!r}", _put(graph, path, wrong)
 
 
 def _stored(rule_set, graph) -> None:
@@ -155,15 +160,28 @@ def test_a_graph_with_any_field_of_the_wrong_type_is_refused_or_read_without_rai
     assert seen > 100 and refused > 100
 
 
-def test_a_graph_with_any_field_of_the_wrong_type_never_500_in_the_editor(client):
+def test_the_editor_sweep_forges_more_than_100_graphs():
+    """Together the editor shards post more than 100 forgeries, whatever SHARDS is, as the single
+    test they replaced did."""
+    pairs = len(_cases(_seed(), one_per_type=True))
+    assert pairs > 100, (
+        f"the editor sweep forges only {pairs} graphs across all shards, not over 100"
+    )
+
+
+SHARDS = 32
+
+
+@pytest.mark.parametrize("shard", range(SHARDS))
+def test_a_graph_with_any_field_of_the_wrong_type_never_500_in_the_editor(client, shard):
+    """Each shard posts every SHARDS-th forgery, so the sweep spreads over the test workers."""
     _stage, _rule_set, url, _graph = editor(client)
-    sent = 0
-    for label, forged in _sweep(_seed(), one_per_type=True):
+    cases = list(_sweep(_seed(), one_per_type=True, part=slice(shard, None, SHARDS)))
+    assert cases, f"shard {shard} of {SHARDS} got no forgeries: the seed makes fewer than {SHARDS}"
+    for label, forged in cases:
         for action in ("check", "save"):
             resp = post(client, url, forged, action)
             assert resp.status_code in (200, 302, 400), (label, action, resp.status_code)
-            sent += 1
-    assert sent > 200
 
 
 @pytest.mark.parametrize(
