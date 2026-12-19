@@ -210,6 +210,7 @@ def test_the_list_finds_rule_sets_that_scored_runs_in_one_query(client):
             client.get(url)
         return len(ctx)
 
+    client.get(url)  # the first read makes the stage's judge screen
     before = count()
     for i in range(3):
         library.copy_one(other, other.tournament, name=f"Extra {i}")

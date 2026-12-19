@@ -1,0 +1,32 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static %}
+{% comment %}A judge page (Start, Scoring or Review): the page's JavaScript draws everything inside #judge-app from the bundle (rescue.judge.bundle.for_run). The tournament's own heading is left out: the screen has its own header.{% endcomment %}
+{% block page_title %}{% block judge_title %}Judge{% endblock %} · run {{ run.reference }} · {% endblock %}
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <span class="cur">Judge run {{ run.reference }}</span>
+{% endblock %}
+{% block tournament_head %}{% endblock %}
+{% block tournament_content %}
+<link rel="stylesheet" href="{% static 'css/rescue-judge.css' %}">
+<div id="judge-app" class="judge-app" data-page="{{ page }}">
+  <noscript><p class="alert alert-warning">The judge screen needs JavaScript. Turn it on, or ask the organizers to enter the score on the run's edit page.</p></noscript>
+</div>
+{{ bundle|json_script:"judge-bundle" }}
+<script src="{% static 'js/judge/model.js' %}" defer></script>
+<script src="{% static 'js/judge/flow_eval.js' %}" defer></script>
+<script src="{% static 'js/judge/renderer_ui.js' %}" defer></script>
+<script src="{% static 'js/judge/renderer.js' %}" defer></script>
+<script src="{% static 'js/judge/renderer_blocks.js' %}" defer></script>
+<script src="{% static 'js/judge/renderer_start.js' %}" defer></script>
+<script src="{% static 'js/judge/renderer_scoring.js' %}" defer></script>
+<script src="{% static 'js/judge/renderer_review.js' %}" defer></script>
+<script src="{% static 'js/judge/renderer_try.js' %}" defer></script>
+<script src="{% static 'js/judge/map_view.js' %}" defer></script>
+<script src="{% static 'js/judge/map_line.js' %}" defer></script>
+<script src="{% static 'js/judge/map_maze.js' %}" defer></script>
+<script src="{% static 'js/judge/events.js' %}" defer></script>
+<script src="{% static 'js/judge/clock.js' %}" defer></script>
+<script src="{% static 'js/judge/signature_pad.js' %}" defer></script>
+<script src="{% static 'js/judge/app.js' %}" defer></script>
+{% endblock %}

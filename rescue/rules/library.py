@@ -5,10 +5,11 @@ it. Editing either side never touches the other; "Update from library" is the wa
 the frozen version they were scored with.
 """
 
+import functools
 import json
 from pathlib import Path
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 
 from core.rule_graph import check as graph_check
 from core.rule_graph import dryrun
@@ -16,6 +17,7 @@ from core.web.library_copy import library_copy_name
 from rescue.rules.models import RescueRuleSet
 
 BUNDLED = Path(__file__).with_name("library") / "rcj-rule-sets.json"
+BUNDLED_TEMPLATES = Path(__file__).with_name("library") / "rcj-judge-screen-templates.json"
 COPY_FIELDS = ("league_type", "kind", "year", "variant", "notes", "definition", "layout")
 
 
@@ -145,3 +147,107 @@ def used_by(rule_set: RescueRuleSet) -> list[str]:
     """Names of the stages that score with ``rule_set`` (empty: free to delete)."""
     links = rule_set.stage_links.select_related("stage__league")
     return [f"{link.stage.league.abbrev}: {link.stage.name}" for link in links]
+
+
+# --- judge screen templates (the site library of D109, beside the rule sets) ---------------------
+
+
+def bundled_template_names() -> list[str]:
+    """The names the bundled file gives its judge screen templates: a template a site admin makes
+    must not take one."""
+    data = json.loads(BUNDLED_TEMPLATES.read_text(encoding="utf-8"))
+    return [e["name"] for e in data["templates"]]
+
+
+@functools.lru_cache(maxsize=4)
+def _bundled_template_hashes(mtime_ns: int) -> dict[str, str]:
+    """``{name: hash of the canonical layout}`` of the bundled file as it is (read once per version
+    of the file)."""
+    from rescue.judge import screen
+
+    data = json.loads(BUNDLED_TEMPLATES.read_text(encoding="utf-8"))
+    return {e["name"]: screen.layout_hash(e["layout"]) for e in data["templates"]}
+
+
+def newer_bundled_templates() -> list[str]:
+    """The names of the bundled templates whose site library row is missing or no longer has the
+    bundled layout (the app shipped a newer one, or an admin edited the row): what "Load the bundled
+    templates" would add or restore. A row made by an admin under another name is never one."""
+    from rescue.judge import screen
+    from rescue.judge.models import RescueJudgeScreenTemplate
+
+    hashes = _bundled_template_hashes(BUNDLED_TEMPLATES.stat().st_mtime_ns)
+    rows = dict(
+        RescueJudgeScreenTemplate.objects.filter(name__in=hashes).values_list("name", "layout")
+    )
+    stale = []
+    for name, digest in hashes.items():
+        try:
+            same = name in rows and screen.layout_hash(rows[name]) == digest
+        except screen.ScreenFormatError:
+            same = False
+        if not same:
+            stale.append(name)
+    return stale
+
+
+@transaction.atomic
+def load_bundled_templates(only: str = "") -> int:
+    """Add or update the bundled judge screen templates in the site library (matched by name; a row
+    a site admin made under another name is never touched). Returns how many rows were written
+    (``only``: just the one named so). A stage's copy keeps what it has until its page offers
+    "Update available"."""
+    from rescue.judge import screen
+    from rescue.judge.models import RescueJudgeScreenTemplate
+
+    data = json.loads(BUNDLED_TEMPLATES.read_text(encoding="utf-8"))
+    written = 0
+    for entry in data["templates"]:
+        if only and entry["name"] != only:
+            continue
+        layout = screen.read(entry["layout"])
+        fields = {
+            "league_type": entry["league_type"],
+            "year": entry["year"],
+            "variant": entry.get("variant", ""),
+            "notes": entry.get("notes", ""),
+            "layout": layout,
+            "source_hash": screen.layout_hash(layout),
+        }
+        row = RescueJudgeScreenTemplate.objects.filter(name=entry["name"]).first()
+        if row is None:
+            try:
+                with transaction.atomic():  # a savepoint: a concurrent creator may win the name
+                    RescueJudgeScreenTemplate.objects.create(name=entry["name"], **fields)
+                written += 1
+            except IntegrityError:
+                pass  # the other writer's row is the bundled one
+        elif any(getattr(row, f) != v for f, v in fields.items()):
+            for f, v in fields.items():
+                setattr(row, f, v)
+            row.save()
+            written += 1
+    return written
+
+
+def template_for(rule_set: RescueRuleSet):
+    """The judge screen template that matches ``rule_set`` (league type, year, variant), loading the
+    bundled templates when none does yet; None when no template matches."""
+    from rescue.judge.models import RescueJudgeScreenTemplate
+
+    if rule_set.kind != RescueRuleSet.Kind.STANDARD:
+        return None
+    key = (rule_set.league_type, rule_set.year, rule_set.variant)
+    rows = RescueJudgeScreenTemplate.objects.filter(league_type=key[0], year=key[1], variant=key[2])
+    entries = json.loads(BUNDLED_TEMPLATES.read_text(encoding="utf-8"))["templates"]
+    bundled = [
+        e["name"] for e in entries if (e["league_type"], e["year"], e.get("variant", "")) == key
+    ]
+    have = set(
+        RescueJudgeScreenTemplate.objects.filter(name__in=bundled).values_list("name", flat=True)
+    )
+    for name in bundled:
+        if name not in have:  # never rewrites a row a site admin edited
+            load_bundled_templates(only=name)
+    template = rows.filter(name__in=bundled).first() or rows.first()
+    return template

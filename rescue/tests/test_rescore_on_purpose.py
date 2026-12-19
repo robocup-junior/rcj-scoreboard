@@ -154,14 +154,14 @@ def test_no_show_and_runs_without_a_judge_log_are_listed_and_left_alone():
         assert run.score == score and "rescored" not in (run.judge_log or {})
 
 
-def test_a_judge_log_v2_is_re_scored_with_its_signatures_kept():
+def test_a_judge_log_v2_is_re_scored_with_what_only_the_server_wrote_kept():
     stage = rules_stage()
     run = scored_run(stage)
     run.judge_log = {
         "v": 2,
         "inputs": {},
         "clock": {"seconds": 60},
-        "signatures": {"judge": "J. Smith"},
+        "submitted": {"by": 7, "at": "2026-12-17T10:00:00+00:00"},
     }
     run.status = SIGNED
     run.save()
@@ -170,7 +170,7 @@ def test_a_judge_log_v2_is_re_scored_with_its_signatures_kept():
     assert rescore.apply(stage, user=user, reason="r", judged=True, include_signed=True) == 1
     run.refresh_from_db()
     assert run.score == 27
-    assert run.judge_log["signatures"] == {"judge": "J. Smith"}
+    assert run.judge_log["submitted"]["by"] == 7
     assert run.judge_log["earned"]["score"] == 27
     assert [e["after_signing"] for e in run.judge_log["rescored"]] == [True]
 
@@ -184,3 +184,11 @@ def test_the_maps_hook_scores_a_run_against_the_map_it_is_given():
     assert row.new is None or row.new["score"] != run.score
     (kept,) = rescore.plan(stage, judged=True)
     assert kept.new is not None and kept.new["score"] == run.score
+
+
+def test_a_run_being_judged_is_not_re_scored_before_the_judge_submits_it():
+    stage = rules_stage()
+    run = scored_run(stage)
+    run.status = RescueRun.Status.RUNNING
+    run.save()
+    assert rescore.plan(stage, judged=True) == []

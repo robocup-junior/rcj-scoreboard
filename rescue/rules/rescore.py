@@ -31,13 +31,14 @@ from rescue.rules.models import version_hash
 from rescue.rules.service import (
     NoRuleSet,
     RulesCannotScore,
+    clock_input_of,
     compute,
     compute_from_inputs,
     rule_set_for,
     stored_payload,
     unusable_reason,
 )
-from rescue.run_writes import InvalidJudgeLog
+from rescue.run_writes import NO_SHOW_LOG, InvalidJudgeLog
 
 #: The longest reason a host may give for re-scoring.
 REASON_MAX = 500
@@ -66,8 +67,12 @@ class Row:
 
 
 def _runs(stage):
-    runs = RescueRun.objects.filter(stage=stage).select_related("team", "map", "rule_version")
-    return runs.exclude(status__in=RescueRun.UNPLAYED_STATUSES).order_by("start_time", "id")
+    runs = RescueRun.objects.filter(stage=stage).select_related(
+        "team", "map", "round", "rule_version"
+    )
+    # A run being judged (Running) has no result yet: its score stays until the judge submits it.
+    unplayed = (*RescueRun.UNPLAYED_STATUSES, RescueRun.Status.RUNNING)
+    return runs.exclude(status__in=unplayed).order_by("start_time", "id")
 
 
 def stale_count(stage) -> int:
@@ -117,6 +122,7 @@ def plan(stage, *, run_ids=None, judged=False, include_signed=False, maps=None) 
     runs = _runs(stage)
     if run_ids is not None:
         runs = runs.filter(pk__in=run_ids)
+    clock_input = clock_input_of(stage.pk, rule_set.definition)  # once for every run
     rows = []
     for run in runs:
         if run.status == RescueRun.Status.NO_SHOW:
@@ -125,10 +131,15 @@ def plan(stage, *, run_ids=None, judged=False, include_signed=False, maps=None) 
             continue
         log = run.judge_log or {}
         v2 = judge_log.is_v2(log)
-        payload = log if v2 else stored_payload(run)
+        payload = stored_payload(run)
         if payload is None:
             if run.score or run.time_seconds:
-                rows.append(Row(run, None, "No judge log: scored by hand or imported"))
+                why = (
+                    "Judged on a retired judge page: kept"
+                    if log and log != NO_SHOW_LOG
+                    else "No judge log: scored by hand or imported"
+                )
+                rows.append(Row(run, None, why))
             continue
         stale = not (run.rule_version_id and run.rule_version.content_hash == current)
         if not stale and not on_purpose:
@@ -146,9 +157,9 @@ def plan(stage, *, run_ids=None, judged=False, include_signed=False, maps=None) 
             run.map = maps[run.map_id]
         try:
             new = (
-                compute_from_inputs(run, log)
+                compute_from_inputs(run, log, clock_input=clock_input)
                 if v2
-                else compute(run, payload, rule_set.definition, stored=True)
+                else compute(run, payload, rule_set.definition)
             )
         except InvalidJudgeLog:
             rows.append(Row(run, None, "Its judge log no longer fits the map"))

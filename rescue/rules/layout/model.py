@@ -1,6 +1,7 @@
-"""The stored judge-screen layout of a rule set: how each input is entered, controls, pages.
+"""The stored layout of a rule set: how each input is entered, and the controls with their rules.
 
-The score-affecting part (:func:`scoring_part`: how each input is entered and the rules of controls)
+The score-affecting part (:func:`scoring_part`: how each input is entered, the rules of controls and the
+score rules of the judge screen's flows)
 belongs to the rule-set version; the rest is cosmetic. Element types are not part of a layout (spec
 D60, D69): a type names the input it feeds (``link``) and lives in the map that uses it. A rule set
 with no stored layout uses :func:`starter.starter` of its graph.
@@ -40,9 +41,11 @@ def read(data) -> dict:
         raise LayoutFormatError(
             f"The judge screen layout is version {version}; this site reads version {VERSION}."
         )
-    for key, kind in (("inputs", dict), ("controls", dict)):
+    for key, kind in (("inputs", dict), ("controls", dict), ("score_rules", list)):
         if not isinstance(data.get(key, kind()), kind):
-            raise LayoutFormatError(f"The judge screen layout's {key} are malformed.")
+            raise LayoutFormatError(
+                f"The judge screen layout's {key.replace('_', ' ')} are malformed."
+            )
     return canonical(data)
 
 
@@ -54,27 +57,59 @@ def canonical(layout: dict) -> dict:
     out.setdefault("format", FORMAT)
     out.setdefault("version", VERSION)
     out.setdefault("graph_hash", "")
-    for key in ("inputs", "controls", "pages"):
+    out.pop("pages", None)  # the presentation lives in each stage's judge screen (spec D108)
+    for key in ("inputs", "controls"):
         out[key] = dict(out.get(key) or {})
+    out["score_rules"] = list(out.get("score_rules") or [])
     return out
 
 
 def scoring_part(layout: dict) -> dict:
-    """What of ``layout`` the evaluator reads; a change here is a new rule version."""
-    controls = {
-        cid: {
-            "fills": c.get("fills"),  # a fill sets an input from the control: it changes scores
-            "when": [
-                {
-                    "is": rule.get("is"),
-                    "do": [a for a in rule.get("do", []) if a.get("op") != "advance"],
-                }
-                for rule in (c.get("when") or [])
-            ],
-        }
-        for cid, c in (layout.get("controls") or {}).items()
+    """What of ``layout`` the evaluator reads; a change here is a new rule version. A mirror rule of
+    ``when`` (``"mirror": true``, :func:`rescue.judge.flow_rules.mirror_when`) is left out: it copies a
+    score rule. A control that
+    fills nothing, closes nothing and has no rule beyond *advance* scores nothing: it is not here,
+    unless a score rule reads its answer (then its ``per`` is, which says at which row). The
+    ``score_rules`` are here in order (a later set wins) without their ids, and only when there are
+    any, so a layout without them keeps the hash it had."""
+    controls = {}
+    rules = [{k: v for k, v in r.items() if k != "id"} for r in layout.get("score_rules") or []]
+    read = {
+        src["answer"]
+        for rule in rules
+        for src in _sources(rule.get("if"))
+        if isinstance(src, dict) and isinstance(src.get("answer"), str)
     }
-    return {"controls": controls, "inputs": layout.get("inputs", {})}
+    for cid, c in (layout.get("controls") or {}).items():
+        when = [
+            {"is": rule.get("is"), "do": do}
+            for rule in (c.get("when") or [])
+            if not rule.get("mirror")  # the copy of a score rule, which is hashed
+            if (do := [a for a in rule.get("do", []) if a.get("op") != "advance"])
+        ]
+        part = {"fills": c.get("fills"), "closes_later": bool(c.get("closes_later")), "when": when}
+        if cid in read:
+            part["per"] = c.get("per")
+        if part["fills"] or part["closes_later"] or when or cid in read:
+            controls[cid] = part
+    part = {"controls": controls, "inputs": layout.get("inputs", {})}
+    if rules:
+        part["score_rules"] = rules
+    return part
+
+
+def _sources(expr):
+    """Every source dict an expression of a score rule reads."""
+    if not isinstance(expr, dict):
+        return
+    for key in ("is", "isnot", "cmp"):
+        if key in expr:
+            yield expr[key]
+    for key in ("all", "any"):
+        for child in expr.get(key) or ():
+            yield from _sources(child)
+    if "not" in expr:
+        yield from _sources(expr["not"])
 
 
 def effective(graph: dict, stored) -> dict:

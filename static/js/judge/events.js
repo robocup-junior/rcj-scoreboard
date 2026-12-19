@@ -1,0 +1,228 @@
+/*
+ * The judge log of one run, kept as events (spec D10, D117). The state is the judge log v2,
+ * { v: 2, start, clock, inputs, controls, events }, and every change to it is an event
+ *
+ *   { seq, at, label, set: { path, from, to }, review }          one edit, or
+ *   { seq, at, label, sets: [{ path, from, to }, ...], review }  several that belong together
+ *
+ * `to` / `from` null means the key is absent. Undo applies the inverse and appends an event of its
+ * own (`undoes: <seq>`), so the list is the audit trail; events with `system` (the clock, the
+ * start checks, the end of the run) are never undone this way; `server` events come from the server.
+ * Redo applies what the last Undo took back again, as a new event (a new seq; the log only grows). The
+ * redo stack lives in memory only: a reload, an adopted server copy or any new edit empties it.
+ *
+ * Every change is written to sessionStorage at once (a reload loses nothing once the run has
+ * started) and sent with PUT urls.draft within about a second: one request in flight, retries with
+ * a growing wait, and a 409 stops the sending with a plain message. The server's score is not
+ * computed here.
+ *
+ * Browser: window.RCJJudge.Events.create(options).
+ */
+(function (root) {
+  "use strict";
+
+  const J = (root.RCJJudge = root.RCJJudge || {});
+  const M = J.Model;
+
+  const LOG_KEYS = ["start", "clock", "inputs", "controls", "events"];
+  const WAIT = 900;
+  const STOPPED = {
+    locked: "This run is locked. Nothing more can be saved.",
+    captain_signed: "The captain has signed. Remove the captain's signature to change anything.",
+  };
+
+  const lastSeq = (events) => events.reduce((n, e) => Math.max(n, e.seq || 0), 0);
+  const blank = () => ({ v: 2, start: { checks: {}, reasons: {} }, clock: {}, inputs: {}, controls: {}, events: [] });
+
+  function normalise(log) {
+    const out = blank();
+    if (log && log.v === 2) LOG_KEYS.forEach((k) => { if (log[k] != null) out[k] = log[k]; });
+    out.start.checks = out.start.checks || {};
+    out.start.reasons = out.start.reasons || {};
+    return out;
+  }
+
+  const clock = () => new Date();
+  const timeText = (iso) => {
+    const d = iso ? new Date(iso) : clock();
+    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`;
+  };
+
+  function create(opts) {
+    const run = opts.run;
+    const urls = run.urls;
+    const key = `rcj-judge-log:${run.id}`;
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+    // What the tablet remembers against what the server has: the one with more events wins. Not for a
+    // run the server shows as Not started: staff reset it (or nobody has begun), so a copy left from
+    // before the reset is not the judge's work to carry on with and would be sent back, undoing the
+    // reset. Only Start checks tapped offline, before the first save, are lost this way.
+    let start = normalise(run.draft);
+    if (!run.locked) {
+      try {
+        if (run.status === "pending") {
+          root.sessionStorage.removeItem(key);
+        } else {
+          const kept = JSON.parse(root.sessionStorage.getItem(key) || "null");
+          if (kept && kept.v === 2 && lastSeq(kept.events || []) >= lastSeq(start.events)) start = normalise(kept);
+        }
+      } catch (e) { /* no storage, or not ours: the server's copy stands */ }
+    }
+    const state = Object.assign(start, { sync: { state: "saved" } });
+    const aheadOfServer = lastSeq(state.events) > lastSeq(normalise(run.draft).events);
+
+    const log = () => ({ v: 2, start: state.start, clock: state.clock, inputs: state.inputs, controls: state.controls, events: state.events });
+    function remember() {
+      try { root.sessionStorage.setItem(key, JSON.stringify(log())); } catch (e) { /* storage full or off */ }
+    }
+    function setSync(sync) {
+      state.sync = sync;
+      if (opts.onSync) opts.onSync(sync);
+    }
+
+    // --- sending --------------------------------------------------------------------------------
+
+    let dirty = false, inflight = false, timer = null, failures = 0, stopped = false;
+
+    async function send() {
+      if (inflight || stopped) return !dirty;
+      if (!dirty) return true;
+      inflight = true;
+      dirty = false;
+      try {
+        const response = await fetch(urls.draft, {
+          method: "PUT", credentials: "same-origin",
+          headers: { "Content-Type": "application/json", "X-CSRFToken": run.csrf },
+          body: JSON.stringify(log()),
+        });
+        if (response.ok) {
+          const body = await response.json();
+          failures = 0;
+          if (!dirty) setSync({ state: "saved", at: timeText(body.saved_at) });
+        } else if (response.status >= 400 && response.status < 500) {
+          const body = await response.json().catch(() => ({}));
+          stopped = true;
+          setSync({ state: "stopped", message: STOPPED[body.error] || body.message || "This run can no longer be saved." });
+        } else {
+          throw new Error(`server ${response.status}`);
+        }
+      } catch (e) {
+        dirty = true;
+        failures += 1;
+        setSync({ state: "pending" });
+        timer = setTimeout(send, Math.min(15000, 1000 * 2 ** (failures - 1)));
+        return false;
+      } finally {
+        inflight = false;
+      }
+      if (dirty && !stopped) schedule(0);
+      return !dirty && !stopped;
+    }
+
+    function schedule(wait) {
+      if (stopped) return;
+      dirty = true;
+      clearTimeout(timer);
+      timer = setTimeout(send, wait);
+      if (state.sync.state !== "pending") setSync({ state: "pending" });
+    }
+
+    // Sends now and says whether the server has everything (a page change or a Submit waits for it).
+    async function flush() {
+      clearTimeout(timer);
+      while (inflight) await sleep(50);
+      if (stopped) return false;
+      return send();
+    }
+
+    // --- changing -------------------------------------------------------------------------------
+
+    function nextEvent(label, flags) {
+      return Object.assign({ seq: lastSeq(state.events) + 1, at: opts.nowMs(), label }, flags);
+    }
+
+    // What Undo took back, newest last: { label, edits: [{ path, to }] } to apply again.
+    const redoStack = [];
+
+    // change: { label, edits: [{ path, to }] }; flags: { review, system }. Returns the event. Any edit
+    // the score reads is new work, so the redo stack goes (the clock and the checks do not touch it).
+    function apply(change, flags) {
+      if (!(flags && flags.system)) redoStack.length = 0;
+      return write(change, flags);
+    }
+
+    function write(change, flags) {
+      const sets = change.edits.map(({ path, to }) => {
+        const from = M.copy(M.get(state, path));
+        M.set(state, path, to);
+        return { path, from: from === undefined ? null : from, to: to === undefined ? null : M.copy(to) };
+      });
+      const event = nextEvent(change.label, flags);
+      if (sets.length === 1) event.set = sets[0];
+      else event.sets = sets;
+      state.events.push(event);
+      remember();
+      schedule(WAIT);
+      return event;
+    }
+
+    // An entry in the trail that changes nothing the score reads (or that was already applied).
+    function note(label, flags) {
+      const event = nextEvent(label, Object.assign({ system: true }, flags));
+      state.events.push(event);
+      remember();
+      schedule(WAIT);
+      return event;
+    }
+
+    const editsOf = (e) => e.sets || (e.set ? [e.set] : []);
+    const undone = () => new Set(state.events.filter((e) => e.undoes).map((e) => e.undoes));
+
+    function lastUndoable() {
+      const gone = undone();
+      for (let i = state.events.length - 1; i >= 0; i--) {
+        const e = state.events[i];
+        if (e.system || e.server || e.review || e.undoes || gone.has(e.seq) || !editsOf(e).length) continue;
+        return e;
+      }
+      return null;
+    }
+
+    function undo() {
+      const e = lastUndoable();
+      if (!e) return null;
+      const edits = editsOf(e).slice().reverse().map((x) => ({ path: x.path, to: x.from }));
+      redoStack.push({ label: e.label, edits: editsOf(e).map((x) => ({ path: x.path, to: x.to })) });
+      return write({ label: `Undid: ${e.label}`, edits }, { undoes: e.seq });
+    }
+
+    const redoLabel = () => (redoStack.length ? redoStack[redoStack.length - 1].label : null);
+
+    function redo() {
+      const next = redoStack.pop();
+      return next ? write(next) : null;
+    }
+
+    // The server's copy of the log (after it added an event of its own): carry on from it.
+    function adopt(draft) {
+      const next = normalise(draft);
+      LOG_KEYS.forEach((k) => { state[k] = next[k]; });
+      redoStack.length = 0;
+      remember();
+    }
+
+    // The run is over (Submit, No show): the tablet's copy must not come back if staff reset it.
+    function forget() {
+      stopped = true;
+      clearTimeout(timer);
+      try { root.sessionStorage.removeItem(key); } catch (e) { /* storage off */ }
+    }
+
+    // A tablet that kept entries the server never got (a reload while offline) sends them now.
+    if (aheadOfServer) schedule(0);
+    return { state, log, apply, note, undo, redo, redoLabel, lastUndoable, adopt, flush, forget, stopped: () => stopped };
+  }
+
+  J.Events = { create, lastSeq };
+})(window);

@@ -4,7 +4,8 @@
 the map holds succeeded: every element passage, victim and checkpoint is done, nothing lacks
 progress, the exit bonus is reached, every victim of the map is rescued. :func:`maximum_score` runs
 it through :func:`rescue.judge.values.build_values` and the rule graph's evaluator, the code a judge's
-run goes through, so the builder's number and the judge screen's "tick everything" cannot differ.
+run goes through, so the builder's number is the one a judge's perfect run would earn. Only the map
+builder uses it: the judge page has no "tick everything" any more (D125).
 A Line map's hazards come from its route (:mod:`rescue.maps.line_route`): once per direction.
 
 Calls the number rests on:
@@ -99,7 +100,6 @@ def perfect_inputs(layout: dict, graph: dict, doc: dict | None, *, entry: bool =
         "inputs": inputs,
         "controls": {},
         "events": [],
-        "signatures": {},
     }
 
 

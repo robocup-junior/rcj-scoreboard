@@ -14,7 +14,6 @@ from core.tests.factories import (
 from rescue.constants import (
     RESCUE_APP_LABEL,
     RESCUE_STAGE_TYPE_LINE,
-    RESCUE_STAGE_TYPE_MAZE,
     RESCUE_STAGE_TYPE_SIMULATION,
 )
 from rescue.elements.seeds import seed_types
@@ -23,17 +22,15 @@ from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
 from rescue.tests.line_map_helpers import line_doc
 from tests.helpers import give_permission
 
-JUDGE_URLS = {
-    RESCUE_STAGE_TYPE_LINE: "rescue:stage_run_judge_line",
-    RESCUE_STAGE_TYPE_MAZE: "rescue:stage_run_judge_maze",
-    RESCUE_STAGE_TYPE_SIMULATION: "rescue:stage_run_judge_simulation",
-}
+#: The typed judge page of a Simulation run (Line and Maze runs have the Start, Scoring and Review
+#: pages of ``rescue.judge``).
+JUDGE_URLS = {RESCUE_STAGE_TYPE_SIMULATION: "rescue:stage_run_judge_simulation"}
 
 
 def _judge_url(stage, run):
-    """The judge screen of ``run`` for its stage's type."""
+    """The typed judge page of a Simulation run, the Start page of a Line or Maze run."""
     return reverse(
-        JUDGE_URLS[stage.stage_type],
+        JUDGE_URLS.get(stage.stage_type, "rescue:stage_run_judge_start"),
         kwargs={
             "slug": stage.league.tournament.slug,
             "abbrev": stage.league.abbrev,

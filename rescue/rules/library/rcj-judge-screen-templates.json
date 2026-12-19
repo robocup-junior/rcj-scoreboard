@@ -1,0 +1,741 @@
+{
+  "templates": [
+    {
+      "name": "Rescue Line 2026",
+      "league_type": "line",
+      "year": 2026,
+      "variant": "",
+      "notes": "Hazards on the map, Lack of progress and Checkpoint reached on every stretch, the victims and the exit bonus on the last one.",
+      "layout": {
+        "format": "rcj-judge-screen",
+        "version": 3,
+        "blocks": [
+          {
+            "id": "in_stretches.lop",
+            "kind": "counter",
+            "label": "Lack of progress",
+            "enter": "stepper",
+            "link": null,
+            "show_points": true
+          },
+          {
+            "id": "reached",
+            "kind": "yesno",
+            "label": "Checkpoint reached",
+            "enter": "buttons",
+            "link": null
+          },
+          {
+            "id": "in_order",
+            "kind": "list",
+            "label": "Victims in the order rescued",
+            "enter": "list",
+            "link": null
+          },
+          {
+            "id": "in_exit",
+            "kind": "checkbox",
+            "label": "Exit bonus reached",
+            "enter": "checkbox",
+            "link": null
+          }
+        ],
+        "groups": [
+          {
+            "id": "sc_stretch",
+            "label": "Stretch",
+            "members": [
+              "in_stretches.lop",
+              "reached"
+            ]
+          },
+          {
+            "id": "sc_last",
+            "label": "Evacuation zone",
+            "members": [
+              "in_order",
+              "in_exit"
+            ]
+          }
+        ],
+        "chips": [
+          {
+            "id": "in_gap",
+            "label": "Gap",
+            "link": null
+          },
+          {
+            "id": "speedbump",
+            "label": "Speed bump",
+            "link": null
+          },
+          {
+            "id": "in_intersection",
+            "label": "Intersection",
+            "link": null
+          },
+          {
+            "id": "ramp",
+            "label": "Ramp",
+            "link": null
+          },
+          {
+            "id": "obstacle",
+            "label": "Obstacle",
+            "link": null
+          },
+          {
+            "id": "seesaw",
+            "label": "Seesaw",
+            "link": null
+          }
+        ],
+        "flows": {
+          "run": {
+            "nodes": [
+              {"id": "r1", "type": "loop", "x": 10, "y": 40, "over": "stretches", "until": "end"},
+              {"id": "r2", "type": "act", "x": 245, "y": 40, "do": "show", "tgt": "g:sc_stretch"},
+              {"id": "r3", "type": "src", "x": 10, "y": 250, "key": "m_zone"},
+              {"id": "r4", "type": "cond", "x": 245, "y": 250, "op": "is", "val": "yes"},
+              {"id": "r5", "type": "act", "x": 480, "y": 250, "do": "show", "tgt": "g:sc_last"}
+            ],
+            "links": [
+              {"from": "r1", "to": "r2"},
+              {"from": "r3", "to": "r4"},
+              {"from": "r4", "to": "r5"}
+            ]
+          },
+          "sc_stretch": {
+            "nodes": [
+              {"id": "n1", "type": "src", "x": 10, "y": 120, "key": "answer", "block": "reached"},
+              {"id": "n2", "type": "cond", "x": 245, "y": 20, "op": "is", "val": "yes"},
+              {"id": "n3", "type": "cond", "x": 245, "y": 230, "op": "is", "val": "no"},
+              {"id": "n4", "type": "act", "x": 480, "y": 20, "do": "advance", "tgt": null},
+              {"id": "n5", "type": "act", "x": 480, "y": 210, "do": "raise", "tgt": "b:in_stretches.lop", "scope": "stretch", "n": 3},
+              {"id": "n6", "type": "act", "x": 480, "y": 380, "do": "advance", "tgt": null}
+            ],
+            "links": [
+              {"from": "n1", "to": "n2"},
+              {"from": "n1", "to": "n3"},
+              {"from": "n2", "to": "n4"},
+              {"from": "n3", "to": "n5"},
+              {"from": "n3", "to": "n6"}
+            ]
+          },
+          "sc_last": {
+            "nodes": [],
+            "links": []
+          }
+        },
+        "layouts": {
+          "start": {
+            "land": [
+              {"ref": "f:st_checks", "x": 0, "y": 0, "w": 8, "h": 8},
+              {"ref": "f:st_clock", "x": 8, "y": 0, "w": 4, "h": 3},
+              {"ref": "f:st_actions", "x": 8, "y": 3, "w": 4, "h": 3}
+            ],
+            "port": [
+              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 6, "h": 3},
+              {"ref": "f:st_actions", "x": 6, "y": 0, "w": 6, "h": 3},
+              {"ref": "f:st_checks", "x": 0, "y": 3, "w": 12, "h": 8}
+            ],
+            "phone": [
+              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 12, "h": 3},
+              {"ref": "f:st_actions", "x": 0, "y": 3, "w": 12, "h": 3},
+              {"ref": "f:st_checks", "x": 0, "y": 6, "w": 12, "h": 10}
+            ]
+          },
+          "scoring": {
+            "land": [
+              {"ref": "f:sc_map", "x": 0, "y": 0, "w": 8, "h": 7},
+              {"ref": "f:sc_clock", "x": 8, "y": 0, "w": 4, "h": 2},
+              {"ref": "g:sc_stretch", "x": 8, "y": 2, "w": 4, "h": 5},
+              {"ref": "f:sc_runctl", "x": 0, "y": 7, "w": 8, "h": 2},
+              {"ref": "g:sc_last", "x": 8, "y": 7, "w": 4, "h": 4}
+            ],
+            "port": [
+              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 6, "h": 2},
+              {"ref": "f:sc_runctl", "x": 6, "y": 0, "w": 6, "h": 2},
+              {"ref": "f:sc_map", "x": 0, "y": 2, "w": 12, "h": 7},
+              {"ref": "g:sc_stretch", "x": 0, "y": 9, "w": 6, "h": 5},
+              {"ref": "g:sc_last", "x": 6, "y": 9, "w": 6, "h": 4}
+            ],
+            "phone": [
+              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 12, "h": 2},
+              {"ref": "f:sc_map", "x": 0, "y": 2, "w": 12, "h": 6},
+              {"ref": "f:sc_runctl", "x": 0, "y": 8, "w": 12, "h": 3},
+              {"ref": "g:sc_stretch", "x": 0, "y": 11, "w": 12, "h": 5},
+              {"ref": "g:sc_last", "x": 0, "y": 16, "w": 12, "h": 4}
+            ]
+          },
+          "review": {
+            "land": [
+              {"ref": "f:rv_list", "x": 0, "y": 0, "w": 8, "h": 8},
+              {"ref": "f:rv_score", "x": 8, "y": 0, "w": 4, "h": 8}
+            ],
+            "port": [
+              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 4},
+              {"ref": "f:rv_list", "x": 0, "y": 4, "w": 12, "h": 10}
+            ],
+            "phone": [
+              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 6},
+              {"ref": "f:rv_list", "x": 0, "y": 6, "w": 12, "h": 10}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "Rescue Line Entry 2026",
+      "league_type": "line",
+      "year": 2026,
+      "variant": "entry",
+      "notes": "As Line 2026; Checkpoint reached fills the rules' own field.",
+      "layout": {
+        "format": "rcj-judge-screen",
+        "version": 3,
+        "blocks": [
+          {
+            "id": "in_stretches.lop",
+            "kind": "counter",
+            "label": "Lack of progress",
+            "enter": "stepper",
+            "link": null,
+            "show_points": true
+          },
+          {
+            "id": "reached",
+            "kind": "yesno",
+            "label": "Checkpoint reached",
+            "enter": "buttons",
+            "link": null
+          },
+          {
+            "id": "in_order",
+            "kind": "list",
+            "label": "Victims in the order rescued",
+            "enter": "list",
+            "link": null
+          },
+          {
+            "id": "in_exit",
+            "kind": "checkbox",
+            "label": "Exit bonus reached",
+            "enter": "checkbox",
+            "link": null
+          }
+        ],
+        "groups": [
+          {
+            "id": "sc_stretch",
+            "label": "Stretch",
+            "members": [
+              "in_stretches.lop",
+              "reached"
+            ]
+          },
+          {
+            "id": "sc_last",
+            "label": "Evacuation zone",
+            "members": [
+              "in_order",
+              "in_exit"
+            ]
+          }
+        ],
+        "chips": [
+          {
+            "id": "in_gap",
+            "label": "Gap",
+            "link": null
+          },
+          {
+            "id": "speedbump",
+            "label": "Speed bump",
+            "link": null
+          },
+          {
+            "id": "in_intersection",
+            "label": "Intersection",
+            "link": null
+          },
+          {
+            "id": "ramp",
+            "label": "Ramp",
+            "link": null
+          },
+          {
+            "id": "obstacle",
+            "label": "Obstacle",
+            "link": null
+          },
+          {
+            "id": "seesaw",
+            "label": "Seesaw",
+            "link": null
+          }
+        ],
+        "flows": {
+          "run": {
+            "nodes": [
+              {"id": "r1", "type": "loop", "x": 10, "y": 40, "over": "stretches", "until": "end"},
+              {"id": "r2", "type": "act", "x": 245, "y": 40, "do": "show", "tgt": "g:sc_stretch"},
+              {"id": "r3", "type": "src", "x": 10, "y": 250, "key": "m_zone"},
+              {"id": "r4", "type": "cond", "x": 245, "y": 250, "op": "is", "val": "yes"},
+              {"id": "r5", "type": "act", "x": 480, "y": 250, "do": "show", "tgt": "g:sc_last"}
+            ],
+            "links": [
+              {"from": "r1", "to": "r2"},
+              {"from": "r3", "to": "r4"},
+              {"from": "r4", "to": "r5"}
+            ]
+          },
+          "sc_stretch": {
+            "nodes": [
+              {"id": "n1", "type": "src", "x": 10, "y": 120, "key": "answer", "block": "reached"},
+              {"id": "n2", "type": "cond", "x": 245, "y": 20, "op": "is", "val": "yes"},
+              {"id": "n3", "type": "cond", "x": 245, "y": 230, "op": "is", "val": "no"},
+              {"id": "n4", "type": "act", "x": 480, "y": 20, "do": "advance", "tgt": null},
+              {"id": "n6", "type": "act", "x": 480, "y": 330, "do": "advance", "tgt": null}
+            ],
+            "links": [
+              {"from": "n1", "to": "n2"},
+              {"from": "n1", "to": "n3"},
+              {"from": "n2", "to": "n4"},
+              {"from": "n3", "to": "n6"}
+            ]
+          },
+          "sc_last": {
+            "nodes": [],
+            "links": []
+          }
+        },
+        "layouts": {
+          "start": {
+            "land": [
+              {"ref": "f:st_checks", "x": 0, "y": 0, "w": 8, "h": 8},
+              {"ref": "f:st_clock", "x": 8, "y": 0, "w": 4, "h": 3},
+              {"ref": "f:st_actions", "x": 8, "y": 3, "w": 4, "h": 3}
+            ],
+            "port": [
+              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 6, "h": 3},
+              {"ref": "f:st_actions", "x": 6, "y": 0, "w": 6, "h": 3},
+              {"ref": "f:st_checks", "x": 0, "y": 3, "w": 12, "h": 8}
+            ],
+            "phone": [
+              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 12, "h": 3},
+              {"ref": "f:st_actions", "x": 0, "y": 3, "w": 12, "h": 3},
+              {"ref": "f:st_checks", "x": 0, "y": 6, "w": 12, "h": 10}
+            ]
+          },
+          "scoring": {
+            "land": [
+              {"ref": "f:sc_map", "x": 0, "y": 0, "w": 8, "h": 7},
+              {"ref": "f:sc_clock", "x": 8, "y": 0, "w": 4, "h": 2},
+              {"ref": "g:sc_stretch", "x": 8, "y": 2, "w": 4, "h": 5},
+              {"ref": "f:sc_runctl", "x": 0, "y": 7, "w": 8, "h": 2},
+              {"ref": "g:sc_last", "x": 8, "y": 7, "w": 4, "h": 4}
+            ],
+            "port": [
+              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 6, "h": 2},
+              {"ref": "f:sc_runctl", "x": 6, "y": 0, "w": 6, "h": 2},
+              {"ref": "f:sc_map", "x": 0, "y": 2, "w": 12, "h": 7},
+              {"ref": "g:sc_stretch", "x": 0, "y": 9, "w": 6, "h": 5},
+              {"ref": "g:sc_last", "x": 6, "y": 9, "w": 6, "h": 4}
+            ],
+            "phone": [
+              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 12, "h": 2},
+              {"ref": "f:sc_map", "x": 0, "y": 2, "w": 12, "h": 6},
+              {"ref": "f:sc_runctl", "x": 0, "y": 8, "w": 12, "h": 3},
+              {"ref": "g:sc_stretch", "x": 0, "y": 11, "w": 12, "h": 5},
+              {"ref": "g:sc_last", "x": 0, "y": 16, "w": 12, "h": 4}
+            ]
+          },
+          "review": {
+            "land": [
+              {"ref": "f:rv_list", "x": 0, "y": 0, "w": 8, "h": 8},
+              {"ref": "f:rv_score", "x": 8, "y": 0, "w": 4, "h": 8}
+            ],
+            "port": [
+              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 4},
+              {"ref": "f:rv_list", "x": 0, "y": 4, "w": 12, "h": 10}
+            ],
+            "phone": [
+              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 6},
+              {"ref": "f:rv_list", "x": 0, "y": 6, "w": 12, "h": 10}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "Rescue Maze 2026",
+      "league_type": "maze",
+      "year": 2026,
+      "variant": "",
+      "notes": "Checkpoints, ramps, stairs, blue tiles and the letter victims on the map; Lack of progress, misidentified victims and the exit bonus in the panel.",
+      "layout": {
+        "format": "rcj-judge-screen",
+        "version": 3,
+        "blocks": [
+          {
+            "id": "in_lop",
+            "kind": "counter",
+            "label": "Lack of progress",
+            "enter": "stepper",
+            "link": null
+          },
+          {
+            "id": "in_misid",
+            "kind": "counter",
+            "label": "Misidentified victims",
+            "enter": "stepper",
+            "link": null
+          },
+          {
+            "id": "in_exit",
+            "kind": "checkbox",
+            "label": "Exit bonus reached",
+            "enter": "checkbox",
+            "link": null
+          },
+          {
+            "id": "in_blue.visits",
+            "kind": "counter",
+            "label": "Blue tile visits",
+            "enter": "stepper",
+            "link": null,
+            "start_hidden": true
+          }
+        ],
+        "groups": [
+          {
+            "id": "sc_run",
+            "label": "Run",
+            "members": [
+              "in_lop",
+              "in_misid",
+              "in_exit"
+            ]
+          },
+          {
+            "id": "sc_tile",
+            "label": "Tile",
+            "members": [
+              "in_blue.visits"
+            ]
+          }
+        ],
+        "chips": [
+          {
+            "id": "checkpoint",
+            "label": "Checkpoint",
+            "link": null
+          },
+          {
+            "id": "speedbump",
+            "label": "Speed bump",
+            "link": null
+          },
+          {
+            "id": "ramp",
+            "label": "Ramp",
+            "link": null
+          },
+          {
+            "id": "stair",
+            "label": "Stair",
+            "link": null
+          },
+          {
+            "id": "blue",
+            "label": "Blue tile",
+            "link": null
+          },
+          {
+            "id": "phi",
+            "label": "PHI victim",
+            "link": null
+          },
+          {
+            "id": "psi",
+            "label": "PSI victim",
+            "link": null
+          },
+          {
+            "id": "omega",
+            "label": "OMEGA victim",
+            "link": null
+          }
+        ],
+        "flows": {
+          "run": {
+            "nodes": [
+              {"id": "r1", "type": "loop", "x": 10, "y": 30, "over": "once", "until": "sign"},
+              {"id": "r2", "type": "act", "x": 245, "y": 30, "do": "show", "tgt": "g:sc_run"},
+              {"id": "r3", "type": "loop", "x": 10, "y": 220, "over": "tiles", "until": "end"},
+              {"id": "r4", "type": "act", "x": 245, "y": 220, "do": "show", "tgt": "g:sc_tile"}
+            ],
+            "links": [
+              {"from": "r1", "to": "r2"},
+              {"from": "r3", "to": "r4"}
+            ]
+          },
+          "sc_run": {
+            "nodes": [],
+            "links": []
+          },
+          "sc_tile": {
+            "nodes": [
+              {"id": "t1", "type": "src", "x": 10, "y": 90, "key": "m_kind"},
+              {"id": "t2", "type": "cond", "x": 245, "y": 90, "op": "is", "val": "blue"},
+              {"id": "t3", "type": "act", "x": 480, "y": 90, "do": "show", "tgt": "b:in_blue.visits"}
+            ],
+            "links": [
+              {"from": "t1", "to": "t2"},
+              {"from": "t2", "to": "t3"}
+            ]
+          }
+        },
+        "layouts": {
+          "start": {
+            "land": [
+              {"ref": "f:st_checks", "x": 0, "y": 0, "w": 8, "h": 8},
+              {"ref": "f:st_clock", "x": 8, "y": 0, "w": 4, "h": 3},
+              {"ref": "f:st_actions", "x": 8, "y": 3, "w": 4, "h": 3}
+            ],
+            "port": [
+              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 6, "h": 3},
+              {"ref": "f:st_actions", "x": 6, "y": 0, "w": 6, "h": 3},
+              {"ref": "f:st_checks", "x": 0, "y": 3, "w": 12, "h": 8}
+            ],
+            "phone": [
+              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 12, "h": 3},
+              {"ref": "f:st_actions", "x": 0, "y": 3, "w": 12, "h": 3},
+              {"ref": "f:st_checks", "x": 0, "y": 6, "w": 12, "h": 10}
+            ]
+          },
+          "scoring": {
+            "land": [
+              {"ref": "f:sc_map", "x": 0, "y": 0, "w": 8, "h": 7},
+              {"ref": "f:sc_clock", "x": 8, "y": 0, "w": 4, "h": 2},
+              {"ref": "g:sc_run", "x": 8, "y": 2, "w": 4, "h": 5},
+              {"ref": "f:sc_runctl", "x": 0, "y": 7, "w": 8, "h": 2},
+              {"ref": "g:sc_tile", "x": 8, "y": 7, "w": 4, "h": 3}
+            ],
+            "port": [
+              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 6, "h": 2},
+              {"ref": "f:sc_runctl", "x": 6, "y": 0, "w": 6, "h": 2},
+              {"ref": "f:sc_map", "x": 0, "y": 2, "w": 12, "h": 7},
+              {"ref": "g:sc_run", "x": 0, "y": 9, "w": 6, "h": 5},
+              {"ref": "g:sc_tile", "x": 6, "y": 9, "w": 6, "h": 3}
+            ],
+            "phone": [
+              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 12, "h": 2},
+              {"ref": "f:sc_map", "x": 0, "y": 2, "w": 12, "h": 6},
+              {"ref": "f:sc_runctl", "x": 0, "y": 8, "w": 12, "h": 3},
+              {"ref": "g:sc_run", "x": 0, "y": 11, "w": 12, "h": 5},
+              {"ref": "g:sc_tile", "x": 0, "y": 16, "w": 12, "h": 3}
+            ]
+          },
+          "review": {
+            "land": [
+              {"ref": "f:rv_list", "x": 0, "y": 0, "w": 8, "h": 8},
+              {"ref": "f:rv_score", "x": 8, "y": 0, "w": 4, "h": 8}
+            ],
+            "port": [
+              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 4},
+              {"ref": "f:rv_list", "x": 0, "y": 4, "w": 12, "h": 10}
+            ],
+            "phone": [
+              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 6},
+              {"ref": "f:rv_list", "x": 0, "y": 6, "w": 12, "h": 10}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "Rescue Maze 2027",
+      "league_type": "maze",
+      "year": 2027,
+      "variant": "",
+      "notes": "As Maze 2026 with the smiley and cognitive victims.",
+      "layout": {
+        "format": "rcj-judge-screen",
+        "version": 3,
+        "blocks": [
+          {
+            "id": "in_lop",
+            "kind": "counter",
+            "label": "Lack of progress",
+            "enter": "stepper",
+            "link": null
+          },
+          {
+            "id": "in_misid",
+            "kind": "counter",
+            "label": "Misidentified victims",
+            "enter": "stepper",
+            "link": null
+          },
+          {
+            "id": "in_exit",
+            "kind": "checkbox",
+            "label": "Exit bonus reached",
+            "enter": "checkbox",
+            "link": null
+          },
+          {
+            "id": "in_blue.visits",
+            "kind": "counter",
+            "label": "Blue tile visits",
+            "enter": "stepper",
+            "link": null,
+            "start_hidden": true
+          }
+        ],
+        "groups": [
+          {
+            "id": "sc_run",
+            "label": "Run",
+            "members": [
+              "in_lop",
+              "in_misid",
+              "in_exit"
+            ]
+          },
+          {
+            "id": "sc_tile",
+            "label": "Tile",
+            "members": [
+              "in_blue.visits"
+            ]
+          }
+        ],
+        "chips": [
+          {
+            "id": "checkpoint",
+            "label": "Checkpoint",
+            "link": null
+          },
+          {
+            "id": "speedbump",
+            "label": "Speed bump",
+            "link": null
+          },
+          {
+            "id": "ramp",
+            "label": "Ramp",
+            "link": null
+          },
+          {
+            "id": "stair",
+            "label": "Stair",
+            "link": null
+          },
+          {
+            "id": "blue",
+            "label": "Blue tile",
+            "link": null
+          },
+          {
+            "id": "smiley",
+            "label": "Smiley victim",
+            "link": null
+          },
+          {
+            "id": "cognitive",
+            "label": "Cognitive target",
+            "link": null
+          }
+        ],
+        "flows": {
+          "run": {
+            "nodes": [
+              {"id": "r1", "type": "loop", "x": 10, "y": 30, "over": "once", "until": "sign"},
+              {"id": "r2", "type": "act", "x": 245, "y": 30, "do": "show", "tgt": "g:sc_run"},
+              {"id": "r3", "type": "loop", "x": 10, "y": 220, "over": "tiles", "until": "end"},
+              {"id": "r4", "type": "act", "x": 245, "y": 220, "do": "show", "tgt": "g:sc_tile"}
+            ],
+            "links": [
+              {"from": "r1", "to": "r2"},
+              {"from": "r3", "to": "r4"}
+            ]
+          },
+          "sc_run": {
+            "nodes": [],
+            "links": []
+          },
+          "sc_tile": {
+            "nodes": [
+              {"id": "t1", "type": "src", "x": 10, "y": 90, "key": "m_kind"},
+              {"id": "t2", "type": "cond", "x": 245, "y": 90, "op": "is", "val": "blue"},
+              {"id": "t3", "type": "act", "x": 480, "y": 90, "do": "show", "tgt": "b:in_blue.visits"}
+            ],
+            "links": [
+              {"from": "t1", "to": "t2"},
+              {"from": "t2", "to": "t3"}
+            ]
+          }
+        },
+        "layouts": {
+          "start": {
+            "land": [
+              {"ref": "f:st_checks", "x": 0, "y": 0, "w": 8, "h": 8},
+              {"ref": "f:st_clock", "x": 8, "y": 0, "w": 4, "h": 3},
+              {"ref": "f:st_actions", "x": 8, "y": 3, "w": 4, "h": 3}
+            ],
+            "port": [
+              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 6, "h": 3},
+              {"ref": "f:st_actions", "x": 6, "y": 0, "w": 6, "h": 3},
+              {"ref": "f:st_checks", "x": 0, "y": 3, "w": 12, "h": 8}
+            ],
+            "phone": [
+              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 12, "h": 3},
+              {"ref": "f:st_actions", "x": 0, "y": 3, "w": 12, "h": 3},
+              {"ref": "f:st_checks", "x": 0, "y": 6, "w": 12, "h": 10}
+            ]
+          },
+          "scoring": {
+            "land": [
+              {"ref": "f:sc_map", "x": 0, "y": 0, "w": 8, "h": 7},
+              {"ref": "f:sc_clock", "x": 8, "y": 0, "w": 4, "h": 2},
+              {"ref": "g:sc_run", "x": 8, "y": 2, "w": 4, "h": 5},
+              {"ref": "f:sc_runctl", "x": 0, "y": 7, "w": 8, "h": 2},
+              {"ref": "g:sc_tile", "x": 8, "y": 7, "w": 4, "h": 3}
+            ],
+            "port": [
+              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 6, "h": 2},
+              {"ref": "f:sc_runctl", "x": 6, "y": 0, "w": 6, "h": 2},
+              {"ref": "f:sc_map", "x": 0, "y": 2, "w": 12, "h": 7},
+              {"ref": "g:sc_run", "x": 0, "y": 9, "w": 6, "h": 5},
+              {"ref": "g:sc_tile", "x": 6, "y": 9, "w": 6, "h": 3}
+            ],
+            "phone": [
+              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 12, "h": 2},
+              {"ref": "f:sc_map", "x": 0, "y": 2, "w": 12, "h": 6},
+              {"ref": "f:sc_runctl", "x": 0, "y": 8, "w": 12, "h": 3},
+              {"ref": "g:sc_run", "x": 0, "y": 11, "w": 12, "h": 5},
+              {"ref": "g:sc_tile", "x": 0, "y": 16, "w": 12, "h": 3}
+            ]
+          },
+          "review": {
+            "land": [
+              {"ref": "f:rv_list", "x": 0, "y": 0, "w": 8, "h": 8},
+              {"ref": "f:rv_score", "x": 8, "y": 0, "w": 4, "h": 8}
+            ],
+            "port": [
+              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 4},
+              {"ref": "f:rv_list", "x": 0, "y": 4, "w": 12, "h": 10}
+            ],
+            "phone": [
+              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 6},
+              {"ref": "f:rv_list", "x": 0, "y": 6, "w": 12, "h": 10}
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

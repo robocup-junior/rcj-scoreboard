@@ -33,12 +33,13 @@ from core.web.saved_filters import (
     resolve_filters,
 )
 from rescue.elements import embed
+from rescue.judge import screen as judge_screen
 from rescue.models import RescueRun
 from rescue.rules import library, preview, rescore
 from rescue.rules.library import library_rows
 from rescue.rules.models import RescueRuleSet, RescueStageRules, version_hash
 from rescue.rules.service import NoRuleSet, rule_set_for, unusable_reason, wanted_variant
-from rescue.views.guards import _require_rescue_stage, _require_run_stage
+from rescue.views.guards import _is_map_stage, _require_rescue_stage, _require_run_stage
 
 RULE_SETS_LIST = "rescue_rule_sets"
 SITE_RULE_SETS_LIST = "rescue_rule_sets_site"
@@ -449,6 +450,8 @@ class StageRulesView(
             is_site_admin=self.request.user.is_superuser,
         )
         if self.with_lists:
+            if current and _is_map_stage(stage):
+                ctx["judge_todos"] = judge_screen.todos_for(stage)
             ctx.update(
                 self.list_context(),
                 tournament_title="From this tournament",

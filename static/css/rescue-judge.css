@@ -1,0 +1,302 @@
+/*
+ * The Rescue judge screens (Start, Scoring, Review) and the designer's live preview of them, drawn by
+ * static/js/judge/renderer.js. Judge sizing: 16 px text, targets of at least 44 px (40 px for a
+ * secondary control marked rj-secondary), map tiles of at least 44 px. Colours come from the app's tokens (rcj-theme.css) except the filled orange #c24814
+ * (5.0:1 with white). A page is a grid of tiles (renderer.js); what depends on the device (land, port,
+ * phone) keys on the grid's data-device, so the designer's device frames and a real tablet or phone
+ * use the same rules.
+ */
+
+.rj { font-size: 16px; line-height: 1.45; color: var(--ink); --rj-fill: #c24814; --rj-ring: var(--ink); }
+.rj *, .rj *::before, .rj *::after { box-sizing: border-box; }
+.rj h1, .rj h2, .rj h3 { margin: 0; color: var(--ink); letter-spacing: -0.01em; }
+.rj h1 { font-size: 24px; line-height: 1.2; }
+.rj h2 { font-size: 18px; line-height: 1.3; }
+.rj h3 { font-size: 16px; margin-bottom: 4px; }
+.rj p { margin: 0 0 6px; }
+.rj :is(button, a, input, textarea, select, [tabindex]):focus-visible { outline: 3px solid var(--rj-ring); outline-offset: 2px; }
+.rj-scr { min-width: 0; padding: 4px 0 24px; }
+.rj-k { color: var(--ink-2); font-size: 16px; }
+.rj-note { color: var(--ink-2); font-size: 16px; margin-top: 4px; }
+.rj-text { margin: 0; }
+
+/* buttons and pills */
+.rj-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px;
+  font: inherit; font-size: 16px; font-weight: 600; line-height: 1.2; text-align: center; color: var(--ink);
+  background: var(--surface); border: 1.5px solid var(--line-2); border-radius: 10px; cursor: pointer; text-decoration: none;
+}
+.rj-btn:hover { background: var(--surface-2); border-color: var(--ink-2); color: var(--ink); text-decoration: none; }
+/* a disabled button stays readable: dashed and flat, not faded */
+.rj-btn:disabled { opacity: 1; background: var(--surface-2); border: 1.5px dashed var(--line-2); color: var(--ink-2); cursor: not-allowed; }
+.rj-main { min-height: 44px; font-size: 16px; }
+.rj-secondary, .rj-link { min-height: 40px; }
+.rj-fill { background: var(--rj-fill); border-color: var(--rj-fill); color: #fff; }
+.rj-fill:hover { background: #a93c10; border-color: #a93c10; color: #fff; }
+.rj-ok { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); }
+.rj-danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+.rj-danger:hover { background: var(--emphasis-h); color: #fff; }
+.rj-danger-o { border-color: var(--danger); color: var(--danger); }
+.rj-link { border: 0; background: none; color: var(--accent); text-decoration: underline; padding: 0 8px; }
+.rj-sq, .rj-icon { width: 44px; min-width: 44px; min-height: 44px; padding: 0; font-size: 22px; }
+.rj-icon { font-weight: 800; }
+.rj-wide { width: 100%; justify-content: center; }
+.rj-grow { flex: 1; }
+.rj-btn[aria-pressed="true"] { border-width: 2px; }
+.rj-btn.is-yes[aria-pressed="true"], .rj-dot.is-yes { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); }
+.rj-btn.is-no[aria-pressed="true"], .rj-dot.is-no { background: var(--danger-soft); border-color: var(--danger); color: var(--danger); }
+/* a pressed Yes or No is filled, not only coloured */
+.rj-icon.is-yes[aria-pressed="true"] { background: var(--ok); border-color: var(--ok); color: #fff; }
+.rj-icon.is-no[aria-pressed="true"] { background: var(--danger); border-color: var(--danger); color: #fff; }
+.rj-pill {
+  display: inline-flex; align-items: center; gap: 6px; font-family: 'Geist Mono', ui-monospace, monospace; font-size: 13px;
+  padding: 3px 10px; border-radius: 4px; border: 1px solid var(--line-2); color: var(--ink-2); background: var(--surface); white-space: nowrap;
+}
+.rj-pill.ok { color: var(--ok); border-color: rgba(21, 128, 61, 0.35); background: var(--ok-soft); }
+.rj-pill.warn { color: var(--warn); border-color: rgba(138, 90, 0, 0.35); background: var(--warn-soft); }
+.rj-pill.danger { color: var(--danger); border-color: rgba(77, 11, 24, 0.35); background: var(--danger-soft); }
+.rj-pill.accent { color: var(--accent); border-color: rgba(var(--accent-rgb), 0.4); background: var(--accent-soft); }
+
+/* layout */
+.rj-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; margin-bottom: 8px; }
+.rj-head-main { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.rj-head-side { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.rj-sub { color: var(--ink-2); }
+
+/* the grid: 12 columns; a judge's rows are at least 56 px and grow with what is in them */
+.rj-grid { display: grid; grid-template-columns: repeat(var(--cols, 12), minmax(0, 1fr)); grid-template-rows: repeat(var(--rows), minmax(var(--rh, 56px), auto)); gap: 8px; align-items: stretch; }
+.rj-tile { min-width: 0; display: flex; }
+.rj-tile-body { flex: 1; min-width: 0; min-height: 0; }
+.rj-tile-card > .rj-tile-body { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 8px; display: flex; flex-direction: column; justify-content: center; }
+.rj-tile-body > .rj-card:only-child { margin-bottom: 0; min-height: 100%; padding: 8px; }
+.rj-gh { margin: 0 0 4px; font-size: 16px; }
+.rj-card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; margin-bottom: 8px; }
+.rj-card.is-bad { background: var(--danger-soft); border-color: var(--danger); }
+.rj-card.is-good { border-color: rgba(21, 128, 61, 0.45); }
+.rj-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.rj-between { justify-content: space-between; }
+.rj-col { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.rj-col > .rj-btn[aria-pressed="true"] { background: var(--surface-2); border-color: var(--ink); }
+.rj-steps { margin-top: 8px; }
+.rj-steps summary { min-height: 48px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+.rj-gap { margin-top: 12px; }
+.rj-banner { padding: 8px 12px; border-radius: 10px; border: 1px solid var(--warn); background: var(--warn-soft); color: var(--warn); font-weight: 600; margin-bottom: 8px; }
+.rj-banner.is-bad { border-color: var(--danger); background: var(--danger-soft); color: var(--danger); }
+.rj-kv { display: flex; justify-content: space-between; gap: 10px; padding: 2px 0; border-bottom: 1px solid var(--line); }
+
+/* start */
+.rj-checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px; margin-top: 8px; align-items: start; }
+.rj-photo { display: block; width: 100%; max-width: 260px; height: 110px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); background: var(--surface-2); margin: 0 0 8px; }
+.rj-photo-none { display: flex; align-items: center; justify-content: center; color: var(--ink-2); font-size: 14px; }
+.rj-bigname { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; margin: 0 0 8px; overflow-wrap: anywhere; }
+.rj-clock { padding: 4px 0; }
+.rj-clock-row { display: flex; align-items: flex-end; gap: 12px 22px; flex-wrap: nowrap; }
+.rj-clock-state { min-height: 26px; margin-top: 4px; }
+/* the digits keep their width: tabular figures, room for mm:ss */
+.rj-time { font-family: 'Geist Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; font-size: 34px; font-weight: 600; line-height: 1.1; letter-spacing: -0.02em; min-width: 5ch; white-space: nowrap; }
+.rj-actions { margin-top: 0; justify-content: center; height: 100%; }
+
+/* controls on a block tile */
+.rj-el { margin-bottom: 8px; }
+.rj-el:last-child { margin-bottom: 0; }
+.rj-label { font-weight: 600; margin-bottom: 4px; }
+.rj-stepper { display: flex; align-items: center; gap: 4px; }
+.rj-n { min-width: 40px; text-align: center; font-size: 24px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; font-family: 'Geist Mono', ui-monospace, monospace; }
+.rj-yn { display: flex; gap: 10px; }
+.rj-yn > .rj-btn { flex: 1; justify-content: flex-start; }
+.rj-yn > .rj-main:not(.rj-toggle) { justify-content: center; }
+.rj-ask { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.rj-ask .rj-label { margin: 0; }
+.rj-yn.rj-yn-icons { flex: none; gap: 8px; }
+.rj-yn.rj-yn-icons > .rj-btn { flex: none; justify-content: center; }
+.rj-toggle { gap: 12px; }
+.rj-box { flex: none; width: 28px; height: 28px; border: 2px solid var(--ink); border-radius: 6px; background: var(--surface); display: inline-flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 800; line-height: 1; color: #fff; }
+.is-on > .rj-box, .rj-toggle.is-on .rj-box { background: var(--ok); border-color: var(--ok); }
+.rj-toggle.is-on { background: var(--ok-soft); border-color: var(--ok); }
+.rj-plus { display: flex; gap: 8px; flex-wrap: wrap; }
+/* an add button keeps its label on one line; the row wraps between buttons instead */
+.rj-plus > .rj-btn, .rj-ask .rj-btn { white-space: nowrap; min-height: 44px; }
+.rj-list { list-style: none; margin: 4px 0 0; padding: 0; font-variant-numeric: tabular-nums; }
+.rj-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; border-bottom: 1px solid var(--line); }
+/* the 40 px target of Remove overflows the 36 px row instead of growing it */
+.rj-list li .rj-btn { margin: -2px 0; }
+/* the stretch heading of a group: previous, the stretches, next */
+.rj-nav { margin-bottom: 4px; }
+.rj-nav .rj-gh { margin: 0; flex: none; }
+.rj-nav .rj-note { margin-top: 0; }
+.rj-navrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.rj-navrow .rj-sq { flex: none; }
+.rj-rounds { flex: 1; display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.rj-dot { width: 44px; min-width: 44px; padding: 0; border-radius: 50%; font-size: 18px; font-weight: 700; }
+.rj-dot.is-cur { border-color: var(--rj-fill); box-shadow: 0 0 0 2px var(--rj-fill); }
+.rj-tile-row { padding: 4px 0; border-top: 1px solid var(--line); }
+.rj-tile-row:first-of-type { border-top: 0; }
+
+/* the map */
+.rj-floors { display: flex; gap: 8px; margin-bottom: 8px; }
+.rj-floor.is-cur { background: var(--ink); border-color: var(--ink); color: #fff; }
+.rj-mapwrap { position: relative; }
+.rj-mapscroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 8px; }
+/* as tall as its tile allows (--th is the tile's height), so the map and the buttons under it are in view together */
+.rj-map { position: relative; width: 100%; max-width: calc((var(--th, 100vh) - 100px) * var(--ar, 1.6)); margin: 0 auto; background: var(--surface); }
+.rj-img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; image-rendering: auto; user-select: none; }
+.rj-maplines { position: absolute; inset: 0; pointer-events: none; background-image: linear-gradient(to right, var(--line) 1px, transparent 1px), linear-gradient(to bottom, var(--line) 1px, transparent 1px); background-size: calc(100% / var(--w)) calc(100% / var(--h)); }
+.rj-frame-tile { position: absolute; box-sizing: border-box; pointer-events: none; background: rgba(var(--accent-rgb), 0.12); border: 0 solid var(--rj-fill); }
+.rj-legend { display: flex; gap: 6px 16px; flex-wrap: wrap; color: var(--ink-2); font-size: 15px; padding: 6px 4px 0; }
+.rj-legend-frame { border-bottom: 4px solid var(--rj-fill); }
+/* a tile with something to score is one button over the picture: a check box, or ticked/total and the count */
+.rj-maptile {
+  position: absolute; min-width: 44px; min-height: 44px; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  border: 2px dashed var(--ink); border-radius: 8px; background: rgba(255, 255, 255, 0.4); color: var(--ink); font: inherit; font-weight: 700; cursor: pointer; z-index: 2;
+}
+.rj-maptile:hover { background: rgba(255, 255, 255, 0.75); }
+.rj-maptile .rj-box { box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); }
+.rj-maptile.is-on { background: rgba(21, 128, 61, 0.22); border: 2px solid var(--ok); }
+.rj-maptile.is-on .rj-box { background: var(--ok); border-color: var(--ok); }
+.rj-maptile.is-on .rj-badge { background: var(--ok); border-color: var(--ok); color: #fff; }
+.rj-maptile.is-other { opacity: 0.8; }
+.rj-maptile.is-seltile { outline: 3px solid var(--rj-fill); outline-offset: 2px; }
+.rj-maptile.is-unlinked { border-color: var(--warn); background: var(--warn-soft); }
+.rj-maptile-t { font-size: 11px; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; }
+.rj-badge { font-variant-numeric: tabular-nums; max-width: 96%; padding: 2px 8px; border: 2px solid var(--ink); border-radius: 999px; background: var(--surface); font-size: 15px; line-height: 1.2; white-space: nowrap; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); }
+/* the list of a tile: anchored under it (renderer places it), a bottom sheet on a phone */
+.rj-tilepop { position: absolute; left: 0; top: 0; z-index: 30; width: min(340px, calc(100% - 8px)); max-height: 70vh; overflow: auto; background: var(--surface); border: 2px solid var(--ink); border-radius: 12px; padding: 8px; box-shadow: 0 8px 28px rgba(44, 26, 16, 0.3); }
+.rj-tilepop h3 { margin: 0; }
+.rj-dir { display: inline-block; min-width: 1.2em; font-size: 20px; font-weight: 800; }
+
+/* the run controls */
+.rj-tile-body > .rj-runctl:only-child { display: flex; flex-direction: column; justify-content: space-between; gap: 8px; padding: 0; border: 0; background: none; }
+.rj-foot-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.rj-foot-row .rj-score { margin-left: auto; text-align: right; }
+.rj-score { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rj-score b { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 26px; }
+.rj-then { color: var(--ink-2); font-size: 16px; }
+
+/* review and signing */
+.rj-grp h3 { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.rj-items { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 18px; }
+.rj-item { display: flex; gap: 10px; align-items: center; justify-content: space-between; min-height: 32px; padding: 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.rj-item-t { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.rj-corr { font-size: 12px; color: var(--warn); background: var(--warn-soft); border: 1px solid rgba(138, 90, 0, 0.3); border-radius: 4px; padding: 1px 6px; font-weight: 600; }
+.rj-big { font-size: 64px; font-weight: 700; font-family: 'Geist Mono', ui-monospace, monospace; letter-spacing: -0.03em; line-height: 1; }
+.rj-big.is-pending { opacity: 0.35; }
+.rj-input, .rj-area { width: 100%; font: inherit; padding: 10px 12px; border: 1.5px solid var(--line-2); border-radius: 8px; background: var(--surface); color: var(--ink); min-height: 48px; }
+.rj-area { min-height: 90px; resize: vertical; }
+.rj-time-in { width: 140px; }
+.rj-pad { display: block; width: 100%; height: 230px; border: 2px dashed var(--line-2); border-radius: 10px; background: var(--surface); touch-action: none; cursor: crosshair; }
+.rj-pad.is-big { height: 260px; }
+.rj-pad-none { display: flex; align-items: center; justify-content: center; color: var(--ink-2); }
+.rj-typed { font-family: 'Brush Script MT', 'Segoe Script', cursive; font-size: 40px; padding: 14px; border: 2px dashed var(--line-2); border-radius: 10px; min-height: 90px; background: var(--surface); overflow-wrap: anywhere; }
+.rj-sigimg { display: block; max-width: 100%; max-height: 140px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.rj-req { color: var(--danger); font-weight: 600; font-size: 14px; }
+.rj-check { display: flex; align-items: center; gap: 10px; min-height: 48px; font-weight: 600; }
+.rj-check input { width: 24px; height: 24px; }
+.rj-cap { position: fixed; inset: 0; z-index: 50; background: var(--bg); overflow: auto; padding: 24px 16px 120px; }
+.rj-cap-in { max-width: 760px; margin: 0 auto; }
+.rj-cap ol { font-size: 20px; line-height: 1.5; margin: 12px 0; padding-left: 22px; }
+.rj-cap .rj-big { font-size: 80px; }
+.rj-lines { width: 100%; border-collapse: collapse; font-size: 15px; }
+.rj-lines td { padding: 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.rj-lines td:last-child { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* dialogs and toast (app.js) */
+.rj-dialog { border: 0; border-radius: 14px; padding: 20px; width: min(520px, calc(100vw - 24px)); max-height: 86vh; color: var(--ink); font-size: 16px; }
+.rj-dialog::backdrop { background: rgba(44, 26, 16, 0.5); }
+.rj-dialog h2 { margin: 0 0 8px; font-size: 18px; }
+.rj-dialog-btns { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; margin-top: 16px; }
+.rj-dialog ul { padding-left: 18px; }
+.rj-toast { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 2000; background: var(--ink); color: #fff; padding: 12px 18px; border-radius: 10px; max-width: 92vw; font-weight: 500; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3); }
+
+/* by device: what the grid's width asks for */
+.rj-grid[data-device="port"] .rj-checks, .rj-grid[data-device="land"] .rj-checks { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.rj-grid[data-device="phone"] .rj-yn { flex-wrap: wrap; }
+.rj-grid[data-device="phone"] .rj-then { display: none; }
+.rj-grid[data-device="phone"] .rj-time { font-size: 30px; }
+.rj-grid[data-device="phone"] .rj-big { font-size: 52px; }
+/* the run controls: Undo, Redo and the score, then End of run; Undo and Redo are compact */
+.rj-undo, .rj-redo { min-height: 44px; padding: 0 10px; }
+.rj-foot-row .rj-btn.rj-undo, .rj-foot-row .rj-btn.rj-redo { font-size: 15px; }
+/* on a phone: the score, Undo and Redo on one row, End of run under them */
+.rj-grid[data-device="phone"] .rj-runctl { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 6px; }
+.rj-grid[data-device="phone"] .rj-foot-row { display: contents; }
+.rj-grid[data-device="phone"] .rj-foot-row .rj-score { grid-column: span 6; order: 1; margin: 0; text-align: left; font-size: 13px; align-self: center; }
+.rj-grid[data-device="phone"] .rj-foot-row .rj-score b { font-size: 22px; }
+.rj-grid[data-device="phone"] .rj-foot-row .rj-undo, .rj-grid[data-device="phone"] .rj-foot-row .rj-redo { grid-column: span 3; order: 2; min-width: 0; padding: 0 4px; }
+.rj-grid[data-device="phone"] .rj-foot-row .rj-btn:not(.rj-undo):not(.rj-redo), .rj-grid[data-device="phone"] .rj-foot-row .rj-pill { grid-column: span 12; order: 3; min-width: 0; }
+.rj-grid[data-device="phone"] .rj-tilepop { position: fixed !important; left: 0 !important; right: 0; bottom: 0; top: auto !important; width: auto; max-height: 62vh; border-radius: 14px 14px 0 0; z-index: 40; box-shadow: 0 -6px 24px rgba(44, 26, 16, 0.25); }
+/* on a phone the run controls are a bar at the foot of the screen, (the renderer puts its tile in the grid's last row) */
+.rj-judge .rj-grid[data-device="phone"] > .rj-t-sc_runctl { position: sticky; bottom: 0; z-index: 15; }
+.rj-judge .rj-grid[data-device="phone"] > .rj-t-sc_runctl > .rj-tile-body { flex: 1; box-shadow: 0 -4px 14px rgba(44, 26, 16, 0.12); }
+.rj-judge .rj-grid[data-device="phone"] > .rj-t-sc_runctl .rj-runctl { background: var(--surface); padding: 8px; border-top: 1px solid var(--line-2); }
+@media (max-width: 599px) { .rj h1 { font-size: 21px; } }
+
+/* the designer's preview and try-it: the page inside a device frame */
+.rj-stage { position: relative; overflow: hidden; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; }
+.rj-dev { position: absolute; top: 14px; left: 50%; transform-origin: top center; background: #1d1410; border-radius: 24px; padding: 12px; box-shadow: 0 6px 24px rgba(44, 26, 16, 0.22); }
+.rj-dev-land { width: calc(1048px + 24px); }
+.rj-dev-port { width: calc(792px + 24px); }
+.rj-dev-phone { width: calc(414px + 24px); border-radius: 34px; }
+.rj-dev .rj-scr { background: var(--bg); border-radius: 14px; padding: 14px 16px 16px; overflow: hidden; }
+/* design: rows are exactly 56 px so a tile of h rows is h * 56 + (h - 1) * 8 px high; the bodies are inert (the designer's overlay takes the pointer) */
+.rj-design .rj-grid { grid-template-rows: repeat(var(--rows), var(--rh, 56px)); }
+.rj-design .rj-tile-body { pointer-events: none; overflow: hidden; user-select: none; }
+.rj-design .rj-tile-card > .rj-tile-body { justify-content: flex-start; }
+.rj-design .rj-img { pointer-events: none; }
+.rj-design .rj-maptile { pointer-events: none; }
+.rj-el.is-unlinked { outline: 2px dotted var(--warn); outline-offset: 2px; border-radius: 6px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .rj *, .rj *::before, .rj *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}
+
+/* The judge works on a tablet: the whole width is the screen's, so the sidebar goes. */
+.app:has(.judge-app) { grid-template-columns: 1fr; }
+.app:has(.judge-app) .sidebar { display: none; }
+.app:has(.judge-app) .main { grid-column: 1; }
+
+/* flows: the stretch dots only show where the judge is; a closed stretch is told in a strip; a switched tile has its way back */
+span.rj-dot { display: inline-flex; align-items: center; justify-content: center; height: 44px; border: 1.5px solid var(--line-2); background: var(--surface); color: var(--ink); }
+.rj-strip { position: sticky; top: 0; z-index: 16; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 12px; margin: 0 0 8px; border: 1.5px solid var(--ok); border-radius: 10px; background: var(--ok-soft); color: var(--ok); font-weight: 600; }
+.rj-switched { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.rj-ghost { opacity: 0.55; border: 1px dashed var(--line-2); border-radius: 8px; padding: 6px; }
+.rj-tilegroup { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+
+/* review zones (D134): the scoring zone is one device screen with no scrolling and ends in Next: sign; the signing section is under its fold and is not a tile */
+.rj-zone-score { display: flex; flex-direction: column; outline: none; }
+.rj-judge .rj-zone-score { min-height: calc(100dvh - var(--rj-top, 176px)); }
+.rj .rj-zone-score:focus-visible { outline: none; }
+.rj-judge .rj-page-review .rj-grid:not([data-device="phone"]) { grid-template-rows: repeat(var(--rows), var(--rh, 56px)); }
+.rj-page-review .rj-tile-body { overflow: auto; }
+.rj-next { position: sticky; bottom: 0; z-index: 15; margin-top: auto; padding: 8px 0; display: flex; justify-content: flex-end; background: linear-gradient(to bottom, transparent, var(--bg) 30%); }
+.rj-next .rj-btn { min-width: 220px; }
+.rj-zone-sign { padding-top: 8px; scroll-margin-top: 56px; }
+.rj .rj-zone-sign:focus-visible { outline: none; } /* focus lands in the section so a keyboard user starts there; the section is not a control */
+.rj-zone-sign.is-locked { opacity: 0.6; }
+.rj-sign-up { display: flex; justify-content: flex-end; }
+.rj-fold { margin: 6px 0 14px; border-top: 2px dashed var(--rj-fill); text-align: center; }
+.rj-fold span { position: relative; top: -0.8em; padding: 0 10px; background: var(--bg); color: var(--ink-2); font-size: 13px; }
+/* the list: as many columns as fit, a card of one line is one line */
+.rj-cols { column-width: 290px; column-gap: 16px; }
+.rj-cols > .rj-card { break-inside: auto; }
+.rj-cols .rj-grp > h3 { break-after: avoid-column; -webkit-column-break-after: avoid; }
+.rj-grp:has(> .rj-items > .rj-item:only-child) { display: flex; align-items: center; gap: 8px; }
+.rj-grp:has(> .rj-items > .rj-item:only-child) > h3 { display: contents; }
+.rj-grp:has(> .rj-items > .rj-item:only-child) > h3 > span { order: 1; }
+.rj-grp:has(> .rj-items > .rj-item:only-child) > .rj-items { order: 2; flex: 1; min-width: 0; }
+.rj-grp:has(> .rj-items > .rj-item:only-child) > h3 > .rj-btn { order: 3; }
+.rj-grp:has(> .rj-items > .rj-item:only-child) .rj-item { border-bottom: 0; justify-content: flex-end; }
+.rj-grp.rj-blk:has(> .rj-items > .rj-item:only-child) .rj-nm { display: none; }
+.rj-grp > h3 { margin-bottom: 4px; }
+.rj-grp > h3 .rj-btn { min-height: 40px; }
+/* tight: the list is taller than its tile, so rows and cards give up room before it scrolls */
+.is-tight .rj-item { min-height: 28px; }
+.is-tight .rj-card { padding: 6px 10px; margin-bottom: 6px; }
+.is-tight .rj-lines td { padding: 3px 4px; }
+/* scrolls inside: a scrollbar that stays, and a hint while there is more below */
+.rj-tile-body.is-scroll { scrollbar-width: auto; scrollbar-color: var(--ink-2) var(--surface-2); }
+.rj-tile-body.is-scroll::-webkit-scrollbar { width: 12px; }
+.rj-tile-body.is-scroll::-webkit-scrollbar-thumb { background: var(--ink-2); border-radius: 6px; border: 2px solid var(--surface-2); }
+.rj-tile-body.is-scroll[data-more]::after { content: "↓ Scroll for more"; display: block; position: sticky; bottom: 0; padding: 4px; text-align: center; font-size: 13px; font-weight: 600; color: var(--ink); background: var(--warn-soft); border-top: 1px solid var(--warn); }
+.rj-scorehead { display: flex; align-items: center; gap: 12px; }
+.rj-scorecard .rj-big { font-size: 48px; }
+.rj-scorecard .rj-k { font-size: 15px; line-height: 1.3; }

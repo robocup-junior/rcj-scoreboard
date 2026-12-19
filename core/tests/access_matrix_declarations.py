@@ -353,6 +353,8 @@ CAPABILITIES = {
     "rescue:rule_set_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_rules": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_rescore": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:stage_judge_screen": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:stage_judge_screen_data": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_map_element_types": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_map_element_type_new": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_map_element_type_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
@@ -417,7 +419,27 @@ CAPABILITIES = {
     "rescue:stage_technical_challenge": CapabilityRule(Cap.RESULTS_ENTER, "league"),
     "rescue:stage_map_save_as": CapabilityRule(Cap.TOURNAMENT_MAPS_COPY, "league"),
     "rescue:stage_maps_pdf": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
-    "rescue:stage_run_judge_line": CapabilityRule(Cap.RESULTS_ENTER, "league"),
+    # The judge pages of a Line or Maze run (the seated judge gets in too: judge_views tests).
+    **{
+        f"rescue:stage_run_judge_{name}": CapabilityRule(Cap.RESULTS_ENTER, "league")
+        for name in (
+            "start",
+            "scoring",
+            "review",
+            "map_png",
+            "team_photo",
+            "robot_photo",
+            "draft",
+            "preview",
+            "advance",
+            "no_show",
+            "sign",
+            "unsign_captain",
+            "submit",
+        )
+    },
+    "rescue:stage_run_reopen": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:stage_run_judge": CapabilityRule(Cap.RESULTS_ENTER, "league"),
     "rescue:stage_run_judge_simulation": CapabilityRule(Cap.RESULTS_ENTER, "league"),
     "rescue:stage_run_judge_maze": CapabilityRule(Cap.RESULTS_ENTER, "league"),
     "rescue:stage_run_inspection_confirm": CapabilityRule(Cap.RESULTS_ENTER, "league"),
@@ -777,8 +799,8 @@ EXCEPTIONS: dict[str, Rule] = {
         lambda c, w: True, "any signed-in user who can see this tournament, for their own sidebar"
     ),
     "tournament:my_matches": Rule(
-        lambda c, w: c.referee_linked,
-        "the caller is a referee of this tournament (404 for everyone else, organizers too)",
+        lambda c, w: c.referee_linked or "rescue.judge" in c.roles,
+        "the caller is a referee or holds the Rescue judge role (404 for everyone else, organizers too)",
         denied=Outcome.NOT_FOUND,
         get_only=True,
     ),
@@ -903,6 +925,10 @@ GLOBAL = {
     "rescue_rules:library": G_SITE_ADMIN,  # the site Rescue rule set library
     "rescue_rules:library_edit": G_SITE_ADMIN,
     "rescue_rules:library_copy": G_SITE_ADMIN,
+    "rescue_judge_templates:library": G_SITE_ADMIN,  # the site judge screen template library
+    "rescue_judge_templates:library_edit": G_SITE_ADMIN,
+    "rescue_judge_templates:library_edit_data": G_SITE_ADMIN,
+    "rescue_judge_templates:library_copy": G_SITE_ADMIN,
     "rescue_tiles:library": G_SITE_ADMIN,  # the site Line tile library
     "rescue_tiles:library_edit": G_SITE_ADMIN,
     "rescue_tiles:library_copy": G_SITE_ADMIN,

@@ -6,6 +6,9 @@
 
 {% block tournament_content %}
 {% if active_rule_set %}
+{% if judge_todos and judge_todos.count %}
+<div class="alert alert-warning" role="status"><strong>Judge screen:</strong> {{ judge_todos.sentence }} &rarr; <a class="alert-link" href="{% url 'rescue:stage_judge_screen' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">open Judge screen</a></div>
+{% endif %}
 {% if stale %}
 <div class="alert alert-warning" role="alert">
   <strong>{{ stale }} run{{ stale|pluralize }} {{ stale|pluralize:"was,were" }} scored before the last rule change.</strong> Re-score {{ stale|pluralize:"it,them" }} to use the current rules.

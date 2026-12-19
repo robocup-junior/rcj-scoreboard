@@ -11,6 +11,7 @@ from core.people.service import JUDGE
 from core.roles import Cap, Sport
 from core.scopes import leagues_for
 from core.web.nav import safe_next_url
+from rescue.judge.schedule import judge_url
 from rescue.models import RUN_STAGE_TYPES, RescueRun
 from soccer.match_numbers import find_match, parse_number
 
@@ -45,13 +46,7 @@ class JumpView(RoleRequiredMixin, View):
         run = runs.filter(allowed).distinct().first()
         if not run:
             return None
-        stage = run.stage
-        return self.url(
-            f"rescue:stage_run_judge_{stage.stage_type}",
-            abbrev=stage.league.abbrev,
-            pk=stage.pk,
-            run_pk=run.pk,
-        )
+        return judge_url(run)
 
     def get(self, request, *args, **kwargs):
         return self._jump(request, request.GET)

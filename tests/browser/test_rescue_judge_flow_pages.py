@@ -1,0 +1,348 @@
+"""The judge pages under a flow graph (judge screen v3): what a group is, which blocks a flow hides,
+disables or switches, how the stretch moves, and that a reload brings the stretch back. The server's
+real bundle is used; a test changes its flows on the way to the browser (the scoring page's HTML is
+rewritten), so what is checked is the page's own code, taps, log and reload."""
+
+import re
+
+from playwright.sync_api import expect
+
+from tests.browser.judge_pages import (
+    FRESH,
+    add_act,
+    block,
+    maze_world,
+    no_advance,
+    open_page,
+    score,
+    settled,
+    tile,
+    with_flows,
+)
+
+
+def stretch_dots(page):
+    return page.get_by_role("listitem", name=re.compile("^Stretch "))
+
+
+def test_a_group_repeats_as_the_run_flow_says(page, judged):
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    found = page.evaluate(
+        """() => {
+          const b = JSON.parse(document.getElementById('judge-bundle').textContent);
+          return b.screen.groups.map((g) => [g.id, RCJJudge.Flow.repeatOf(b, g)]);
+        }"""
+    )
+    assert found == [["sc_stretch", "stretch"], ["sc_last", "once"]]
+
+
+def test_a_block_a_flow_starts_hidden_appears_when_the_flow_shows_it(page, judged):
+    def change(bundle):
+        no_advance(bundle)
+        block(bundle, "in_stretches.lop")["start_hidden"] = True
+        add_act(bundle, "sc_stretch", "n3", do="show", tgt="b:in_stretches.lop")
+
+    with_flows(page, change)
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    expect(page.get_by_text("Lack of progress")).to_have_count(0)
+    page.get_by_role("button", name="No, not reached").click()
+    expect(page.get_by_text("Lack of progress")).to_be_visible()
+    expect(page.locator(".rj-tile-card .rj-stepper .rj-n").first).to_have_text("3")
+
+
+def test_a_block_a_flow_disables_cannot_be_tapped(page, judged):
+    def change(bundle):
+        no_advance(bundle)
+        add_act(bundle, "sc_stretch", "n3", do="disable", tgt="b:in_stretches.lop")
+
+    with_flows(page, change)
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    stepper = page.locator(".rj-tile-card .rj-stepper").first
+    expect(stepper.get_by_role("button", name="One more")).to_be_enabled()
+    page.get_by_role("button", name="No, not reached").click()
+    expect(stepper.get_by_role("button", name="One more")).to_be_disabled()
+    expect(stepper.get_by_role("button", name="One less")).to_be_disabled()
+
+
+def test_yes_advances_the_stretch_tells_it_and_a_reload_keeps_it(page, judged):
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    expect(page.get_by_role("listitem", name=re.compile("Stretch 1.*current"))).to_be_visible()
+    page.get_by_role("button", name="Yes, reached").first.click()
+    expect(page.get_by_role("listitem", name=re.compile("Stretch 2.*current"))).to_be_visible()
+    expect(page.locator(".rj-strip")).to_contain_text("Stretch 1 closed")
+    settled(page)
+    expect(page.locator(".rj-sync")).to_have_class(re.compile("ok"))
+
+    page.reload()
+    expect(page.get_by_role("listitem", name=re.compile("Stretch 2.*current"))).to_be_visible()
+    expect(page.locator(".rj-strip")).to_have_count(0)  # the strip is for the moment only
+
+    page.get_by_role(
+        "button", name=re.compile("^Undo")
+    ).click()  # the toolbar's Undo takes the Yes back
+    expect(page.get_by_role("listitem", name=re.compile("Stretch 1.*current"))).to_be_visible()
+
+
+def test_the_stretch_dots_take_no_tap_and_have_no_arrows(page, judged):
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    expect(stretch_dots(page)).to_have_count(3)
+    expect(page.locator(".rj-dot").first).not_to_have_attribute("data-a", re.compile("."))
+    expect(page.get_by_role("button", name=re.compile("stretch$", re.I))).to_have_count(0)
+
+
+def test_a_switched_group_says_so_and_back_takes_it_away(page, judged):
+    def change(bundle):
+        no_advance(bundle)
+        add_act(bundle, "sc_stretch", "n3", do="switch", tgt="g:sc_last", scope="run")
+
+    with_flows(page, change)
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    expect(page.locator(".rj-switched")).to_have_count(0)
+    page.get_by_role("button", name="No, not reached").click()
+    banner = page.locator(".rj-switched")
+    expect(banner).to_contain_text("Switched the run to Evacuation zone")
+    banner.get_by_role("button", name=re.compile("^Back")).click()
+    expect(banner).to_have_count(0)
+    expect(page.get_by_role("button", name="Yes, reached")).to_be_visible()
+
+
+def test_a_button_block_scores_nothing_and_sets_a_flow_off(page, judged):
+    def change(bundle):
+        bundle["screen"]["blocks"].append(
+            {"id": "skip", "kind": "button", "label": "Skip the stretch"}
+        )
+        bundle["screen"]["groups"][0]["members"].append("skip")
+        flow = bundle["screen"]["flows"]["sc_stretch"]
+        flow["nodes"].append(
+            {"id": "b1", "type": "src", "x": 0, "y": 0, "key": "answer", "block": "skip"}
+        )
+        flow["nodes"].append({"id": "b2", "type": "cond", "x": 0, "y": 0, "op": "is", "val": "yes"})
+        flow["nodes"].append(
+            {"id": "b3", "type": "act", "x": 0, "y": 0, "do": "advance", "tgt": None}
+        )
+        flow["links"] += [{"from": "b1", "to": "b2"}, {"from": "b2", "to": "b3"}]
+
+    with_flows(page, change)
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    before = settled(page)
+    skip = page.get_by_role("button", name="Skip the stretch")
+    assert skip.bounding_box()["height"] >= 43.5
+    skip.click()
+    expect(page.get_by_role("listitem", name=re.compile("Stretch 2.*current"))).to_be_visible()
+    expect(score(page)).to_have_text(before)
+
+
+def test_a_tile_group_shows_its_blocks_on_the_tile_a_flow_names(page, judged):
+    maze_world(judged)
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    tile(page, "Blue tile").click()
+    expect(page.get_by_role("dialog").get_by_text("Blue tile visits").first).to_be_visible()
+    page.keyboard.press("Escape")
+    tile(page, "PHI victim").click()
+    expect(page.get_by_role("dialog")).to_be_visible()
+    expect(page.get_by_role("dialog").get_by_text("Blue tile visits")).to_have_count(0)
+
+
+def test_a_tile_can_be_switched_to_another_group_and_back(page, judged):
+    def change(bundle):
+        bundle["screen"]["blocks"].append(
+            {"id": "swap", "kind": "button", "label": "Count it as a run tile"}
+        )
+        next(g for g in bundle["screen"]["groups"] if g["id"] == "sc_tile")["members"].append(
+            "swap"
+        )
+        flow = bundle["screen"]["flows"]["sc_tile"]
+        flow["nodes"] += [
+            {"id": "s1", "type": "src", "x": 0, "y": 0, "key": "answer", "block": "swap"},
+            {"id": "s2", "type": "cond", "x": 0, "y": 0, "op": "is", "val": "yes"},
+            {
+                "id": "s3",
+                "type": "act",
+                "x": 0,
+                "y": 0,
+                "do": "switch",
+                "tgt": "g:sc_run",
+                "scope": "tile",
+            },
+        ]
+        flow["links"] += [{"from": "s1", "to": "s2"}, {"from": "s2", "to": "s3"}]
+
+    with_flows(page, change)
+    maze_world(judged)
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    blue = tile(page, "Blue tile")
+    blue.click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name="Count it as a run tile").click()
+    banner = dialog.locator(".rj-switched")
+    expect(banner).to_contain_text("Switched this tile to Run")
+    expect(
+        dialog.get_by_text("Exit bonus reached")
+    ).to_be_visible()  # the Run group's blocks, on this tile
+    banner.get_by_role("button", name=re.compile("^Back")).click()
+    expect(dialog.locator(".rj-switched")).to_have_count(0)
+    expect(dialog.get_by_text("Exit bonus reached")).to_have_count(0)
+
+
+def test_after_no_the_stretch_moves_on_and_its_question_stays_until_the_next_tap(page, judged):
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    page.get_by_role("button", name="No, not reached").click()
+    expect(page.locator(".rj-strip")).to_contain_text("Stretch 1 closed")
+    expect(page.get_by_role("listitem", name=re.compile("Stretch 2.*current"))).to_be_visible()
+    expect(page.get_by_text("Stretch 1: the checkpoint was not reached")).to_be_visible()
+
+    ended = page.get_by_role("button", name=re.compile("The run ended here"))
+    ended.click()
+    expect(ended).to_have_attribute("aria-pressed", "true")  # answering is not the next tap
+    expect(page.locator(".rj-banner.is-bad")).to_contain_text("End of run")
+
+    page.locator(".rj-tile-card .rj-stepper").first.get_by_role("button", name="One more").click()
+    expect(page.get_by_text("Stretch 1: the checkpoint was not reached")).to_have_count(0)
+    log = settled_log(page, judged)
+    assert log["controls"]["reached"]["cp:1"] is False
+
+
+def settled_log(page, judged):
+    """The draft the server holds, once the page says it is saved."""
+    expect(page.locator(".rj-sync")).to_have_class(re.compile("ok"))
+    from rescue.tests.judge_views_helpers import saved
+
+    return saved(judged.refresh())
+
+
+def test_an_answer_corrected_in_review_does_not_move_the_stretch(page, judged):
+    """Flows react on the Scoring page only: Review changes the answer and the score."""
+    judged.started({**FRESH, "clock": {"seconds": 100}})
+    open_page(page, judged, "review")
+    page.get_by_role("button", name="Edit").first.click()
+    page.get_by_role("button", name="No, not reached").first.click()
+    log = settled_log(page, judged)
+    assert log["controls"]["reached"]["cp:1"] is False
+    edits = [
+        x for e in log["events"] for x in (e.get("sets") or ([e["set"]] if "set" in e else []))
+    ]
+    assert edits  # the correction is logged
+    assert all(x["path"][0] != "flow" for x in edits)
+
+
+def test_the_strip_and_the_question_show_at_once_even_when_the_score_is_slow(page, judged):
+    preview = re.compile(r".*/judge/preview/$")
+    held = []
+    page.route(
+        preview, lambda route: held.append(route)
+    )  # the server's number does not come until the routes continue
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    page.get_by_role("button", name="No, not reached").click()
+    expect(page.locator(".rj-strip")).to_contain_text("Stretch 1 closed", timeout=1000)
+    expect(page.get_by_text("Stretch 1: the checkpoint was not reached")).to_be_visible(
+        timeout=1000
+    )
+    for route in held:  # let the held requests through, then the number arrives
+        route.continue_()
+    page.unroute(preview)
+    settled(page)  # the held request is answered before the test ends
+
+
+NO_ON_STRETCH_ONE = {
+    **FRESH,
+    "clock": {"seconds": 100},
+    "inputs": {"in_stretches": {"cp:1": {"lop": 1}}},
+    "controls": {"reached": {"cp:1": False}},
+}
+
+
+def test_a_stretch_answered_no_shows_the_raised_number_on_review(page, judged):
+    """The server scores at least 3 on a stretch answered No (the flow also closes it): Review says 3 and why."""
+    judged.started(NO_ON_STRETCH_ONE)
+    open_page(page, judged, "review")
+    page.get_by_role("button", name="Edit").first.click()
+    stepper = page.locator(
+        ".rj-stepper", has=page.get_by_role("button", name="One more: Lack of progress")
+    ).first
+    expect(stepper.locator(".rj-n")).to_have_text("3")
+    expect(
+        page.get_by_text("At least 3 because the checkpoint was not reached").first
+    ).to_be_visible()
+    expect(page.get_by_text("Final: the checkpoint was reached")).to_have_count(0)
+
+
+def test_scoring_draws_a_closed_stretch_answered_no_as_review_does(page, judged):
+    judged.started(NO_ON_STRETCH_ONE)
+    open_page(page, judged, "scoring")
+    drawn = page.evaluate(
+        """() => {
+          const bundle = JSON.parse(document.getElementById('judge-bundle').textContent);
+          const holder = document.createElement('div');
+          holder.style.width = '1280px';
+          document.body.prepend(holder);
+          const state = { start: { checks: {} }, controls: { reached: { 'cp:1': false } }, inputs: { in_stretches: { 'cp:1': { lop: 1 } } }, round: 'cp:1', ui: {} };
+          const view = RCJJudge.Renderer.create(holder, { bundle, mode: 'judge', state });
+          view.setPage('scoring');
+          return [holder.querySelector('.rj-n').textContent, holder.textContent.includes('Final: the checkpoint was reached'), holder.textContent.includes('At least 3 because')];
+        }"""
+    )
+    assert drawn == ["3", False, True]
+
+
+def test_a_closed_stretch_says_what_closed_it_when_no_rule_changes_its_number(page, judged):
+    """Line Entry: No closes the stretch and raises nothing; the note must not say the checkpoint was reached."""
+
+    def line_entry(bundle):
+        flow = bundle["screen"]["flows"]["sc_stretch"]
+        flow["nodes"] = [n for n in flow["nodes"] if n["id"] != "n5"]  # the raise to 3
+        flow["links"] = [x for x in flow["links"] if x["to"] != "n5"]
+        bundle["score_rules"] = []
+
+    with_flows(page, line_entry)
+    judged.started(NO_ON_STRETCH_ONE)
+    open_page(page, judged, "review")
+    page.get_by_role("button", name="Edit").first.click()
+    expect(page.get_by_text("Stretch closed: the checkpoint was not reached").first).to_be_visible()
+    expect(page.get_by_text("Final: the checkpoint was reached")).to_have_count(0)
+
+
+def test_a_blue_tile_has_one_visits_stepper_driven_by_the_tile_group(page, judged):
+    maze_world(judged)
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    tile(page, "Blue tile").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_role("button", name=re.compile("^One more"))).to_have_count(1)
+    expect(dialog.get_by_text("Not linked")).to_have_count(0)
+    dialog.get_by_role("button", name=re.compile("^One more")).click()
+    dialog.get_by_role("button", name=re.compile("^One more")).click()
+    expect(tile(page, "Blue tile")).to_contain_text("\u00d72")
+    log = settled_log(page, judged)
+    assert [v for rows in log["inputs"].values() for v in rows.values()] == [{"visits": 2}]
+    page.keyboard.press("Escape")
+    tile(page, "PHI victim").click()
+    expect(page.get_by_role("dialog").get_by_text("Blue tile visits")).to_have_count(0)
+
+
+def test_a_tile_with_two_rows_of_the_input_keeps_a_stepper_for_the_row_the_block_does_not_edit(
+    page, judged
+):
+    from rescue.tests.maze_map_editor_helpers import maze_document
+
+    maze_world(judged)
+    judged.map.definition = maze_document(
+        size=(3, 1, 1), placed=[("blue", 1, 0, 0), ("blue", 1, 0, 0, "north")]
+    )
+    judged.map.save()
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    tile(page, "Blue tile").first.click()
+    dialog = page.get_by_role("dialog")
+    # the block edits one row; the other row keeps the list's own stepper
+    expect(dialog.get_by_role("button", name=re.compile("^One more"))).to_have_count(2)

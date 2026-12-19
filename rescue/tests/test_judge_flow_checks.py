@@ -1,0 +1,428 @@
+"""The flows of a judge screen: what a group is drawn as (repeat), the Checks every flow gets, and the
+facts of the map the flows read. What a flow does to a score is the score rules' (test_judge_flow_rules)."""
+
+import copy
+import json
+
+import pytest
+
+from rescue.judge import bundle, designer_state, flow_checks, flows, screen
+from rescue.rules import library
+from rescue.rules.layout.starter import starter
+from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory
+from rescue.tests.maze_map_editor_helpers import _maze_map_document, _maze_stage
+from rescue.tests.views_helpers import _map_with_two_checkpoints, _run_stage
+
+RULES = {
+    e["name"]: e["definition"]
+    for e in json.loads(library.BUNDLED.read_text(encoding="utf-8"))["rule_sets"]
+}
+TEMPLATES = {
+    e["name"]: e["layout"]
+    for e in json.loads(library.BUNDLED_TEMPLATES.read_text(encoding="utf-8"))["templates"]
+}
+
+
+def line(linked=True):
+    graph = RULES["Rescue Line 2026"]
+    targets = screen.Targets.of(graph, starter(graph), {})
+    doc = screen.read(TEMPLATES["Rescue Line 2026"])
+    return (screen.link(doc, targets) if linked else doc), targets
+
+
+def levels(found):
+    return sorted((c["level"], c["sel"]) for c in found)
+
+
+def checks_of(doc, targets=None, league="line", linked=True):
+    return flow_checks.flow_checks(doc, league=league, linked=linked, targets=targets)
+
+
+def add_node(doc, flow_key, **node):
+    flow = doc["flows"][flow_key]
+    node = {"x": 0, "y": 0, **({"tgt": None} if node["type"] == "act" else {}), **node}
+    flow["nodes"].append(node)
+    return node["id"]
+
+
+def wire(doc, key, a, b):
+    doc["flows"][key]["links"].append({"from": a, "to": b})
+
+
+def node(doc, key, ident):
+    return next(n for n in doc["flows"][key]["nodes"] if n["id"] == ident)
+
+
+# --- what a group is drawn as -------------------------------------------------------------------
+
+
+def test_the_run_flow_says_how_often_a_group_is_drawn_and_whether_it_is_at_all():
+    doc, _ = line()
+    assert flows.repeats(doc) == {
+        "sc_stretch": "stretch",
+        "sc_last": "once",
+    }  # the zone: a condition
+    run = doc["flows"]["run"]
+    run["links"] = [link for link in run["links"] if link["to"] != "r2"]  # nothing feeds the show
+    assert flows.repeat_of(doc, "sc_stretch") is None
+    wire(doc, "run", "r1", "r5")  # a stretch loop reaches the zone's show as well as its condition
+    assert flows.repeat_of(doc, "sc_last") == "stretch"
+
+
+def test_a_group_reached_by_a_switch_is_drawn_as_the_group_whose_tile_it_takes():
+    doc, _ = line()
+    doc["layouts"]["scoring"] = {
+        d: [t for t in ts if t["ref"] != "g:sc_last"] for d, ts in doc["layouts"]["scoring"].items()
+    }
+    run = doc["flows"]["run"]
+    run["nodes"] = [n for n in run["nodes"] if n["id"] != "r5"]  # the zone is shown by no one
+    run["links"] = [link for link in run["links"] if link["to"] != "r5"]
+    assert flows.shown_groups(doc) == {"sc_stretch"} and flows.repeat_of(doc, "sc_last") is None
+    add_node(doc, "sc_stretch", id="s1", type="act", do="switch", tgt="g:sc_last", scope="tile")
+    wire(doc, "sc_stretch", "n2", "s1")
+    assert flows.shown_groups(doc) == {"sc_stretch", "sc_last"}
+    assert flows.repeat_of(doc, "sc_last") == "stretch"
+
+
+def test_a_questions_answers_are_kept_per_stretch_per_tile_or_per_run_as_its_group_is_drawn():
+    doc, _ = line()
+    assert flows.per_of(doc, "reached") == "round"
+    assert flows.per_of(doc, "in_exit") == "run"
+    node(doc, "run", "r1")["over"] = "tiles"
+    assert flows.per_of(doc, "reached") == "tile"
+
+
+# --- the Checks ---------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", list(TEMPLATES))
+def test_a_bundled_template_has_no_problem_in_its_flows(name):
+    doc = screen.read(TEMPLATES[name])
+    league = "maze" if "Maze" in name else "line"
+    assert checks_of(doc, league=league, linked=False) == []
+
+
+def test_the_stage_copy_of_the_line_template_needs_nothing_either():
+    doc, targets = line()
+    assert checks_of(doc, targets) == []
+
+
+@pytest.mark.parametrize(
+    ("change", "level", "said"),
+    [
+        (lambda d: node(d, "run", "r1").update(until="never"), "must", "has no exit"),
+        (lambda d: node(d, "run", "r1").update(over="tiles"), "note", "no tile the judge picks"),
+        (lambda d: node(d, "sc_stretch", "n4").update(do="show"), "must", "“Show” needs a target"),
+        (lambda d: node(d, "sc_stretch", "n5").update(n=None), "must", "whole number"),
+        (lambda d: node(d, "sc_stretch", "n5").update(n=-1), "must", "whole number"),
+        (
+            lambda d: node(d, "sc_stretch", "n5").update(tgt="i:in_nothing"),
+            "must",
+            "needs a target",
+        ),
+        (
+            lambda d: node(d, "sc_stretch", "n5").update(tgt="b:reached"),
+            "must",
+            "linked to no rule input",
+        ),
+        (lambda d: node(d, "sc_stretch", "n2").update(val="blue"), "must", "one of the answers"),
+        (
+            lambda d: node(d, "sc_stretch", "n1").update(block="in_stretches.lop"),
+            "must",
+            "no answer to read",
+        ),
+        (lambda d: node(d, "sc_stretch", "n1").update(block="gone"), "must", "Pick a block"),
+        (lambda d: wire(d, "sc_stretch", "n4", "n2"), "must", "nothing can follow"),
+        (lambda d: wire(d, "sc_stretch", "n2", "n1"), "must", "in a circle"),
+        (lambda d: wire(d, "sc_stretch", "n1", "n4"), None, None),  # an act can take a source: fine
+        (
+            lambda d: add_node(d, "sc_stretch", id="c9", type="cond", op="is", val="yes"),
+            "todo",
+            "no input",
+        ),
+        (lambda d: add_node(d, "sc_stretch", id="a9", type="and"), "todo", "two or more"),
+        (
+            lambda d: add_node(d, "sc_stretch", id="s9", type="act", do="advance"),
+            "todo",
+            "never runs",
+        ),
+        (
+            lambda d: add_node(d, "sc_stretch", id="l9", type="loop", over="once", until="sign"),
+            "must",
+            "belong in the Run flow",
+        ),
+        (lambda d: wire(d, "sc_stretch", "n3", "n2"), "must", "takes one input"),
+    ],
+)
+def test_a_flow_that_does_not_hold_together_gets_the_check_the_prototype_gives(change, level, said):
+    doc, targets = line()
+    change(doc)
+    found = checks_of(doc, targets)
+    if level is None:
+        assert found == []
+        return
+    assert any(c["level"] == level and said in c["text"] for c in found), found
+    assert all(
+        c["sel"].startswith("node:") for c in found if c["level"] == level and said in c["text"]
+    )
+
+
+def test_a_score_action_in_a_group_the_run_flow_never_shows_cannot_run():
+    doc, targets = line()
+    run = doc["flows"]["run"]
+    run["links"] = [link for link in run["links"] if link["to"] != "r2"]
+    found = checks_of(doc, targets)
+    assert ("must", "node:sc_stretch:n5") in levels(found)
+    assert ("must", "grp:sc_stretch") in levels(found)  # and its answer is read elsewhere or scored
+    assert not any(c["sel"] == "grp:sc_last" for c in found)
+
+
+def test_a_group_nothing_shows_is_a_note_unless_something_in_it_works():
+    doc, targets = line()
+    doc["flows"]["run"]["links"] = [
+        link for link in doc["flows"]["run"]["links"] if link["to"] != "r5"
+    ]
+    assert [c for c in checks_of(doc, targets) if c["sel"] == "grp:sc_last"] == [
+        {
+            "level": "note",
+            "text": "The Run flow does not show group Evacuation zone, so the judge never sees it.",
+            "sel": "grp:sc_last",
+        }
+    ]
+
+
+def test_an_answer_read_by_a_score_action_must_be_a_question_with_rules():
+    doc, targets = line()
+    exit_block = next(b for b in doc["blocks"] if b["id"] == "in_exit")
+    exit_block["kind"], exit_block["link"] = (
+        "yesno",
+        {"input": "in_exit"},
+    )  # a Yes/No that fills an input
+    node(doc, "sc_stretch", "n1")["block"] = "in_exit"
+    found = checks_of(doc, targets)
+    assert any("A score action can only read" in c["text"] for c in found)
+    assert not any(
+        "A score action can only read" in c["text"] for c in checks_of(doc, None, linked=False)
+    )
+
+
+def test_an_answer_from_a_group_that_is_not_on_the_page_of_the_reading_group_cannot_have_been_given():
+    doc, targets = line()
+    doc["groups"].append({"id": "side", "label": "Side", "members": ["x"]})
+    doc["blocks"].append(
+        {"id": "x", "kind": "button", "label": "X", "enter": "button", "link": None}
+    )
+    doc["flows"]["side"] = flows.empty_flow()
+    add_node(doc, "sc_last", id="q1", type="src", key="answer", block="x")
+    found = checks_of(doc, targets)
+    assert any(
+        c["level"] == "must" and "is not on the" in c["text"] and c["sel"] == "node:sc_last:q1"
+        for c in found
+    )
+
+
+def test_a_loop_over_stretches_on_a_maze_is_a_must_fix():
+    doc = screen.read(TEMPLATES["Rescue Maze 2026"])
+    node(doc, "run", "r1").update(over="stretches")
+    assert any(
+        "no stretches to loop over" in c["text"]
+        for c in checks_of(doc, league="maze", linked=False)
+    )
+    add_node(doc, "sc_run", id="a1", type="act", do="raise", tgt="i:in_lop", scope="stretch", n=2)
+    assert any("has no stretches" in c["text"] for c in checks_of(doc, league="maze", linked=False))
+
+
+def test_a_hidden_block_no_flow_shows_is_a_note():
+    doc = screen.read(TEMPLATES["Rescue Maze 2026"])
+    doc["flows"]["sc_tile"]["nodes"] = [
+        n for n in doc["flows"]["sc_tile"]["nodes"] if n["id"] != "t3"
+    ]
+    assert [c["sel"] for c in checks_of(doc, league="maze", linked=False)] == ["blk:in_blue.visits"]
+
+
+# --- the document the designer is given ---------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_the_designer_data_names_what_the_flows_can_read_and_what_the_map_has():
+    stage = _run_stage()
+    RescueMapFactory(stage=stage, definition=_map_with_two_checkpoints())
+    state = designer_state.state(stage)
+    assert state["flow_sources"]["m_zone"] == {
+        "label": "This stretch holds the evacuation zone",
+        "type": "enum",
+        "options": [["yes", "Yes"], ["no", "No"]],
+        "cat": "Map fact (from the map)",
+    }
+    assert (
+        set(state["flow_sources"]) == set(flows.SOURCES)
+        and "options" not in state["flow_sources"]["r_left"]
+    )
+    assert state["facts_info"] == {"kind": False, "stretches": 3, "tiles": False}
+    assert state["bundle"]["score_rules"] == starter(RULES["Rescue Line 2026"])["score_rules"]
+    assert [c for c in state["checks"] if c["level"] == "must"] == []
+
+
+@pytest.mark.django_db
+def test_a_line_map_gives_the_flows_its_stretches_with_the_zone_and_the_last_and_its_victims():
+    stage = _run_stage()
+    RescueMapFactory(stage=stage, definition=_map_with_two_checkpoints())
+    part = bundle.build(stage)["map"]
+    assert [r["id"] for r in part["rounds"]] == ["cp:1", "cp:2", "last"]
+    assert [r["last"] for r in part["rounds"]] == [False, False, True]
+    assert [r["zone"] for r in part["rounds"]].count(True) == 1
+    assert next(r for r in part["rounds"] if r["zone"])["id"] == "cp:1"  # its entrance is on tile 0
+    assert part["facts"] == {"victims": 0} and part["tiles"] == {}
+
+
+@pytest.mark.django_db
+def test_a_maze_map_gives_the_flows_the_kind_and_the_linearity_of_each_tile():
+    stage = _maze_stage()
+    RescueMazeMapFactory(stage=stage, definition=_maze_map_document())
+    part = bundle.build(stage)["map"]
+    assert part["rounds"] == [] and part["facts"] == {"victims": 1}
+    assert {t: v["kind"] for t, v in part["tiles"].items()}["0,1,0"] == "black"
+    assert {v["kind"] for v in part["tiles"].values()} == {"normal", "black"}
+    assert set(part["tiles"]) == {"0,0,0", "1,0,0", "0,1,0", "1,1,0"}
+    assert designer_state.facts_info(bundle.build(stage)) == {
+        "kind": True,
+        "stretches": None,
+        "tiles": True,
+    }
+
+
+def test_flows_are_copied_not_shared_by_a_read():
+    doc, _ = line()
+    again = screen.read(copy.deepcopy(doc))
+    again["flows"]["run"]["nodes"].clear()
+    assert doc["flows"]["run"]["nodes"]
+
+
+# --- what the compiled rules would be refused for -----------------------------------------------
+
+
+def test_a_score_action_whose_scope_does_not_fit_its_input_is_a_must_fix_on_that_action():
+    doc, targets = line()
+    node(doc, "sc_stretch", "n5")["scope"] = "run"  # the whole run, on the rows of a stretch list
+    found = checks_of(doc, targets) + designer_state._rule_problems(doc, targets, "line")
+    assert any(
+        c["level"] == "must"
+        and c["sel"] == "node:sc_stretch:n5"
+        and "The rows of this list are stretches" in c["text"]
+        and c["text"].startswith("“Raise ")
+        for c in found
+    )
+
+
+def test_a_score_action_on_a_maze_number_in_this_stretch_is_a_must_fix():
+    graph = RULES["Rescue Maze 2026"]
+    targets = screen.Targets.of(graph, starter(graph), {})
+    doc = screen.link(screen.read(TEMPLATES["Rescue Maze 2026"]), targets)
+    src = add_node(doc, "sc_run", id="q1", type="src", key="r_clock")
+    cond = add_node(doc, "sc_run", id="q2", type="cond", op="is", val="yes")
+    act = add_node(
+        doc, "sc_run", id="q3", type="act", do="raise", tgt="i:in_lop", scope="stretch", n=2
+    )
+    wire(doc, "sc_run", src, cond)
+    wire(doc, "sc_run", cond, act)
+    found = designer_state._rule_problems(doc, targets, "maze")
+    assert [c["sel"] for c in found] == ["node:sc_run:q3"]
+    assert "belongs to a tile or to the run" in found[0]["text"]
+
+
+# --- how much a flow may hold ---------------------------------------------------------------
+
+
+def test_a_digit_that_is_not_an_ascii_digit_is_no_number_and_no_crash():
+    doc, _ = line()
+    flow = doc["flows"]["sc_stretch"]
+    flow["nodes"][4]["n"] = "²"
+    assert flows.problem(doc["flows"], ["sc_stretch"]) is None
+    assert flows.canonical(doc["flows"], ["sc_stretch"])["sc_stretch"]["nodes"][4]["n"] is None
+    flow["nodes"][4]["n"] = "9" * 5000  # more digits than any number we keep
+    assert flows.canonical(doc["flows"], ["sc_stretch"])["sc_stretch"]["nodes"][4]["n"] is None
+    flow["nodes"][4]["n"] = " 12 "
+    assert flows.canonical(doc["flows"], ["sc_stretch"])["sc_stretch"]["nodes"][4]["n"] == 12
+    flow["nodes"][4]["x"] = "²"
+    assert "position" in flows.problem(doc["flows"], ["sc_stretch"])
+
+
+def test_flows_that_are_too_big_are_refused_and_the_most_the_limits_allow_is_indexed_once_per_flow():
+    def big(nodes, links):
+        pairs = [(a, b) for a in range(nodes) for b in range(nodes) if a != b][:links]
+        return {
+            "nodes": [
+                {"id": f"n{i}", "type": "cond", "op": "is", "val": "yes"} for i in range(nodes)
+            ],
+            "links": [{"from": f"n{a}", "to": f"n{b}"} for a, b in pairs],
+        }
+
+    assert "too big" in flows.problem({"run": big(201, 0)}, [])
+    assert "too big" in flows.problem({"run": big(30, 401)}, [])
+    groups = [f"g{i}" for i in range(61)]
+    assert "too big" in flows.problem({g: big(1, 0) for g in groups}, groups)
+    spread = [f"g{i}" for i in range(20)]
+    assert "too big" in flows.problem({g: big(150, 0) for g in spread}, spread)  # 3000 nodes in all
+    # the most the limits allow: 60 flows of 33 nodes and 400 links (a chain with cross links)
+    ok = [f"g{i}" for i in range(59)]
+    body = {g: big(33, 400) for g in ok}
+    body["run"] = big(33, 400)
+    assert len(json.dumps(body)) > 400_000
+    assert flows.problem(body, ok) is None
+    canon = flows.canonical(body, ok)
+    counted = {"n": 0}
+    real = flows.in_index
+
+    def counting(flow):
+        counted["n"] += 1
+        return real(flow)
+
+    flows.in_index = counting
+    try:
+        for flow in canon.values():  # what a Check and a derivation do with a flow: index it once
+            counting(flow)
+            flow_checks._has_cycle(flow)
+    finally:
+        flows.in_index = real
+    assert counted["n"] == len(canon)
+
+
+def test_the_checks_and_derivations_index_each_flow_once_not_once_per_node(monkeypatch):
+    doc, targets = line()
+    calls = []
+    real = flows.in_index
+    monkeypatch.setattr(flows, "in_index", lambda flow: calls.append(1) or real(flow))
+    flows.repeats(doc)
+    assert len(calls) == 1  # the Run flow, for every group
+    calls.clear()
+    checks_of(doc, targets)
+    assert len(calls) <= 3 * len(
+        doc["flows"]
+    )  # per flow: its checks, its hidden blocks, its groups
+
+
+def test_an_id_a_flow_node_or_a_group_cannot_have_is_refused():
+    doc, _ = line()
+    doc["flows"]["run"]["nodes"][0]["id"] = '"><img src=x>'
+    assert "not one we can use" in flows.problem(doc["flows"], ["sc_stretch"])
+    doc, _ = line()
+    assert "not one a flow can use" in flows.problem(doc["flows"], ["sc stretch"])
+    with pytest.raises(screen.ScreenFormatError, match="not one we can use"):
+        bad, _ = line()
+        bad["flows"]["sc_stretch"]["nodes"][0]["id"] = "a b"
+        screen.read(bad)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("rule_set_name", ["Rescue Maze 2026", "Rescue Maze 2027"])
+def test_a_maze_stage_links_the_blue_tile_visits_to_the_visits_of_the_blue_tile_rows(rule_set_name):
+    from rescue.tests.maze_map_editor_helpers import use_rule_set
+
+    stage = _maze_stage()
+    use_rule_set(stage, rule_set_name)
+    RescueMazeMapFactory(stage=stage, definition=_maze_map_document())
+    blocks = {b["id"]: b for b in bundle.build(stage)["screen"]["blocks"]}
+    assert blocks["in_blue.visits"]["link"] == {"input": "in_blue", "field": "visits"}
+    assert blocks["in_blue.visits"]["start_hidden"] is True
+    found = screen.todos_for(stage)
+    assert found.count == 0, found.sentence()

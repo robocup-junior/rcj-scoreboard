@@ -25,18 +25,18 @@ from rescue.judge import log as judge_log
 from rescue.judge.values import build_values
 from rescue.maps import model as map_model
 from rescue.rules import library
-from rescue.rules.adapters import line, maze, simulation
+from rescue.rules.adapters import simulation
 from rescue.rules.adapters.binds import inputs_by_binds
 from rescue.rules.layout import model as layout_model
 from rescue.rules.models import RescueRuleSet, RescueStageRules
 
 logger = logging.getLogger(__name__)
 
-ADAPTERS = {
-    RESCUE_STAGE_TYPE_LINE: line.observe,
-    RESCUE_STAGE_TYPE_MAZE: maze.observe,
-    RESCUE_STAGE_TYPE_SIMULATION: simulation.observe,
-}
+#: "Read the stage's clock link" for ``clock_input`` (None means the graph has no Time input).
+_READ = object()
+
+#: The stage types that score with a rule set.
+RUN_STAGE_TYPES = (RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE, RESCUE_STAGE_TYPE_SIMULATION)
 
 
 class NoRuleSet(Exception):
@@ -70,25 +70,58 @@ def unusable_reason(definition) -> str | None:
     return _VERDICTS[digest]
 
 
-def time_limits(stage_ids) -> dict[int, int | None]:
-    """``{stage id: run time limit in seconds}`` of the stages' rule sets (a graph's Time input
-    ``limit``); None when a stage has no rule set or its Time input sets none. One query for all
-    the stages, so a loop over many runs reads each rule set once."""
+def clock_node(graph: dict | None, linked: str | None = None) -> dict | None:
+    """The Time input the judge's clock fills: the one the stage's judge screen links (``linked``,
+    a node id), else the first one with a limit. None when the graph has no such node."""
+    times = [n for n in (graph or {}).get("nodes") or () if n.get("type") == "time"]
+    for node in times:
+        if linked is not None and node.get("id") == linked:
+            return node
+    return next((n for n in times if limit_of(n)), None)
+
+
+def limit_of(node: dict | None) -> int | None:
+    limit = ((node or {}).get("settings") or {}).get("limit")
+    return limit if isinstance(limit, int) and not isinstance(limit, bool) and limit > 0 else None
+
+
+def clock_links(stage_ids) -> dict[int, str | None]:
+    """``{stage id: node id its judge screen's clock is linked to}`` (None: not linked, or no screen
+    yet). Reads the stored document without upgrading it: only a version 2 screen has a link."""
+    from rescue.judge.models import RescueJudgeScreen
+
     found = dict.fromkeys(stage_ids)
+    for stage_id, layout in RescueJudgeScreen.objects.filter(stage_id__in=found).values_list(
+        "stage_id", "layout"
+    ):
+        link = ((layout or {}).get("clock") or {}).get("link") if isinstance(layout, dict) else None
+        found[stage_id] = link.get("input") if isinstance(link, dict) else None
+    return found
+
+
+def clock_input_of(stage_id: int, graph: dict) -> str | None:
+    """The id of the Time input the stage's judge seconds fill under ``graph`` (:func:`clock_node`);
+    one query. Read it once and pass it on when scoring many runs of a stage."""
+    return (clock_node(graph, clock_links([stage_id])[stage_id]) or {}).get("id")
+
+
+def time_limits(stage_ids) -> dict[int, int | None]:
+    """``{stage id: run time limit in seconds}`` of the stages' rule sets: the ``limit`` of the Time
+    input the stage's judge screen links to its clock, else of the graph's first Time input with a
+    limit (:func:`clock_node`); None when a stage has no rule set or that input sets none. Two
+    queries for all the stages, so a loop over many runs reads each rule set once."""
+    found = dict.fromkeys(stage_ids)
+    links = clock_links(found)
     rows = RescueStageRules.objects.filter(stage_id__in=found).values_list(
         "stage_id", "rule_set__definition"
     )
     for stage_id, graph in rows:
-        for node in (graph or {}).get("nodes") or ():
-            limit = (node.get("settings") or {}).get("limit")
-            if node.get("type") == "time" and isinstance(limit, int) and limit > 0:
-                found[stage_id] = limit
-                break
+        found[stage_id] = limit_of(clock_node(graph, links[stage_id]))
     return found
 
 
 def time_limit(stage_id: int) -> int | None:
-    """``time_limits`` of one stage. One query."""
+    """``time_limits`` of one stage."""
     return time_limits([stage_id])[stage_id]
 
 
@@ -102,7 +135,7 @@ def wanted_variant(stage) -> str:
 def ensure_stage_rules(stage) -> RescueStageRules | None:
     """Link a Rescue run stage to its tournament's copy of the default rule set (copying it from
     the library first if the tournament has none). Idempotent; None for other stage types."""
-    if stage.stage_type not in ADAPTERS:
+    if stage.stage_type not in RUN_STAGE_TYPES:
         return None
     link = RescueStageRules.objects.select_related("rule_set").filter(stage=stage).first()
     if link and link.rule_set.league_type == stage.stage_type:
@@ -179,29 +212,22 @@ def _scored(run, graph: dict, values: dict, log: dict) -> dict:
     return fields
 
 
-def compute(run, payload: dict, graph: dict, *, stored: bool = False) -> dict:
-    """The fields (score, raw_score, judge_log and, when the rules give one, time) ``payload``
-    earns ``run`` under the rule ``graph``, which the caller has found usable
-    (:func:`unusable_reason`: checked once, not per run). Raises ``InvalidJudgeLog`` for a payload
-    that does not fit the map. Writes nothing. ``stored``: ``payload`` is a log saved earlier and
-    scored again, which a Maze log is read leniently for (a judge's post is read strictly)."""
-    options = (
-        {"entry": wanted_variant(run.stage) == "entry"}
-        if run.stage.stage_type == RESCUE_STAGE_TYPE_LINE
-        else {"strict": False}
-        if stored and run.stage.stage_type == RESCUE_STAGE_TYPE_MAZE
-        else {}
-    )
-    values, log = ADAPTERS[run.stage.stage_type](run.map, payload, **options)
+def compute(run, payload: dict, graph: dict) -> dict:
+    """The fields (score, raw_score, judge_log and, when the rules give one, time) the typed
+    ``payload`` of a Simulation run (``score``, ``minutes``, ``seconds``) earns ``run`` under the rule
+    ``graph``, which the caller has found usable (:func:`unusable_reason`: checked once, not per
+    run). Writes nothing. Line and Maze runs are scored from a judge log
+    (:func:`compute_from_inputs`)."""
+    values, log = simulation.observe(run.map, payload)
     return _scored(run, graph, inputs_by_binds(graph, values), log)
 
 
-def compute_from_inputs(run, log: dict) -> dict:
+def compute_from_inputs(run, log: dict, *, clock_input=_READ) -> dict:
     """:func:`compute` for a judge log v2 (what the judge entered: :mod:`rescue.judge.log`), always
     under the stage's current rule version and its frozen layout, which is returned as
     ``rule_version`` next to the fields. Raises :class:`NoRuleSet` / :class:`RulesCannotScore` like
     :func:`score_run`, and ``InvalidJudgeLog`` for a log that does not fit the layout or the map.
-    Writes nothing."""
+    Writes nothing. ``clock_input``: see :func:`score_log`."""
     rule_set = rule_set_for(run.stage)
     if reason := unusable_reason(rule_set.definition):
         raise RulesCannotScore(run.stage, reason)
@@ -210,18 +236,33 @@ def compute_from_inputs(run, log: dict) -> dict:
         layout = layout_model.effective(version.definition, version.layout)
     except layout_model.LayoutFormatError as error:
         raise RulesCannotScore(run.stage, error) from error
+    fields = score_log(run, log, version.definition, layout, clock_input=clock_input)
+    return {**fields, "rule_version": version}
+
+
+def score_log(run, log: dict, graph: dict, layout: dict, *, clock_input=_READ) -> dict:
+    """The fields a judge log v2 earns ``run`` under ``graph`` and its ``layout`` (what the stage's
+    rule set holds, or rules not saved yet: the editor's "Try it"). ``InvalidJudgeLog`` for a log
+    that does not fit the layout or the map. Writes nothing. ``clock_input`` is the Time input the
+    judge's seconds fill (:func:`clock_input_of`); left out, the stage's screen is read."""
     cleaned = judge_log.clean(log)
-    definition = _normalized_map(run)
+    # A question that fills nothing and has no rule beyond *advance* is not in the version's layout
+    # (it scores nothing): its answers are kept in the log and left out of the score.
+    scoring_controls = {k: v for k, v in cleaned["controls"].items() if k in layout["controls"]}
     values = build_values(
         layout,
-        version.definition,
-        definition,
+        graph,
+        _normalized_map(run),
         cleaned["inputs"],
         clock=cleaned["clock"].get("seconds"),
-        controls=cleaned["controls"],
+        clock_input=clock_input_of(run.stage.pk, graph) if clock_input is _READ else clock_input,
+        controls=scoring_controls,
+        clock_running=bool(cleaned["clock"].get("started_ms"))
+        and cleaned["clock"].get("seconds") is None,
+        round_name=run.round.name if run.round_id else "",
         entry=wanted_variant(run.stage) == "entry",
     )
-    return {**_scored(run, version.definition, values, cleaned), "rule_version": version}
+    return _scored(run, graph, values, {**cleaned, **judge_log.server_part(run.judge_log)})
 
 
 def _normalized_map(run) -> dict | None:
@@ -231,8 +272,12 @@ def _normalized_map(run) -> dict | None:
 
 
 def score_run(run, payload: dict) -> dict:
-    """:func:`compute` with the stage's rule set, plus the ``rule_version`` to store. Raises
-    :class:`NoRuleSet` for a stage without rules; writes nothing but the rule version."""
+    """The fields to store for ``run`` under its stage's rule set, plus the ``rule_version``: a judge
+    log v2 is scored from its entries (:func:`compute_from_inputs`), a Simulation run's typed score
+    by :func:`compute`. Raises :class:`NoRuleSet` for a stage without rules; writes nothing but the
+    rule version."""
+    if judge_log.is_v2(payload):
+        return compute_from_inputs(run, payload)
     rule_set = rule_set_for(run.stage)
     if reason := unusable_reason(rule_set.definition):  # before a version is written for it
         raise RulesCannotScore(run.stage, reason)
@@ -241,12 +286,13 @@ def score_run(run, payload: dict) -> dict:
 
 
 def stored_payload(run) -> dict | None:
-    """The judge payload to score ``run`` again, or None if it was not scored from a judge log."""
+    """The payload to score ``run`` again: its judge log v2, a Simulation run's typed score; None
+    when it was not scored from a judge log (typed by hand, imported, or judged on a retired page)."""
     log = run.judge_log or {}
+    if judge_log.is_v2(log):
+        return log
     if log.get("manual_entry"):
         return {k: log[k] for k in ("score", "minutes", "seconds")}
-    if run.stage.stage_type != RESCUE_STAGE_TYPE_SIMULATION and "LoPs" in log:
-        return log
     return None
 
 
@@ -289,3 +335,7 @@ def copy_rescue_stage_rules(pairs) -> None:
             from rescue.maps.tile_library import stage_tiles
 
             stage_tiles.copy_stage(link.stage, twin)
+        if twin.stage_type != RESCUE_STAGE_TYPE_SIMULATION:  # and its judge screen
+            from rescue.judge import screen
+
+            screen.copy_stage(link.stage, twin)

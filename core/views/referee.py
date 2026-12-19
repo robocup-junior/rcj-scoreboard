@@ -26,8 +26,10 @@ from core.mixins import (
     PublicOrMemberMixin,
     TournamentScopedMixin,
 )
+from core.models import League
 from core.notifications.optin import own_toggle
 from core.people.models import Person
+from core.people.service import JUDGE
 from core.referees.schedule import (
     partition_assignments,
     published_assignments,
@@ -43,6 +45,8 @@ from core.web.saved_filters import (
     leagues_cleaner,
     resolve_filters,
 )
+from core.web.ui import tab_list
+from rescue.judge import schedule as rescue_schedule
 from soccer.models import Referee, RefereePlanSettings
 from soccer.referees.conflict_alerts import referee_notices
 
@@ -271,27 +275,83 @@ class RefereeMatchesView(_ScheduleMixin, PublicOrMemberMixin, _RefereeScopedMixi
 
 
 class MyMatchesView(_ScheduleMixin, LoginRequiredVisibleMixin, TemplateView):
-    """The logged-in user's own schedule in this tournament."""
+    """The logged-in user's own schedule in this tournament: a tab per role they hold, "Soccer
+    matches" for a referee and "Rescue runs" for a Rescue judge (no tab bar for one role)."""
 
     title_prefix = "My schedule — "
+    TABS = {"soccer": "Soccer matches", "rescue": "Rescue runs"}
 
-    def get_referee(self):
-        referee = self.tournament.referees.filter(
+    @cached_property
+    def referee(self) -> Referee | None:
+        return self.tournament.referees.filter(
             person__user=self.request.user, person__status=Person.Status.APPROVED
         ).first()
-        if referee is None:
-            raise Http404("You are not a referee in this tournament.")
-        return referee
+
+    def get_referee(self):
+        return self.referee
+
+    @cached_property
+    def filter_spec(self) -> FilterSpec:
+        return FilterSpec(
+            key="rescue_runs",
+            fields={"show": lambda raw: raw if raw in rescue_schedule.SHOWS else None},
+            carry=("tab",),
+        )
 
     def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        # Only for the matches the list shows: an assignment not published yet has no notice.
-        shown = {a.match_id for key in ("upcoming", "unscheduled", "past") for a in ctx[key]}
-        ctx["conflict_notices"] = referee_notices(ctx["referee"], shown)
-        ctx["notify"] = own_toggle(self.request.user, self.tournament)
-        ctx["calendar"] = referee_calendar(self.request, ctx["referee"])
-        ctx["calendar_action_url"] = self.url("tournament:my_matches_calendar")
+        roles = {"soccer": self.referee is not None, "rescue": JUDGE in self.staff.grants}
+        available = [key for key, held in roles.items() if held]
+        if not available:
+            raise Http404("You are not a referee or a Rescue judge in this tournament.")
+        tab = self.request.GET.get("tab")
+        tab = tab if tab in available else available[0]
+        if tab == "soccer":
+            ctx = super().get_context_data(**kwargs)
+            # Only for the matches the list shows: an assignment not published yet has no notice.
+            shown = {a.match_id for key in ("upcoming", "unscheduled", "past") for a in ctx[key]}
+            ctx["conflict_notices"] = referee_notices(ctx["referee"], shown)
+            ctx["notify"] = own_toggle(self.request.user, self.tournament)
+            ctx["calendar"] = referee_calendar(self.request, ctx["referee"])
+            ctx["calendar_action_url"] = self.url("tournament:my_matches_calendar")
+        else:
+            # A judge without a soccer record has none of the referee's lists: skip them.
+            ctx = super(_ScheduleMixin, self).get_context_data(**kwargs)
+            ctx.update(self.rescue_context())
+        ctx["tab"] = tab
+        if len(available) > 1:
+            here = self.request.path
+            ctx["tabs"] = tab_list(
+                tab, [(key, self.TABS[key], f"{here}?tab={key}") for key in available]
+            )
         return ctx
+
+    def rescue_context(self):
+        leagues = self.tournament.leagues.filter(league_type=League.Type.RESCUE)
+        editable = {lg.pk for lg in leagues if Cap.SCHEDULE_EDIT in self.staff.caps(lg)}
+        rows = rescue_schedule.runs_of(
+            self.request.user, self.tournament, editable_leagues=editable
+        )
+        state = resolve_filters(self.request, self.tournament, self.filter_spec)
+        show = state.values.get("show", rescue_schedule.DEFAULT_SHOW)
+        shown = rescue_schedule.matching(rows, show)
+        person = Person.objects.filter(
+            tournament=self.tournament, user=self.request.user, status=Person.Status.APPROVED
+        ).first()
+        return {
+            "schedule_title": self.title_prefix + (person.full_name if person else ""),
+            "rescue_rows": shown,
+            "rescue_total": len(rows),
+            "show": show,
+            "show_choices": list(rescue_schedule.SHOWS.items()),
+            **filter_bar_context(
+                self.filter_spec,
+                state,
+                shown=len(shown),
+                total=len(rows),
+                noun="run",
+                choices=(("show", "Show", rescue_schedule.SHOWS),),
+            ),
+        }
 
 
 class MyMatchesOldRedirect(LoginRequiredVisibleMixin, RedirectView):

@@ -1,0 +1,110 @@
+/* The stage's judge screen designer (templates/rescue/judge/designer.html): top bar, tabs, the Screen tab
+   (palette, live preview drawn by judge/renderer.js, editing overlay, tile inspector) and the Not placed and
+   Checks cards. Organizer tools: targets of at least 32 px, text on the app's tokens. */
+.jd-edit-tools { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.jd-menu { position: relative; }
+.jd-menu > summary { list-style: none; cursor: pointer; }
+.jd-menu > summary::-webkit-details-marker { display: none; }
+.jd-meta { padding-left: 0; padding-right: 0; }
+.jd-menu-body { position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 20; min-width: 260px; padding: 10px; background: var(--surface); border: 1px solid var(--line-2); border-radius: 8px; box-shadow: 0 8px 24px rgb(44 26 16 / 16%); display: grid; gap: 6px; }
+.jd-menu-h { margin: 0; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-2); }
+.jd-menu-body form { margin: 0; }
+.jd-menu-body .btn { width: 100%; justify-content: flex-start; }
+.jd-update form { margin-left: 8px; }
+
+/* Tabs: Screen, Blocks, Flow (the app's .page-tabs, on buttons). */
+button.page-tab { background: none; font-family: inherit; cursor: pointer; }
+button.page-tab.active { background: var(--surface); }
+.jd-panel[hidden] { display: none; }
+.jd-say { min-height: 20px; margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.jd-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; align-items: start; margin-top: 14px; }
+.jd-cards .panel, .jd-insp.panel { margin: 0; }
+/* The designer wants the whole width: the preview is the point of the page. */
+.page:has(.jd) { max-width: none; }
+
+/* The Screen tab: tools, palette, preview and the inspector of the selected tile. */
+.jd-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin-bottom: 10px; }
+.jd-trow { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.jd-lbl, .jd-pal-t { margin: 0; }
+.jd-stack-note { flex-basis: 100%; margin: 0; }
+.jd-split { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; align-items: start; }
+.jd-col { min-width: 0; display: grid; gap: 10px; }
+.jd-insp { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }
+@media (max-width: 1500px) { .jd-split { grid-template-columns: minmax(0, 1fr) 270px; } }
+@media (max-width: 1100px) { .jd-split { grid-template-columns: minmax(0, 1fr); } .jd-insp { position: static; max-height: none; } }
+.jd-pal { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+.jd-pal[hidden] { display: none; }
+.jd-pal-t:not(:first-child) { margin-left: 12px; }
+.jd-pchip { cursor: grab; touch-action: none; user-select: none; min-height: 36px; }
+.jd-pchip.is-placed { opacity: .5; cursor: not-allowed; }
+.jd-pchip.drag { opacity: .4; }
+.jd-pchip .jd-src { font-size: 11px; color: var(--mute); font-weight: 400; }
+.jd-pghost { position: fixed; z-index: 1000; pointer-events: none; box-shadow: 0 6px 18px rgb(44 26 16 / 25%); }
+.jd-pvbox { position: relative; min-width: 0; }
+.jd-tpl { margin-left: auto; }
+.jd-preview { min-width: 0; }
+
+/* The editing overlay over the renderer's grid (judge/renderer.js design mode: 12 columns, rows of 56 px, gap 8 px). */
+.jd-preview .rj-grid { position: relative; }
+.jd-ov { position: absolute; inset: 0; pointer-events: none; }
+.jd-cells, .jd-ots { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(var(--cols, 12), minmax(0, 1fr)); grid-template-rows: repeat(var(--rows), var(--rh, 56px)); gap: 8px; }
+.jd-cells > i { border: 1px dashed transparent; border-radius: 4px; }
+.jd-ov.gl .jd-cells > i { border-color: rgb(120 100 90 / 35%); background: rgb(255 255 255 / 25%); }
+.jd-ot { position: relative; pointer-events: auto; min-width: 0; min-height: 0; border: 2px dashed var(--accent); border-radius: 8px; cursor: grab; touch-action: none; }
+.jd-scrolls .jd-ot { touch-action: pan-y; } /* a finger can still scroll a tall phone preview; resize and vertical moves go by keyboard or the inspector there */
+.jd-ot.lock { border: 2px dotted var(--ink-2); }
+.jd-ot.warn { border-color: #b45309; }
+.jd-ot:hover { background: rgb(37 99 235 / 6%); }
+.jd-ot.is-selected { border-style: solid; background: rgb(37 99 235 / 10%); box-shadow: 0 0 0 2px rgb(37 99 235 / 30%); }
+.jd-ot:focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
+.jd-ot.drag { z-index: 3; cursor: grabbing; opacity: .85; }
+.jd-ot.bad, .jd-ghost.bad { border-color: var(--danger); border-style: solid; background: rgb(220 38 38 / 18%); }
+/* The name is a tab above the tile's top edge, shown for the tile under the pointer, the focused one and the selected one: it never covers what the tile holds. */
+.jd-ttag { position: absolute; left: -2px; bottom: calc(100% + 2px); z-index: 4; display: none; max-width: 220px; padding: 1px 8px; overflow: hidden; border: 1px solid var(--accent); border-radius: 6px 6px 0 0; background: #fff; font-size: 11px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; color: var(--ink); pointer-events: none; }
+.jd-ot:hover, .jd-ot:focus-visible, .jd-ot.is-selected { z-index: 4; }
+.jd-ot:hover > .jd-ttag, .jd-ot:focus-visible > .jd-ttag, .jd-ot.is-selected > .jd-ttag { display: block; }
+.jd-ot.warn > .jd-ttag { border-color: #b45309; }
+.jd-rm { position: absolute; right: 4px; top: 4px; width: 24px; height: 24px; padding: 0; border: 1px solid var(--line-2); border-radius: 50%; background: #fff; font-size: 12px; line-height: 1; color: var(--danger); cursor: pointer; }
+.jd-rm::after { content: ""; position: absolute; inset: -12px; }
+.jd-rh { position: absolute; right: -2px; bottom: -2px; width: 18px; height: 18px; border-right: 4px solid var(--accent); border-bottom: 4px solid var(--accent); border-radius: 0 0 8px 0; cursor: nwse-resize; }
+.jd-rh::after { content: ""; position: absolute; inset: -14px -10px -10px -14px; }
+.jd-ghost { border: 2px solid var(--accent); border-radius: 8px; background: rgb(37 99 235 / 15%); pointer-events: none; }
+
+/* The tile inspector. */
+.jd-nums { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.jd-num-f { display: grid; gap: 2px; font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.jd-num-f .jd-num { width: 100%; min-height: 36px; font-weight: 400; color: var(--ink); }
+
+.jd-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
+.jd-h { margin: 0 0 6px; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.jd-fields h4 { margin: 14px 0 6px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-2); }
+.jd-pills { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
+.jd-field { margin-bottom: 10px; }
+.jd-field .form-control, .jd-field .form-select { min-height: 32px; }
+.jd-hint { margin: 4px 0 0; font-size: 12px; color: var(--ink-2); }
+.jd-err { margin-top: 4px; font-size: 12px; font-weight: 600; color: var(--danger); }
+.jd-err::before { content: "✕ "; }
+.jd-ro { margin: 0 0 10px; padding: 6px 8px; background: var(--surface-2); border-radius: 6px; font-size: 12px; }
+.jd-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.jd-fields .btn { min-height: 32px; }
+.jd-num { width: 72px; min-height: 32px; }
+
+.jd-np { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); }
+.jd-np:first-child { border-top: 0; }
+.jd-np.is-selected { background: var(--accent-soft); }
+.jd-check { display: flex; gap: 8px; align-items: flex-start; width: 100%; min-height: 32px; padding: 6px 4px; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; font: inherit; color: inherit; }
+button.jd-check { cursor: pointer; }
+button.jd-check:hover, .jd-check.is-selected { background: var(--accent-soft); }
+.jd-check .pill { flex: none; }
+.jd-card .jd-pills { margin-bottom: 4px; }
+.jd .btn:focus-visible, .jd-check:focus-visible, .jd-fields :focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
+
+/* Try it: the page full screen, as the judge sees it. Nothing of the designer shows or takes input. */
+.jd-try { position: fixed; inset: 0; z-index: 2000; overflow: hidden; background: var(--bg, #f6f2ee); }
+.jd-try-host { position: absolute; inset: 0; }
+.jd-try-close { position: absolute; top: 8px; right: 8px; z-index: 2; min-width: 44px; min-height: 44px; padding: 0 18px; background: var(--surface); box-shadow: 0 2px 10px rgb(44 26 16 / 25%); font-weight: 600; }
+.jd-try .btn:focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
+
+/* Library mode: the template's facts card. */
+.jd-facts-card { margin-bottom: 14px; }
+.jd-facts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 16px; }

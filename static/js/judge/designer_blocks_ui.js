@@ -1,0 +1,73 @@
+/* The judge screen designer, Blocks and Flow tabs: the small pieces of HTML both draw with
+ * (fields, pills, option lists) and `paint`, which redraws a panel without taking the focus from the
+ * field the organizer is typing in. */
+(function () {
+  "use strict";
+  var D = (window.RCJDesigner = window.RCJDesigner || {});
+  var esc = window.RCJJudge.util.esc;
+
+  var PAGE = { start: "Start", scoring: "Scoring", review: "Review and sign" };
+  var DEVICE = { land: "Tablet landscape", port: "Tablet portrait", phone: "Phone" };
+  var KIND = { checkbox: "Checkbox", counter: "Counter", yesno: "Yes/No question", list: "List", text: "Instruction text", button: "Screen button" };
+  var KIND_ORDER = ["checkbox", "counter", "yesno", "list", "button", "text"];
+  var LEVEL = { must: ["danger", "Must fix"], todo: ["warn", "To do"], note: ["mute", "Note"] };
+  var LABEL_MAX = 200; // screen.LABEL_MAX on the server
+
+  function pill(text, tone) { return '<span class="pill ' + (tone || "mute") + '">' + esc(text) + "</span>"; }
+
+  function option(value, label, selected, disabled) {
+    return '<option value="' + esc(value) + '"' + (selected ? " selected" : "") + (disabled ? " disabled" : "") + ">" + esc(label) + "</option>";
+  }
+
+  function group(label, items) {
+    return items.length ? '<optgroup label="' + esc(label) + '">' + items.join("") + "</optgroup>" : "";
+  }
+
+  function field(label, id, control, hint) {
+    return '<div class="jd-field"><label class="form-label" for="' + esc(id) + '">' + esc(label) + "</label>" + control + (hint ? '<div class="jd-hint">' + hint + "</div>" : "") + "</div>";
+  }
+
+  function problem(text) { return '<div class="jd-err" role="alert">' + esc(text) + "</div>"; }
+
+  // Put `html` in `box`. Nothing is touched when it is what is there already; otherwise the field
+  // the organizer is in (a `data-f` field, found again by its `data-id`) keeps focus and caret.
+  function paint(box, html) {
+    if (box.__html === html) return;
+    var a = document.activeElement, keep = null;
+    if (a && box.contains(a) && a.dataset && a.dataset.f) {
+      keep = { f: a.dataset.f, id: a.dataset.id || "", name: a.name || "", value: a.type === "radio" ? a.value : null };
+      try { keep.s = a.selectionStart; keep.e = a.selectionEnd; } catch (e) { keep.s = null; }
+    }
+    box.innerHTML = html;
+    box.__html = html;
+    if (!keep) return;
+    var found = Array.prototype.filter.call(box.querySelectorAll("[data-f]"), function (n) {
+      return n.dataset.f === keep.f && (n.dataset.id || "") === keep.id && (keep.value === null || n.value === keep.value);
+    })[0];
+    if (!found) return;
+    found.focus();
+    if (keep.s !== null && keep.s !== undefined) { try { found.setSelectionRange(keep.s, keep.e); } catch (e) { /* not a text field */ } }
+  }
+
+  // Rows of Must fix / To do / Note; a row with a `sel` is a button that selects what it names.
+  function checks(list, empty) {
+    return (list.map(function (c) {
+      var p = '<span class="pill ' + LEVEL[c.level][0] + '">' + LEVEL[c.level][1] + "</span>";
+      return c.sel
+        ? '<button type="button" class="jd-check" data-chk="' + esc(c.sel) + '">' + p + "<span>" + esc(c.text) + "</span></button>"
+        : '<div class="jd-check">' + p + "<span>" + esc(c.text) + "</span></div>";
+    }).join("")) || '<p class="jd-hint">' + esc(empty) + "</p>";
+  }
+
+  // `blk:x` -> {t: "blk", id: "x"}
+  function selOf(text) {
+    var i = text.indexOf(":");
+    return { t: text.slice(0, i), id: text.slice(i + 1) };
+  }
+
+  D.BlocksUI = {
+    PAGE: PAGE, DEVICE: DEVICE, KIND: KIND, KIND_ORDER: KIND_ORDER, LABEL_MAX: LABEL_MAX,
+    esc: esc, pill: pill, option: option, group: group, field: field, problem: problem,
+    paint: paint, checks: checks, selOf: selOf,
+  };
+})();

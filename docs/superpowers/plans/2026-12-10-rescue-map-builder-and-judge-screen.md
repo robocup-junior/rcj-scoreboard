@@ -1,287 +1,153 @@
-# Rescue judge screen, map builder, element types and public designers: implementation plan
+# Rescue judge screens: implementation plan (one pull request)
 
-Spec: [../specs/2026-12-10-rescue-map-builder-and-judge-screen.md](../specs/2026-12-10-rescue-map-builder-and-judge-screen.md). Prototypes: `project-map/judge-screen-prototype/index.html`.
+**Status (2026-12-17).** Built on `feat/judge-screens` in this order: step 1 (models, templates, the stage's screen, `bundle`), steps 2 and 3 (designer; judge pages, signing, reopen, My schedule) by four parallel slices, then step 5 (the Runs page's Judge button opens the new pages; `judge/` and `judge-maze/` redirect to the Start page; the Line and Maze judge pages, their adapters and tests are deleted). Step 4 (polish and the design review) follows the screenshots.
 
-Every slice is one PR, stacked on #595 (`feat/rescue-rules-graph`) and on the slice before it where it says so. Nothing is deployed and there is no production data, so the model changes are folded into `rescue/migrations/0001_initial.py` (AGENTS.md; Merge Danger: local demos and Portainer are wiped). Each PR links its issue with `Refs #N` or `Closes #N` (one keyword per issue) and claims the issue first (`gh issue edit N --add-assignee @me`). Source files stay under 1,000 lines (`scripts/check_file_size.py`); new modules go into the domain packages named below (docs/ARCHITECTURE.md): `rescue/rules/layout/` for the layout (data about a rule set), `rescue/judge/` for the judge runtime, `rescue/maps/` for map geometry code (`maze_linear.py`). New filters and tables follow docs/DESIGN.md § Filters and tables.
+Spec: [../specs/2026-12-10-rescue-map-builder-and-judge-screen.md](../specs/2026-12-10-rescue-map-builder-and-judge-screen.md), section "Round 12" (D106 to D117), which replaces what it contradicts in the rounds before it. Shape: [Shape 32](https://prehistoriq.com/robocup-junior/rcj-scoreboard/shapes/32) (its must-haves and the prototypes `judge-flow.html` and `judge-screen-designer.html`, kept locally in `.worktrees/proto-32/prototypes/shape-32/`). Offline judging is [Shape 38](https://prehistoriq.com/robocup-junior/rcj-scoreboard/shapes/38), not this plan.
 
-## Order and dependencies
+This plan replaces the earlier slice plan (S0 to S12, M1, R1, P1, P2). What of it is on main and is reused here:
 
-```
-                 ┌─► M1 maze linear / floating (Python + JS + tests) ───────────┐
-#595 ─┬─ (S0 dropped: the rules do not change)                                         │
-      │                      ├─► S2 judge input → run values ─┬─► S3 map builder (places elements) ◄─ M1, S1
-      ├─ S1 layout + element types ─┘                          ├─► S4 Judge screen tab (4a pages, 4b elements, 4c templates)
-      │                                                        └─► S5 run list + start ─► S6 scoring ─► S7 summary + server check ─► S8 offline ─► S12 cutover
-      ├─ R1 rule change re-scores every run (audit trail)   (independent)
-      └─ round 7: F1 map format + victims ─► B1 Maze builder, B2 Line builder ─► B3 shared editing ─► P1 public /service/ builders
-         (P2 Simulation worlds and the Erebus bundle: dropped)
-```
+| Earlier slice | On main | Used here |
+|---|---|---|
+| M1 maze linear / floating | `rescue/maps/maze_linear.py`, `static/js/rescue_maze_linear.js` | Maze victims' tile type |
+| S1 layout format, starter, checks | `rescue/rules/layout/` (`model.py`, `starter.py`, `check.py`) | The rule set keeps `inputs` and `controls` (D108) |
+| S2 judge input to run values | `rescue/judge/` (`log.py`, `values.py`, `rows.py`, `controls.py`, `perfect.py`) | Every screen scores through `build_values`; Tick everything through `perfect_inputs` (D59) |
+| S3 map builder, element library | `rescue/maps/`, `rescue/elements/` | Element types the screen links to (D110) |
+| R1 re-score | `rescue/rules/rescore.py` | Saving a control rule (D108) |
 
-M1 and R1 only need #595 and can start at once; the round 7 slices follow S3. S3 and S4 can be built in parallel after S2. S5 needs S2 only. Until S12 the three old judge screens keep working (S2 adds the new path next to the old one; parity tests prove both score alike).
+## Shape of the work
 
-## S0. Dropped
+**One pull request** on `feat/judge-screens` (D116), built in the steps below. Commit as often as is useful, intermediate commits included; each step ends with a commit that passes `ci-local --impact`. Rules that hold throughout:
 
-The two graph additions of the first design (Checkpoint reached, Showed up) are not built: the organizer wants no change to the rules or the bundled graphs (spec D36, D37; PR #620 closed). *Checkpoint reached* is a judge-screen control in S1 / S2 / S4a; *Showed up* follows from advancing (S5). Line 2026 pays every stretch as it does today and adds its 5 points to every scored run.
+- **One new migration**, `rescue/0006_judge_screens`, depending on `rescue/0003_run_numbers` (renumber it if main gains a `rescue` migration before the merge). Every later model change of this PR is folded into it. Schema only (spec, Data).
+- Source files at most 1,000 lines (`scripts/check_file_size.py`); new modules in their domain package (`docs/ARCHITECTURE.md`): `rescue/judge/` for the screen, the runtime and its views, `rescue/rules/library.py` next to the rule set library for templates.
+- Filters and tables follow `docs/DESIGN.md` § Filters and tables. Judge pages use judge sizing (16 px text, 48 px targets, 56 px main controls) on the app's tokens.
+- Tests: each rule once, at the lowest level that sees it (repo `AGENTS.md` § Tests). New routes go into `core/tests/access_matrix_declarations.py`, not a 403 test per role. Browser tests only for JS, focus and layout.
+- The old Line and Maze judge pages keep working until step 5.
 
-## M1. Maze: linear and floating tiles (computed)
+## Step 1. Models, templates, the stage's judge screen
 
-**Goal.** Port the old CMS algorithm (`mazeLinear.js`, MIT) so `isLinear` and `reachable` are computed from walls, black tiles and the start tile, never set by hand (spec D16).
+**Adds.**
+- `rescue/judge/models.py` (or `rescue/models.py` if the app keeps one models module; follow what `rescue/rules/models.py` does): `RescueJudgeScreen` (stage OneToOne, `layout` JSON, `template` FK null, `template_hash`, `updated_at`), `RescueJudgeScreenTemplate` (name, league type, year, variant, notes, layout, `source_hash`), `RunSignature` (run, role, name, image, `signed_at`, `agrees`, comment, `cannot_sign_reason`; unique per run and role; spec, Data: kept out of `judge_log` so lists, rankings and re-scores do not load images). Migration `rescue/0006_judge_screens`.
+- `rescue/judge/screen.py`: read and canonicalize the judge screen format (`rcj-judge-screen`, version 1; refuse a higher version like `layout/model.py`); `for_stage(stage)` (the stage's screen, created from the matching template on first read); `link(screen_layout, graph, map_types)` (fills links by id, the rest *Not linked*); `todos(stage)` (rule inputs on no page and not tapped on the map, unlinked elements and chips; one function for the designer, the tile and the Rules page, D112).
+- `rescue/rules/library.py`: template loading beside the rule sets (`load_bundled_templates`, `template_for(rule_set)`), the bundled file `rescue/rules/library/rcj-judge-screen-templates.json` with templates for Line 2026, Line Entry 2026, Maze 2026 and Maze 2027 (from the prototypes' pages: start checks, Scoring sections with Lack of progress, Checkpoint reached, Victims in the order rescued, Exit bonus reached; links empty). Site admin pages for the templates like the rule set library's (`SiteAdminRequiredMixin`).
+- `rescue/rules/layout/model.py`: drop `pages` from the rule set's layout format (D108).
 
-**Adds.** `rescue/maps/maze_linear.py` (`recalculate(definition)`: the lattice, virtual walls around black tiles and the start tile, the wall-chain recursion, floor changes, the reachability flood; keep the MIT notice and credit), `static/js/rescue_maze_linear.js` (the same, for the live overlay), both fed by the cases of the CMS `test/mazeLinear.test.js` (outer-wall tiles linear and the middle floating; walls joined to the outer wall; walls that do not touch it stay floating; a black tile counts as walled; closed-off tiles not reachable; an elevator makes the other floor reachable; nothing before a start tile). `rescue/forms.py` `normalize_maze_map_definition` calls `recalculate` on save and drops a client-sent `isLinear`. The maze adapter (`rescue/rules/adapters/maze.py`) reads the tile type from `isLinear` instead of the judge's `is_linear`; the old judge UI's per-tile tick is replaced at once by a read-only "Linear tile" / "Floating tile" pill, as a tick the server ignores would be a dead control (decided while building M1).
+**Tests.** Format round trip and refusal; `link` by id with an input, an element type and a missing id; `todos` for each kind; `for_stage` picks the matching template, else empty; loading the bundled file twice changes nothing and never touches an admin's row; the migration applies to a database with stages (`core/tests/test_audit_migrations.py` still passes).
 
-**Tests.** The CMS cases as pytest fixtures (the maps drawn as text, as the CMS does) plus 70 seeded random maps with black tiles, several floors and elevators, whose expected rows were produced by the CMS file itself (run with node) and are stored in `rescue/tests/fixtures/maze_linear.json`; a browser test checks the JavaScript port against the same file (parity: same result in both); a victim on a linear and on a floating tile scores 5 / 15 (letter) and 10 / 30 (cognitive) through the graph.
+## Step 2. The designer and the tile
 
-**Acceptance.** Saving a maze map stores `isLinear`; existing maps need no migration; the judge screen no longer asks for it.
+**Adds.**
+- `templates/rescue/stage.html`: the Judge screen tile next to Rules, shown when `rules.can_configure`, with the To do count (D106).
+- `rescue/judge/designer_views.py`, `templates/rescue/judge/designer.html`, `static/js/judge/designer.js` (+ modules under 1,000 lines): page switcher Start / Scoring / Review and sign, device frame, the **live preview drawn by the same renderer as the judge pages** (step 3: build the renderer here first, in design mode), regions as buttons, the docked inspector (D34) with "Linked to" in two groups (D110), Add element with the four kinds (D111), control rules edited in place and saved to the rule set with "Shared by N stages" (D108), Not placed and Checks cards, Undo / Redo, Save (a presentation-only save: "Saved. No score changes."; a control rule change: the re-score dialog of `rescore.py` for every stage on the rule set), `⋯` → "Start again from a library template…", "Update available" when the template's hash differs (D109). A save conflict is refused like the graph editor's.
+- `templates/rescue/stage_rules.html`: the warning strip with the same `todos` (D112).
 
-**Size.** Medium. **Depends on** #595.
+**Tests.** View: save stores the layout; a control rule change goes to the rule set and makes a new rule version; a save over a newer one is refused; the To do count is the same on the tile, the Rules page and the designer. Browser: select a region, relink it, see the preview change; add a counter; Undo.
 
-## S1. Layout format, element types, starter generator
+## Step 3. The judge's pages
 
-**Goal.** The layout document of the spec (element types, input placement, pages), stored on the rule set (its score-affecting part hashed into the rule version, spec D69), validated, and generated for any graph.
+**Adds.**
+- `core/views/referee.py` and `templates/referee/matches.html`: My schedule tabs by role (D113). The Rescue runs tab reads the user's `RunPerson` seats in this tournament (published runs only for a judge who cannot edit the schedule, as the soccer list does); a person who is only a Rescue judge gets the page, not "not found". Keep the soccer part as it is; put the rescue reader in `rescue/judge/schedule.py`.
+- `rescue/judge/views.py`, routes under `leagues/<abbrev>/rescue/stages/<pk>/runs/<run_pk>/judge/` (built beside the old pages, which step 5 then removed): `StartView`, `ScoringView`, `ReviewView`, and the JSON endpoints `PUT draft` (events by sequence number, idempotent, refused on a locked run), `POST preview` (the server's score and breakdown, nothing stored), `POST submit`, `POST no-show`. Who may: the seated judge and result staff, as `JudgeRunViewBase.has_required_role` (`rescue/judging_views.py:49`); reuse it, then delete the old class in step 5.
+- Templates `templates/rescue/judge/{start,scoring,review}.html`, `static/css/rescue-judge.css`, `static/js/judge/` (`renderer.js` shared with the designer, `events.js` (event log, Undo, History, `sessionStorage`, the sync pill, D117), `map_line.js`, `map_maze.js`, `clock.js`, `signature_pad.js`).
+- **Start (C.2, D28, D37, D114):** team name, team photo, robot photo (`inspection.Photo`), inspection status (`rescue/inspection_gate.py`); That's correct / Not correct (blocks, no override; the server refuses Advance); Start clock with its confirm; No show at any time, after a confirm, time = the Time input's limit, score 0, locked (`run_writes.set_no_show` changes to store the limit); Advance sets `running` and the graph's Showed up input where it has one.
+- **Scoring (C.3, D8, D18, D19, D20, D57):** the map from the stage's judge screen and the map's route: one chip per passage direction (`rescue/judge/rows.py` rows), the panel's elements, *Checkpoint reached* with its rules applied through `controls.py`, Start clock if not running, Undo naming the change, End of game, Tick everything (`perfect_inputs`, D59), Review and sign.
+- **Review (C.4, D13, D21, D115):** what was scored in the screen's order with Edit in place (time as mm:ss, capped), "corrected in review" in the log; the server's number and breakdown; the judge's signature, then the captain's full-screen step (Agree / Do not agree, no default; a comment required on Do not agree; signature pad with a typed-name fallback; "Captain cannot sign" with a reason); corrections disabled while the captain's signature is there, with "Remove captain's signature" (confirm, logged); Submit → `signed` or `scored`, locked.
+- `rescue/judge/log.py`: `clean()` keeps the browser's sections and drops `signatures`; a server-only section (`submitted`, `reopened`) is written by the views, never taken from browser input (spec, Data). `rescue/run_writes.py`: submit, no show with the limit, reopen, the `RunSignature` rows.
+- **Reopen (D115):** "Reopen run" on the run page (`rescue/run_page.py`, `templates/rescue/run.html`) for the Rescue committee and hosts, a required reason, an activity entry (`core.activity`), both signatures cleared. *Disputed* pill on the Runs page and the run page.
 
-**Adds.** `rescue/rules/layout/model.py` (read and canonicalize `{format: "rcj-judge-layout", version: 2, graph_hash, element_types, inputs, pages}`; refuses a higher version like the graph model), `check.py` (problems: an input on no page and not on the map; an entry for a removed input; how-entered not allowed for the input type; a list input with no row source; a scored element type whose input is missing or of the wrong kind; values for a field the input does not have; a sequence whose list has no row source; levels Must fix / To do / Note), `starter.py` (generate a valid layout from a graph: from `binds` for the bundled sets, from input types otherwise: `ticks` → a custom marker element type placed on the map, tick → panel, count/capped → panel, time → clock, list → row source `added` with judge fields), `catalogue.py` (the built-in element types per league with their CMS tile fields and which are placeable: Line gap / intersection / seesaw from the tile, speed bump, obstacle, ramp, checkpoint; Maze checkpoint, speed bump, ramp, stair, blue tile, the four victim kinds, black tile, start, exit, wall). `rescue/rules/models.py`: `RescueRuleSet.layout` JSONField (default `{}` = generate the starter), folded into `0001_initial.py`; the version's content hash covers the graph and the score-affecting part of the layout only (element-type values and flags), so a label change creates no version. `library.py` carries a layout beside each bundled definition (`rcj-rule-sets.json` key `layout`); copy-to-tournament and "Update from library" copy it. `RescueLayoutTemplate(tournament null = committee, name, league_type, description, layout)` for the Templates section (S4c). `controls` in the layout model (D36): `model.py` reads and canonicalizes `controls` (id, label, kind `yesno`, per `round`/`once`, `fills`, `when` rules with the actions `advance`, `add`, `set`); `check.py` gets the control problems of the spec ("Controls and conditions"); `starter.py` writes *Checkpoint reached* with the one rule "Yes → advance" for a Line graph (no score effect, so the starter changes no score) and fills it into `in_stretches.reached` where the graph has that field (Line Entry); the score-affecting part of the layout hash includes the `add` and `set` rules.
+**Tests.** Python: My schedule shows the tabs by role (judge only, referee only, both); the draft endpoint is idempotent and refused on a locked run; a blocked check refuses Advance; No show stores the limit and 0; submit with both signatures → `signed`, without the captain → `scored` with the reason; a correction after the captain signed is refused; a browser log carrying `submitted`, `reopened` or `signatures` does not change them; Do not agree without a comment is refused; reopen needs a reason, writes the activity entry and clears the signatures; the score of a Line and a Maze run through the new path equals `build_values` + `evaluate` on the same log. Browser: tap a chip in each direction and undo; Checkpoint reached No adds 1 lack of progress and Yes takes it back; the clock reaches the limit and No show becomes primary; draw both signatures and submit; a reload keeps the taps.
 
-**Tests.** `rescue/tests/test_layout_*.py`: read/canonicalize round trip; one test per check problem; the starter is valid for all seven bundled graphs and for a graph with a duplicated input (the duplicate is a to-do, not an error); control rules (valid and each check problem of "Controls and conditions"); a built-in element type reset.
+## Step 4. Polish against the prototypes
 
-**Acceptance.** `python manage.py check`; existing rules tests unchanged; a stage's rule set always has a valid layout.
+Walk both prototypes against the real pages at 1280 × 800, 800 × 1280 and 390 px (screenshots for the PR); fix layout, focus and wording. Run the `ui-ux-designer` agent on the judge pages and the designer once; apply what it finds that the spec does not contradict and list the rest in the PR.
 
-**Size.** Medium. **Depends on** #595.
+## Step 5. Switch over
 
-## R1. A rule change re-scores every run of the stage (audit trail)
+- The Runs page's Judge button (`templates/rescue/_run_actions.html`) and every other link open the new pages for Line and Maze runs; move the new routes to the old paths (`.../judge/`, `.../judge-maze/` redirect).
+- Delete `rescue/judging_line.py`, `rescue/judging_maze.py`, `templates/rescue/judge_line.html`, `judge_maze.html`, `judge_no_map.html`, `static/js/rescue_judge_line.js`, `rescue_judge_maze.js`, the Line and Maze adapters in `rescue/rules/adapters/` and `binds` readers that only they used, and the tests that covered them. **Keep** the Simulation judge page (`judging_simulation.py`, `judge_simulation.html`, `rescue_judge_simulation.js`, D50) and what it needs from `judging_views.py` and `_judge_base.html`.
+- Docs: `docs/DESIGN.md` (judge mode sizes, the sync pill), `docs/ARCHITECTURE.md` (`rescue/judge/`), `docs/GLOSSARY.md` (Judge screen, Template, Element, Control). Update this plan's status line.
 
-**Goal.** Spec D24: saving a new rule version re-scores every run of the stage, played and signed ones included; the re-scored value is official and rankings use it; the run keeps the history.
+**Tests.** The full local CI (`ci-local`) on the branch with main merged in, before the PR is marked ready.
 
-**Changes.** `rescue/rules/rescore.py`: `plan()` no longer skips signed runs or hand-corrected runs: the new value overwrites a hand correction and `score_history` keeps the old value, marked "corrected by hand"; it keeps skipping runs without a judge log (listed). `apply()` runs when a rule version is saved for a stage (today the Re-score page does it on request: it stays as the preview with the list of changing runs), writes `score`, `raw_score`, `rule_version`, appends `{rule_version, score, at}` to `judge_log["score_history"]`, and records `signatures.signed = {score, rule_version, at}` once at signing (S7 writes it). The run page and run list read `score_history`: a "Rules changed" pill and "Signed with 420 under rules version 3 · now 435 under version 4". The rule set save dialog (graph editor now, Judge screen tab in S4) says how many scores change. Rankings read `score` as today. Signatures and status are never touched.
+## Pull request
 
-**Tests.** A signed run is re-scored and keeps `signed`; a hand-corrected run is overwritten and its history has the corrected value; the history has both entries; rankings use the new score; a run with no judge log stays and is listed; the dialog counts match.
+Draft PR "feat(rescue): judge screens built per stage from the rule set" with `[Shape 32](https://prehistoriq.com/robocup-junior/rcj-scoreboard/shapes/32)` in the body, linked with `p9q shape 32 link`, and "see #296" and "see #297" without a keyword (both are closed). Merge Danger: the new migration `rescue/0006_judge_screens` (reversible: it only adds three tables), the No show time change, the deleted old judge pages, and that a merge deploys to Portainer at once.
 
-**Acceptance.** Changing a constant in the graph and saving updates every run of the stage; the run page shows the audit line.
+## Status at ac013c414
 
-**Size.** Medium. **Depends on** #595.
+Handover for the next agent. Head `ac013c414781032c3d121dd0600a96e8764c10b9` on `feat/judge-screens`, draft PR [#762](https://github.com/robocup-junior/rcj-scoreboard/pull/762), main merged in at that commit. This plan's earlier text is the original slice plan: where it disagrees with the spec's Round 12 (D106 to D133) or with this section, the spec and this section win. Stale in the text above: the step 3 "Tick everything" and "History" (removed, D125), "one chip per passage direction" (map taps, D123), the 48/56 px sizes (D124: 44 px), "fold every later model change into the migration" (no model change after the first round; main's rule is now a new migration per change, never edit one on main), and "format version 1" (format 3 is current, v1 and v2 are read and upgraded).
 
-## S2. Judge input to run values
+### What is built, per step
 
-**Goal.** The server side of the judge's data: a judge log v2 and the code that turns it into the graph's run values, without changing a screen.
+- **Step 1 (models, templates, the stage's screen, `bundle`).** Done. `rescue/judge/{models,screen,bundle,upgrade}.py`, `rescue/rules/library.py`, one migration `rescue/0006_judge_screens` (three tables and a partial index). Judge screen format 3 (D130): blocks, groups, `flows`, `chips`, 12-column `layouts` per page and device (D118 to D121). Bundled templates for Line 2026, Line Entry and Maze carry their flows.
+- **Step 2 (designer and tile).** Done. Screen, Blocks and Flow tabs; page and device switcher; Fit by width and height, with the phone fitted by width and scrolling (round 13); full-screen Try it; the designer restyled to the app's look. Library mode is the same designer (no stage, no links, no To dos, score actions read-only; the server refuses a template save that changes compiled score rules, D133). Tile name tags are a tab above the tile edge with the lock sign inside it (round 13).
+- **Step 3 (judge pages).** Done. Start, Scoring, Review; renderer draws from the grid; map taps (D123); icon buttons for Checkpoint reached (D126); Redo next to a smaller Undo; ▶ clock button; the strip "Stretch N closed · Undo"; My schedule tabs; signing, reopen, withdrawn signatures. One shared parity fixture `rescue/tests/fixtures/judge_controls.json` for the Python and JS scorers.
+- **Step 4 (polish).** Done through eight screenshot sets, `judge-screens-*` in release `pr-575-images`, last sets `-13-` and `-14-`.
+- **Step 5 (switch over).** Done. The old Line and Maze judge pages, adapters and their tests are deleted (the PR body lists the tests made redundant, as AGENTS.md asks). Docs (`DESIGN.md`, `ARCHITECTURE.md`, `GLOSSARY.md`) were updated in earlier rounds.
+- **Flow graph (D127 to D133).** The Flow tab replaces Conditions: a Run flow plus a flow per group; score actions compiled by `rescue/judge/flow_rules.py` into the rule set's `score_rules`; evaluated by `controls.py` (server) and `flow_eval.js` and `model.js` (browser); checks gate Save.
 
-**Adds.** `rescue/judge/values.py` (`build_values(layout, graph, map, inputs) -> {input node id: value}`: row sources `stretches`, `last_stretch`, `element:<type>`, `added`; map-filled fields from the element type's `values` and the computed tile type; judge fields; element ids `type@x,y,z#n`; limits), `rescue/judge/rows.py` (the row builders that replace the adapters: Line stretches from the path, victims from Maze cells), `rescue/judge/log.py` (judge log v2: `start`, `clock`, `inputs`, `events`, `signatures`; read and clean; `InvalidJudgeLog` for unknown ids or out-of-limit values), `rescue/rules/service.py`: `compute_from_inputs(run, inputs)` next to `compute`, always with the stage's current version. Element types the organizer adds are stored in `RescueMap.definition.elements` (read by the map normalizers; put the normalizing in `rescue/maps/elements.py`, `rescue/forms.py` is large). `rescue/judge/controls.py`: derive the input values from the layout's control rules and the log's control values (add sums, set replaces, set beats add, later control wins, clamped to the input limits); `values.py` applies it after the judge's own entries and before `evaluate()`; the judge log v2 holds `controls` (values and events), never the effects. `rescue/tests/fixtures/judge_controls.json` holds the cases (also run through the JavaScript copy in S6).
+### Decisions of rounds 12 and 13
 
-**Tests.** Parity: for Line 2026, Line Entry, Maze 2026 and Simulation 2026, 300+ random runs scored by the old path (`observe` + binds) and by the new path give the same score and breakdown (the old path is the oracle until S12). Unit tests for each row source, a field from the map and from the judge, limits, unknown ids, a log without an entry for a control, and an element type that assigns values to a victims row.
+All are in the spec's Round 12 section: D118 to D133 (table), "Calls made for blocks, the grid and conditions" and "Calls made for the flow graph". The contract with every call is the ignored working note `.p9q/flow-contract.md` (`## Decisions`) in the worktree. Short list:
 
-**Acceptance.** Both paths agree; no template or view changes; `rescue/tests` green.
-
-**Size.** Large; split S2a values and rows (Line, Simulation), S2b Maze (with M1) and the log.
-
-**Depends on** S1, M1 (Maze).
-
-## S3. Map builder: Geometry | Elements (places elements only)
-
-**Goal.** Place elements from the element types on a map; Maze shows the computed linear / floating tiles live. Nothing about inputs is decided here (spec D22).
-
-**Adds.** `templates/rescue/map_editor.html` and `maze_map_editor.html`: the `Geometry | Elements` toggle. `templates/rescue/_map_elements.html` (the palette generated from the layout's element types, read only with a link to the Judge screen tab; "What the judge taps on this map"; the stretches (Line) and victim rows with points by tile type (Maze); the checks as Must fix / To do / Note with one line "Judge screen: N inputs are not set up yet"), `static/js/rescue_map_elements.js` (placing, tile inspector "Add element ▾", keyboard grid, live regions; the editors' JS files are near the size limit, so this is a separate module), `rescue/maps/checks.py` (checks of a map against a layout, unreachable tiles, no start tile), the Maze overlay (hatched floating tiles, the word per tile, counts) from M1's JavaScript, black tiles drawn as "no entry", the locked-map behaviour (alert with Duplicate map, placing disabled).
-
-**Tests.** Unit: map checks; saving a map stores `elements` and `isLinear`. Browser: place and remove a ramp; place a victim and see the points by tile type; move a wall and see the overlay change; keyboard path (arm a type, move to a tile, Enter); locked map.
-
-**Acceptance.** The prototypes' Line and Maze builders; a custom element type from S4b can be placed.
-
-**Size.** Large; split S3a Line, S3b Maze.
-
-**Depends on** S1, M1 (Maze); S2 for the checks that read the layout rows.
-
-## S4. Judge screen tab
-
-The rule set page gets `Graph | Judge screen`; the Judge screen tab has `Pages | Elements | Templates`. Shared: `rescue/rules/layout/views.py` (save the layout, refused when someone else saved first like the graph editor; D31: a layout-only save saves directly and bumps nothing, "Saved. No score changes."; a change the evaluator reads opens "Save and re-score N runs?" with the effect counted (R1)), `templates/rescue/judge_layout.html`.
-
-### S4a. Pages (the designer)
-
-**Adds.** `templates/rescue/judge_layout_pages.html`, `static/js/rescue_judge_designer.js` (+ modules under 1,000 lines each): the page switcher Start / Scoring / Summary and signing; the **live preview** that renders the real page components in a device frame (Tablet landscape / portrait / Phone) with sample data, using the same renderer as the judge screens (S6) in design mode; hover outlines, focusable regions, the **docked inspector panel** at the side (D34: selecting a region, by clicking it in the preview or from Checks / Not placed, shows its settings there; the Not placed and Checks cards stay visible) with the settings of the spec (limits, the Time limit (D35) and the input Advance sets are read only, D32) (labels, which input it fills, limits, show points per try, what one round is per, ask on No, evacuation zone in the last round, map elements, victims limits, summary groups and order, the captain's agreement text); the Not placed to-do and "Add to…"; checks; Undo / Redo (the button names what it undoes); two outline styles (editable / fixed) on by default, one Tab stop with arrow keys between regions, `beforeunload` with unsaved changes; `Fit | Actual size` and a State pick list; one count function shared with the map builder; "Preview as the judge…". `rescue/rules/layout/edit.py`: the operations as pure functions on the layout. The **inspector** (D34) shows a selected control's label, place and its **"When <control> is <value> → <action>" list** (actions: advance, add N to an input, set an input to a value; add and remove a rule or an action; the input picker offers the graph's Count, Capped count and List number/count fields), with the "Changes scores" pill on a rule that touches a score; *Add a control* in the Pages designer. `rescue/rules/layout/edit.py` gets the operations (add control, add / remove rule, add / remove action).
-
-**Tests.** Unit: the operations; browser: click a region, change a label, see it in the preview; move an element type from the map to the panel; add a Not placed input to a page; keyboard (Tab through regions, Enter, Esc); Undo. Add a control, add "No → add 1 to Lack of progress", see the preview's stepper show +1 for a "No" round and the Changes scores pill; Undo removes the rule.
-
-**Size.** Large. **Depends on** S1 (data), S6's renderer (build the renderer first in S6 and share it, or ship S4a after S6a).
-
-### S4b. Elements
-
-**Adds.** The element type list and form (`judge_layout_elements.html`, `static/js/rescue_element_types.js`): name, colour, symbol, where it goes, scored by (picker of the graph's inputs; for a list input its fields and the values the type assigns), how the judge enters it, flags (*Robots may not enter*, *Counts as a wall for linear / floating*), reset built-ins to the committee's values, delete custom types unless placed, "Used on N maps", the "How it is computed" dialog for Maze. `rescue/rules/layout/element_types.py`: validation (a victim kind must assign values for every field of its list that the map side fills).
-
-**Tests.** Add a victim kind with its values and see the row built from a placed element carry them; a black tile type excludes the tile from reachability and counts as a wall in `recalculate`; deleting a placed type is refused.
-
-**Size.** Medium. **Depends on** S1, M1.
-
-### S4c. Templates
-
-**Adds.** The Templates section: list (this league's committee templates and own), description and structure sketch, "Preview" (the template in the Pages preview, nothing written) and "Replace the judge screen" (the confirm lists what changes; never removes an element type placed on a map; toast with Undo; origin shown under the title and "Update available · See what changed · Update" when the committee changes it), "Save the current judge screen as my template", rename, delete; the committee templates ship in `rescue/rules/library/rcj-layout-templates.json` and load with the library (`library.py`), like the rule sets.
-
-**Tests.** Use a template on a graph with a duplicated input (it stays Not placed); save and reuse one's own; a committee template is not deletable.
-
-**Size.** Small-medium. **Depends on** S1.
-
-## S5. Run list and Start page
-
-**Goal.** The judge's entry: their runs, the Start page with confirmations that block, the clock with its confirm pop-up, and No show. Online first.
-
-**Adds.** `rescue/judge/views.py` (`MyRunsView`, `StartView`), routes under `.../rescue/judge/`, templates `rescue/judge/run_list.html`, `start.html`, the judge shell template (`nav_hide_sidebar`, the slimmer bar, judge-mode CSS `static/css/rescue-judge.css` with the darker orange token), `static/js/judge_clock.js`, `judge_start.js`. Confirmations and **blocks** are written into `judge_log.start` (D28: Not correct blocks; Check again reloads; **no override for anyone**, the server refuses Advance while a check is blocked); the clock into `judge_log.clock` (D9: Start with a confirm pop-up, no pause and no reset, End of game, a logged start-time correction; the limit is read from the graph's Time input). Advance sets `running` (the run counts as showed up, below); No show reuses `run_writes.set_no_show`. The inspection gate and photos come from `inspection_gate.KIND` and `inspection/photos.py`. A seated judge reaches only their runs (`JudgeRunViewBase.has_required_role`). **Showed up (spec D37, no graph input):** a run the judge never advances stays a no show (score 0, the existing No show); Advance makes it count as showed up and, where the graph has its own *Showed up* input (Line Entry), sets that input to yes; Line 2026's constant 5 is added when the run is scored.
-
-**Tests.** Unit: list order and filter, a judge sees only theirs, result staff see all; a blocked check refuses Advance on the server too, for every user including result staff; End of game records the time; No show locks. Browser: Start pop-up, the clock reaches the limit and offers No show, Not correct blocks and Check again clears it. Advance then Submit on Line 2026 with nothing scored gives 5; a run never advanced and set to No show scores 0; on Line Entry 2026 Advance sets `in_showed`.
-
-**Acceptance.** The prototype's run list and Start page; the old judge screens still reachable from the Runs page.
-
-**Size.** Medium. **Depends on** S2.
-
-## S6. Scoring screens
-
-**Goal.** The three scoring screens, generated from the layout.
-
-**Adds.** `templates/rescue/judge/score.html` (shell: map + panel; phone panel-first with a tile sheet), `static/js/judge/` modules (each under 1,000 lines): `state.js` (event log, undo, history), `map_line.js`, `map_maze.js`, `panel.js` (rounds, victims, selected-tile card), `clock.js`, `keypad.js` (Simulation), `store.js` (sessionStorage first; S8 swaps it), and the **renderer** shared with the designer's preview (S4a). **No element list in the panel** (D8); phone tile sheet. Views: `ScoreView` renders the bundle (layout, graph, map rows) as JSON in the page; `PUT draft` online only. The pre-calculation is **not** in this slice: the footer shows the score after the server answers a small `POST preview` (the server's number; S7 adds the browser evaluator). `static/js/judge/controls.js` (the browser copy of `rescue/judge/controls.py`, same fixtures): a control's tap writes the control event; the derived value shows in the stepper ("+1 from Checkpoint reached: No", locked for *set*); *advance* moves to the next round.
-
-**Tests.** Browser: tick an element on the map and undo it; mark a checkpoint not reached and answer *moved on* and *run ended here*; the last round with victims in order (dead before live "does not count yet") and the exit; End of game then Check and sign; a phone tile sheet; blue tile visits; the black tile is not scorable; the Simulation keypad. Python: a bundle for each league renders and the draft endpoint is idempotent. Control rules: "No" adds a lack of progress and "Yes" again removes it; Undo takes it back; the browser and `rescue/judge/controls.py` give the same values on `judge_controls.json`.
-
-**Acceptance.** The prototypes' Line, Maze and Simulation scoring.
-
-**Size.** Large; split S6a Line (with the shared renderer), S6b Maze and Simulation.
-
-**Depends on** S2, S5.
-
-## S7. Summary, signatures, server check; browser evaluator
-
-**Goal.** The last page and the number the judge and the captain sign.
-
-**Adds.** `static/js/judge/evaluate.js` (the exact evaluator in JavaScript, BigInt fractions; the prototype's `engine.js` is the starting point), served the same graph version as the server; a **parity test**: `rescue/tests/fixtures/graph_parity.json` holds graph + values + the Python result, and a browser test evaluates the same in the page and compares. `rescue/judge/signatures.py` + model `RunSignature` (the captain's step is a full-screen view with no default choice; a score change after signing deletes the captain's row), the page `rescue/judge/summary.html`, `static/js/judge/signature_pad.js` (pointer events, typed-name fallback), **`POST check`**: Check and sign sends the entries, the server returns its number and breakdown, the page shows "Checked by the server · 420 ✓"; offline it shows "Calculated on this tablet"; on submit the server recomputes with the current rules, stores `signatures.signed = {score, rule_version, at}`; a difference flags the run for the head judge and the server's number is official. The summary and run page show `score_history` (R1).
-
-**Tests.** Parity (above). Unit: submit statuses (judge only → Scored, both → Signed, captain cannot sign → Scored with the reason); a changed server score keeps the server's number and flags the run; a locked run refuses; `check` stores nothing final. Browser: draw both signatures, submit, offline queue.
-
-**Acceptance.** The prototype's summary with its three server states; JS and Python agree on every fixture.
-
-**Size.** Medium-large. **Depends on** S6, R1.
-
-## S8. Offline and flaky wifi
-
-**Adds.** A service worker (`static/js/judge/sw.js`, scope the judge routes) caching the app shell and the bundles of the next three runs; an IndexedDB event store replacing sessionStorage in `store.js`; the sync loop (`PUT draft` with sequence numbers, retry with backoff, `409` handling); the six sync pill states (a 10 s delay before "waiting for wifi", a run-list banner, logout blocked while anything is unsent, persistent storage requested); the queued submit and No show; a bundle-version check on every sync with the "The rules changed. Reload the screen" banner (spec: judges mid-run); "Ready offline" on the list; a manifest for installing to the home screen.
-
-**Tests.** Browser with the network cut and restored (Chromium offline mode): tick offline, reload, the ticks are still there; reconnect, the server draft catches up; submit offline is queued and delivered; two devices on one run get the 409 message; a rule change mid-run shows the banner and keeps the entries.
-
-**Size.** Large. **Depends on** S7.
-
-## Round 8 slices: editor core, element library, drawn Line tiles
-
-Spec: "Round 8" (D60 to D73). R8-1 to R8-3 are proposals; slices that depend on them are marked. Built in #666. Order: **E1 and M2D and T3 in parallel, then C1, then L3, then P1.**
-
-```
-E1  element library: schema, site + tournament + embedded, seeds by group, pages   (needs R8-1, R8-2, R8-3 confirmed for groups / update / hash)
-M2D map format v2: floors as elements, holes, wall/corner/fill placements, embedded types, no time field; maze_linear + route + judge read it
-T3  Line tile editor v2: shapes, edge points, per-tile links, rotation/mirror data, neighbour check
-C1  editor core (JS) with every Erebus mechanic + Maze page + element/type UI on it
-L3  Line page on the core (tile layer, route by edge points, zone walls)
-P1  public /service/ builders (library read only + browser types)
-```
-
-### E1. Element library
-`rescue/elements/` (schema, library, copies, embedding, link checking), `RescueElementType` (site rows with a `group`, tournament rows with `source`; folded into `0001_initial`), admin page and a tournament page (tables per docs/DESIGN.md), seeds by group (letters 2026; Smiley and Cognitive 2027; Black tile, Checkpoint, Speed bump, Ramp, Stair, Blue tile, ...; Line objects), effects registry. Rule version: `element_types` leave the layout and `version_hash`. **Tests:** schema validation; copies; update from library (tournament copy; map diff); link check against a rule set; hash unchanged by a type edit.
-
-### M2D. Map format v2
-`rescue/maps/format.py` v2 (spec "The map format v2"), floors via the built-in Floor change element, holes, wall and corner placements, embedded types, no `duration` (form, model, `RescueRun.length` falls back to the graph's Time limit), `maze_linear` and the judge rows and values read embedded types and effects, `line_route` by edge points (needs T3's design shape), checks. **Tests:** round trip; each refusal; floor change links; holes and the border; effects drive linear / floating; the fallback of `RescueRun.length`.
-
-### T3. Line tile editor v2
-`rescue/maps/tile_library/` shapes (pen, polyline, line, arc, area), colours and widths, derived edge points, per-tile links (pick list from the rule sets' inputs, several), start and end roles, neighbour check with rotation and mirror, the editor UI. **Tests:** edge derivation, rotation and mirror, neighbour match, start / end rules.
-
-### C1. Editor core
-`static/js/rescue_map_*.js`: every mechanic of the spec's list, the Maze page, the type palette, inspector from the type's fields, generator and ring picker, Fix and Fix all, autosaved draft, guide in chapters, floating explanation. **Tests:** browser for what only a browser sees; shared placement fixtures.
-
-### L3. Line page
-Tile layer on the core, tile rotation and mirror, route by edge points, zone walls, checks. **P1** as before on the new core.
-
-## Round 7 slices: map builders, second round
-
-Spec: "Round 7" (D38 to D52) and its open questions. Prehistoriq [Shape 23](https://prehistoriq.com/robocup-junior/rcj-scoreboard/shapes/23). These slices extend S3 (the builder built in #666): they stay in #666 and are built after the organizer approves the spec's open questions. Order: **F1, then B1 and B2 in parallel, then B3, then P1.**
-
-```
-F1 own map format + element attributes + victims Smiley / Cognitive
-   |-- B1 Maze builder: edge walls, auto border, inspector, ring generator, computed attribute
-   |-- B2 Line builder: tile set + tile editor, attributes, evacuation-zone walls
-        \-- B3 Erebus-derived editing (undo, selection tools, tour), shared by B1 and B2
-             \-- P1 public /service/ builders (no rule set, nothing stored)
-```
-
-### F1. The map format, element attributes, Smiley and Cognitive
-
-**Goal.** One map document for Line and Maze (`rcj-rescue-map` v2), element types that carry attributes and flags, and the victim kinds as element types of each year (spec D38, D44, D51, D52, D61, D71).
-
-**Adds.** `rescue/maps/format.py` (read, validate, canonicalize, export; refuses what breaks the shape with a sentence; keeps unknown types and attributes), `rescue/maps/rings.py` (`rings_state`, `ring_pattern`: the rings rule and the generator's pure core), the `attributes` and `flags` of an element type in `rescue/rules/layout/element_types.py` and `check.py` (an attribute of an unknown kind is a Note; a victim type must give every map-side field of its list), the Maze 2026 starter with `phi`, `psi`, `omega` as plain element types and the bundled set **Rescue Maze 2027** (same graph, year 2027, layout with `smiley` and `cognitive`), the standard set for a map with no rule set (`standard_types()`), `maze_linear.recalculate(definition, types)` reading the `virtual_wall` flag.
-
-**Removes.** `normalize_line_map_definition` and `normalize_maze_map_definition`, the hard-coded `RESCUE_MAZE_VICTIM_*` lists (PHI, PSI, OMEGA, the legacy letters), the CMS import forms and the CMS export view, the `PHI/PSI/OMEGA` option of the maze editor, victim rows keyed by letter in `rescue/judge/rows.py` and `rescue/rules/adapters/maze.py` (the adapters read the new model through a small accessor; they go at S12). Stored demo maps are not converted (D52).
-
-**Tests.** Format: a map round-trips unchanged for Line and Maze; each refusal; unknown types and attributes survive; a fixture of all 3,125 ring patterns gives the same state in Python and JavaScript; `ring_pattern` for each state sums right and Fake sums to none; the Black tile flag decides the linear / floating answer and a type with the flag off does not (the 70 M1 fixtures still pass with the standard flags); a victim type that declares no `tile_kind` stores none; judge rows (S2) for Smiley and Cognitive, parity with the old path adapted to the new model.
-
-**Acceptance.** A Maze map saved and exported and imported again is equal; no victim marker is named in code outside the layouts and the rules' citations; both Maze years score through element types; `rescue` tests green.
-
-**Size.** Large. **Depends on** S1, S2, M1.
-
-### B1. Maze builder after the Erebus editor
-
-**Goal.** Spec "Maze builder after the Erebus editor" (D39 to D44).
-
-**Adds.** `static/js/rescue_map_model.js` (the map model, the twin of `format.py`), `rescue_map_edges.js` (grid, edge walls, automatic border, wall tool with drag and Shift to erase), `rescue_map_inspector.js` (the docked inspector drawn from `attributes`), `rescue_cognitive_rings.js` (the rings control and the generator), the tools Wall, Tile, Element, Select (move, copy, paste, rotate, delete) on the existing Maze editor template; the overlay of M1 only for types that declare `tile_kind`; the checks of the spec (victim on an edge facing a coloured tile, a stair, a ramp or a speed bump is a Must fix). The editors' old JS (`rescue_maze_map_editor.js`) shrinks or goes; no file over 1,000 lines.
-
-**Tests.** Unit: the checks in `rescue/maps/checks.py`; the placement rules (shared fixture with the browser). Browser (only what a browser sees): draw and erase a wall by drag, the border cannot be erased, set a Smiley's state, generate a Harmed target and read its state, change a ring by hand and watch the state follow, a rule set without `tile_kind` shows no Floating hatching, keyboard path, locked map.
-
-**Size.** Large. **Depends on** F1.
-
-### B2. Line builder: tile set, tile editor, evacuation walls
-
-**Goal.** Spec "Line builder: elements and a tile editor" (D46, D67, D68).
-
-**Adds.** a **site tile library** (`RescueTileDesign` with rule-set tags and a Tile sets admin page, folded into rescue `0001_initial`), the standard tile set as read-only image designs with the attributes the tiles carry today, **picking a tile set on a map** (in a tournament: links checked against the stage's rule set, the note "not available with the current rule set"; in the public builder: any set, no check), `static/js/rescue_tile_editor.js` and `templates/rescue/tile_editor.html` (the drawing area: pen, line, arc, polyline, eraser, grid snap, mirror, rotate, undo, redo; strokes stored, rendered by the builder and the PNG export), the attribute list on a design from the rule set's tile-level types, designs embedded in the map file, the edge-wall tool on evacuation-zone edges (shared with B1), the Line checks.
-
-**Tests.** Unit: a stroke document renders the same size and round-trips; the attribute list of a design follows the rule set (add a `ticks` tile type: a line appears); a design's attributes reach the Line rows (S2) and the stretch counts; walls outside the zone are refused. Browser: draw a tile, place it, see its attribute count change the card; undo; the evacuation walls.
-
-**Size.** Large. **Depends on** F1 (the standard set and the model); the wall tool from B1.
-
-### R2. Line route and path checks
-
-**Goal.** Spec D56 to D58. `rescue/maps/line_route.py` (+ JS twin `static/js/rescue_line_route.js`), the stored `route` of a Line map, `rescue/maps/checks.py` path checks for Line and Maze (extending the reachability check), the highlight of the offending tiles in the Checks panel. Needs tile connection data (the tile library: `connections`, `markers` per design) from T1/B2. **Tests.** Unit: a straight course; an intersection with and without markers; a dead end turns round and lists the stretch again reversed; each check problem; the JS twin on shared fixtures. **Depends on** F1, T1.
-
-### M2. Maximum score (perfect run)
-
-**Goal.** Spec D59: `rescue/judge/perfect.py` and the "Maximum score with <rule set>: N" card with a breakdown in both builders; the judge screen's later "tick everything" uses the same function. **Tests.** The perfect run of each bundled rule set scores the same through `perfect_inputs` + `compute` as a hand-built log with everything ticked (the S2 parity helpers); a rule set with an extra ticks input adds its points; no rule set: no card. **Depends on** F1, R2 (Line passages), S2.
-
-### B3. Erebus-derived editing
-
-**Goal.** The editing comforts the spec takes from the Erebus World Editor (D65) in one shared module for both builders: undo and redo of every edit as one stack, selection tools, keyboard shortcuts, a guide / tour. **Tests.** Unit: the undo stack; browser: a shortcut and undo across a wall draw and a placement. **Size.** Medium. **Depends on** B1, B2 (it can start on B1).
-
-## P1. Public map builders (`/service/`)
-
-**Goal.** Shape 23: pick Line or Maze and build, with no login, no rule set and nothing stored on the server (spec D48, D71).
-
-**Also (D53).** The PDF export of a map's cognitive targets with a state label each (`map_render.py`), for Maze maps in tournaments and the public builder.
-
-**Adds.** The public route group `service/` (`rescue/public/views.py`, `templates/rescue/public/service_home.html`): the landing page with the two builders and a link to https://world.erebus.rcj.cloud/ for Simulation; the **same builder code** as the tournament editors on a map model in the browser, with the standard palette and no rule set; Export and Import of `rcj-rescue-map` JSON; the last map kept in `localStorage` with a leave warning (a call, spec open question 7); PNG and scoresheet PDF where `map_render.py` has them. A stage's Maps page imports a file and links its elements to the stage's rule set by type id.
-
-**Tests.** The public pages render without login; no write endpoint is reachable anonymously (add the routes to `core/tests/access_matrix_declarations.py`); a map exported from the public builder imports into a stage and its links fill in from the rule set; unknown types stay "not linked".
-
-**Size.** Medium. **Depends on** F1, B1 (Maze), B2 (Line).
-
-## P2. Dropped
-
-Simulation worlds, serving the Erebus bundle and the host-mode bridge (P2a, P2b) are dropped (spec D33, D50). Simulation has no rule set and no map builder; its run keeps the typed score and time, and its rule sets are removed in a separate PR.
-
-## S12. Cutover and cleanup
-
-**Goal.** One mechanism.
-
-**Changes.** Delete `judge_line.html`, `judge_maze.html`, `judge_simulation.html`, `_judge_base.html`, `rescue/judging_line.py`, `judging_maze.py`, `judging_simulation.py`, `static/js/rescue_judge_*.js`, the league adapters (`rescue/rules/adapters/*`), `binds` from the graph format and the editors (the check's "no entry" note becomes the layout's to-do), the old `judge_log` reader, the oracle uses. Docs: DESIGN.md "Judge mode" section (sizes, the darker orange, the sync pill), ARCHITECTURE.md (`rescue/judge/`, `rescue/rules/layout/`, `rescue/maps/`), `docs/GLOSSARY.md` (Element type, Element, Layout, Round, Template). The Runs page's "Judge" buttons open the new run list.
-
-**Tests.** The full rescue suite and browser tests; `scripts/check_file_size.py`.
-
-**Size.** Medium (mostly deletions). **Depends on** S8, S4.
-
-## Risks
-
-| Risk | Mitigation |
-|---|---|
-| The JavaScript evaluator and the Python one drift | Shared fixtures in both suites; a new node type fails both until implemented in both; the server's number always wins (D21) |
-| The maze algorithm is ported with a subtle difference | The CMS test cases become fixtures in Python and JavaScript; both must agree |
-| Service worker and IndexedDB behave differently on the judges' tablets | The offline tests run in Chromium; one manual checklist for iPad Safari and Android Chrome in the PR |
-| Re-scoring signed runs surprises captains | The run shows the audit line, signatures stay untouched, the save dialog says how many scores change before saving |
-| AGPL and the Erebus bundle | Unmodified separate bundle, source link and licence file served with it, upstream host-mode PR; the repository's own licence settled by the maintainers before P2b merges |
-| The map editor JS files are at the size limit | New modules for elements and linear; the editors do not grow |
-| A layout that cannot score | The check refuses on save; unplaced inputs fall back to "Other inputs" so judging never 500s |
-| Stretch rows differ between maps of one stage | The designer check lists rows per map; the judge's sequence reads the map's own rows |
+- **D108 (user, round 12): score rules are shared per rule set and keyed.** Identity is flow key + node id (+ the input for a stretch-list field). A save replaces that rule and writes through to sibling stages only the actions that changed; a delete removes the rule for all stages, with a confirm naming them. New score nodes get ids `s` + 6 random base36 characters. Server module `rescue/judge/flow_share.py`; late-joining stages adopt shared rules (`adopt_shared`); rule-count cap `score_rules.MAX_RULES` = 200 (`TooManyRules`); row locks in `lock_screens`.
+- **Revert safety (round 12).** `flow_rules.mirror_when` also writes old-format `when` rules marked `"mirror": true` for add and set rules from a single answer on the control's own row. `controls.derive`, `scoring_part`, `version_hash`, `model.js` and `upgrade.py` skip them.
+- **Maze (round 12).** The blue visits block `in_blue.visits` is linked by id to the rule input `in_blue`, field `visits`; the tile pop-up shows one stepper (`Flow.tileFields` hides only the row the block edits).
+- **Templates on deploy.** No data step (one migration rule): the library page shows a "newer bundled templates" notice and a Load button (`library.newer_bundled_templates`).
+- **Line templates.** Yes and No both advance the stretch; No also raises Lack of progress to at least 3 on Line 2026. Line Entry only advances. Every Line and Line Entry rule set gets a new rule version (listed in Merge Danger).
+- **Wording.** "End of run", never "End of game"; no "module" or "game" in UI text.
+- **Round 13 (Main).**
+  - A sibling that **has** the action's group but cannot take the change (no matching block that is not a plain Yes/No, or a screen that would not read, or caps) **refuses the whole save**, atomically, with a sentence naming the stage and what it lacks; the preview shows it as a Must fix; template Apply and Update refuse the same way (their sentence has no "or remove the action"). A plain Yes/No block is copied; a block matches by id, else by kind, label and equal link (an unlinked block never matches a linked one).
+  - A sibling that **lacks the group** (a group one stage added, random id) is **skipped**: the rule still applies rule-set-wide and that stage's designer shows the "Another stage on these rules adds N score actions" note. (Refusing it blocked every score action in a stage-added group; the Review stone found it.)
+  - Sibling-save locking test: sequential (a stale save gets 409 "Someone saved after you opened it", nothing lost). A threaded version was dropped as timing-dependent.
+  - Designer: tile name tab above the edge; phone Fit by width with vertical scroll (tablet Fit stays whole-frame; scroll position kept across edits).
+
+### Known gaps
+
+- **Must-have 12 of Shape 32 (Tick everything).** Removed from the judge page on the user's order (D125). The shape text still names it, so Proof stays `warn`. The user must reword the shape; do not re-add the button.
+- **Revert loss.** A code revert keeps working for add and set rules from a single answer (the `when` mirrors). It stops applying raise-to-at-least-N, compound conditions, map or run facts, answers from another question and tile-scope rules. The rule set keeps `score_rules` and its new rule version. Undo is `warn` for this; the one table door (`rescue/0006`) reverts with `migrate rescue 0005`.
+- **Main's failure.** `core/tests/test_access_matrix.py::test_every_route_is_classified` fails on main since `87bc3c97e` (the unnamed root route `/favicon.ico` is missing from GLOBAL). Not touched here; the PR body says so.
+
+### Open minors and not-checked
+
+From the last three rounds' reports (What, Review, Show me, Proof, Undo, Security):
+- A score action in a stage-added group also scores other stages that have no block for it; their judges see no element, and only their designer gets a note (not the author's).
+- Two equal-looking blocks (same kind, label, link) in a sibling make the match ambiguous: the first is taken.
+- In the scrolled phone Fit view, "Score so far" sits flush against the left border of the run bar tile.
+- Touch in the phone Fit preview: a finger scrolls, but resize and vertical moves there go through the keyboard or the inspector's number fields (a child cannot override the parent's `touch-action`).
+- The tablet strip frame's map lines did not paint in headless WebKit (the phone frame shows them); the Try it frame shows page background under its lower part (judged a capture artifact).
+- No test covers the designer's tile name tabs or the lock sign.
+- The sibling-save lock itself (`flow_share.lock_screens`) has no test of its own; only the token path is tested. The re-score panel has no browser test. No browser parity case shows a mirror counted once. Mirror order after a revert is unexamined.
+- Older minors: captain dialog focus; tournament copies lack custom element types; the `user_names` email fallback in the withdrawn-signatures list; text fields rebuilt per keystroke (`app.js`).
+- The spec still names Tick everything at lines 744 and 750 (nit).
+- Not driven live by Proof: No show, signing, Submit, map-tile taps, a two-stage designer edit. Show me did not retake the Maze pages or the library in rounds 13 and 14.
+- Review did not trace a tournament where a stage is added after another stage's group exists.
+
+### CI and stones
+
+- **Impact gate on `ac013c414`, main merged in** (`/tmp/impact12.log`, `.ci-local/ac013c414-*`): lint, format, file size and `makemigrations --check` pass; browser 631 passed; pytest 12277 passed, 4 skipped, 1 failed (main's favicon test). It is the impact gate, not a full run: `rcj_scoreboard/urls.py` changed, so it selected every mapped test, but the nightly-only sweeps did not run. No full `ci-local` was run. The gate takes about 40 min; start it with `nohup ci-local --impact <worktree> > /tmp/impactN.log 2>&1 &`.
+- **Stones for `ac013c414`** (all saved): What info https://prehistoriq.com/r/qp7nyuhh78; Review pass https://prehistoriq.com/r/c6kb7cb2y7; Show me pass https://prehistoriq.com/r/s8ujzhqx4k; Proof warn https://prehistoriq.com/r/2sq5v7dbnv; Undo warn https://prehistoriq.com/r/v9upkgkaer; Security pass https://prehistoriq.com/r/5g6yjpmerb. Combined writing pass: https://prehistoriq.com/robocup-junior/rcj-scoreboard/pull/762#t-baxfawtz3i.
+- **PR body** (`.p9q/pr-762-body.md`, ignored; edit via `gh api -X PATCH repos/robocup-junior/rcj-scoreboard/pulls/762 -F body=@.p9q/pr-762-body.md`, `gh pr edit` fails) is current for this head: Merge Danger names `rescue/0006_judge_screens`, the impact-gate caveat and the Portainer deploy. If code changes, update the CI line, rerun the gate, and refresh the stones with `p9q fill what review showme proof undo security --repo robocup-junior/rcj-scoreboard --server 'https://prehistoriq.com'`, then the combined writing pass (`p9q writing save .p9q/writing-result.md --writing checked`).
+- The PR is draft. Never mark it ready, never merge it.
+
+### Demo stack
+
+- Project `rcj-judge-screens`, web at http://localhost:8007 (mounts the worktree, so JS and CSS edits are live), mail on 1087. Log in through `/demo/accounts/` as user 2 with the cookie `noswitch=1`; open the browser tab and log in inside one eval cell (the tab closes between cells).
+- Commands: `docker compose -p rcj-judge-screens -f compose.yml -f /home/stefan/robocup/demo/rcj-judge-screens.override.yml exec -T web python manage.py ...`.
+- Data: the stage screens were reset and loaded from the bundled templates. Runs played by the stone agents remain (Line runs 43, 44, 47 were driven through No and Review; Proof added photos and a robot for Ramp Rats through a Django shell). Nothing from the demo is committed.
+
+### Working notes
+
+The ignored `.p9q/` directory in the worktree holds `blocks-contract.md`, `flow-contract.md`, `library-mode.md`, `pr-762-body.md`, `round12-msg.md` to `round14-msg.md` and the stone reports. Parked agents (`JudgeScreens.BlocksServer`, `FlowScore`, `FixRenderer`, `DesignerGrid`, `FlowRefactor`, `StoneWhat2` and the other stone agents) may be gone by the time you read this; the files are the source of truth.
+
+## Round 14: the Review page's scoring zone (D134 to D137)
+
+Added after "Status at ac013c414"; where the two disagree, this section wins. The commits are "feat(rescue): the Review page's scoring fits one tablet screen, signing is a section below" and the review fixes after it.
+
+- **What changed.** The Review page is two zones (spec D134). The scoring zone is the grid of one device screen (`tiles.REVIEW_ROWS`: landscape 8, portrait 14, phone 28 and the phone may scroll) with the tiles *What was scored* (`f:rv_list`) and *Score and breakdown* (`f:rv_score`) and a sticky **Next: sign →**; signing is the section under the fold (`#rj-sign`, with **↑ Scoring** back), not a tile. `f:rv_sign` is gone from `tiles.FIXED`; `layouts.repair_review` (called by `screen.read`) drops it from a stored arrangement and replaces a device arrangement that held it, or reaches below the zone, with the default (a block tile placed there before goes too), so no stored screen needs a data step. The four bundled templates carry Review arrangements of 8 x 8 (list) and 4 x 8 (score) on landscape and score 12 x 4, list 12 x 10 on portrait (the largest list a tablet allows beside the score tile's least size).
+- **The designer** draws the Review page with 8 rows, a dashed fold line under the grid and the signing section as a locked card below it (`renderer_review.js` `pageReview`, design branch). `designer_grid.js` `rows()` and `renderer.js` `gridHtml` read `bundle.tiles.grid.review_rows` for the Review page; the other pages keep `grid.rows`. A Check's `sel` is `tile:f:rv_list@<device>`: the grid switches to the Review page and that device, once per selection, and selects the tile.
+- **The one-screen check** is `rescue/judge/review_fit.py`: it counts the rows the judge's list shows for each map of the stage (`bundle.review_facts`; no map: the template sample of 4 stretches and 10 map rows), sets the height they need in the columns the tile's width holds against the tile, for both tablets. A **Must fix** when the list tile is too short for the worst map though some legal shape would hold it, a **Note** when none would (so a big map never blocks Save). The pixel constants repeat the stylesheet's (`.rj-cols` 290 px columns, 32 px rows, 40 px header); `tests/browser/test_rescue_judge_review_zone.py` holds them together on the template sample (4 stretches, 10 gaps fits; 8 stretches, 20 gaps scrolls). If you change a row height or the column width in `rescue-judge.css`, change `review_fit.py` and run that test.
+- **The judge page** (`settle()` in `renderer_review.js`): a list that does not fit its tile gets `is-tight`, then `is-scroll` with a scrollbar that stays and a "Scroll for more" hint (`data-more`); `renderer.js` keeps each tile's inner scroll position across a redraw. `--rj-top` (set by `settle`) makes the scoring zone end at the window's bottom edge so the sticky Next sits there.
+- **Compact blocks everywhere** (D137): `renderer_blocks.js`, `renderer_ui.js` and `rescue-judge.css` (counters, yes/no icon buttons and checkboxes are one row; cards 8 px; list rows 36 px; groups of one block lose their heading). Touch targets stay 44 px (a secondary 40 px).
+- **Open minors.** After a redraw at the foot of a scrolling list the "Scroll for more" hint comes back over about 25 px of the last rows (the restored `scrollTop` is applied after `settle()` sets `data-more`). The Check says "(1 stretches)" for a Line map with no checkpoint and "4 stretches" for a Maze template's sample. `TILE_PAD`, `CARD_PAD` and `HEAD` in `review_fit.py` were set by reading the CSS; only the landscape Line sample is measured. The sticky Next stays visible at the top of the screen while the signing section is scrolled into view (it is the foot of the scoring zone). A template save of a template whose league has no rule set skips the Review check. The designer's Review preview is drawn at tablet size only; the phone arrangement is not checked (a phone may scroll). Not driven live: a real tablet's browser chrome (the zone assumes about 130 px above and 60 px for Next in an 800 px window; with the staff banner of unpublished changes the Next button still fits at 1280 x 800).
+- **CI and stones.** Last code commit `6864d35c6` (this section is a docs-only commit after it; the impact gate and the stones ran on `6864d35c6`): impact gate lint, format, file size and `makemigrations --check` pass, browser 635 passed, pytest 12282 passed, 4 skipped, 1 failed (main's favicon test). Stones: What https://prehistoriq.com/r/r87iawhymp, Review pass https://prehistoriq.com/r/67t2rp8s4i, Show me pass https://prehistoriq.com/r/h2sdnarxey, Proof warn https://prehistoriq.com/r/eg5ypjwp4c, Undo warn https://prehistoriq.com/r/5kugy6e2ff, Security pass https://prehistoriq.com/r/esxf9shha4. The list under "Stones for ac013c414" is out of date. The commits of this round: the feature commit, then review fixes 4b0a0858f, 638892230, 94741ffcd, fd0b68d0d, 6864d35c6. Screenshots: `judge-screens-14b-*` in release `pr-575-images`.
