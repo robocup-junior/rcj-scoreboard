@@ -18,6 +18,7 @@ from core.archive_views import TournamentLockedPostMixin
 from core.calendar.public import page_context, public_data
 from core.calendar.ready_displays import public_choices
 from core.changelog.loader import latest_release
+from core.enquiries.retention import enquiries_to_delete
 from core.forms.schedule_template import ScheduleTemplateForm
 from core.forms.tournament import TournamentCreateForm, TournamentUpdateForm
 from core.mixins import (

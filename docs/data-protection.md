@@ -202,10 +202,13 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     a volunteer is shown with that volunteer, with the note that a sender's address can be
     forged. Only a reply to one of our e-mails (its signed Message-ID) joins an existing
     enquiry.
-  - *How long:* an enquiry linked to a volunteer's application is deleted with it; the others
-    stay until the tournament is deleted. No automatic deletion yet.
-  - *Audit log:* the sender's name, address and subject are masked; the text of a message is
-    never logged.
+  - *How long:* deleting an application deletes its enquiries. With `ARCHIVE_DELETES_DATA`
+    on, archiving also deletes enquiries from volunteers who did not tick "Retain my data".
+    Other enquiries stay until the tournament is deleted.
+  - *Audit log:* the log masks the sender's name, address and subject in field changes. It
+    never records message text. Entries show the subject as their label. When deletion is
+    enabled, deleting an enquiry replaces that label with "[redacted]" on all its entries.
+    With deletion off, the labels stay as they were.
   - *Mailbox access:* the server operator names the tournaments that may use each address in
     `ENQUIRY_MAILBOXES`. Only those tournaments can choose or share the inbox. The password
     stays in the deployment settings. It is not in the database, the audit log or any page.

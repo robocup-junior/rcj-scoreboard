@@ -286,7 +286,10 @@ def test_a_volunteer_blanked_before_loses_a_later_enquiry_on_the_next_archive(
 
 
 @pytest.mark.django_db(transaction=True)
-def test_an_archive_while_the_reply_goes_out_is_no_error(host_client, tournament, monkeypatch):
+@pytest.mark.parametrize("accepted", [True, False])
+def test_an_archive_while_the_reply_goes_out_is_no_error(
+    host_client, tournament, monkeypatch, accepted
+):
     # The reply is sent outside the tournament lock, so an archive can delete its enquiry and
     # its e-mail row while the e-mail server takes it.
     ada = PersonFactory(tournament=tournament, user=UserFactory())
@@ -296,6 +299,8 @@ def test_an_archive_while_the_reply_goes_out_is_no_error(host_client, tournament
     def archive_meanwhile(backend, messages):
         with transaction.atomic():
             archive_tournament(tournament.pk)
+        if not accepted:
+            raise OSError("Mail server unavailable")
         return deliver(backend, messages)
 
     monkeypatch.setattr(EmailBackend, "send_messages", archive_meanwhile)
@@ -305,6 +310,6 @@ def test_an_archive_while_the_reply_goes_out_is_no_error(host_client, tournament
     response = host_client.post(url, {"action": "reply", "reply-body": "Behind the hall."})
 
     assert response.status_code == 302
-    assert len(mail.outbox) == 1
+    assert len(mail.outbox) == int(accepted)
     assert not Enquiry.objects.exists()
     assert not OutboundEmail.objects.exists()
