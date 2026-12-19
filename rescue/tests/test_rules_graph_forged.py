@@ -75,11 +75,12 @@ def _field_paths(graph: dict, one_per_type: bool):
         yield (key,)
 
 
-def _sweep(graph: dict, one_per_type: bool = False):
-    """The graph with one field replaced by each of ``SWEEP``."""
-    for path in _field_paths(graph, one_per_type):
-        for wrong in SWEEP:
-            yield f"{'.'.join(map(str, path))}={wrong!r}", _put(graph, path, wrong)
+def _sweep(graph: dict, one_per_type: bool = False, part: slice = slice(None)):
+    """The graph with one field replaced by each of ``SWEEP``; ``part`` picks a slice of them
+    before any is copied."""
+    cases = [(path, wrong) for path in _field_paths(graph, one_per_type) for wrong in SWEEP]
+    for path, wrong in cases[part]:
+        yield f"{'.'.join(map(str, path))}={wrong!r}", _put(graph, path, wrong)
 
 
 def _stored(rule_set, graph) -> None:
@@ -162,9 +163,9 @@ SHARDS = 32
 def test_a_graph_with_any_field_of_the_wrong_type_never_500_in_the_editor(client, shard):
     """Each shard posts every SHARDS-th forgery, so the sweep spreads over the test workers."""
     _stage, _rule_set, url, _graph = editor(client)
-    cases = list(_sweep(_seed(), one_per_type=True))
-    assert len(cases) > 100
-    for label, forged in cases[shard::SHARDS]:
+    cases = list(_sweep(_seed(), one_per_type=True, part=slice(shard, None, SHARDS)))
+    assert len(cases) > 50
+    for label, forged in cases:
         for action in ("check", "save"):
             resp = post(client, url, forged, action)
             assert resp.status_code in (200, 302, 400), (label, action, resp.status_code)
