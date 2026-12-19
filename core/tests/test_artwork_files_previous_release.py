@@ -45,7 +45,7 @@ def _insert_copy(model, blob, pk, replace):
 
 
 @pytest.mark.django_db
-def test_the_previous_release_still_adds_badge_kinds_without_the_columns_0015_adds(tournament):
+def test_the_previous_release_still_adds_badge_kinds_without_the_columns_0014_adds(tournament):
     kind = BadgeKind.objects.filter(tournament=tournament).first()
     got, defaults = _insert_copy(
         BadgeKind, "artwork", kind.pk, {"key": "key || '-old'", "name": "name || ' (old)'"}
@@ -54,7 +54,7 @@ def test_the_previous_release_still_adds_badge_kinds_without_the_columns_0015_ad
 
 
 @pytest.mark.django_db
-def test_the_previous_release_still_adds_standings_templates_without_the_columns_0015_adds(
+def test_the_previous_release_still_adds_standings_templates_without_the_columns_0014_adds(
     tournament,
 ):
     template = StandingsTemplate.objects.create(
