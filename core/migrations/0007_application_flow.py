@@ -8,7 +8,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0005_role_rules'),
+        ('core', '0006_merge_archive_prompt_and_role_rules'),
     ]
 
     operations = [
@@ -75,7 +75,7 @@ class Migration(migrations.Migration):
         migrations.AlterField(
             model_name='outboundemail',
             name='kind',
-            field=models.CharField(choices=[('compose', 'Composed by an organizer'), ('welcome', 'Welcome'), ('reminder', 'Reminder'), ('change', 'Change notice'), ('follow_confirm', 'Follow confirmation'), ('handin_reminder', 'Document reminder'), ('review_digest', 'Review digest'), ('volunteer', 'Volunteer application')], default='compose', max_length=20),
+            field=models.CharField(choices=[('compose', 'Composed by an organizer'), ('welcome', 'Welcome'), ('reminder', 'Reminder'), ('change', 'Change notice'), ('follow_confirm', 'Follow confirmation'), ('handin_reminder', 'Document reminder'), ('review_digest', 'Review digest'), ('archive_prompt', 'Archive reminder'), ('volunteer', 'Volunteer application')], default='compose', max_length=20),
         ),
         migrations.AlterField(
             model_name='person',

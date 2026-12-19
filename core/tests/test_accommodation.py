@@ -62,7 +62,7 @@ from core.tests.factories import (
 )
 from core.tests.person_page_helpers import post_person_page
 from core.tests.retract_helpers import signed_in
-from tests.helpers import race_writes
+from tests.helpers import decide_data, race_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -340,7 +340,7 @@ def test_the_approval_that_accepts_a_volunteer_picks_the_block_of_their_bed(
 
     host_client.post(
         _url(tour, "application_decide", pk=person.pk),
-        {"decision": "approve", "accommodation_block": value},
+        decide_data(person, "approve", accommodation_block=value),
     )
 
     person.refresh_from_db()

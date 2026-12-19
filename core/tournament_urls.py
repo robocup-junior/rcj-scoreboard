@@ -25,6 +25,7 @@ from core.views import (
     catigoal_import,
     contact_kinds,
     event_categories,
+    export,
     field_types,
     join,
     league,
@@ -437,6 +438,7 @@ urlpatterns = [
     path("setup/review/", setup_wizard.SetupOverviewView.as_view(), name="setup_review"),
     path("visibility/", tournament.TournamentVisibilityView.as_view(), name="visibility"),
     path("delete/", tournament.TournamentDeleteView.as_view(), name="delete"),
+    path("export/", export.TournamentExportView.as_view(), name="export"),
     path("archive/", tournament.TournamentArchiveView.as_view(), name="archive"),
     path(
         "refresh-catigoal/",

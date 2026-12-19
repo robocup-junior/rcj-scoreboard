@@ -11,7 +11,7 @@
       {% include "components/clash_notice.html" with notice=item.notice actionable=row.actionable %}
     {% else %}
     <span class="todo-title">
-      {% if item.url and row.actionable and item.state != "done" %}<a href="{{ item.url }}">{{ item.title }}</a>{% else %}{{ item.title }}{% endif %}
+      {% if item.url and row.actionable and item.state != "done" %}<a href="{{ item.url }}"{% if item.requires_confirmation %} data-review-due="{{ item.due|date:'U' }}"{% endif %}>{{ item.title }}</a>{% else %}{{ item.title }}{% endif %}
     </span>
     {% endif %}
     {% if not row.actionable %}<span class="todo-ask">Ask an organizer.</span>{% endif %}

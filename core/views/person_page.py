@@ -162,6 +162,7 @@ class PersonUpdateView(
                 for part, token in stored.items()
             }
         else:
+            stored_person = person
             shown = {**shown_state(person), "details": shown_details(person)}
         ctx.update(
             person=person,
@@ -187,7 +188,9 @@ class PersonUpdateView(
             consent=consent_record(person),
         )
         ctx.update(self.referee_context())
-        ctx.update(person_panels(self, person))  # the approvers': decisions and comments
+        # The approvers' decisions and comments: their forms decide the application as stored,
+        # not the fields a failed save posted.
+        ctx.update(person_panels(self, stored_person), stored_person=stored_person)
         # The organizers' own: the retraction reason, deleting an application and the markers
         # of earlier ones.
         ctx["is_organizer"] = self.is_organizer

@@ -8,7 +8,7 @@ from core.people.models import Person
 from core.tests.join_link_discipline_boundary_helpers import setup_link
 from core.tests.volunteer_form_helpers import TICK
 from soccer.models import Referee
-from tests.helpers import held_keys, link_keys
+from tests.helpers import decide_data, held_keys, link_keys
 
 pytestmark = pytest.mark.django_db
 
@@ -75,7 +75,7 @@ def test_following_rendered_join_form_preserves_discipline_through_approval(
                 "tournament:application_decide",
                 kwargs={"slug": tournament.slug, "pk": request.pk},
             ),
-            {"decision": "approve"},
+            decide_data(request, "approve"),
         )
         assert response.status_code == 302
         client.force_login(user)
@@ -139,7 +139,7 @@ def test_non_soccer_join_records_discipline_through_approval(client, discipline,
                     "tournament:application_decide",
                     kwargs={"slug": tournament.slug, "pk": request.pk},
                 ),
-                {"decision": "approve"},
+                decide_data(request, "approve"),
             ).status_code
             == 302
         )
@@ -179,7 +179,7 @@ def test_renamed_seeded_onstage_link_remains_onstage(client):
                 "tournament:application_decide",
                 kwargs={"slug": tournament.slug, "pk": request.pk},
             ),
-            {"decision": "approve"},
+            decide_data(request, "approve"),
         ).status_code
         == 302
     )
