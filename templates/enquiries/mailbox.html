@@ -8,8 +8,10 @@
 <div class="page" style="max-width:760px">
   <h2 class="h4 mb-2">Enquiry mailbox</h2>
   <p>An e-mail to the mailbox opens an enquiry. An answer to a reply you sent from an enquiry lands on that enquiry.</p>
-  {% if not configured %}
-    <div class="alert alert-info py-2">This deployment has no mailbox to read yet. Whoever runs the server adds one (its address, server and sign-in) to the deployment's settings. After that you choose it here.</div>
+  {% if revoked %}
+    <div class="alert alert-warning py-2">The saved mailbox is unavailable for this tournament. Ask the server operator to check access or change your selection below.</div>
+  {% elif not configured %}
+    <div class="alert alert-info py-2">No mailbox is available for this tournament. Ask the server operator to give this tournament access to one.</div>
   {% endif %}
 
   <form method="post" novalidate class="mb-4">
@@ -34,8 +36,8 @@
   <h3 class="h5 mb-2">Last run</h3>
   <p data-mailbox-run>
     {% if not mailbox.last_checked_at %}The mailbox has not been read yet. The server reads it every few minutes.
-    {% elif mailbox.last_error %}<span class="pill danger">failed</span> {{ mailbox.last_checked_at|date:"j M Y, H:i" }}: {{ mailbox.last_error }} The next run tries again.
-    {% else %}<span class="pill ok">read</span> {{ mailbox.last_checked_at|date:"j M Y, H:i" }}: {{ mailbox.last_fetched }} new e-mail{{ mailbox.last_fetched|pluralize }}.{% endif %}
+    {% elif mailbox.last_error %}<span class="pill danger">failed</span> {{ mailbox.last_checked_at|date:"j M Y, H:i T" }}: {{ mailbox.last_error }} The next run tries again.
+    {% else %}<span class="pill ok">read</span> {{ mailbox.last_checked_at|date:"j M Y, H:i T" }}: {{ mailbox.last_fetched }} new e-mail{{ mailbox.last_fetched|pluralize }}.{% endif %}
   </p>
   {% if mailbox.set_aside %}
   <div class="alert alert-warning py-2" data-mailbox-set-aside>

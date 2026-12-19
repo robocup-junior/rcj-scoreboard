@@ -43,7 +43,6 @@ def world(client):
             "kind": "interview",
             "starts_at": start,
             "ends_at": start + dt.timedelta(minutes=30),
-            "new_room": "Room B",
         },
     )
 
@@ -108,7 +107,7 @@ def test_team_delete_preserves_published_event_for_surviving_mixed_audience(worl
 @pytest.mark.parametrize("legacy", [False, True])
 def test_deleting_the_only_selected_team_still_removes_the_empty_event(world, legacy):
     if legacy:
-        values = {k: v for k, v in world.data.items() if k != "new_room"}
+        values = dict(world.data)
         event = TeamEvent.objects.create(tournament=world.tournament, **values)
         event.teams.add(world.team)
     else:

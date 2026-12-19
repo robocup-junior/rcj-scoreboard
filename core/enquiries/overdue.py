@@ -3,7 +3,7 @@
 may answer. The enquiry's thread gets a staff note and the change log records the change, both
 with the reason. The reply's due time is the tournament's response time for enquiries
 (``core.people.response_times``); an enquiry assigned after it went overdue keeps its assignee,
-who took it on knowing. Migration 0009 dates the assignments made before it to the migration, so
+who took it on knowing. Migration 0012 dates the assignments made before it to the migration, so
 the release spares those already overdue then and frees them at a later due time."""
 
 from django.db import transaction
@@ -46,7 +46,7 @@ def release_overdue_assignments(tournament, now) -> int:
                 enquiry,
                 None,
                 f"No longer assigned to {holder.get_full_name() or holder.email}: the reply was "
-                f"due {local:%a} {local.day} {local:%b}, {local:%H:%M}. Anyone who sees this "
+                f"due {local:%a} {local.day} {local:%b}, {local:%H:%M %Z}. Anyone who sees this "
                 "enquiry may answer it.",
             )
         released += 1

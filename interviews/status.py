@@ -3,9 +3,10 @@ the Status tab, the team page and the progress on the Interviews tab."""
 
 from decimal import Decimal
 
+from documents.graphs.rubric import scores_for_interview
 from documents.scoring import is_scored, question_top
 from interviews.models import InterviewAssignment, InterviewScore
-from interviews.scoring import compute_interview_scores, counting_scores_qs
+from interviews.scoring import counting_scores_qs
 
 STATES = {
     "not_started": "Not started",
@@ -51,7 +52,7 @@ def progress(interview) -> tuple[int, int]:
 
 def team_rows(interview) -> list[dict]:
     """A row per team of the league: its assigned interviewers with state and total, and the
-    team's result (``compute_interview_scores``)."""
+    team's result (``scores_for_interview``)."""
     blocks = blocks_of(interview)
     scores = {
         (s.team_id, s.interviewer_id): s for s in InterviewScore.objects.filter(interview=interview)
@@ -61,7 +62,7 @@ def team_rows(interview) -> list[dict]:
         "interviewer"
     ):
         assigned.setdefault(row.team_id, []).append(row.interviewer)
-    results = compute_interview_scores(interview)
+    results = scores_for_interview(interview)
     rows = []
     for team in interview.league.teams.order_by("name"):
         entries = []

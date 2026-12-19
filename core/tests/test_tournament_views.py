@@ -9,6 +9,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.db import IntegrityError
 from django.urls import reverse
 
+from core.concurrency import token_for
 from core.forms.tournament import TournamentCreateForm, TournamentUpdateForm
 from core.models import RegionAdmin, Tournament, TournamentMembership
 from core.regions import region_choices
@@ -177,7 +178,7 @@ class TestDashboard:
         with unlogged_writes("test data: an archived tournament"):
             Tournament.objects.filter(pk=tournament.pk).update(archived_at=stamp)
         body = host_client.get(f"/t/{tournament.slug}/").content
-        assert b'title="Archived 2026-06-28"' in body
+        assert b'title="Archived 28 Jun 2026"' in body
 
     @pytest.mark.parametrize("known", [True, False])
     def test_jump_to_match(self, scorer_client, public_tournament, stage, known):
@@ -461,7 +462,7 @@ class TestTournamentUpdateView:
             assert label not in host_client.get(url).content
             assert label in host_client.get(accounts).content
             tournament.refresh_from_db()
-            payload = _update_payload(tournament)
+            payload = {**_update_payload(tournament), "token": token_for(tournament)}
             del payload[field]  # an unticked checkbox is not submitted
             assert host_client.post(settings, payload).status_code == 302
             tournament.refresh_from_db()

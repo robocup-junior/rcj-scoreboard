@@ -84,6 +84,17 @@ def stripped(draft: dict) -> dict:
     return draft
 
 
+def palette_row(page, label: str):
+    """The palette button of a node type: every kind is always on show."""
+    return page.locator("[data-rg-palette]").get_by_role("button", name=label, exact=True)
+
+
+def add_from_palette(page, label: str) -> str:
+    """Add a node of the type called ``label`` from the palette; returns the new node's id."""
+    palette_row(page, label).click()
+    return graph(page)["nodes"][-1]["id"]
+
+
 def node(node_id: str):
     """A node's element; ids may hold a dot, which a #id selector cannot."""
     return f'[id="rg-node-{node_id}"]'
@@ -168,16 +179,3 @@ def open_pop_up(page, node_id: str):
     dialog = page.locator("#rg-dialog")
     expect(dialog.locator("form")).to_be_visible()
     return dialog
-
-
-def connect(page, node_id: str, port_id: str, target: str):
-    """Wire ``node_id``'s output ``port_id`` to ``target`` ("node/port") with the "Connect to..." pop-up."""
-    dialog = open_pop_up(page, node_id)
-    block = dialog.locator(f'[data-connect-block][data-direction="to"][data-port="{port_id}"]')
-    wired = dialog.locator("[data-wire]").count()
-    block.locator("[data-pl-pop-btn]").click()
-    block.locator(f'input[type=radio][value="{target}"]').check()
-    block.get_by_role("button", name="Connect", exact=True).click()
-    expect(dialog.locator("[data-wire]")).to_have_count(wired + 1)
-    page.keyboard.press("Escape")
-    expect(dialog).to_be_hidden()

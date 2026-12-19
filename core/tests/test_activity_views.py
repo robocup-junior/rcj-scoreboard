@@ -316,29 +316,29 @@ def _csv_rows(response):
 def test_a_run_of_daily_digest_entries_folds_into_one_closed_row(host_client, tournament, team):
     LogEntry.objects.all().delete()
 
-    def digest_sent(day):  # what generate_regular_notifications saves
+    def digest_queued(day):  # what generate_regular_notifications saves
         tournament.pending_digest_sent_on = datetime.date(2026, 7, day)
         tournament.save(update_fields=["pending_digest_sent_on"])
 
-    digest_sent(1)
+    digest_queued(1)
     log_team(team)
-    digest_sent(2)
-    digest_sent(3)
+    digest_queued(2)
+    digest_queued(3)
     page = host_client.get(activity_url(tournament))
     html = page.content.decode()
 
     # Newest first: the run of two, the team's change, the lone older digest.
     assert [len(row["digests"]) for row in page.context["rows"]] == [2, 0, 1]
     [run] = re.findall(r"<details[^>]*data-digest-run[^>]*>.*?</summary>", html, re.S)
-    assert run.endswith("<summary>Daily approval digest sent, 2 times</summary>")
+    assert run.endswith("<summary>Daily approval digest queued, 2 times</summary>")
     assert " open" not in run
-    assert html.count("Daily approval digest sent") == 2
+    assert html.count("Daily approval digest queued") == 2
     rows = _csv_rows(host_client.get(activity_url(tournament, "activity_csv")))
     assert [row[5] for row in rows[1:]] == [
-        "Daily approval digest sent",
-        "Daily approval digest sent",
+        "Daily approval digest queued",
+        "Daily approval digest queued",
         "name: Old → New",
-        "Daily approval digest sent",
+        "Daily approval digest queued",
     ]
 
 
@@ -354,11 +354,11 @@ def test_datetime_diffs_render_in_tournament_time_zone(host_client, tournament, 
     match.save()  # EDT is UTC-4
 
     html = host_client.get(activity_url(tournament)).content.decode()
-    assert '<span class="diff-old">Sat 20 Mar 11:00</span>' in html
-    assert '<span class="diff-new">Sat 20 Mar 12:00</span>' in html
+    assert '<span class="diff-old">Sat 20 Mar 11:00 EDT</span>' in html
+    assert '<span class="diff-new">Sat 20 Mar 12:00 EDT</span>' in html
 
     (_, row) = _csv_rows(host_client.get(activity_url(tournament, "activity_csv")))
-    assert "Sat 20 Mar 11:00 → Sat 20 Mar 12:00" in row[5]
+    assert "Sat 20 Mar 11:00 EDT → Sat 20 Mar 12:00 EDT" in row[5]
 
 
 def test_blank_values_show_as_dashes(host_client, tournament, team):
@@ -556,7 +556,7 @@ def test_change_rows_read_non_text_values(tournament, stage):
     rows = change_rows(entry, {}, tz=datetime.UTC)
 
     assert ("field", "—", "Field 3") in rows
-    assert ("scheduled start", "—", "Wed 3 Mar 13:00") in rows
+    assert ("scheduled start", "—", "Wed 3 Mar 13:00 UTC") in rows
     assert ("version", "2", "3") in rows
     assert ("referees", "—", "1: main, 2: assistant") in rows
     assert entry.changes["version"] == [2, 3]  # the stored entry is left as it is

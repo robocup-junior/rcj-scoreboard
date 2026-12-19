@@ -10,7 +10,7 @@
 
 {% block tournament_content %}
 <div class="alert alert-info d-flex justify-content-between gap-3" role="note" data-modules-blob>
-  <p class="mb-0">This is the Soccer communication module registry: which communication module (by MAC address) belongs to which robot and team. Nothing is needed here during setup; the soccer league organizers register modules and inspectors assign them at the desk. The referee app uses it to match reported MACs to robots.</p>
+  <p class="mb-0">This is the Soccer communication module registry: which communication module (by MAC address) belongs to which robot and team. Nothing is needed here during setup; the soccer committee registers modules and inspectors assign them at the desk. The referee app uses it to match reported MACs to robots.</p>
   <button type="button" class="btn btn-sm btn-outline-secondary align-self-start text-nowrap" data-modules-hide>Hide for this visit</button>
 </div>
 
@@ -28,7 +28,7 @@
     </form>
   </div>
   {% else %}
-  <p class="muted">The soccer league organizers register modules.</p>
+  <p class="muted">The soccer committee registers modules.</p>
   {% endif %}
 
   <div class="panel" id="module-registry">

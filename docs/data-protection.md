@@ -84,7 +84,8 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   Volunteer applications page is for organizers and committee members only (`staff.grant`): it
   shows the applicant's e-mail, days and times, T-shirt size, languages and note (never gender).
   Age, English level and qualification values show only in a role's warning (#683): under a
-  pre-ticked role, and after approving, when the applicant falls short of what the role asks.
+  pre-ticked role, after approving, and after giving a role on the People list, when the person
+  falls short of what the role asks.
   Organizers see every application; a committee member sees only the applications for their
   sports (the wished leagues' and roles' sports and the join link's disciplines) plus those with
   no wishes and no join-link discipline (one wishing only for roles of no sport is the
@@ -204,8 +205,11 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     stay until the tournament is deleted. No automatic deletion yet.
   - *Audit log:* the sender's name, address and subject are masked; the text of a message is
     never logged.
-  - *The mailbox's password* is a deployment setting (`ENQUIRY_MAILBOXES`). It is not in the
-    database, the audit log or any page.
+  - *Mailbox access:* the server operator names the tournaments that may use each address in
+    `ENQUIRY_MAILBOXES`. Only those tournaments can choose or share the inbox. The password
+    stays in the deployment settings. It is not in the database, the audit log or any page.
+    To avoid importing the same message twice, the app keeps its Message-ID or, if missing,
+    its IMAP UID with a hash that identifies the mailbox and folder generation.
 
 - **Volunteer privacy notice and the two opt-in boxes** (#692, proposed 2026-12-14; archive
   blanking, the start from earlier answers, the notice draft and who must tick it decided by
@@ -252,8 +256,9 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   - *The next tournament:* the answers are stored per tournament. A volunteer's first form
     at another tournament starts with the boxes as they answered them last (the record whose
     answers changed last, where withdrawing a box is a change); they can change them before
-    sending, and the answer is stored for that tournament only. A saved draft starts from its
-    own boxes.
+    sending, and the answer is stored for that tournament only. Leaving both boxes clear
+    on the first submission counts as an answer even if there is no notice. A saved draft
+    starts from its own boxes.
   - *"Notify me" is a record only:* nobody can read a list of these people or write to them
     yet (see Open).
   - *Minors:* no guardian step; the organizers review each application. The age field allows
@@ -269,7 +274,8 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     A tournament's organizers may replace it with their own text
     (Volunteer applications, Settings). A blank site text with no tournament text means no
     notice is shown and none is confirmed.
-  - *A changed notice:* nobody is blocked. The volunteer's page "Your data" and their
+  - *A changed notice:* nobody is blocked. Volunteers can read the exact text they confirmed
+    under "What is recorded" on "Your data". That page and their
     checklist say that the text changed since they confirmed it, and they can confirm the new
     one there. An organizer can send one e-mail about it (Volunteer applications, Settings,
     with the number of recipients shown before sending; the owner decided this 2026-12-15): to
@@ -328,7 +334,8 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     audit log, blanked at the archive for those without "Retain my data", and deleted with the
     application.
   - The built-in privacy notice does not mention Cvent yet. The transfer happens only for
-    volunteers who ask, or whom the organizers add.
+    volunteers who ask, or whom the international side (the junior execs and the international
+    approvers) adds.
 
 - **Accommodation and proof of travel** (Shape 4, decided by the owner). While a tournament
   offers beds, an accepted volunteer asks for one on their accommodation page: the nights,
@@ -339,6 +346,11 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     (`core.people.accommodation.confirm_side`). Nobody else, organizers without those rights
     included. The files are served only by an access-checked view, never from a public media
     URL.
+  - *Mail:* the local side's bed confirmers can write to the tournament's volunteers from Mail,
+    one, several or all, without "Email teams of the sport and read the outgoing messages": they
+    send at once, with no drafts and no scheduling. Their mails take the normal send path and are
+    listed in Outgoing messages, where only the organizers see them; the sender does not
+    (`core.mail.compose_views._LocMailMixin`).
   - *Files:* at most 10 per request and 50 MB each, stored under `MEDIA_ROOT`. The volunteer
     deletes any of them at any time.
   - *Deleted:* the proof (files, link and its note) when the volunteer no longer needs a bed,
@@ -353,6 +365,25 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     is nothing to tick.
   - *Backups:* the nightly backup holds the database only until the local media snapshot
     (`feat/artwork-files`) lands; uploaded proof is not in a backup before that.
+
+## Tournament downloads
+
+Hosts can download a private ZIP from Tournament settings before or after archiving.
+The copy includes internal results, referee names and assignments, every submitted
+version of a team's document answers with the files and inline images it handed in,
+every submitted review with its scores, comments and reviewer name (the full name,
+or the e-mail address when no name is set, as the review pages show organizers), and
+every submitted interview score with its comments, interviewer name and the team's
+interview result. For a review or score marked as a conflict of interest the copy
+includes the reason the reviewer or interviewer gave, and it says when one was
+unassigned. The owner decided on 2026-12-16 and 2026-12-17 that judging is part of the
+competition record. Drafts and scores or reviews not yet submitted stay out. A
+handed-in file missing from storage is skipped and listed in the ZIP's README. The
+audit CSV lists actions, actor and object IDs, and changed field names. It leaves out
+record descriptions and field values, which may contain personal data even after
+deletion. The JSON snapshot includes selected competition fields and excludes login
+credentials, contact records, private notes and other uploaded files. Updates and
+deletions on the server cannot change a copy a host has downloaded.
 
 ## Open
 

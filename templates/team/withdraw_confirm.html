@@ -35,13 +35,13 @@
       {% for row in matches %}
         <li>
           <a href="{{ row.url }}">#{{ row.match.number }}</a>
-          {% if row.when %}{{ row.when|date:"D H:i" }}{% else %}not scheduled{% endif %}:
+          {% if row.when %}{{ row.when|date:"D H:i T" }}{% else %}not scheduled{% endif %}:
           {{ row.match.home_label }} vs {{ row.match.away_label }} ({{ row.match.stage.name }})
         </li>
       {% endfor %}
       {% for row in runs %}
         <li>
-          Run {% if row.when %}{{ row.when|date:"D H:i" }}{% else %}not scheduled{% endif %}
+          Run {% if row.when %}{{ row.when|date:"D H:i T" }}{% else %}not scheduled{% endif %}
           on {{ row.run.field.name }} ({{ row.run.stage.name }}{% if row.run.round %}, {{ row.run.round.name }}{% endif %})
         </li>
       {% endfor %}
@@ -65,7 +65,7 @@
       {% for row in events %}
         <li>
           {% if "schedule.edit" in caps %}<a href="{{ row.url }}">{{ row.event.name }}</a>{% else %}{{ row.event.name }}{% endif %}
-          {{ row.when|date:"D H:i" }}
+          {{ row.when|date:"D H:i T" }}
         </li>
       {% endfor %}
     </ul>

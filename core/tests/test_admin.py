@@ -230,6 +230,52 @@ def test_league_admin_change_cannot_change_league_type(admin_client):
     assert not Stage.objects.filter(league=league, league_app="rescue").exists()
 
 
+def test_league_admin_change_keeps_the_league_in_its_tournament(admin_client):
+    league = factories.LeagueFactory()
+    other = factories.TournamentFactory()
+    data = _league_admin_post(
+        other,
+        name=league.name,
+        abbrev=league.abbrev,
+        points_win="3",
+        points_draw="1",
+        points_loss="0",
+    )
+    response = admin_client.post(reverse("admin:core_league_change", args=[league.pk]), data)
+    assert response.status_code == 200
+    assert response.context["adminform"].form.errors["tournament"] == [
+        "A league stays in its tournament: its matches and Rescue runs are numbered and coded "
+        "there, and would collide with the other tournament's."
+    ]
+    league.refresh_from_db()
+    assert league.tournament_id != other.pk
+
+
+@pytest.mark.parametrize("same_tournament", [True, False])
+def test_stage_admin_change_keeps_the_stage_in_its_tournament(admin_client, same_tournament):
+    stage = factories.StageFactory()
+    tournament = stage.league.tournament if same_tournament else factories.TournamentFactory()
+    target = factories.LeagueFactory(tournament=tournament)
+    data = {
+        "league": target.pk,
+        "name": stage.name,
+        "order": stage.order,
+        "league_app": stage.league_app,
+        "stage_type": stage.stage_type,
+        "status": stage.status,
+        "_save": "Save",
+    }
+    response = admin_client.post(reverse("admin:core_stage_change", args=[stage.pk]), data)
+    stage.refresh_from_db()
+    if same_tournament:
+        assert response.status_code == 302
+        assert stage.league_id == target.pk
+    else:
+        assert response.status_code == 200
+        assert "league" in response.context["adminform"].form.errors
+        assert stage.league_id != target.pk
+
+
 def test_field_admin_leagues_picklist_renders_and_saves(admin_client):
     field = factories.FieldFactory()
     league = factories.LeagueFactory(tournament=field.tournament)

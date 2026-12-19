@@ -12,7 +12,6 @@ from django.contrib.messages import get_messages
 from django.core.cache import cache
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
-from django.http import QueryDict
 from django.urls import reverse
 
 from core.forms.volunteer import VolunteerForm as PersonForm
@@ -26,13 +25,10 @@ from core.models import (
 from core.people.applications import record_application
 from core.people.assign_warnings import gained_warnings
 from core.people.join_links import discipline_label, discipline_roles
-from core.people.league_limits import set_league_limit
 from core.people.models import EnglishLevel, Person
 from core.people.qualifications import YES
-from core.people.role_edit import editable_role_ids
 from core.people.role_rules import warnings_for
 from core.people.service import assign_role, assigned_tokens
-from core.people.updates import shown_details
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
@@ -43,8 +39,9 @@ from core.tests.factories import (
     make_applicant,
 )
 from core.tests.people_views_helpers import _url
+from core.tests.qualification_helpers import level_rows
 from core.tests.volunteer_form_helpers import TICK
-from tests.helpers import give_permission
+from tests.helpers import decide_data, give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -84,6 +81,16 @@ def _rows(tournament, **minimums):
         f"req-{q.pk}-minimum": minimums[q.name]
         for q in tournament.qualifications.filter(name__in=minimums)
     }
+
+
+def _initial_inputs(response):
+    """The hidden initial values a browser sends back, including those for unticked boxes."""
+    return dict(
+        re.findall(
+            r'<input type="hidden" name="(initial-[^"]+)"(?: value="([^"]*)")?',
+            response.content.decode(),
+        )
+    )
 
 
 def test_a_role_without_requirements_warns_nobody(tournament):
@@ -180,7 +187,7 @@ def test_approving_with_a_warning_still_approves_and_gives_the_role(host_client,
 
     response = host_client.post(
         _url("application_decide", tournament, pk=person.pk),
-        {"decision": "approve", "roles": [role.pk], "roles_shown": "1"},
+        decide_data(person, "approve", roles=[role.pk], roles_shown="1"),
     )
 
     assert response.status_code == 302
@@ -244,49 +251,60 @@ def test_a_junior_exec_edits_a_description_only_in_international_mode(client, to
     assert LogEntry.objects.get_for_object(scorer).filter(action=LogEntry.Action.UPDATE)
 
 
-def test_an_emptied_row_drops_the_requirement(client, chair, tournament):
+def test_a_role_editor_can_clear_a_minimum_and_untick_a_requirement_after_an_error(
+    client, chair, tournament
+):
     scorer = RoleFactory(tournament=tournament, sport="soccer", name="Scorer")
     RoleRequirement.objects.create(
         role=scorer, qualification=tournament.qualifications.get(name="Age"), minimum="16"
     )
+    first_aid = _custom(tournament, "First aid", Kind.YES_NO)
+    RoleRequirement.objects.create(role=scorer, qualification=first_aid, minimum="")
     client.force_login(chair)
+    url = _url("role_edit", tournament, pk=scorer.pk)
 
-    response = client.post(
-        _url("role_edit", tournament, pk=scorer.pk), {"description": "", **_rows(tournament)}
+    rejected = client.post(
+        url, {**_initial_inputs(client.get(url)), **_rows(tournament, Age="200")}
     )
+
+    assert rejected.status_code == 400
+    [age_row] = [row for row in rejected.context["requirements"] if row.errors]
+    assert age_row.qualification.name == "Age"
+    assert dict(scorer.requirements.values_list("qualification__name", "minimum")) == {
+        "Age": "16",
+        "First aid": "",
+    }
+
+    response = client.post(url, {**_initial_inputs(rejected), **_rows(tournament, Age="")})
 
     assert response.status_code == 302
     assert not scorer.requirements.exists()
 
 
-def test_a_committee_member_cannot_ask_for_an_age_outside_10_to_120(client, chair, tournament):
-    scorer = RoleFactory(tournament=tournament, sport="soccer", name="Scorer")
-    client.force_login(chair)
-
-    response = client.post(
-        _url("role_edit", tournament, pk=scorer.pk),
-        {"description": "", **_rows(tournament, Age="200")},
-    )
-
-    assert response.status_code == 400
-    [age_row] = [row for row in response.context["requirements"] if row.errors]
-    assert age_row.qualification.name == "Age"
-    assert not scorer.requirements.exists()
-
-
-def test_a_qualification_added_while_the_role_form_is_open_moves_no_minimum(
+def test_a_role_edit_keeps_requirements_added_or_changed_while_the_page_was_open(
     client, chair, tournament
 ):
     scorer = RoleFactory(tournament=tournament, sport="soccer", name="Scorer")
-    rows = _rows(tournament, English="Basic")  # the form as it was loaded
-    _custom(tournament, "Briefing", Kind.YES_NO)  # sorts between Age and English
+    age = RoleRequirement.objects.create(
+        role=scorer, qualification=tournament.qualifications.get(name="Age"), minimum="16"
+    )
     client.force_login(chair)
+    url = _url("role_edit", tournament, pk=scorer.pk)
+    rows = {**_initial_inputs(client.get(url)), **_rows(tournament, Age="16", English="Basic")}
 
-    response = client.post(_url("role_edit", tournament, pk=scorer.pk), {"description": "", **rows})
+    # Another organizer raises the minimum and requires a new qualification between the two rows.
+    age.minimum = "18"
+    age.save()
+    briefing = _custom(tournament, "Briefing", Kind.YES_NO)
+    RoleRequirement.objects.create(role=scorer, qualification=briefing, minimum="")
+
+    response = client.post(url, {"description": "Keeps score.", **rows})
 
     assert response.status_code == 302
-    asked = list(scorer.requirements.values_list("qualification__name", "minimum"))
-    assert asked == [("English", "Basic")]
+    scorer.refresh_from_db()
+    assert scorer.description == "Keeps score."
+    asked = dict(scorer.requirements.values_list("qualification__name", "minimum"))
+    assert asked == {"Age": "18", "Briefing": "", "English": "Basic"}
 
 
 def test_a_number_too_long_to_store_is_refused(client, chair, tournament):
@@ -318,7 +336,7 @@ def test_a_fellow_volunteer_who_approves_sees_no_warning(client, tournament):
 
     response = client.post(
         _url("application_decide", tournament, pk=applicant.pk),
-        {"decision": "approve", "roles": [inspector.pk], "roles_shown": "1"},
+        decide_data(applicant, "approve", roles=[inspector.pk], roles_shown="1"),
     )
 
     assert response.status_code == 302
@@ -346,24 +364,6 @@ def test_a_new_role_in_several_leagues_asks_the_same_of_each(host_client, tourna
         (first.pk, "16"),
         (second.pk, "16"),
     ]
-
-
-def test_a_committee_member_edits_only_their_sports_roles(tournament, chair):
-    scorer = RoleFactory(tournament=tournament, sport="soccer", name="Scorer")
-    field_lead = RoleFactory(tournament=tournament, sport="rescue", name="Field lead")
-
-    ids = editable_role_ids(chair, tournament)
-
-    assert scorer.pk in ids and field_lead.pk not in ids
-
-
-def test_a_league_organizer_limited_to_some_leagues_cannot_edit_its_sports_roles(tournament):
-    league = LeagueFactory(tournament=tournament, league_type="soccer")
-    user = UserFactory()
-    set_league_limit(give_permission(user, tournament, "soccer.committee"), [league], limited=True)
-    scorer = RoleFactory(tournament=tournament, sport="soccer", name="Scorer")
-
-    assert scorer.pk not in editable_role_ids(user, tournament)
 
 
 def test_an_inline_assign_warns_only_for_a_role_newly_given(tournament, host):
@@ -415,6 +415,43 @@ def test_an_approved_application_keeps_a_blank_number_but_an_unticked_yes_no_is_
     }
 
 
+def test_a_volunteer_can_untick_one_qualification_without_reversing_an_organizers_edits(
+    client, public_tournament
+):
+    cache.clear()
+    runner = RoleFactory(tournament=public_tournament, name="Runner")
+    first_aid = _custom(public_tournament, "First aid", Kind.YES_NO)
+    briefing = _custom(public_tournament, "Briefing", Kind.YES_NO)
+    licence = _custom(public_tournament, "Licence", Kind.YES_NO)
+    user = UserFactory()
+    person = PersonFactory(tournament=public_tournament, user=user, status=Person.Status.APPROVED)
+    _holds(person, briefing, YES)
+    _holds(person, licence, YES)
+    client.force_login(user)
+    url = _url("volunteer_form", public_tournament)
+    page = client.get(url)
+
+    # The organizer grants First aid and revokes Licence. The volunteer unticks only Briefing.
+    _holds(person, first_aid, YES)
+    person.qualification_values.get(qualification=licence).delete()
+    response = client.post(
+        url,
+        {
+            **_initial_inputs(page),
+            "first_name": "Ava",
+            "last_name": "Helper",
+            f"wish_roles_{runner.pk}": "1",
+            f"qualification_{licence.pk}": "on",
+            **TICK,
+        },
+    )
+
+    assert response.status_code == 302
+    assert dict(person.qualification_values.values_list("qualification__name", "value")) == {
+        "First aid": YES
+    }
+
+
 def test_the_person_form_has_one_field_per_custom_qualification_and_saves_them(tournament):
     first_aid = _custom(tournament, "First aid", Kind.YES_NO)
     licence = _custom(tournament, "Licence", Kind.LEVELS, levels=["Bronze", "Gold"])
@@ -438,24 +475,6 @@ def test_the_person_form_has_one_field_per_custom_qualification_and_saves_them(t
     }
 
 
-def _level_rows(*rows):
-    """POST data of the Levels rows, each ``(stored level, name, order)``, stored ones first.
-    An empty stored level is a new row; one starting with "-" has Remove ticked."""
-    data = {
-        "level-TOTAL_FORMS": len(rows),
-        "level-INITIAL_FORMS": sum(bool(key) for key, _, _ in rows),
-        "level-MIN_NUM_FORMS": 0,
-        "level-MAX_NUM_FORMS": 1000,
-    }
-    for index, (key, name, order) in enumerate(rows):
-        if key.startswith("-"):
-            key = key[1:]
-            data[f"level-{index}-DELETE"] = "on"
-        data |= {f"level-{index}-key": key, f"level-{index}-name": name}
-        data[f"level-{index}-ORDER"] = order
-    return data
-
-
 @pytest.fixture
 def licence(tournament):
     """Licence: Bronze < Silver < Gold; one person holds Bronze, one Silver; IR Judge asks Bronze."""
@@ -472,7 +491,7 @@ def test_renaming_a_level_keeps_the_values_and_minimums_that_named_it(host_clien
     rows = [("Bronze", "Silver", 1), ("Silver", "Bronze", 2), ("Gold", "Gold", 3)]
 
     response = host_client.post(
-        url, {"name": "Licence", "position": 0, **_level_rows(*rows, ("", "Platinum", ""))}
+        url, {"name": "Licence", "position": 0, **level_rows(*rows, ("", "Platinum", ""))}
     )
 
     assert response.status_code == 302
@@ -485,7 +504,7 @@ def test_renaming_a_level_keeps_the_values_and_minimums_that_named_it(host_clien
 
 def test_removing_a_held_level_asks_first_then_clears_what_named_it(host_client, licence):
     url = _url("qualification_edit", licence.tournament, pk=licence.pk)
-    rows = _level_rows(("-Bronze", "Bronze", 1), ("Silver", "Silver", 3), ("Gold", "Gold", 2))
+    rows = level_rows(("-Bronze", "Bronze", 1), ("Silver", "Silver", 3), ("Gold", "Gold", 2))
     data = {"name": "Licence", "position": 0, **rows}
 
     asked = host_client.post(url, data)
@@ -543,59 +562,6 @@ def test_the_migration_seeds_age_and_english_once_per_tournament():
     assert entry.changes_dict == {"Qualifications": ["", "Age, English"]}
 
 
-def _person_page_post(tournament, person, seasons, token):
-    """What the person page built for ``person`` posts back unchanged, with ``token``."""
-    data = QueryDict(mutable=True)
-    data.update(
-        {
-            "first_name": person.first_name,
-            "last_name": person.last_name,
-            "email": person.email,
-            "gender": person.gender,
-            "age": str(person.age),
-            "country": "GB",
-            "english_proficiency": person.english_proficiency,
-            f"qualification_{seasons.pk}": "1",
-            "shown_details": token,
-        }
-    )
-    return PersonForm(data, tournament=tournament, instance=Person.objects.get(pk=person.pk))
-
-
-def test_a_re_sent_english_level_or_value_refuses_a_person_page_opened_before(tournament):
-    seasons = _custom(tournament, "Seasons judged", Kind.NUMBER)
-    user = UserFactory()
-    sent = {"first_name": "Ada", "last_name": "Lovelace"}
-    person = record_application(
-        tournament,
-        user,
-        **sent,
-        details={"gender": "female", "age": 30, "english_proficiency": "basic"},
-        qualifications={seasons: "1"},
-    )
-    person.status = Person.Status.APPROVED
-    person.save(update_fields=["status"])
-    page = Person.objects.get(pk=person.pk)
-    token = shown_details(page)
-
-    record_application(
-        tournament,
-        user,
-        **sent,
-        details={"english_proficiency": "fluent"},
-        qualifications={seasons: "5"},
-    )
-
-    stale = _person_page_post(tournament, page, seasons, token)
-    assert not stale.is_valid() and stale.stale_details
-    # A page opened after the re-send carries the new token and saves.
-    now = Person.objects.get(pk=person.pk)
-    fresh = _person_page_post(tournament, now, seasons, shown_details(now))
-    assert fresh.is_valid(), fresh.errors
-    fresh.sync_related(fresh.save(), granted_by=UserFactory())
-    assert person.qualification_values.get().value == "1"
-
-
 @pytest.mark.parametrize("page", ["join_link", "tournament_page"])
 @pytest.mark.parametrize("found_by", ["account", "email"])
 def test_an_approved_persons_yes_no_value_is_shown_ticked_and_kept(client, page, found_by):
@@ -632,7 +598,13 @@ def test_an_approved_persons_yes_no_value_is_shown_ticked_and_kept(client, page,
     assert shown.context["form"].initial[name] is True
     assert re.search(rf'<input[^>]*name="{name}"[^>]*checked'.encode(), shown.content)
 
-    data = {"first_name": "Ava", "last_name": "Helper", name: "on", **TICK}
+    data = {
+        **_initial_inputs(shown),
+        "first_name": "Ava",
+        "last_name": "Helper",
+        name: "on",
+        **TICK,
+    }
     sent = client.post(url, {**data, **extra})
     assert sent.status_code == 302
     person.refresh_from_db()

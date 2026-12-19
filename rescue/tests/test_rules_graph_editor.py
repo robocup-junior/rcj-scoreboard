@@ -8,13 +8,14 @@ from unittest import mock
 import pytest
 from django.urls import reverse
 
-from rescue.rules import editor_forms, library, preview
-from rescue.rules.editor_forms import _targets
-from rescue.rules.graph import model
-from rescue.rules.graph.catalogue import NODE_TYPES, can_connect, ports_of
-from rescue.rules.graph.check import check
-from rescue.rules.graph.units import INT_MAX
-from rescue.rules.models import RescueRuleSet, content_hash
+from core.rule_graph import editor_forms, model
+from core.rule_graph.catalogue import NODE_TYPES, can_connect, ports_of
+from core.rule_graph.check import check
+from core.rule_graph.editor_forms import _targets
+from core.rule_graph.model import content_hash
+from core.rule_graph.units import INT_MAX
+from rescue.rules import library, preview
+from rescue.rules.models import RescueRuleSet
 from rescue.rules.views import LibraryEditView
 from rescue.tests.graph_builder import GraphBuilder, new_node, set_node
 from rescue.tests.rules_helpers import (
@@ -334,7 +335,7 @@ def test_an_oversized_post_is_refused_before_any_parse_work(client, which):
 
     with (
         mock.patch.object(model, "read", side_effect=guarded),
-        mock.patch("rescue.rules.graph.dryrun.check", side_effect=lambda g: guarded(g) and []),
+        mock.patch("core.rule_graph.dryrun.analyse", side_effect=lambda g: (guarded(g) and [], [])),
     ):
         for action in ("check", "save"):
             resp = post(client, url, graph, action)
@@ -437,32 +438,29 @@ def _huge_list(fields, options):
 
 
 @pytest.mark.parametrize(("fields", "options"), [(20, 1000)])
-def test_the_node_popup_builds_each_nodes_ports_once_and_lists_a_bounded_number_of_targets(
+def test_the_connect_popup_builds_each_nodes_ports_once_and_lists_a_bounded_number_of_targets(
     fields, options
 ):
     graph = _huge_list(fields, options)
-    found = check(graph)
     count = len(graph["nodes"])
     for node_id in ("l", "and1"):
         with (
             mock.patch.object(editor_forms, "ports_of", wraps=editor_forms.ports_of) as forms_ports,
-            mock.patch("rescue.rules.graph.catalogue.ports_of") as other_ports,
-            mock.patch("rescue.rules.graph.catalogue.can_connect") as connect,
+            mock.patch("core.rule_graph.catalogue.ports_of") as other_ports,
+            mock.patch("core.rule_graph.catalogue.can_connect") as connect,
         ):
             other_ports.side_effect = AssertionError("rebuilt a node's ports")
-            popup = editor_forms.node_popup(model.node(graph, node_id), graph, found)
+            popup = editor_forms.connect_popup(model.node(graph, node_id), graph)
         assert forms_ports.call_count <= count, node_id  # once per node, however many ports it has
         assert connect.call_count == 0
         assert len(popup["targets"]) <= editor_forms.MAX_BLOCKS
         assert all(len(b["choices"]) <= editor_forms.MAX_CHOICES for b in popup["targets"])
-        assert len(popup["connections"]) <= editor_forms.MAX_PORT_ROWS + 1
     # the List's outputs: only some get a pick list, the rest are counted
-    list_popup = editor_forms.node_popup(model.node(graph, "l"), graph, found)
+    list_popup = editor_forms.connect_popup(model.node(graph, "l"), graph)
     assert len(list_popup["targets"]) == editor_forms.MAX_BLOCKS
     assert list_popup["more_target_ports"] == fields * options - editor_forms.MAX_BLOCKS
-    assert list_popup["hidden_ports"] == fields * options - editor_forms.MAX_PORT_ROWS
     # an And node's input lists the List's outputs: the first 1000 and a count of the rest
-    popup = editor_forms.node_popup(model.node(graph, "and1"), graph, found)
+    popup = editor_forms.connect_popup(model.node(graph, "and1"), graph)
     (block,) = [
         b for b in popup["targets"] if b["direction"] == "from" and b["port"].id == "inputs"
     ]
@@ -535,9 +533,43 @@ def test_the_ports_past_the_limit_are_counted_only_when_they_still_have_somethin
     both, left_out
 ):
     graph = _ports_past_the_limit(both)
-    popup = editor_forms.node_popup(model.node(graph, "l"), graph, check(graph))
+    popup = editor_forms.connect_popup(model.node(graph, "l"), graph)
     assert len(popup["targets"]) == editor_forms.MAX_BLOCKS
     assert popup["more_target_ports"] == left_out
+
+
+def test_the_connect_popup_says_how_full_each_port_is_and_leaves_out_the_full_ones():
+    b = GraphBuilder("line", "Full")
+    b.add("one", "number", value="1")
+    b.add("two", "number", value="2")
+    b.add("plus", "add")
+    b.add("minus", "subtract")
+    b.link("one.value", "plus.terms")
+    b.link("two.value", "minus.a")
+    graph = b.graph
+    plus = {
+        t["port"].id: t["state"]
+        for t in editor_forms.connect_popup(model.node(graph, "plus"), graph)["targets"]
+    }
+    assert plus["terms"] == "terms, 1 linked, no limit"
+    one = {
+        t["port"].id: t["state"]
+        for t in editor_forms.connect_popup(model.node(graph, "one"), graph)["targets"]
+    }
+    assert one == {"value": "Number, output, 1 link"}
+    minus = {
+        t["port"].id
+        for t in editor_forms.connect_popup(model.node(graph, "minus"), graph)["targets"]
+    }
+    assert minus == {"b", "out"}  # "a" is full
+
+
+def test_the_node_popup_shows_the_problem_of_a_port_that_needs_a_link():
+    b = GraphBuilder("line", "Loose")
+    b.add("plus", "add")
+    graph = b.graph
+    popup = editor_forms.node_popup(model.node(graph, "plus"), graph, check(graph))
+    assert any("needs a link" in p.message for p in popup["errors"])
 
 
 def _big_graph(n):

@@ -21,6 +21,7 @@
 <div class="mt-3">
   <label for="id_comment" class="form-label fw-semibold">Comment</label>
   {{ form.comment }}
+  <div class="form-text">Name the team if the next referees need to know. The soccer committee reviews comments before sharing a note.</div>
   {% if form.comment.errors %}<div class="invalid-feedback d-block">{{ form.comment.errors.0 }}</div>{% endif %}
 </div>
 

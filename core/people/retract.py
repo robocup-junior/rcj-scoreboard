@@ -23,7 +23,7 @@ Three rules decide whether an application may go, for the request and the deleti
 """
 
 from django.db import transaction
-from django.db.models import F, Q
+from django.db.models import Exists, F, OuterRef, Q
 from django.db.models.deletion import Collector, ProtectedError, RestrictedError
 from django.utils import timezone
 
@@ -39,7 +39,6 @@ DELETED_WITH_APPLICATION = frozenset(
         "core.Person",
         "core.Person_experience",
         "core.RoleAssignment",
-        "core.RoleAssignment_leagues",
         "core.PersonAvailability",
         "core.ApplicationDecision",
         "core.PersonComment",
@@ -81,76 +80,93 @@ class RetractRefused(Exception):
     something unclassified points at them. The message says why."""
 
 
-def helped(person) -> list[str]:
-    """What is recorded under ``person``'s name, as short phrases (empty: nothing yet)."""
+def _work_checks():
+    """Recorded work relative to a Person queryset, shared by the desk and deletion checks."""
+    from core.people.onsite_models import Checkin, VoucherIssue
     from core.team_events.models import TeamEvent, TeamEventReferee, TeamEventUser
-    from soccer.models import Match, MatchReferee
-
-    found = []
-    started = timezone.now()
-    # A match has no "running" status: one whose start has passed is under way or over.
-    if (
-        MatchReferee.objects.filter(referee__person=person)
-        .filter(
-            Q(match__status__in=Match.REPORTED_STATUSES)
-            | (Q(match__scheduled_start__lte=started) & ~Q(match__status=Match.Status.CANCELLED))
-        )
-        .exists()
-    ):
-        found.append("refereed a match that has started or was played")
-    live = ~Q(teamevent__status=TeamEvent.Status.CANCELLED) & Q(teamevent__starts_at__lte=started)
-    if TeamEventReferee.objects.filter(live, referee__person=person).exists() or (
-        person.user_id is not None
-        and TeamEventUser.objects.filter(
-            live, user_id=person.user_id, teamevent__tournament=person.tournament
-        ).exists()
-    ):
-        found.append("ran a calendar item that has started")
-    if person.checkins.exists():
-        found.append("was checked in on site")
-    if person.vouchers.exists():
-        found.append("collected a food voucher")
-    user = person.user
-    if user is None:
-        return found
-    tournament = person.tournament
     from documents.models import Review
     from inspection.models import Inspection, InspectionCondition, Photo
     from interviews.models import InterviewScore
     from rescue.models import RescueRun, RunPerson
+    from soccer.models import Match, MatchReferee
 
-    if RunPerson.objects.filter(
-        user=user,
-        run__stage__league__tournament=tournament,
-        run__status__in=RescueRun.PLAYED_STATUSES,
-    ).exists():
-        found.append("judged a Rescue run")
-    if Review.objects.filter(
-        reviewer=user,
-        submission__team__league__tournament=tournament,
-        submitted_at__isnull=False,
-    ).exists():
-        found.append("submitted a document review")
-    if InterviewScore.objects.filter(
-        interviewer=user,
-        interview__league__tournament=tournament,
-        submitted_at__isnull=False,
-    ).exists():
-        found.append("scored an interview")
-    inspected = Inspection.objects.filter(
-        Q(inspected_by=user) | Q(cleared_by=user), robot__team__league__tournament=tournament
-    ).exists()
-    if (
-        inspected
-        or InspectionCondition.objects.filter(
-            met_by=user, inspection__robot__team__league__tournament=tournament
-        ).exists()
-        or Photo.objects.filter(uploaded_by=user, tournament=tournament).exists()
-    ):
-        found.append("held an inspection")
-    if Match.objects.filter(reported_by=user, stage__league__tournament=tournament).exists():
-        found.append("entered a result")
-    return found
+    person = OuterRef("pk")
+    user = OuterRef("user_id")  # SQL equality matches nothing for a person without an account.
+    tournament = OuterRef("tournament_id")
+    started = timezone.now()
+    live = ~Q(teamevent__status=TeamEvent.Status.CANCELLED) & Q(teamevent__starts_at__lte=started)
+    return {
+        # A match has no "running" status: one whose start has passed is under way or over.
+        "refereed a match that has started or was played": Exists(
+            MatchReferee.objects.filter(referee__person=person).filter(
+                Q(match__status__in=Match.REPORTED_STATUSES)
+                | (
+                    Q(match__scheduled_start__lte=started)
+                    & ~Q(match__status=Match.Status.CANCELLED)
+                )
+            )
+        ),
+        "ran a calendar item that has started": Exists(
+            TeamEventReferee.objects.filter(live, referee__person=person)
+        )
+        | Exists(TeamEventUser.objects.filter(live, user=user, teamevent__tournament=tournament)),
+        "was checked in on site": Exists(Checkin.objects.filter(person=person)),
+        "collected a food voucher": Exists(VoucherIssue.objects.filter(person=person)),
+        "judged a Rescue run": Exists(
+            RunPerson.objects.filter(
+                user=user,
+                run__stage__league__tournament=tournament,
+                run__status__in=RescueRun.PLAYED_STATUSES,
+            )
+        ),
+        "submitted a document review": Exists(
+            Review.objects.filter(
+                reviewer=user,
+                submission__team__league__tournament=tournament,
+                submitted_at__isnull=False,
+            )
+        ),
+        "scored an interview": Exists(
+            InterviewScore.objects.filter(
+                interviewer=user,
+                interview__league__tournament=tournament,
+                submitted_at__isnull=False,
+            )
+        ),
+        "held an inspection": Exists(
+            Inspection.objects.filter(
+                Q(inspected_by=user) | Q(cleared_by=user),
+                robot__team__league__tournament=tournament,
+            )
+        )
+        | Exists(
+            InspectionCondition.objects.filter(
+                met_by=user, inspection__robot__team__league__tournament=tournament
+            )
+        )
+        | Exists(Photo.objects.filter(uploaded_by=user, tournament=tournament)),
+        "entered a result": Exists(
+            Match.objects.filter(reported_by=user, stage__league__tournament=tournament)
+        ),
+    }
+
+
+def helped(person) -> list[str]:
+    """What is recorded under ``person``'s name, as short phrases (empty: nothing yet)."""
+    checks = _work_checks()
+    flags = Person.objects.values_list(*checks.values()).get(pk=person.pk)
+    return [reason for reason, recorded in zip(checks, flags, strict=True) if recorded]
+
+
+def deletable_application_ids(people) -> set[int]:
+    """The same rules as deletion_refusal, for a list of people shown together."""
+    candidates = [person.pk for person in people if retractable(person)]
+    if not candidates:
+        return set()
+    eligible = Person.objects.filter(pk__in=candidates).filter(
+        *(~check for check in _work_checks().values())
+    )
+    return set(eligible.values_list("pk", flat=True))
 
 
 def retractable(person) -> bool:
@@ -166,8 +182,7 @@ def can_retract(person) -> bool:
 
 def retraction_recipients(person):
     """Who is told: the active hosts and the committees of the sports the person helped with
-    (their disciplines, wishes and roles; a referee: soccer). A league organizer limited to some
-    leagues decides applications as a volunteer of the sport does, and is not told either."""
+    (their disciplines, wishes and roles; a referee: soccer)."""
     from core.models import TournamentMembership, User
     from core.people.applications import person_sports
     from core.people.service import held_permissions
@@ -180,7 +195,7 @@ def retraction_recipients(person):
         tournament=tournament, role=TournamentMembership.Role.HOST
     ).values_list("user_id", flat=True)
     committee_ids = held_permissions(
-        person__tournament=tournament, role__permission__in=keys, limited=False
+        person__tournament=tournament, role__permission__in=keys
     ).values_list("person__user_id", flat=True)
     return User.objects.filter(is_active=True, pk__in=[*host_ids, *committee_ids]).exclude(
         pk=person.user_id

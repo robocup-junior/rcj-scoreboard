@@ -9,6 +9,7 @@ import subprocess
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
@@ -16,7 +17,8 @@ from django.db import connection, transaction
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import TeamEvent, Tournament
+from core.models import Person, TeamEvent, Tournament
+from core.people.approval import seen_state
 from core.roles import ROLES
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
 from soccer.tests.factories import MatchFactory
@@ -150,8 +152,6 @@ def make_caller(kind, tournament, *, match=None):
         Membership(user=user, tournament=tournament, role="host")
     elif kind in ROLES:
         give_permission(user, tournament, kind)
-    elif kind == "limited_league_organizer":
-        _limit_to_another_league(give_permission(user, tournament, "soccer.committee"))
     elif kind == "reviewer_row":
         _add_reviewer_rows(user, tournament)
     elif kind in ("referee", "assigned_referee"):
@@ -191,16 +191,6 @@ def _add_junior_exec(user, tournament):
     group.members.create(user=user)
 
 
-def _limit_to_another_league(assignment):
-    """Limit a Soccer league organizer to a soccer league made for it, which no test points at."""
-    from core.people.league_limits import set_league_limit
-    from core.tests.factories import LeagueFactory
-
-    tournament = assignment.person.tournament
-    league = LeagueFactory(tournament=tournament, league_type="soccer")
-    set_league_limit(assignment, [league], limited=True)
-
-
 def _link_referee(user, tournament, match):
     from soccer.tests.factories import MatchRefereeFactory, RefereeFactory
 
@@ -222,7 +212,6 @@ CALLER_KINDS = (
     "inactive_superuser",
     *ROLES,  # holds the role carrying that permission set
     "reviewer_row",  # a Reviewer row mirroring a grant
-    "limited_league_organizer",  # Soccer: League organizer, limited to another soccer league
     "referee",  # linked to a Referee of the tournament, assigned to no match
     "assigned_referee",  # the same, assigned to the ``match`` passed to make_caller
     "junior_exec",  # in the junior execs group (core.people.role_edit), no seat
@@ -355,6 +344,66 @@ def pick_rows(page, name):
 def picked(page, name):
     """The value ticked in the pick list ``name`` of ``page`` (``None``: nothing ticked)."""
     return next((value for value, _label, checked in pick_rows(page, name) if checked), None)
+
+
+def decide_data(person, decision, **data) -> dict:
+    """What a decide button on ``person``'s application posts from a page loaded now:
+    ``decision``, the ``seen`` state (``core.people.approval.seen_state``) and ``data``."""
+    fresh = Person.objects.select_related("tournament").get(pk=person.pk)
+    return {"decision": decision, "seen": seen_state(fresh, fresh.tournament.approval_mode), **data}
+
+
+class _Forms(HTMLParser):
+    """The forms of a page: each one's action, the values it posts (hidden inputs and ticked
+    boxes) and the values of its ``decision`` buttons."""
+
+    def __init__(self, page):
+        super().__init__()
+        self.forms, self.form = [], None
+        self.feed(page)
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "form":
+            self.form = {"action": attrs.get("action"), "fields": {}, "decisions": []}
+            self.forms.append(self.form)
+        elif self.form is None or "disabled" in attrs:
+            return
+        elif tag == "input" and attrs.get("name"):
+            kind = attrs.get("type")
+            if kind == "hidden" or (kind == "checkbox" and "checked" in attrs):
+                self.form["fields"].setdefault(attrs["name"], []).append(attrs.get("value", ""))
+        elif tag == "button" and attrs.get("name") == "decision":
+            self.form["decisions"].append(attrs.get("value"))
+
+    def handle_endtag(self, tag):
+        if tag == "form":
+            self.form = None
+
+
+def submitted(page, action, decision) -> dict:
+    """What pressing the ``decision`` button of the form posting to ``action`` on ``page`` (the
+    HTML) posts, as a browser would: its hidden inputs, its ticked boxes and the button."""
+    for form in _Forms(page).forms:
+        if form["action"] == action and decision in form["decisions"]:
+            return {**form["fields"], "decision": decision}
+    raise AssertionError(f"No form posts decision={decision} to {action}")
+
+
+def form_data(page, action) -> dict:
+    """What the first form posting to ``action`` on ``page`` (the HTML) posts as it is: its
+    hidden inputs and ticked boxes."""
+    for form in _Forms(page).forms:
+        if form["action"] == action:
+            return dict(form["fields"])
+    raise AssertionError(f"No form posts to {action}")
+
+
+def shown_rules(page) -> dict:
+    """What the volunteer application rules form on ``page`` (the Settings tab's response) posts
+    as it was loaded: each field's shown value."""
+    form = page.context["rules_form"]
+    return {name: "" if (value := form[name].value()) is None else value for name in form.fields}
 
 
 def _wait_until_blocked(pid, timeout=10):
@@ -524,3 +573,9 @@ def calendar_world(tournament, league, stage):
         duration=dt.timedelta(minutes=25),
     )
     return w
+
+
+def emptied_filter_bar(response) -> dict:
+    """What a page's saved filter bar sends with no box ticked: only its hidden inputs."""
+    bar = re.search(r'<form class="fbar-row".*?</form>', response.content.decode(), re.S)[0]
+    return dict(re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)"', bar))

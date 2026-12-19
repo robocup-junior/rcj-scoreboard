@@ -47,19 +47,6 @@ def _hidden(sports: set[str]) -> Q:
     )
 
 
-def sees(enquiry, staff) -> bool:
-    """Whether ``staff`` sees ``enquiry``: ``_hidden`` for one enquiry, saved or not."""
-    if sees_all(staff):
-        return True
-    sports = managed_sports(staff)
-    return bool(sports) and not (
-        enquiry.category == Enquiry.Category.LEAGUE
-        and enquiry.source != Enquiry.Source.QUESTION
-        and enquiry.sport
-        and enquiry.sport not in sports
-    )
-
-
 def _seen(enquiries, staff):
     if sees_all(staff):
         return enquiries
@@ -97,17 +84,23 @@ def waiting_count(slug: str, staff) -> int:
     return awaiting_reply(_seen(Enquiry.objects.filter(tournament__slug=slug), staff)).count()
 
 
-def may_be_assigned(user, enquiry) -> bool:
-    """Whether ``enquiry`` may be assigned to ``user``: someone who manages volunteers and sees
-    it (with its category and league as they are now, saved or not)."""
+def assignment_scopes(enquiry) -> dict:
+    """Volunteer managers and the leagues in which they can take this enquiry.
+
+    The empty string covers non-league enquiries. As in ``_hidden``, a volunteer's own
+    question remains visible to all managers even after a change of league.
+    """
+    from core.people.approvers import candidate_users
     from core.scopes import staff_snapshot
 
-    staff = staff_snapshot(user, enquiry.tournament)
-    return Cap.VOLUNTEERS_MANAGE in staff.caps() and sees(enquiry, staff)
-
-
-def assignable_users(enquiry) -> list:
-    """The accounts ``enquiry`` may be assigned to."""
-    from core.people.approvers import candidate_users
-
-    return [user for user in candidate_users(enquiry.tournament) if may_be_assigned(user, enquiry)]
+    scopes = {}
+    for user in candidate_users(enquiry.tournament):
+        staff = staff_snapshot(user, enquiry.tournament)
+        if Cap.VOLUNTEERS_MANAGE not in staff.caps():
+            continue
+        sports = managed_sports(staff)
+        if sees_all(staff) or (sports and enquiry.source == Enquiry.Source.QUESTION):
+            sports = {sport.value for sport in Sport}
+        if sports:
+            scopes[user] = ["", *sorted(sports)]
+    return scopes

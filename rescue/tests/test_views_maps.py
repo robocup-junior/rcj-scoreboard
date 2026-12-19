@@ -11,12 +11,13 @@ from django.urls import reverse
 
 from core.models import TournamentMembership
 from core.tests.factories import TournamentFactory
-from rescue.forms import RescueMapImportForm, RescueMazeMapImportForm
+from rescue.forms import RescueMapImportForm
+from rescue.maps import format as map_format
 from rescue.models import RescueMap, RescueRun
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from rescue.tests.views_helpers import (
-    _cms_map_definition,
     _error_messages,
+    _line_map_document,
     _map_editor_url,
     _map_export_url,
     _map_import_url,
@@ -81,6 +82,7 @@ def test_map_delete_keeps_row_when_related_run_has_started(client):
         length=5,
         definition=original_definition,
     )
+    stored = map_.definition
     RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.RUNNING)
     client.force_login(_staff(tournament, "rescue.committee"))
 
@@ -102,7 +104,7 @@ def test_map_delete_keeps_row_when_related_run_has_started(client):
     assert map_.name == "Locked Map"
     assert map_.width == 4
     assert map_.length == 5
-    assert map_.definition == original_definition
+    assert map_.definition == stored
 
 
 # ---------------------------------------------------------------------------
@@ -110,24 +112,20 @@ def test_map_delete_keeps_row_when_related_run_has_started(client):
 # ---------------------------------------------------------------------------
 
 
-def test_map_editor_post_persists_cms_definition_columns_and_tiles(client):
+def test_map_editor_post_persists_the_document_and_its_columns(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
     map_ = RescueMapFactory(stage=stage, width=4, length=4)
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
-    definition = _cms_map_definition()
+    definition = _line_map_document()
     resp = client.post(
         _map_editor_url(tournament, stage.league, stage, map_),
         {
             "name": definition["name"],
-            "width": definition["width"],
-            "length": definition["length"],
-            "height": definition["height"],
-            "duration_seconds": definition["duration"],
-            "is_finished": "on",
             "live_victims": definition["victims"]["live"],
             "dead_victims": definition["victims"]["dead"],
+            "league_type": "standard",
             "definition_json": json.dumps(definition),
         },
     )
@@ -138,16 +136,17 @@ def test_map_editor_post_persists_cms_definition_columns_and_tiles(client):
     assert map_.width == 5
     assert map_.length == 6
     assert map_.height == 2
-    assert map_.duration_seconds == 300
-    assert map_.is_finished is True
     assert map_.live_victims == 3
     assert map_.dead_victims == 2
-    assert map_.definition["startTile"] == {"x": 0, "y": 0, "z": 0}
-    assert map_.definition["startTile2"] == {"x": 1, "y": 0, "z": 1}
-    assert map_.definition["tiles"]["0,0,0"]["rot"] == 90
-    assert map_.definition["tiles"]["1,0,1"]["tileType"]["image"] == "corner.png"
-    assert map_.definition["tiles"]["1,0,1"]["items"]["speedbumps"] == 1
-    assert "cells" not in map_.definition
+    document = map_.definition
+    assert (document["format"], document["league"]) == ("rcj-rescue-map", "line")
+    assert document["size"] == {"width": 5, "length": 6, "floors": 2}
+    assert document["start"] == {"x": 0, "y": 0, "z": 0}
+    tiles = {(t["x"], t["y"], t["z"]): t for t in document["tiles"]}
+    assert tiles[0, 0, 0]["rotation"] == 90
+    assert document["tile_set"]["designs"][tiles[1, 0, 1]["design"]]["image"] == "corner.png"
+    speed_bump = next(e for e in document["elements"] if e["type"] == "speedbump")
+    assert (speed_bump["tile"], speed_bump["attrs"]) == ([1, 0, 1], {"count": 1})
 
 
 @pytest.mark.parametrize(
@@ -159,18 +158,14 @@ def test_map_editor_post_persists_cms_definition_columns_and_tiles(client):
     ],
     ids=["running", "scored", "signed"],
 )
-def test_map_editor_post_keeps_cms_definition_when_related_run_is_locked(client, locked_status):
+def test_map_editor_post_keeps_the_definition_when_a_related_run_is_locked(client, locked_status):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
-    original_definition = _cms_map_definition(
+    original_definition = _line_map_document(
         name="Locked Original",
-        width=4,
-        length=4,
-        height=1,
-        duration=240,
+        size={"width": 4, "length": 4, "floors": 2},
         finished=False,
         victims={"live": 1, "dead": 0},
-        indexCount=2,
     )
     map_ = RescueMapFactory(
         stage=stage,
@@ -178,36 +173,28 @@ def test_map_editor_post_keeps_cms_definition_when_related_run_is_locked(client,
         width=4,
         length=4,
         height=1,
-        duration_seconds=240,
         is_finished=False,
         live_victims=1,
         dead_victims=0,
         definition=original_definition,
     )
+    stored = map_.definition
     RescueRunFactory(stage=stage, map=map_, status=locked_status)
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
-    replacement_definition = _cms_map_definition(
+    replacement_definition = _line_map_document(
         name="Mutated CMS Final",
-        width=8,
-        length=9,
-        height=3,
-        duration=120,
+        size={"width": 8, "length": 9, "floors": 3},
         finished=True,
         victims={"live": 7, "dead": 6},
-        indexCount=99,
     )
     resp = client.post(
         _map_editor_url(tournament, stage.league, stage, map_),
         {
             "name": replacement_definition["name"],
-            "width": replacement_definition["width"],
-            "length": replacement_definition["length"],
-            "height": replacement_definition["height"],
-            "duration_seconds": replacement_definition["duration"],
-            "is_finished": "on",
             "live_victims": replacement_definition["victims"]["live"],
             "dead_victims": replacement_definition["victims"]["dead"],
+            "league_type": "standard",
             "definition_json": json.dumps(replacement_definition),
         },
     )
@@ -220,11 +207,10 @@ def test_map_editor_post_keeps_cms_definition_when_related_run_is_locked(client,
     assert map_.width == 4
     assert map_.length == 4
     assert map_.height == 1
-    assert map_.duration_seconds == 240
     assert map_.is_finished is False
     assert map_.live_victims == 1
     assert map_.dead_victims == 0
-    assert map_.definition == original_definition
+    assert map_.definition == stored
 
 
 def test_map_export_filename_survives_quotes_line_breaks_and_accents(client):
@@ -240,131 +226,115 @@ def test_map_export_filename_survives_quotes_line_breaks_and_accents(client):
     )
 
 
-def test_map_export_returns_full_cms_definition(client):
+def _upload(document_or_bytes, name="map.json"):
+    raw = (
+        document_or_bytes
+        if isinstance(document_or_bytes, bytes)
+        else json.dumps(document_or_bytes).encode()
+    )
+    upload = io.BytesIO(raw)
+    upload.name = name
+    return upload
+
+
+def test_map_export_is_the_map_document_and_imports_back_unchanged(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
-    definition = _cms_map_definition()
     map_ = RescueMapFactory(
         stage=stage,
         name="CMS Final",
         width=5,
         length=6,
-        duration_seconds=300,
+        height=2,
         is_finished=True,
-        definition=definition,
+        definition=_line_map_document(),
     )
-    for attr, value in (("height", 2), ("live_victims", 3), ("dead_victims", 2)):
-        if hasattr(map_, attr):
-            setattr(map_, attr, value)
-    map_.save()
-    client.force_login(_staff(tournament, "rescue.committee"))
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.get(_map_export_url(tournament, stage.league, stage, map_))
     assert resp.status_code == 200
     assert resp["Content-Type"] == "application/json"
+    exported = json.loads(resp.content)
+    assert exported["format"] == "rcj-rescue-map"
+    assert (exported["name"], exported["finished"]) == ("CMS Final", True)
+    assert "duration" not in exported
+    assert exported["size"] == {"width": 5, "length": 6, "floors": 2}
 
-    payload = json.loads(resp.content)
-    assert payload["tileSet"] == "line-2026"
-    assert payload["name"] == "CMS Final"
-    assert payload["width"] == 5
-    assert payload["length"] == 6
-    assert payload["height"] == 2
-    assert payload["duration"] == 300
-    assert payload["finished"] is True
-    assert payload["startTile"] == {"x": 0, "y": 0, "z": 0}
-    assert payload["startTile2"] == {"x": 1, "y": 0, "z": 1}
-    assert payload["victims"] == {"live": 3, "dead": 2}
-    assert payload["indexCount"] == 7
-    assert payload["EvacuationAreaLoPIndex"] == 4
-    assert payload["tiles"]["0,0,0"]["tileType"]["paths"] == [[0, 2]]
-    assert payload["tiles"]["1,0,1"]["levelUp"] is True
-    assert "cells" not in payload
-    assert "duration_seconds" not in payload
-
-
-def test_map_import_accepts_cms_definition_and_updates_columns(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
-    map_ = RescueMapFactory(stage=stage, name="Old Map", width=4, length=4)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-
-    upload = io.BytesIO(json.dumps(_cms_map_definition()).encode())
-    upload.name = "cms-map.json"
-    resp = client.post(_map_import_url(tournament, stage.league, stage, map_), {"file": upload})
+    other = RescueMapFactory(stage=stage, name="Blank")
+    resp = client.post(
+        _map_import_url(tournament, stage.league, stage, other), {"file": _upload(exported)}
+    )
     assert resp.status_code in (302, 303)
-
-    map_.refresh_from_db()
-    entry = LogEntry.objects.get_for_object(map_).latest("pk")
+    other.refresh_from_db()
+    assert map_format.read(other.definition) == {**map_format.read(exported), "finished": False}
+    entry = LogEntry.objects.get_for_object(other).latest("pk")
     assert (entry.additional_data["source"], entry.additional_data["import"]) == (
         "import",
         "rescue_map_json",
     )
-    assert map_.name == "CMS Final"
-    assert map_.width == 5
-    assert map_.length == 6
-    assert map_.height == 2
-    assert map_.duration_seconds == 300
-    assert map_.is_finished is True
-    assert map_.live_victims == 3
-    assert map_.dead_victims == 2
-    assert map_.definition["tileSet"] == "line-2026"
-    assert map_.definition["startTile2"] == {"x": 1, "y": 0, "z": 1}
-    assert map_.definition["victims"] == {"live": 3, "dead": 2}
-    assert map_.definition["tiles"]["1,0,1"]["evacExit"] is True
-    assert map_.definition["tiles"]["0,0,0"]["items"]["rampPoints"] == 2
+    assert (other.name, other.width, other.length, other.height) == ("CMS Final 2", 5, 6, 2)
+    assert other.is_finished is False  # a file never makes a map ready: the check does (D95)
+    assert (other.live_victims, other.dead_victims) == (3, 2)
 
 
-def test_map_import_accepts_legacy_cells_and_converts_to_tiles(client):
+@pytest.mark.parametrize(
+    ("raw", "problem"),
+    [
+        (b"not json", "not valid JSON"),
+        (b'{"tiles": {}, "width": 3}', "not a map file of this site"),  # a CMS export
+        (
+            json.dumps({"format": "rcj-rescue-map", "version": 3}).encode(),
+            "version 3",
+        ),
+        (
+            json.dumps({"format": "rcj-rescue-map", "version": 1}).encode(),
+            "older format; redraw it",
+        ),
+        (
+            json.dumps(
+                {
+                    "format": "rcj-rescue-map",
+                    "version": 2,
+                    "league": "maze",
+                    "size": {"width": 2, "length": 2},
+                }
+            ).encode(),
+            "this stage is line",
+        ),
+    ],
+    ids=["not-json", "cms-export", "newer-version", "version-1", "other-league"],
+)
+def test_a_file_that_is_not_a_map_of_this_stage_is_refused_with_the_first_problem(
+    client, raw, problem
+):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
-    map_ = RescueMapFactory(stage=stage, width=4, length=4)
+    map_ = RescueMapFactory(stage=stage, name="Old Map", width=4, length=4)
+    before = map_.definition
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
-    legacy_definition = {
-        "width": 3,
-        "length": 2,
-        "cells": {
-            "0,0": {"tile": "start", "rot": 0},
-            "2,1": {"tile": "corner", "rot": 270},
-        },
-    }
-    upload = io.BytesIO(json.dumps(legacy_definition).encode())
-    upload.name = "legacy-map.json"
-    resp = client.post(_map_import_url(tournament, stage.league, stage, map_), {"file": upload})
+    resp = client.post(
+        _map_import_url(tournament, stage.league, stage, map_), {"file": _upload(raw)}
+    )
     assert resp.status_code in (302, 303)
-
+    assert any(problem in str(m) for m in get_messages(resp.wsgi_request))
     map_.refresh_from_db()
-    assert map_.width == 3
-    assert map_.length == 2
-    assert "cells" not in map_.definition
-    start_tile = map_.definition["tiles"]["0,0,0"]
-    assert start_tile["x"] == 0
-    assert start_tile["y"] == 0
-    assert start_tile["z"] == 0
-    assert start_tile["rot"] == 0
-    assert start_tile["tileType"]["image"] == "start"
-    corner_tile = map_.definition["tiles"]["2,1,0"]
-    assert corner_tile["x"] == 2
-    assert corner_tile["y"] == 1
-    assert corner_tile["z"] == 0
-    assert corner_tile["rot"] == 270
-    assert corner_tile["tileType"]["image"] == "corner"
+    assert (map_.name, map_.definition) == ("Old Map", before)
 
 
 def test_map_import_deduplicates_name_colliding_with_another_map(client):
-    """Importing a JSON export whose ``name`` collides with a *different*
-    map in the same stage must not crash with an IntegrityError -- it
-    should rename the imported map instead (mirrors the existing
-    ``_unique_map_name`` behavior already used by "Duplicate")."""
+    """Importing a file whose ``name`` collides with a *different* map in the same stage must not
+    crash with an IntegrityError -- it renames the imported map instead (as "Duplicate" does)."""
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
     RescueMapFactory(stage=stage, name="New Map")
     target = RescueMapFactory(stage=stage, name="Blank")
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
-    upload = io.BytesIO(json.dumps(_cms_map_definition(name="New Map")).encode())
-    upload.name = "cms-map.json"
-    resp = client.post(_map_import_url(tournament, stage.league, stage, target), {"file": upload})
+    resp = client.post(
+        _map_import_url(tournament, stage.league, stage, target),
+        {"file": _upload(_line_map_document(name="New Map"))},
+    )
     assert resp.status_code in (302, 303)
 
     target.refresh_from_db()
@@ -373,9 +343,13 @@ def test_map_import_deduplicates_name_colliding_with_another_map(client):
     assert RescueMap.objects.filter(stage=stage, name="New Map").count() == 1
 
 
-@pytest.mark.parametrize(
-    "raw", [b'{"tiles": {}, "name": "a\x00b"}', b'{"tiles": {}, "name": "a\\u0000b"}']
-)
+NUL_RAW = [
+    b'{"format": "rcj-rescue-map", "name": "a\x00b"}',
+    b'{"format": "rcj-rescue-map", "name": "a\\u0000b"}',
+]
+
+
+@pytest.mark.parametrize("raw", NUL_RAW)
 def test_map_import_with_nul_is_refused_and_map_unchanged(client, raw):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
@@ -383,26 +357,18 @@ def test_map_import_with_nul_is_refused_and_map_unchanged(client, raw):
     definition = map_.definition
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
-    upload = io.BytesIO(raw)
-    upload.name = "map.json"
-    resp = client.post(_map_import_url(tournament, stage.league, stage, map_), {"file": upload})
+    resp = client.post(
+        _map_import_url(tournament, stage.league, stage, map_), {"file": _upload(raw)}
+    )
     assert resp.status_code in (302, 303)
     map_.refresh_from_db()
     assert map_.name == "Old Map"
     assert map_.definition == definition
 
 
-@pytest.mark.parametrize("form_class", [RescueMapImportForm, RescueMazeMapImportForm])
-@pytest.mark.parametrize(
-    "raw",
-    [
-        b'{"cells": {}, "tiles": {}, "name": "a\x00b"}',
-        b'{"cells": {}, "tiles": {}, "name": "a\\u0000b"}',
-    ],
-)
-def test_map_import_forms_report_nul_as_file_error(raw, form_class):
-    upload = SimpleUploadedFile("map.json", raw)
-    form = form_class({}, {"file": upload})
+@pytest.mark.parametrize("raw", NUL_RAW)
+def test_map_import_form_reports_nul_as_file_error(raw):
+    form = RescueMapImportForm({}, {"file": SimpleUploadedFile("map.json", raw)})
     assert not form.is_valid()
     assert "NUL" in form.errors["file"][0]
     assert "Excel" not in form.errors["file"][0]

@@ -12,7 +12,7 @@ from core.people.consent import BUILT_IN_NOTICE, current_notice, record_answers,
 from core.people.drafts import draft_for
 from core.people.models import Person
 from core.people.service import referee_role
-from core.tests.factories import RoleFactory, UserFactory, make_applicant
+from core.tests.factories import RoleFactory, TournamentFactory, UserFactory, make_applicant
 from core.tests.volunteer_form_helpers import TICK, volunteer_url, wishes
 from core.tests.volunteer_form_helpers import clear_cache as clear_cache
 from core.tests.volunteer_form_helpers import volunteer as volunteer
@@ -300,13 +300,19 @@ class TestNoticeText:
         assert admin_client.post(url, {"body": "Both wrote this."}).status_code == 302
         assert PrivacyNotice.objects.get(tournament=None).body == "Both wrote this."
 
-    def test_without_any_notice_text_nothing_is_confirmed(
+    def test_clearing_both_boxes_without_a_notice_supersedes_an_earlier_opt_in(
         self, client, volunteer, public_tournament, runner
     ):
+        first = make_applicant(user=volunteer, tournament=TournamentFactory())
+        record_answers(first, retain=True, other_events=True)
         save_notice(None, "", by=None)
         _send(client, public_tournament, runner)
-        person = Person.objects.get(user=volunteer)
+        person = public_tournament.people.get(user=volunteer)
         assert person.privacy_notice_id is None
+        assert person.answered_at is not None
+        form = _form(client, TournamentFactory(is_public=True))
+        assert not form["retain_data"].value()
+        assert not form["other_events"].value()
 
 
 def test_a_tournament_whose_notice_was_confirmed_can_be_deleted(tournament):

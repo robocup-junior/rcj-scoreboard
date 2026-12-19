@@ -105,9 +105,12 @@ class Role(models.Model):
         related_name="roles",
         help_text="The beds its volunteers sleep in (Accommodation); empty: the default block.",
     )
+    # db_default: code that doesn't know this column (the previous release) can still add roles
+    # (docs/deploy.md).
     beds_loc_only = models.BooleanField(
         "LOC confirms beds alone",
         default=False,
+        db_default=False,
         help_text="International approval mode only. Off: a bed of this role's volunteers needs "
         "the LOC and the international side, in either order. On: the LOC's confirmation alone "
         "is final.",
@@ -359,14 +362,14 @@ class Person(models.Model):
             "What they answered on the referee card of the application: organizations, "
             "regions, leagues they can and want to referee, team conflicts and other "
             "conflicts. A new referee record is filled from it; for an existing one the "
-            "league organizers see what changed."
+            "committee sees what changed."
         ),
     )
     referee_answers_decided = models.JSONField(
         default=dict,
         blank=True,
         help_text=(
-            "The referee answers as they were when the Soccer league organizers or an organizer last "
+            "The referee answers as they were when the Soccer committee or an organizer last "
             "decided on this person (or made the referee record from them). What differs from "
             "this copy is shown as an update on their page."
         ),
@@ -381,16 +384,22 @@ class Person(models.Model):
     )
     tshirt_size = models.CharField(max_length=4, choices=TShirt.choices, blank=True, default="")
     languages = models.CharField(max_length=200, blank=True, default="")
+    # db_default on the NOT NULL columns 0010 adds: the previous release leaves them out of its
+    # INSERT while a deploy or a rollback runs.
     dietary = models.JSONField(
         default=list,
+        db_default=[],
         blank=True,
         help_text="Dietary requirements (Diet values), asked while the tournament asks for them.",
     )
     dietary_note = models.CharField(
-        "Other dietary requirements", max_length=200, blank=True, default=""
+        "Other dietary requirements", max_length=200, blank=True, default="", db_default=""
     )
+    # db_default: code that doesn't know these columns (the previous release) can still add
+    # people (docs/deploy.md).
     registration_support = models.BooleanField(
         default=False,
+        db_default=False,
         help_text=(
             "They asked for help with their RoboCup registration in Cvent (international "
             "tournaments only, core.people.registration)."
@@ -398,6 +407,7 @@ class Person(models.Model):
     )
     symposium_attending = models.BooleanField(
         default=False,
+        db_default=False,
         help_text="They said they will attend the RoboCup Symposium (international tournaments).",
     )
     application_note = models.TextField(
@@ -501,13 +511,18 @@ class Person(models.Model):
         related_name="+",
     )
     decided_at = models.DateTimeField(null=True, blank=True)
+    # db_default on the NOT NULL columns 0007 adds: the previous release leaves them out of its
+    # INSERT while a revert is deployed (docs/deploy.md).
     applied_late = models.BooleanField(
-        default=False, help_text="Applied after the tournament's application close date."
+        default=False,
+        db_default=False,
+        help_text="Applied after the tournament's application close date.",
     )
     held_side = models.CharField(
         max_length=13,
         blank=True,
         default="",
+        db_default="",
         choices=Side.choices,
         help_text="The side that approved this person, while they are Held.",
     )
@@ -518,6 +533,7 @@ class Person(models.Model):
         max_length=13,
         blank=True,
         default="",
+        db_default="",
         choices=Side.choices,
         help_text="The side that vetoed this person; empty for a regular-mode veto.",
     )
@@ -586,10 +602,14 @@ class Person(models.Model):
         """The tournament's leagues by case-folded name (``share_leagues`` fills it for a list)."""
         return {league.name.casefold(): league for league in self.tournament.leagues.all()}
 
-    def wish_leagues(self, role_name: str | None = None) -> list:
+    def wish_leagues(self, role_name: str | None = None, *, wishes=None) -> list:
         """The tournament's leagues their wishes name, best ranked first (only the wishes for
-        ``role_name`` if given). A league name that no longer exists is skipped."""
-        wishes = sorted(self.preferred_roles or [], key=lambda wish: wish["rank"])
+        ``role_name`` if given). A league name that no longer exists is skipped. ``wishes``
+        reads that list instead of their current wishes (the copy taken when they were accepted,
+        ``application_decided["wishes"]``)."""
+        if wishes is None:
+            wishes = self.preferred_roles
+        wishes = sorted(wishes or [], key=lambda wish: wish["rank"])
         names = [
             wish["league"].strip().casefold()
             for wish in wishes
@@ -606,13 +626,16 @@ class Person(models.Model):
         belong to a sport (``share_leagues`` fills it for a list)."""
         return _role_sports(self.tournament)
 
-    def wished_sports(self) -> set[str]:
+    def wished_sports(self, *, wishes=None) -> set[str]:
         """The sports their application is for: those of the leagues their wishes name, of the
         roles of no league their wishes name (a Referee wish: soccer) and of their join link's
         disciplines. Empty when it names none: then any sport's committee decides it if it has
-        no wishes, the organizers alone if it wishes only for roles of no sport (Ruling AM)."""
-        sports = {league.league_type for league in self.wish_leagues()}
-        for wish in self.preferred_roles or []:
+        no wishes, the organizers alone if it wishes only for roles of no sport (Ruling AM).
+        ``wishes`` as in :meth:`wish_leagues`."""
+        if wishes is None:
+            wishes = self.preferred_roles
+        sports = {league.league_type for league in self.wish_leagues(wishes=wishes)}
+        for wish in wishes or []:
             if wish["league"]:
                 continue
             name = wish["role_name"]
@@ -736,7 +759,7 @@ def next_external_id(tournament) -> str:
 class RoleAssignment(models.Model):
     """A role a person was given. A role with a ``permission`` makes it what an approved
     person may change here; deleting it also drops the reviewer rows that permission made
-    (``documents.models``). A league organizer's role may be limited to ``leagues``."""
+    (``documents.models``)."""
 
     person = models.ForeignKey(Person, on_delete=models.CASCADE, related_name="assignments")
     role = models.ForeignKey(Role, on_delete=models.CASCADE, related_name="assignments")
@@ -748,10 +771,6 @@ class RoleAssignment(models.Model):
         related_name="+",
     )
     created_at = models.DateTimeField(auto_now_add=True)
-    # A committee role may be limited to some leagues of its sport (``core.people.league_limits``).
-    # Unlimited, it grants every league; limited, only the listed ones, so none once all are gone.
-    limited = models.BooleanField(default=False)
-    leagues = models.ManyToManyField("core.League", blank=True, related_name="limited_assignments")
 
     class Meta:
         ordering = ["role", "id"]
@@ -873,3 +892,11 @@ def _validate_person_experience_invariant(sender, instance, action, pk_set, reve
 def in_discipline(queryset, sport: str):
     """People who help with ``sport`` (their primary ``league_type`` or any listed one)."""
     return queryset.filter(models.Q(league_type=sport) | models.Q(disciplines__contains=sport))
+
+
+def in_leagues(queryset, leagues):
+    """A league's people: who holds one of its roles, and its referees."""
+    return queryset.filter(
+        models.Q(assignments__role__league__in=leagues)
+        | models.Q(referee__league_eligibilities__league__in=leagues)
+    )

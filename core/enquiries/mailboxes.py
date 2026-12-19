@@ -1,14 +1,16 @@
 """Which mailbox a tournament reads, and how the deployment signs in to it.
 
 The sign-in (server, user name, password) of every mailbox is in the deployment's settings
-(``ENQUIRY_MAILBOXES``, docs/deploy.md), keyed by the mailbox's address. A tournament only names
-an address (``EnquiryMailbox``), so no password is ever in the database, the activity log or a
-form.
+(``ENQUIRY_MAILBOXES``, docs/deploy.md), keyed by the mailbox's address. Only the operator can
+authorize a tournament ID. A saved selection is not a grant: always check the current settings.
 """
 
 from dataclasses import dataclass, field
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
+from django.db.models import QuerySet
 
 from core.enquiries.models import EnquiryMailbox
 
@@ -18,50 +20,83 @@ class Account:
     """How to sign in to one mailbox. The password stays out of ``repr``."""
 
     address: str
-    host: str
-    user: str
+    tournament_ids: frozenset[int]
+    host: str = field(repr=False)
+    user: str = field(repr=False)
     password: str = field(repr=False)
     port: int = 993
-    folder: str = "INBOX"
+    folder: str = field(default="INBOX", repr=False)
 
 
 def accounts() -> dict[str, Account]:
-    """The deployment's mailboxes by address (lower case). An entry without a server is left
-    out: the settings page then does not offer it."""
+    """Mailboxes with an explicit, nonempty list of tournament IDs. Slugs can change hands."""
     found = {}
-    for address, values in settings.ENQUIRY_MAILBOXES.items():
+    configured = settings.ENQUIRY_MAILBOXES
+    if not isinstance(configured, dict):
+        return found
+    for address, values in configured.items():
         if not isinstance(values, dict) or not values.get("host"):
             continue
+        ids = values.get("tournament_ids")
+        if not isinstance(ids, list) or not ids or any(type(i) is not int or i <= 0 for i in ids):
+            continue
         address = address.strip().lower()
+        try:
+            validate_email(address)
+            port = int(values.get("port") or 993)
+        except ValidationError, TypeError, ValueError:
+            continue
         found[address] = Account(
             address=address,
+            tournament_ids=frozenset(ids),
             host=str(values["host"]),
             user=str(values.get("user") or address),
             password=str(values.get("password") or ""),
-            port=int(values.get("port") or 993),
+            port=port,
             folder=str(values.get("folder") or "INBOX"),
         )
     return found
 
 
+def accounts_for(tournament_id: int) -> dict[str, Account]:
+    """The mailboxes this tournament may choose, test and use for replies."""
+    return {
+        a: account for a, account in accounts().items() if tournament_id in account.tournament_ids
+    }
+
+
 def mailbox_of(tournament) -> EnquiryMailbox | None:
-    """``tournament``'s mailbox, None when it reads none."""
-    return EnquiryMailbox.objects.filter(tournament=tournament).exclude(address="").first()
+    """The current selection, only while the deployment still permits it."""
+    return EnquiryMailbox.objects.filter(
+        tournament=tournament, address__in=accounts_for(tournament.pk)
+    ).first()
 
 
-def live_readers(address: str) -> list[EnquiryMailbox]:
-    """The mailbox rows of the tournaments that read ``address`` and are not archived."""
-    return list(
-        EnquiryMailbox.objects.filter(address=address, tournament__is_archived=False)
+def live_readers(address: str) -> QuerySet[EnquiryMailbox]:
+    """Only live tournaments that both selected and may still read this address."""
+    account = accounts().get(address)
+    if account is None:
+        return EnquiryMailbox.objects.none()
+    return (
+        EnquiryMailbox.objects.filter(
+            address=address, tournament_id__in=account.tournament_ids, tournament__is_archived=False
+        )
         .select_related("tournament")
         .order_by("-tournament__start_date", "tournament_id")
     )
 
 
 def read_addresses() -> list[str]:
-    """Every address a live tournament reads."""
-    rows = EnquiryMailbox.objects.filter(tournament__is_archived=False).exclude(address="")
-    return sorted(set(rows.values_list("address", flat=True)))
+    """Addresses with at least one authorized live reader."""
+    configured = accounts()
+    rows = EnquiryMailbox.objects.filter(tournament__is_archived=False, address__in=configured)
+    return sorted(
+        {
+            address
+            for address, pk in rows.values_list("address", "tournament_id")
+            if pk in configured[address].tournament_ids
+        }
+    )
 
 
 def default_reader(readers: list[EnquiryMailbox]) -> EnquiryMailbox | None:

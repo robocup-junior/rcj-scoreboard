@@ -6,10 +6,12 @@ import re
 import pytest
 
 # Fails tests whose bulk writes to audited models go unlogged; see the module docstring.
+# impact_plugin adds --impact / --impact-record (run only the affected tests, tests/impact.py).
 pytest_plugins = [
     "tests.audit_guard",
     "inspection.tests.fixtures",
     "interviews.tests.fixtures",
+    "tests.impact_plugin",
 ]
 
 
@@ -59,6 +61,50 @@ def _forget_served_address():
     from core import site_address
 
     site_address.forget()
+
+
+@pytest.fixture(autouse=True)
+def _scoring_graph_library(request):
+    """A test with a database starts with the site library of scoring graphs as it ships, so a
+    league added in the test gets its graph from it (nothing seeds the library by itself). A test
+    about an empty library deletes the rows."""
+    marker = request.node.get_closest_marker("django_db")
+    names = set(request.fixturenames)
+    if marker is not None and marker.kwargs.get("transaction"):
+        request.getfixturevalue("transactional_db")
+    elif marker is not None or "db" in names:
+        request.getfixturevalue("db")
+    elif "transactional_db" in names:
+        request.getfixturevalue("transactional_db")
+    else:
+        return
+    from documents.graphs import bundled
+    from documents.models import ScoringGraph
+
+    # The shipped graphs, and one per sport for a league that has no catalog league (the factories').
+    sports = [
+        {
+            "name": f"{sport.title()} ranking",
+            "league_kind": sport,
+            "year": 2026,
+            "notes": "",
+            "definition": bundled.default_definition(sport),
+        }
+        for sport in ("soccer", "rescue")
+    ]
+    # (``documents.0002`` loads the bundled graphs into a database it creates; a flush removes them.)
+    have = set(ScoringGraph.objects.filter(tournament__isnull=True).values_list("name", flat=True))
+    ScoringGraph.objects.bulk_create(
+        ScoringGraph(
+            name=e["name"],
+            league_kind=e["league_kind"],
+            year=e["year"],
+            notes=e["notes"],
+            definition=e["definition"],
+        )
+        for e in [*bundled.LIBRARY, *sports]
+        if e["name"] not in have
+    )
 
 
 @pytest.fixture

@@ -1,5 +1,6 @@
 """On site (Shape 6, ``core.people.onsite``): check-in at a point once or each day, a warning
-outside the stated times, one food voucher a day, "Did not show up" offered from the second day,
+outside the stated times, one food voucher a day once checked in at the registration desk, the
+desk as Everyone's On site layout, "Did not show up" offered from the second day,
 the caterer's counts without names, dietary requirements for organizers only, and the default
 check-in points a tournament copies."""
 
@@ -23,9 +24,9 @@ from core.people.onsite import (
 from core.people.onsite_models import Checkin, CheckinPoint, VoucherIssue
 from core.setup.copy_tournament import copy_setup
 from core.tests.factories import PersonFactory, TournamentFactory
-from core.tests.person_page_helpers import person_url, post_person_page
+from core.tests.person_page_helpers import opened_page, person_url, post_person_page
 from core.tests.retract_helpers import make_volunteer, signed_in
-from tests.helpers import make_caller
+from tests.helpers import make_caller, shown_rules
 
 pytestmark = pytest.mark.django_db
 
@@ -50,6 +51,10 @@ def host(tour):
 
 def _day(tour, index):
     return tour.start_date + datetime.timedelta(days=index)
+
+
+def _everyone(tour):
+    return reverse("tournament:people", kwargs={"slug": tour.slug})
 
 
 def _desk(client, tour, **data):
@@ -85,7 +90,18 @@ def test_a_check_in_outside_the_stated_days_is_kept_with_a_warning(tour, volunte
     }
 
 
-def test_a_voucher_is_given_once_a_day(tour, volunteer, host):
+def test_check_in_without_a_registration_point_blocks_vouchers(tour, volunteer, host):
+    shown = host.get(_everyone(tour), {"view": "onsite"})
+    _desk(host, tour, action="voucher", person=volunteer.pk)
+    assert not VoucherIssue.objects.filter(person=volunteer).exists()
+    assert not shown.context["rows"][0].voucher_offered
+
+
+def test_vouchers_only_allows_one_voucher_per_day(tour, volunteer, host):
+    tour.checkin_enabled = False
+    tour.save(update_fields=["checkin_enabled"])
+    shown = host.get(_everyone(tour), {"view": "onsite"})
+    assert shown.context["rows"][0].voucher_offered
     posted = {"action": "voucher", "person": volunteer.pk, "day": _day(tour, 0).isoformat()}
     _desk(host, tour, **posted)
     assert "already" in _desk(host, tour, **posted)
@@ -94,20 +110,78 @@ def test_a_voucher_is_given_once_a_day(tour, volunteer, host):
 
 
 def test_at_a_point_with_its_own_day_the_voucher_is_of_the_picked_day(tour, volunteer, host):
+    desk = CheckinPoint.objects.create(tournament=tour, name="Arrival")
     training = CheckinPoint.objects.create(tournament=tour, name="Training", day=_day(tour, 0))
     picked = _day(tour, 1).isoformat()
-    url = reverse("tournament:onsite", kwargs={"slug": tour.slug})
 
-    shown = host.get(url, {"point": training.pk, "day": picked})
+    shown = host.get(_everyone(tour), {"view": "onsite", "day": picked})
     assert shown.context["day_value"] == picked  # the voucher buttons post the picked day
+    assert shown.context["points"] == [desk]  # training checks in on its own day only
+    _desk(host, tour, action="checkin", person=volunteer.pk, point=desk.pk, day=picked)
     _desk(host, tour, action="voucher", person=volunteer.pk, day=picked)
     _desk(host, tour, action="checkin", person=volunteer.pk, point=training.pk, day=picked)
 
     assert VoucherIssue.objects.get(person=volunteer).day == _day(tour, 1)
-    assert Checkin.objects.get(person=volunteer).day == _day(tour, 0)  # the point's own day
+    assert Checkin.objects.get(point=training).day == _day(tour, 0)  # the point's own day
 
 
-def test_who_never_arrived_is_offered_as_no_show_from_the_second_day(tour, volunteer):
+def test_the_voucher_comes_after_the_registration_desk(tour, volunteer, host):
+    desk = CheckinPoint.objects.create(tournament=tour, name="Arrival", daily=True)
+    lunch = CheckinPoint.objects.create(tournament=tour, name="Lunch", daily=True)
+    day = _day(tour, 0).isoformat()
+
+    _desk(host, tour, action="checkin", person=volunteer.pk, point=lunch.pk, day=day)
+    assert "not checked in at Arrival" in _desk(
+        host, tour, action="voucher", person=volunteer.pk, day=day
+    )
+    assert not VoucherIssue.objects.exists()
+    _desk(host, tour, action="checkin", person=volunteer.pk, point=desk.pk, day=day)
+    [row] = desk_rows(tour, [desk, lunch], _day(tour, 0), desk=desk)
+    [tomorrow] = desk_rows(tour, [desk], _day(tour, 1), desk=desk)
+    assert row.voucher_offered and not tomorrow.voucher_offered
+    _desk(host, tour, action="voucher", person=volunteer.pk, day=day)
+    assert VoucherIssue.objects.get(person=volunteer).day == _day(tour, 0)
+
+
+def test_on_site_is_a_layout_of_everyone_with_a_column_per_point(tour, volunteer, host):
+    CheckinPoint.objects.create(tournament=tour, name="Arrival")
+    lunch = CheckinPoint.objects.create(tournament=tour, name="Lunch", daily=True)
+    other = make_volunteer(tour)
+    Checkin.objects.create(point=lunch, person=other, day=_day(tour, 0))
+
+    opened = host.get(reverse("tournament:onsite", kwargs={"slug": tour.slug}))
+    assert opened.url == _everyone(tour) + "?view=onsite"
+    shown = host.get(_everyone(tour), {"view": "onsite", "day": _day(tour, 0).isoformat()})
+    assert shown.context["layout"] == "onsite"
+    cells = {
+        row.person.pk: [checkin is not None for _, checkin in row.cells]
+        for row in shown.context["rows"]
+    }
+    assert cells == {volunteer.pk: [False, False], other.pk: [False, True]}
+    [on_site] = [item for item in shown.context["nav_people"] if item["label"] == "On site"]
+    assert on_site["active"] and on_site["url"].endswith("?view=onsite")
+
+    picked = host.get(_everyone(tour), {"view": "onsite", "person": str(other.pk)})
+    assert [row.person for row in picked.context["rows"]] == [other]
+
+
+def test_a_day_without_points_lists_volunteers_and_filter_links_keep_the_day(tour, volunteer, host):
+    tour.vouchers_enabled = False
+    tour.save()
+    CheckinPoint.objects.create(tournament=tour, name="Training", day=_day(tour, 0))
+    day = _day(tour, 1).isoformat()
+
+    shown = host.get(_everyone(tour), {"view": "onsite", "day": day, "show": "not_arrived"})
+    assert [row.person for row in shown.context["rows"]] == [volunteer]
+    assert f"day={day}" in shown.context["state"].clear_url
+    [chip] = shown.context["chips"]
+    assert f"day={day}" in chip["remove_url"]
+    assert host.get(_everyone(tour) + chip["remove_url"]).context["day_value"] == day
+
+
+def test_who_never_arrived_is_offered_as_no_show_from_the_second_day(
+    tour, volunteer, django_assert_max_num_queries
+):
     point = CheckinPoint.objects.create(tournament=tour, name="Arrival")
     here = make_volunteer(tour)
     Checkin.objects.create(point=point, person=here, day=tour.start_date)
@@ -117,10 +191,12 @@ def test_who_never_arrived_is_offered_as_no_show_from_the_second_day(tour, volun
 
     def offered(day):
         now = datetime.datetime.combine(day, datetime.time(12), tzinfo=tz)
-        return {row.person.pk for row in desk_rows(tour, point, day, now=now) if row.no_show}
+        rows = desk_rows(tour, [point], day, desk=point)
+        return onsite.no_show_ids(rows) if onsite.no_show_offered(tour, now) else set()
 
     assert offered(_day(tour, 0)) == set()
-    assert offered(_day(tour, 1)) == {volunteer.pk}
+    with django_assert_max_num_queries(7):
+        assert offered(_day(tour, 1)) == {volunteer.pk}
     assert Person.objects.filter(pk=volunteer.pk).exists()  # offered, never marked by itself
 
 
@@ -188,15 +264,37 @@ def test_only_who_manages_all_volunteers_sees_and_changes_dietary_requirements(t
     assert volunteer.dietary == ["halal"]
 
 
+def test_enabling_dietary_questions_does_not_clear_answers_on_an_open_page(tour, volunteer):
+    host = signed_in(make_caller("host", tour))
+    volunteer.dietary, volunteer.dietary_note = ["vegan"], "No nuts"
+    volunteer.save(update_fields=["dietary", "dietary_note"])
+    tour.asks_dietary = False
+    tour.save(update_fields=["asks_dietary"])
+    page = opened_page(host, tour, volunteer, languages="German")
+    tour.asks_dietary = True
+    tour.save(update_fields=["asks_dietary"])
+
+    assert host.post(person_url(tour, volunteer), page).status_code == 302
+    volunteer.refresh_from_db()
+    assert (volunteer.languages, volunteer.dietary, volunteer.dietary_note) == (
+        "German",
+        ["vegan"],
+        "No nuts",
+    )
+
+    # Clearing every choice omits the multi-select, but the note is still submitted.
+    assert post_person_page(host, tour, volunteer, dietary_note="").status_code == 302
+    volunteer.refresh_from_db()
+    assert (volunteer.dietary, volunteer.dietary_note) == ([], "")
+
+
 def test_turning_check_in_on_copies_the_sites_points_once(public_tournament):
     host = signed_in(make_caller("host", public_tournament))
-    url = reverse("tournament:applications_rules", kwargs={"slug": public_tournament.slug})
-    posted = {
-        "approval_mode": public_tournament.approval_mode,
-        "approval_hold_hours": public_tournament.approval_hold_hours,
-        "checkin_enabled": "on",
-    }
-    host.post(url, posted)
+    kwargs = {"slug": public_tournament.slug}
+    shown = shown_rules(host.get(reverse("tournament:applications_settings", kwargs=kwargs)))
+    host.post(
+        reverse("tournament:applications_rules", kwargs=kwargs), {**shown, "checkin_enabled": "on"}
+    )
 
     names = list(public_tournament.checkin_points.values_list("name", flat=True))
     assert names == list(site_points().values_list("name", flat=True)) and names

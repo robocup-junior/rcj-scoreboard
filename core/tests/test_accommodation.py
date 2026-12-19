@@ -8,6 +8,7 @@ the copied setup."""
 
 import datetime
 import zoneinfo
+from importlib import import_module
 from pathlib import Path
 
 import pytest
@@ -16,13 +17,15 @@ from django.contrib.messages import get_messages
 from django.core import mail
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
+from django.db.migrations.operations import AddField
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.datastructures import MultiValueDict
 
-from core.calendar.hours import day_label
 from core.forms.accommodation import VolunteerAccommodationForm
 from core.forms.volunteer import VolunteerRoleForm
+from core.models import Tournament
 from core.people.accommodation import (
     MAX_FILES,
     ROLE_BLOCK,
@@ -32,6 +35,7 @@ from core.people.accommodation import (
     confirm,
     confirm_side,
     decline,
+    night_label,
     offered_nights,
     prefilled_nights,
     save_request,
@@ -43,7 +47,7 @@ from core.people.accommodation_models import AccommodationBlock, AccommodationRe
 from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, ApprovalMode, Side
 from core.people.availability import check_window_in_tournament
 from core.people.checklist import checklist
-from core.people.models import Person, PersonAvailability
+from core.people.models import Person, PersonAvailability, Role
 from core.people.retention import blank_unretained_people
 from core.people.service import give_role, take_role
 from core.scopes import staff_snapshot
@@ -58,6 +62,7 @@ from core.tests.factories import (
 )
 from core.tests.person_page_helpers import post_person_page
 from core.tests.retract_helpers import signed_in
+from tests.helpers import decide_data, race_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -225,10 +230,7 @@ def test_only_the_loc_confirms_more_beds_than_there_are_and_only_after_it_said_y
     tour.save(update_fields=["approval_mode", "accommodation_total_beds"])
     soccer, field, bed = _soccer(tour)
     night = _keys(tour)[0]
-    lines = [
-        f"{name}, {day_label(datetime.date.fromisoformat(night))}: 1 bed over (3 of 2)"
-        for name in over
-    ]
+    lines = [f"{name}, {night_label(night)}: 1 bed over (3 of 2)" for name in over]
     by = UserFactory()
 
     if side == Side.INTERNATIONAL:
@@ -269,12 +271,13 @@ def test_a_bed_needs_both_sides_in_either_order_and_the_last_yes_sends_the_email
         last = first
 
     assert confirm(bed, side=last, by=by).mailed
-    confirm(bed, side=Side.LOCAL, by=by, nights=_keys(tour)[1:2])  # a later change sends none
+    # A later change by the LOC waits for the international side and sends nothing yet.
+    assert not confirm(bed, side=Side.LOCAL, by=by, nights=_keys(tour)[1:2]).final
     with pytest.raises(Refused, match="Only the LOC can change it now"):
         send_back(bed, side=Side.INTERNATIONAL, by=by, note="Other nights")
 
     bed.refresh_from_db()
-    assert (bed.state, bed.confirmed_nights) == (State.CONFIRMED, _keys(tour)[1:2])
+    assert (bed.state, bed.change_nights) == (State.CONFIRMED, _keys(tour)[1:2])
     assert [(m.to, m.subject) for m in mail.outbox] == [
         ([person.user.email], f"Your bed is confirmed - {tour.name}")
     ]
@@ -337,7 +340,7 @@ def test_the_approval_that_accepts_a_volunteer_picks_the_block_of_their_bed(
 
     host_client.post(
         _url(tour, "application_decide", pk=person.pk),
-        {"decision": "approve", "accommodation_block": value},
+        decide_data(person, "approve", accommodation_block=value),
     )
 
     person.refresh_from_db()
@@ -451,6 +454,22 @@ def test_the_confirm_page_names_the_block_the_bed_counts_in(tour, host_client, e
     text = response.content.decode()
     assert "Block: Everyone else." in text
     assert "Block Node" not in text
+
+
+def test_the_travel_times_name_the_tournament_s_zone(tour, host_client):
+    tour.timezone = "Europe/Berlin"
+    tour.save(update_fields=["timezone"])
+    person = _accepted(tour)
+    arrival = datetime.datetime(2027, 4, 8, 14, 0, tzinfo=zoneinfo.ZoneInfo(tour.timezone))
+    bed = _bed(person, arrival_at=arrival)
+
+    confirm_page = host_client.get(_url(tour, "accommodation_confirm", pk=bed.person.pk))
+    overview = host_client.get(_url(tour, "accommodation"))
+    own_page = signed_in(person.user).get(_url(tour, "volunteer_accommodation"))
+
+    assert "Arrives Thu 8 Apr, 14:00 CEST." in confirm_page.content.decode()
+    assert "arrives Thu 8 Apr, 14:00 CEST" in overview.content.decode()
+    assert own_page.content.decode().count("Time zone: Europe/Berlin.") == 2
 
 
 def test_the_loc_confirms_other_nights_than_asked_and_only_those_hold_beds(tour, everyone):
@@ -587,6 +606,66 @@ def test_a_request_holds_at_most_ten_files(tour, stored, removed, uploads, valid
     form = _form(tour, [_upload(f"new{n}.pdf") for n in range(uploads)], bed, remove)
 
     assert form.is_valid() is valid
+
+
+@pytest.mark.usefixtures("media")
+def test_repeating_one_removal_does_not_make_room_for_two_uploads(tour):
+    person = _accepted(tour)
+    bed = _bed(person, uploads=[_upload(f"{n}.pdf") for n in range(10)])
+    original = set(bed.files.values_list("pk", flat=True))
+    remove = min(original)
+
+    response = signed_in(person.user).post(
+        _url(tour, "volunteer_accommodation"),
+        {
+            "need_bed": "on",
+            "nights": bed.nights,
+            "remove": [remove, remove],
+            "files": [_upload("train.pdf"), _upload("flight.pdf")],
+        },
+    )
+
+    assert set(bed.files.values_list("pk", flat=True)) == original
+    assert "files" in response.context["form"].errors
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
+@pytest.mark.usefixtures("media")
+def test_two_uploads_cannot_both_take_the_last_slot(tour):
+    """Two database connections need real commits and a database flush after the race."""
+    person = _accepted(tour)
+    bed = _bed(person, uploads=[_upload(f"{n}.pdf") for n in range(9)])
+    first, second = signed_in(person.user), signed_in(person.user)
+    url = _url(tour, "volunteer_accommodation")
+    data = {"need_bed": "on", "nights": bed.nights}
+
+    response = race_writes(
+        lambda: first.post(url, data | {"files": [_upload("train.pdf")]}),
+        lambda: second.post(url, data | {"files": [_upload("flight.pdf")]}),
+    )
+
+    assert "files" in response.context["form"].errors
+    assert set(bed.files.values_list("original_name", flat=True)) == {
+        *(f"{n}.pdf" for n in range(9)),
+        "train.pdf",
+    }
+
+
+@pytest.mark.usefixtures("media")
+def test_a_stale_removal_explains_the_failed_save_even_when_no_files_remain(tour):
+    person = _accepted(tour)
+    bed = _bed(person, uploads=[_upload()])
+    client = signed_in(person.user)
+    url = _url(tour, "volunteer_accommodation")
+    data = {"need_bed": "on", "nights": bed.nights, "remove": [bed.files.get().pk]}
+    client.post(url, data)
+
+    response = client.post(url, data | {"files": [_upload("train.pdf")]})
+
+    assert not bed.files.exists()
+    error = response.context["form"].errors["remove"][0]
+    assert error in response.content.decode()
 
 
 def test_a_file_over_the_size_limit_is_refused(tour, monkeypatch):
@@ -873,3 +952,35 @@ def test_the_copied_setup_has_the_blocks_and_their_roles_but_no_request(tour):
     assert not AccommodationRequest.objects.filter(person__tournament=target).exists()
     target.refresh_from_db()
     assert not target.accommodation_enabled
+
+
+@pytest.mark.parametrize("model", [Tournament, Role])
+def test_the_previous_release_still_adds_rows_without_the_columns_0013_adds(model, tour):
+    """The previous release doesn't know the columns ``0013_accommodation`` adds and leaves them
+    out of its INSERT: the database fills them, the ones that can't be empty with their default
+    (docs/deploy.md)."""
+    added = [
+        model._meta.get_field(op.name)
+        for op in import_module("core.migrations.0013_accommodation").Migration.operations
+        if isinstance(op, AddField) and op.model_name == model._meta.model_name
+    ]
+    assert added
+    original = tour if model is Tournament else RoleFactory(tournament=tour, beds_loc_only=True)
+    columns = [
+        f.column for f in model._meta.concrete_fields if not f.primary_key and f not in added
+    ]
+    q = connection.ops.quote_name
+    unique = {"slug": "slug || '-old'", "name": "name || ' (old)'"}
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"INSERT INTO {q(model._meta.db_table)} ({', '.join(q(c) for c in columns)}) "
+            f"SELECT {', '.join(unique.get(c, q(c)) for c in columns)} "
+            f"FROM {q(model._meta.db_table)} WHERE id = %s RETURNING id",
+            [original.pk],
+        )
+        (pk,) = cursor.fetchone()
+
+    copy = model.objects.get(pk=pk)
+    assert {f.attname: getattr(copy, f.attname) for f in added} == {
+        f.attname: None if f.null else f.get_default() for f in added
+    }

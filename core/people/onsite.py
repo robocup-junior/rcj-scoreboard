@@ -7,9 +7,10 @@ empty list; a tournament gets a copy of each (``source`` names it) the first tim
 turn check-in on (``core.forms.application_rules``), then renames, adds and deletes its own.
 Changing the site's list later changes no tournament's copy.
 
-The desk (:func:`desk_rows`) lists the tournament's accepted volunteers for one point and day:
-whether they were checked in there, whether they arrived at all, their voucher of the day, and
-whether they said they would help that day (a volunteer checked in outside their stated times
+The desk (:func:`desk_rows`, Everyone's On site layout) lists the tournament's accepted
+volunteers for one day: where they were checked in, whether they arrived at all, their voucher of
+the day (only after the registration desk, :func:`registration_desk`), and whether they said
+they would help that day (a volunteer checked in outside their stated times
 is checked in all the same, with a warning). From the day after the first tournament day a
 volunteer who never arrived is offered for "Did not show up" (``core.people.retract``); nobody
 is ever marked by itself.
@@ -30,7 +31,7 @@ from core.models.hours import tournament_tz
 from core.people.availability import day_picks, whole_day_hours
 from core.people.models import Person
 from core.people.onsite_models import Checkin, CheckinPoint, VoucherIssue
-from core.people.retract import deletion_refusal
+from core.people.retract import deletable_application_ids
 
 #: The site's default points while its list is empty: (name, checked in each day).
 BUNDLED = (("Arrival", False), ("Each day", True), ("Referee training", False))
@@ -143,33 +144,64 @@ def outside_stated(person, day, now=None, whole=False) -> str:
     return "" if times[0] <= clock <= times[1] else HOURS_OUTSIDE
 
 
+def registration_desk(tournament):
+    """The registration desk: the tournament's first check-in point while check-in is on. The
+    food voucher requires check-in there (on the day, for a daily point). Only turning
+    check-in off waives this requirement; an empty list of points does not."""
+    if not tournament.checkin_enabled:
+        return None
+    return tournament.checkin_points.first()
+
+
+def points_of_day(tournament, day) -> list:
+    """The check-in points the desk shows on ``day``: all while check-in is on, but a point with
+    its own day only on that day."""
+    if not tournament.checkin_enabled:
+        return []
+    return [p for p in tournament.checkin_points.all() if p.day in (None, day)]
+
+
+def _checkins_at(point, person, day):
+    """``person``'s check-in at ``point`` that counts on ``day``: that day's at a daily point,
+    else the one ever recorded."""
+    found = point.checkins.filter(person=person)
+    return found.filter(day=day) if point.daily else found
+
+
 @dataclass
 class DeskRow:
     person: Person
-    checkin: Checkin | None  # at the point (on the day, for a daily point)
+    cells: list  # (point, its Checkin or None) per point of the day, in the points' order
     arrived: bool  # checked in at any point
     voucher: VoucherIssue | None  # of the day
+    voucher_offered: bool  # checked in at the registration desk, or check-in is off
     expected: bool | None  # stated they help that day; None: stated no days
     hours: str  # their hours that day when they help part of it
-    no_show: bool  # offer "Did not show up"
 
 
-def desk_rows(tournament, point, day, *, now=None) -> list[DeskRow]:
-    """Every accepted volunteer of ``tournament`` for the desk of ``point`` (``None``: vouchers
-    only) on ``day``, by last name."""
+def no_show_ids(rows) -> set[int]:
+    """Only check deletion eligibility for visible volunteers who never arrived."""
+    return deletable_application_ids(row.person for row in rows if not row.arrived)
+
+
+def desk_rows(tournament, points, day, *, desk) -> list[DeskRow]:
+    """Every accepted volunteer of ``tournament`` on ``day``, by last name, with a cell per point
+    of ``points`` (:func:`points_of_day`)."""
     people = list(
         Person.objects.filter(tournament=tournament, status=Person.Status.APPROVED)
         .prefetch_related("availability")
         .order_by("last_name", "first_name", "pk")
     )
-    checkins = Checkin.objects.filter(person__tournament=tournament).select_related("by")
-    arrived = set(checkins.values_list("person_id", flat=True))
-    here = {}
-    if point is not None:
-        mine = checkins.filter(point=point)
-        if point.daily:
-            mine = mine.filter(day=day)
-        here = {c.person_id: c for c in mine}
+    checkins = list(
+        Checkin.objects.filter(person__tournament=tournament).select_related("by").order_by("at")
+    )
+    arrived = {c.person_id for c in checkins}
+    # The registration desk may have a day of its own and not be in points.
+    daily = {point.pk for point in (*points, desk) if point is not None and point.daily}
+    here = {}  # (point pk, person pk) -> Checkin
+    for checkin in checkins:
+        if checkin.point_id not in daily or checkin.day == day:
+            here.setdefault((checkin.point_id, checkin.person_id), checkin)
     vouchers = {
         v.person_id: v
         for v in VoucherIssue.objects.filter(person__tournament=tournament, day=day).select_related(
@@ -177,7 +209,6 @@ def desk_rows(tournament, point, day, *, now=None) -> list[DeskRow]:
         )
     }
     whole = whole_day_hours(tournament)
-    offer = no_show_offered(tournament, now)
     rows = []
     for person in people:
         person.tournament = tournament
@@ -185,12 +216,13 @@ def desk_rows(tournament, point, day, *, now=None) -> list[DeskRow]:
         rows.append(
             DeskRow(
                 person=person,
-                checkin=here.get(person.pk),
+                cells=[(point, here.get((point.pk, person.pk))) for point in points],
                 arrived=person.pk in arrived,
                 voucher=vouchers.get(person.pk),
+                voucher_offered=not tournament.checkin_enabled
+                or (desk is not None and (desk.pk, person.pk) in here),
                 expected=expected,
                 hours=hours,
-                no_show=offer and person.pk not in arrived and deletion_refusal(person) is None,
             )
         )
     return rows
@@ -200,10 +232,7 @@ def check_in(point, person, day, by, now=None) -> str:
     """Check ``person`` in at ``point`` (on its own day, if it has one); returns a warning when
     that is outside their stated times, else ``""``."""
     day = point.day or day
-    earlier = point.checkins.filter(person=person)
-    if point.daily:
-        earlier = earlier.filter(day=day)
-    if found := earlier.first():
+    if found := _checkins_at(point, person, day).first():
         raise OnsiteRefused(
             f"{person.full_name} was checked in at {point.name} on {day_label(found.day)} already."
         )
@@ -215,15 +244,22 @@ def check_in(point, person, day, by, now=None) -> str:
 
 
 def undo_check_in(point, person, day) -> bool:
-    found = point.checkins.filter(person=person)
-    if point.daily:
-        found = found.filter(day=day)
-    return found.delete()[0] > 0
+    return _checkins_at(point, person, day).delete()[0] > 0
 
 
 def give_voucher(person, day, by) -> None:
+    """Give ``person`` the voucher of ``day``, after registration if check-in is enabled."""
     if VoucherIssue.objects.filter(person=person, day=day).exists():
         raise OnsiteRefused(f"{person.full_name} has the voucher of {day_label(day)} already.")
+    desk = registration_desk(person.tournament)
+    if person.tournament.checkin_enabled and desk is None:
+        raise OnsiteRefused(
+            "Add a check-in point and check the volunteer in before giving a voucher."
+        )
+    if desk is not None and not _checkins_at(desk, person, day).exists():
+        raise OnsiteRefused(
+            f"{person.full_name} is not checked in at {desk.name} yet: the voucher comes after."
+        )
     VoucherIssue.objects.create(person=person, day=day, by=by)
 
 

@@ -37,14 +37,13 @@ ACTIONS = {
 #: How an unset value (``None``, stored as ``"None"``, or blank) reads in a diff.
 BLANK = "—"
 #: Same format as the When column on the Activity page.
-DATETIME_FORMAT = "D j M H:i"
+DATETIME_FORMAT = "D j M H:i T"
 #: How many of a created object's values the Change column shows.
 SUMMARY_FIELDS = 3
 #: Values that say nothing about a created / deleted object (empty JSON included).
 _EMPTY_VALUES = frozenset({BLANK, "{}", "[]", "null"})
-#: What an entry reads that only records the day the approval digest went out
-#: (``generate_regular_notifications`` stamps ``Tournament.pending_digest_sent_on``).
-DIGEST_LABEL = "Daily approval digest sent"
+#: The generator records the queue date, not the outcome of delivery.
+DIGEST_LABEL = "Daily approval digest queued"
 _TOURNAMENT_AUTO = frozenset(
     field.name for field in Tournament._meta.concrete_fields if getattr(field, "auto_now", False)
 )
