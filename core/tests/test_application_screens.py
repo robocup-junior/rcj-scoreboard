@@ -5,6 +5,7 @@ decision."""
 
 import json
 import re
+from datetime import timedelta
 
 import pytest
 from auditlog.models import LogEntry
@@ -13,6 +14,7 @@ from django.db import connection
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import timezone
 
 from core.concurrency import FORM_STALE
 from core.mail.models import MailTemplate, OutboundEmail
@@ -33,6 +35,7 @@ from core.tests.factories import (
     group_member,
     make_applicant,
 )
+from tests.audit_guard import unlogged_writes
 from tests.helpers import decide_data, form_data, shown_rules
 
 pytestmark = pytest.mark.django_db
@@ -88,6 +91,22 @@ def test_an_approval_under_peer_approval_moves_the_application_to_the_held_tab(
     # The row says until when the other side may still veto.
     assert (row.pk, row.hold["until"]) == (person.pk, person.hold_until)
     assert "Held (1)" in _tabs(held)
+
+
+def test_a_hold_with_under_a_minute_left_or_past_its_end_runs_out_soon(tournament, host_client):
+    tournament.approval_mode = ApprovalMode.INTERNATIONAL
+    tournament.save(update_fields=["approval_mode"])
+    now = timezone.now()
+    for name, left in (("Seconds", 30), ("Past", -120), ("Hours", 3 * 3600)):
+        person = make_applicant(tournament=tournament, last_name=name)
+        _decide(host_client, person, decision="hold")
+        with unlogged_writes("test data: the hold is moved to its last minute"):
+            Person.objects.filter(pk=person.pk).update(hold_until=now + timedelta(seconds=left))
+    page = host_client.get(_url("applications_held", tournament)).content.decode()
+    # `timeuntil` says "0 minutes" for both, until the hold check ends the past one.
+    assert "0\xa0minutes" not in page and "0 minutes" not in page
+    assert page.count("runs out soon") == 2
+    assert "in 2\xa0hours" in page
 
 
 def test_in_regular_mode_the_held_tab_is_there_only_while_someone_is_held(tournament, host_client):
