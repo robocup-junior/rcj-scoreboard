@@ -248,16 +248,13 @@ def facts_info(built: dict) -> dict:
     return {"kind": False, "stretches": len(found["rounds"]), "tiles": False}
 
 
-def _others_note(
-    stage, screen_doc: dict, targets: screen.Targets, rules: list[dict], notes: list[str]
-) -> list[dict]:
-    """Notes about the other stages: one when the rule set's score ``rules`` hold some that this
-    screen's own flows do not make but another stage's screen does (they score this stage's runs too),
-    and one for each thing a change could not be written through to another stage (``notes``)."""
+def _others_note(stage, screen_doc: dict, targets: screen.Targets, rules: list[dict]) -> list[dict]:
+    """A Note when the rule set's score ``rules`` hold some that this screen's own flows do not make
+    but another stage's screen does (they score this stage's runs too)."""
     from rescue.judge import flow_rules
     from rescue.rules.service import rule_set_for
 
-    found = [{"level": "note", "text": text, "sel": None} for text in notes]
+    found = []
     try:
         mine = bare_rules(flow_rules.compile(screen_doc, targets))
     except flow_rules.FlowError:
@@ -314,9 +311,8 @@ def state(stage, draft: dict | None = None) -> dict:
         "rule_targets": rule_targets(targets),
         "todos": todos_json(found),
         "checks": checks(built["screen"], targets, built["league"])
-        + _others_note(
-            stage, built["screen"], targets, built["score_rules"], (draft or {}).get("notes", [])
-        ),
+        + _others_note(stage, built["screen"], targets, built["score_rules"])
+        + (draft or {}).get("blocked", []),
         "facts_info": facts_info(built),
         "flow_sources": flows.sources_json(),
         "shared_with": shared_with(stage),

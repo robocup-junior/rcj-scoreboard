@@ -130,17 +130,45 @@
       return Math.max(260, window.innerHeight - (box.top + window.scrollY) - 12 - (bar ? bar.offsetHeight : 0));
     }
 
+    // Fit shows a tablet whole (width and height); a phone is tall and narrow, so it fits by width only
+    // and the preview box scrolls, no taller than what the window shows.
+    function sizePreview() {
+      var phone = device === "phone" && zoom === "fit";
+      preview.style.maxHeight = phone ? visibleHeight() + "px" : "";
+      preview.style.overflowY = phone ? "auto" : "";
+      preview.style.scrollbarGutter = phone ? "stable" : "";
+      preview.classList.toggle("jd-scrolls", phone);
+    }
+
     function bundleNow() { return Object.assign({}, api.data().bundle, { screen: api.doc(), page: page }); }
 
     function syncView() {
-      var b = api.data().bundle;
+      var b = api.data().bundle, top = preview.scrollTop;
+      sizePreview();
       if (!view) {
-        view = window.RCJJudge.Renderer.create(preview, { bundle: bundleNow(), mode: "design", device: device, library: api.library(), fitHeight: visibleHeight, onRender: decorate });
+        view = window.RCJJudge.Renderer.create(preview, { bundle: bundleNow(), mode: "design", device: device, library: api.library(), fitHeight: function () { return device === "phone" ? null : visibleHeight(); }, onRender: decorate });
         view.setZoom(zoom);
         shown = { page: page, device: device };
         lastBundle = b; lastDoc = api.doc(); lastRev = api.rev();
         return;
       }
+      if (shown.page !== page || shown.device !== device) top = 0; // another page or device starts at the top
+      redraw(b);
+      // A redraw replaces the frame: the box would jump to the top. Put it back, and keep the tile the
+      // keyboard just moved in view.
+      if (preview.scrollTop !== top) preview.scrollTop = top;
+      keepInView();
+    }
+
+    function keepInView() {
+      var ae = document.activeElement, box, r;
+      if (preview.scrollHeight <= preview.clientHeight || !ae || !ae.classList || !ae.classList.contains("jd-ot") || !preview.contains(ae)) return;
+      box = preview.getBoundingClientRect();
+      r = ae.getBoundingClientRect();
+      if (r.bottom < box.top + 24 || r.top > box.bottom - 24) ae.scrollIntoView({ block: "nearest" });
+    }
+
+    function redraw(b) {
       if (shown.page !== page) { view.setPage(page); shown.page = page; }
       if (shown.device !== device) { view.setDevice(device); shown.device = device; }
       if (b !== lastBundle) { lastBundle = b; lastDoc = api.doc(); lastRev = api.rev(); view.setBundle(bundleNow()); }
@@ -174,8 +202,8 @@
       var lock = t.ref[0] === "f", name = tileName(t.ref), b = t.ref[0] === "b" ? item(t.ref) : null, warn = b && b.kind !== "text" && b.kind !== "button" && !b.link && !api.library();
       return '<div class="jd-ot' + (lock ? " lock" : "") + (warn ? " warn" : "") + '" data-ref="' + esc(t.ref) + '" style="' + place(t) + '" tabindex="0" role="group" aria-label="'
         + esc(name) + (lock ? ", locked" : "") + ", column " + (t.x + 1) + ", row " + (t.y + 1) + ", " + t.w + " by " + t.h + '. Arrows move, Shift and arrows resize.">'
-        + '<span class="jd-ttag">' + (lock ? "🔒 " : "") + esc(name) + (warn ? " · Not linked" : "") + "</span>"
-        + (lock ? "" : '<button type="button" class="jd-rm" data-rm aria-label="Remove ' + esc(name) + ' from this screen">✕</button>')
+        + '<span class="jd-ttag">' + esc(name) + (warn ? " · Not linked" : "") + "</span>"
+        + (lock ? '<span class="jd-lock" aria-hidden="true">🔒</span>' : '<button type="button" class="jd-rm" data-rm aria-label="Remove ' + esc(name) + ' from this screen">✕</button>')
         + '<i class="jd-rh" data-rh></i></div>';
     }
 
@@ -514,7 +542,7 @@
         if (s) api.select({ t: s.id[0] === "g" ? "grp" : "blk", id: s.id.slice(2) });
       },
     });
-    window.addEventListener("resize", function () { if (view) view.refit(); });
+    window.addEventListener("resize", function () { if (view) { sizePreview(); view.refit(); } });
     render();
 
     return {

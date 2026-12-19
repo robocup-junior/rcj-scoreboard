@@ -117,17 +117,17 @@ class StageJudgeScreenView(TournamentLockedPostMixin, _StageMixin, TemplateView)
             )
         else:
             raise Http404
-        changed, problem, notes = designer_save.apply_template(stage, template)
+        try:
+            changed = designer_save.apply_template(stage, template)
+        except designer_save.Refused as refused:
+            messages.error(request, f"The judge screen was not changed: {refused.message}")
+            return redirect(request.path)
         messages.success(request, f"The judge screen now follows {template.name}.")
-        if problem:
-            messages.warning(request, f"The rules' score rules were not changed: {problem}")
-        elif changed:
+        if changed:
             messages.warning(
                 request,
                 "Its score actions changed the rules' score rules. Re-score the runs from the Rules page.",
             )
-        for note in notes:
-            messages.warning(request, note)
         return redirect(request.path)
 
 
@@ -160,7 +160,6 @@ class StageJudgeScreenDataView(TournamentLockedPostMixin, _StageMixin, View):
                         "saved_at": saved.saved_at,
                         "scores_changed": saved.scores_changed,
                         "tokens": saved.tokens,
-                        "notes": saved.notes,
                         "rescore": designer_save.rescore_steps(
                             rule_set,
                             clock_stage=stage if saved.clock_changed else None,
@@ -179,7 +178,7 @@ class StageJudgeScreenDataView(TournamentLockedPostMixin, _StageMixin, View):
                             "layout": draft.layout,
                             "controls": draft.controls,
                             "score_rules": draft.score_rules,
-                            "notes": draft.notes,
+                            "blocked": draft.blocked,
                         },
                     )
                 )

@@ -213,6 +213,50 @@ def test_copying_the_tablet_landscape_arrangement_gives_a_valid_phone_arrangemen
     expect(page.locator("#jd-undo")).to_be_disabled()
 
 
+def test_fit_shows_a_tablet_whole_but_a_phone_fits_by_width_and_scrolls(designer):
+    page = designer
+    measure = """() => {
+        const box = document.querySelector('#jd-preview'), dev = box.querySelector('.rj-dev');
+        return {z: Number(dev.style.getPropertyValue('--z')), room: box.clientWidth, whole: dev.getBoundingClientRect().bottom <= box.getBoundingClientRect().bottom + 1,
+                scrolls: box.scrollHeight > box.clientHeight + 1};
+    }"""
+    tablet = page.evaluate(measure)
+    assert tablet["whole"] and not tablet["scrolls"]  # the whole frame, width and height
+    page.get_by_role("button", name="Phone").click()
+    expect(page.locator('#jd-preview .rj-grid[data-device="phone"]')).to_be_visible()
+    phone = page.evaluate(measure)
+    assert phone["z"] == pytest.approx(min(1, (phone["room"] - 8) / 438), abs=0.01)  # width only
+    assert phone["scrolls"] and not phone["whole"]  # the box scrolls, no taller than the window
+
+
+def test_a_change_in_the_scrolled_phone_preview_keeps_where_it_was_scrolled(designer):
+    page = designer
+    page.get_by_role("button", name="Phone").click()
+    page.get_by_role("button", name="Copy from tablet landscape").click()
+    box = page.locator("#jd-preview")
+    box.evaluate("e => { e.scrollTop = e.scrollHeight; }")
+    placed = arrangement(page)
+    lowest = max(placed, key=lambda ref: placed[ref][1] + placed[ref][3])
+    tile(page, lowest).focus()
+    before_scroll = box.evaluate(
+        "e => e.scrollTop"
+    )  # after the focus: it may scroll the tile into view
+    assert before_scroll > 0
+    for key in (
+        "ArrowUp",
+        "ArrowLeft",
+        "ArrowRight",
+        "ArrowDown",
+        "Shift+ArrowUp",
+        "Shift+ArrowLeft",
+    ):
+        page.keyboard.press(key)  # the first one the arrangement allows
+        if arrangement(page)[lowest] != placed[lowest]:
+            break
+    assert arrangement(page)[lowest] != placed[lowest]  # the frame was drawn again
+    assert box.evaluate("e => e.scrollTop") == before_scroll
+
+
 def test_try_it_opens_the_page_full_screen_closes_with_escape_and_a_tap_works(designer):
     page = designer
     page.get_by_role("button", name="Try it").click()

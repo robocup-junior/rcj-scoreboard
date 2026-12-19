@@ -95,7 +95,7 @@ class Draft:
     layout: dict  # a read screen
     controls: dict  # clean controls
     score_rules: list | None = None  # what the flows compile to; None: they do not (yet)
-    notes: list[str] = field(default_factory=list)  # what could not be written through to others
+    blocked: list[dict] = field(default_factory=list)  # Must fix: another stage cannot take it
 
 
 def read_draft(stage, payload: dict, *, preview: bool = True) -> Draft:
@@ -124,7 +124,7 @@ def read_draft(stage, payload: dict, *, preview: bool = True) -> Draft:
     for c in layout["chips"]:
         if c["link"] and not screen.fits(None, c["link"], targets):
             raise Refused(f"The map chip “{c['label']}” cannot show that.")
-    rules, notes = None, []
+    rules, blocked = None, []
     if preview and (mine := _compile(layout, targets, strict=False)) is not None:
         rule_set = rule_set_for(stage)
         old = screen.read(screen.for_stage(stage).layout, stored)
@@ -135,8 +135,12 @@ def read_draft(stage, payload: dict, *, preview: bool = True) -> Draft:
             )
         except flow_share.TooManyRules as error:
             raise Refused(_too_many(error.count)) from error
-        rules, notes = result.rules, result.notes
-    return Draft(layout, controls, rules, notes)
+        except flow_share.SiblingCannot as error:
+            sel = f"node:{error.key}:{error.node_id}"
+            blocked = [{"level": "must", "text": error.message, "sel": sel}]
+        else:
+            rules = result.rules
+    return Draft(layout, controls, rules, blocked)
 
 
 def _too_many(count: int) -> str:
@@ -214,7 +218,6 @@ class Saved:
     tokens: dict
     rules_changed: bool = False  # a rule version changed: every stage on the rule set is affected
     clock_changed: bool = False  # only this stage's runs change
-    notes: list[str] = field(default_factory=list)  # what could not be written through to others
 
 
 @transaction.atomic
@@ -250,6 +253,8 @@ def save(stage, payload: dict) -> Saved:
         )
     except flow_share.TooManyRules as error:
         raise Refused(_too_many(error.count)) from error
+    except flow_share.SiblingCannot as error:
+        raise Refused(error.message) from error
     rules = result.rules
     clock_changed = _clock_id(rule_set, row.layout) != _clock_id(rule_set, layout)
     controls = flow_rules.mirror_when(draft.controls, rules)
@@ -273,7 +278,6 @@ def save(stage, payload: dict) -> Saved:
         tokens(row, rule_set),
         rules_changed,
         clock_changed,
-        result.notes,
     )
 
 
@@ -291,19 +295,17 @@ def _nodes(rule_set) -> dict:
 
 
 @transaction.atomic
-def apply_template(stage, template) -> tuple[bool, str, list[str]]:
+def apply_template(stage, template) -> bool:
     """Replace ``stage``'s judge screen with ``template``'s and bring the rule set's score rules and
-    the other stages' screens in line, as a Save of the new screen would: ``(a new rule version was
-    made, why the rules were not changed, what could not be written through to other stages)``. The
-    locks are a Save's (the rule set, then the stages' screens by stage id). The rules go through the
-    same checks as a Save; when the screen's flows cannot be turned into rules, or the rule set would
-    refuse the result, the screen is replaced and the rules stay."""
+    the other stages' screens in line, as a Save of the new screen would; True when that made a new
+    rule version. The locks are a Save's (the rule set, then the stages' screens by stage id).
+    Nothing changes, and :class:`Refused` says why, when the flows cannot be turned into rules, the
+    rule set would refuse the result, or another stage cannot take it."""
     rule_set = RescueRuleSet.objects.select_for_update().get(pk=rule_set_for(stage).pk)
     flow_share.lock_screens(rule_set)
     row = RescueJudgeScreen.objects.select_for_update().get(pk=screen.for_stage(stage).pk)
     old = row.layout
     screen.apply_template(row, template)
-    row.save()
     layout = rule_set.effective_layout()
     controls = layout.get("controls") or {}
     try:
@@ -318,24 +320,27 @@ def apply_template(stage, template) -> tuple[bool, str, list[str]]:
             flow_rules.compile(new, targets),
             controls,
             _old_rules(before, targets),
+            can_remove=False,  # a template's actions are not the person's to remove
         )
     except (screen.ScreenFormatError, flow_rules.FlowError) as error:
-        return False, str(error), []
+        raise Refused(str(error)) from error
     except flow_share.TooManyRules as error:
-        return False, _too_many(error.count), []
+        raise Refused(_too_many(error.count)) from error
+    except flow_share.SiblingCannot as error:
+        raise Refused(error.message) from error
     rules = result.rules
-    if flow_share.bare_rules(rules) == flow_share.bare_rules(layout.get("score_rules")):
-        flow_share.apply(result)
-        return False, "", result.notes
     if problem := rule_problem(rule_set, rules):
-        return False, problem, []
+        raise Refused(problem)
+    row.save()
     flow_share.apply(result)
+    if flow_share.bare_rules(rules) == flow_share.bare_rules(layout.get("score_rules")):
+        return False
     version = version_hash(rule_set.definition, rule_set.layout)
     rule_set.layout = layout_model.canonical(
         {**layout, "controls": flow_rules.mirror_when(controls, rules), "score_rules": rules}
     )
     rule_set.save(update_fields=["layout", "updated_at"])
-    return version_hash(rule_set.definition, rule_set.layout) != version, "", result.notes
+    return version_hash(rule_set.definition, rule_set.layout) != version
 
 
 def _clock_id(rule_set, layout: dict) -> str | None:

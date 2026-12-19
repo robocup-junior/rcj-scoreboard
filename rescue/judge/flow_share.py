@@ -160,7 +160,16 @@ class Sibling:
 class Plan:
     rules: list[dict]
     siblings: list[Sibling] = field(default_factory=list)
-    notes: list[str] = field(default_factory=list)  # what could not be written through, in words
+
+
+class SiblingCannot(Exception):
+    """Another stage cannot take a shared score change: saving it would leave that stage's screen and
+    the rule set saying different things. ``message`` names the stage and what it lacks; ``key`` and
+    ``node_id`` are the action."""
+
+    def __init__(self, message: str, key: str, node_id: str):
+        super().__init__(message)
+        self.message, self.key, self.node_id = message, key, node_id
 
 
 class TooManyRules(Exception):
@@ -233,25 +242,46 @@ def _needed_blocks(flow: dict, node_id: str) -> list[str]:
     return found
 
 
-def transfer(src: dict, dst: dict, key: str, node_id: str) -> tuple[dict | None, str]:
+def _same_block(a: dict, b: dict) -> bool:
+    """Whether two blocks are the same question: the same kind, the same label (trimmed, any case)
+    and, when ``a`` is linked, the same link. A designer gives a block an id of its own, so the
+    stages that added "the same" block do not agree on its id."""
+    return (
+        a["kind"] == b["kind"]
+        and a["label"].strip().casefold() == b["label"].strip().casefold()
+        and (a["link"] is None or a["link"] == b["link"])
+    )
+
+
+def transfer(
+    src: dict, dst: dict, key: str, node_id: str, *, can_remove: bool = True
+) -> tuple[dict | None, str]:
     """``dst`` (a read screen) with the action ``node_id`` of flow ``key`` made what it is in ``src``,
-    or ``(None, why not)``. A block the action reads that ``dst`` lacks is copied when it is a plain
-    Yes/No question (a control's), into the group it is in when ``dst`` has that group; any other
-    block missing, or a result the reader refuses, leaves ``dst`` as it is."""
+    or ``(None, why not and what to do)``. A block the action reads or changes is the block of ``dst``
+    with the same id, else the one that is the same question (:func:`_same_block`: the action then
+    names ``dst``'s own block); one ``dst`` lacks is copied when it is a plain Yes/No question (a
+    control's), into the group it is in when ``dst`` has that group; any other block missing, a group
+    missing, or a result the reader refuses, leaves ``dst`` as it is. ``can_remove``: the person can
+    remove the action to get out of it (a template's cannot)."""
     if key not in dst["flows"]:
-        return None, ""
+        label = next((g["label"] for g in src["groups"] if g["id"] == key), key) or key
+        add = f"Add that group to the stage first{', or remove the action' if can_remove else ''}."
+        return None, f"it has no group “{label}”. {add}"
     out = copy.deepcopy(dst)
     have = {b["id"] for b in out["blocks"]}
     sblocks = {b["id"]: b for b in src["blocks"]}
+    renamed: dict[str, str] = {}
     for block_id in _needed_blocks(src["flows"][key], node_id):
         if block_id in have:
             continue
         block = sblocks.get(block_id)
+        same = next((b for b in out["blocks"] if block and _same_block(block, b)), None)
+        if same:
+            renamed[block_id] = same["id"]
+            continue
         if not block or block["kind"] != "yesno" or "control" not in (block["link"] or {}):
-            return (
-                None,
-                f"lacks the block “{(block or {}).get('label') or block_id}” this action uses",
-            )
+            add = f"Add the block to that stage first{', or remove the action' if can_remove else ''}."
+            return None, f"it has no block “{(block or {}).get('label') or block_id}”. {add}"
         out["blocks"].append({**copy.deepcopy(block), "origin": "stage"})
         have.add(block_id)
         for g in src["groups"]:
@@ -260,10 +290,17 @@ def transfer(src: dict, dst: dict, key: str, node_id: str) -> tuple[dict | None,
                     if mine["id"] == g["id"]:
                         mine["members"].append(block_id)
     copy_action(src["flows"][key], out["flows"][key], node_id)
+    if renamed:  # the action names this stage's own block
+        for n in out["flows"][key]["nodes"]:
+            if n["type"] == "src" and n.get("block") in renamed:
+                n["block"] = renamed[n["block"]]
+            if n["type"] == "act" and (n.get("tgt") or "")[:2] == "b:" and n["tgt"][2:] in renamed:
+                n["tgt"] = "b:" + renamed[n["tgt"][2:]]
     try:
         return screen.read(out), ""
     except screen.ScreenFormatError as error:
-        return None, f"would be unreadable with it ({error})"
+        fix = "Fix it first, or remove the action." if can_remove else "Fix it on that stage first."
+        return None, f"its screen would not be readable with it ({error}). {fix}"
 
 
 def adopt_shared(stage, row) -> None:
@@ -314,6 +351,8 @@ def plan(
     mine: list[dict],
     controls: dict,
     old_rules: list[dict] | None = None,
+    *,
+    can_remove: bool = True,
 ) -> Plan:
     """What saving ``new`` (a read screen, linked) as ``stage``'s makes of the rule set's score rules
     and of the other stages' screens; only the score actions this save changed (against ``old``, the
@@ -321,7 +360,8 @@ def plan(
     back. ``mine``: the rules ``new``'s flows compile to; ``old_rules``: what ``old`` compiles to (rules
     of the rule set no flow has made yet, the starter's, that it makes are its from now on);
     ``controls``: the rule set's questions as they are now (a screen older than version 3 gets its
-    flows from their rules). Raises :class:`TooManyRules`."""
+    flows from their rules). Raises :class:`TooManyRules`, and :class:`SiblingCannot` when another stage cannot take a change
+    (``can_remove``: see :func:`transfer`)."""
     if len(mine) > score_rules.MAX_RULES:
         raise TooManyRules(len(mine))
     siblings = _siblings(stage, rule_set, controls)
@@ -347,7 +387,6 @@ def plan(
     for rule in mine:
         if where := flow_checks._where(new, rule["id"]):
             made.setdefault(where, []).append(rule)
-    notes: list[str] = []
     for ident in now:
         key, node_id = ident
         if (
@@ -369,16 +408,19 @@ def plan(
             raise TooManyRules(len(entries))
         for sib in siblings:
             flow = sib.layout["flows"].get(key)
-            if flow is None or (
+            if flow is not None and (
                 any(n["id"] == node_id for n in flow["nodes"])
                 and same_action(new["flows"][key], flow, node_id)
             ):
                 continue
-            changed, why = transfer(new, sib.layout, key, node_id)
+            changed, why = transfer(new, sib.layout, key, node_id, can_remove=can_remove)
             if changed is None:
-                notes.append(f"{_label(sib.stage)} {why}: not copied.")
-            else:
-                sib.layout, sib.changed = changed, True
+                raise SiblingCannot(
+                    f"Stage “{_label(sib.stage)}” cannot take this score action: {why}",
+                    key,
+                    node_id,
+                )
+            sib.layout, sib.changed = changed, True
     for key, node_id in was.keys() - now.keys():  # deleted in this stage's draft: gone for all
         entries = [e for e in entries if not owns(e[0]["id"], key, node_id)]
         for sib in siblings:
@@ -388,15 +430,18 @@ def plan(
                 remove_action(candidate["flows"][key], node_id)
                 try:
                     sib.layout, sib.changed = screen.read(candidate), True
-                except screen.ScreenFormatError:
-                    notes.append(
-                        f"{_label(sib.stage)} would not be readable without it: not removed."
-                    )
+                except screen.ScreenFormatError as error:
+                    raise SiblingCannot(
+                        f"Stage “{_label(sib.stage)}” cannot lose this score action: its screen "
+                        f"would not be readable without it ({error}). Fix it first.",
+                        key,
+                        node_id,
+                    ) from error
     held = set(now) | {i for s in siblings for i in score_acts(s.layout)}
     rules = [r for r, where in entries if where is None or where in held]
     if len(rules) > score_rules.MAX_RULES:
         raise TooManyRules(len(rules))
-    return Plan(rules, siblings, notes)
+    return Plan(rules, siblings)
 
 
 def apply(result: Plan) -> None:
