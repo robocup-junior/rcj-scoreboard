@@ -480,6 +480,7 @@ ROOT = {
     "healthz": R_NONE,
     "metrics": R_NONE,
     "core:home": R_NONE,
+    "core:whats_new": R_NONE,
     "accounts:login": R_NONE,
     "accounts:login_sent": R_NONE,
     "accounts:verify": R_NONE,
