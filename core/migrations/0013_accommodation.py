@@ -6,6 +6,7 @@ import django.db.models.deletion
 from django.conf import settings
 from django.db import migrations, models
 
+from . import _archive_guards
 from ._delete_actions import set_delete_actions
 
 
@@ -38,6 +39,7 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        migrations.RunPython(_archive_guards.suspend, _archive_guards.restore),
         migrations.AddField(
             model_name='role',
             name='beds_loc_only',
@@ -145,5 +147,6 @@ class Migration(migrations.Migration):
             model_name='accommodationblock',
             constraint=models.UniqueConstraint(fields=('tournament', 'name'), name='core_accommodationblock_name_uniq', violation_error_message='There is already a block with that name.'),
         ),
+        migrations.RunPython(_archive_guards.restore, _archive_guards.suspend),
         migrations.RunPython(forwards, backwards),
     ]
