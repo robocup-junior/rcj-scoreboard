@@ -156,6 +156,15 @@ def test_a_graph_with_any_field_of_the_wrong_type_is_refused_or_read_without_rai
     assert seen > 100 and refused > 100
 
 
+def test_the_editor_sweep_forges_more_than_100_graphs():
+    """The shards' floor, whatever SHARDS is, as in the single test they replaced: more than 100
+    forgeries in all, counted without copying the seed."""
+    pairs = sum(1 for _ in _field_paths(_seed(), one_per_type=True)) * len(SWEEP)
+    assert pairs > 100, (
+        f"the editor sweep forges only {pairs} graphs across all shards, not over 100"
+    )
+
+
 SHARDS = 32
 
 
