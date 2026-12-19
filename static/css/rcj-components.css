@@ -301,6 +301,9 @@ main .table:has(.pl-pop-panel:not([hidden]):not([popover])) { overflow: visible;
 .fbar-row .pl-pop-btn { font-size: 13px; line-height: 1.5; padding: 4px 8px; }  /* the League picker is as tall as the other controls */
 .fbar-row .btn:not(.pl-pop-btn) { font-size: 13px; line-height: 1.5; padding: 4px 10px; }  /* a button next to an input is the input's height */
 .fbar-row .set { border-color: var(--accent); background-color: var(--accent-soft); font-weight: 600; }
+/* A switch under its .fbar-label (the dashboard's "Show tournament-wide to-dos"), as tall as the other controls. */
+.fbar-row .fbar-switch .form-check { margin: 0; min-height: 0; padding-top: 4px; padding-bottom: 4px; }
+.fbar-row .fbar-switch .form-check-label { font-size: 13px; text-transform: none; letter-spacing: 0; color: var(--ink); display: inline; margin: 0; }
 .fbar-count { margin-left: auto; font-size: 12px; color: var(--mute); align-self: center; }
 .fbar-actions { display: flex; gap: 6px; align-self: end; }  /* the page's own buttons (Table/Grid, Add person …), after the count, level with the inputs */
 .fbar-row { position: relative; }  /* the menu below anchors to the bar, so it stays inside the screen at every width */
