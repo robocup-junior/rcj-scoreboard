@@ -44,6 +44,10 @@ EXEMPT_DATA_MIGRATIONS = {
         "dates the enquiries assigned before it to the migration in the new assigned_at, which "
         "no page shows"
     ),
+    "core/migrations/0014_artwork_files.py": (
+        "moves badge and standings artwork from database columns into files with the same bytes; "
+        "what a host sees does not change"
+    ),
 }
 
 
