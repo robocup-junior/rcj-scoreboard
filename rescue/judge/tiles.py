@@ -12,6 +12,10 @@ from __future__ import annotations
 COLS = 12
 #: Rows of the grid per device.
 ROWS = {"land": 12, "port": 18, "phone": 28}
+#: Rows of the Review page's scoring zone, one device screen (D134): what the judge sees above the fold
+#: with the page's header and the Next button. A phone may scroll, so it keeps the full height. The
+#: signing section below the fold is not a tile and is not placed.
+REVIEW_ROWS = {"land": 8, "port": 14, "phone": 28}
 DEVICES = tuple(ROWS)
 PAGES = ("start", "scoring", "review")
 DEVICE_NAMES = {"land": "Tablet landscape", "port": "Tablet portrait", "phone": "Phone"}
@@ -70,10 +74,10 @@ FIXED = {
     "rv_list": {
         "page": "review",
         "name": "What was scored",
-        "why": "Lists what was entered, in the order of the Scoring page, each group with an Edit button.",
+        "why": "Lists what was entered, in the order of the Scoring page, each group with an Edit button. It lists in columns where it is wide and scrolls inside itself when a map holds more than fits.",
         "min": [4, 5],
         "max": [12, 12],
-        "def": [7, 11],
+        "def": [8, 8],
     },
     "rv_score": {
         "page": "review",
@@ -81,15 +85,7 @@ FIXED = {
         "why": "The server's number and its breakdown, shown to the judge before anyone signs.",
         "min": [4, 4],
         "max": [12, 8],
-        "def": [5, 6],
-    },
-    "rv_sign": {
-        "page": "review",
-        "name": "Signing",
-        "why": "Judge and captain both sign (rule 8.1.3). Signing cannot be removed from the flow.",
-        "min": [4, 3],
-        "max": [12, 6],
-        "def": [5, 5],
+        "def": [4, 8],
     },
 }
 
@@ -102,6 +98,11 @@ KINDS = {
     "text": {"min": [2, 1], "max": [12, 3], "def": [4, 1]},
     "button": {"min": [2, 1], "max": [12, 2], "def": [3, 1]},
 }
+
+
+def rows_of(page: str, device: str) -> int:
+    """The rows of the grid of ``page`` on ``device``."""
+    return (REVIEW_ROWS if page == "review" else ROWS)[device]
 
 
 def fixed_of(page: str) -> list[str]:
@@ -140,7 +141,7 @@ def limits(
 def bundle_part() -> dict:
     """What the browser reads as ``bundle["tiles"]``."""
     return {
-        "grid": {"cols": COLS, "rows": dict(ROWS)},
+        "grid": {"cols": COLS, "rows": dict(ROWS), "review_rows": dict(REVIEW_ROWS)},
         "fixed": FIXED,
         "kinds": KINDS,
     }
@@ -211,7 +212,7 @@ def _check_arrangement(tiles, page, device, where, by_id, grouped, blocks, group
             return f"The {where} places “{ref}”, which does not exist."
         if t["x"] < 0 or t["y"] < 0 or t["w"] < 1 or t["h"] < 1:
             return f"The tile “{ref}” of the {where} is outside the grid."
-        if t["x"] + t["w"] > COLS or t["y"] + t["h"] > ROWS[device]:
+        if t["x"] + t["w"] > COLS or t["y"] + t["h"] > rows_of(page, device):
             return f"The tile “{ref}” of the {where} is outside the grid."
         lim = limits(ref, blocks, groups, repeats)
         if not sizes:  # the shape only: what a tile may measure depends on the Run flow

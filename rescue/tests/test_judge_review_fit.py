@@ -1,0 +1,46 @@
+"""The Review page's scoring zone is one screen (D134): what the list holds depends on the stage's
+maps, so the designer measures the Review arrangement against each map."""
+
+import pytest
+
+from rescue.judge import review_fit, screen
+from rescue.tests.factories import RescueMapFactory
+from rescue.tests.judge_designer_helpers import opened, post_json, save_body, tile
+from rescue.tests.views_helpers import _map_with_two_checkpoints, _run_stage
+
+pytestmark = pytest.mark.django_db
+
+
+def _review_checks(client, stage, **land_list):
+    body = save_body(opened(client, stage))
+    tile(body, "f:rv_list", page="review").update(land_list)
+    preview = post_json(client, stage, {**body, "action": "preview"}).json()
+    return body, [c for c in preview["checks"] if c["sel"] == "tile:f:rv_list"]
+
+
+def test_a_review_list_too_short_for_a_map_is_a_must_fix_that_names_the_map_and_blocks_save(client):
+    stage = _run_stage()
+    RescueMapFactory(stage=stage, name="CMS Final", definition=_map_with_two_checkpoints())
+
+    _, found = _review_checks(client, stage)
+    assert found == []  # the bundled arrangement holds a 3-stretch map
+
+    body, found = _review_checks(client, stage, w=4, h=5)  # the least a list tile may be
+    assert [c["level"] for c in found] == ["must"]
+    assert "Too tall for map “CMS Final” (3 stretches)" in found[0]["text"]
+    refused = post_json(client, stage, body)
+    assert refused.status_code == 400 and "Too tall for map “CMS Final”" in refused.json()["error"]
+
+
+def test_a_map_no_tile_could_hold_is_a_note_because_the_list_scrolls_inside_its_tile(client):
+    stage = _run_stage()
+    design = opened(client, stage)
+    layout = design["bundle"]["screen"]
+    targets = screen.targets_for(stage)
+    many = {"name": "Finals 2", "stretches": 8, "map_rows": 20}
+
+    found = review_fit.checks(layout, targets, [many])
+    assert [c["level"] for c in found] == ["note"]
+    assert (
+        "Map “Finals 2” (8 stretches)" in found[0]["text"] and "scrolls inside" in found[0]["text"]
+    )

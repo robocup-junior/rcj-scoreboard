@@ -136,7 +136,9 @@
     let tiles = arr.tiles;
     if (ctx.mode !== "design") tiles = compact(ctx, ctx.device === "phone" ? dockRunControls(tiles) : tiles);
     const used = tiles.reduce((n, t) => Math.max(n, t.y + t.h), 0);
-    const rows = ctx.design ? ((ctx.b.tiles || {}).grid || { rows: { land: 12, port: 18, phone: 28 } }).rows[ctx.device] : used;
+    const grid = (ctx.b.tiles || {}).grid || { rows: { land: 12, port: 18, phone: 28 }, review_rows: { land: 8, port: 14, phone: 28 } };
+    // the Review page's scoring zone is one device screen (D134), its own number of rows
+    const rows = ctx.design ? (ctx.page === "review" ? grid.review_rows : grid.rows)[ctx.device] : used;
     return `<div class="rj-grid" data-page="${ctx.page}" data-device="${ctx.device}"${stacked ? ` data-stacked="1"` : ""} style="--cols:12;--rows:${rows};--rh:${ROW}px">${tiles.map((t) => tileHtml(ctx, t)).join("")}</div>`;
   }
 
@@ -248,6 +250,15 @@
       stage.style.height = `${dev.offsetHeight * z + 28}px`;
     }
 
+    // Next: sign scrolls to the signing section (or the way back); focus follows so a keyboard user lands in it.
+    function scrollZone(sel) {
+      const zone = rootEl.querySelector(sel);
+      if (!zone) return;
+      const calm = root.matchMedia && root.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      zone.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
+      zone.focus({ preventScroll: true });
+    }
+
     function onClick(e) {
       if (mode === "design") return;
       const n = e.target.closest("[data-a]");
@@ -257,6 +268,7 @@
         return;
       }
       if (n.disabled) return;
+      if (n.dataset.a === "sign-next" || n.dataset.a === "sign-prev") { scrollZone(n.dataset.a === "sign-next" ? ".rj-zone-sign" : ".rj-zone-score"); return; }
       if (state.selected_row && n.dataset.a !== "tile" && !n.closest(".rj-tilepop")) dispatch({ type: "select-tile", id: "" });
       const { a, ...data } = n.dataset;
       dispatch({ type: a, ...data });

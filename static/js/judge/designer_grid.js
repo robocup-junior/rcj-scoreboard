@@ -29,7 +29,7 @@
 
     function info() { return api.data().bundle.tiles; }
     function arr() { return L.arrangement(api.doc(), page, device); }
-    function rows() { return info().grid.rows[device]; }
+    function rows() { return (page === "review" ? info().grid.review_rows : info().grid.rows)[device]; }
     function readonly() { return api.readonly(); }
 
     function item(ref) {

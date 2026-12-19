@@ -170,19 +170,16 @@
           },
           "review": {
             "land": [
-              {"ref": "f:rv_list", "x": 0, "y": 0, "w": 7, "h": 11},
-              {"ref": "f:rv_score", "x": 7, "y": 0, "w": 5, "h": 6},
-              {"ref": "f:rv_sign", "x": 7, "y": 6, "w": 5, "h": 5}
+              {"ref": "f:rv_list", "x": 0, "y": 0, "w": 8, "h": 8},
+              {"ref": "f:rv_score", "x": 8, "y": 0, "w": 4, "h": 8}
             ],
             "port": [
-              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 6},
-              {"ref": "f:rv_list", "x": 0, "y": 6, "w": 12, "h": 7},
-              {"ref": "f:rv_sign", "x": 0, "y": 13, "w": 12, "h": 5}
+              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 5},
+              {"ref": "f:rv_list", "x": 0, "y": 5, "w": 12, "h": 9}
             ],
             "phone": [
               {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 6},
-              {"ref": "f:rv_list", "x": 0, "y": 6, "w": 12, "h": 10},
-              {"ref": "f:rv_sign", "x": 0, "y": 16, "w": 12, "h": 5}
+              {"ref": "f:rv_list", "x": 0, "y": 6, "w": 12, "h": 10}
             ]
           }
         }
@@ -356,19 +353,16 @@
           },
           "review": {
             "land": [
-              {"ref": "f:rv_list", "x": 0, "y": 0, "w": 7, "h": 11},
-              {"ref": "f:rv_score", "x": 7, "y": 0, "w": 5, "h": 6},
-              {"ref": "f:rv_sign", "x": 7, "y": 6, "w": 5, "h": 5}
+              {"ref": "f:rv_list", "x": 0, "y": 0, "w": 8, "h": 8},
+              {"ref": "f:rv_score", "x": 8, "y": 0, "w": 4, "h": 8}
             ],
             "port": [
-              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 6},
-              {"ref": "f:rv_list", "x": 0, "y": 6, "w": 12, "h": 7},
-              {"ref": "f:rv_sign", "x": 0, "y": 13, "w": 12, "h": 5}
+              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 5},
+              {"ref": "f:rv_list", "x": 0, "y": 5, "w": 12, "h": 9}
             ],
             "phone": [
               {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 6},
-              {"ref": "f:rv_list", "x": 0, "y": 6, "w": 12, "h": 10},
-              {"ref": "f:rv_sign", "x": 0, "y": 16, "w": 12, "h": 5}
+              {"ref": "f:rv_list", "x": 0, "y": 6, "w": 12, "h": 10}
             ]
           }
         }
@@ -546,19 +540,16 @@
           },
           "review": {
             "land": [
-              {"ref": "f:rv_list", "x": 0, "y": 0, "w": 7, "h": 11},
-              {"ref": "f:rv_score", "x": 7, "y": 0, "w": 5, "h": 6},
-              {"ref": "f:rv_sign", "x": 7, "y": 6, "w": 5, "h": 5}
+              {"ref": "f:rv_list", "x": 0, "y": 0, "w": 8, "h": 8},
+              {"ref": "f:rv_score", "x": 8, "y": 0, "w": 4, "h": 8}
             ],
             "port": [
-              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 6},
-              {"ref": "f:rv_list", "x": 0, "y": 6, "w": 12, "h": 7},
-              {"ref": "f:rv_sign", "x": 0, "y": 13, "w": 12, "h": 5}
+              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 5},
+              {"ref": "f:rv_list", "x": 0, "y": 5, "w": 12, "h": 9}
             ],
             "phone": [
               {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 6},
-              {"ref": "f:rv_list", "x": 0, "y": 6, "w": 12, "h": 10},
-              {"ref": "f:rv_sign", "x": 0, "y": 16, "w": 12, "h": 5}
+              {"ref": "f:rv_list", "x": 0, "y": 6, "w": 12, "h": 10}
             ]
           }
         }
@@ -731,19 +722,16 @@
           },
           "review": {
             "land": [
-              {"ref": "f:rv_list", "x": 0, "y": 0, "w": 7, "h": 11},
-              {"ref": "f:rv_score", "x": 7, "y": 0, "w": 5, "h": 6},
-              {"ref": "f:rv_sign", "x": 7, "y": 6, "w": 5, "h": 5}
+              {"ref": "f:rv_list", "x": 0, "y": 0, "w": 8, "h": 8},
+              {"ref": "f:rv_score", "x": 8, "y": 0, "w": 4, "h": 8}
             ],
             "port": [
-              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 6},
-              {"ref": "f:rv_list", "x": 0, "y": 6, "w": 12, "h": 7},
-              {"ref": "f:rv_sign", "x": 0, "y": 13, "w": 12, "h": 5}
+              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 5},
+              {"ref": "f:rv_list", "x": 0, "y": 5, "w": 12, "h": 9}
             ],
             "phone": [
               {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 6},
-              {"ref": "f:rv_list", "x": 0, "y": 6, "w": 12, "h": 10},
-              {"ref": "f:rv_sign", "x": 0, "y": 16, "w": 12, "h": 5}
+              {"ref": "f:rv_list", "x": 0, "y": 6, "w": 12, "h": 10}
             ]
           }
         }

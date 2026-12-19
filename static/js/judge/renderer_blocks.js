@@ -81,7 +81,7 @@
         return `<li><span><b>${i + 1}.</b> ${esc(word)}</span>${btn(ctx, "Remove", { a: "el", id: el.id, op: `remove:${i}`, round: "" }, "rj-secondary", { aria: `Remove ${word} ${i + 1}`, disabled: !linked })}</li>`;
       })
       .join("");
-    return `${lab}<div class="rj-plus">${buttons}</div><ol class="rj-list">${items || `<li class="rj-note">None yet.</li>`}</ol>`;
+    return `<div class="rj-ask"><div class="rj-label">${esc(el.label)}</div><div class="rj-plus">${buttons}</div></div><ol class="rj-list">${items || `<li class="rj-note">None yet.</li>`}</ol>`;
   }
 
   function counterBody(ctx, el, r, linked) {
@@ -91,14 +91,15 @@
     const bounds = ctx.design ? { min: 0, max: null } : M.bounds(b, el, r);
     const step = (shown, bnd, on) => U.stepper(ctx, el.label, shown, bnd, (op) => act(el, r, op), on);
     const clear = () => btn(ctx, "Clear the answer", { a: "clear-answer", id: fx.by, round: r.id }, "rj-link rj-secondary");
-    const lab = `<div class="rj-label">${esc(el.label)}</div>`;
+    // The label and the − n + share one row; a note goes under it.
+    const line = (shown, bnd, on) => `<div class="rj-ask"><div class="rj-label">${esc(el.label)}</div>${step(shown, bnd, on)}</div>`;
     if (fx && fx.set != null) {
-      return `${lab}${step(fx.set, bounds, false)}<div class="rj-note">Set to ${fx.set} because the checkpoint was not reached. Switch back to Yes or clear it to change. ${clear()}</div>`;
+      return `${line(fx.set, bounds, false)}<div class="rj-note">Set to ${fx.set} because the checkpoint was not reached. Switch back to Yes or clear it to change. ${clear()}</div>`;
     }
     if (fx && fx.atLeast != null) {
       const shown = M.resolveEntry({ ...fx, set: null }, n, bounds);
       const floor = shown <= fx.atLeast;
-      return `${lab}${step(shown, { min: floor ? shown : bounds.min, max: bounds.max }, linked)}<div class="rj-note">${floor ? `At least ${fx.atLeast} because the checkpoint was not reached.` : `${shown} is more than the ${fx.atLeast} the checkpoint answer asks for.`} ${clear()}</div>`;
+      return `${line(shown, { min: floor ? shown : bounds.min, max: bounds.max }, linked)}<div class="rj-note">${floor ? `At least ${fx.atLeast} because the checkpoint was not reached.` : `${shown} is more than the ${fx.atLeast} the checkpoint answer asks for.`} ${clear()}</div>`;
     }
     // Closed by an answer and nothing raises or sets the number: it is final. (A No also closes the stretch, but
     // the at-least rule above says what it scores.)
@@ -106,10 +107,10 @@
       // The note says what closed the stretch: the answer of the control the advance listened to.
       const how = fx.by ? M.controlValue(ctx.s, fx.by, M.controlRow(b, fx.by, r)) : undefined;
       const word = how === true ? "Final: the checkpoint was reached" : how === false ? "Stretch closed: the checkpoint was not reached" : "Stretch closed";
-      return `${lab}${step(n, bounds, false)}<div class="rj-note">${word}. Clear the answer to change it. ${clear()}</div>`;
+      return `${line(n, bounds, false)}<div class="rj-note">${word}. Clear the answer to change it. ${clear()}</div>`;
     }
     const plus = fx && fx.add ? `<div class="rj-note">+${fx.add} from the checkpoint answer</div>` : "";
-    return `${lab}${step(n, bounds, linked)}${plus}`;
+    return `${line(n, bounds, linked)}${plus}`;
   }
 
   // The body of one block for stretch `r` (the current one unless the caller says otherwise).
@@ -180,7 +181,7 @@
     const tiles = cur.count != null ? `${cur.count} tile${cur.count === 1 ? "" : "s"}` : "";
     const where = M.isLastRound(b, cur) ? "from the last checkpoint" : `to checkpoint ${n + 1}`;
     const zone = cur.zone ? pill("holds the evacuation zone", "ok") : "";
-    return `<div class="rj-nav"><h3 class="rj-gh">${esc(g.label)} ${n + 1} of ${all.length}${ctx.design ? " " + pill("Scoring", "accent") : ""}</h3><div class="rj-navrow"><div class="rj-rounds" role="list" aria-label="Stretches">${dots}</div></div><div class="rj-note">${tiles ? `${tiles} ` : ""}${where} ${zone}</div>${stuck ? `<div class="rj-banner is-bad">The run ended in a stretch. Press End of run.</div>` : ""}</div>`;
+    return `<div class="rj-nav"><div class="rj-navrow"><h3 class="rj-gh">${esc(g.label)} ${n + 1} of ${all.length}${ctx.design ? " " + pill("Scoring", "accent") : ""}</h3><div class="rj-rounds" role="list" aria-label="Stretches">${dots}</div></div><div class="rj-note">${tiles ? `${tiles} ` : ""}${where} ${zone}</div>${stuck ? `<div class="rj-banner is-bad">The run ended in a stretch. Press End of run.</div>` : ""}</div>`;
   }
 
   // --- tile bodies --------------------------------------------------------------------------------
@@ -205,7 +206,8 @@
     if (!g) return "";
     const repeat = F.repeatOf(b, g);
     const r = repeat === "tile" ? (tile ? { id: tile, tile: true } : null) : M.round(b, s);
-    let head = `<h3 class="rj-gh">${esc(g.label)}</h3>`;
+    // A group of one block needs no heading of its own: the block's label says it. (A stretch group keeps its nav.)
+    let head = g.members.length === 1 ? "" : `<h3 class="rj-gh">${esc(g.label)}</h3>`;
     if (repeat === "stretch") head = stretchNav(ctx, g);
     const switched = shownId !== id
       ? `<div class="rj-banner rj-switched" role="status">Switched ${tile && ((s.flow || {}).switched || {})[F.switchKey(id, tile)] != null ? "this tile" : "the run"} to ${esc(g.label)} · ${btn(ctx, "Back", { a: "unswitch", slot: id, tile: tile || "" }, "rj-link rj-secondary", { aria: `Back to ${(M.group(b, id) || {}).label || id}` })}</div>`

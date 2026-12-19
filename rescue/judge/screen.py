@@ -254,6 +254,8 @@ def read(data, controls: dict | None = None) -> dict:
     if found := flows.problem(data.get("flows"), group_ids):
         raise ScreenFormatError(found)
     blocks, groups = data.get("blocks", []), data.get("groups", [])
+    if isinstance(data.get("layouts"), dict):
+        data = {**data, "layouts": layouts.repair_review(data["layouts"])}
     if found := tiles.problem(data.get("layouts", {}), blocks, groups, sizes=False):
         raise ScreenFormatError(found)
     doc = canonical(data)

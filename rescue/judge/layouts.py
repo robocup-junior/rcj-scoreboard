@@ -29,9 +29,9 @@ ANCHORS = {
         "phone": [("sc_clock", 0, 0, 12, 2), ("sc_map", 0, 2, 12, 6), ("sc_runctl", 0, 8, 12, 3)],
     },
     "review": {
-        "land": [("rv_list", 0, 0, 7, 11), ("rv_score", 7, 0, 5, 6), ("rv_sign", 7, 6, 5, 5)],
-        "port": [("rv_score", 0, 0, 12, 6), ("rv_list", 0, 6, 12, 7), ("rv_sign", 0, 13, 12, 5)],
-        "phone": [("rv_score", 0, 0, 12, 6), ("rv_list", 0, 6, 12, 10), ("rv_sign", 0, 16, 12, 5)],
+        "land": [("rv_list", 0, 0, 8, 8), ("rv_score", 8, 0, 4, 8)],
+        "port": [("rv_score", 0, 0, 12, 5), ("rv_list", 0, 5, 12, 9)],
+        "phone": [("rv_score", 0, 0, 12, 6), ("rv_list", 0, 6, 12, 10)],
     },
 }
 #: How wide a block or group tile starts per device (None: its default width).
@@ -63,7 +63,7 @@ def default_layouts(doc: dict, pages: dict[str, list[str]] | None = None) -> dic
     for page in tiles.PAGES:
         out[page] = {}
         for device in tiles.DEVICES:
-            rows = tiles.ROWS[device]
+            rows = tiles.rows_of(page, device)
             placed = [
                 {"ref": f"f:{ident}", "x": x, "y": y, "w": w, "h": h}
                 for ident, x, y, w, h in ANCHORS[page][device]
@@ -79,3 +79,31 @@ def default_layouts(doc: dict, pages: dict[str, list[str]] | None = None) -> dic
                     placed.append({"ref": ref, **spot})
             out[page][device] = placed
     return out
+
+
+def repair_review(layouts: dict) -> dict:
+    """``layouts`` with the Review page made to fit one screen (D134): the signing tile that used to be
+    placed is dropped, and a device arrangement that reaches below the zone is replaced by the default
+    (what an organizer placed before the zone existed). Works on a copy; other pages stay."""
+    review = layouts.get("review")
+    if not isinstance(review, dict):
+        return layouts
+    fixed = {}
+    for device, arrangement in review.items():
+        if not isinstance(arrangement, list):
+            return layouts  # malformed: the check says so
+        kept = [t for t in arrangement if not (isinstance(t, dict) and t.get("ref") == "f:rv_sign")]
+        low = any(
+            isinstance(t, dict)
+            and isinstance(t.get("y"), int)
+            and isinstance(t.get("h"), int)
+            and t["y"] + t["h"] > tiles.REVIEW_ROWS.get(device, 0)
+            for t in kept
+        )
+        if low:
+            kept = [
+                {"ref": f"f:{ident}", "x": x, "y": y, "w": w, "h": h}
+                for ident, x, y, w, h in ANCHORS["review"][device]
+            ]
+        fixed[device] = kept
+    return {**layouts, "review": fixed}

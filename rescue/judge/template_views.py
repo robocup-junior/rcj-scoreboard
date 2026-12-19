@@ -30,7 +30,7 @@ from core.web.saved_filters import (
     multi_cleaner,
     resolve_filters,
 )
-from rescue.judge import designer_state, flow_checks, flows, screen
+from rescue.judge import designer_state, flow_checks, flows, review_fit, screen
 from rescue.judge.designer_save import Refused
 from rescue.judge.designer_views import json_body
 from rescue.judge.models import RescueJudgeScreenTemplate
@@ -350,9 +350,13 @@ class LibraryDataView(SiteAdminRequiredMixin, View):
 
     def save(self, row, form, layout: dict, cleared: int):
         league = form.cleaned_data["league_type"]
+        rules = rules_for(row, form.data)
         must = designer_state.label_checks(layout) + flow_checks.flow_checks(
             layout, league=league, linked=False
         )
+        if rules is not None:
+            targets = screen.Targets.of(rules.definition, rules.effective_layout())
+            must += review_fit.checks(screen.link(layout, targets), targets, [])
         if problem := next((c for c in must if c["level"] == "must"), None):
             raise Refused(problem["text"] + " Fix it before saving.")
         if _score_actions(layout, rules_for(row, form.data)) != _score_actions(

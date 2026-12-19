@@ -2,7 +2,11 @@
  * The Review and sign page: what was scored in the Scoring page's order with Edit per group, the
  * server's number and its breakdown, the judge's signature, the captain's full-screen step and
  * Submit (spec D13, D115). Registers RCJJudge.pages.review and the fixed tiles "f:rv_list" (what was
- * scored), "f:rv_score" and "f:rv_sign"; renderer.js draws the grid and routes the taps.
+ * scored) and "f:rv_score"; renderer.js draws the grid and routes the taps.
+ *
+ * The page has two zones (D134): the scoring zone (the grid, one device screen with no scrolling, then a
+ * sticky "Next: sign" button) and the signing section under its fold. Signing is not a tile. A list
+ * that holds more than its tile goes tight (smaller rows) and then scrolls inside itself.
  *
  * State it reads: state.score ({value, pending}), state.result (the preview: {breakdown}),
  * state.signatures ({judge, captain}, as the server gives them), state.ui (edit groups, the
@@ -38,19 +42,19 @@
     switch (el.kind) {
       case "counter": {
         const fx = M.controlEffect(b, s, el, r);
-        if (fx && fx.set != null) return `${fx.set} (set by the checkpoint answer)`;
+        if (fx && fx.set != null) return `${fx.set} · set by the checkpoint`;
         if (fx && fx.atLeast != null) {
           const shown = Math.max(v + fx.add, fx.atLeast);
-          return shown > v + fx.add ? `${shown} (at least ${fx.atLeast}, from the checkpoint answer)` : String(shown);
+          return shown > v + fx.add ? `${shown} · at least ${fx.atLeast}` : String(shown);
         }
-        return fx && fx.add ? `${v} + ${fx.add} (from the checkpoint answer)` : String(v);
+        return fx && fx.add ? `${v} + ${fx.add}` : String(v);
       }
       case "checkbox": return v === true ? "✓ Yes" : "✕ No";
       case "yesno": {
         if (v === undefined) return "Not answered";
         const ender = M.closesLater(b);
         const how = ender && v === false && r ? M.controlValue(s, ender, M.controlRow(b, ender, r)) : undefined;
-        return v === true ? "✓ Yes" : `✕ No${how === true ? " · the run ended here" : how === false ? " · robot moved on" : ""}`;
+        return v === true ? "✓ Yes" : `✕ No${how === true ? " · run ended" : how === false ? " · moved on" : ""}`;
       }
       case "list": return v.length ? v.map((row) => M.optionLabel(b, el, row[M.listChoice(b, el).key])).join(", ") : "None";
       default: return "";
@@ -66,10 +70,11 @@
   const badge = (on) => (on ? `<span class="rj-corr">Corrected in review</span>` : "");
 
   // One group (a card with Edit): `items` is html; `edit` the group's id for the Edit button.
+  // A card with one line of content (a block with one entry, the Time) is one line: title, value, Edit.
   function group(ctx, id, title, items, can) {
     const open = !!can && !!(ctx.s.ui && ctx.s.ui.edit && ctx.s.ui.edit[id]);
     const btn = ctx.design ? ctx.btn(ctx, "Edit", {}, "rj-secondary") : ctx.btn(ctx, open ? "✓ Done" : "Edit", { a: "edit", id }, "rj-secondary", { disabled: !can });
-    return { html: `<div class="rj-card rj-grp"><h3><span>${ctx.esc(title)}</span>${btn}</h3>${items(open)}</div>` };
+    return { html: `<div class="rj-card rj-grp${id.startsWith("blk:") ? " rj-blk" : ""}"><h3><span>${ctx.esc(title)}</span>${btn}</h3>${items(open)}</div>` };
   }
 
   function mapGroup(ctx) {
@@ -106,7 +111,7 @@
         const name = `${el.label}${r ? ` · stretch ${M.roundNumber(b, r)}` : ""}`;
         const mark = badge(!ctx.design && corrected(ctx, M.elementPath(b, el, r)));
         if (open && !ctx.design) return `<div class="rj-item"><span class="rj-item-t"><b>${ctx.esc(name)}</b> ${mark}</span></div><div class="rj-el">${J.blocks.elementBody(c2, el, r)}</div>`;
-        return `<div class="rj-item"><span class="rj-item-t">${ctx.esc(name)} ${mark}</span><b>${ctx.esc(valueText(c2, el, r))}</b></div>`;
+        return `<div class="rj-item"><span class="rj-item-t"><span class="rj-nm">${ctx.esc(name)}</span> ${mark}</span><b>${ctx.esc(valueText(c2, el, r))}</b></div>`;
       }).join("");
     }).join("");
   }
@@ -169,7 +174,7 @@
     // the build-up to the total comes last; the earlier steps of the rules are one click away
     const table = !rows.length ? "" : rows.length > 6 ? `${lines(rows.slice(-6))}<details class="rj-steps"><summary>Every step of the rules (${rows.length})</summary>${lines(rows)}</details>` : lines(rows);
     const head = sc.error ? "The server could not check this score" : sc.pending ? "Checking with the server…" : "Checked by the server ✓";
-    return `<div class="rj-card"><div class="rj-k">${head}</div><div class="rj-big${sc.pending ? " is-pending" : ""}" role="status" aria-live="polite" aria-busy="${!!sc.pending}" data-score>${ctx.esc(value)}</div><div class="rj-k">points</div>${scoreFailed(ctx, sc)}${table}</div>`;
+    return `<div class="rj-card rj-scorecard"><div class="rj-scorehead"><div class="rj-big${sc.pending ? " is-pending" : ""}" role="status" aria-live="polite" aria-busy="${!!sc.pending}" data-score>${ctx.esc(value)}</div><div><div class="rj-k">points</div><div class="rj-k">${head}</div></div></div>${scoreFailed(ctx, sc)}${table}</div>`;
   }
 
   // The drawn signature or the typed name of a pad, with the fallback switch.
@@ -246,10 +251,11 @@
       <div class="rj-card">${answer}</div><div class="rj-card">${sign}</div>${ctx.btn(ctx, "Done · hand the tablet back", { a: "captain-sign" }, "rj-main rj-fill rj-wide", { disabled: !ok })}${ctx.btn(ctx, "Cancel", { a: "captain-close" }, "rj-link rj-secondary")}</div></div>`;
   }
 
-  J.tiles["f:rv_list"] = (ctx) => [mapGroup(ctx), ...tileGroups(ctx), timeGroup(ctx)].filter(Boolean).map((g) => g.html).join("");
+  J.tiles["f:rv_list"] = (ctx) => `<div class="rj-cols">${[mapGroup(ctx), ...tileGroups(ctx), timeGroup(ctx)].filter(Boolean).map((g) => g.html).join("")}</div>`;
   J.tiles["f:rv_score"] = (ctx) => scoreCard(ctx);
-  J.tiles["f:rv_sign"] = (ctx) => signCard(ctx);
 
+  // Signing is the section under the fold, never a tile (D134). In the designer the fold is drawn as a line
+  // and the section as a locked card, so the organizer sees where the scoring zone ends.
   function pageReview(ctx) {
     const { run } = ctx;
     const cap = !ctx.design && sig(ctx, "captain") && !run.locked
@@ -257,13 +263,33 @@
     const back = !ctx.design && !ctx.frame && (run.locked ? run.urls.schedule : run.urls.scoring)
       ? ctx.linkBtn(ctx, run.locked ? "← My schedule" : "← Scoring page", run.locked ? run.urls.schedule : run.urls.scoring, "") : "";
     const open = !ctx.design && ctx.s.ui && ctx.s.ui.capOpen && !run.locked;
-    return `${ctx.head(ctx, "Review and sign", `${run.team_name} · ${ctx.runSub(run)}`, ctx.syncPill(ctx), back)}${ctx.lockedBanner(ctx)}${cap}${ctx.grid(ctx)}${open ? captainView(ctx) : ""}`;
+    const next = ctx.design ? `<div class="rj-fold" role="separator"><span>Fold: Next: sign → sits here, signing is always below</span></div>` : `<div class="rj-next">${ctx.btn(ctx, "Next: sign →", { a: "sign-next" }, "rj-main rj-fill")}</div>`;
+    const prev = ctx.design ? "" : `<div class="rj-sign-up">${ctx.btn(ctx, "↑ Scoring", { a: "sign-prev" }, "rj-link rj-secondary")}</div>`;
+    return `${ctx.head(ctx, "Review and sign", `${run.team_name} · ${ctx.runSub(run)}`, ctx.syncPill(ctx), back)}${ctx.lockedBanner(ctx)}${cap}<div class="rj-zone rj-zone-score">${ctx.grid(ctx)}${next}</div><section class="rj-zone rj-zone-sign${ctx.design ? " is-locked" : ""}" id="rj-sign" tabindex="-1" aria-label="Signing">${prev}${signCard(ctx)}</section>${open ? captainView(ctx) : ""}`;
+  }
+
+  // A list that holds more than its tile goes tight (smaller rows), then scrolls inside itself with a
+  // visible hint (D134): the page above the fold never scrolls.
+  function settle(rootEl) {
+    // the zone fills what is left of the window under the header, so Next: sign sits at the bottom edge
+    const zone = rootEl.querySelector(".rj-zone-score");
+    if (zone) zone.style.setProperty("--rj-top", `${Math.round(zone.getBoundingClientRect().top + root.scrollY)}px`);
+    rootEl.querySelectorAll(".rj-page-review .rj-t-rv_list > .rj-tile-body, .rj-page-review .rj-t-rv_score > .rj-tile-body").forEach((body) => {
+      const over = () => body.scrollHeight > body.clientHeight + 1;
+      body.classList.remove("is-tight", "is-scroll");
+      if (over()) body.classList.add("is-tight");
+      if (over()) body.classList.add("is-scroll");
+      const more = () => body.toggleAttribute("data-more", body.classList.contains("is-scroll") && body.scrollTop + body.clientHeight < body.scrollHeight - 2);
+      body.addEventListener("scroll", more, { passive: true });
+      more();
+    });
   }
 
   // Signature pads are canvases: mounted after every draw, strokes live in RCJJudge.pads.
   const previous = J.afterRender;
   J.afterRender = (rootEl, ctx) => {
     if (previous) previous(rootEl, ctx);
+    if (ctx.page === "review" && !ctx.design) settle(rootEl);
     if (!J.pads || !J.SignaturePad) return;
     rootEl.querySelectorAll("canvas[data-pad]").forEach((canvas) => {
       const role = canvas.dataset.pad;

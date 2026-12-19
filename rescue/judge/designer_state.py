@@ -6,7 +6,7 @@ same To dos (:func:`rescue.judge.screen.todos`)."""
 from __future__ import annotations
 
 from core.rule_graph.catalogue import list_fields
-from rescue.judge import bundle, flow_checks, flow_share, flows, screen, tiles
+from rescue.judge import bundle, flow_checks, flow_share, flows, review_fit, screen, tiles
 from rescue.judge.flow_share import bare_rules
 from rescue.rules.layout import check as layout_check
 from rescue.rules.layout.starter import starter
@@ -226,6 +226,11 @@ def checks(layout: dict, targets: screen.Targets, league: str) -> list[dict]:
     return found
 
 
+def review_checks(stage, layout: dict, targets: screen.Targets) -> list[dict]:
+    """The Review page's one-screen Checks against each map of ``stage`` (D134)."""
+    return review_fit.checks(layout, targets, bundle.review_facts(stage, targets, layout))
+
+
 def todos_json(todos: screen.Todos) -> dict:
     return {
         "count": todos.count,
@@ -313,6 +318,7 @@ def state(stage, draft: dict | None = None) -> dict:
         "rule_targets": rule_targets(targets),
         "todos": todos_json(found),
         "checks": checks(built["screen"], targets, built["league"])
+        + review_checks(stage, built["screen"], targets)
         + _others_note(stage, built["screen"], targets, built["score_rules"])
         + (draft or {}).get("blocked", []),
         "facts_info": facts_info(built),
@@ -338,7 +344,8 @@ def library_state(rule_set, league: str, entry: bool, layout: dict) -> dict:
         "rule_targets": rule_targets(targets),
         "todos": todos_json(screen.Todos()),
         "checks": label_checks(layout)
-        + flow_checks.flow_checks(layout, league=league, linked=False),
+        + flow_checks.flow_checks(layout, league=league, linked=False)
+        + review_fit.checks(screen.link(layout, targets), targets, []),
         "facts_info": facts_info(built),
         "flow_sources": flows.sources_json(),
         "shared_with": [],

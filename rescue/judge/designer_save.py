@@ -237,7 +237,10 @@ def save(stage, payload: dict) -> Saved:
     targets.controls = draft.controls
     layout = screen.link(draft.layout, targets)
     must = [
-        c for c in designer_state.checks(layout, targets, stage.stage_type) if c["level"] == "must"
+        c
+        for c in designer_state.checks(layout, targets, stage.stage_type)
+        + designer_state.review_checks(stage, layout, targets)
+        if c["level"] == "must"
     ]
     if must:
         raise Refused(must[0]["text"] + " Fix it before saving.")

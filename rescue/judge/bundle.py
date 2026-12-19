@@ -226,6 +226,23 @@ def _design_map(stage):
     return best
 
 
+def review_facts(stage, targets: screen.Targets, layout: dict) -> list[dict]:
+    """What the Review list holds for each map of ``stage`` (:mod:`rescue.judge.review_fit`): its name,
+    its stretches (Line) and the rows of "On the map"."""
+    entry = wanted_variant(stage) == "entry"
+    out = []
+    for row in stage.rescue_maps.order_by("pk"):
+        part = _map_part(targets, layout, map_model.load(row), stage.stage_type, entry, row.pk)
+        out.append(
+            {
+                "name": row.name or f"Map {row.pk}",
+                "stretches": len(part["rounds"]) or None,
+                "map_rows": sum(len(rows) for rows in part["chips"].values()),
+            }
+        )
+    return out
+
+
 def build(stage, run=None, *, draft=None) -> dict:
     """The JSON of ``stage``'s judge screen for ``run`` (None: the designer's preview). ``draft``
     (the designer's unsaved work: ``{"layout": a read screen, "controls": the rule set's controls,
