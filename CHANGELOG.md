@@ -1,0 +1,23 @@
+# What changed
+
+## 2026-12-14
+
+### Added
+- **Standings** Place a stage's standings on your tournament PDF template and print them as venue signs.
+- **Fields** Print venue signs on tournament artwork.
+- **Calendar** Public schedules and interviews now rotate on venue TVs.
+- **Publishing** One publish-state pill, a shared publish dialog, and a preview of what the public sees.
+
+### Fixed
+- **Leagues** Renaming a league's code now renames its matches too.
+
+## 2026-12-13
+
+### Added
+- **Badges** Print badges for committee members, participants, mentors and volunteers from Teams and People.
+- **Stages** Withdraw a team from a stage or the whole tournament, and bring late teams in.
+- **Scheduling** Schedule opens the Calendar with the match selected, with a tray by round and for played matches.
+- **Calendar** Published-state chips, a field-type filter, per-match ripple shifts and selection fixes.
+
+### Changed
+- **Stages** Soccer stages are managed on the Stages step only.

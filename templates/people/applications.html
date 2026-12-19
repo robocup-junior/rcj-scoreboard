@@ -44,10 +44,10 @@
 {% elif tab == "approved" %}
   <p class="text-muted">No accepted applications.</p>
 {% else %}
-  <p class="text-muted">No rejected applications.</p>
+  <p class="text-muted">No declined applications.</p>
 {% endif %}
 {% if manages_volunteers %}
-  <p class="small mt-3"><a href="{% url 'tournament:applications_mail' slug=tournament.slug %}">Mail sent to volunteers</a></p>
+  <p class="small mt-3"><a href="{% url 'tournament:applications_mail' slug=tournament.slug %}">Messages sent to volunteers</a></p>
 {% endif %}
 <script src="{% static 'js/dialogs.js' %}"></script>
 {% endblock %}

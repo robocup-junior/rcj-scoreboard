@@ -55,6 +55,6 @@ class Migration(migrations.Migration):
         migrations.AlterField(
             model_name='mailtemplate',
             name='purpose',
-            field=models.CharField(blank=True, choices=[('handin_reminder', 'Document reminder'), ('application_received', 'Application received'), ('approval_waiting', 'Waiting for the other side'), ('accepted', 'Accepted'), ('role_assigned', 'Role assigned'), ('rejected', 'Rejected'), ('pending_approvals', 'Pending approvals'), ('new_comment', 'New comment'), ('draft_reminder', 'Draft reminder'), ('notice_changed', 'Privacy notice changed')], default='', max_length=24),
+            field=models.CharField(blank=True, choices=[('handin_reminder', 'Document reminder'), ('application_received', 'Application received'), ('approval_waiting', 'Waiting for the other side'), ('accepted', 'Accepted'), ('role_assigned', 'Role assigned'), ('rejected', 'Declined'), ('pending_approvals', 'Pending approvals'), ('new_comment', 'New comment'), ('draft_reminder', 'Draft reminder'), ('notice_changed', 'Privacy notice changed')], default='', max_length=24),
         ),
     ]

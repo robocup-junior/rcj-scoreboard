@@ -24,12 +24,6 @@ RELATIONS = {
 
 
 def forwards(apps, schema_editor):
-    # PostgreSQL gets the new tables' foreign keys when the migration ends. Add them now, so
-    # their delete actions can be set.
-    if schema_editor.connection.vendor == "postgresql":
-        for sql in schema_editor.deferred_sql:
-            schema_editor.execute(sql)
-        schema_editor.deferred_sql.clear()
     set_delete_actions(apps, schema_editor, RELATIONS)
 
 
@@ -77,7 +71,7 @@ class Migration(migrations.Migration):
         migrations.AlterField(
             model_name='mailtemplate',
             name='purpose',
-            field=models.CharField(blank=True, choices=[('handin_reminder', 'Document reminder'), ('application_received', 'Application received'), ('approval_waiting', 'Waiting for the other side'), ('accepted', 'Accepted'), ('role_assigned', 'Role assigned'), ('rejected', 'Rejected'), ('pending_approvals', 'Pending approvals'), ('new_comment', 'New comment'), ('draft_reminder', 'Draft reminder'), ('notice_changed', 'Privacy notice changed'), ('cvent_registered', 'Registered in Cvent'), ('accommodation_confirmed', 'Accommodation confirmed')], default='', max_length=24),
+            field=models.CharField(blank=True, choices=[('handin_reminder', 'Document reminder'), ('application_received', 'Application received'), ('approval_waiting', 'Waiting for the other side'), ('accepted', 'Accepted'), ('role_assigned', 'Role assigned'), ('rejected', 'Declined'), ('pending_approvals', 'Pending approvals'), ('new_comment', 'New comment'), ('draft_reminder', 'Draft reminder'), ('notice_changed', 'Privacy notice changed'), ('cvent_registered', 'Registered in Cvent'), ('accommodation_confirmed', 'Accommodation confirmed')], default='', max_length=24),
         ),
         migrations.CreateModel(
             name='AccommodationBlock',

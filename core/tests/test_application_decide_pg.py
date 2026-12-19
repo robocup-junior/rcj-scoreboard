@@ -16,8 +16,9 @@ from core.mail.models import OutboundEmail
 from core.mail.volunteer_texts import send_rejection_notice
 from core.models import Tournament
 from core.people.approval import plan, record
-from core.people.approval_models import ApplicationDecision, Side
-from core.tests.factories import make_applicant
+from core.people.approval_models import ApplicationDecision, ApprovalGroupMember, Side
+from core.teams.contact_retention import archive_tournament
+from core.tests.factories import group_member, make_applicant
 from tests.helpers import decide_data, make_caller, race, race_writes
 
 pytestmark = [
@@ -68,6 +69,40 @@ def _vetoed(tournament, host):
         hold_hours=48,
     )
     return person, record(person, move, actor=host)
+
+
+@pytest.mark.parametrize("action", ["send", "skip"])
+def test_removed_approver_cannot_handle_a_rejection(tournament, action):
+    person, veto = _vetoed(tournament, make_caller("host", tournament))
+    user = group_member(tournament, Side.LOCAL)
+    client = Client()
+    client.force_login(user)
+    url = reverse(
+        "tournament:application_rejection", kwargs={"slug": tournament.slug, "pk": person.pk}
+    )
+    body = {"action": action, "subject": "Sorry", "body": "<p>No</p>", "notice": veto.pk}
+    race(
+        tournament,
+        lambda: client.post(url, body),
+        archive=False,
+        while_blocked=lambda: ApprovalGroupMember.objects.filter(user=user).delete(),
+    )
+    veto.refresh_from_db()
+    assert veto.notice_state == ApplicationDecision.NoticeState.PENDING
+    assert not OutboundEmail.objects.filter(to_email=person.email).exists()
+
+
+def test_archive_wins_before_rejection_delivery(tournament):
+    host = make_caller("host", tournament)
+    person, veto = _vetoed(tournament, host)
+    sent = race_writes(
+        lambda: archive_tournament(tournament.pk),
+        lambda: send_rejection_notice(veto, "Sorry", "<p>No</p>", by=host),
+    )
+    assert not sent
+    veto.refresh_from_db()
+    assert veto.notice_state == ApplicationDecision.NoticeState.PENDING
+    assert not OutboundEmail.objects.filter(to_email=person.email).exists()
 
 
 def test_a_veto_lifted_while_its_rejection_e_mail_goes_out_leaves_the_e_mail_sent(tournament):

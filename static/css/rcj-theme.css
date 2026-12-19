@@ -118,13 +118,18 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
 .sidebar {
   grid-column: 1;
   grid-row: 2;
+  display: flex;
+  flex-direction: column;
   border-right: 1px solid var(--line);
   background: var(--surface);
-  overflow-y: auto;
+  min-height: 0;
   max-height: calc(100vh - 48px);
   position: sticky;
   top: 48px;
 }
+.side-scroll { flex: 1; overflow-y: auto; }
+.sidebar .side-release { flex: none; border-top: 1px solid var(--line); padding-block: 12px; }
+.side-release .mono { margin-left: auto; font-size: 11px; color: var(--mute); }
 .main { grid-column: 2; grid-row: 2; background: var(--bg); min-width: 0; }
 /* Hidden until nav.js adds .nav-ready, so a no-JS page never shows a dead hamburger. */
 .nav-toggle {

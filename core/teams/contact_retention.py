@@ -19,6 +19,7 @@ from django.utils.text import get_text_list
 
 from core.activity.audit import audit_context
 from core.archive import lock_tournament
+from core.mail.volunteer_texts import lock_rejection_notices_for_archive
 from core.models import TeamContact
 from core.notifications.archive import drop_queued_mail, followers_to_forget, forget_followers
 from core.people.accommodation import proofs_to_delete
