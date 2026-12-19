@@ -16,7 +16,7 @@
   var HINT = "Drag from a port on the right of a node to a port on the left of the next one. Click selects, Delete removes, the wheel zooms, a drag on empty space pans. Or choose “Connect to” in the inspector.";
 
   // The editor's scripts, in the order the rule graph page loads them (the pop-ups are not used: the inspector is the form).
-  function loadScripts(urls, done) {
+  function loadScripts(urls, done, failed) {
     var i = 0;
     (function next() {
       var s;
@@ -24,6 +24,7 @@
       s = document.createElement("script");
       s.src = urls[i++];
       s.onload = next;
+      s.onerror = failed;
       document.head.appendChild(s);
     })();
   }
@@ -114,7 +115,7 @@
       data.id = "rg-data";
       data.textContent = JSON.stringify({ palette: d.flow_palette, hint: HINT, problems: [], ports: {}, rowNodes: [], summaries: {}, typeLines: {} });
       form.appendChild(data);
-      loadScripts(JSON.parse(el.dataset.scripts), started);
+      loadScripts(JSON.parse(el.dataset.scripts), started, function () { empty.textContent = "The graph editor did not load. Reload the page."; empty.hidden = false; });
     }
 
     // RuleGraph is there: the ways the page sets it up (ids, extra values for the server, removal) and what it tells back.

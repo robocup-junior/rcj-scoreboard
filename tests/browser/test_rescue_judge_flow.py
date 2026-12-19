@@ -132,6 +132,28 @@ def test_a_port_dragged_onto_a_port_makes_a_link_and_its_x_deletes_it(designer):
     expect(page.locator("#jd-undo")).to_contain_text("Delete link")
 
 
+def test_undoing_a_move_puts_the_node_back_on_the_canvas(designer):
+    page = designer
+    panel = flow_tab(page)
+    loop = api(page, "a.doc().flows.run.nodes.find(n => n.type === 'loop').id")
+    el = panel.locator(f"#rg-node-{loop}")
+    start = api(page, f"a.doc().flows.run.nodes.find(n => n.id === '{loop}').x")
+    left = el.evaluate("e => e.style.left")
+    el.evaluate("e => e.scrollIntoView({block: 'center', behavior: 'instant'})")  # clear of the sticky bars
+    head = el.locator(".rg-node-head").bounding_box()
+    page.mouse.move(head["x"] + 20, head["y"] + 10)
+    page.mouse.down()
+    page.mouse.move(head["x"] + 90, head["y"] + 40, steps=6)
+    page.mouse.up()
+    expect(page.locator("#jd-undo")).to_contain_text("Move node")
+    assert api(page, f"a.doc().flows.run.nodes.find(n => n.id === '{loop}').x") != start
+    assert el.evaluate("e => e.style.left") != left
+
+    page.locator("#jd-undo").click()
+    assert api(page, f"a.doc().flows.run.nodes.find(n => n.id === '{loop}').x") == start
+    assert el.evaluate("e => e.style.left") == left  # the canvas follows the flow
+
+
 def test_a_wire_the_rules_refuse_is_not_made_and_says_why(designer):
     """The editor asks the server: a source of a number cannot feed an is / is not."""
     page = designer

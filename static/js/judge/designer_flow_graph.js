@@ -7,7 +7,7 @@
  * are the server's (rescue/judge/flow_graph.py): `loop`, `src_<key>`, `cond`, `cmp`, `and`, `or`, `not`,
  * `act_<action>`.
  *   toGraph(c, key, prev, seen)  the graph of flow `key`; link ids and the positions the editor moved on its own are kept
- *   sig(graph)                   what makes two graphs the same flow (not the link ids, not a position the flow does not hold)
+ *   sig(graph)                   what makes two graphs the same flow (not the link ids); `toGraph` keeps a position the editor chose itself, so a position here is the flow's or that
  *   diff(c, key, graph, lib)     what the editor changed against the flow: {added, removed, moved, linksAdded, linksRemoved}
  *   apply(c, key, d)             make the flow what the editor drew (inside api.commit) */
 (function () {
@@ -48,7 +48,7 @@
   }
 
   function sig(graph) {
-    var nodes = graph.nodes.map(function (n) { return [n.id, n.type, n.label, n.settings]; }).sort(function (a, b) { return a[0] < b[0] ? -1 : 1; });
+    var nodes = graph.nodes.map(function (n) { return [n.id, n.type, n.label, n.pos.x, n.pos.y, n.settings]; }).sort(function (a, b) { return a[0] < b[0] ? -1 : 1; });
     var links = graph.links.map(function (l) { return l.from.node + ">" + l.to.node; }).sort();
     return JSON.stringify([nodes, links]);
   }

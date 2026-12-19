@@ -126,8 +126,7 @@
 
     function visibleHeight() {
       var box = preview.getBoundingClientRect();
-      var bar = document.querySelector(".page-actions");
-      return Math.max(260, window.innerHeight - (box.top + window.scrollY) - 12 - (bar ? bar.offsetHeight : 0));
+      return Math.max(260, window.innerHeight - (box.top + window.scrollY) - 12);
     }
 
     // Fit shows a tablet whole (width and height); a phone is tall and narrow, so it fits by width only

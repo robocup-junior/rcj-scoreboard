@@ -49,7 +49,7 @@ button.page-tab.active { background: var(--surface); }
 /* The editing overlay over the renderer's grid (judge/renderer.js design mode: 12 columns, rows of 56 px, gap 8 px). */
 .jd-preview .rj-grid { position: relative; }
 .jd-ov { position: absolute; inset: 0; pointer-events: none; }
-.jd-cells, .jd-ots { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(var(--cols, 12), minmax(0, 1fr)); grid-template-rows: repeat(var(--rows), var(--rh, 56px)); gap: 8px; }
+.jd-cells, .jd-ots { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(var(--cols, 12), minmax(0, 1fr)); grid-template-rows: repeat(var(--rows), var(--rj-row)); gap: var(--rj-gap); }
 .jd-cells > i { border: 1px dashed transparent; border-radius: 4px; }
 .jd-ov.gl .jd-cells > i { border-color: rgb(120 100 90 / 35%); background: rgb(255 255 255 / 25%); }
 .jd-ot { position: relative; pointer-events: auto; min-width: 0; min-height: 0; border: 2px dashed var(--accent); border-radius: 8px; cursor: grab; touch-action: none; }
