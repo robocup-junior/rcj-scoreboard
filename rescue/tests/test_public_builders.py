@@ -7,7 +7,10 @@ the routes is the access matrix's (``core/tests/access_matrix_declarations.py``)
 
 import io
 import json
+import time
+import types
 
+import django_ratelimit.core
 import pytest
 from django.test import Client
 from django.urls import reverse
@@ -149,7 +152,17 @@ def test_a_map_with_infinity_in_it_is_refused_not_a_server_error(client, name):
     assert "plain value" in sentence(name, resp)
 
 
+@pytest.fixture
+def _freeze_ratelimit_window(monkeypatch):
+    """Keep every request in one rate-limit window (as in core/tests/test_volunteer_form.py): a
+    test that straddles a window edge splits its posts over two counters and never reaches the
+    limit."""
+    frozen = time.time()
+    monkeypatch.setattr(django_ratelimit.core, "time", types.SimpleNamespace(time=lambda: frozen))
+
+
 @pytest.mark.django_db
+@pytest.mark.usefixtures("_freeze_ratelimit_window")
 @pytest.mark.parametrize("name", ["cards", "check"])
 def test_the_checks_are_limited_an_address_at_a_time(client, name):
     from django.core.cache import cache
