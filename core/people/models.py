@@ -243,7 +243,7 @@ class Person(models.Model):
         APPLIED = "applied", "Waiting"
         HELD = "held", "Held"
         APPROVED = "approved", "Accepted"
-        DECLINED = "declined", "Rejected"
+        DECLINED = "declined", "Declined"
 
     class TShirt(models.TextChoices):
         XS = "xs", "XS"

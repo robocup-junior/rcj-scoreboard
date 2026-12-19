@@ -9,6 +9,11 @@ from django.db import models
 def set_delete_actions(apps, editor, relations, *, restore=False):
     if editor.connection.vendor != "postgresql":
         return
+    # CreateModel defers its foreign keys until the end of the migration. Install them
+    # before looking up the constraint names in this same migration.
+    for sql in editor.deferred_sql:
+        editor.execute(sql)
+    editor.deferred_sql.clear()
     quote = editor.quote_name
     actions = {models.CASCADE: "CASCADE", models.SET_NULL: "SET NULL"}
     for model_name, fields in relations.items():

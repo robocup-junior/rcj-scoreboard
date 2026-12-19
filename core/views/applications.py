@@ -1,4 +1,4 @@
-"""The Volunteer applications page (People): the tabs Waiting, Held, Accepted and Rejected over
+"""The Volunteer applications page (People): the tabs Waiting, Held, Accepted and Declined over
 the applications the caller may decide (``core.people.applications``), and Drafts for those who
 manage volunteers (:func:`application_tabs`), each its own URL, and the decision with its role
 picker.
@@ -704,8 +704,14 @@ class ApplicationRejectionView(_ApplicationApproverMixin, TemplateView):
         skipped = False
         try:
             with transaction.atomic():
-                lock_tournament(self.tournament.pk)
+                tournament = lock_tournament(self.tournament.pk)
                 decision = self._notice()
+                if decision is not None:
+                    staff = staff_snapshot(request.user, tournament)
+                    kind = decider_kind(request.user, tournament, staff, decision.person)
+                    if kind not in (HOST_OR_COMMITTEE, GROUP):
+                        messages.error(request, rights_changed_message(decision.person))
+                        return self._back()
                 shown = decision is not None and str(decision.pk) == request.POST.get("notice")
                 if shown and action == "skip":
                     skipped = skip_rejection_notice(
@@ -726,7 +732,7 @@ class ApplicationRejectionView(_ApplicationApproverMixin, TemplateView):
                 messages.success(request, "Skipped the rejection notice.")
         elif action == "send":
             # Sent once the tournament lock is let go, so a slow mail server holds up only a
-            # lift of this veto, which waits for the notice's row lock; that lock also lets
+            # lift of this veto or an archive, which wait for the notice's row lock. It lets
             # only one of two approvers send it.
             if not self._send(request, decision):  # keep what was typed
                 return self._editor(
@@ -755,7 +761,7 @@ class ApplicationRejectionView(_ApplicationApproverMixin, TemplateView):
                 messages.warning(
                     request,
                     f"The rejection e-mail for {self.target.full_name} was not sent: it went "
-                    "out already, or the veto was lifted.",
+                    "out already, or the veto was lifted, or the tournament was archived.",
                 )
         except NoticeNotSent:
             messages.error(

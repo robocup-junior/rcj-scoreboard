@@ -14,6 +14,7 @@ from django.template.defaultfilters import pluralize
 
 from core.activity.audit import audit_context
 from core.archive import lock_tournament
+from core.mail.volunteer_texts import lock_rejection_notices_for_archive
 from core.models import TeamContact
 from core.people.retention import blank_unretained_people
 
@@ -93,6 +94,7 @@ def archive_tournament(tournament_id, *, actor=None, archived=True, refuse_archi
     tournament.archive_changed = tournament.is_archived != archived
     if tournament.archive_changed:
         if archived:
+            lock_rejection_notices_for_archive(tournament)
             contacts = purge_unconsented_messaging(tournament, actor)
             purged = Purged(contacts, *blank_unretained_people(tournament, actor))
         tournament.is_archived = archived
