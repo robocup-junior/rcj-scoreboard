@@ -546,6 +546,8 @@
 .record-fields > .record-changed { background: var(--accent-soft); }
 .record-fields > .record-changed dt { color: var(--ink); font-weight: 600; }
 .record-unknown { color: var(--mute); font-style: italic; }
+/* A long value with no break (an artwork file name) wraps, so an open record still fits beside it. */
+.activity-change .diff-old, .activity-change .diff-new { overflow-wrap: anywhere; }
 @media screen and (max-width: 760px) {
   /* On a card: two collapsed sections at the bottom, full width. */
   /* :not(.hide-sm): a side the entry has no record for stays hidden on a card. */
