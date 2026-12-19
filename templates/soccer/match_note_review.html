@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static tz %}
+{% load static %}
 
 {% block title %}Review match note — {{ match.label }} · {{ tournament.name }}{% endblock %}
 
@@ -10,91 +10,8 @@
 {% block content %}
 <div class="container py-3">
   {% include "soccer/_match_edit_meta.html" %}
-  {% if conflict %}
-    <div class="alert alert-danger" role="alert">
-      The match, review or available checks changed. We didn’t save your decisions.
-      {% if reviewable %}
-        <a href="{{ request.path }}" target="_blank" rel="noopener">Open the latest review in a new tab</a> to compare and copy any notes you still need.
-      {% else %}
-        This match is no longer open for review.
-        <a href="{% url 'soccer:match_edit' slug=tournament.slug number=match.number %}">Open the match</a>
-      {% endif %}
-    </div>
-    <h2 class="h4">Your unsaved decisions</h2>
-    {% for draft in drafts %}
-      <section class="panel mb-3">
-        <div class="panel-head"><h3 class="panel-title">{{ draft.team }}</h3></div>
-        <div class="panel-body text-break">
-          {% if draft.decision == "none" %}Nothing from this match
-          {% elif draft.decision == "note" %}Show a note to referees
-          {% elif draft.decision %}Inspection condition #{{ draft.decision }}
-          {% else %}No decision selected{% endif %}
-          {% if draft.note %}<p>{{ draft.note|linebreaksbr }}</p>{% endif %}
-          {% if draft.saved.note %}<p>Last saved note: {{ draft.saved.note|linebreaksbr }}</p>{% endif %}
-        </div>
-      </section>
-    {% endfor %}
-  {% else %}
-  <section class="panel mb-3">
-    <div class="panel-head"><h2 class="panel-title">Match comment</h2></div>
-    <div class="panel-body text-break">{{ match.comment|linebreaksbr }}</div>
-  </section>
-  <h2 class="h4">Review each team</h2>
-  <p>Referees see your note before every game until you change it or select “Nothing from this match”.</p>
-  {% if inspection_setup %}
-    {% if inspection_setup.on_missing == "ignore" %}
-      <p>This league skips inspection checks before games. Use a referee note for any follow-up.</p>
-    {% else %}
-      <p>For a condition, record a Conditional inspection in the team’s checklist. Then <a href="{{ request.path }}">reload this page</a> and choose a check for the next kickoff. Changing this review leaves the inspection in place.</p>
-      <p>If kickoff is still undecided or the check doesn’t apply at the next match, use a referee note instead.</p>
-    {% endif %}
-  {% endif %}
-  <form method="post" novalidate>
-    {% csrf_token %}
-    <input type="hidden" name="review_revision" value="{{ review_revision }}">
-    <input type="hidden" name="version" value="{{ match.version }}">
-    <div class="row row-cols-1 row-cols-md-2 g-3">
-      {% for form in decisions %}
-        <div class="col">
-          <fieldset class="panel h-100">
-            <legend class="panel-head">
-              <span class="panel-title">{{ form.team.name }}</span>
-              {% if inspection_setup %}
-                <a class="btn btn-sm" href="{% url 'inspection:team' slug=tournament.slug team_pk=form.team.pk %}" target="_blank" rel="noopener">Inspection checklist ↗</a>
-              {% endif %}
-            </legend>
-            <div class="panel-body">
-              {% if form.review %}
-                <p class="small text-muted">
-                  {% if form.review.reviewed_comment != match.comment %}Comment changed since review.{% endif %}
-                  Last reviewed {% if form.review.reviewed_by %}by {{ form.review.reviewed_by }}{% endif %}
-                  {% timezone tournament.timezone %}{{ form.review.reviewed_at|date:"j M Y H:i T" }}{% endtimezone %}
-                  {% if form.review.condition %}<br>Linked condition · {{ form.review.condition.text }}{% endif %}
-                </p>
-              {% endif %}
-              {% for option in form.decision %}
-                <div class="form-check">
-                  {{ option.tag }}
-                  <label class="form-check-label" for="{{ option.id_for_label }}">{{ option.choice_label }}</label>
-                </div>
-              {% endfor %}
-              {% if form.decision.errors %}<div class="invalid-feedback d-block">{{ form.decision.errors.0 }}</div>{% endif %}
-              <div class="mt-2" id="note-{{ form.team.pk }}" data-reveal-when="{{ form.decision.html_name }}" data-reveal-value="note">
-                <label class="form-label" for="{{ form.note.id_for_label }}">{{ form.note.label }}</label>
-                {{ form.note }}
-                {% if form.note.errors %}<div class="invalid-feedback d-block">{{ form.note.errors.0 }}</div>{% endif %}
-              </div>
-            </div>
-          </fieldset>
-        </div>
-      {% endfor %}
-    </div>
-    <div class="mt-3 d-flex gap-2">
-      <button type="submit" class="btn btn-primary">Confirm review</button>
-      <a class="btn" href="{% url 'soccer:match_edit' slug=tournament.slug number=match.number %}">Cancel</a>
-    </div>
-  </form>
-  {% endif %}
+  {% url 'soccer:match_edit' slug=tournament.slug number=match.number as cancel_url %}
+  {% include "inspection/_note_review.html" with occasion=match comment_title="Match comment" marked_label="Marked by the referee" %}
 </div>
 <script src="{% static 'js/reveal_when.js' %}" defer></script>
 {% endblock %}

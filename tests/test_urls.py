@@ -209,6 +209,9 @@ EXPECTED_GATES = {
         "soccer:match_reopen",
         "soccer:match_reopen_confirm",
     },
+    "CapabilityRequiredMixin(RESULTS_CORRECT)": {
+        "rescue:stage_run_note_review",
+    },
     "CapabilityRequiredMixin(RESULTS_ENTER)": {
         "rescue:stage_run_edit",
         "rescue:stage_run_inspection_confirm",

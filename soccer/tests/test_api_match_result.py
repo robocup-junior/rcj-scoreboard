@@ -107,6 +107,7 @@ def test_invalid_body_is_422_and_leaves_match_untouched(submit, match):
         ({"away_goals": True}, "away_goals"),
         ({"version": "1.0"}, "version"),
         *(({"comment": bad}, "comment") for bad in (False, 0, [], {}, "a\x00b")),
+        *(({"comment_teams": bad}, "comment_teams") for bad in (1, "1", [True], ["1"], {})),
         *(
             ({field: bad}, field)
             for field in ("home_confirmed", "away_confirmed")
@@ -135,6 +136,14 @@ def test_non_object_json_body_is_422(client, minted):
 
 
 # -- happy path and replays --------------------------------------------------------
+
+
+def test_comment_marks_only_the_matchs_teams(submit, match):
+    other = TeamFactory(league=match.stage.league)
+    resp = submit(comment="Loose bumper", comment_teams=[match.away_team_id, other.pk])
+    assert resp.status_code == 200
+    match.refresh_from_db()
+    assert (match.comment_about_home, match.comment_about_away) == (False, True)
 
 
 def test_happy_path_completes_consumes_and_audits(submit, match, token, scorer):

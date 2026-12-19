@@ -117,6 +117,15 @@ def test_match_is_scoped_to_url_tournament(client, match):
 # -- Successful writes ------------------------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    "comment, expected", [("Home bumper is loose", (True, False)), ("  ", (False, False))]
+)
+def test_comment_marks_its_team(scorer_client, match, comment, expected):
+    _post(scorer_client, match, comment=comment, comment_teams=[match.home_team_id])
+    match.refresh_from_db()
+    assert (match.comment_about_home, match.comment_about_away) == expected
+
+
 def test_completed_submit_persists_result_and_audits(scorer_client, scorer, match, tournament):
     before = match.updated_at
     response = _post(scorer_client, match, home_goals=3, away_goals=1)
