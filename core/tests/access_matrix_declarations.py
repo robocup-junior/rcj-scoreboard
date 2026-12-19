@@ -975,4 +975,6 @@ def _global_kind(route: Route) -> str | None:
         return G_DJANGO_ADMIN
     if route.pattern.startswith("^media/"):
         return G_DEBUG_MEDIA
+    if route.pattern == "favicon.ico":  # unnamed: a redirect to the static icon
+        return G_PUBLIC
     return GLOBAL.get(route.name)
