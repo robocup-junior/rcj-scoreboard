@@ -5,40 +5,6 @@
 {% block topbar_crumbs_extra %}{% if mode != "library" %}<span class="sep">/</span><span class="cur">Judge screen</span>{% endif %}{% endblock %}
 {% block tournament_heading %}{% if mode == "library" %}{{ template.name }}{% else %}{{ stage.name }} &middot; Judge screen{% endif %}{% endblock %}
 
-{% block page_actions %}{% if rule_set and design %}
-<div class="page-actions" role="group" aria-label="Judge screen actions">
-  {% if mode == "library" or not tournament.is_archived %}
-  <span data-jd-edit class="jd-edit-tools">
-    <button type="button" class="btn btn-outline-secondary" id="jd-undo" disabled>&#8630; Undo</button>
-    <button type="button" class="btn btn-outline-secondary" id="jd-redo" disabled>&#8631; Redo</button>
-  </span>
-  <span class="page-actions-status" id="jd-status" role="status"></span>
-  <span data-jd-edit class="jd-edit-tools">
-    {% if mode != "library" %}
-    <details class="jd-menu">
-      <summary class="btn btn-outline-secondary" aria-label="More">&#8943;</summary>
-      <div class="jd-menu-body">
-        <p class="jd-menu-h">Start again from a library template…</p>
-        {% for t in templates %}
-        <form method="post" data-confirm="Replaces this stage's judge screen with {{ t.name }}. Blocks, groups and arrangements come back from the template, linked again by id; what the rules do not have stays Not linked. Changes you have not saved are lost." data-confirm-label="Start again from {{ t.name }}">
-          {% csrf_token %}<input type="hidden" name="action" value="apply"><input type="hidden" name="template" value="{{ t.pk }}">
-          <button type="submit" class="btn btn-sm btn-outline-secondary">{{ t.name }}</button>
-        </form>
-        {% empty %}<p class="form-text">The library has no template for this league yet.</p>{% endfor %}
-      </div>
-    </details>
-    {% else %}
-    <a class="btn btn-outline-secondary" href="{{ list_url }}">Back to the templates</a>
-    {% endif %}
-    <button type="button" class="btn btn-primary page-actions-primary" id="jd-save" disabled>{% if mode == "library" %}Save template{% else %}Save judge screen{% endif %}</button>
-  </span>
-  {% else %}
-  <span class="page-actions-status" id="jd-status" role="status"><span class="pill mute">Archived: read only</span></span>
-  <button type="button" class="btn" id="jd-undo" hidden></button><button type="button" class="btn" id="jd-redo" hidden></button><button type="button" class="btn" id="jd-save" hidden></button>
-  {% endif %}
-</div>
-{% endif %}{% endblock %}
-
 {% block tournament_content %}
 {% if not rule_set or not design %}
 {% if mode == "library" %}
@@ -64,7 +30,6 @@
   <div class="meta-row jd-meta">
     <span class="pill mute" title="The scoring rules this screen is built for">Rules: {{ rule_set.name }}</span>
     <span class="pill mute">{% if template %}From {{ template.name }}{% else %}Started empty{% endif %}</span>
-    <a class="btn btn-sm btn-outline-secondary" href="{{ rules_url }}">Open rules</a>
   </div>
   {% endif %}
   {% if update_available %}
@@ -91,9 +56,40 @@
     <button type="button" role="tab" class="page-tab" id="jd-tab-blocks" data-tab="blocks" aria-controls="jd-panel-blocks" aria-selected="false" tabindex="-1">Blocks</button>
     <button type="button" role="tab" class="page-tab" id="jd-tab-flow" data-tab="flow" aria-controls="jd-panel-flow" aria-selected="false" tabindex="-1">Flow</button>
   </nav>
+  <div class="map-editor-topbar jd-topbar" id="jd-topbar" role="toolbar" aria-label="Judge screen actions">
+    {% if mode == "library" or not tournament.is_archived %}
+    <div class="builder-actions" data-jd-edit>
+      <button type="button" class="btn btn-sm" id="jd-undo" title="Undo (Ctrl+Z)" disabled>&#8630; Undo</button>
+      <button type="button" class="btn btn-sm" id="jd-redo" title="Redo (Ctrl+Y)" disabled>&#8631; Redo</button>
+    </div>
+    <p class="map-editor-status jd-status" id="jd-status" role="status"></p>
+    <div class="builder-actions" data-jd-edit>
+      {% if mode != "library" %}
+      <details class="jd-menu">
+        <summary class="btn btn-sm" aria-label="More">&#8943;</summary>
+        <div class="jd-menu-body">
+          <p class="jd-menu-h">Start again from a library template…</p>
+          {% for t in templates %}
+          <form method="post" data-confirm="Replaces this stage's judge screen with {{ t.name }}. Blocks, groups and arrangements come back from the template, linked again by id; what the rules do not have stays Not linked. Changes you have not saved are lost." data-confirm-label="Start again from {{ t.name }}">
+            {% csrf_token %}<input type="hidden" name="action" value="apply"><input type="hidden" name="template" value="{{ t.pk }}">
+            <button type="submit" class="btn btn-sm btn-outline-secondary">{{ t.name }}</button>
+          </form>
+          {% empty %}<p class="form-text">The library has no template for this league yet.</p>{% endfor %}
+        </div>
+      </details>
+      {% else %}
+      <a class="btn btn-sm" href="{{ list_url }}">Back to the templates</a>
+      {% endif %}
+      <button type="button" class="btn btn-primary btn-sm" id="jd-save" disabled>{% if mode == "library" %}Save template{% else %}Save judge screen{% endif %}</button>
+    </div>
+    {% else %}
+    <p class="map-editor-status jd-status" id="jd-status" role="status"><span class="pill mute">Archived: read only</span></p>
+    <button type="button" class="btn" id="jd-undo" hidden></button><button type="button" class="btn" id="jd-redo" hidden></button><button type="button" class="btn" id="jd-save" hidden></button>
+    {% endif %}
+  </div>
   <div class="jd-panel" id="jd-panel-screen" role="tabpanel" aria-labelledby="jd-tab-screen"></div>
   <div class="jd-panel" id="jd-panel-blocks" role="tabpanel" aria-labelledby="jd-tab-blocks" hidden></div>
-  <div class="jd-panel" id="jd-panel-flow" role="tabpanel" aria-labelledby="jd-tab-flow" hidden></div>
+  <div class="jd-panel" id="jd-panel-flow" role="tabpanel" aria-labelledby="jd-tab-flow" data-scripts='["{% static 'js/rule_graph_editor.js' %}", "{% static 'js/rule_graph_resize.js' %}", "{% static 'js/rule_graph_view.js' %}", "{% static 'js/rule_graph_ports.js' %}", "{% static 'js/rule_graph_canvas.js' %}", "{% static 'js/rule_graph_select.js' %}", "{% static 'js/rule_graph_palette.js' %}"]' hidden></div>
   <div class="jd-cards" id="jd-cards"></div>
 </div>
 {{ design|json_script:"jd-data" }}
@@ -121,6 +117,7 @@
 <script src="{% static 'js/judge/designer_block_inspector.js' %}"></script>
 <script src="{% static 'js/judge/designer_blocks.js' %}"></script>
 <script src="{% static 'js/judge/designer_flow_inspector.js' %}"></script>
+<script src="{% static 'js/judge/designer_flow_graph.js' %}"></script>
 <script src="{% static 'js/judge/designer_flow.js' %}"></script>
 <script src="{% static 'js/judge/designer.js' %}"></script>
 {% endif %}

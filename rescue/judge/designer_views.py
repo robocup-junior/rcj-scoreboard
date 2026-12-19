@@ -17,7 +17,7 @@ from django.views.generic import TemplateView, View
 from core.archive_views import TournamentLockedPostMixin
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
 from core.roles import Cap
-from rescue.judge import designer_save, designer_state, screen
+from rescue.judge import designer_save, designer_state, flow_graph, screen
 from rescue.judge.models import RescueJudgeScreenTemplate
 from rescue.rules.service import NoRuleSet, rule_set_for
 from rescue.views.guards import _require_map_stage, _require_rescue_stage
@@ -83,6 +83,7 @@ class StageJudgeScreenView(TournamentLockedPostMixin, _StageMixin, TemplateView)
         """The one JSON the page's script starts from (``#jd-data``)."""
         return {
             **designer_state.state(stage),
+            "flow_palette": flow_graph.palette(),
             "tokens": designer_save.tokens(row, rule_set),
             "kept": designer_save.kept_controls(stage, rule_set),
             "shared": rule_set.stage_links.count(),
@@ -92,6 +93,7 @@ class StageJudgeScreenView(TournamentLockedPostMixin, _StageMixin, TemplateView)
             "rule_set_name": rule_set.name,
             "urls": {
                 "data": self.stage_url("rescue:stage_judge_screen_data"),
+                "flow_graph": self.stage_url("rescue:stage_judge_screen_data"),
                 "rules": self.stage_url("rescue:stage_rules"),
                 "elements": self.elements_url(stage),
                 "stage": self.stage_url("rescue:stage"),
@@ -147,6 +149,13 @@ class StageJudgeScreenDataView(TournamentLockedPostMixin, _StageMixin, View):
 
     def locked_post(self, request, *args, **kwargs):
         stage = self._stage()
+        if (
+            request.content_type == "application/x-www-form-urlencoded"
+        ):  # the Flow tab's graph editor
+            answer, status = flow_graph.handle(
+                request.POST, lambda posted: self.checks_of(stage, posted)
+            )
+            return JsonResponse(answer, status=status)
         payload = json_body(request)
         if payload is None:
             return JsonResponse({"error": "That request could not be read."}, status=400)
@@ -170,20 +179,29 @@ class StageJudgeScreenDataView(TournamentLockedPostMixin, _StageMixin, View):
                     }
                 )
             if payload.get("action") == "preview":
-                draft = designer_save.read_draft(stage, payload)
-                return JsonResponse(
-                    designer_state.state(
-                        stage,
-                        {
-                            "layout": draft.layout,
-                            "controls": draft.controls,
-                            "score_rules": draft.score_rules,
-                            "blocked": draft.blocked,
-                        },
-                    )
-                )
+                return JsonResponse(self.preview(stage, payload))
         except designer_save.Refused as refused:
             return JsonResponse({"error": refused.message}, status=refused.status)
         except NoRuleSet:
             return JsonResponse({"error": "This stage has no scoring rules yet."}, status=400)
         return JsonResponse({"error": "That request could not be read."}, status=400)
+
+    @staticmethod
+    def preview(stage, payload: dict) -> dict:
+        draft = designer_save.read_draft(stage, payload)
+        return designer_state.state(
+            stage,
+            {
+                "layout": draft.layout,
+                "controls": draft.controls,
+                "score_rules": draft.score_rules,
+                "blocked": draft.blocked,
+            },
+        )
+
+    def checks_of(self, stage, payload: dict) -> list[dict]:
+        """The Checks of a posted draft; none when the server refuses the draft (the designer says why itself)."""
+        try:
+            return self.preview(stage, payload)["checks"]
+        except designer_save.Refused, NoRuleSet:
+            return []

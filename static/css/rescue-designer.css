@@ -1,12 +1,14 @@
 /* The stage's judge screen designer (templates/rescue/judge/designer.html): top bar, tabs, the Screen tab
    (palette, live preview drawn by judge/renderer.js, editing overlay, tile inspector) and the Not placed and
    Checks cards. Organizer tools: targets of at least 32 px, text on the app's tokens. */
-.jd-edit-tools { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* The toolbar under the tabs: Undo and Redo, the status, the menu and Save, as in the map builders (.map-editor-topbar). */
+.jd-topbar { margin-bottom: 12px; }
+.jd-topbar .jd-status { flex: 1 1 auto; margin: 0; }
 .jd-menu { position: relative; }
 .jd-menu > summary { list-style: none; cursor: pointer; }
 .jd-menu > summary::-webkit-details-marker { display: none; }
 .jd-meta { padding-left: 0; padding-right: 0; }
-.jd-menu-body { position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 20; min-width: 260px; padding: 10px; background: var(--surface); border: 1px solid var(--line-2); border-radius: 8px; box-shadow: 0 8px 24px rgb(44 26 16 / 16%); display: grid; gap: 6px; }
+.jd-menu-body { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; min-width: 260px; padding: 10px; background: var(--surface); border: 1px solid var(--line-2); border-radius: 8px; box-shadow: 0 8px 24px rgb(44 26 16 / 16%); display: grid; gap: 6px; }
 .jd-menu-h { margin: 0; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-2); }
 .jd-menu-body form { margin: 0; }
 .jd-menu-body .btn { width: 100%; justify-content: flex-start; }
@@ -101,7 +103,7 @@ button.jd-check:hover, .jd-check.is-selected { background: var(--accent-soft); }
 
 /* Try it: the page full screen, as the judge sees it. Nothing of the designer shows or takes input. */
 .jd-try { position: fixed; inset: 0; z-index: 2000; overflow: hidden; background: var(--bg, #f6f2ee); }
-.jd-try-host { position: absolute; inset: 0; }
+.jd-try-host { position: absolute; inset: 0; overflow-y: auto; }
 .jd-try-close { position: absolute; top: 8px; right: 8px; z-index: 2; min-width: 44px; min-height: 44px; padding: 0 18px; background: var(--surface); box-shadow: 0 2px 10px rgb(44 26 16 / 25%); font-weight: 600; }
 .jd-try .btn:focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
 

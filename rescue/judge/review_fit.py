@@ -7,8 +7,10 @@ under "On the map". This module counts the rows the judge's list shows for a map
 they need (in columns, with the compact rows of ``rescue-judge.css`` § review zones) against the
 height the tile has, as the designer's Checks.
 
-The pixel constants repeat the stylesheet's; ``tests/browser/test_rescue_judge_review_zone.py`` holds
-the two together on the bundled templates.
+The sizes are this module's: :func:`css_vars` hands them to the browser as CSS custom properties
+(``bundle["tiles"]["css"]``), the renderer puts them on the judge root and ``rescue-judge.css`` reads them,
+so the stylesheet repeats no number. ``tests/browser/test_rescue_judge_review_zone.py`` still measures the
+drawn list against this count on the bundled templates.
 """
 
 from __future__ import annotations
@@ -18,9 +20,37 @@ from rescue.judge import flows, tiles
 #: The compact list: a row, a card's header (its Edit button, 40 px: a secondary control), a card's
 #: padding and gap, the padding of the tile, and the narrowest a column of the list is (it lists in as many as fit).
 ROW, HEAD, CARD_PAD, CARD_GAP, TILE_PAD, COL_MIN, COL_GAP = 32, 40, 16, 8, 16, 290, 16
-#: The inner width of a device's screen (the designer's frame), for the width a tile has.
-SCREEN = {"land": 1048 - 32, "port": 792 - 32, "phone": 414 - 32}
+#: A device's screen is this wide (the frame of the designer and Try it, and the width the judge page is drawn for),
+#: its content is inset by ``SCREEN_PAD`` on each side, and the frame's bezel is ``FRAME_PAD``.
+SCREEN_W = {"land": 1048, "port": 792, "phone": 414}
+SCREEN_PAD, FRAME_PAD = 16, 12
+#: The inner width of a device's screen, for the width a tile has.
+SCREEN = {device: width - 2 * SCREEN_PAD for device, width in SCREEN_W.items()}
 GRID_GAP, ROW_PX = 8, 56
+#: What a frame holds besides the grid: the head (52 px), the screen's padding above and below and the gap under the head.
+FRAME_CHROME = 90
+
+
+def css_vars() -> dict[str, str]:
+    """The sizes above as CSS custom properties, the one source of ``rescue-judge.css`` and ``renderer.js``."""
+    sizes = {
+        "row": ROW_PX,
+        "gap": GRID_GAP,
+        "list-row": ROW,
+        "list-head": HEAD,
+        "card-pad": CARD_PAD // 2,
+        "card-gap": CARD_GAP,
+        "tile-pad": TILE_PAD // 2,
+        "col-min": COL_MIN,
+        "col-gap": COL_GAP,
+        "screen-side": SCREEN_PAD,
+        "frame-pad": FRAME_PAD,
+        "chrome": FRAME_CHROME,
+        **{f"screen-{device}": width for device, width in SCREEN_W.items()},
+    }
+    return {f"--rj-{name}": f"{px}px" for name, px in sizes.items()}
+
+
 #: What a template is judged on when the stage has no map: a Line route of 4 stretches and 10 map rows.
 SAMPLE = {"name": None, "stretches": 4, "map_rows": 10}
 #: The tablets; a phone may scroll (D134).
@@ -94,11 +124,17 @@ def _shapes(device: str):
             yield w, h
 
 
-def _what(facts: dict) -> str:
-    stretches = f" ({facts['stretches']} stretches)" if facts["stretches"] else ""
-    return (
-        f"map “{facts['name']}”{stretches}" if facts["name"] else "the sample route (4 stretches)"
-    )
+def _stretches(n: int) -> str:
+    return f"{n} stretch" + ("" if n == 1 else "es")
+
+
+def _what(facts: dict, routes: bool) -> str:
+    """The map a finding is about. ``routes``: the rules have stretches (a Line rule set), so a count of them means something."""
+    if facts["name"]:
+        return f"map “{facts['name']}”" + (
+            f" ({_stretches(facts['stretches'])})" if routes and facts["stretches"] else ""
+        )
+    return f"the sample route ({_stretches(facts['stretches'])})" if routes else "the sample map"
 
 
 def checks(layout: dict, targets, facts_list: list[dict]) -> list[dict]:
@@ -107,6 +143,7 @@ def checks(layout: dict, targets, facts_list: list[dict]) -> list[dict]:
     short for the worst map though a bigger tile would hold it, a Note when no tile on the page could
     (the list then scrolls inside its tile, D134)."""
     facts_list = facts_list or [SAMPLE]
+    routes = bool(targets.rounds())
     found = []
     for device in DEVICES:
         tile = next(
@@ -137,7 +174,7 @@ def checks(layout: dict, targets, facts_list: list[dict]) -> list[dict]:
                 {
                     "level": "must",
                     "text": (
-                        f"Too tall for {_what(worst)}{more}: on the Review page, {where}, the list needs about "
+                        f"Too tall for {_what(worst, routes)}{more}: on the Review page, {where}, the list needs about "
                         f"{need} px and its tile has {height} px. Make the tile taller or wider so the "
                         "scoring fits one screen."
                     ),
@@ -148,7 +185,7 @@ def checks(layout: dict, targets, facts_list: list[dict]) -> list[dict]:
         if scrolls:
             worst = scrolls[0]
             more = f" and {len(scrolls) - 1} more" if len(scrolls) > 1 else ""
-            what = _what(worst)
+            what = _what(worst, routes)
             found.append(
                 {
                     "level": "note",

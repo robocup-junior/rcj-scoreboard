@@ -30,7 +30,7 @@ from core.web.saved_filters import (
     multi_cleaner,
     resolve_filters,
 )
-from rescue.judge import designer_state, flow_checks, flows, review_fit, screen
+from rescue.judge import designer_state, flow_checks, flow_graph, flows, review_fit, screen
 from rescue.judge.designer_save import Refused
 from rescue.judge.designer_views import json_body
 from rescue.judge.models import RescueJudgeScreenTemplate
@@ -278,8 +278,12 @@ class LibraryEditView(SiteAdminRequiredMixin, TemplateView):
                 "csrf": get_token(self.request),
                 "stage_name": row.name,
                 "rule_set_name": rules.name,
+                "flow_palette": flow_graph.palette(),
                 "urls": {
                     "data": reverse("rescue_judge_templates:library_edit_data", args=[row.pk]),
+                    "flow_graph": reverse(
+                        "rescue_judge_templates:library_edit_data", args=[row.pk]
+                    ),
                     "list": reverse("rescue_judge_templates:library"),
                 },
             }
@@ -303,6 +307,13 @@ class LibraryDataView(SiteAdminRequiredMixin, View):
 
     def post(self, request, pk):
         row = get_object_or_404(library_rows(), pk=pk)
+        if (
+            request.content_type == "application/x-www-form-urlencoded"
+        ):  # the Flow tab's graph editor
+            answer, status = flow_graph.handle(
+                request.POST, lambda posted: self.checks_of(row, posted), library=True
+            )
+            return JsonResponse(answer, status=status)
         payload = json_body(request)
         if payload is None:
             return JsonResponse({"error": "That request could not be read."}, status=400)
@@ -310,26 +321,36 @@ class LibraryDataView(SiteAdminRequiredMixin, View):
             action = payload.get("action")
             if action not in ("preview", "save"):
                 raise Refused("That request could not be read.")
-            try:
-                layout, cleared = without_links(screen.read(payload.get("layout")))
-            except screen.ScreenFormatError as error:
-                raise Refused(str(error)) from error
-            form = self.facts_form(row, payload.get("facts"))
+            layout, cleared, form = self.read(row, payload)
             if action == "save":
                 return self.save(row, form, layout, cleared)
-            rules = rules_for(row, form.data)
-            if rules is None:
-                raise Refused("The site has no scoring rules for that league yet.")
-            return JsonResponse(
-                {
-                    **designer_state.library_state(
-                        rules, form.data["league_type"], form.data["variant"] == "entry", layout
-                    ),
-                    "cleared": cleared,
-                }
-            )
+            return JsonResponse({**self.state(form, layout), "cleared": cleared})
         except Refused as refused:
             return JsonResponse({"error": refused.message}, status=refused.status)
+
+    def read(self, row, payload: dict):
+        """``(layout without links, how many links it had, facts form)`` of a posted draft; Refused when it cannot be read."""
+        try:
+            layout, cleared = without_links(screen.read(payload.get("layout")))
+        except screen.ScreenFormatError as error:
+            raise Refused(str(error)) from error
+        return layout, cleared, self.facts_form(row, payload.get("facts"))
+
+    def state(self, form, layout: dict) -> dict:
+        rules = rules_for(form.instance, form.data)
+        if rules is None:
+            raise Refused("The site has no scoring rules for that league yet.")
+        return designer_state.library_state(
+            rules, form.data["league_type"], form.data["variant"] == "entry", layout
+        )
+
+    def checks_of(self, row, payload: dict) -> list[dict]:
+        """The Checks of a posted draft; none when it is refused (the designer says why itself)."""
+        try:
+            layout, _, form = self.read(row, payload)
+            return self.state(form, layout)["checks"]
+        except Refused:
+            return []
 
     @staticmethod
     def facts_form(row, posted) -> FactsForm:

@@ -290,6 +290,44 @@ def test_try_it_opens_the_page_full_screen_closes_with_escape_and_a_tap_works(de
     expect(page.locator("#jd-preview .jd-ot").first).to_be_visible()
 
 
+def test_the_try_it_frame_keeps_its_size_when_a_group_appears_and_the_tiles_keep_their_cells(
+    designer,
+):
+    """A device frame is one size per device (the designer's own), scaled once to the window: answering Checkpoint
+    reached shows the evacuation group inside the frame, in its own cells, and nothing around it moves."""
+    page = designer
+    page.get_by_role("button", name="Scoring").click()
+    page.evaluate(
+        """() => { const rounds = RCJDesigner.App.api.data().bundle.map.rounds;
+                  rounds.forEach((r, i) => { r.zone = i === rounds.length - 1; }); }"""
+    )  # the evacuation zone is in the last stretch
+    preview = page.evaluate(
+        "() => { const d = document.querySelector('#jd-preview .rj-dev'); return [d.offsetWidth, d.offsetHeight]; }"
+    )
+    page.get_by_role("button", name="Try it").click()
+    overlay = page.get_by_role("dialog")
+    expect(overlay.locator(".rj-dev")).to_be_visible()
+    measure = """() => {
+        const d = document.querySelector('.jd-try .rj-dev');
+        return {
+          size: [d.offsetWidth, d.offsetHeight],
+          scale: d.style.transform,
+          stage: document.querySelector('.jd-try .rj-stage').style.height,
+          rows: Object.fromEntries([...document.querySelectorAll('.jd-try .rj-tile')].map(t => [t.dataset.ref, t.dataset.y])),
+        };
+    }"""
+    before = page.evaluate(measure)
+    assert before["size"] == preview  # the same frame as the designer's preview
+    assert "g:sc_last" not in before["rows"]
+
+    overlay.locator('[data-op="yes"]').first.click()  # Checkpoint reached: the zone group shows
+    expect(overlay.locator('.rj-tile[data-ref="g:sc_last"]')).to_have_count(1)
+    after = page.evaluate(measure)
+    assert after["size"] == before["size"] and after["scale"] == before["scale"]
+    assert after["stage"] == before["stage"]
+    assert {k: v for k, v in after["rows"].items() if k != "g:sc_last"} == before["rows"]
+
+
 def test_the_clock_tile_lists_the_time_inputs_and_the_choice_is_one_for_the_screen(designer):
     page = designer
     tile(page, CLOCK).click()
@@ -391,11 +429,11 @@ def test_a_template_opens_in_the_designer_and_keeps_a_moved_tile_and_a_new_name(
     # a template links nothing, so nothing talks about links; its flows edit, score actions only show
     page.get_by_role("tab", name="Blocks").click()
     for word in ("Not linked", "To do", "Linked to", "Rules:", "Start again"):
-        for area in ("#jd-panel-blocks", "#jd-cards", ".page-actions", "[data-jd] .meta-row"):
+        for area in ("#jd-panel-blocks", "#jd-cards", ".jd-topbar", "[data-jd] .meta-row"):
             expect(page.locator(area).get_by_text(word, exact=False)).to_have_count(0)
     page.get_by_role("tab", name="Flow").click()
-    expect(page.locator("details.fw-add > summary", has_text="Screen action")).to_be_visible()
-    expect(page.get_by_role("button", name="Score action ▾")).to_be_disabled()
+    expect(page.locator(".rg-palette .rg-chip", has_text="Advance")).to_be_enabled()
+    expect(page.locator(".rg-palette .rg-chip", has_text="Set to N")).to_be_disabled()
     expect(page.get_by_text("belong to the rule set", exact=False).first).to_be_visible()
 
 
@@ -414,9 +452,12 @@ def test_a_templates_score_actions_and_what_feeds_them_cannot_be_changed(library
     panel.get_by_role("button", name=re.compile("Group · Stretch")).click()
     nodes = panel.locator(".rg-node")
     total = page.evaluate("() => RCJDesigner.App.api.doc().flows.sc_stretch.links.length")
+    panel.get_by_role("button", name=re.compile("Link from .* to Raise")).click(force=True)
+    panel.get_by_role("button", name="Remove this link").click()
     assert (
-        panel.locator(".fw-x").count() == total - 2
-    )  # the links into the rule set's nodes have no ✕
+        page.evaluate("() => RCJDesigner.App.api.doc().flows.sc_stretch.links.length") == total
+    )  # a link into the rule set's nodes cannot be deleted
+    expect(panel.get_by_role("button", name=re.compile("Link from .* to Raise"))).to_have_count(1)
     for text in ("Raise", "Checkpoint reached"):  # the score action and the answer that decides it
         nodes.filter(has_text=text).first.locator(".rg-node-head").click()
         expect(panel.get_by_role("button", name="Delete node")).to_have_count(0)

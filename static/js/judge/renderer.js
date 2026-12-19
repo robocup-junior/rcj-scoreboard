@@ -3,7 +3,7 @@
  * the judge, and the same pages as the designer's live preview. One renderer, three modes. A page is
  * a grid of tiles, 12 columns, drawn from bundle.screen.layouts[page][device]:
  *
- *   <div class="rj-grid" data-page data-device [data-stacked] style="--cols:12;--rows:N;--rh:56px">
+ *   <div class="rj-grid" data-page data-device [data-stacked] style="--cols:12;--rows:N">
  *     <div class="rj-tile" data-ref data-x data-y data-w data-h style="grid-column:..;grid-row:..">
  *       <div class="rj-tile-body">…</div></div> …</div>
  *
@@ -50,8 +50,11 @@
     locked: false, inspection: { state: "passed", message: "", blocked: false, url: "" },
     draft: {}, signatures: {}, result: null, disputed: false, urls: {}, csrf: "", now_ms: 0,
   };
-  const NATURAL = { land: 1072, port: 816, phone: 438 }; // the screen width plus the frame
-  const ROW = 56, GAP = 8;
+  // The sizes come from the server (rescue/judge/review_fit.css_vars, in `bundle.tiles.css`): the stylesheet reads them
+  // as custom properties of the root, and so do the few places here that do arithmetic with them.
+  const metric = (b, name) => parseInt(b.tiles.css[`--rj-${name}`], 10);
+  const cssVars = (b) => Object.entries(b.tiles.css).map(([k, v]) => `${k}:${v}`).join(";");
+  const naturalWidth = (b, device) => metric(b, `screen-${device}`) + 2 * metric(b, "frame-pad"); // the screen width plus the bezel
   const deviceFor = (width) => (width >= 940 ? "land" : width >= 600 ? "port" : "phone");
 
   function sampleState(b) {
@@ -95,7 +98,7 @@
     const kind = t.ref.slice(0, 1);
     if (kind === "g" && !ctx.design && !onGrid(ctx, t.ref)) return ""; // its cells stay free
     const meta = tileMeta(ctx.b, t.ref);
-    const th = t.h * ROW + (t.h - 1) * GAP;
+    const th = t.h * metric(ctx.b, "row") + (t.h - 1) * metric(ctx.b, "gap");
     const cls = kind === "f" ? `rj-tile-fixed rj-t-${t.ref.slice(2)}` : "rj-tile-card";
     return `<div class="rj-tile ${cls}" data-ref="${esc(t.ref)}" data-x="${t.x}" data-y="${t.y}" data-w="${t.w}" data-h="${t.h}" data-name="${esc(meta.name)}" style="grid-column:${t.x + 1} / span ${t.w};grid-row:${t.y + 1} / span ${t.h};--th:${th}px"><div class="rj-tile-body">${tileBody(ctx, t.ref)}</div></div>`;
   }
@@ -130,16 +133,20 @@
     });
   }
 
+  // The rows of a device screen's grid: the designed number in a frame (the designer's and Try it's), as many as the
+  // shown tiles need on the judge's own page. The Review page's scoring zone is one device screen (D134): its own number.
+  function gridRows(b, page, device) {
+    const grid = (b.tiles || {}).grid || { rows: { land: 12, port: 18, phone: 28 }, review_rows: { land: 8, port: 14, phone: 28 } };
+    return (page === "review" ? grid.review_rows : grid.rows)[device];
+  }
+
   function gridHtml(ctx) {
     const arr = M.arrangement(ctx.b, ctx.page, ctx.device);
     const { stacked } = arr;
     let tiles = arr.tiles;
-    if (ctx.mode !== "design") tiles = compact(ctx, ctx.device === "phone" ? dockRunControls(tiles) : tiles);
-    const used = tiles.reduce((n, t) => Math.max(n, t.y + t.h), 0);
-    const grid = (ctx.b.tiles || {}).grid || { rows: { land: 12, port: 18, phone: 28 }, review_rows: { land: 8, port: 14, phone: 28 } };
-    // the Review page's scoring zone is one device screen (D134), its own number of rows
-    const rows = ctx.design ? (ctx.page === "review" ? grid.review_rows : grid.rows)[ctx.device] : used;
-    return `<div class="rj-grid" data-page="${ctx.page}" data-device="${ctx.device}"${stacked ? ` data-stacked="1"` : ""} style="--cols:12;--rows:${rows};--rh:${ROW}px">${tiles.map((t) => tileHtml(ctx, t)).join("")}</div>`;
+    if (ctx.mode === "judge") tiles = compact(ctx, ctx.device === "phone" ? dockRunControls(tiles) : tiles);
+    const rows = ctx.frame ? gridRows(ctx.b, ctx.page, ctx.device) : tiles.reduce((n, t) => Math.max(n, t.y + t.h), 0);
+    return `<div class="rj-grid" data-page="${ctx.page}" data-device="${ctx.device}"${stacked ? ` data-stacked="1"` : ""} style="--cols:12;--rows:${rows}">${tiles.map((t) => tileHtml(ctx, t)).join("")}</div>`;
   }
 
   // The context a tile body is drawn with. `o`: { mode, device, page, state, run, map, nowMs, undoLabel, act }.
@@ -205,16 +212,16 @@
       const draw = J.pages[page];
       const html = draw ? draw(c) : "";
       if (framed()) {
-        rootEl.innerHTML = `<div class="rj rj-${mode}"><div class="rj-stage"><div class="rj-dev rj-dev-${device}"><div class="rj-scr rj-page-${page}">${html}</div></div></div></div>`;
+        rootEl.innerHTML = `<div class="rj rj-${mode}" style="${cssVars(bundle)}"><div class="rj-stage"><div class="rj-dev rj-dev-${device}" style="--rows:${gridRows(bundle, page, device)}"><div class="rj-scr rj-page-${page}">${html}</div></div></div></div>`;
         fit();
       } else {
-        rootEl.innerHTML = `<div class="rj rj-judge"><div class="rj-scr rj-page-${page}">${html}</div></div>`;
+        rootEl.innerHTML = `<div class="rj rj-judge" style="${cssVars(bundle)}"><div class="rj-scr rj-page-${page}">${html}</div></div>`;
       }
       const fresh = rootEl.querySelector(".rj-img");
       if (picture && fresh && picture.src === fresh.src) fresh.replaceWith(picture);
-      if (J.afterRender) J.afterRender(rootEl, c);
-      // a list that scrolls inside its tile keeps its place across a redraw
+      // a list that scrolls inside its tile keeps its place across a redraw (before the Review page measures it: the "Scroll for more" hint must know where the list stands)
       inner.forEach(([ref, top]) => { const t = [...rootEl.querySelectorAll(".rj-tile[data-ref]")].find((n) => n.dataset.ref === ref); if (t) t.firstElementChild.scrollTop = top; });
+      if (J.afterRender) J.afterRender(rootEl, c);
       let found = null;
       if (key) {
         found = [...rootEl.querySelectorAll("[data-a],[data-in]")].find((n) => focusKey(n) === key && !n.disabled);
@@ -243,7 +250,7 @@
       // tall the visible area is (opts.fitHeight), without it only the width limits.
       const room = !full && opts.fitHeight ? opts.fitHeight() : null;
       const byHeight = room ? Math.max(0, room - 28) / dev.offsetHeight : Infinity;
-      const z = full ? 1 : Math.min(1, Math.max(0.2, Math.min((rootEl.clientWidth - 8) / NATURAL[device], byHeight)));
+      const z = full ? 1 : Math.min(1, Math.max(0.2, Math.min((rootEl.clientWidth - 8) / naturalWidth(bundle, device), byHeight)));
       // Fit centres the frame; the real size starts at the left and scrolls sideways.
       dev.style.left = full ? "0" : "";
       dev.style.transformOrigin = full ? "top left" : "";

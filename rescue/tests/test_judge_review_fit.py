@@ -86,3 +86,28 @@ def test_a_map_no_tile_holds_does_not_hide_the_map_a_bigger_tile_would_fix(clien
 
     land = {c["level"]: c["text"] for c in found if "Tablet landscape" in c["text"]}
     assert "Finals 1" in land["must"] and "Finals 2" in land["note"]
+
+
+@pytest.mark.parametrize(
+    ("facts", "routes", "said"),
+    [
+        ({"name": "Solo", "stretches": 1, "map_rows": 20}, True, "Map “Solo” (1 stretch) has"),
+        ({"name": "Maze 3", "stretches": 0, "map_rows": 40}, False, "Map “Maze 3” has"),
+        ({"name": None, "stretches": 4, "map_rows": 40}, False, "The sample map has"),
+        (
+            {"name": None, "stretches": 4, "map_rows": 40},
+            True,
+            "The sample route (4 stretches) has",
+        ),
+    ],
+)
+def test_a_finding_counts_stretches_only_where_the_rules_have_them_and_says_one_stretch(
+    client, facts, routes, said
+):
+    stage = _run_stage()
+    layout = opened(client, stage)["bundle"]["screen"]
+    targets = screen.targets_for(stage)
+    if not routes:
+        targets.rounds = lambda: {}
+    found = review_fit.checks(layout, targets, [{**facts, "map_rows": 400}])
+    assert any(said in c["text"] for c in found)

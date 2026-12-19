@@ -153,9 +153,17 @@
       if (!mod) { t.el.innerHTML = '<p class="jd-hint">This tab did not load. Reload the page.</p>'; return; }
       t.inst = mod.mount(t.el, api);
     } else t.inst.render();
+    placeBar(name);
     if (!quiet) {
       try { history.replaceState(null, "", "#" + name); } catch (e) { /* a frame without history: the tab stays in memory */ }
     }
+  }
+
+  // The toolbar (Undo, Redo, status, Save) sits under the tabs, on every tab; on the Screen tab under its Page and Device row.
+  function placeBar(name) {
+    var bar = $("jd-topbar"), tools = name === "screen" && tabs.screen.el.querySelector(".jd-tools");
+    if (tools) tools.after(bar);
+    else tabs.screen.el.before(bar);
   }
 
   // --- the server ---------------------------------------------------------------------------------

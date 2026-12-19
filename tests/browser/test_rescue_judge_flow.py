@@ -1,6 +1,6 @@
-"""The judge screen designer's Flow tab (JavaScript): the Run flow and a group's flow drawn as graphs,
-wiring by "Connect to" and by dragging a port, deleting a link with its ✕, Save waiting for a Must fix,
-and "Select it" from the Blocks tab. What the server checks and compiles is tested beside the views
+"""The judge screen designer's Flow tab (JavaScript): the Run flow and a group's flow drawn on the rule
+graph editor, adding a node from its palette, wiring by "Connect to" and by dragging a port, deleting a
+link with its cross, Save waiting for a Must fix, and "Select it" from the Blocks tab. What the server checks and compiles is tested beside the views
 (rescue/tests/test_judge_flow*.py)."""
 
 import re
@@ -51,10 +51,9 @@ def pick_flow(panel, name):
     panel.get_by_role("button", name=re.compile(name)).click()
 
 
-def add_node(panel, menu, label):
-    """Open the menu of one kind of node and choose one."""
-    panel.locator("details.fw-add > summary", has_text=menu).click()
-    panel.get_by_role("button", name=label, exact=True).click()
+def add_node(panel, label):
+    """Click one kind of node in the editor's palette."""
+    panel.locator(".rg-palette .rg-chip").get_by_text(label, exact=True).click()
 
 
 def node(panel, text):
@@ -75,7 +74,7 @@ def test_the_run_flow_shows_the_groups_and_a_group_flow_its_rules_as_nodes(desig
     pick_flow(panel, "Group · Stretch")
     expect(node(panel, "Checkpoint reached")).not_to_have_count(0)
     expect(node(panel, "Raise")).to_have_count(1)
-    expect(node(panel, "Raise").get_by_text("Changes scores")).to_be_visible()
+    expect(node(panel, "Raise").get_by_text("changes scores")).to_be_visible()
     expect(
         node(panel, "Advance to next stretch").first.get_by_text("no score effect", exact=False)
     ).to_be_visible()
@@ -85,9 +84,9 @@ def test_a_node_is_added_and_wired_with_connect_to_and_each_step_is_named_in_und
     page = designer
     panel = flow_tab(page)
     before = links(page)
-    add_node(panel, "Source", "+ Clock running")
+    add_node(panel, "Clock running")
     expect(page.locator("#jd-undo")).to_contain_text("Add node")
-    add_node(panel, "Logic", "+ is / is not")
+    add_node(panel, "is / is not")
     expect(node(panel, "is Yes").last).to_be_visible()
 
     node(panel, "Clock is running").locator(".rg-node-head").click()
@@ -104,9 +103,9 @@ def test_a_node_is_added_and_wired_with_connect_to_and_each_step_is_named_in_und
 def test_a_port_dragged_onto_a_port_makes_a_link_and_its_x_deletes_it(designer):
     page = designer
     panel = flow_tab(page)
-    add_node(panel, "Source", "+ Clock running")
+    add_node(panel, "Clock running")
     with page.expect_response(PREVIEW) as preview:
-        add_node(panel, "Logic", "+ is / is not")
+        add_node(panel, "is / is not")
     preview.value.finished()  # the answer redraws the tab: measure after it
     before = links(page)
 
@@ -123,23 +122,40 @@ def test_a_port_dragged_onto_a_port_makes_a_link_and_its_x_deletes_it(designer):
     page.mouse.down()
     page.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2, steps=8)
     page.mouse.up()
+    expect(page.locator("#jd-undo")).to_contain_text("Connect")
     assert links(page) == before + 1
 
-    x = panel.get_by_role("button", name=re.compile("Delete the link Clock is running")).first
-    x.wait_for(state="visible")  # the links are redrawn after the preview answers
-    box = x.bounding_box()
-    assert (
-        box["width"] >= 24 and box["height"] >= 24
-    )  # drawn small; its ::after makes it 44 px to touch
-    x.click()
+    wire = panel.get_by_role("button", name=re.compile("Link from Clock is running"))
+    wire.click(force=True)  # the wire's own hit area; it is thin
+    panel.get_by_role("button", name="Remove this link").click()
     assert links(page) == before
     expect(page.locator("#jd-undo")).to_contain_text("Delete link")
+
+
+def test_a_wire_the_rules_refuse_is_not_made_and_says_why(designer):
+    """The editor asks the server: a source of a number cannot feed an is / is not."""
+    page = designer
+    panel = flow_tab(page)
+    add_node(panel, "Time left")
+    add_node(panel, "is / is not")
+    before = links(page)
+    panel.locator(".fw-canvas").evaluate("e => { e.style.height = '900px'; }")
+    source = node(panel, "Time left").locator(".rg-port-out .rg-dot")
+    target = node(panel, "is Yes").last.locator(".rg-port-in .rg-dot")
+    source.evaluate("e => e.scrollIntoView({block: 'center', behavior: 'instant'})")
+    a, b = source.bounding_box(), target.bounding_box()
+    page.mouse.move(a["x"] + a["width"] / 2, a["y"] + a["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2, steps=8)
+    page.mouse.up()
+    expect(panel.locator("#rg-hint")).to_contain_text("compare for a number")
+    assert links(page) == before
 
 
 def test_save_waits_for_a_must_fix_and_the_checks_list_it(designer):
     page = designer
     panel = flow_tab(page)
-    add_node(panel, "Loop", "+ Loop over the map")
+    add_node(panel, "Loop over the map")
     panel.get_by_label("Until").select_option("never")  # a loop with no exit
     save = page.locator("#jd-save")
     expect(save).to_have_text(re.compile(r"Fix \d+ problems? to save"))
@@ -151,7 +167,7 @@ def test_save_waits_for_a_must_fix_and_the_checks_list_it(designer):
         ".rg-node.rg-invalid"
     )  # the server's check is drawn on the node and in the inspector
     expect(problem).to_have_count(1)
-    expect(problem).to_contain_text("no exit")
+    expect(problem).to_contain_text("1 problem")
     expect(panel.locator(".fw-insp .jd-err")).to_contain_text("no exit")
 
     panel.get_by_label("Until").select_option("end")
@@ -216,10 +232,10 @@ def test_wiring_a_loop_to_a_new_group_grows_its_tile_so_the_preview_is_accepted(
     once = api(page, tile_h)
 
     panel = flow_tab(page)
-    add_node(panel, "Screen action", "+ Show")
+    add_node(panel, "Show")
     panel.get_by_label("Target").select_option(label="Group Gate")
     show = api(page, "a.doc().flows.run.nodes.at(-1).id")
-    add_node(panel, "Loop", "+ Loop over the map")
+    add_node(panel, "Loop over the map")
     with page.expect_response(
         lambda r: r.request.method == "POST" and r.url.rstrip("/").endswith("data")
     ) as preview:
@@ -234,7 +250,7 @@ def test_a_score_action_offers_only_the_scopes_its_target_can_have(designer):
     page = designer
     panel = flow_tab(page)
     pick_flow(panel, "Group · Stretch")
-    add_node(panel, "Score action", "+ Add N")
+    add_node(panel, "Add N")
     scopes = panel.locator(".fw-insp select[data-f=nf-scope] option")
     expect(scopes).to_have_text(["this stretch"])  # Lack of progress is a field of the stretch list
     assert api(page, "a.doc().flows.sc_stretch.nodes.at(-1).scope") == "stretch"
@@ -246,7 +262,7 @@ def test_a_decimal_in_a_score_actions_number_is_cut_to_a_whole_number_and_the_pr
     page = designer
     panel = flow_tab(page)
     pick_flow(panel, "Group · Stretch")
-    add_node(panel, "Score action", "+ Add N")
+    add_node(panel, "Add N")
     number = panel.locator(".fw-insp input[data-f=nf-n]")
     with page.expect_response(
         lambda r: r.request.method == "POST" and r.url.rstrip("/").endswith("data")
@@ -267,7 +283,7 @@ def test_a_new_score_action_gets_a_random_id_and_deleting_it_names_the_stages_it
     panel = flow_tab(page)
     pick_flow(panel, "Group · Stretch")
     with page.expect_response(PREVIEW) as preview:
-        add_node(panel, "Score action", "+ Add N")
+        add_node(panel, "Add N")
     preview.value.finished()  # the answer replaces the page's data: set the other stages after it
     node_id = api(page, "a.doc().flows.sc_stretch.nodes.at(-1).id")
     api(
@@ -294,7 +310,7 @@ def test_deleting_a_node_nobody_shares_asks_nothing(designer):
     page = designer
     panel = flow_tab(page)
     pick_flow(panel, "Group · Stretch")
-    add_node(panel, "Score action", "+ Add N")
+    add_node(panel, "Add N")
     count = api(page, "a.doc().flows.sc_stretch.nodes.length")
     panel.get_by_role("button", name="Delete node").click()
     assert api(page, "a.doc().flows.sc_stretch.nodes.length") == count - 1

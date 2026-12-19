@@ -467,7 +467,7 @@
         if (n.tagName !== "SCRIPT" && !n.inert) { n.inert = true; held.push(n); }
       });
       document.body.appendChild(ov);
-      inner = window.RCJJudge.Renderer.create(host, { bundle: bundle, mode: "try", device: device, library: api.library(), fitHeight: function () { return window.innerHeight - 8; } });
+      inner = window.RCJJudge.Renderer.create(host, { bundle: bundle, mode: "try", device: device, library: api.library(), fitHeight: function () { return device === "phone" ? null : window.innerHeight - 8; } }); // a phone is fitted by width and scrolls, as in the preview
       function shut() {
         document.removeEventListener("keydown", onTryKey, true);
         window.removeEventListener("resize", refit);

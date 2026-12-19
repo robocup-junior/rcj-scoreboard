@@ -23,16 +23,10 @@
     switch: ["Screen", "Switch group"], advance: ["Screen", "Advance to next stretch"], back: ["Screen", "Go back one stretch"],
     set: ["Score", "Set … to N"], add: ["Score", "Add N to …"], raise: ["Score", "Raise … to at least N"],
   };
-  var NODE_KIND = {
-    loop: "Loop · from the map", src: "Source", cond: "Logic · is / is not", cmp: "Logic · compare",
-    and: "Logic · and", or: "Logic · or", not: "Logic · not",
-  };
-  var COLOR = { loop: "#24527a", src: "#b54213", cond: "#8a5a00", cmp: "#8a5a00", and: "#8a5a00", or: "#8a5a00", not: "#8a5a00", act: "#15803d", score: "#4d0b18" };
-  // What a node gives (OUT) and what it takes (IN): a loop gives the flow, a source a value, logic a truth.
+  // What a node gives (OUT) and what it takes (IN): a loop gives the flow, a source a value, logic a truth
+  // (the server draws the ports of the graph editor from the same table: rescue/judge/flow_graph.py).
   var OUT = { loop: "flow", src: "val", cond: "bool", cmp: "bool", and: "bool", or: "bool", not: "bool", act: null };
   var IN = { cond: ["val"], cmp: ["val"], and: ["bool"], or: ["bool"], not: ["bool"], act: ["bool", "flow"], src: [], loop: [] };
-  var PORT_LABEL = { cond: "value", cmp: "value", and: "all", or: "any", not: "input", act: "when" };
-  var OUT_LABEL = { loop: "each", src: "value" };
 
   // The sources the server offers (`flow_sources`); this table is only the fallback.
   var YESNO = [["yes", "Yes"], ["no", "No"]];
@@ -218,13 +212,6 @@
     return "?";
   }
 
-  function kindText(n) {
-    if (n.type === "act") return isScore(n.do) ? "Score action" : "Screen action";
-    return NODE_KIND[n.type] + (n.type === "src" ? (n.key === "answer" ? " · block answer" : /^m_/.test(n.key) ? " · map fact" : " · run fact") : "");
-  }
-
-  function colorOf(n) { return n.type === "act" && isScore(n.do) ? COLOR.score : COLOR[n.type]; }
-
   // "When <expression> → <action>" for every action of a group's flow: what the group does, in words.
   function ruleSentences(c, key) {
     var f = flowOf(c.doc, key);
@@ -372,17 +359,9 @@
     });
   }
 
-  var COLUMN = { loop: 10, src: 10, cond: 250, cmp: 250, and: 250, or: 250, not: 250, act: 500 };
-  // A free spot in the node's column (from `top` down: the part of the canvas on show), so a new node
-  // never lands on another one.
-  function place(f, type, top) {
-    var x = COLUMN[type], y = Math.max(20, top || 0);
-    while (f.nodes.some(function (z) { return Math.abs(z.x - x) < 140 && Math.abs(z.y - y) < 120; })) y += 40;
-    return { x: x, y: y };
-  }
-
-  function addNode(c, key, spec, top) {
-    var f = ensureFlow(c.doc, key), n = Object.assign({ id: newNodeId(c.doc, spec.type === "act" && isScore(spec.do)), type: spec.type }, spec, place(f, spec.type, top));
+  // A node the graph editor made: `at` is its `{id, x, y}`.
+  function addNode(c, key, spec, at) {
+    var f = ensureFlow(c.doc, key), n = Object.assign({ id: at.id, type: spec.type }, spec, { x: at.x, y: at.y });
     if (n.type === "src" && n.key === "answer") {
       var g = key === "run" ? null : group(c.doc, key), own = answerBlocks(c.doc).filter(function (b) { return !g || g.members.indexOf(b.id) >= 0; });
       if (spec.other) own = answerBlocks(c.doc).filter(function (b) { return g && g.members.indexOf(b.id) < 0; });
@@ -455,39 +434,14 @@
   }
   function usesOfGroup(doc, gid) { return (doc.flows && doc.flows[gid] ? doc.flows[gid].nodes.length : 0); }
 
-  // --- the palette -------------------------------------------------------------------------------
-
-  // [title, color, [[label, spec]]]; `spec.type` names the node type. Score actions are the last group.
-  function palette() {
-    return [
-      ["Loop · the Run flow's start", COLOR.loop, "run", [["+ Loop over the map", { type: "loop", over: "stretches", until: "end" }]]],
-      ["Sources", COLOR.src, "", [
-        ["+ Block answer", { type: "src", key: "answer" }], ["+ Answer in another group", { type: "src", key: "answer", other: true }],
-        ["+ This tile's kind", { type: "src", key: "m_kind" }], ["+ Stretch holds the zone", { type: "src", key: "m_zone" }],
-        ["+ Victims on the map", { type: "src", key: "m_victims" }], ["+ Tile is linear / floating", { type: "src", key: "m_linear" }],
-        ["+ Clock running", { type: "src", key: "r_clock" }], ["+ Time left", { type: "src", key: "r_left" }],
-        ["+ Round number", { type: "src", key: "r_round" }], ["+ Last stretch", { type: "src", key: "r_last" }]]],
-      ["Logic", COLOR.cond, "", [
-        ["+ is / is not", { type: "cond", op: "is" }], ["+ compare", { type: "cmp", op: "≥", n: 1 }],
-        ["+ and", { type: "and" }], ["+ or", { type: "or" }], ["+ not", { type: "not" }]]],
-      ["Screen actions · no score effect", COLOR.act, "", [
-        ["+ Show", { type: "act", do: "show" }], ["+ Hide", { type: "act", do: "hide" }], ["+ Enable", { type: "act", do: "enable" }],
-        ["+ Disable", { type: "act", do: "disable" }], ["+ Switch group", { type: "act", do: "switch", scope: "tile" }],
-        ["+ Advance", { type: "act", do: "advance" }], ["+ Go back", { type: "act", do: "back" }]]],
-      ["Score actions · changes scores", COLOR.score, "score", [
-        ["+ Set to N", { type: "act", do: "set", n: 3 }], ["+ Add N", { type: "act", do: "add", n: 1 }],
-        ["+ Raise to at least N", { type: "act", do: "raise", n: 3 }]]],
-    ];
-  }
-
   D.Flow = {
-    OVER: OVER, UNTIL: UNTIL, SCOPE: SCOPE, ACTS: ACTS, IN: IN, OUT: OUT, PORT_LABEL: PORT_LABEL, OUT_LABEL: OUT_LABEL, REPEAT_WORDS: REPEAT_WORDS,
+    OVER: OVER, UNTIL: UNTIL, SCOPE: SCOPE, ACTS: ACTS, IN: IN, OUT: OUT, REPEAT_WORDS: REPEAT_WORDS,
     isScore: isScore, rootSlot: rootSlot, placedGroups: placedGroups, sources: sources, flowOf: flowOf, ensureFlow: ensureFlow, node: node, ins: ins, block: block, group: group, groupOf: groupOf,
     flowKeys: flowKeys, flowName: flowName, upLoop: upLoop, repeatOf: repeatOf, perOf: perOf, srcLabel: srcLabel, condOptions: condOptions,
-    valLabel: valLabel, ruleTarget: ruleTarget, tgtName: tgtName, actText: actText, exprText: exprText, nodeTitle: nodeTitle, kindText: kindText,
-    colorOf: colorOf, ruleSentences: ruleSentences, whenInfo: whenInfo, canLink: canLink, whyNot: whyNot, answerBlocks: answerBlocks,
+    valLabel: valLabel, ruleTarget: ruleTarget, tgtName: tgtName, actText: actText, exprText: exprText, nodeTitle: nodeTitle,
+    ruleSentences: ruleSentences, whenInfo: whenInfo, canLink: canLink, whyNot: whyNot, answerBlocks: answerBlocks,
     scoreBlocks: scoreBlocks, scopesFor: scopesFor, lockedSet: lockedSet, fixNode: fixNode, fixConds: fixConds, addNode: addNode, connect: connect, disconnect: disconnect,
     removeNode: removeNode, sharedWith: sharedWith, sharedText: sharedText, scoreActsLost: scoreActsLost, removeBlockRefs: removeBlockRefs, removeGroupRefs: removeGroupRefs, usesOfBlock: usesOfBlock,
-    usesOfGroup: usesOfGroup, palette: palette, esc: esc,
+    usesOfGroup: usesOfGroup, newNodeId: newNodeId, esc: esc,
   };
 })();

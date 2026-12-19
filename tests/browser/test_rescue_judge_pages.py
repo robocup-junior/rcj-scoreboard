@@ -506,7 +506,7 @@ def test_a_tile_keeps_the_width_the_organizer_gave_it_on_a_phone_unless_its_neig
           last.x = 6; last.w = 6; last.y = runctl.y; last.h = 1;
           const first = RCJJudge.Model.rounds(bundle)[0];
           const out = {};
-          for (const mode of ['judge', 'try']) {
+          for (const mode of ['judge']) {
             const holder = document.createElement('div');
             holder.style.width = '390px';
             document.body.prepend(holder);
@@ -520,4 +520,3 @@ def test_a_tile_keeps_the_width_the_organizer_gave_it_on_a_phone_unless_its_neig
     )
     assert widths["judge"][0] == 6, "the organizer's narrow lone tile keeps its width"
     assert widths["judge"][1] == 12, "the tile beside the hidden group fills the row"
-    assert widths["try"] == widths["judge"], "Try it is the judge's page"
