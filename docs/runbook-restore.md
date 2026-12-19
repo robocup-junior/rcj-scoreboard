@@ -35,6 +35,13 @@ snapshot copies every upload and later ones store only new and changed files. A
 snapshot expires with its dump. If the media directory is missing or the copy fails,
 the job reports an error and keeps the dump.
 
+Going back to a release from before these snapshots leaves them behind: the older job
+expires only `.dump` files, so each `.media` directory would stay in `/backups` for
+good, with copies of uploads past their retention, travel proofs included. After going
+back, keep only the snapshots you still need for a restore and delete the others.
+`docker exec <web> sh -c 'rm -rf /backups/rcj-*.media /backups/rcj-*.media.partial'`
+deletes them all.
+
 ## During tournaments
 
 Set **Settings → Dates and hours → Go-live date for five-minute backups** to a day
