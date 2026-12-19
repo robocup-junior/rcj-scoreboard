@@ -243,14 +243,19 @@ def test_a_change_in_the_scrolled_phone_preview_keeps_where_it_was_scrolled(desi
     )  # after the focus: it may scroll the tile into view
     assert before_scroll > 0
     for key in (
+        "ArrowDown",
         "ArrowUp",
         "ArrowLeft",
         "ArrowRight",
-        "ArrowDown",
         "Shift+ArrowUp",
         "Shift+ArrowLeft",
     ):
+        tile(page, lowest).focus()  # a preview answer may have redrawn the overlay
         page.keyboard.press(key)  # the first one the arrangement allows
+        for _ in range(20):  # the move is committed on the next frame
+            if arrangement(page)[lowest] != placed[lowest]:
+                break
+            page.evaluate("() => new Promise((done) => requestAnimationFrame(done))")
         if arrangement(page)[lowest] != placed[lowest]:
             break
     assert arrangement(page)[lowest] != placed[lowest]  # the frame was drawn again
