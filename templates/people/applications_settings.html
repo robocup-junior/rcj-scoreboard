@@ -12,7 +12,8 @@
     {% csrf_token %}
     <input type="hidden" name="fields" value="volunteers_may_decide_requests">
     <input type="hidden" name="next" value="{{ request.get_full_path }}">
-    <p class="form-text mt-0">Organizers and the league organizers of the wished leagues' sports always may.</p>
+    <input type="hidden" name="token" value="{{ tournament.updated_at.isoformat }}">
+    <p class="form-text mt-0">Organizers and the committees of the wished leagues' sports always may.</p>
     <div class="form-check"><input class="form-check-input" type="checkbox" id="decide-peers" name="volunteers_may_decide_requests" aria-describedby="decide-peers-help"{% if tournament.volunteers_may_decide_requests %} checked{% endif %}><label class="form-check-label" for="decide-peers">Other volunteers may accept or decline volunteer requests</label></div>
     <p class="form-text mt-0 ms-4 mb-2" id="decide-peers-help">Only for applications of their own sport: a volunteer holding a role of a sport (a referee: soccer) decides the applications for that sport and gives only roles of it they hold themselves.</p>
     <button class="btn btn-sm" type="submit">Save</button>
@@ -23,7 +24,8 @@
   <form method="post" action="{% url 'tournament:applications_rules' slug=tournament.slug %}">
     {% csrf_token %}
     <input type="hidden" name="next" value="{{ request.get_full_path }}">
-    {% for field in rules_form %}
+    {% for field in rules_form.hidden_fields %}{{ field }}{% endfor %}
+    {% for field in rules_form.visible_fields %}
       <div class="mb-2">
         <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
         {{ field }}
@@ -100,7 +102,7 @@
 {% endcard %}
 
 {% card title="Approvers and junior execs" id="applications-groups" %}
-  <p class="card-intro">Approver groups: people who approve applications for one side. Junior execs: people who edit the description of every role, only while the approval mode is International. Only someone already in the tournament can join a group.</p>
+  <p class="card-intro">Approver groups: people who approve applications for one side. Junior execs: people who approve applications for the international side and edit the description of every role, only while the approval mode is International. Only someone already in the tournament can join a group.</p>
   {% for group in approval_groups %}
     <div class="mb-3" data-approval-group>
       <div class="d-flex justify-content-between align-items-center mb-1">

@@ -27,10 +27,11 @@ from core.tests.factories import (
     make_applicant,
 )
 from core.tests.volunteer_form_helpers import TICK
+from core.views import join as join_views
 from core.views.join import JoinView, join_link_context
 from soccer.models import Referee
 from soccer.tests.factories import RefereeFactory
-from tests.helpers import get_home, give_permission, held_keys, link_keys, roles
+from tests.helpers import decide_data, get_home, give_permission, held_keys, link_keys, roles
 
 pytestmark = pytest.mark.django_db
 
@@ -523,7 +524,7 @@ class TestJoinThroughALink:
                 "tournament:application_decide",
                 kwargs={"slug": tournament.slug, "pk": req.pk},
             ),
-            {"decision": "approve"},
+            decide_data(req, "approve"),
         )
         assert held_keys(tournament, joiner) == {"soccer.inspector"}
         assert Referee.objects.filter(tournament=tournament, person__user=joiner).exists()
@@ -549,7 +550,7 @@ class TestJoinThroughALink:
                 "tournament:application_decide",
                 kwargs={"slug": tournament.slug, "pk": req.pk},
             ),
-            {"decision": "approve"},
+            decide_data(req, "approve"),
         )
         req.refresh_from_db()
         assert req.status == Person.Status.APPROVED
@@ -582,6 +583,14 @@ class TestTheLinkOpensTheVolunteerForm:
     ):
         form = client.get(_join_url(request_code)).context["form"]
         assert "wish_roles" in form.fields and not form.fields["wish_roles"].required
+
+    def test_an_older_join_form_does_not_supply_new_detail_fields(self, tournament, request_code):
+        tournament.tshirts_enabled = tournament.asks_dietary = True
+        form = VolunteerForm(
+            G_H, tournament=tournament, join_link=JoinLink.objects.get(code=request_code)
+        )
+        assert form.is_valid(), form.errors
+        assert {"dietary", "dietary_note", "tshirt_size"}.isdisjoint(form.details())
 
     def test_wishes_and_details_are_stored(self, client, joiner, tournament, request_code):
         runner = RoleFactory(tournament=tournament, name="Runner")
@@ -663,6 +672,24 @@ class TestAutoApproveLink:
         req = Person.objects.get(user=joiner)
         assert req.status == Person.Status.APPROVED and req.join_link == link
 
+    @pytest.mark.parametrize("status", [Person.Status.APPLIED, Person.Status.HELD])
+    def test_an_application_waiting_by_the_time_of_the_lock_stays_waiting(
+        self, client, joiner, tournament, code, monkeypatch, status
+    ):
+        """The page checked before the application was sent or held: under the lock the link
+        still leaves it to its deciders."""
+        lock = join_views.lock_tournament
+
+        def sent_meanwhile(pk):
+            make_applicant(tournament=tournament, user=joiner, status=status)
+            return lock(pk)
+
+        monkeypatch.setattr(join_views, "lock_tournament", sent_meanwhile)
+        response = client.post(_join_url(code), GRACE)
+        assert response["Location"] == _join_url(code)
+        assert Person.objects.get(user=joiner).status == status
+        assert not Referee.objects.filter(person__user=joiner).exists()
+
     def test_form_reflects_effective_auto_approval(self, client, joiner, tournament):
         assert JoinLink.create_for(tournament).auto_approve is False
         roleless_link = JoinLink.create_for(tournament, auto_approve=True)
@@ -712,7 +739,7 @@ class TestCanVersusWant:
                 "tournament:application_decide",
                 kwargs={"slug": tournament.slug, "pk": req.pk},
             ),
-            {"decision": "approve"},
+            decide_data(req, "approve"),
         )
         rows = {
             e.league.abbrev: e.wants
@@ -938,7 +965,7 @@ def test_an_auto_approve_link_names_no_committee_role(client, joiner, tournament
     assert page.context["link_roles"] == ["Soccer: Robot inspector"]
     assert join_link_context(rf.get("/"), at_once)["roles"] == ["Soccer: Robot inspector"]
     assert join_link_context(rf.get("/"), waits)["roles"] == [
-        "Soccer: League organizer",
+        "Soccer committee",
         "Soccer: Robot inspector",
     ]
 

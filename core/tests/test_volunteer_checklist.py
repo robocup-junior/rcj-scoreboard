@@ -2,9 +2,15 @@
 application moves on, and the T-shirt step that the tournament's switch adds or removes. The
 privacy step is open in every row here; core/tests/test_consent_pages.py closes it."""
 
+import datetime
+from importlib import import_module
+
 import pytest
+from django.db import connection
+from django.db.migrations.operations import AddField
 from django.urls import reverse
 
+from core.models import Tournament
 from core.people.drafts import save_draft
 from core.tests.factories import make_applicant
 from core.tests.volunteer_form_helpers import volunteer as volunteer
@@ -61,6 +67,22 @@ def test_each_step_shows_where_the_volunteer_stands(
         assert f"volunteer/ask/?step={key}" in html
 
 
+def test_checklist_uses_the_tournament_day_at_midnight(public_tournament, volunteer):
+    from core.people.checklist import checklist
+
+    public_tournament.timezone = "Asia/Tokyo"
+    make_applicant(
+        tournament=public_tournament,
+        user=volunteer,
+        status="approved",
+        applied_at=datetime.datetime(2026, 6, 30, 16, tzinfo=datetime.UTC),
+        decided_at=datetime.datetime(2026, 7, 1, 16, tzinfo=datetime.UTC),
+    )
+    rows = {row["step"].key: row["detail"] for row in checklist(public_tournament, volunteer)}
+    assert "1 Jul 2026" in rows["application"]
+    assert "2 Jul 2026" in rows["accepted"]
+
+
 def test_a_saved_draft_is_named_as_not_yet_sent(client, volunteer, public_tournament):
     save_draft(public_tournament, volunteer, {"first_name": "Grace"})
     row = _checklist(client, public_tournament).context["rows"][0]
@@ -87,3 +109,33 @@ def test_a_tournament_without_t_shirts_has_no_t_shirt_step(client, volunteer, pu
 def test_another_tournaments_application_does_not_count(client, volunteer, public_tournament):
     make_applicant(user=volunteer, status="approved")  # a different tournament
     assert _states(_checklist(client, public_tournament))["application"] == "todo"
+
+
+def test_the_previous_release_still_adds_tournaments_without_the_columns_0008_adds(tournament):
+    """The previous release doesn't know the columns ``0008_enquiries`` adds to tournaments and
+    leaves them out of its INSERT: the database fills them, the ones that can't be empty with
+    their default (docs/deploy.md)."""
+    added = [
+        Tournament._meta.get_field(op.name)
+        for op in import_module("core.migrations.0008_enquiries").Migration.operations
+        if isinstance(op, AddField) and op.model_name == "tournament"
+    ]
+    assert added
+    columns = [
+        f.column for f in Tournament._meta.concrete_fields if not f.primary_key and f not in added
+    ]
+    q = connection.ops.quote_name
+    unique = {"slug": "slug || '-old'", "name": "name || ' (old)'"}
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"INSERT INTO {q(Tournament._meta.db_table)} ({', '.join(q(c) for c in columns)}) "
+            f"SELECT {', '.join(unique.get(c, q(c)) for c in columns)} "
+            f"FROM {q(Tournament._meta.db_table)} WHERE id = %s RETURNING id",
+            [tournament.pk],
+        )
+        (pk,) = cursor.fetchone()
+
+    copy = Tournament.objects.get(pk=pk)
+    assert {f.attname: getattr(copy, f.attname) for f in added} == {
+        f.attname: None if f.null else f.get_default() for f in added
+    }

@@ -1,33 +1,25 @@
-{% load ui %}{% comment %}
+{% load static ui %}{% comment %}
   Requests waiting for the viewer's decision, the vetoes an approval group member may lift, then
   the approved volunteers they may give roles to (collapsed: it is a management table, not a
   summary). Context: decidable_requests, liftable_vetoes (core.people.applications.liftable_vetoes),
   peer_rows, peer_columns. Shown to committees and to volunteers who may decide requests; a host only gets the
   count (the staff dashboard's applications notice) and decides on the Volunteer applications page.
-  The roles are picked on the approval that accepts (req.accepts); one that starts a hold gives none.
+  The steps (people/_approval_actions.html) come back here when taken. An approval opens the role
+  dialog: one that accepts (req.step) gives the ticked roles, one that starts a hold keeps them
+  for when it runs out.
   core.views.application_panels.mark_rows sets can_approve, can_veto, hold and the comments: an
   approval group member opens no other page that shows them.
 {% endcomment %}
 {% if decidable_requests %}
   {% card title="Waiting for approval" count=decidable_requests|length id="decide" heading=2 flush=True %}
     {% for req in decidable_requests %}
-      {% url 'tournament:application_decide' slug=tournament.slug pk=req.pk as decide_action %}
       <div class="dash-request">
         <div class="dash-request-who">
           <strong>{{ req.full_name }}</strong>
           <span class="muted">{% if req.offers_to_referee %}referee{% endif %}{% for league in req.wish_leagues %} <code>{{ league.abbrev }}</code>{% endfor %}{% if req.application_note %} · {{ req.application_note|truncatechars:80 }}{% endif %}</span>
         </div>
-        {% if req.can_approve %}
-        <form method="post" action="{{ decide_action }}" class="dash-request-approve">{% csrf_token %}
-          {% if req.accepts %}
-            <details><summary>Roles they get</summary>{% include "_role_ticks.html" with ticks=req.role_picks name="roles" shown_name="roles_shown" idp=req.role_idp legend="Roles they get when approved" none="They asked for no role you can give. The LOC gives roles on the People pages." %}{% include "people/_role_warnings.html" with warnings=req.role_warnings %}{% if req.block_picks %}{% include "people/_block_pick.html" with picks=req.block_picks idp=req.role_idp|add:"-block" %}{% endif %}</details>
-            <button type="submit" name="decision" value="approve" class="btn btn-sm btn-primary">{% if req.hold %}Confirm now{% else %}Approve{% endif %}</button>
-          {% else %}
-            <button type="submit" name="decision" value="approve" class="btn btn-sm btn-primary">Approve and start hold</button>
-          {% endif %}
-        </form>
-        {% elif req.hold %}<small class="text-muted">Waits for {{ req.hold.waits_for }}</small>{% endif %}
-        {% if req.can_veto %}<form method="post" action="{{ decide_action }}" data-confirm-label="Veto the application" data-confirm="Veto the application from {{ req.full_name }}? They cannot apply again unless the veto is lifted. Nothing is sent yet: an approver sends or skips the rejection e-mail.">{% csrf_token %}<button type="submit" name="decision" value="decline" class="btn btn-sm btn-outline-danger">Veto</button></form>{% endif %}
+        {% if req.hold and not req.can_approve %}<small class="text-muted">Waits for {{ req.hold.waits_for }}</small>{% endif %}
+        {% include "people/_approval_actions.html" with person=req %}
         {% if req.comment_list or req.comment_choices %}
           <details class="w-100" data-application-comments>
             <summary><small>{% if req.comment_list %}{{ req.comment_list|length }} comment{{ req.comment_list|length|pluralize }}{% else %}Add comment{% endif %}</small></summary>
@@ -37,6 +29,7 @@
       </div>
     {% endfor %}
   {% endcard %}
+  <script src="{% static 'js/dialogs.js' %}"></script>
 {% endif %}
 {% if liftable_vetoes %}
   {% card title="Vetoes you can lift" count=liftable_vetoes|length id="vetoed" heading=2 flush=True %}
@@ -46,7 +39,7 @@
           <strong>{{ req.full_name }}</strong>
           <span class="muted">Lifting the veto puts the application back to {% if req.held_side %}Held, with a fresh hold{% else %}Waiting{% endif %}.</span>
         </div>
-        <form method="post" action="{% url 'tournament:application_decide' slug=tournament.slug pk=req.pk %}" data-confirm-label="Lift the veto" data-confirm="Lift the veto on the application from {{ req.full_name }}?">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"><button type="submit" name="decision" value="lift" class="btn btn-sm">Lift veto</button></form>
+        {% include "people/_approval_actions.html" with person=req %}
       </div>
     {% endfor %}
   {% endcard %}

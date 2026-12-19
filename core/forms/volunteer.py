@@ -14,7 +14,7 @@ from django.contrib.auth import get_user_model
 
 from core.activity.audit import created_changes, log_bulk
 from core.forms.availability import DAYS_FIELD, AvailabilityFieldsMixin
-from core.forms.dietary import DIETARY_FIELDS, dietary_fields
+from core.forms.dietary import DIETARY_FIELDS, dietary_fields, dietary_section_present
 from core.forms.qualification_fields import QualificationFieldsMixin
 from core.forms.team import PinnedParentUniqueMixin
 from core.mail.models import MailTemplate
@@ -24,13 +24,6 @@ from core.people.applications import HOST_OR_COMMITTEE, offered_roles
 from core.people.approval_models import ApprovalMode
 from core.people.availability import availability_problems, save_days, uncovered_assignments
 from core.people.default_roles import default_keys_given_by, may_move_account
-from core.people.league_limits import (
-    field_name,
-    limit_errors,
-    limit_fields,
-    no_limit_name,
-    save_league_limits,
-)
 from core.people.models import next_external_id
 from core.people.qualification_service import save_values
 from core.people.referee_loss import referee_loss_to_confirm
@@ -77,7 +70,7 @@ def _sport_choices():
 
 
 SPORT_HELP = (
-    "For a general role: the sport whose league organizers may assign it, or none. A league role "
+    "For a general role: the sport whose committee may assign it, or none. A league role "
     "takes its league's sport."
 )
 
@@ -460,11 +453,15 @@ class VolunteerForm(
             choices = list(self.fields[name].choices)
             if choices and choices[0][0] == "":
                 self.fields[name].choices = [("", "Not given"), *choices[1:]]
-        if not tournament.tshirts_enabled:
-            del self.fields["tshirt_size"]  # the tournament gives no T-shirt: nothing to ask
+        # A page opened before T-shirts were enabled posts no size. Only an explicit
+        # "Not given" (an empty value) should clear the stored size.
+        if not tournament.tshirts_enabled or (
+            self.is_bound and self.add_prefix("tshirt_size") not in self.data
+        ):
+            del self.fields["tshirt_size"]
         # Dietary requirements: asked by the tournament, and seen only by those who manage the
         # volunteers (``dietary``, the view's check); a form without them leaves them as they are.
-        if tournament.asks_dietary and dietary:
+        if tournament.asks_dietary and dietary and dietary_section_present(self):
             self.fields.update(dietary_fields(own=False))
         else:
             for name in DIETARY_FIELDS:
@@ -483,8 +480,6 @@ class VolunteerForm(
             (group.label, [(o.token, o.label) for o in group.options])
             for group in group_options(self.options, self.leagues)
         ]
-        if self.organizer:
-            self.fields.update(limit_fields(tournament, self.instance))
         self.fields["disciplines"].choices = list(League.Type.ordered_choices())
         self.fields["disciplines"].initial = self.instance.discipline_list
         if not self.organizer:
@@ -597,9 +592,6 @@ class VolunteerForm(
         self.clean_availability(cleaned)
         self._clean_availability_change(cleaned)
         self._clean_referee_loss(cleaned)
-        if self.organizer and "assigned_roles" in cleaned:
-            for name, message in limit_errors(self.instance, cleaned, cleaned["assigned_roles"]):
-                self.add_error(name, message)
         return cleaned
 
     def _clean_referee_loss(self, cleaned) -> None:
@@ -615,10 +607,9 @@ class VolunteerForm(
             )
 
     def _clean_stale_details(self) -> None:
-        """The page was built from the personal details, qualification values, days and review
-        numbers stored then: when they changed meanwhile (a re-sent application, staff, a
-        qualification renamed or deleted on the Qualifications page, the referee calendar or an
-        import), saving this page would write the old ones
+        """The page was built from the personal details, days and review numbers stored then:
+        when they changed meanwhile (a re-sent application, staff, the referee calendar or
+        an import), saving this page would write the old ones
         back with no mark, so the save is refused. The page that comes back keeps this page's
         token (a reload would send the same post again), so it offers the way out: the person's
         page opened afresh, with ``stale_changes`` listing what this post would have changed."""
@@ -629,10 +620,9 @@ class VolunteerForm(
             self.stale_details, self.stale_changes = True, self._differing_values()
             self.add_error(
                 None,
-                f"{self.instance.first_name}'s details, qualifications, days or review numbers "
-                "changed while you had this page open, or a qualification was renamed or "
-                "deleted. Nothing was saved: open the current details (the link below) and enter "
-                "your changes again.",
+                f"{self.instance.first_name}'s details, days or review numbers changed while "
+                "you had this page open. Nothing was saved: open the current details (the link "
+                "below) and enter your changes again.",
             )
 
     def _differing_values(self) -> list[tuple[str, str]]:
@@ -667,7 +657,7 @@ class VolunteerForm(
         if problems and not self.referee_hours:
             self.add_error(
                 DAYS_FIELD,
-                f"{'; '.join(problems[:3])}. Only organizers and Soccer league organizers take "
+                f"{'; '.join(problems[:3])}. Only the organizers and the Soccer committee take "
                 "hours from under an assigned match: keep those hours.",
             )
             return
@@ -765,16 +755,6 @@ class VolunteerForm(
             set_account(saved, account)
         return saved
 
-    @property
-    def league_limit_fields(self):
-        """``(No limit tick, league pick)`` of each committee role an organizer may limit
-        (``limit_fields``)."""
-        return [
-            (self[no_limit_name(key)], self[field_name(key)])
-            for key in ROLES
-            if field_name(key) in self.fields
-        ]
-
     def sync_related(self, volunteer, *, granted_by) -> list[str]:
         """Write the proxy fields; called inside the view's transaction.
 
@@ -795,7 +775,6 @@ class VolunteerForm(
             volunteer, data["assigned_roles"], by=granted_by, shown=self._shown, scope=self._scope
         )
         self.bed_warnings = astray_warnings(volunteer.tournament, [volunteer], astray)
-        save_league_limits(volunteer, data, by=granted_by)
         if self._unlink and volunteer.user_id is not None:
             set_account(volunteer, None)
         return newly_granted

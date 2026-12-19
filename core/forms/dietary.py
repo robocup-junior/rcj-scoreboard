@@ -11,6 +11,13 @@ from core.web.widgets import PickList
 DIETARY_FIELDS = ("dietary", "dietary_note")
 
 
+def dietary_section_present(form) -> bool:
+    """An empty multi-select posts nothing, but even a blank note posts its name.
+    Neither key is present on a page opened before the tournament enabled the questions.
+    """
+    return not form.is_bound or any(form.add_prefix(name) in form.data for name in DIETARY_FIELDS)
+
+
 def dietary_fields(*, own: bool) -> dict:
     """The two fields, worded for the volunteer (``own``) or for the staff editing them."""
     return {

@@ -7,6 +7,7 @@ import pytest
 from django.test import Client
 from django.urls import reverse
 
+from core.mail import volunteer_texts
 from core.mail.models import MailTemplate, OutboundEmail
 from core.mail.volunteer_texts import (
     Purpose,
@@ -14,11 +15,12 @@ from core.mail.volunteer_texts import (
     ensure_volunteer_texts,
     open_rejection_notices,
     queue,
+    send_now,
     send_rejection_notice,
     volunteer_mail,
     volunteer_mail_log,
 )
-from core.models import Tournament
+from core.models import JoinLink, Tournament
 from core.notifications.outbox import drain
 from core.people.approval import plan, record
 from core.people.approval_models import ApplicationDecision, Side
@@ -31,6 +33,7 @@ from core.tests.factories import (
     UserFactory,
     make_applicant,
 )
+from core.tests.volunteer_form_helpers import TICK
 from tests.audit_guard import unlogged_writes
 from tests.helpers import give_permission
 
@@ -142,6 +145,13 @@ class TestAcceptanceMail:
         assert mail.to_email == person.user.email
         assert Purpose.ACCEPTED in mail.types
 
+    @pytest.mark.parametrize("offered", [True, False])
+    def test_a_plain_referee_grant_counts_as_acceptance_only_if_offered(self, tournament, offered):
+        role = RoleFactory(tournament=tournament, is_referee=True)
+        person = make_applicant(tournament=tournament, referee=offered)
+        (mail,) = acceptance_mails(person, [role])
+        assert (Purpose.ACCEPTED if offered else Purpose.ROLE_ASSIGNED) in mail.types
+
     def test_a_role_with_its_own_text_sends_that_text(self, tournament):
         _set_text(tournament, Purpose.ROLE_ASSIGNED, "Your roles", "<p>Roles</p>")
         own = MailTemplateFactory(
@@ -151,7 +161,9 @@ class TestAcceptanceMail:
             html_body="<p>Bring a whistle</p>",
         )
         league = LeagueFactory(tournament=tournament, name="Lightweight")
-        referee = RoleFactory(tournament=tournament, league=league, acceptance_template=own)
+        referee = RoleFactory(
+            tournament=tournament, league=league, is_referee=True, acceptance_template=own
+        )
         helper, runner = RoleFactory(tournament=tournament), RoleFactory(tournament=tournament)
         person = make_applicant(tournament=tournament)
 
@@ -201,7 +213,7 @@ class TestRejectionNotice:
         assert not OutboundEmail.objects.filter(to_email=person.email).exists()
         assert list(open_rejection_notices(tournament)) == [decision]
 
-        host_client.post(self._url(person), self.SENT)
+        host_client.post(self._url(person), {**self.SENT, "notice": decision.pk})
         (mail,) = OutboundEmail.objects.filter(to_email=person.email)
         assert mail.subject == "About your application, <i>Max</i>"
         assert "<script" not in mail.html_body
@@ -212,18 +224,20 @@ class TestRejectionNotice:
         assert decision.notice_sent_at is not None
         assert not open_rejection_notices(tournament).exists()
 
-        host_client.post(self._url(person), self.SENT)  # sent already: no second mail
+        host_client.post(
+            self._url(person), {**self.SENT, "notice": decision.pk}
+        )  # sent already: no second mail
         assert OutboundEmail.objects.filter(to_email=person.email).count() == 1
 
     def test_a_skipped_notice_stays_open_and_can_still_be_sent(self, tournament, host, host_client):
         person, decision = self._declined(tournament, host)
-        host_client.post(self._url(person), {"action": "skip"})
+        host_client.post(self._url(person), {"action": "skip", "notice": decision.pk})
         decision.refresh_from_db()
         assert decision.notice_state == Notice.SKIPPED
         assert not OutboundEmail.objects.filter(to_email=person.email).exists()
         assert list(open_rejection_notices(tournament)) == [decision]
 
-        host_client.post(self._url(person), self.SENT)
+        host_client.post(self._url(person), {**self.SENT, "notice": decision.pk})
         decision.refresh_from_db()
         assert decision.notice_state == Notice.SENT
         assert OutboundEmail.objects.filter(to_email=person.email).count() == 1
@@ -245,7 +259,7 @@ class TestRejectionNotice:
 
         with monkeypatch.context() as broken:
             broken.setattr("django.core.mail.backends.locmem.EmailBackend.send_messages", down)
-            response = host_client.post(self._url(person), self.SENT)
+            response = host_client.post(self._url(person), {**self.SENT, "notice": decision.pk})
         decision.refresh_from_db()
         assert (decision.notice_state, decision.notice_sent_at) == (Notice.PENDING, None)
         assert list(open_rejection_notices(tournament)) == [decision]
@@ -255,7 +269,7 @@ class TestRejectionNotice:
         # The failed mail is on record, and sending again works.
         assert [m.status for m in volunteer_mail_log(tournament)] == [OutboundEmail.Status.ERROR]
 
-        host_client.post(self._url(person), self.SENT)
+        host_client.post(self._url(person), {**self.SENT, "notice": decision.pk})
         decision.refresh_from_db()
         assert decision.notice_state == Notice.SENT
         sent = OutboundEmail.objects.filter(to_email=person.email, status=OutboundEmail.Status.SENT)
@@ -283,6 +297,36 @@ class TestMailRecord:
         assert [(m.pk, m.status) for m in volunteer_mail_log(tournament)] == [
             (row.pk, OutboundEmail.Status.SENT)
         ]
+
+    def test_a_notifier_pass_during_a_send_at_once_does_not_send_it_again(
+        self, tournament, settings, monkeypatch, mailoutbox
+    ):
+        settings.PUBLIC_BASE_URL = "https://scores.example.test"
+        person = make_applicant(tournament=tournament)
+        send = volunteer_texts.send_outbound_email
+
+        def notifier_runs_first(row):
+            drain()
+            send(row)
+
+        monkeypatch.setattr(volunteer_texts, "send_outbound_email", notifier_runs_first)
+        row = volunteer_mail(tournament, Purpose.ACCEPTED, to=person.email, applicant=person)
+        assert send_now(row) is True
+        assert len(mailoutbox) == 1
+
+    def test_a_request_through_a_join_link_gets_the_application_received_text(
+        self, client, tournament, mailoutbox
+    ):
+        code = JoinLink.create_for(tournament, label="Helpers Saturday").code
+        joiner = UserFactory()
+        client.force_login(joiner)
+        client.post(
+            reverse("core:join_code", args=[code]), {"first_name": "G", "last_name": "H", **TICK}
+        )
+        # The same text as an application from the volunteer form, sent at once.
+        [received] = OutboundEmail.objects.filter(tournament=tournament)
+        assert Purpose.APPLICATION_RECEIVED in received.types
+        assert [m.to for m in mailoutbox] == [[joiner.email]]
 
     def test_the_record_lists_the_mail_to_applicants_and_none_to_approvers(self, tournament):
         person = make_applicant(tournament=tournament)

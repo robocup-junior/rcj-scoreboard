@@ -6,7 +6,7 @@ from django.db.models import Case, F, IntegerField, When
 
 from core.forms.availability import DAYS_FIELD, AvailabilityFieldsMixin
 from core.forms.consent import BOX_FIELDS, NOTICE_FIELD, ConsentFieldsMixin
-from core.forms.dietary import dietary_fields
+from core.forms.dietary import dietary_fields, dietary_section_present
 from core.forms.qualification_fields import QualificationFieldsMixin
 from core.forms.referee_card import CARD_FIELDS, RefereeCardMixin
 from core.people.applications import DETAILS
@@ -151,9 +151,11 @@ class VolunteerForm(
 
     def __init__(self, *args, tournament, join_link=None, person=None, **kwargs):
         super().__init__(*args, **kwargs)
-        if not tournament.tshirts_enabled:
-            del self.fields["tshirt_size"]  # the tournament gives no T-shirt: nothing to ask
-        if tournament.asks_dietary:
+        if not tournament.tshirts_enabled or (
+            self.is_bound and self.add_prefix("tshirt_size") not in self.data
+        ):
+            del self.fields["tshirt_size"]
+        if tournament.asks_dietary and dietary_section_present(self):
             self.fields.update(dietary_fields(own=True))
         if registration_offered(tournament):
             self.fields.update(registration_fields())
@@ -181,7 +183,7 @@ class VolunteerForm(
         extra = [name for name in known if name not in LANGUAGES]
         self.fields["languages"].choices = [(name, name) for name in [*LANGUAGES, *extra]]
         self.add_availability_fields(tournament)
-        self.add_qualification_fields(tournament)
+        self.add_qualification_fields(tournament, changes_only=True)
         self.add_referee_card(tournament, roles if "wish_roles" in self.fields else [], join_link)
         self.card_wish_label = next(
             (wish_label(r) for r in roles if r.is_referee), "Soccer: Referee"

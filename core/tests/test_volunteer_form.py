@@ -143,7 +143,7 @@ class TestForm:
         labels = [label for _, label in form.fields["wish_roles"].choices]
         assert "Runner" in labels and "IR Judge" in labels and "Soccer: Referee" in labels
         # Committee seats are not something to apply for.
-        assert "Soccer: League organizer" not in labels
+        assert "Soccer committee" not in labels
         assert form.fields["wish_roles"].required
         assert [value for value, _ in form.fields["available_days"].choices] == [
             _day(public_tournament, n) for n in range(3)
@@ -363,20 +363,15 @@ class TestStatus:
         assert re.search(rf'value="{_day(public_tournament, 1)}"[^>]*checked', html)
         assert "Refereed 2025.</textarea>" in html
 
-    def test_a_denial_shows_when_requests_are_closed(self, client, volunteer, public_tournament):
-        make_applicant(tournament=public_tournament, user=volunteer, status="declined")
-        public_tournament.accept_volunteer_requests = False
-        public_tournament.save()
-        response = client.get(volunteer_url(public_tournament))
-        assert response.status_code == 404
-        assert b"was not accepted" in response.content
-
+    @pytest.mark.parametrize(("accepting", "status"), [(True, 200), (False, 404)])
     def test_a_declined_person_sees_that_it_was_not_accepted_and_no_form(
-        self, client, volunteer, public_tournament
+        self, client, volunteer, public_tournament, accepting, status
     ):
         make_applicant(tournament=public_tournament, user=volunteer, status="declined")
+        public_tournament.accept_volunteer_requests = accepting
+        public_tournament.save(update_fields=["accept_volunteer_requests"])
         response = client.get(volunteer_url(public_tournament))
-        assert response.status_code == 200
+        assert response.status_code == status
         assert b"was not accepted" in response.content
         assert b'name="first_name"' not in response.content
 

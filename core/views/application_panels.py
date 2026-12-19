@@ -40,6 +40,37 @@ def hold_facts(person, step) -> dict:
     }
 
 
+def mark_steps(user, tournament, staff, person, *, viewer, step, now, groups=None) -> None:
+    """Set on ``person`` the steps open to ``user`` and the hold: ``can_approve``, ``can_veto``,
+    ``can_lift`` and ``hold`` (``templates/people/_approval_actions.html`` draws the steps).
+    ``viewer`` is the caller's ``core.people.approvers.viewer_rights``: an approver takes a step
+    when :func:`core.people.approval.plan` lets them, and a viewer of no side is a fellow
+    volunteer (``core.people.applications.decider_kind`` ``PEER``), who only approves a waiting
+    application. ``step`` is the approve step that holds a Held application, ``groups``
+    ``core.people.approvers.group_sides`` for a caller marking many (a callable)."""
+    status = person.status
+    held = status == Person.Status.HELD
+    if viewer.sides:
+        can = partial(
+            may_move,
+            user,
+            tournament,
+            staff,
+            person,
+            now=now,
+            groups=groups,
+            holder=step.actor_id if step else None,
+        )
+        waiting = held or status == Person.Status.APPLIED
+        person.can_approve = waiting and can(A.APPROVE)
+        person.can_veto = waiting and can(A.VETO)
+        person.can_lift = status == Person.Status.DECLINED and can(A.LIFT_VETO)
+    else:
+        person.can_approve = status == Person.Status.APPLIED
+        person.can_veto = person.can_lift = False
+    person.hold = hold_facts(person, step) if held else None
+
+
 def _notice_rank(person) -> int:
     """Open rejection notices first, the skipped ones before the rest."""
     notice = person.rejection_notice
@@ -51,9 +82,9 @@ def _notice_rank(person) -> int:
 def mark_rows(view, people: list, tab: str) -> None:
     """Set on each of ``people`` (rows of ``core.people.applications.decidable_applications``)
     what the caller reads and does as an approver: ``rejection_notice`` (the open one, on the
-    Rejected tab), ``comment_list``, ``comment_choices``, ``can_approve``, ``can_veto``,
-    ``can_lift`` and ``hold``. A peer reads no comment and no notice. On the Rejected tab the
-    open notices come first. The notices, comments and hold steps load in one query each."""
+    Rejected tab), ``comment_list``, ``comment_choices`` and the steps open to them
+    (:func:`mark_steps`). A peer reads no comment and no notice. On the Rejected tab the open
+    notices come first. The notices, comments and hold steps load in one query each."""
     user, tournament, staff = view.request.user, view.tournament, view.staff
     groups = cache(partial(group_sides, user, tournament))
     notices = {}
@@ -69,25 +100,19 @@ def mark_rows(view, people: list, tab: str) -> None:
     now = timezone.now()
     for person in people:
         viewer = viewers[person.pk]
-        step = steps.get(person.pk)
-        can = partial(
-            may_move,
+        person.rejection_notice = notices.get(person.pk) if viewer.sides else None
+        person.comment_list = visible_comments(person, viewer)
+        person.comment_choices = comment_choices(viewer, tournament)
+        mark_steps(
             user,
             tournament,
             staff,
             person,
+            viewer=viewer,
+            step=steps.get(person.pk),
             now=now,
             groups=groups,
-            holder=step.actor_id if step else None,
         )
-        held = person.status == Person.Status.HELD
-        person.rejection_notice = notices.get(person.pk) if viewer.sides else None
-        person.comment_list = visible_comments(person, viewer)
-        person.comment_choices = comment_choices(viewer, tournament)
-        person.can_approve = person.awaits_decision and (not held or can(A.APPROVE))
-        person.can_veto = person.awaits_decision and person.may_veto and (not held or can(A.VETO))
-        person.can_lift = person.status == Person.Status.DECLINED and can(A.LIFT_VETO)
-        person.hold = hold_facts(person, step) if held else None
     if tab == "declined":
         people.sort(key=_notice_rank)
 
@@ -104,10 +129,11 @@ def _describe(decision) -> str:
 
 def person_panels(view, person) -> dict:
     """The approver's panels of ``person``'s page: ``approval`` with the decision log, the
-    comments the viewer may read, the visibilities they may post as and the steps open to them;
-    an approval that accepts also sets the role picker on ``person``
-    (``core.people.applications.add_role_picks``). Empty for someone who does not approve this
-    application, and for a person who never applied."""
+    comments the viewer may read, the visibilities they may post as and whether a rejection
+    e-mail is still open. ``person`` gets the steps open to the viewer (:func:`mark_steps`) and,
+    with an approval among them, the role picker (``core.people.applications.add_role_picks``).
+    Empty for someone who does not approve this application, and for a person who never
+    applied."""
     user, tournament, staff = view.request.user, view.tournament, view.staff
     if person.applied_at is None and person.status == Person.Status.APPROVED:
         return {}
@@ -121,30 +147,15 @@ def person_panels(view, person) -> dict:
         decision.what = _describe(decision)
     # The last approve step holds a Held application (core.people.approval.held_by).
     step = next((d for d in reversed(decisions) if d.action == A.APPROVE), None) if held else None
-    can = partial(
-        may_move,
-        user,
-        tournament,
-        staff,
-        person,
-        now=timezone.now(),
-        holder=step.actor_id if step else None,
-    )
-    waiting = person.status in (Person.Status.APPLIED, Person.Status.HELD)
-    can_approve = waiting and can(A.APPROVE)
-    kind = decider_kind(user, tournament, staff, person) if can_approve else None
-    if kind:
+    mark_steps(user, tournament, staff, person, viewer=viewer, step=step, now=timezone.now())
+    if person.can_approve:
+        kind = decider_kind(user, tournament, staff, person)
         add_role_picks(user, tournament, [person], {person.pk: kind})
     return {
         "approval": {
             "decisions": decisions,
             "comments": visible_comments(person, viewer),
             "comment_choices": comment_choices(viewer, tournament),
-            "can_approve": can_approve,
-            "accepts": bool(kind) and person.accepts,
-            "can_veto": waiting and can(A.VETO),
-            "can_lift": person.status == Person.Status.DECLINED and can(A.LIFT_VETO),
-            "hold": hold_facts(person, step) if held else None,
             "open_notice": any(d.notice_state in OPEN_NOTICES for d in decisions),
         }
     }

@@ -28,7 +28,7 @@ from core.calendar.hours import day_label
 from core.models import Tournament
 from core.models.hours import tournament_tz
 from core.people.accommodation import block_choices
-from core.people.approval import Rejected
+from core.people.approval import Rejected, hold_roles, hold_steps
 from core.people.approval_models import ApplicationDecision, ApprovalMode
 from core.people.approvers import committee_decides, group_sides, may_move
 from core.people.availability import (
@@ -208,10 +208,10 @@ def decidable_applications(user, tournament, staff, people) -> list[Person]:
     may decide, in the queryset's order. Each gets ``wishes_changed``, ``referee_updated``,
     ``note_unread`` and ``updated`` (any of the three: the marker), and ``awaits_decision``
     (still applied: the Approved tab decides nothing); those awaiting a decision also get
-    ``accepts`` and ``role_picks`` (:func:`add_role_picks`)."""
+    ``step`` and ``role_picks`` (:func:`add_role_picks`)."""
     people = share_leagues(
         people.select_related("user", "join_link", "decided_by").prefetch_related(
-            "join_link__roles", "availability"
+            "join_link__roles", "availability", "qualification_values", "review_offers"
         ),
         tournament,
     )
@@ -233,7 +233,6 @@ def decidable_applications(user, tournament, staff, people) -> list[Person]:
         person.note_unread = note_unread(person)
         person.updated = person.wishes_changed or person.referee_updated or person.note_unread
         person.awaits_decision = person.status in WAITING
-        person.may_veto = kinds[person.pk] != PEER  # a peer approves and never vetoes
     add_role_picks(user, tournament, [person for person in people if person.awaits_decision], kinds)
     return people
 
@@ -251,13 +250,14 @@ def decidable_requests(user, tournament, staff) -> list[Person]:
 def liftable_vetoes(user, tournament, staff) -> list[Person]:
     """The rejected applications whose veto ``user`` may lift as a member of an approval group,
     oldest first: in the international mode those their group's side vetoed, in the regular mode
-    every one. The dashboard lists them; a group member opens no applications list."""
+    every one. The dashboard lists them; a group member opens no applications list. Each gets
+    ``can_lift`` for ``templates/people/_approval_actions.html``."""
     groups = group_sides(user, tournament)
     if not groups:
         return []
     now = timezone.now()
     rejected = tournament.people.filter(status=Person.Status.DECLINED, applied_at__isnull=False)
-    return [
+    liftable = [
         person
         for person in rejected.order_by("applied_at", "id")
         if may_move(
@@ -270,6 +270,9 @@ def liftable_vetoes(user, tournament, staff) -> list[Person]:
             groups=lambda: groups,
         )
     ]
+    for person in liftable:
+        person.can_lift = True
+    return liftable
 
 
 def offered_roles(user, tournament, kind, applicant=None) -> list[Role]:
@@ -406,37 +409,56 @@ def decision_defaults(tournament, kind) -> list[Role]:
     return default_roles_for(tournament, self_added=kind == PEER)
 
 
-def approval_accepts(person, tournament, kind) -> bool:
-    """Whether an approval of ``kind`` accepts ``person`` in that step, and so gives the picked
-    roles: a peer's always, an approver's in regular mode or on a held application. Any other
-    approval starts the hold, which gives no role."""
-    return (
-        kind == PEER
-        or person.status == Person.Status.HELD
-        or tournament.approval_mode != ApprovalMode.INTERNATIONAL
-    )
+def approval_step(person, tournament, kind) -> str:
+    """The step an approval of ``kind`` takes on ``person``, as its button posts it
+    (``core.people.approval.step_name``): ``confirm`` on a held application, ``approve`` when
+    it accepts at once (a peer's, or an approver's in regular mode), else ``hold``: it starts
+    the hold, and its picked roles are given if the hold runs out."""
+    if person.status == Person.Status.HELD:
+        return "confirm"
+    if kind == PEER or tournament.approval_mode != ApprovalMode.INTERNATIONAL:
+        return "approve"
+    return "hold"
 
 
-def picked_roles(posted, roles) -> list[Role]:
-    """The roles of ``roles`` (what the decider is offered) whose ids were posted: a crafted
-    post cannot add one the picker did not offer."""
-    ids = {int(value) for value in posted if str(value).isdecimal()}
-    return [role for role in roles if role.pk in ids]
+def picked_roles(posted, roles) -> list[Role] | None:
+    """The roles of ``roles`` (what the decider is offered) whose ids were posted; ``None``
+    when a posted id is none of them: the picker no longer offers a role it ticked (deleted, or
+    no longer the decider's to give), or a crafted post adds one it never offered."""
+    offered = {str(role.pk) for role in roles}
+    ids = set(posted)
+    if not ids <= offered:
+        return None
+    return [role for role in roles if str(role.pk) in ids]
+
+
+def confirm_offer(roles, held) -> list[Role]:
+    """What a decider confirming a hold is offered: ``roles``, those they may give, and
+    ``held``, those the approval that started the hold picked
+    (:func:`core.people.approval.hold_roles`), which they may keep even when they could not give
+    them themselves."""
+    known = {role.pk for role in roles}
+    return in_role_order([*roles, *(role for role in held if role.pk not in known)])
 
 
 def add_role_picks(user, tournament, people, kinds) -> list[Person]:
     """Give each of ``people`` ``role_picks`` (``RoleTick`` rows keyed by role id, for the Accept
     dialog's pick list): the roles ``user`` may give (:func:`offered_roles`), pre-ticked by
-    :func:`prefilled_roles`; ``role_warnings``, what the pre-ticked roles ask that the person
-    falls short of (for the approvers: a fellow volunteer sees no age, English level or
-    qualification value); ``role_idp``, the ids' prefix; ``block_picks``, the accommodation
-    blocks to pick from (none for a fellow volunteer); and ``accepts``
-    (:func:`approval_accepts`: the picker is shown only on a step that accepts). ``kinds`` maps
-    each person's pk to how ``user`` decides it; a peer's offer also depends on the person's
-    wished sports."""
+    :func:`prefilled_roles`; on a Held application the confirmer is offered the roles its hold
+    started with too, which are the ones pre-ticked (:func:`confirm_offer`); ``role_warnings``,
+    what the pre-ticked roles ask that the person falls short of (for the approvers: a fellow
+    volunteer sees no age, English level or qualification value); ``role_idp``, the ids'
+    prefix; ``block_picks``, the accommodation blocks to pick from (none for a fellow
+    volunteer); ``step`` (:func:`approval_step`: the step the approval button posts); and
+    ``cannot_hold``, an approval that would start a hold though ``user`` gives no role, which
+    a hold needs (a junior exec holds none): the page offers no dialog, which could only refuse.
+    ``kinds`` maps each person's pk to how ``user`` decides it; a peer's offer also depends on
+    the person's wished sports."""
     offered, defaults = {}, {}
     blocks = block_choices(tournament)
     prefetch_related_objects(list(people), "qualification_values")
+    held = hold_roles(tournament, hold_steps(people).values())
+    prefetch_requirements([role for roles in held.values() for role in roles])
     for person in people:
         kind = kinds[person.pk]
         if kind == PEER:
@@ -451,8 +473,12 @@ def add_role_picks(user, tournament, people, kinds) -> list[Person]:
         if kind not in defaults:
             defaults[kind] = decision_defaults(tournament, kind)
         roles = offered[key]
-        prefilled = prefilled_roles(person, roles, defaults[kind], every_wish=kind == GROUP)
-        ticked = {role.pk for role in prefilled}
+        if picked := held.get(person.pk):
+            roles = confirm_offer(roles, picked)
+            ticked = {role.pk for role in picked}
+        else:
+            prefilled = prefilled_roles(person, roles, defaults[kind], every_wish=kind == GROUP)
+            ticked = {role.pk for role in prefilled}
         person.role_picks = [
             RoleTick(
                 key=str(role.pk),
@@ -467,7 +493,8 @@ def add_role_picks(user, tournament, people, kinds) -> list[Person]:
         person.role_warnings = role_warnings(person, shown)
         person.role_idp = f"application-{person.pk}-role"
         person.block_picks = [] if kind == PEER else blocks
-        person.accepts = approval_accepts(person, tournament, kind)
+        person.step = approval_step(person, tournament, kind)
+        person.cannot_hold = person.step == "hold" and not roles
     return list(people)
 
 
@@ -534,7 +561,8 @@ def record_application(
     not asked (``core.people.availability``). ``qualifications`` maps custom qualifications to
     their values (``core.forms.qualification_fields``), ``""`` where not given.
 
-    A declined person is back to ``applied`` with what they sent now. A held person stays held,
+    A declined (vetoed) person raises :class:`Rejected`: they apply again only once an approver
+    lifts the veto. A held person stays held,
     with its hold and approval (only its details and wishes change). An approved person stays
     approved, with name, decision, ``applied_at`` and roles unchanged: the application only adds
     to their wishes and replaces the details (with the note), referee answers, availability,
@@ -675,9 +703,9 @@ SENTENCES = {
     "v2v_on": (
         "Volunteers with an account can accept people from the wait list who apply for their own "
         "sport, into the roles of that sport they hold themselves (a referee: soccer). "
-        "Organizers and league organizers always can."
+        "Organizers and committees always can."
     ),
-    "v2v_off": "Only organizers and league organizers accept people from the wait list.",
+    "v2v_off": "Only organizers and committee members accept people from the wait list.",
     "form_on": "Anyone can apply on the tournament page; they land on the wait list.",
     "form_private": (
         "The application form is hidden because the tournament is private: nobody can apply "

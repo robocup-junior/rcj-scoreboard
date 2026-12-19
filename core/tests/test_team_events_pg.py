@@ -29,7 +29,6 @@ def test_event_save_refuses_an_archive_that_commits_while_it_waits(host_client, 
         "kind": "interview",
         "when": "once",
         "length": 15,
-        "new_room": "Room B",
         "teams": [team.pk],
         "items_json": json.dumps([{"start": f"{day}T10:00", "end": f"{day}T10:15", "tables": []}]),
     }

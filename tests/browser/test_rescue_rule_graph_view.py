@@ -3,6 +3,7 @@
 import json
 import math
 import time
+from urllib.parse import urlparse
 
 import pytest
 from playwright.sync_api import expect
@@ -142,8 +143,8 @@ def test_a_wheel_outside_the_canvas_scrolls_the_page(editor):
     page, _ = editor
     page.evaluate("window.scrollTo({top: 0, behavior: 'instant'})")
     k = _k(page)
-    problems = page.locator("#rg-problems-card").bounding_box()
-    page.mouse.move(problems["x"] + 20, min(problems["y"] + 20, 600))
+    toolbar = page.locator("[data-rg-toolbar]").bounding_box()  # above the canvas, outside it
+    page.mouse.move(toolbar["x"] + toolbar["width"] / 2, toolbar["y"] + toolbar["height"] / 2)
     page.mouse.wheel(0, 400)
     page.wait_for_function("window.scrollY > 100")
     assert _k(page) == k
@@ -227,12 +228,13 @@ def _assert_inside(rects, box):
 
 
 def test_a_big_graph_opens_fitted_and_the_view_is_kept_per_rule_set(editor):
-    page, rule_set = editor
-    page.get_by_role("button", name="Full width").click()
-    page.wait_for_function("localStorage.getItem('rcj:rule-graph:size') !== null")
+    page, _rule_set = editor
+    page.evaluate("document.getElementById('rg-canvas').style.height = '520px'")
+    page.wait_for_function("localStorage.getItem('rcj:rule-graph:size:2') !== null")
     page.reload()
     page.wait_for_function("window.RuleGraph")
-    assert page.evaluate(f"sessionStorage.getItem('rcj:rule-graph:view:{rule_set.pk}')") is None
+    key = f"rcj:rule-graph:view:{urlparse(page.url).path}"  # the editor's own address
+    assert page.evaluate("(k) => sessionStorage.getItem(k)", key) is None
     first = rg.view(page)
     assert first["k"] < 1  # the starting graph is wider than the canvas
     box = _box(page)
@@ -250,10 +252,8 @@ def test_a_big_graph_opens_fitted_and_the_view_is_kept_per_rule_set(editor):
     keys = page.evaluate(
         "Object.keys(sessionStorage).filter((k) => k.startsWith('rcj:rule-graph:view:'))"
     )
-    assert keys == [f"rcj:rule-graph:view:{rule_set.pk}"]
-    stored = json.loads(
-        page.evaluate(f"sessionStorage.getItem('rcj:rule-graph:view:{rule_set.pk}')")
-    )
+    assert keys == [key]
+    stored = json.loads(page.evaluate("(k) => sessionStorage.getItem(k)", key))
     for name in ("x", "y", "k"):
         _near(stored[name], mine[name], 0.2)  # stored rounded to 0.1 px and 0.001
     _slow_scripts(page)
@@ -263,16 +263,15 @@ def test_a_big_graph_opens_fitted_and_the_view_is_kept_per_rule_set(editor):
     assert rg.view(page) == stored
 
 
-def test_full_width_keeps_the_middle_of_the_view_in_the_middle(editor):
+def test_making_the_canvas_taller_keeps_the_middle_of_the_view_in_the_middle(editor):
     page, _ = editor
-    page.set_viewport_size({"width": 1920, "height": 1000})  # room for the editor to widen
     rg.bare_canvas(page, [("a", "number", 20, 40), ("b", "round", 330, 40)])
     rg.show(page, "b")
     before = page.evaluate("RuleGraph.view.centre()")
-    width = _box(page)["width"]
-    page.get_by_role("button", name="Full width").click()
+    height = _box(page)["height"]
+    page.evaluate(f"document.getElementById('rg-canvas').style.height = '{height + 200}px'")
     page.wait_for_function(
-        f"document.getElementById('rg-canvas').getBoundingClientRect().width > {width + 100}"
+        f"document.getElementById('rg-canvas').getBoundingClientRect().height > {height + 100}"
     )
     # That read forces the new layout before any frame is drawn; the canvas's ResizeObserver, which
     # moves the view to keep its middle, only runs in the next frame.
@@ -626,7 +625,7 @@ def test_adding_ends_when_focus_leaves_the_canvas_and_ctrl_d_copies_what_is_sele
     page.keyboard.press("Control+z")
     page.locator("#rg-node-a").focus()
     page.keyboard.press("Shift+Space")
-    page.get_by_role("button", name="Number", exact=True).focus()  # focus leaves the canvas
+    page.get_by_role("button", name="Fit", exact=True).focus()  # focus leaves the canvas
     page.locator("#rg-node-b").focus()
     assert _ids(page) == ["b"]  # focusing b selects it alone again
     page.keyboard.press("Control+d")
@@ -770,7 +769,7 @@ def test_a_palette_click_adds_the_node_at_the_middle_of_the_view(editor):
             RuleGraph.view.set(c.clientWidth / 2 - 1200 * k, c.clientHeight / 2 - 800 * k, k);
         }"""
     )
-    page.get_by_role("button", name="Number", exact=True).click()
+    rg.palette_row(page, "Number").click()
     node = rg.graph(page)["nodes"][-1]
     cx, cy = rg.canvas_centre(page)
     nx, ny = _centre_of(page, node["id"])
@@ -781,9 +780,10 @@ def test_a_palette_click_adds_the_node_at_the_middle_of_the_view(editor):
     # After a pan and a zoom, the next click follows the view; it takes a free spot beside the first.
     x, y = rg.canvas_centre(page)
     _wheel(page, x + 150, y + 90, -400)
+    page.evaluate("RuleGraph.select(null)")  # nothing selected: the middle of the view again
     page.locator("#rg-canvas").focus()
     page.keyboard.press("ArrowLeft")
-    page.get_by_role("button", name="Round", exact=True).click()
+    rg.palette_row(page, "Round").click()
     second = rg.graph(page)["nodes"][-1]
     cx, cy = rg.canvas_centre(page)
     nx, ny = _centre_of(page, second["id"])
@@ -801,26 +801,101 @@ def test_a_palette_click_adds_the_node_at_the_middle_of_the_view(editor):
 
 def test_a_palette_button_dropped_on_the_canvas_lands_on_the_drop_point(editor):
     page, _ = editor
+    # The palette and the "Not saved yet" note sit above the canvas: a tall window keeps button and drop point in one screen.
+    page.set_viewport_size({"width": 1600, "height": 1500})
+    page.evaluate("scrollTo(0, 0)")
     rg.bare_canvas(page, [("a", "number", 20, 40)])
-    assert page.get_by_role("button", name="Round", exact=True).get_attribute("draggable") == "true"
-    page.get_by_role("button", name="Round", exact=True).drag_to(
-        page.locator("#rg-canvas"), target_position={"x": 300, "y": 400}
+    assert rg.palette_row(page, "Round").get_attribute("draggable") == "true"
+    rg.palette_row(page, "Round").drag_to(
+        page.locator("#rg-canvas"), target_position={"x": 700, "y": 300}
     )
     node = rg.graph(page)["nodes"][-1]
     assert node["type"] == "round"
     box = _box(page)
     nx, ny = _centre_of(page, node["id"])
-    _near(nx, box["x"] + 300, 12)
-    _near(ny, box["y"] + 400, 12)
+    _near(nx, box["x"] + 700, 12)
+    _near(ny, box["y"] + 300, 12)
     assert _ids(page) == [node["id"]]
     # At 50% the drop point is still where the node's middle lands.
     page.evaluate("RuleGraph.view.set(-100, -50, 0.5)")
-    page.get_by_role("button", name="Number", exact=True).drag_to(
-        page.locator("#rg-canvas"), target_position={"x": 200, "y": 250}
+    rg.palette_row(page, "Number").drag_to(
+        page.locator("#rg-canvas"), target_position={"x": 600, "y": 200}
     )
     last = rg.graph(page)["nodes"][-1]
     assert last["type"] == "number"
     nx, ny = _centre_of(page, last["id"])
-    _near(nx, box["x"] + 200, 8)
-    _near(ny, box["y"] + 250, 8)
-    _near(last["pos"]["x"] + 100, (200 + 100) / 0.5, 2)
+    _near(nx, box["x"] + 600, 8)
+    _near(ny, box["y"] + 200, 8)
+    _near(last["pos"]["x"] + 100, (600 + 100) / 0.5, 2)
+
+
+def test_question_ports_fold_behind_a_row_and_long_labels_are_cut(editor):
+    """JS only: the fold row, its keyboard path, label truncation and the pins of the outputs. A scoring
+    node is injected into the Rescue editor (its check complains about the scope; the drawing does not care)."""
+    page, _ = editor
+    page.evaluate(
+        """() => RuleGraph.update((g) => g.nodes.push({
+            id: "a1", type: "assessed", label: "Safety", pos: {x: 40, y: 40},
+            settings: {part: "document:1", questions: [
+              {key: "q1", label: "A very long question text that is cut", top: "10"},
+              {key: "q2", label: "Two", top: "5"}]}}))"""
+    )
+    page.wait_for_function("'a1' in RuleGraph.state.ports")
+    node = page.locator(rg.node("a1"))
+    expect(node.locator(".rg-port")).to_have_count(3)  # all questions, maximum, on-time factor
+    expect(node.locator(".rg-stem")).to_have_count(
+        3
+    )  # outputs always have room: each keeps its pin
+    fold = node.get_by_role("button", name="Questions (2)")
+    expect(fold).to_have_attribute("aria-expanded", "false")
+    fold.focus()
+    page.keyboard.press("Enter")
+    expect(node.locator(".rg-port")).to_have_count(5)
+    expect(node.get_by_role("button", name="Questions (2)")).to_have_attribute(
+        "aria-expanded", "true"
+    )
+    long_port = node.locator('[data-port="q.q1"]')
+    expect(long_port.locator(".rg-port-label")).to_have_text("A very long questio…")
+    expect(long_port).to_have_attribute("title", "A very long question text that is cut")
+    assert rg.graph(page)["nodes"][-1]["open"] is True
+
+
+def test_a_palette_button_adds_a_node_by_keyboard_and_tidy_up_lays_a_reversed_chain_out_left_to_right(
+    editor,
+):
+    """JS only: Tab and Enter on the palette (the new node takes the focus) and Tidy up."""
+    page, _ = editor
+    rg.bare_canvas(page, [("a", "number", 600, 40), ("b", "round", 20, 40)])
+    final = next(n["id"] for n in rg.graph(page)["nodes"] if n["type"] == "final")
+    page.evaluate(
+        """(final) => RuleGraph.update((g) => g.links.push(
+            {id: "l1", type: "number", from: {node: "a", port: "value"}, to: {node: "b", port: "in"}},
+            {id: "l2", type: "number", from: {node: "b", port: "out"}, to: {node: final, port: "score"}}))""",
+        final,
+    )
+    page.locator("[data-rg-palette] .rg-chip").first.focus()
+    page.keyboard.press("Tab")  # its info button
+    page.keyboard.press("Tab")
+    wanted = page.evaluate("document.activeElement.dataset.type")
+    page.keyboard.press("Enter")
+    added = rg.graph(page)["nodes"][-1]
+    assert added["type"] == wanted
+    expect(page.locator(rg.node(added["id"]))).to_be_focused()
+
+    def xs():
+        return {
+            n["id"]: n["pos"]["x"] for n in rg.graph(page)["nodes"] if n["id"] in ("a", "b", final)
+        }
+
+    start = xs()
+    assert start["a"] > start["b"]  # the chain starts out backwards
+    tidy_button = page.get_by_role("button", name="Tidy up")
+    tidy_button.click()
+    tidy = xs()
+    assert tidy["a"] < tidy["b"] < tidy[final]
+    page.keyboard.press("Control+z")
+    assert xs() == start  # one undo step puts every node back
+    tidy_button.click()
+    assert xs() == tidy
+    tidy_button.click()
+    assert xs() == tidy  # a second Tidy changes nothing

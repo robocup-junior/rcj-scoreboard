@@ -42,7 +42,6 @@ NO_LEAGUE = "RoboCupJunior"
 CVENT_STATUS = {
     RegistrationCase.State.REQUESTED: "Pending",
     RegistrationCase.State.SENT: "Processing",
-    RegistrationCase.State.REGISTERED: "Confirmed",
 }
 #: Where Cvent's country name differs from the one the site shows (the volunteer manager's
 #: ``rename_countries_to_cvent.sql``).
@@ -97,9 +96,10 @@ def cvent_league(name: str) -> str:
 
 
 def person_league(person) -> str:
-    """The one league ``person`` works in, else the one sport, else just RoboCupJunior."""
+    """The one league ``person`` works in when no role is in another sport, else the one sport,
+    else just RoboCupJunior."""
     leagues, sports = leagues_and_sports(person)
-    if len(leagues) == 1:
+    if len(leagues) == 1 and len(sports) <= 1:
         return cvent_league(leagues.pop())
     if len(sports) == 1:
         return cvent_league(Sport(sports.pop()).label)

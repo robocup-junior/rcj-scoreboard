@@ -48,6 +48,7 @@ from django.urls import reverse
 from django.utils.html import escape
 from django.views.generic import View
 
+from core.enquiries.mailboxes import mailbox_of
 from core.mail.html_text import html_to_text
 from core.mail.models import TEST_MODE_REASON
 from core.mixins import CapabilityRequiredMixin
@@ -89,6 +90,15 @@ def render_template(text: str, variables: dict, *, html: bool = False) -> str:
 _SEND_ERRORS = (ValueError, smtplib.SMTPException, OSError)
 
 
+def _record_sent(row: OutboundEmail) -> None:
+    if row.kind == OutboundEmail.Kind.ENQUIRY:
+        from core.enquiries.service import record_sent_reply
+
+        record_sent_reply(row)
+    else:
+        row.record_event("sent", status=OutboundEmail.Status.SENT)
+
+
 def send_outbound_email(
     outbound_email: OutboundEmail, connection=None, *, headers: dict | None = None
 ) -> None:
@@ -102,7 +112,8 @@ def send_outbound_email(
 
     Caller creates the row (status QUEUED) and appends the "queued"
     event before calling this; this function appends exactly one more
-    event ("sent" or "error") and advances status to match.
+    event ("sent" or "error") and advances status to match. An enquiry reply whose
+    mailbox is no longer authorized is dropped before delivery.
 
     ``connection`` lets a bulk send reuse one open backend connection; on a
     send error it is reset so the next message starts on a fresh one. ``headers`` adds
@@ -110,13 +121,21 @@ def send_outbound_email(
     the row keeps in ``payload["headers"]`` (a reply to an enquiry keeps its Message-ID
     there, so the outbox sends it with the same one).
     """
+    kept = (outbound_email.payload or {}).get("headers") or {}
+    if outbound_email.kind == OutboundEmail.Kind.ENQUIRY and kept.get("Reply-To"):
+        mailbox = mailbox_of(outbound_email.tournament)
+        if mailbox is None or mailbox.address != kept["Reply-To"]:
+            outbound_email.reason = "The enquiry mailbox is no longer available."
+            outbound_email.status = OutboundEmail.Status.DROPPED
+            outbound_email.save(update_fields=["reason", "status"])
+            return
     if settings.MAIL_TEST_MODE:
         # Test mode: nothing is delivered. The row ends as sent, with the reason in words.
         outbound_email.reason = TEST_MODE_REASON
         outbound_email.save(update_fields=["reason"])
-        outbound_email.record_event("sent", status=OutboundEmail.Status.SENT)
+        _record_sent(outbound_email)
         return
-    if kept := (outbound_email.payload or {}).get("headers"):
+    if kept:
         headers = {**kept, **(headers or {})}
     # Every outgoing HTML mail carries a text part: derive one when the row has none.
     plain_body = outbound_email.plain_body or html_to_text(outbound_email.html_body)
@@ -140,7 +159,7 @@ def send_outbound_email(
             connection.close()
             _open_connection(connection)
     else:
-        outbound_email.record_event("sent", status=OutboundEmail.Status.SENT)
+        _record_sent(outbound_email)
 
 
 def _open_connection(connection) -> None:

@@ -146,7 +146,6 @@ def test_add_person_by_email_with_roles(client, host_client, tournament, vocabul
             "last_name": "Lovelace",
             "email": "Ada@Example.org",
             "assigned_roles": ["rescue.judge", "rescue.committee"],
-            "no_limit_rescue_committee": "on",  # ticked on the page unless a limit is chosen
             "link_account": "on",
         },
     )
@@ -708,6 +707,7 @@ def test_the_grid_lays_out_filtered_rows_against_the_roles_that_matter(
     assert response.context["layout_queries"] == {
         "table": "league_type=rescue",
         "grid": "league_type=rescue&view=grid",
+        "onsite": "league_type=rescue&view=onsite",
     }, "switching layout keeps the filters"
 
 
@@ -1498,13 +1498,15 @@ def test_an_organizer_renames_a_built_in_role_but_not_what_it_carries(
         row for _group, rows in everyone.context["role_pick"] for row in rows
     ]
     assert ">Score desk</span>" in everyone.content.decode()
-    assert ">Score desk</th>" in host_client.get(_url("roles", tournament)).content.decode()
+    assert (
+        ">Score desk</th>" in host_client.get(_url("role_permissions", tournament)).content.decode()
+    )
     mail.outbox.clear()
     _grid_save(host_client, tournament, person, ["soccer.inspector"], shown=[])
     [message] = mail.outbox  # the mail names the role as this tournament calls it
     assert "You have a role at" in message.subject and "Score desk" in message.body
 
-    for taken in ("RESCUE JUDGE", "Soccer: League organizer", "Referee", "soccer: referee"):
+    for taken in ("Rescue judge", "RESCUE JUDGE", "Soccer committee", "Referee", "soccer: referee"):
         response = host_client.post(url, {"name": taken, "position": 0})
         assert response.status_code == 400, taken
         assert "name" in response.context["form"].errors, taken
@@ -1544,13 +1546,12 @@ def test_renaming_a_role_keeps_the_wishes_that_name_it(host_client, tournament):
     assert applicant.wished_sports() == {"rescue"}
 
 
-def test_roles_page_orders_built_in_custom_then_permissions(host_client, tour):
+def test_roles_page_orders_built_in_then_custom_then_new(host_client, tour):
     body = host_client.get(_url("roles", tour)).content.decode()
     assert "Back to Everyone" not in body and "Past tournaments" not in body
     built_in = body.index(">Built-in roles<")
     custom = body.index(">Custom roles<")
-    permissions = body.index("What each built-in role can do")
-    assert built_in < custom < body.index("New custom role") < permissions
+    assert built_in < custom < body.index("New custom role")
 
 
 def test_the_referee_role_is_a_general_token_on_the_forms_and_needs_no_email(
@@ -1583,7 +1584,7 @@ def test_roles_page_lists_the_referee_role_among_the_built_ins_only(host_client,
     assert entry["name"] == "Soccer: Referee"
     assert len(response.context["builtin_roles"]) == len(ROLES) + 1
     assert referee not in response.context["volunteer_roles"]
-    assert 'aria-label="Rename Soccer: Referee"' in body
+    assert 'aria-label="Modify Soccer: Referee"' in body
     delete = _url("role_delete", tour, pk=referee.pk)
     assert f'href="{delete}"' not in body
     assert host_client.get(delete).status_code == 404

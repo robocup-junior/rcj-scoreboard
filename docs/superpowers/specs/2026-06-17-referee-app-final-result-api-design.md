@@ -152,6 +152,11 @@ auto-configure its screen.
     (no profile/robots, an uninspected fielded robot, or an unresolved side). Passes
     through `soccer.inspection.team_inspection_status`; see `_team_inspection_status`
     in `soccer/api/views.py`.
+  - `home_team_notes`/`away_team_notes` (#141) — strings for referees, newest
+    review first. Only the notes a soccer manager confirmed for that team
+    appear. The original comments stay on the matches where they were made.
+    A side without notes, an unresolved side or a match with a result gets
+    `[]`. Inspection conditions keep their own fields and confirmation flow.
   - `home_inspection_notes`/`away_inspection_notes` (#112) — the free-text
     inspection notes recorded for that side's fielded robots on the same **current
     competition day**, as a list of `{"robot": <number>, "note": <text>}` objects

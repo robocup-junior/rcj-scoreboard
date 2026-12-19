@@ -32,6 +32,7 @@ from core.tests.volunteer_form_helpers import volunteer as volunteer
 from soccer.referees.conflicts import conflict_map
 from soccer.referees.experience import fill_level_if_blank, suggested_level
 from soccer.tests.factories import RefereeFactory
+from tests.helpers import decide_data
 
 pytestmark = pytest.mark.django_db
 
@@ -83,8 +84,7 @@ def test_the_referee_role_is_listed_under_soccer_not_under_general_roles(public_
     assert "Soccer: Referee" in by_label["Soccer"]
     # With the Soccer built-ins, not apart from them: one group per sport, no "Built-in roles".
     assert (
-        by_label["Soccer"][0] == "Soccer: League organizer"
-        and by_label["Soccer"][-1] == "Soccer: Referee"
+        by_label["Soccer"][0] == "Soccer committee" and by_label["Soccer"][-1] == "Soccer: Referee"
     )
     assert "Built-in roles" not in by_label
     assert [label for label in by_label if label in ("Rescue", "OnStage", "Soccer")] == [
@@ -291,7 +291,7 @@ def test_approval_carries_every_answer_to_the_referee(
             "tournament:application_decide",
             kwargs={"slug": public_tournament.slug, "pk": person.pk},
         ),
-        {"decision": "approve"},
+        decide_data(person, "approve"),
     )
     assert response.status_code == 302
     referee = public_tournament.referees.get(person=person)
@@ -314,7 +314,7 @@ def test_an_organization_match_still_flags_a_conflict(
             "tournament:application_decide",
             kwargs={"slug": public_tournament.slug, "pk": person.pk},
         ),
-        {"decision": "approve"},
+        decide_data(person, "approve"),
     )
     referee = public_tournament.referees.get(person=person)
     found = conflict_map([referee.pk], [setup["alpha"].pk], tournament_id=public_tournament.pk)
@@ -398,7 +398,7 @@ def referee_state(referee) -> dict:
 def test_a_new_application_never_changes_an_existing_referee(
     host_client, public_tournament, setup, reapplied
 ):
-    from core.views.volunteer_form import make_referee
+    from core.people.approval import make_referee
 
     referee, _match = reapplied
     person = referee.person
@@ -423,7 +423,7 @@ def _decide(client, tournament, person, roles=None):
             "tournament:application_decide",
             kwargs={"slug": tournament.slug, "pk": person.pk},
         ),
-        {"decision": "approve", **({"roles_shown": "1"} if roles is not None else {})},
+        decide_data(person, "approve", **({"roles_shown": "1"} if roles is not None else {})),
     )
 
 
@@ -808,7 +808,7 @@ def test_the_card_names_teams_without_their_schools(client, volunteer, public_to
     assert "Alpha" in html and "Beta" in html
     assert "Gymnasium Nord" not in html
     assert 'data-search-label="Find a team"' in html
-    assert "Only the organizers and the Soccer league organizers see these answers." in html
+    assert "Only the organizers and the Soccer committee see these answers." in html
 
 
 def test_every_role_list_keeps_the_referee_with_the_soccer_roles(public_tournament):

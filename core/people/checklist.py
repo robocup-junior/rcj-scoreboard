@@ -16,6 +16,7 @@ from dataclasses import dataclass
 
 from django.utils.formats import date_format
 
+from core.models import tournament_tz
 from core.people.accommodation import has_proof, request_of
 from core.people.accommodation_models import AccommodationRequest
 from core.people.consent import confirmed_current, current_notice
@@ -61,14 +62,14 @@ class Step:
     shown: Callable = lambda person: True
 
 
-def _day(moment) -> str:
-    return date_format(moment, "j M Y") if moment else ""
+def _day(tournament, moment) -> str:
+    return date_format(moment.astimezone(tournament_tz(tournament)), "j M Y")
 
 
 def _application(tournament, user, person) -> State:
     form = ("tournament:volunteer_form", "Open the volunteer form")
     if person is not None:
-        sent = f"Sent on {_day(person.applied_at)}." if person.applied_at else "Sent."
+        sent = f"Sent on {_day(tournament, person.applied_at)}." if person.applied_at else "Sent."
         return State(DONE, sent, ("tournament:volunteer_form", "See your application"))
     if draft_for(tournament, user) is not None:
         return State(TODO, "You have a draft that is not sent yet.", form)
@@ -80,12 +81,12 @@ def _privacy(tournament, user, person) -> State:
         form = ("tournament:volunteer_form", "Open the volunteer form")
         return State(TODO, "You confirm it when you send the volunteer form.", form)
     if confirmed_current(person, current_notice(tournament)):
-        confirmed = f"Confirmed on {_day(person.privacy_notice_at)}."
+        confirmed = f"Confirmed on {_day(tournament, person.privacy_notice_at)}."
         return State(DONE, confirmed, ("tournament:volunteer_data", "See your data"))
     confirm = ("tournament:volunteer_data", "Read and confirm")
     if person.privacy_notice_id is None:
         return State(TODO, "You have not confirmed it yet.", confirm)
-    changed = f"It changed since you confirmed it on {_day(person.privacy_notice_at)}."
+    changed = f"It changed since you confirmed it on {_day(tournament, person.privacy_notice_at)}."
     return State(TODO, changed, confirm)
 
 
@@ -93,7 +94,7 @@ def _accepted(tournament, user, person) -> State:
     if person is None:
         return State(WAITING, "Send your application first.")
     if person.status == Person.Status.APPROVED:
-        on = f" on {_day(person.decided_at)}" if person.decided_at else ""
+        on = f" on {_day(tournament, person.decided_at)}" if person.decided_at else ""
         return State(DONE, f"Accepted{on}.")
     if person.status == Person.Status.DECLINED:
         return State(CLOSED, "Your application was not accepted.")
@@ -106,8 +107,8 @@ def _cvent(tournament, user, person) -> State:
     if person.status != Person.Status.APPROVED:
         return State(WAITING, "Once you are accepted, the organizers register you in Cvent.")
     if state_of(person) == RegistrationCase.State.REGISTERED:
-        on = _day(person.registration.registered_at)
-        return State(DONE, f"Registered on {on}." if on else "Registered.")
+        at = person.registration.registered_at
+        return State(DONE, f"Registered on {_day(tournament, at)}." if at else "Registered.")
     return State(WAITING, "The organizers register you in Cvent.")
 
 

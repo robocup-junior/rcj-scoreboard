@@ -438,7 +438,7 @@ class Inspection(models.Model):
 
     class ClearedHow(models.TextChoices):
         CONDITIONS_MET = "conditions_met", "All conditions met"
-        COMMITTEE = "committee", "Cleared by the league organizer"
+        COMMITTEE = "committee", "Cleared by the committee"
 
     robot = models.ForeignKey(Robot, on_delete=models.CASCADE, related_name="inspections")
     inspection_date = models.DateField()

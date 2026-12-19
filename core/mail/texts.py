@@ -28,8 +28,9 @@ DEFAULTS = {
 #: ``my_page_url`` is the address of the reader's own page in the tournament (the volunteer page,
 #: the tournament dashboard in a mail about a role and in the approval digest, or "Your data" in
 #: a mail about the privacy notice); ``waiting`` (the approval digest) says how many applications
-#: wait for the reader and how long the oldest has. Mail to approvers greets nobody by name, and
-#: the digest names no applicant.
+#: wait for the reader and how long the oldest has; ``nights`` (accommodation confirmed) counts
+#: and names the nights of the bed, such as ``3 nights: Thu 8 - Sat 10 Apr and Sun 11 - Mon 12
+#: Apr``. Mail to approvers greets nobody by name, and the digest names no applicant.
 VOLUNTEER_DEFAULTS = {
     MailTemplate.Purpose.APPLICATION_RECEIVED: (
         "Application received",
@@ -109,9 +110,8 @@ VOLUNTEER_DEFAULTS = {
         "Accommodation confirmed",
         "Your bed is confirmed - ${tournament_name}",
         "<p>Hi ${first_name},</p>"
-        "<p>Your bed at <strong>${tournament_name}</strong> is confirmed.</p>"
-        "<p>Your nights and any note from the organizers are on your accommodation page: "
-        "${my_page_url}</p>",
+        "<p>Your bed at <strong>${tournament_name}</strong> is confirmed for ${nights}.</p>"
+        "<p>Any note from the organizers is on your accommodation page: ${my_page_url}</p>",
     ),
 }
 

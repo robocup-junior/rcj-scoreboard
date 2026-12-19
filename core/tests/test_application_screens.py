@@ -3,15 +3,18 @@ tab, the order of the Rejected tab, the way from a veto to its e-mail text and b
 own acceptance text, the approver's panels on a person's page, and the warnings kept with a
 decision."""
 
+import json
 import re
 
 import pytest
+from auditlog.models import LogEntry
 from django.contrib.messages import get_messages
 from django.db import connection
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
+from core.concurrency import FORM_STALE
 from core.mail.models import MailTemplate, OutboundEmail
 from core.mail.volunteer_texts import acceptance_mails, rejection_text
 from core.models import RoleAssignment, RoleRequirement
@@ -27,9 +30,10 @@ from core.tests.factories import (
     PersonFactory,
     RoleFactory,
     UserFactory,
+    group_member,
     make_applicant,
 )
-from core.tests.test_approval_rules import group_member
+from tests.helpers import decide_data, form_data, shown_rules
 
 pytestmark = pytest.mark.django_db
 
@@ -39,11 +43,16 @@ def _url(name, tournament, **kwargs):
 
 
 def _decide(client, person, **data):
-    return client.post(_url("application_decide", person.tournament, pk=person.pk), data)
+    url = _url("application_decide", person.tournament, pk=person.pk)
+    return client.post(url, decide_data(person, **data))
 
 
 def _tabs(page):
     return [tab["label"] for tab in page.context["tabs"]]
+
+
+def _said(response) -> str:
+    return " ".join(str(message) for message in get_messages(response.wsgi_request))
 
 
 def test_the_drafts_tab_counts_the_drafts_for_those_who_manage_volunteers(
@@ -69,7 +78,7 @@ def test_an_approval_under_peer_approval_moves_the_application_to_the_held_tab(
     tournament.approval_mode = ApprovalMode.INTERNATIONAL
     tournament.save(update_fields=["approval_mode"])
     person = make_applicant(tournament=tournament)
-    _decide(host_client, person, decision="approve")
+    _decide(host_client, person, decision="hold")
     person.refresh_from_db()
     assert person.status == Person.Status.HELD
 
@@ -100,11 +109,12 @@ def test_the_rejected_tab_puts_open_rejection_notices_first_and_skipped_ones_on_
     for person in people.values():
         _decide(host_client, person, decision="decline")
 
-    def notice(name):
-        return _url("application_rejection", tournament, pk=people[name].pk)
+    def editor(name, **data):
+        url = _url("application_rejection", tournament, pk=people[name].pk)
+        host_client.post(url, {**form_data(host_client.get(url).content.decode(), url), **data})
 
-    host_client.post(notice("Sent"), {"action": "send", "subject": "Sorry", "body": "<p>No</p>"})
-    host_client.post(notice("Skipped"), {"action": "skip"})
+    editor("Sent", action="send", subject="Sorry", body="<p>No</p>")
+    editor("Skipped", action="skip")
     rows = host_client.get(_url("applications_declined", tournament)).context["people"]
     assert [row.last_name for row in rows] == ["Skipped", "Pending", "Sent"]
     assert [row.rejection_notice is not None for row in rows] == [True, True, False]
@@ -122,8 +132,76 @@ def test_a_veto_leads_to_the_rejection_text_and_then_back_to_where_it_was_given(
     page = host_client.get(response["Location"])
     text = rejection_text(tournament)
     assert (page.context["subject"], page.context["body"]) == (text.subject, text.html_body)
-    done = host_client.post(editor, {"action": "skip", "next": page.context["back"]})
+    done = host_client.post(editor, {**form_data(page.content.decode(), editor), "action": "skip"})
     assert done["Location"] == accepted
+
+
+def test_a_rejection_e_mail_opened_for_an_earlier_veto_is_neither_sent_nor_skipped(
+    tournament, host_client, client_for
+):
+    person = make_applicant(tournament=tournament)
+    editor = _url("application_rejection", tournament, pk=person.pk)
+    _decide(host_client, person, decision="decline")
+    page = host_client.get(editor)
+    stale = {
+        **form_data(page.content.decode(), editor),
+        "subject": page.context["subject"],
+        "body": page.context["body"],
+    }
+    # Meanwhile the veto is lifted and the committee vetoes again: a new e-mail, theirs to write.
+    _decide(host_client, person, decision="lift")
+    _decide(client_for("soccer.committee"), person, decision="decline")
+
+    for action in ("send", "skip"):  # each from a client with no messages left over
+        said = _said(client_for("host").post(editor, {**stale, "action": action}))
+        assert "changed while your page was open, so nothing was done" in said
+    assert not OutboundEmail.objects.filter(to_email=person.email).exists()
+    latest = person.application_decisions.latest("id")
+    assert latest.notice_state == latest.NoticeState.PENDING
+
+
+def test_a_rules_form_from_before_another_organizer_saved_saves_nothing(
+    tournament, host_client, client_for
+):
+    settings = _url("applications_settings", tournament)
+    rules = _url("applications_rules", tournament)
+    stale = shown_rules(host_client.get(settings))
+    other = client_for("host")
+    shown = shown_rules(other.get(settings))
+    other.post(rules, {**shown, "approval_mode": ApprovalMode.INTERNATIONAL})
+    tournament.refresh_from_db()
+    assert tournament.approval_mode == ApprovalMode.INTERNATIONAL
+    hours = tournament.approval_hold_hours
+
+    said = _said(host_client.post(rules, {**stale, "approval_hold_hours": hours + 1}))
+    assert FORM_STALE in said
+    tournament.refresh_from_db()
+    assert (tournament.approval_mode, tournament.approval_hold_hours) == (
+        ApprovalMode.INTERNATIONAL,
+        hours,
+    )
+
+
+def test_a_peer_approval_switch_from_before_another_organizer_saved_saves_nothing(
+    tournament, host_client, client_for
+):
+    tournament.volunteers_may_decide_requests = True
+    tournament.save(update_fields=["volunteers_may_decide_requests"])
+    settings = _url("applications_settings", tournament)
+    switch = _url("join_link_settings", tournament)
+    stale = form_data(host_client.get(settings).content.decode(), switch)
+    assert "volunteers_may_decide_requests" in stale
+    other = client_for("host")
+    unticked = form_data(other.get(settings).content.decode(), switch)
+    del unticked["volunteers_may_decide_requests"]
+    other.post(switch, unticked)
+    tournament.refresh_from_db()
+    assert not tournament.volunteers_may_decide_requests
+
+    said = _said(host_client.post(switch, stale))
+    assert "Nothing was saved." in said
+    tournament.refresh_from_db()
+    assert not tournament.volunteers_may_decide_requests
 
 
 def test_a_roles_own_acceptance_text_is_set_in_the_role_editor_and_sent(tournament, host_client):
@@ -158,11 +236,12 @@ def test_a_persons_page_shows_an_approver_the_decisions_of_someone_who_applied(
 ):
     person = make_applicant(tournament=tournament)
     _decide(host_client, person, decision="decline")
-    approval = host_client.get(_url("person_edit", tournament, pk=person.pk)).context["approval"]
-    [decision] = approval["decisions"]
+    page = host_client.get(_url("person_edit", tournament, pk=person.pk)).context
+    [decision] = page["approval"]["decisions"]
     assert decision.what == "Vetoed. Rejection e-mail not sent yet."
-    assert approval["can_lift"] and approval["open_notice"]
-    assert not approval["can_approve"] and not approval["can_veto"]
+    shown = page["object"]
+    assert shown.can_lift and page["approval"]["open_notice"]
+    assert not shown.can_approve and not shown.can_veto
 
     added = PersonFactory(tournament=tournament)  # added by an organizer: never applied
     assert "approval" not in host_client.get(_url("person_edit", tournament, pk=added.pk)).context
@@ -175,13 +254,27 @@ def test_the_warnings_shown_when_accepting_are_kept_with_the_decision(tournament
     person = record_application(
         tournament, UserFactory(), first_name="Ada", last_name="Young", wishes=[helper]
     )
+    person.age = 15
+    person.save(update_fields=["age"])
     [row] = host_client.get(_url("applications", tournament)).context["people"]
     shown = row.role_warnings
-    assert len(shown) == 1
+    assert len(shown) == 1 and "15" in shown[0]
 
     _decide(host_client, person, decision="approve", roles=[helper.pk], roles_shown="1")
     [decision] = person.application_decisions.all()
     assert decision.warnings == shown
+    # The warnings quote the age, so the audit trail masks them as it masks the age.
+    # Only the warnings are searched for the age: ids and times elsewhere may hold "15" too.
+    entries = LogEntry.objects.get_for_object(decision)
+    assert entries
+    for entry in entries:
+        unchanged = (entry.additional_data or {}).get("unchanged") or {}
+        for warnings in (entry.changes.get("warnings"), unchanged.get("warnings")):
+            assert "15" not in json.dumps(warnings)
+        logged = json.dumps([entry.changes, entry.additional_data], ensure_ascii=False)
+        assert shown[0] not in logged
+    export = host_client.get(_url("activity_csv", tournament))
+    assert shown[0] not in b"".join(export.streaming_content).decode()
 
 
 def test_a_group_member_sees_the_warnings_with_their_values_and_they_are_kept(tournament):
@@ -206,21 +299,41 @@ def test_a_group_member_sees_the_warnings_with_their_values_and_they_are_kept(to
     assert decision.warnings == shown
 
 
+def test_a_group_member_who_can_give_none_of_the_roles_asked_for_is_told_why(tournament):
+    # The group gives no committee role, and this member holds no role to pass on.
+    committee = permission_role(tournament, "soccer.committee")
+    person = record_application(
+        tournament, UserFactory(), first_name="Ada", last_name="Chair", wishes=[committee]
+    )
+    member = Client()
+    member.force_login(group_member(tournament, "local"))
+    page = member.get(_url("dashboard", tournament))
+    [row] = page.context["decidable_requests"]
+    assert row.role_picks == []
+    dialog = page.content.decode().split(f'id="accept-{person.pk}"')[1].split("</dialog>")[0]
+    none = "They asked for no role you can give. The LOC gives roles on the People pages."
+    assert none in dialog
+
+
+def _rules(client, tournament, **data):
+    """The rules form posted as the Settings tab shows it now, with ``data`` changed."""
+    page = client.get(_url("applications_settings", tournament))
+    return client.post(_url("applications_rules", tournament), {**shown_rules(page), **data})
+
+
 def test_choosing_the_international_mode_turns_peer_approval_off(tournament, host_client):
-    rules = _url("applications_rules", tournament)
-    posted = {"approval_hold_hours": tournament.approval_hold_hours}
-    host_client.post(rules, {**posted, "approval_mode": ApprovalMode.REGULAR})
+    _rules(host_client, tournament, approval_mode=ApprovalMode.REGULAR)
     tournament.refresh_from_db()
     assert tournament.volunteers_may_decide_requests
 
-    host_client.post(rules, {**posted, "approval_mode": ApprovalMode.INTERNATIONAL})
+    _rules(host_client, tournament, approval_mode=ApprovalMode.INTERNATIONAL)
     tournament.refresh_from_db()
     assert not tournament.volunteers_may_decide_requests
 
     # Turned on again, it stays on when the rules are saved once more.
     tournament.volunteers_may_decide_requests = True
     tournament.save(update_fields=["volunteers_may_decide_requests"])
-    host_client.post(rules, {**posted, "approval_mode": ApprovalMode.INTERNATIONAL})
+    _rules(host_client, tournament, approval_mode=ApprovalMode.INTERNATIONAL)
     tournament.refresh_from_db()
     assert tournament.volunteers_may_decide_requests
 
@@ -228,27 +341,22 @@ def test_choosing_the_international_mode_turns_peer_approval_off(tournament, hos
 def test_the_hold_and_the_reminder_refuse_zero_and_an_empty_reminder_is_off(
     tournament, host_client
 ):
-    rules = _url("applications_rules", tournament)
-    posted = {
-        "approval_mode": tournament.approval_mode,
-        "approval_hold_hours": 48,
-        "draft_reminder_days": 7,
-    }
-    host_client.post(rules, posted)
+    posted = {"approval_hold_hours": 48, "draft_reminder_days": 7}
+    _rules(host_client, tournament, **posted)
     for field in ("approval_hold_hours", "draft_reminder_days"):
-        response = host_client.post(rules, {**posted, field: 0})
+        response = _rules(host_client, tournament, **{**posted, field: 0})
         said = " ".join(str(message) for message in get_messages(response.wsgi_request))
         assert "greater than or equal to 1" in said
         tournament.refresh_from_db()
         assert (tournament.approval_hold_hours, tournament.draft_reminder_days) == (48, 7)
 
-    host_client.post(rules, {**posted, "draft_reminder_days": ""})
+    _rules(host_client, tournament, **{**posted, "draft_reminder_days": ""})
     tournament.refresh_from_db()
     assert tournament.draft_reminder_days is None
 
 
 @pytest.mark.parametrize(
-    ("tab", "decision"), [("applications_held", "approve"), ("applications_declined", "decline")]
+    ("tab", "decision"), [("applications_held", "hold"), ("applications_declined", "decline")]
 )
 def test_a_tab_reads_as_much_for_three_rows_as_for_one(
     tab, decision, tournament, host, host_client, client_for
@@ -256,7 +364,7 @@ def test_a_tab_reads_as_much_for_three_rows_as_for_one(
     """Each row's comments and hold step ("Approved by") load for all the rows at once."""
     tournament.approval_mode = ApprovalMode.INTERNATIONAL
     tournament.save(update_fields=["approval_mode"])
-    decider = client_for("soccer.committee") if decision == "approve" else host_client
+    decider = client_for("soccer.committee") if decision == "hold" else host_client
     staff = staff_snapshot(host, tournament)
 
     def add_row():
@@ -319,39 +427,50 @@ def test_an_acceptance_gives_the_roles_posted_and_no_other(tournament, host_clie
 
 def test_a_group_action_naming_no_group_by_number_is_refused(tournament, host_client):
     groups = _url("applications_groups", tournament)
-    for data in ({"action": "add", "group": "x"}, {"action": "remove", "member": "1 OR 1"}):
+    for data in (
+        {"action": "add", "group": "x"},
+        {"action": "remove", "member": "1 OR 1"},
+        {"action": "delete", "group": "²"},  # a digit to str.isdigit(), not to int()
+    ):
         assert host_client.post(groups, data).status_code == 400
 
 
-def test_an_approval_that_starts_a_hold_has_no_role_pick_and_gives_no_role(
+def test_an_approval_that_starts_a_hold_picks_the_roles_it_gives_if_the_hold_runs_out(
     tournament, host_client, client_for
 ):
     tournament.approval_mode = ApprovalMode.INTERNATIONAL
     tournament.save(update_fields=["approval_mode"])
     helper = RoleFactory(tournament=tournament, name="Helper")
-    inspector = permission_role(tournament, "soccer.inspector")
+    runner = RoleFactory(tournament=tournament, name="Runner")
     person = make_applicant(tournament=tournament)
     committee = client_for("soccer.committee")
-    # The list, the person's page and a committee's dashboard: one button and no role pick.
+    # The list, the person's page and a committee's dashboard open the same role dialog.
     for page in (
         host_client.get(_url("applications", tournament)),
         host_client.get(_url("person_edit", tournament, pk=person.pk)),
         committee.get(_url("dashboard", tournament)),
     ):
         html = page.content.decode()
-        assert "Approve and start hold" in html
-        assert f'id="accept-{person.pk}"' not in html and "Roles they get" not in html
+        assert "Approve and start hold" in html and "Roles if the hold runs out" in html
 
-    # A post that names a role all the same gives none: nobody is accepted yet.
-    _decide(committee, person, decision="approve", roles=[inspector.pk], roles_shown="1")
+    # A hold with no role ticked is refused: it could only run out into an acceptance without one.
+    refused = _decide(committee, person, decision="hold", roles_shown="1")
+    (message,) = get_messages(refused.wsgi_request)
+    assert "Tick at least one role" in str(message)
+    person.refresh_from_db()
+    assert person.status == Person.Status.APPLIED
+
+    # The ticked roles stay with the approval; nobody is accepted yet, so none is given.
+    _decide(committee, person, decision="hold", roles=[runner.pk], roles_shown="1")
     person.refresh_from_db()
     assert person.status == Person.Status.HELD
+    assert [step.roles for step in person.application_decisions.all()] == [[runner.pk]]
     assert not RoleAssignment.objects.filter(person=person).exists()
 
     # The step that accepts picks the roles: the other side confirms in the dialog.
     held = host_client.get(_url("applications_held", tournament)).content.decode()
     assert f'id="accept-{person.pk}"' in held and "Confirm now" in held
-    _decide(host_client, person, decision="approve", roles=[helper.pk], roles_shown="1")
+    _decide(host_client, person, decision="confirm", roles=[helper.pk], roles_shown="1")
     person.refresh_from_db()
     assert person.status == Person.Status.APPROVED
     assert [given.role for given in RoleAssignment.objects.filter(person=person)] == [helper]

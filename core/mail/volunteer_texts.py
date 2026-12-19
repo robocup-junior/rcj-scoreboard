@@ -6,8 +6,9 @@ first needed and edited on the mail templates page. A mail is an ``OutboundEmail
 outbox keeps the text that went out, to whom and when (:func:`volunteer_mail_log`). The body is
 cleaned like any staff-written HTML and every placeholder value is escaped, whoever typed it.
 
-:func:`send_now` sends a mail at once, from the request that caused it; :func:`queue` leaves it
-to the notifier (``send_due_notifications``).
+:func:`send_now` sends a mail at once, from the request that caused it (:func:`claim` and
+:func:`send_claimed` are its two halves); :func:`queue` leaves it to the notifier
+(``send_due_notifications``).
 
 This module sits below the people code: of it, it imports only
 :mod:`core.people.approval_models`.
@@ -108,13 +109,15 @@ def compose(
     role_names: str = "",
     page: str = VOLUNTEER_PAGE,
     waiting: str = "",
+    nights: str = "",
     dedupe_key: str | None = None,
 ) -> OutboundEmail:
     """An unsaved volunteer mail with its text filled in. ``${first_name}`` and ``${last_name}``
     are ``applicant``'s, empty for no applicant; ``${role_names}`` names the roles the mail is
     about, ``${my_page_url}`` is the address of ``page``, the reader's own page in the
-    tournament, and ``${waiting}`` is what the approval digest says waits. ``html`` is cleaned
-    here, so a caller may pass what a staff member typed."""
+    tournament, ``${waiting}`` is what the approval digest says waits and ``${nights}`` the
+    nights of a confirmed bed. ``html`` is cleaned here, so a caller may pass what a staff
+    member typed."""
     variables = {
         "first_name": getattr(applicant, "first_name", ""),
         "last_name": getattr(applicant, "last_name", ""),
@@ -123,6 +126,7 @@ def compose(
         "role_names": role_names,
         "my_page_url": page_url(tournament, page),
         "waiting": waiting,
+        "nights": nights,
     }
     return OutboundEmail(
         tournament=tournament,
@@ -165,10 +169,26 @@ def volunteer_mail(
 def send_now(row: OutboundEmail) -> bool:
     """Save ``row`` and send it at once, from the request that caused it. False when it has
     nobody to go to or the send failed; a failed send leaves its error on the saved row."""
+    return claim(row) and send_claimed(row)
+
+
+def claim(row: OutboundEmail) -> bool:
+    """Save ``row`` claimed, as the notifier claims what it sends, for :func:`send_claimed`: a
+    notifier pass leaves it alone, and should this process die before the send ends, the
+    notifier sends it once the claim is stale. False, and nothing saved, when it has nobody to
+    go to. A caller may claim inside a transaction and send once it commits, so the row is
+    saved with what caused it and the send holds no lock."""
     if not row.to_email:
         return False
+    row.status, row.claimed_at, row.attempts = OutboundEmail.Status.SENDING, timezone.now(), 1
     row.save()
     row.record_event("queued")
+    return True
+
+
+def send_claimed(row: OutboundEmail) -> bool:
+    """Send ``row``, saved by :func:`claim`. False when the send failed; its error stays on the
+    row."""
     send_outbound_email(row)
     if row.status != OutboundEmail.Status.SENT:
         return False
@@ -234,9 +254,12 @@ def notify_grant(recipient, tournament, roles) -> None:
 
 
 def acceptance_mails(person, roles) -> list[OutboundEmail]:
-    """The unsaved mails for an accepted application: the texts of the ``roles`` picked with it,
-    or the ``accepted`` text when none was."""
-    if roles:
+    """A plain referee role the applicant offered to take needs only the acceptance text.
+    An explicit briefing or any other grant takes precedence."""
+    if roles and (
+        any(role.acceptance_template_id or not role.is_referee for role in roles)
+        or not person.offers_to_referee
+    ):
         return grant_mails(person, person.tournament, roles)
     return [
         volunteer_mail(person.tournament, Purpose.ACCEPTED, to=address(person), applicant=person)

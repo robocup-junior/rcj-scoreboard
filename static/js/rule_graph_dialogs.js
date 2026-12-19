@@ -1,9 +1,10 @@
 // The rule graph editor's pop-ups (templates/rescue/rule_set_editor.html). Opens the server's form
 // fragment (node_form / link_form) in #rg-dialog when RuleGraph emits "open", posts the typed values
-// with "apply" and puts the answer into the draft through RuleGraph.update. In a node pop-up,
-// "Connect to…" wires an output port to a legal input (and the reverse) without a mouse, and each
-// wire can be opened or disconnected. The server decides every rule; this reads and shows.
-// Hooks it reads are documented in templates/rescue/_graph_node_form.html and _graph_field.html.
+// with "apply" and puts the answer into the draft through RuleGraph.update. A node's pop-up holds its settings
+// only. Its Connect pop-up (RuleGraph.open(..., "connect"), the toolbar's Connect button) wires an output port
+// to a legal input (and the reverse) without a mouse. The server decides every rule; this reads and shows.
+// Hooks it reads are documented in templates/rule_graph/_graph_node_form.html, _graph_connect_form.html and
+// _graph_field.html.
 (function () {
   "use strict";
   var RG = window.RuleGraph;
@@ -39,12 +40,15 @@
     if (target.kind !== "node" && target.kind !== "link") return;
     var mine = ++ticket;
     opened[target.kind + ":" + target.id] = mine;
-    var values = target.kind === "node" ? { node: target.id } : { link: target.id };
+    var values = target.kind === "node" ? { node: target.id, mode: target.mode || "" } : { link: target.id };
     RG.post(target.kind + "_form", values).then(function (html) {
       if (mine !== ticket) return;
       current = { kind: target.kind, id: target.id };
       shown = mine;
       body.innerHTML = html;
+      var slot = body.querySelector("[data-rg-help-slot]");
+      var tip = slot && RG.helpTip ? RG.helpTip(slot.dataset.rgHelpSlot) : null;
+      if (slot && tip) slot.replaceWith(tip);
       if (!dialog.open) dialog.showModal();
       initPicklists(body);
       applyVisibility();
@@ -211,12 +215,19 @@
         showErrors(root, result.errors || {});
         return;
       }
+      var gone = result.removed_links || [];
       RG.update(function (graph) {
         var list = isNode ? graph.nodes : graph.links;
         for (var i = 0; i < list.length; i += 1) {
           if (list[i].id === id) list[i] = result.item;
         }
+        if (gone.length) graph.links = graph.links.filter(function (l) { return gone.indexOf(l.id) === -1; });
       });
+      if (result.notes && result.notes.length) {
+        var text = result.notes.join(" ");
+        RG.say(text);
+        if (window.rcjToast) window.rcjToast(text, { level: "warning" });
+      }
       if (onScreen) closeDialog();
     }).catch(function (error) {
       showErrors(root, { "": error.message });
@@ -276,22 +287,25 @@
   }
 
   // Swap in the server's connections section after the draft changed, keeping what is typed above it.
-  function refreshConnections(focusHeading) {
+  function refreshConnections(used) {
     var root = form();
     if (!root || root.dataset.kind !== "node") return Promise.resolve();
     var mine = ticket;
-    return RG.post("node_form", { node: root.dataset.node }).then(function (html) {
+    return RG.post("node_form", { node: root.dataset.node, mode: "connect" }).then(function (html) {
       if (mine !== ticket) return;
       var fresh = new DOMParser().parseFromString(html, "text/html").querySelector("[data-connections]");
       var old = root.querySelector("[data-connections]");
       if (!fresh || !old) return;
+      var key = function (block) { return block.dataset.direction + "/" + block.dataset.port; };
+      var order = Array.prototype.map.call(old.querySelectorAll("[data-connect-block]"), key);
       old.replaceWith(fresh);
       initPicklists(fresh);
-      var heading = fresh.querySelector("h3");
-      if (focusHeading && heading) {
-        heading.tabIndex = -1;
-        heading.focus();
-      }
+      // Focus goes back to the pick list just used, or to the next one still there.
+      var later = order.slice(Math.max(0, order.indexOf(used)));
+      var again = Array.prototype.filter.call(fresh.querySelectorAll("[data-connect-block]"), function (block) {
+        return later.indexOf(key(block)) !== -1;
+      })[0] || fresh.querySelector("[data-connect-block]");
+      (again ? again.querySelector("button") : root.querySelector("[data-rg-close]")).focus();
     });
   }
 
@@ -330,11 +344,16 @@
           });
         });
         say("Connected.");
-        return refreshConnections(true);
+        return refreshConnections(button.dataset.rgConnect + "/" + button.dataset.port);
       }).catch(function (error) {
         message.textContent = error.message;
       });
   }
+
+  document.querySelector("[data-rg-editor]").addEventListener("click", function (event) {
+    var button = event.target.closest("[data-rg-problems] [data-rg-remove-link]");
+    if (button) removeLink(button.dataset.rgRemoveLink, button);
+  });
 
   dialog.addEventListener("click", function (event) {
     var root = form();
@@ -345,17 +364,7 @@
     else if ("rgRemoveNode" in d) removeNode(d.rgRemoveNode, button);
     else if ("rgRemoveLink" in d) removeLink(d.rgRemoveLink, button);
     else if ("rgConnect" in d) connect(button, root);
-    else if ("rgUnlink" in d) {
-      RG.update(function (graph) {
-        graph.links = graph.links.filter(function (l) { return l.id !== d.rgUnlink; });
-      });
-      say("Disconnected.");
-      refreshConnections(true);
-    } else if ("rgOpenLink" in d) {
-      var id = d.rgOpenLink;
-      closeDialog(false); // focus and selection go to the link, not back to the node
-      RG.open("link", id);
-    } else if ("rowsAdd" in d) addRow(button);
+    else if ("rowsAdd" in d) addRow(button);
     else if ("rowsRemove" in d) {
       var row = button.closest("[data-row]");
       var rows = row.parentElement;

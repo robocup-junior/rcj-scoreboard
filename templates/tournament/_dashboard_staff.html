@@ -18,7 +18,7 @@
       <dd data-visibility-strip>
         {% if tournament.is_public %}<span class="pill ok">public</span>{% else %}<span class="pill mute">private</span>{% endif %}
         {% if tournament.is_archived %}
-          <span class="pill mute" title="Archived {% timezone tournament.timezone %}{{ tournament.archived_at|date:'Y-m-d' }}{% endtimezone %}">archived</span>
+          <span class="pill mute" title="Archived {% timezone tournament.timezone %}{{ tournament.archived_at|date:'j M Y' }}{% endtimezone %}">archived</span>
         {% endif %}
         {% if "tournament.settings" in caps and not tournament.is_archived %}
           <form method="post" action="{% url 'tournament:visibility' slug=tournament.slug %}" class="d-inline"{% if tournament.is_public %} data-confirm-label="Make private" data-confirm="Make {{ tournament.name }} private? Visitors lose access to its schedule and results until you make it public again."{% endif %}>
@@ -145,7 +145,7 @@
         {% for event in next_events %}
           <li class="event-item">
             {% timezone tournament.timezone %}
-              <div class="event-when"><span class="event-day">{{ event.starts_at|date:"D j M" }}</span><span class="mono">{{ event.starts_at|date:"H:i" }}&ndash;{{ event.ends_at|date:"H:i" }}</span></div>
+              <div class="event-when"><span class="event-day">{{ event.starts_at|date:"D j M" }}</span><span class="mono">{{ event.starts_at|date:"H:i" }}&ndash;{{ event.ends_at|date:"H:i T" }}</span></div>
             {% endtimezone %}
             <div class="event-what">
               <div class="event-name">{{ event.name }} <span class="pill mute">{{ event.get_kind_display }}</span></div>

@@ -3,7 +3,6 @@ join links, enquiries and the volunteer's own pages."""
 
 from __future__ import annotations
 
-from core.people.approval_models import ApprovalMode
 from core.roles import ROLES, Cap
 from core.tests.access_matrix_declarations.vocabulary import (
     G_JOIN_CODE,
@@ -15,6 +14,7 @@ from core.tests.access_matrix_declarations.vocabulary import (
     Outcome,
     Rule,
     holds,
+    junior_exec,
 )
 
 CAPABILITIES = {
@@ -90,7 +90,7 @@ _APPLICATION_DECIDER = Rule(
     lambda c, w: (
         (
             w.tournament.volunteers_may_decide_requests
-            and any(ROLES[key].sport == SOCCER for key in c.held)
+            and any(ROLES[key].sport == SOCCER for key in c.roles)
         )
         or _approves_soccer(c, w)
     ),
@@ -106,16 +106,11 @@ _APPLICATION_APPROVER = Rule(
 )
 
 
-def _junior_exec(c, w):
-    """A junior execs group counts only in international mode (``core.people.role_edit``)."""
-    return c.junior_exec and w.tournament.approval_mode == ApprovalMode.INTERNATIONAL
-
-
 def _manages_some_sport(c, w):
     return (
         c.everything
         or any(holds(c, Cap.VOLUNTEERS_MANAGE, sp) for sp in (SOCCER, RESCUE, ONSTAGE))
-        or _junior_exec(c, w)
+        or junior_exec(c, w)
     )
 
 
@@ -124,7 +119,7 @@ def _manages_role_sport(c, w):
     return (
         c.everything
         or (bool(sport) and holds(c, Cap.VOLUNTEERS_MANAGE, sport))
-        or _junior_exec(c, w)
+        or junior_exec(c, w)
     )
 
 
@@ -134,6 +129,10 @@ EXCEPTIONS: dict[str, Rule] = {
         "volunteers.manage in some sport: an organizer, or a committee of a sport (the page lists "
         "every role; committees edit only their sport's); and the junior execs in international "
         "mode, which the world's tournament is not in (test_role_rules.py has that case)",
+    ),
+    "tournament:role_permissions": Rule(
+        _manages_some_sport,
+        "volunteers.manage in some sport, like the Roles tab beside it",
     ),
     "tournament:role_edit": Rule(
         _manages_role_sport,
@@ -146,7 +145,7 @@ EXCEPTIONS: dict[str, Rule] = {
     "tournament:application_rejection": _APPLICATION_APPROVER,
     "tournament:people_peer_roles": Rule(
         lambda c, w: (
-            (w.tournament.volunteers_may_decide_requests and any(ROLES[k].sport for k in c.held))
+            (w.tournament.volunteers_may_decide_requests and any(ROLES[k].sport for k in c.roles))
             or any(
                 {Cap.TOURNAMENT_SETTINGS, Cap.VOLUNTEERS_MANAGE} & c.caps(sport)
                 for sport in (SOCCER, RESCUE, ONSTAGE)
@@ -156,10 +155,14 @@ EXCEPTIONS: dict[str, Rule] = {
         "volunteers and the take-back rule are tested in test_volunteer_peers.py",
     ),
     "tournament:volunteer_form": Rule(
-        lambda c, w: (w.tournament.is_public and not w.tournament.is_archived) or c.referee_linked,
-        "the tournament is public and not archived, or the caller already is its referee (who "
-        'keeps their application page); else a 404 "closed" page for all signed in, holders of '
-        "a role too (core/views/volunteer_form.py, M01)",
+        lambda c, w: (
+            (w.tournament.is_public and not w.tournament.is_archived)
+            or c.referee_linked
+            or bool(c.roles)
+        ),
+        "the tournament is public and not archived, or the caller already is its referee or "
+        "holds a role (an approved volunteer keeps their application page when requests are "
+        'closed); else a 404 "closed" page for all signed in',
         denied=Outcome.NOT_FOUND,
     ),
     "tournament:person_edit": Rule(

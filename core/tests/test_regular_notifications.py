@@ -11,14 +11,21 @@ from django.utils import timezone
 from core.mail.models import OutboundEmail
 from core.mail.volunteer_texts import Purpose
 from core.management.commands import generate_regular_notifications as command
-from core.models import RoleAssignment, Tournament
+from core.models import PendingToast, RoleAssignment, Tournament
 from core.models.hours import tournament_tz
 from core.people.approval import plan, record
 from core.people.approval_models import ApplicationDecision, ApprovalMode, Side
 from core.people.approvers import waiting_summary
 from core.people.models import Person
-from core.tests.factories import TournamentFactory, make_applicant
-from core.tests.test_approval_rules import group_member
+from core.people.service import referee_role
+from core.tests.factories import (
+    MailTemplateFactory,
+    RoleFactory,
+    TournamentFactory,
+    UserFactory,
+    group_member,
+    make_applicant,
+)
 from tests.audit_guard import unlogged_writes
 from tests.helpers import make_caller
 
@@ -34,13 +41,20 @@ def international(tournament):
     return tournament
 
 
-def _held(tournament, *, hours_left):
-    return make_applicant(
-        tournament=tournament,
-        status=S.HELD,
-        held_side=LOCAL,
-        hold_until=timezone.now() + datetime.timedelta(hours=hours_left),
+def _held(tournament, *, hours_left, roles, by=None, **fields):
+    """An application (``make_applicant(**fields)``) that ``by``'s local approval holds with
+    ``roles`` picked, its hold ending in ``hours_left`` hours."""
+    person = make_applicant(tournament=tournament, **fields)
+    move = plan(
+        person,
+        A.APPROVE,
+        mode=ApprovalMode.INTERNATIONAL,
+        sides=frozenset({LOCAL}),
+        now=timezone.now() + datetime.timedelta(hours=hours_left - 48),
+        hold_hours=48,
     )
+    record(person, move, actor=by or UserFactory(), roles=roles)
+    return person
 
 
 def _mails(tournament, purpose):
@@ -54,24 +68,73 @@ def _run():
 
 @pytest.mark.django_db
 class TestHoldExpiry:
-    def test_a_hold_that_ran_out_is_accepted_without_roles_and_told_once(self, international):
-        expired = _held(international, hours_left=-1)
-        running = _held(international, hours_left=5)
+    def test_a_hold_that_ran_out_gives_the_roles_of_its_approval_and_tells_once(
+        self, international, host
+    ):
+        helper, runner = (
+            RoleFactory(tournament=international),
+            RoleFactory(tournament=international),
+        )
+        answers = {"organizations": ["Club B"]}
+        expired = _held(
+            international,
+            hours_left=-1,
+            roles=[helper, runner],
+            by=host,
+            referee_answers=answers,
+        )
+        running = _held(international, hours_left=5, roles=[helper])
         _run()
         _run()
         expired.refresh_from_db()
         running.refresh_from_db()
         assert (expired.status, expired.held_side, expired.hold_until) == (S.APPROVED, "", None)
+        # Finished as the host's own acceptance would be: they read referee answers.
+        assert expired.application_decided
+        assert expired.referee_answers_decided == answers
+        assert PendingToast.objects.filter(recipient=expired.user).count() == 1
         assert running.status == S.HELD
-        (step,) = expired.application_decisions.all()
-        assert (step.action, step.actor) == (A.HOLD_EXPIRED, None)
-        assert not RoleAssignment.objects.filter(person=expired).exists()
-        (mail,) = _mails(international, Purpose.ACCEPTED)
+        approved, ran_out = expired.application_decisions.order_by("id")
+        assert (approved.action, ran_out.action, ran_out.actor) == (A.APPROVE, A.HOLD_EXPIRED, None)
+        given = RoleAssignment.objects.filter(person=expired).order_by("role__position")
+        assert [(row.role, row.granted_by) for row in given] == [(helper, host), (runner, host)]
+        (mail,) = _mails(international, Purpose.ROLE_ASSIGNED)
         assert mail.to_email == expired.email
-        assert not running.application_decisions.exists()
+        assert _mails(international, Purpose.ACCEPTED) == []
+        assert not RoleAssignment.objects.filter(person=running).exists()
+
+    def test_expiry_sends_the_referee_briefing_to_an_applicant_who_offered(self, international):
+        role = referee_role(international)
+        role.acceptance_template = MailTemplateFactory(
+            tournament=international, subject="Referee briefing"
+        )
+        role.save(update_fields=["acceptance_template"])
+        person = _held(international, hours_left=-1, roles=[role])
+        _run()
+        (mail,) = OutboundEmail.objects.filter(tournament=international, to_email=person.email)
+        assert mail.subject == "Referee briefing"
+        assert Purpose.ROLE_ASSIGNED in mail.types
+
+    def test_a_hold_nobody_decided_never_runs_out(self, international):
+        undecided = make_applicant(
+            tournament=international,
+            status=S.HELD,
+            held_side=LOCAL,
+            hold_until=timezone.now() - datetime.timedelta(hours=1),
+        )
+        no_roles = _held(international, hours_left=-1, roles=[])
+        _run()
+        for person in (undecided, no_roles):
+            person.refresh_from_db()
+            assert person.status == S.HELD
+            assert not person.application_decisions.filter(action=A.HOLD_EXPIRED).exists()
+        assert not RoleAssignment.objects.filter(person__tournament=international).exists()
+        assert not OutboundEmail.objects.filter(
+            tournament=international, to_email__in=[undecided.email, no_roles.email]
+        ).exists()
 
     def test_an_archived_tournament_is_left_alone(self, international):
-        expired = _held(international, hours_left=-1)
+        expired = _held(international, hours_left=-1, roles=[RoleFactory(tournament=international)])
         with unlogged_writes("the test archives the tournament without its side effects"):
             Tournament.objects.filter(pk=international.pk).update(
                 is_archived=True, archived_at=timezone.now()
@@ -84,9 +147,9 @@ class TestHoldExpiry:
     def test_a_tournament_that_fails_is_logged_and_the_next_one_still_runs(
         self, international, monkeypatch, caplog
     ):
-        broken = _held(international, hours_left=-1)
+        broken = _held(international, hours_left=-1, roles=[RoleFactory(tournament=international)])
         other = TournamentFactory(approval_mode=ApprovalMode.INTERNATIONAL)
-        expired = _held(other, hours_left=-1)
+        expired = _held(other, hours_left=-1, roles=[RoleFactory(tournament=other)])
         real = command.expire_holds
 
         def expire(tournament, now):
@@ -99,7 +162,7 @@ class TestHoldExpiry:
         broken.refresh_from_db()
         expired.refresh_from_db()
         assert (broken.status, expired.status) == (S.HELD, S.APPROVED)
-        assert [mail.to_email for mail in _mails(other, Purpose.ACCEPTED)] == [expired.email]
+        assert [mail.to_email for mail in _mails(other, Purpose.ROLE_ASSIGNED)] == [expired.email]
         [record] = [r for r in caplog.records if r.name == command.__name__]
         assert (
             record.getMessage() == f"Timed volunteer work failed for tournament {international.pk}"
@@ -190,3 +253,6 @@ class TestPendingDigest:
         make_applicant(tournament=international, status=S.APPROVED)
         _run()
         assert _mails(international, Purpose.PENDING_APPROVALS) == []
+        # No digest went out, so the day is not stamped (the activity log would say it was).
+        international.refresh_from_db()
+        assert international.pending_digest_sent_on is None

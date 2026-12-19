@@ -47,7 +47,7 @@ from soccer.tests.factories import (
     RefereeFactory,
     StageFactory,
 )
-from tests.helpers import make_caller
+from tests.helpers import decide_data, make_caller
 
 pytestmark = pytest.mark.django_db
 
@@ -198,6 +198,25 @@ def test_a_page_opened_before_a_resend_never_writes_the_old_details_and_days_bac
     assert day in day_picks(volunteer)
     # The reloaded page saves.
     assert post_person_page(host_client, tour, volunteer).status_code == 302
+
+
+def test_enabling_tshirts_while_the_page_is_open_keeps_the_size_until_cleared(
+    host_client, tour, volunteer
+):
+    tour.tshirts_enabled = False
+    tour.save(update_fields=["tshirts_enabled"])
+    page = opened_page(host_client, tour, volunteer, tshirt_size=None, languages="German")
+    tour.tshirts_enabled = True
+    tour.save(update_fields=["tshirts_enabled"])
+
+    assert host_client.post(person_url(tour, volunteer), page).status_code == 302
+    volunteer.refresh_from_db()
+    assert (volunteer.tshirt_size, volunteer.languages) == ("m", "German")
+
+    # On a fresh page the size picker offers “Not given”, which posts an empty value.
+    assert post_person_page(host_client, tour, volunteer, tshirt_size="").status_code == 302
+    volunteer.refresh_from_db()
+    assert volunteer.tshirt_size == ""
 
 
 def test_marking_a_note_read_that_changed_since_the_page_was_shown_does_nothing(
@@ -714,7 +733,7 @@ def test_deciding_an_approved_person_changes_nothing(client_for, tour, volunteer
 
     response = client_for("host").post(
         reverse("tournament:application_decide", kwargs={"slug": tour.slug, "pk": volunteer.pk}),
-        {"decision": "approve"},
+        decide_data(volunteer, "approve"),
     )
 
     assert response.status_code == 302

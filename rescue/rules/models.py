@@ -10,15 +10,21 @@ import json
 from django.db import IntegrityError, models, transaction
 from django.db.models import Max, Q
 
-from rescue.rules.graph import model as graph_model
+from core.rule_graph.model import content_hash
+from rescue.rules.layout import model as layout_model
 
 
-def content_hash(definition) -> str:
-    """Hash of the rules; a graph's node positions do not count, so moving a node is no change."""
-    if graph_model.is_graph(definition):
-        definition = graph_model.canonical(definition)
-    canonical = json.dumps(definition, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return hashlib.sha256(canonical.encode()).hexdigest()
+def version_hash(definition, layout) -> str:
+    """Hash of what makes a rule version: the graph, plus the score-affecting part of a stored
+    layout (how inputs are entered, and control rules). A rule set with no stored layout hashes as its graph."""
+    if not layout:
+        return content_hash(definition)
+    canonical = {
+        "graph": content_hash(definition),
+        "layout": layout_model.scoring_part(layout),
+    }
+    text = json.dumps(canonical, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(text.encode()).hexdigest()
 
 
 class RescueRuleSet(models.Model):
@@ -49,6 +55,12 @@ class RescueRuleSet(models.Model):
     variant = models.CharField(max_length=20, blank=True)
     notes = models.TextField(blank=True)
     definition = models.JSONField(default=dict)
+    layout = models.JSONField(
+        default=dict,
+        db_default={},  # the release before this one creates rule sets without a layout
+        blank=True,
+        help_text="The judge-screen layout (how inputs are entered, controls); empty: generated from the rules.",
+    )
     archived = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -75,10 +87,14 @@ class RescueRuleSet(models.Model):
     def is_library(self) -> bool:
         return self.tournament_id is None
 
+    def effective_layout(self) -> dict:
+        """The layout in force: the stored one, or the starter generated from the graph."""
+        return layout_model.effective(self.definition, self.layout)
+
     def current_version(self):
         """The version holding today's definition, written on first use. Safe to call from
         several requests at once: the unique (rule_set, content_hash) decides, the loser re-reads."""
-        digest = content_hash(self.definition)
+        digest = version_hash(self.definition, self.layout)
         version = self.versions.filter(content_hash=digest).first()
         if version:
             return version
@@ -87,7 +103,10 @@ class RescueRuleSet(models.Model):
             try:
                 with transaction.atomic():
                     return self.versions.create(
-                        number=number, content_hash=digest, definition=self.definition
+                        number=number,
+                        content_hash=digest,
+                        definition=self.definition,
+                        layout=self.effective_layout(),
                     )
             except IntegrityError:
                 version = self.versions.filter(content_hash=digest).first()
@@ -103,6 +122,9 @@ class RescueRuleSetVersion(models.Model):
     number = models.PositiveIntegerField()
     content_hash = models.CharField(max_length=64)
     definition = models.JSONField()
+    layout = models.JSONField(
+        default=dict, db_default={}, blank=True
+    )  # frozen with the graph; never empty once written
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -119,7 +141,8 @@ class RescueRuleSetVersion(models.Model):
 
 
 class RescueStageRules(models.Model):
-    """The rule set a Rescue run stage scores with."""
+    """The rule set a Rescue run stage scores with, and the library label its Line tiles were loaded
+    with (``tile_label``: the Map tab's label filter starts on it; the rules never pick a tile)."""
 
     stage = models.OneToOneField(
         "core.Stage", on_delete=models.CASCADE, related_name="rescue_rules"
@@ -127,6 +150,7 @@ class RescueStageRules(models.Model):
     rule_set = models.ForeignKey(
         RescueRuleSet, on_delete=models.RESTRICT, related_name="stage_links"
     )
+    tile_label = models.CharField(max_length=120, blank=True, default="")
 
     def __str__(self):
         return f"{self.stage}: {self.rule_set}"

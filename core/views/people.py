@@ -31,11 +31,7 @@ from core.activity.audit import import_context
 from core.archive import lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.forms.team import CsvUploadForm
-from core.forms.volunteer import (
-    VolunteerEventForm,
-    VolunteerForm,
-    VolunteerRoleCreateForm,
-)
+from core.forms.volunteer import VolunteerEventForm, VolunteerForm, VolunteerRoleCreateForm
 from core.ids import parse_pk
 from core.mail.volunteer_texts import notify_grant
 from core.mixins import CapabilityRequiredMixin
@@ -61,7 +57,7 @@ from core.people.csv_import import (
 )
 from core.people.default_roles import default_keys_given_by, may_move_account
 from core.people.grid import attach_role_summaries, grid_groups
-from core.people.models import in_discipline
+from core.people.models import in_discipline, in_leagues
 from core.people.onsite import onsite_delete_refusal
 from core.people.referee_loss import (
     referee_delete_loss,
@@ -90,12 +86,14 @@ from core.people.service import (
     without_roles,
 )
 from core.people.updates import note_unread, referee_updated_ids
-from core.roles import CAP_LABELS, REVIEWER_ROLES, ROLES, SPORTS_ORDERED, Cap, Sport
+from core.roles import REVIEWER_ROLES, ROLES, Cap, Sport
 from core.teams.csv_import import MAX_ROWS
 from core.views.auth import _get_or_create_user
 from core.views.badges import people_badge_context
+from core.views.onsite import onsite_context
 from core.views.role_gates import RoleEditGate, RoleRulesGate, RolesPageGate
 from core.views.role_requirements import RoleRequirementsMixin
+from core.views.role_tabs import RolesTabsMixin
 from core.views.team_import import failure_reason
 from core.web.crud import ConfirmDeleteView, FormPageMixin
 from core.web.nav import NextUrlMixin, append_next, safe_next_url
@@ -225,7 +223,8 @@ NOT_SET = "none"
 
 class PeopleListView(_PeopleAccessMixin, ListView):
     """Everyone: the organizers, then every approved person with their roles (table or grid,
-    saved as they are ticked). Its POST adds and removes organizers (organizers only)."""
+    saved as they are ticked); organizers also get the On site layout, check-ins and food
+    vouchers (``core.views.onsite``). Its POST adds and removes organizers (organizers only)."""
 
     required_caps = {"GET": Cap.VOLUNTEERS_MANAGE, "POST": Cap.TOURNAMENT_HOSTS_MANAGE}
     template_name = "people/list.html"
@@ -282,6 +281,8 @@ class PeopleListView(_PeopleAccessMixin, ListView):
         return in_discipline(people, self.sport) if self.sport else people
 
     def get_queryset(self):
+        if self.layout == "onsite":  # it lists its own rows
+            return Person.objects.none()
         filters = self.filters
         qs = self.tournament.people.filter(status=Person.Status.APPROVED).annotate(
             experience_count=Count("experience", distinct=True)
@@ -296,12 +297,7 @@ class PeopleListView(_PeopleAccessMixin, ListView):
                 | Q(external_id__iexact=query)
             )
         if filters["leagues"]:
-            # A league's people: who holds one of its roles, and its referees.
-            leagues = filters["leagues"]
-            qs = qs.filter(
-                Q(assignments__role__league__in=leagues)
-                | Q(referee__league_eligibilities__league__in=leagues)
-            )
+            qs = in_leagues(qs, filters["leagues"])
         if filters["league_types"]:
             wanted = Q(pk__in=[])
             for kind in filters["league_types"]:
@@ -338,7 +334,9 @@ class PeopleListView(_PeopleAccessMixin, ListView):
 
     @cached_property
     def layout(self) -> str:
-        return "grid" if self.request.GET.get("view") == "grid" else "table"
+        view = self.request.GET.get("view")
+        onsite = view == "onsite" and self.is_host and not self.sport  # core.views.onsite
+        return "onsite" if onsite else "grid" if view == "grid" else "table"
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -374,6 +372,11 @@ class PeopleListView(_PeopleAccessMixin, ListView):
             .select_related("user")
             .order_by("user__email")
         )
+        ctx["layout"], ctx["layout_queries"] = self.layout, self.layout_queries()
+        ctx["onsite_offered"] = self.is_host and not self.sport
+        ctx.update(assignment_stats(self.tournament, sport=self.sport))
+        if self.layout == "onsite":
+            return ctx | onsite_context(self)
         ctx["filters"] = self.filters
         ctx["filter_league_types"] = League.Type.ordered_choices()
         discipline_pick = [*League.Type.ordered_choices(), (NOT_SET, "Not set")]
@@ -405,8 +408,6 @@ class PeopleListView(_PeopleAccessMixin, ListView):
             )
         )
         ctx["other_raw"] = {"view": "grid"} if self.layout == "grid" else {}
-        ctx["layout"] = self.layout
-        ctx["layout_queries"] = self.layout_queries()
         # The "Updated" mark: an application changed since the last decision, or (for those who
         # read the referee answers) answers with an open row.
         referee_updated = referee_updated_ids(self.staff, people)
@@ -433,17 +434,16 @@ class PeopleListView(_PeopleAccessMixin, ListView):
                 person.grid_cells = grid_cells(
                     person, ctx["grid_groups"], warnings.get(person.pk, {})
                 )
-        ctx.update(assignment_stats(self.tournament, sport=self.sport))
         return ctx
 
     def layout_queries(self) -> dict[str, str]:
         """The current query under each layout, so switching keeps what was filtered."""
         queries = {}
-        for layout in ("table", "grid"):
+        for layout in ("table", "grid", "onsite"):
             params = self.request.GET.copy()
             params.pop("view", None)
-            if layout == "grid":
-                params["view"] = "grid"
+            if layout != "table":
+                params["view"] = layout
             queries[layout] = params.urlencode()
         return queries
 
@@ -1298,12 +1298,12 @@ class PeopleImportConfirmView(_PeopleManagerMixin, View):
         return redirect(self.url("tournament:people_import"))
 
 
-class RolesView(RolesPageGate, TemplateView):
-    """The Roles page: the roles every form, import and the Everyone page resolve against,
-    and what each permission set may do. Past tournaments are on Volunteer applications,
-    Settings."""
+class RolesView(RolesPageGate, RolesTabsMixin, TemplateView):
+    """The Roles tab: the roles every form, import and the Everyone page resolve against. Past
+    tournaments are on Volunteer applications, Settings."""
 
     template_name = "people/setup.html"
+    active_tab = "roles"
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -1334,28 +1334,6 @@ class RolesView(RolesPageGate, TemplateView):
         ]
         # Roles carrying a permission, and the referee role, are the built-in roles above.
         ctx["volunteer_roles"] = roles.filter(permission="", is_referee=False)
-        ctx["qualifications"] = self.tournament.qualifications.all()
-        names = role_names(self.tournament)
-        role_groups = [
-            {
-                "sport": sport.label,
-                # By the name each has here (organizers may rename them above).
-                "roles": [
-                    {"name": names[r.key], "summary": r.summary, "caps": r.caps}
-                    for r in ROLES.values()
-                    if r.sport == sport
-                ],
-            }
-            for sport in SPORTS_ORDERED
-        ]
-        ctx["role_groups"] = role_groups
-        ctx["capability_rows"] = [
-            {
-                "label": CAP_LABELS[cap],
-                "cells": [cap in role["caps"] for group in role_groups for role in group["roles"]],
-            }
-            for cap in Cap
-        ]
         return ctx
 
 

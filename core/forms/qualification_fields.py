@@ -65,13 +65,15 @@ class QualificationFieldsMixin:
     #: Set by :meth:`add_qualification_fields`; a form that never called it fails on first use.
     qualification_names: list[str]
 
-    def add_qualification_fields(self, tournament, person=None) -> None:
+    def add_qualification_fields(self, tournament, person=None, *, changes_only=False) -> None:
+        """Applications post the values shown when the page opened alongside the edits."""
         self.custom_qualifications = list(tournament.qualifications.filter(person_field=""))
         stored = initial_values(person) if person is not None and person.pk else {}
         self.qualification_names = []
         for qualification in self.custom_qualifications:
             name = f"qualification_{qualification.pk}"
             self.fields[name] = value_field(qualification)
+            self.fields[name].show_hidden_initial = changes_only
             if name not in self.initial and name in stored:
                 self.initial[name] = stored[name]
             self.qualification_names.append(name)
@@ -83,10 +85,12 @@ class QualificationFieldsMixin:
 
     def qualification_values(self) -> dict:
         """``{Qualification: text}`` to store (``core.people.qualification_service.save_values``),
-        ``""`` where not given."""
+        ``""`` where cleared. On an application, only a box that was ticked on the page
+        and submitted unticked clears a yes/no granted by an organizer."""
         return {
-            qualification: _stored(
-                qualification, self.cleaned_data.get(f"qualification_{qualification.pk}")
+            qualification: _stored(qualification, self.cleaned_data[name])
+            for qualification, name in zip(
+                self.custom_qualifications, self.qualification_names, strict=True
             )
-            for qualification in self.custom_qualifications
+            if not self.fields[name].show_hidden_initial or name in self.changed_data
         }

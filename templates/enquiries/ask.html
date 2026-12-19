@@ -27,13 +27,13 @@
   {% for row in questions %}
     <div class="panel mb-3" data-question="{{ row.enquiry.pk }}">
       <p class="small text-muted mb-1">
-        Asked on {{ row.enquiry.created_at|date:"j M Y, H:i" }}{% if row.about %} · About: {{ row.about }}{% endif %}
+        Asked on {{ row.enquiry.created_at|date:"j M Y, H:i T" }}{% if row.about %} · About: {{ row.about }}{% endif %}
         · <span class="pill {% if row.enquiry.is_done %}ok{% else %}mute{% endif %}">{{ row.enquiry.get_status_display }}</span>
       </p>
       <p class="mb-2">{{ row.question|linebreaksbr }}</p>
       {% for message in row.later %}
         <div class="border-top pt-2 mt-2">
-          <p class="small text-muted mb-1">{% if message.kind == reply_kind %}Answer from the organizers{% else %}You{% endif %}, {{ message.created_at|date:"j M Y, H:i" }}</p>
+          <p class="small text-muted mb-1">{% if message.kind == reply_kind %}Answer from the organizers{% else %}You{% endif %}, {{ message.created_at|date:"j M Y, H:i T" }}</p>
           <p class="mb-0">{{ message.body|linebreaksbr }}</p>
         </div>
       {% endfor %}

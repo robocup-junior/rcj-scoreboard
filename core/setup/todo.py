@@ -86,10 +86,47 @@ class TodoItem:
     covers: tuple[str, ...] = field(default=(), compare=False, repr=False)
     #: Belongs to the event's running (results), not to the set-up before it.
     during_event: bool = False
+    #: Requires a decision on its own page, even when the dashboard card is folded.
+    requires_confirmation: bool = False
     #: The tournament's zone, for "Today" (the local calendar day).
     tz: tzinfo = field(default=UTC, compare=False, repr=False)
     #: A schedule clash notice the row shows instead of its title (``components/clash_notice.html``).
     notice: object | None = field(default=None, compare=False, repr=False)
+    #: The leagues an item of no league counts for (a volunteer to-do: the leagues the
+    #: application wishes for), in tournament order, every league of ``sports`` included.
+    #: ``league`` stays None, so who sees, does and dismisses it is unchanged.
+    leagues: tuple[League, ...] = field(default=(), compare=False, repr=False)
+    #: The sports such an item names without one of their leagues (a Referee wish: soccer).
+    sports: tuple[str, ...] = field(default=(), compare=False, repr=False)
+
+    @property
+    def tournament_wide(self) -> bool:
+        """It counts for no league: the dashboard's "Whole tournament" rows."""
+        return self.league is None and not self.leagues
+
+    @property
+    def league_ids(self) -> set[int]:
+        """The ids of the leagues it counts for: the dashboard's League filter matches them."""
+        if self.league is not None:
+            return {self.league.pk}
+        return {league.pk for league in self.leagues}
+
+    @property
+    def tags(self) -> list[tuple[str, str]]:
+        """The row's league tags as ``(text, title)``: the league's code (its name on hover),
+        one per league it counts for, one naming each of its ``sports`` (instead of their
+        leagues); "Whole tournament" when it counts for no league."""
+        if self.league is not None:
+            return [(self.league.abbrev, self.league.name)]
+        tags = [
+            (league.abbrev, league.name)
+            for league in self.leagues
+            if league.league_type not in self.sports
+        ]
+        for sport in self.sports:
+            label = League.Type(sport).label
+            tags.append((label, f"Every {label} league"))
+        return tags or [("Whole tournament", "")]
 
     @property
     def state(self) -> str:
@@ -389,8 +426,8 @@ def can_dismiss(staff, item: TodoItem) -> bool:
     Items no league owns (referees, rescue fields and rounds) stay host-only. The check is
     the league's ``league.configure`` capability, which a committee holds per sport.
     """
-    if item.key.startswith("wizard:"):
-        return False  # skip the step in the wizard instead; the banner counts it
+    if item.requires_confirmation or item.key.startswith("wizard:"):
+        return False  # Only the owning workflow can resolve this item.
     if item.league is None:
         return Cap.TOURNAMENT_SETTINGS in staff.caps()
     return Cap.LEAGUE_CONFIGURE in staff.caps(item.league)
@@ -458,11 +495,11 @@ def _due_text(item: TodoItem, now: datetime) -> str:
         return f"overdue since {local:%a} {local.day} {local:%b}"
     if local.date() == today:
         if local.time() != time.min and local < now.astimezone(item.tz):
-            return f"overdue since today {local:%H:%M}"
-        return f"due today {local:%H:%M}"
+            return f"overdue since today {local:%H:%M %Z}"
+        return f"due today {local:%H:%M %Z}"
     if local.time() == time.min:
         return f"due {local:%a} {local.day} {local:%b}"
-    return f"due {local:%a} {local.day} {local:%b %H:%M}"
+    return f"due {local:%a} {local.day} {local:%b %H:%M %Z}"
 
 
 def _group_order(items: list[TodoItem]) -> list[TodoItem]:

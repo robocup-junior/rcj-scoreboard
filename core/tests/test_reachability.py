@@ -73,7 +73,7 @@ _MAX_REQUESTS = 2500
 # route name -> why it is not a screen to link to. Growing this needs the user's OK.
 UNLINKED: dict[str, str] = {
     "tournament:saved_screen": (
-        "a TV's own address: the Screens page lists it with Copy and Open for organizers, "
+        "a TV's own address: the Displays page lists it with Copy link and Open for organizers, "
         "who open it on the TV"
     ),
     "rescue:stage_map_export": ("export: downloads the map list"),
@@ -185,8 +185,6 @@ _BELOW_COMMITTEE_STAFF = tuple(
         "onstage.judge",
         "onstage.reviewer",
         "reviewer_row",
-        # A league organizer limited to a league outside the world: no caps in its leagues.
-        "limited_league_organizer",
     )
     for world in ("public", "private")
 )
@@ -213,6 +211,14 @@ _LINKED_PUBLIC_VIEW = (
     "assigned_referee-private",
     *_BELOW_COMMITTEE_STAFF,
 )
+# The public Displays card: a pick list and Show (a GET form to tournament:show_display), which the
+# crawl does not follow. Next matches is one of what a visitor may pick there (Shape 28, must-have 6).
+_DISPLAYS_CARD = (
+    # The public world's visitors and below-committee callers; a scorer is on the staff dashboard.
+    tuple(c for c in _PUBLIC_LEAGUE_CALLERS if c.endswith("-public") and c != "scorer-public"),
+    "the Displays card's links to Next matches became a pick list and Show, a GET form the crawl "
+    "does not follow (Shape 28, must-have 6); organizers reach them on the Displays page",
+)
 _TEAMS_FIELDS_REMOVED = (
     _LINKED_PUBLIC_VIEW,
     "Teams and Fields buttons removed from the public league/dashboard view "
@@ -237,7 +243,6 @@ UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
             "anon-public",
             "inactive_host-public",
             "inactive_superuser-public",
-            "limited_league_organizer-private",
             "onstage.judge-private",
             "onstage.reviewer-private",
             "rescue.inspector-private",
@@ -252,6 +257,8 @@ UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
         ),
         "volunteer-only form (owner 2026-12-15, #691): linked only from the volunteer pages",
     ),
+    "soccer:next_matches": _DISPLAYS_CARD,
+    "soccer:league_next_matches": _DISPLAYS_CARD,
     "tournament:team_list": _TEAMS_FIELDS_REMOVED,
     "tournament:team_schedule": (
         _PUBLIC_LEAGUE_CALLERS,
@@ -326,7 +333,6 @@ UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
 _WITHOUT_APPLICATION = (
     "host-private",
     "host-public",
-    "limited_league_organizer-private",
     "onstage.committee-private",
     "onstage.judge-private",
     "onstage.reviewer-private",
@@ -374,8 +380,8 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
         ),
         "NV-01 (open)",
         "",
-        "per-league display screen; linked from the Displays Next matches menu, which a private"
-        " tournament shows only in the organizers' sidebar (DBONLY #7)",
+        "per-league display screen; linked from a ready-made display on the Displays page, which a private"
+        " tournament shows only to the organizers (DBONLY #7)",
     ),
     "soccer:next_matches": (
         (
@@ -396,8 +402,8 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
         ),
         "NV-01 (open)",
         "",
-        "display screen for the venue; linked from the Displays Next matches menu, which a private"
-        " tournament shows only in the organizers' sidebar (DBONLY #7)",
+        "display screen for the venue; linked from a ready-made display on the Displays page, which a private"
+        " tournament shows only to the organizers (DBONLY #7)",
     ),
     "tournament:entry_create": (
         (
@@ -435,8 +441,6 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             "assigned_referee-public",
             "host-private",
             "host-public",
-            "limited_league_organizer-private",
-            "limited_league_organizer-public",
             "referee-private",
             "referee-public",
             "region_admin-private",
@@ -728,7 +732,8 @@ def _crawl(client, world, sports_by_abbrev):
             target = parts.path
             # The sport tools of the sidebar open a page through ``?sport=``: that is a
             # different screen (the Cabinet's "All <sport> teams" card), so it is followed.
-            keep_query = "sport=" in parts.query or "earlier=1" in parts.query
+            # So is Everyone's On site layout (``?view=onsite``), which links its own pages.
+            keep_query = any(q in parts.query for q in ("sport=", "earlier=1", "view=onsite"))
             fetch = f"{target}?{parts.query}" if keep_query else target
             # "Home" is in everyone's sidebar; the tournament pages it lists (an assigned
             # referee's own matches) are two clicks from the dashboard.
