@@ -212,11 +212,15 @@
     }
 
     function deleteNode(id) {
-      var name = title(id), n = nodeIn(id);
+      var name = title(id), n = nodeIn(id), others = F.sharedWith(api.data());
       if (!n || locked(n)) return;
-      commit("Delete node “" + name + "”", function () { F.removeNode(F.ensureFlow(api.doc(), cur), id); });
-      if (selNode() === id) api.select(null);
-      say("Deleted " + name + ".");
+      function go() {
+        commit("Delete node “" + name + "”", function () { F.removeNode(F.ensureFlow(api.doc(), cur), id); });
+        if (selNode() === id) api.select(null);
+        say("Deleted " + name + ".");
+      }
+      if (n.type === "act" && F.isScore(n.do) && others.length) window.rcjConfirm("Removes this score action from " + others.join(", ") + " too.", go, "Delete the score action", { danger: true });
+      else go();
     }
 
     function unlink(from, to) {

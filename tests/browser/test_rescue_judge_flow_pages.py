@@ -293,3 +293,38 @@ def test_scoring_draws_a_closed_stretch_answered_no_as_review_does(page, judged)
         }"""
     )
     assert drawn == ["3", False, True]
+
+
+def test_a_closed_stretch_says_what_closed_it_when_no_rule_changes_its_number(page, judged):
+    """Line Entry: No closes the stretch and raises nothing; the note must not say the checkpoint was reached."""
+
+    def line_entry(bundle):
+        flow = bundle["screen"]["flows"]["sc_stretch"]
+        flow["nodes"] = [n for n in flow["nodes"] if n["id"] != "n5"]  # the raise to 3
+        flow["links"] = [x for x in flow["links"] if x["to"] != "n5"]
+        bundle["score_rules"] = []
+
+    with_flows(page, line_entry)
+    judged.started(NO_ON_STRETCH_ONE)
+    open_page(page, judged, "review")
+    page.get_by_role("button", name="Edit").first.click()
+    expect(page.get_by_text("Stretch closed: the checkpoint was not reached").first).to_be_visible()
+    expect(page.get_by_text("Final: the checkpoint was reached")).to_have_count(0)
+
+
+def test_a_blue_tile_has_one_visits_stepper_driven_by_the_tile_group(page, judged):
+    maze_world(judged)
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    tile(page, "Blue tile").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_role("button", name=re.compile("^One more"))).to_have_count(1)
+    expect(dialog.get_by_text("Not linked")).to_have_count(0)
+    dialog.get_by_role("button", name=re.compile("^One more")).click()
+    dialog.get_by_role("button", name=re.compile("^One more")).click()
+    expect(tile(page, "Blue tile")).to_contain_text("\u00d72")
+    log = settled_log(page, judged)
+    assert [v for rows in log["inputs"].values() for v in rows.values()] == [{"visits": 2}]
+    page.keyboard.press("Escape")
+    tile(page, "PHI victim").click()
+    expect(page.get_by_role("dialog").get_by_text("Blue tile visits")).to_have_count(0)

@@ -406,7 +406,7 @@
             "link": null
           },
           {
-            "id": "blue_visits",
+            "id": "in_blue.visits",
             "kind": "counter",
             "label": "Blue tile visits",
             "enter": "stepper",
@@ -428,7 +428,7 @@
             "id": "sc_tile",
             "label": "Tile",
             "members": [
-              "blue_visits"
+              "in_blue.visits"
             ]
           }
         ],
@@ -495,7 +495,7 @@
             "nodes": [
               {"id": "t1", "type": "src", "x": 10, "y": 90, "key": "m_kind"},
               {"id": "t2", "type": "cond", "x": 245, "y": 90, "op": "is", "val": "blue"},
-              {"id": "t3", "type": "act", "x": 480, "y": 90, "do": "show", "tgt": "b:blue_visits"}
+              {"id": "t3", "type": "act", "x": 480, "y": 90, "do": "show", "tgt": "b:in_blue.visits"}
             ],
             "links": [
               {"from": "t1", "to": "t2"},
@@ -596,7 +596,7 @@
             "link": null
           },
           {
-            "id": "blue_visits",
+            "id": "in_blue.visits",
             "kind": "counter",
             "label": "Blue tile visits",
             "enter": "stepper",
@@ -618,7 +618,7 @@
             "id": "sc_tile",
             "label": "Tile",
             "members": [
-              "blue_visits"
+              "in_blue.visits"
             ]
           }
         ],
@@ -680,7 +680,7 @@
             "nodes": [
               {"id": "t1", "type": "src", "x": 10, "y": 90, "key": "m_kind"},
               {"id": "t2", "type": "cond", "x": 245, "y": 90, "op": "is", "val": "blue"},
-              {"id": "t3", "type": "act", "x": 480, "y": 90, "do": "show", "tgt": "b:blue_visits"}
+              {"id": "t3", "type": "act", "x": 480, "y": 90, "do": "show", "tgt": "b:in_blue.visits"}
             ],
             "links": [
               {"from": "t1", "to": "t2"},

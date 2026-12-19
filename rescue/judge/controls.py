@@ -11,7 +11,9 @@ Two sources of effects, applied together:
   another scope than the row has no answer there. Facts come from the :class:`FlowContext`.
 * the legacy ``layout["controls"][id]["when"]``: ``{"is": value, "do": [{"op": "add", "input",
   "field"?, "n"} | {"op": "set" | "at_least", "input", "field"?, "value"} | {"op": "advance"}]}`` apply
-  while the control sits at ``is`` (old rule sets). *Advance* scores nothing, in either.
+  while the control sits at ``is`` (old rule sets). *Advance* scores nothing, in either. A rule
+  with ``"mirror": true`` is the copy of a score rule that :func:`rescue.judge.flow_rules.mirror_when`
+  keeps for the code before score rules; it is skipped here, the score rule counts.
 
 The log holds only the answers (``controls[id][row]``: ``True`` / ``False`` / unset), never the
 effect, so unsetting one (Undo) gives the judge's own entry back.
@@ -199,8 +201,8 @@ def derive(layout: dict, values: dict, context: FlowContext | None = None) -> di
             if fills:
                 effects.setdefault((fills["input"], row, fills["field"]), {"add": 0})["set"] = value
             for rule in control.get("when") or []:
-                if rule.get("is") != value:
-                    continue
+                if rule.get("mirror") or rule.get("is") != value:
+                    continue  # a mirror is a score rule's copy for older code: counted once, there
                 for action in rule.get("do") or []:
                     if action.get("op") not in ("add", "set", "at_least"):
                         continue

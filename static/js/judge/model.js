@@ -103,7 +103,7 @@
       const v = c.per === "round" ? controlValue(s, id, r.id) : undefined;
       if (v == null) return;
       (c.when || []).forEach((rule) => {
-        if (rule.is !== v) return;
+        if (rule.mirror || rule.is !== v) return; // a mirror is a copy of a score rule kept for revert safety
         (rule.do || []).forEach((a) => {
           if (a.input !== r.input || a.field !== link.field || (a.op !== "set" && a.op !== "add" && a.op !== "at_least")) return;
           found = found || { set: null, atLeast: null, add: 0, by: id };
@@ -154,6 +154,11 @@
     }
     if (!link.input || !input(b, link.input)) return null;
     if (!link.field) return ["inputs", link.input];
+    // A block of a tile group fills the field of the row on the open tile (a blue tile's visits).
+    if (r && r.tile) {
+      const found = chipRows(b).find((x) => x.row.input === link.input && x.row.tile === r.id);
+      return found && (input(b, link.input).fields || {})[link.field] ? ["inputs", link.input, found.row.id, link.field] : null;
+    }
     if (isRoundInput(b, link.input)) {
       if (!r || !r.input || !(input(b, r.input).fields || {})[link.field]) return null;
       return ["inputs", r.input, r.id, link.field];
@@ -165,7 +170,7 @@
   function bounds(b, el, r) {
     const link = el.link || {};
     const spec = link.field
-      ? ((r && r.input && input(b, r.input).fields) || {})[link.field]
+      ? ((input(b, (r && r.input) || link.input) || {}).fields || {})[link.field]
       : input(b, link.input);
     if (!spec) return { min: 0, max: null };
     return { min: spec.min == null ? 0 : spec.min, max: spec.max == null ? null : spec.max };
@@ -205,7 +210,7 @@
     const path = elementPath(b, el, r);
     if (!path) return null;
     const name = el.label || "Element";
-    const where = r && elementPathIsRound(path) ? ` (stretch ${roundNumber(b, r)})` : "";
+    const where = r && !r.tile && elementPathIsRound(path) ? ` (stretch ${roundNumber(b, r)})` : "";
     const value = get(s, path);
     switch (el.kind) {
       case "counter": {

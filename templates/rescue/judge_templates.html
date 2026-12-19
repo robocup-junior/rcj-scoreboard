@@ -5,6 +5,16 @@
 {% block tournament_heading %}Judge screen templates{% endblock %}
 
 {% block tournament_content %}
+{% if newer_bundled %}
+<div class="alert alert-info d-flex flex-wrap gap-3 align-items-center" role="status" id="newer-bundled">
+  <div><strong>Newer bundled templates available</strong> ({{ newer_bundled|join:", " }}).
+    Loading them replaces any edits made to the bundled templates and adds the ones that are missing. The judge screens of stages are never changed.</div>
+  <form method="post" class="ms-auto">{% csrf_token %}
+    <input type="hidden" name="action" value="load">
+    <button type="submit" class="btn btn-sm btn-primary">Load them</button>
+  </form>
+</div>
+{% endif %}
 {% card title="Library tools" %}
   <div class="d-flex flex-wrap gap-4 align-items-end">
     <form method="post" class="d-flex flex-wrap gap-2 align-items-end" aria-label="New template">{% csrf_token %}

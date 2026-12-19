@@ -17,6 +17,7 @@ import copy
 
 from core.rule_graph.catalogue import list_fields
 from rescue.rules.layout import score_rules
+from rescue.rules.layout.score_rules import amount_key
 
 RUN = "run"
 SOURCE_KEYS = {
@@ -231,3 +232,55 @@ def _any(inputs: list[dict]) -> dict:
     if ALWAYS in inputs:
         return ALWAYS
     return inputs[0] if len(inputs) == 1 else {"any": inputs}
+
+
+#: What the code before score rules applies the same way: an ``add`` or ``set`` on the control's own
+#: row. ``per`` of the control -> the scope the rule has and whether it names a list field.
+_MIRRORED = {"round": ("stretch", True), "run": ("run", False)}
+
+
+def mirror_when(controls: dict, score_rules: list) -> dict:
+    """``controls`` with each question's legacy ``when`` kept for the code before score rules
+    (spec D108, revert safety): the rules without ``"mirror": true`` stay as they are and the
+    mirrors are worked out again from ``score_rules``, one per rule in rule order. A score rule
+    is mirrored when its condition is exactly one answer of a control (``{"is": {"answer": id},
+    "value": "yes" | "no"}``), its op is ``add`` or ``set``, and its scope is the one the old rule
+    applies in: ``stretch`` on a field for a question asked per round, ``run`` on a count for one
+    asked per run. Anything else (``at_least``, And/Or/Not, comparisons, map and run facts, the
+    answer of another question, a tile) is not expressible and has no mirror. Idempotent; the
+    argument is not changed."""
+    mirrors: dict[str, list[dict]] = {}
+    for rule in score_rules:
+        cond = rule.get("if") or {}
+        src = cond.get("is") if set(cond) == {"is", "value"} else None
+        control = (
+            (controls.get(src["answer"]) or {})
+            if isinstance(src, dict) and set(src) == {"answer"}
+            else {}
+        )
+        scope, has_field = _MIRRORED.get(control.get("per"), (None, None))
+        if (
+            rule.get("op") not in ("add", "set")
+            or cond.get("value") not in ("yes", "no")
+            or rule.get("scope") != scope
+            or bool(rule.get("field")) != has_field
+        ):
+            continue
+        key = amount_key(rule["op"])
+        action = {
+            "op": rule["op"],
+            "input": rule["input"],
+            **({"field": rule["field"]} if rule.get("field") else {}),
+            key: rule[key],
+        }
+        mirrors.setdefault(src["answer"], []).append(
+            {"is": cond["value"] == "yes", "do": [action], "mirror": True}
+        )
+    out = {}
+    for cid, control in controls.items():
+        control = copy.deepcopy(control)
+        kept = [r for r in control.get("when") or [] if not r.get("mirror")]
+        if kept or cid in mirrors or "when" in control:
+            control["when"] = kept + mirrors.get(cid, [])
+        out[cid] = control
+    return out

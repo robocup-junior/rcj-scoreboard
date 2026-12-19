@@ -117,10 +117,11 @@ class StageJudgeScreenView(TournamentLockedPostMixin, _StageMixin, TemplateView)
             )
         else:
             raise Http404
+        old = row.layout
         screen.apply_template(row, template)
         row.save()
         messages.success(request, f"The judge screen now follows {template.name}.")
-        changed, problem = designer_save.sync_score_rules(stage)
+        changed, problem = designer_save.sync_score_rules(stage, old)
         if problem:
             messages.warning(request, f"The rules' score rules were not changed: {problem}")
         elif changed:

@@ -5889,6 +5889,88 @@
     "max": null
    },
    "expect": 4
+  },
+  {
+   "name": "a mirror rule in a question's when is the copy of a score rule and counts once",
+   "controls": {
+    "q": {
+     "label": "Q",
+     "kind": "yesno",
+     "per": "round",
+     "when": [
+      {
+       "is": false,
+       "do": [
+        {
+         "op": "add",
+         "input": "in_stretches",
+         "field": "lop",
+         "n": 2
+        }
+       ],
+       "mirror": true
+      }
+     ]
+    }
+   },
+   "score_rules": [
+    {
+     "id": "a",
+     "if": {
+      "is": {
+       "answer": "q"
+      },
+      "value": "no"
+     },
+     "op": "add",
+     "input": "in_stretches",
+     "field": "lop",
+     "n": 2,
+     "scope": "stretch"
+    }
+   ],
+   "values": {
+    "q": {
+     "cp:1": false
+    }
+   },
+   "context": {
+    "rounds": [
+     {
+      "id": "cp:1",
+      "zone": false
+     },
+     {
+      "id": "cp:2",
+      "zone": true
+     },
+     {
+      "id": "last",
+      "zone": false
+     }
+    ],
+    "victims": 0,
+    "tiles": {},
+    "entered": [],
+    "raw": {
+     "round_name": "",
+     "limit": null,
+     "clock_seconds": null,
+     "clock_running": false
+    }
+   },
+   "key": [
+    "in_stretches",
+    "cp:1",
+    "lop"
+   ],
+   "tile": null,
+   "entered": 1,
+   "bounds": {
+    "min": 0,
+    "max": null
+   },
+   "expect": 3
   }
  ]
 }

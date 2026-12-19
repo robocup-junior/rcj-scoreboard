@@ -434,9 +434,15 @@
   function scoreEffect(b, s, el, r, o) {
     const link = el.link || {};
     if (!(b.score_rules || []).length || !link.input) return null;
-    const key = link.field ? (r && r.input ? [link.input, r.id, link.field] : null) : [link.input, null, null];
+    let key = link.field ? (r && r.input ? [link.input, r.id, link.field] : null) : [link.input, null, null];
+    let tile = null;
+    if (link.field && r && r.tile) {
+      const path = M().elementPath(b, el, r);
+      key = path ? [link.input, path[2], link.field] : null;
+      tile = r.id;
+    }
     if (!key) return null;
-    const fx = ruleEffects(b, s, key, null, o);
+    const fx = ruleEffects(b, s, key, tile, o);
     if (!fx) return null;
     const rule = b.score_rules.find((x) => x.input === link.input && (x.field || null) === (link.field || null) && answersIn(x.if).length);
     return { set: fx.set == null ? null : fx.set, atLeast: fx.atLeast == null ? null : fx.atLeast, add: fx.add, by: rule ? answersIn(rule.if)[0] : null };
@@ -464,6 +470,16 @@
     return ruleEffects(bb, s, key, tile, o);
   }
 
+  // The "input.field" entries the blocks shown for the open tile `key` fill: the tile's list leaves those numbers to them.
+  function tileFields(b, s, key) {
+    const out = new Set();
+    tileGroups(b, s, key).forEach((t) => t.blocks.forEach((id) => {
+      const link = (M().block(b, id) || {}).link;
+      if (link && link.input && link.field) out.add(`${link.input}.${link.field}`);
+    }));
+    return out;
+  }
+
   // The control whose answer made an advance act run on stretch `r` (the number is final there), or null.
   function closedBy(b, s, r) {
     if (!r) return null;
@@ -481,6 +497,6 @@
   J.Flow = {
     flowOf, flowsOf, ins, ev, active, cursor, facts, answer, rowOf,
     repeatOf, runShows, slotOf, drawnGroup, switchKey, blockState, tileGroups, roundsShown,
-    reaction, withReaction, unswitch, restore, expr, ruleEffects, scoreEffect, effectOn, closedBy, placedGroups,
+    reaction, withReaction, unswitch, restore, expr, ruleEffects, scoreEffect, effectOn, closedBy, placedGroups, tileFields,
   };
 })(window);

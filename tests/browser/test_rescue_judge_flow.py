@@ -253,6 +253,40 @@ def test_a_decimal_in_a_score_actions_number_is_cut_to_a_whole_number_and_the_pr
     )  # incomplete: the server's check names the node
 
 
+def test_a_new_score_action_gets_a_random_id_and_deleting_it_names_the_stages_it_is_shared_with(
+    designer,
+):
+    page = designer
+    api(page, "(a.data().shared_with = ['Line Entry', 'Line Final'], 0)")
+    panel = flow_tab(page)
+    pick_flow(panel, "Group · Stretch")
+    add_node(panel, "Score action", "+ Add N")
+    node_id = api(page, "a.doc().flows.sc_stretch.nodes.at(-1).id")
+    assert re.fullmatch(r"s[0-9a-z]{6}", node_id)
+    expect(panel.locator(".fw-insp .jd-shared")).to_have_text(
+        "Shared with: Line Entry, Line Final. Changing this changes it for them too."
+    )
+    count = api(page, "a.doc().flows.sc_stretch.nodes.length")
+    panel.get_by_role("button", name="Delete node").click()
+    dialog = page.locator(".rcj-dialog")
+    expect(dialog).to_contain_text("Removes this score action from Line Entry, Line Final too.")
+    dialog.get_by_role("button", name="Cancel").click()
+    assert api(page, "a.doc().flows.sc_stretch.nodes.length") == count  # cancelling keeps the node
+    panel.get_by_role("button", name="Delete node").click()
+    dialog.get_by_role("button", name="Delete the score action").click()
+    assert api(page, "a.doc().flows.sc_stretch.nodes.length") == count - 1
+
+
+def test_deleting_a_node_nobody_shares_asks_nothing(designer):
+    page = designer
+    panel = flow_tab(page)
+    pick_flow(panel, "Group · Stretch")
+    add_node(panel, "Score action", "+ Add N")
+    count = api(page, "a.doc().flows.sc_stretch.nodes.length")
+    panel.get_by_role("button", name="Delete node").click()
+    assert api(page, "a.doc().flows.sc_stretch.nodes.length") == count - 1
+
+
 EVIL = 'x"><img src=x onerror="window.__xss = 1">'
 
 

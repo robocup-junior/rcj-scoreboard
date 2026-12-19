@@ -116,7 +116,7 @@
     out += avail.length ? field("Add a block", "bk-g-add", '<select class="form-select" id="bk-g-add" data-f="g-add" data-id="' + id + '"><option value="">Choose a block…</option>'
       + avail.map(function (b) { return option(b.id, b.label + " · " + U.KIND[b.kind]); }).join("") + "</select>",
     "A block sits in one group. Adding it takes its own tiles off the pages: the group's tile draws it.") : '<p class="jd-hint">Every block is in a group already.</p>';
-    out += "<h4>Rules</h4>" + (rules.map(function (r) {
+    out += "<h4>Rules</h4>" + (rules.some(function (r) { return r.score; }) && F.sharedText(ctx.data) ? '<p class="jd-hint jd-shared">' + esc(F.sharedText(ctx.data)) + "</p>" : "") + (rules.map(function (r) {
       return '<button type="button" class="jd-check" data-act="goto-node" data-key="' + id + '" data-id="' + esc(r.id) + '"><span>' + esc(r.text) + (r.score ? " " + pill("Changes scores", "warn") : "") + "</span></button>";
     }).join("") || '<p class="jd-hint">No rules yet. Open its flow to add some.</p>');
     out += "<h4>On screen</h4>" + whereChips(O.where(ctx.doc, "g:" + g.id));

@@ -5,6 +5,7 @@ it. Editing either side never touches the other; "Update from library" is the wa
 the frozen version they were scored with.
 """
 
+import functools
 import json
 from pathlib import Path
 
@@ -156,6 +157,38 @@ def bundled_template_names() -> list[str]:
     must not take one."""
     data = json.loads(BUNDLED_TEMPLATES.read_text(encoding="utf-8"))
     return [e["name"] for e in data["templates"]]
+
+
+@functools.lru_cache(maxsize=4)
+def _bundled_template_hashes(mtime_ns: int) -> dict[str, str]:
+    """``{name: hash of the canonical layout}`` of the bundled file as it is (read once per version
+    of the file)."""
+    from rescue.judge import screen
+
+    data = json.loads(BUNDLED_TEMPLATES.read_text(encoding="utf-8"))
+    return {e["name"]: screen.layout_hash(e["layout"]) for e in data["templates"]}
+
+
+def newer_bundled_templates() -> list[str]:
+    """The names of the bundled templates whose site library row is missing or no longer has the
+    bundled layout (the app shipped a newer one, or an admin edited the row): what "Load the bundled
+    templates" would add or restore. A row made by an admin under another name is never one."""
+    from rescue.judge import screen
+    from rescue.judge.models import RescueJudgeScreenTemplate
+
+    hashes = _bundled_template_hashes(BUNDLED_TEMPLATES.stat().st_mtime_ns)
+    rows = dict(
+        RescueJudgeScreenTemplate.objects.filter(name__in=hashes).values_list("name", "layout")
+    )
+    stale = []
+    for name, digest in hashes.items():
+        try:
+            same = name in rows and screen.layout_hash(rows[name]) == digest
+        except screen.ScreenFormatError:
+            same = False
+        if not same:
+            stale.append(name)
+    return stale
 
 
 @transaction.atomic

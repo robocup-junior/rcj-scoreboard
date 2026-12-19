@@ -117,6 +117,7 @@
       + problems.map(function (k) { return '<span class="pill ' + LEVEL[k.level][0] + '">' + LEVEL[k.level][1] + "</span>"; }).join("");
     out += '<h3 class="jd-h">' + esc(F.nodeTitle(c, f, n, key)) + '</h3><div class="jd-pills">' + pills + "</div>";
     out += problems.map(function (k) { return U.problem(k.text); }).join("");
+    if (score && F.sharedText(c.data)) out += '<p class="jd-hint jd-shared">' + esc(F.sharedText(c.data)) + "</p>";
     if (lockScore) out += '<p class="jd-hint">' + (score ? "Score actions" : "What decides a score action") + " belong to the rule set: edit them on a stage. This one is kept with the template.</p>";
     out += '<fieldset class="jd-fields"' + (lockScore ? " disabled" : "") + ">";
     if (n.type === "loop") {

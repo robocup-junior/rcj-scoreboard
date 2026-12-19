@@ -191,7 +191,7 @@ def _check_controls(layout, nodes) -> list[Problem]:
                             node["id"],
                         )
                     )
-                if op == "set":
+                if op == "set" and not rule.get("mirror"):  # a mirror copies a score rule
                     setters.setdefault(node["id"], set()).add(cid)
     for node_id, owners in setters.items():
         if len(owners) > 1:

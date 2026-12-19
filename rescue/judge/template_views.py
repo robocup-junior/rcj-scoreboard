@@ -174,6 +174,7 @@ class LibraryView(SiteAdminRequiredMixin, TemplateView):
                 {"row": r, "url": reverse("rescue_judge_templates:library_edit", args=[r.pk])}
                 for r in rows
             ],
+            newer_bundled=library.newer_bundled_templates(),
             new_for_choices=LEAGUE_TYPES,
             new_for="line",
             type_choices=LEAGUE_TYPES,

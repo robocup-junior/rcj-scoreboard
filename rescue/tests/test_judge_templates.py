@@ -295,3 +295,24 @@ def test_a_template_another_stage_just_created_is_not_an_error(monkeypatch):
     monkeypatch.setattr(QuerySet, "first", lambda self: None)
     assert library.load_bundled_templates(only=LINE) == 0
     assert RescueJudgeScreenTemplate.objects.filter(name=LINE).count() == 1
+
+
+def test_the_library_says_when_the_bundled_templates_are_newer_than_its_rows(admin_client):
+    page = lambda: admin_client.get(LIBRARY).content.decode()  # noqa: E731
+    assert "Newer bundled templates available" not in page()  # the first visit loaded them
+
+    row = RescueJudgeScreenTemplate.objects.get(name=LINE)
+    row.layout = {**row.layout, "chips": []}  # an old or edited row
+    row.save()
+    html = page()
+    assert "Newer bundled templates available" in html and LINE in html
+    assert "judge screens of stages are never changed" in html
+
+    RescueJudgeScreenTemplate.objects.get(
+        name="Rescue Maze 2026"
+    ).delete()  # a missing one counts too
+    assert library.newer_bundled_templates() == [LINE, "Rescue Maze 2026"]
+
+    admin_client.post(LIBRARY, {"action": "load"})
+    assert library.newer_bundled_templates() == []
+    assert "Newer bundled templates available" not in page()

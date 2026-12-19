@@ -81,9 +81,13 @@
     const sum = M.tileSummary(b, s, sel);
     if (!sum.rows.length && !sum.extra) return "";
     const [x, y, z] = tileOf(sel);
+    // A number a block shown on this tile fills is entered there, once: the row does not draw its own stepper for it.
+    const claimed = J.Flow.tileFields(b, s, sel);
     const items = sum.rows.map(({ chip, row }) => {
       const st = M.rowState(b, s, row);
-      const f = M.rowFields(b, row);
+      const f = { ...M.rowFields(b, row) };
+      f.numbers = f.numbers.filter((n) => !claimed.has(`${row.input}.${n.key}`));
+      if (f.kind === "list" && !f.tick && !f.numbers.length) return "";
       const same = sum.rows.filter((o) => o.chip === chip).length;
       const title = rowTitle(ctx, chip, row, same);
       const toggle = f.kind === "ticks" || f.tick

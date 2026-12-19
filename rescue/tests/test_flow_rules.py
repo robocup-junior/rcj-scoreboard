@@ -5,9 +5,10 @@ import json
 
 import pytest
 
-from rescue.judge import flow_rules, screen
+from rescue.judge import controls, flow_rules, screen
 from rescue.judge.flow_rules import FlowError
 from rescue.rules import library
+from rescue.rules.layout.check import MUST, check
 from rescue.rules.layout.model import scoring_part
 from rescue.rules.layout.starter import starter
 from rescue.rules.models import version_hash
@@ -257,3 +258,108 @@ def test_a_score_action_is_refused_when_its_conditions_are_too_many_or_too_deep(
     links.append((last, "a"))
     with pytest.raises(FlowError, match="more than 40"):
         flow_rules.compile(doc(nodes, links), targets())
+
+
+# --- the legacy ``when`` kept for the code before score rules ---------------------------------------
+
+
+def _rule(**change):
+    base = {
+        "id": "r",
+        "if": {"is": {"answer": "reached"}, "value": "no"},
+        "op": "add",
+        "input": "in_stretches",
+        "field": "lop",
+        "n": 2,
+        "scope": "stretch",
+    }
+    return {**base, **change}
+
+
+def _controls():
+    return {
+        "reached": {"label": "Reached", "kind": "yesno", "per": "round"},
+        "ok": {"label": "Ok", "kind": "yesno", "per": "run"},
+    }
+
+
+def test_an_add_or_set_on_the_questions_own_row_leaves_one_mirror_rule_and_at_least_none():
+    rules = [
+        _rule(),
+        _rule(id="s", op="set", value=4, **{"if": {"is": {"answer": "reached"}, "value": "yes"}}),
+        _rule(id="l", op="at_least", value=3),
+    ]
+    del rules[1]["n"]
+    out = flow_rules.mirror_when(_controls(), rules)
+    assert out["reached"]["when"] == [
+        {
+            "is": False,
+            "do": [{"op": "add", "input": "in_stretches", "field": "lop", "n": 2}],
+            "mirror": True,
+        },
+        {
+            "is": True,
+            "do": [{"op": "set", "input": "in_stretches", "field": "lop", "value": 4}],
+            "mirror": True,
+        },
+    ]
+    assert "when" not in out["ok"]
+    run = _rule(
+        id="c", **{"if": {"is": {"answer": "ok"}, "value": "yes"}}, input="in_count", scope="run"
+    )
+    del run["field"]
+    assert flow_rules.mirror_when(_controls(), [run])["ok"]["when"] == [
+        {"is": True, "do": [{"op": "add", "input": "in_count", "n": 2}], "mirror": True}
+    ]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"if": {"is": {"answer": "ok"}, "value": "no"}},  # a per-run question on a stretch field
+        {"if": {"all": [{"is": {"answer": "reached"}, "value": "no"}]}},
+        {"if": {"not": {"is": {"answer": "reached"}, "value": "yes"}}},
+        {"if": {"isnot": {"answer": "reached"}, "value": "yes"}},
+        {"if": {"is": {"map": "zone"}, "value": "yes"}},
+        {"if": {"is": {"answer": "gone"}, "value": "no"}},
+        {"scope": "tile"},
+        {"scope": "run"},
+    ],
+)
+def test_a_rule_the_old_code_would_apply_differently_has_no_mirror(change):
+    assert "when" not in flow_rules.mirror_when(_controls(), [_rule(**change)])["reached"]
+
+
+def test_mirror_when_keeps_other_rules_replaces_old_mirrors_and_is_idempotent():
+    controls_in = _controls()
+    kept = {"is": True, "do": [{"op": "advance"}]}
+    stale = {"is": False, "do": [{"op": "add", "input": "x", "n": 9}], "mirror": True}
+    controls_in["reached"]["when"] = [kept, stale]
+    once = flow_rules.mirror_when(controls_in, [_rule()])
+    assert once["reached"]["when"][0] == kept and len(once["reached"]["when"]) == 2
+    assert once["reached"]["when"][1]["do"][0]["n"] == 2
+    assert flow_rules.mirror_when(once, [_rule()]) == once
+    assert controls_in["reached"]["when"] == [kept, stale]  # the argument is not changed
+    assert flow_rules.mirror_when(once, [])["reached"]["when"] == [kept]  # a removed rule goes
+
+
+def test_a_layout_with_a_rule_and_its_mirror_counts_once_hashes_alike_and_passes_the_check():
+    layout = starter(LINE)
+    layout["controls"] = flow_rules.mirror_when(_controls() | layout["controls"], [_rule()])
+    layout["score_rules"] = [_rule()]
+    assert layout["controls"]["reached"]["when"][0]["mirror"] is True
+    context = controls.FlowContext(rounds=(controls.Round("cp:1"),))
+    effects = controls.derive(layout, {"reached": {"cp:1": False}}, context)
+    assert effects[("in_stretches", "cp:1", "lop")]["add"] == 2  # not 4
+
+    plain = {
+        **layout,
+        "controls": {
+            k: {x: y for x, y in v.items() if x != "when"} for k, v in layout["controls"].items()
+        },
+    }
+    assert scoring_part(layout) == scoring_part(plain)
+    assert version_hash(LINE, layout) == version_hash(LINE, plain)
+    assert [p.code for p in check(layout, LINE) if p.level == MUST] == []
+    layout["controls"]["reached"]["when"][0]["do"][0]["input"] = "gone"
+    assert [p.code for p in check(layout, LINE) if p.level == MUST] == ["control-target"]

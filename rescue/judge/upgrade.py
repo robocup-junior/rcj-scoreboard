@@ -187,11 +187,15 @@ def _control_flows(groups: list[dict], blocks: list[dict], controls: dict) -> di
         flow = flows.setdefault(group_of.get(block["id"], "run"), _Flow("n"))
         row = len(flow.nodes) / 3
         source = flow.add("src", 0, row, key="answer", block=block["id"])
+        # the conditions first, then what they do: the ids come out as the bundled templates' have
+        conds = []
         for rule in rules:
-            if not isinstance(rule.get("is"), bool):
-                continue
-            cond = flow.add("cond", 1, row, op="is", val="yes" if rule["is"] else "no")
-            flow.link(source, cond)
+            if isinstance(rule.get("is"), bool):
+                cond = flow.add("cond", 1, row, op="is", val="yes" if rule["is"] else "no")
+                flow.link(source, cond)
+                conds.append((cond, rule))
+                row += 1
+        for cond, rule in conds:
             for action in rule["do"]:
                 if act := _action(action, control):
                     flow.link(cond, flow.add("act", 2, row, **act))

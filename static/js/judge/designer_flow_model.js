@@ -276,12 +276,40 @@
 
   // --- changing a flow (call inside api.commit) --------------------------------------------------
 
-  var seq = 0;
-  function newNodeId(doc) {
+  function usedIds(doc) {
     var used = {};
     Object.keys(doc.flows || {}).forEach(function (k) { doc.flows[k].nodes.forEach(function (n) { used[n.id] = true; }); });
-    for (seq = seq + 1; used["n" + seq]; seq++);
-    return "n" + seq;
+    return used;
+  }
+  // A score action is shared by every stage on the rule set, and so are the conditions that feed it: two
+  // stages add nodes on their own, so a new node's id is a letter and six random base36 characters
+  // (`s…` for a score action, `n…` for the rest), never a counter.
+  function newNodeId(doc, score) {
+    var used = usedIds(doc), id;
+    do {
+      id = score ? "s" : "n";
+      while (id.length < 7) id += Math.floor(Math.random() * 36).toString(36);
+    } while (used[id]);
+    return id;
+  }
+
+  // The other stages that score with this rule set (names): what a change to a score action reaches.
+  function sharedWith(data) { return (data && data.shared_with) || []; }
+  function sharedText(data) {
+    var names = sharedWith(data);
+    return names.length ? "Shared with: " + names.join(", ") + ". Changing this changes it for them too." : "";
+  }
+  // How many score actions `fn(copy)` takes out of the draft (it runs on a copy; the draft stays).
+  function scoreActsLost(doc, fn) {
+    var copy = { blocks: doc.blocks, groups: doc.groups, flows: JSON.parse(JSON.stringify(doc.flows || {})) };
+    function count(d) {
+      var n = 0;
+      Object.keys(d.flows || {}).forEach(function (k) { d.flows[k].nodes.forEach(function (x) { if (x.type === "act" && isScore(x.do)) n += 1; }); });
+      return n;
+    }
+    var before = count(copy);
+    fn(copy);
+    return before - count(copy);
   }
 
   function firstOf(list) { return list[0] ? list[0].id : ""; }
@@ -354,7 +382,7 @@
   }
 
   function addNode(c, key, spec, top) {
-    var f = ensureFlow(c.doc, key), n = Object.assign({ id: newNodeId(c.doc), type: spec.type }, spec, place(f, spec.type, top));
+    var f = ensureFlow(c.doc, key), n = Object.assign({ id: newNodeId(c.doc, spec.type === "act" && isScore(spec.do)), type: spec.type }, spec, place(f, spec.type, top));
     if (n.type === "src" && n.key === "answer") {
       var g = key === "run" ? null : group(c.doc, key), own = answerBlocks(c.doc).filter(function (b) { return !g || g.members.indexOf(b.id) >= 0; });
       if (spec.other) own = answerBlocks(c.doc).filter(function (b) { return g && g.members.indexOf(b.id) < 0; });
@@ -459,7 +487,7 @@
     valLabel: valLabel, ruleTarget: ruleTarget, tgtName: tgtName, actText: actText, exprText: exprText, nodeTitle: nodeTitle, kindText: kindText,
     colorOf: colorOf, ruleSentences: ruleSentences, whenInfo: whenInfo, canLink: canLink, whyNot: whyNot, answerBlocks: answerBlocks,
     scoreBlocks: scoreBlocks, scopesFor: scopesFor, lockedSet: lockedSet, fixNode: fixNode, fixConds: fixConds, addNode: addNode, connect: connect, disconnect: disconnect,
-    removeNode: removeNode, removeBlockRefs: removeBlockRefs, removeGroupRefs: removeGroupRefs, usesOfBlock: usesOfBlock,
+    removeNode: removeNode, sharedWith: sharedWith, sharedText: sharedText, scoreActsLost: scoreActsLost, removeBlockRefs: removeBlockRefs, removeGroupRefs: removeGroupRefs, usesOfBlock: usesOfBlock,
     usesOfGroup: usesOfGroup, palette: palette, esc: esc,
   };
 })();

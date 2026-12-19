@@ -277,6 +277,19 @@ def _others_note(screen_doc: dict, targets: screen.Targets, rules: list[dict]) -
     ]
 
 
+def shared_with(stage) -> list[str]:
+    """The other stages that score with this stage's rule set, as ``<league> · <stage>``: what a
+    score action edited here changes for them too."""
+    from rescue.rules.models import RescueStageRules
+    from rescue.rules.service import rule_set_for
+
+    links = RescueStageRules.objects.filter(rule_set=rule_set_for(stage)).exclude(stage=stage)
+    return [
+        f"{link.stage.league.abbrev} · {link.stage.name}"
+        for link in links.select_related("stage__league").order_by("stage_id")
+    ]
+
+
 def state(stage, draft: dict | None = None) -> dict:
     """Everything the designer draws for ``stage``: the stored screen, or ``draft`` (``{"layout": a
     read screen, "controls": clean controls, "score_rules": what its flows compile to}``) in its
@@ -298,6 +311,7 @@ def state(stage, draft: dict | None = None) -> dict:
         + _others_note(built["screen"], targets, built["score_rules"]),
         "facts_info": facts_info(built),
         "flow_sources": flows.sources_json(),
+        "shared_with": shared_with(stage),
     }
 
 
@@ -321,4 +335,5 @@ def library_state(rule_set, league: str, entry: bool, layout: dict) -> dict:
         + flow_checks.flow_checks(layout, league=league, linked=False),
         "facts_info": facts_info(built),
         "flow_sources": flows.sources_json(),
+        "shared_with": [],
     }

@@ -124,7 +124,7 @@ def test_a_lone_blue_tile_and_a_lone_victim_open_their_entry_and_are_not_ticked_
     blue = tile(page, "Blue tile")
     blue.click()
     expect(blue.locator(".rj-box")).to_have_count(0)  # counts are entered, not ticked
-    visits = page.get_by_role("dialog").get_by_role("button", name="One more: Visit")
+    visits = page.get_by_role("dialog").get_by_role("button", name=re.compile("^One more"))
     visits.click()
     expect(blue).to_contain_text("\u00d71")
 

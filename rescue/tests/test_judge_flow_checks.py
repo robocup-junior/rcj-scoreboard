@@ -237,7 +237,7 @@ def test_a_hidden_block_no_flow_shows_is_a_note():
     doc["flows"]["sc_tile"]["nodes"] = [
         n for n in doc["flows"]["sc_tile"]["nodes"] if n["id"] != "t3"
     ]
-    assert [c["sel"] for c in checks_of(doc, league="maze", linked=False)] == ["blk:blue_visits"]
+    assert [c["sel"] for c in checks_of(doc, league="maze", linked=False)] == ["blk:in_blue.visits"]
 
 
 # --- the document the designer is given ---------------------------------------------------------
@@ -411,3 +411,18 @@ def test_an_id_a_flow_node_or_a_group_cannot_have_is_refused():
         bad, _ = line()
         bad["flows"]["sc_stretch"]["nodes"][0]["id"] = "a b"
         screen.read(bad)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("rule_set_name", ["Rescue Maze 2026", "Rescue Maze 2027"])
+def test_a_maze_stage_links_the_blue_tile_visits_to_the_visits_of_the_blue_tile_rows(rule_set_name):
+    from rescue.tests.maze_map_editor_helpers import use_rule_set
+
+    stage = _maze_stage()
+    use_rule_set(stage, rule_set_name)
+    RescueMazeMapFactory(stage=stage, definition=_maze_map_document())
+    blocks = {b["id"]: b for b in bundle.build(stage)["screen"]["blocks"]}
+    assert blocks["in_blue.visits"]["link"] == {"input": "in_blue", "field": "visits"}
+    assert blocks["in_blue.visits"]["start_hidden"] is True
+    found = screen.todos_for(stage)
+    assert found.count == 0, found.sentence()

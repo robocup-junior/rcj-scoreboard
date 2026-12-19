@@ -103,7 +103,10 @@
     // Closed by an answer and nothing raises or sets the number: it is final. (A No also closes the stretch, but
     // the at-least rule above says what it scores.)
     if (fx && fx.done && !fx.add) {
-      return `${lab}${step(n, bounds, false)}<div class="rj-note">Final: the checkpoint was reached. Clear the answer to change it. ${clear()}</div>`;
+      // The note says what closed the stretch: the answer of the control the advance listened to.
+      const how = fx.by ? M.controlValue(ctx.s, fx.by, M.controlRow(b, fx.by, r)) : undefined;
+      const word = how === true ? "Final: the checkpoint was reached" : how === false ? "Stretch closed: the checkpoint was not reached" : "Stretch closed";
+      return `${lab}${step(n, bounds, false)}<div class="rj-note">${word}. Clear the answer to change it. ${clear()}</div>`;
     }
     const plus = fx && fx.add ? `<div class="rj-note">+${fx.add} from the checkpoint answer</div>` : "";
     return `${lab}${step(n, bounds, linked)}${plus}`;

@@ -71,6 +71,12 @@
       api.commit(label, function () { fn(ctx()); }, key);
     }
 
+    // " Removes N score actions from <stages> too.", or "": the other stages on the rule set lose them as well.
+    function sharedLoss(fn) {
+      var others = D.Flow.sharedWith(api.data()), n = others.length ? D.Flow.scoreActsLost(api.doc(), fn) : 0;
+      return n ? " Removes " + n + " score action" + (n === 1 ? "" : "s") + " from " + others.join(", ") + " too." : "";
+    }
+
     function deleteBlock(id) {
       var c = ctx(), b = O.block(c.doc, id), lost = b && O.orphaned(c, b);
       function go() {
@@ -79,7 +85,8 @@
         api.say("Deleted block " + b.label);
         render();
       }
-      if (lost) window.rcjConfirm("Flows use “" + lost.label + "”: " + lost.uses + " node" + (lost.uses === 1 ? "" : "s") + " that read or change it go with it, and so do their links.", go, "Delete the block and its nodes", { danger: true });
+      var shared = sharedLoss(function (d) { D.Flow.removeBlockRefs(d, id); });
+      if (lost || shared) window.rcjConfirm((lost ? "Flows use “" + lost.label + "”: " + lost.uses + " node" + (lost.uses === 1 ? "" : "s") + " that read or change it go with it, and so do their links." : "") + shared, go, "Delete the block and its nodes", { danger: true });
       else go();
     }
 
@@ -91,7 +98,8 @@
         api.say("Deleted group " + name + ". Its blocks stay as blocks.");
         render();
       }
-      if (uses) window.rcjConfirm("The group's flow (" + uses + " node" + (uses === 1 ? "" : "s") + ") is deleted with it, and the steps that show it. Its blocks stay.", go, "Delete the group and its flow", { danger: true });
+      var shared = sharedLoss(function (d) { D.Flow.removeGroupRefs(d, id); });
+      if (uses || shared) window.rcjConfirm((uses ? "The group's flow (" + uses + " node" + (uses === 1 ? "" : "s") + ") is deleted with it, and the steps that show it. Its blocks stay." : "") + shared, go, "Delete the group and its flow", { danger: true });
       else go();
     }
 
