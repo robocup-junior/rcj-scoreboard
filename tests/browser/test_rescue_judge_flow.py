@@ -32,8 +32,14 @@ def designer(db, context, live_server, page):
 
 
 def PREVIEW(response):
-    """The designer's preview request: the page asks the server about the draft after each change."""
-    return response.request.method == "POST" and response.url.rstrip("/").endswith("data")
+    """The designer's preview request (JSON): the page asks the server about the draft after each change.
+    The graph editor's own checks go to the same URL as a form post and are not this."""
+    request = response.request
+    return (
+        request.method == "POST"
+        and response.url.rstrip("/").endswith("data")
+        and "json" in request.headers.get("content-type", "")
+    )
 
 
 def api(page, expression):
@@ -260,9 +266,7 @@ def test_wiring_a_loop_to_a_new_group_grows_its_tile_so_the_preview_is_accepted(
     panel.get_by_label("Target").select_option(label="Group Gate")
     show = api(page, "a.doc().flows.run.nodes.at(-1).id")
     add_node(panel, "Loop over the map")
-    with page.expect_response(
-        lambda r: r.request.method == "POST" and r.url.rstrip("/").endswith("data")
-    ) as preview:
+    with page.expect_response(PREVIEW) as preview:
         panel.locator("#fw-connect").select_option(value=show)
     assert api(page, tile_h) == once + 1  # the heading row of a group drawn per stretch
     assert preview.value.status == 200, preview.value.text()  # the server accepts the arrangement
@@ -288,9 +292,7 @@ def test_a_decimal_in_a_score_actions_number_is_cut_to_a_whole_number_and_the_pr
     pick_flow(panel, "Group · Stretch")
     add_node(panel, "Add N")
     number = panel.locator(".fw-insp input[data-f=nf-n]")
-    with page.expect_response(
-        lambda r: r.request.method == "POST" and r.url.rstrip("/").endswith("data")
-    ) as preview:
+    with page.expect_response(PREVIEW) as preview:
         number.fill("2.5")
     assert api(page, "a.doc().flows.sc_stretch.nodes.at(-1).n") == 2
     assert preview.value.status == 200, preview.value.text()
