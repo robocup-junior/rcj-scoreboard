@@ -174,8 +174,8 @@
               {"ref": "f:rv_score", "x": 8, "y": 0, "w": 4, "h": 8}
             ],
             "port": [
-              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 5},
-              {"ref": "f:rv_list", "x": 0, "y": 5, "w": 12, "h": 9}
+              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 4},
+              {"ref": "f:rv_list", "x": 0, "y": 4, "w": 12, "h": 10}
             ],
             "phone": [
               {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 6},
@@ -357,8 +357,8 @@
               {"ref": "f:rv_score", "x": 8, "y": 0, "w": 4, "h": 8}
             ],
             "port": [
-              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 5},
-              {"ref": "f:rv_list", "x": 0, "y": 5, "w": 12, "h": 9}
+              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 4},
+              {"ref": "f:rv_list", "x": 0, "y": 4, "w": 12, "h": 10}
             ],
             "phone": [
               {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 6},
@@ -544,8 +544,8 @@
               {"ref": "f:rv_score", "x": 8, "y": 0, "w": 4, "h": 8}
             ],
             "port": [
-              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 5},
-              {"ref": "f:rv_list", "x": 0, "y": 5, "w": 12, "h": 9}
+              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 4},
+              {"ref": "f:rv_list", "x": 0, "y": 4, "w": 12, "h": 10}
             ],
             "phone": [
               {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 6},
@@ -726,8 +726,8 @@
               {"ref": "f:rv_score", "x": 8, "y": 0, "w": 4, "h": 8}
             ],
             "port": [
-              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 5},
-              {"ref": "f:rv_list", "x": 0, "y": 5, "w": 12, "h": 9}
+              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 4},
+              {"ref": "f:rv_list", "x": 0, "y": 4, "w": 12, "h": 10}
             ],
             "phone": [
               {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 6},

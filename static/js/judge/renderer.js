@@ -289,6 +289,7 @@
       opts.onAction({ type: "input", key: n.dataset.in, value: n.type === "checkbox" ? n.checked : n.value, kind: e.type });
     }
 
+    rootEl.addEventListener("toggle", () => { if (page === "review" && J.resettle) J.resettle(rootEl); }, true); // "Every step of the rules" opens
     rootEl.addEventListener("click", onClick);
     rootEl.addEventListener("keydown", onKey);
     rootEl.addEventListener("input", onInput);

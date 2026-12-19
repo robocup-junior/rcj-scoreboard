@@ -30,7 +30,7 @@ ANCHORS = {
     },
     "review": {
         "land": [("rv_list", 0, 0, 8, 8), ("rv_score", 8, 0, 4, 8)],
-        "port": [("rv_score", 0, 0, 12, 5), ("rv_list", 0, 5, 12, 9)],
+        "port": [("rv_score", 0, 0, 12, 4), ("rv_list", 0, 4, 12, 10)],
         "phone": [("rv_score", 0, 0, 12, 6), ("rv_list", 0, 6, 12, 10)],
     },
 }

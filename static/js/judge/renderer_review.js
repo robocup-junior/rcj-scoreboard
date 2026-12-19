@@ -104,7 +104,7 @@
   function blockItems(ctx, els, open, only) {
     const { b, s } = ctx;
     const all = M.rounds(b);
-    return els.map((el) => {
+    return `<div class="rj-items">${els.map((el) => {
       const rounds = !ctx.design && perRound(b, el) ? only || all : [null];
       return rounds.map((r) => {
         const c2 = r ? { ...ctx, s: { ...s, round: r.id } } : ctx;
@@ -113,7 +113,7 @@
         if (open && !ctx.design) return `<div class="rj-item"><span class="rj-item-t"><b>${ctx.esc(name)}</b> ${mark}</span></div><div class="rj-el">${J.blocks.elementBody(c2, el, r)}</div>`;
         return `<div class="rj-item"><span class="rj-item-t"><span class="rj-nm">${ctx.esc(name)}</span> ${mark}</span><b>${ctx.esc(valueText(c2, el, r))}</b></div>`;
       }).join("");
-    }).join("");
+    }).join("")}</div>`;
   }
 
   function tileGroups(ctx) {
@@ -265,7 +265,7 @@
     const open = !ctx.design && ctx.s.ui && ctx.s.ui.capOpen && !run.locked;
     const next = ctx.design ? `<div class="rj-fold" role="separator"><span>Fold: Next: sign → sits here, signing is always below</span></div>` : `<div class="rj-next">${ctx.btn(ctx, run.locked ? "Signatures ↓" : "Next: sign →", { a: "sign-next" }, "rj-main rj-fill", { always: true })}</div>`;
     const prev = ctx.design ? "" : `<div class="rj-sign-up">${ctx.btn(ctx, "↑ Scoring", { a: "sign-prev" }, "rj-link rj-secondary", { always: true })}</div>`;
-    return `${ctx.head(ctx, "Review and sign", `${run.team_name} · ${ctx.runSub(run)}`, ctx.syncPill(ctx), back)}${ctx.lockedBanner(ctx)}${cap}<div class="rj-zone rj-zone-score" tabindex="-1" aria-label="Scoring">${ctx.grid(ctx)}${next}</div><section class="rj-zone rj-zone-sign${ctx.design ? " is-locked" : ""}" id="rj-sign" tabindex="-1" aria-label="Signing">${prev}${signCard(ctx)}</section>${open ? captainView(ctx) : ""}`;
+    return `${ctx.head(ctx, "Review and sign", `${run.team_name} · ${ctx.runSub(run)}`, ctx.syncPill(ctx), back)}${ctx.lockedBanner(ctx)}${cap}<div class="rj-zone rj-zone-score" role="region" tabindex="-1" aria-label="Scoring">${ctx.grid(ctx)}${next}</div><section class="rj-zone rj-zone-sign${ctx.design ? " is-locked" : ""}" id="rj-sign" tabindex="-1" aria-label="Signing">${prev}${signCard(ctx)}</section>${open ? captainView(ctx) : ""}`;
   }
 
   // A list that holds more than its tile goes tight (smaller rows), then scrolls inside itself with a
