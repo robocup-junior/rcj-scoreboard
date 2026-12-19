@@ -37,6 +37,7 @@ from core.views import (
     referee,
     referee_calendar,
     referee_import,
+    registration,
     role_tabs,
     screens,
     setup_breaks,
@@ -387,6 +388,12 @@ people_patterns = [
     path("on-site/", onsite.OnsiteDeskView.as_view(), name="onsite"),
     path("on-site/points/", onsite.OnsitePointsView.as_view(), name="onsite_points"),
     path("on-site/catering/", onsite.OnsiteCateringView.as_view(), name="onsite_catering"),
+    path("registration/", registration.RegistrationView.as_view(), name="registration"),
+    path(
+        "registration/export/",
+        registration.RegistrationExportView.as_view(),
+        name="registration_export",
+    ),
     path("join-links/settings/", staff.JoinSettingsView.as_view(), name="join_link_settings"),
     path(
         "join-links/warning-done/",

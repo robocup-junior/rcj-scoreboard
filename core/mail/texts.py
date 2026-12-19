@@ -97,6 +97,14 @@ VOLUNTEER_DEFAULTS = {
         'confirmed it. Read the new text and confirm it on your page "Your data": '
         "${my_page_url}</p>",
     ),
+    MailTemplate.Purpose.CVENT_REGISTERED: (
+        "Registered in Cvent",
+        "You are registered for RoboCup - ${tournament_name}",
+        "<p>Hi ${first_name},</p>"
+        "<p>You are registered in Cvent, the RoboCup registration system, as a volunteer of "
+        "<strong>${tournament_name}</strong>.</p>"
+        "<p>Your volunteer page: ${my_page_url}</p>",
+    ),
 }
 
 #: The reviewer reminder (not a saved text: it is the editor's starting point, written by

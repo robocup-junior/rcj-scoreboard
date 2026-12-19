@@ -2,14 +2,15 @@
 my data" (#692). Those who ticked it keep everything.
 
 What goes: the contact address and the id of the system a CSV came from, gender, age, country,
-English level, languages, T-shirt size, dietary requirements, the notes, preferences,
-application note and retraction
+English level, languages, T-shirt size, dietary requirements, the symposium answer, the notes,
+preferences, application note and retraction
 reason, the wishes and referee answers (and the copies a decider last saw), the past tournaments
 they worked at, when they can help and their custom qualifications. What stays: the name, the
 sign-in account, the status and roles they had, the referee record and the matches it is on,
 the decisions and comments on the application, the check-ins on site and the food vouchers
-collected, and the two answers themselves. So the tournament's records (who refereed which
-match, who did which job, who was there) stay as they were.
+collected, their Cvent registration (asked for, sent, registered), and the two answers
+themselves. So the tournament's records (who refereed which match, who did which job, who was
+there) stay as they were.
 
 The application drafts nobody sent are deleted, whatever their boxes say: a draft is no
 application, so its "Retain my data" was never given.
@@ -44,6 +45,7 @@ BLANK = {
     "tshirt_size": "",
     "dietary": list,
     "dietary_note": "",
+    "symposium_attending": False,
     "application_note": "",
     "retraction_reason": "",
     "preferred_roles": list,

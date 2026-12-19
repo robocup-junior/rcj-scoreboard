@@ -93,6 +93,7 @@ __all__ = [
     "Qualification",
     "QualifyOverride",
     "RegionAdmin",
+    "RegistrationCase",
     "ReminderRule",
     "Role",
     "RoleAssignment",
@@ -207,6 +208,7 @@ from core.people.qualifications import (  # noqa: E402
     Qualification,
     RoleRequirement,
 )
+from core.people.registration_models import RegistrationCase  # noqa: E402
 from core.shorturl import ShortLink  # noqa: E402
 from core.standings_pdf.models import StandingsTemplate  # noqa: E402
 from core.team_events.models import (  # noqa: E402
@@ -327,6 +329,8 @@ audit_register(PrivacyNotice, tournament="tournament", unscoped_rows=True)
 audit_register(CheckinPoint, tournament="tournament", unscoped_rows=True)
 audit_register(Checkin, tournament="person__tournament")
 audit_register(VoucherIssue, tournament="person__tournament")
+# Cvent system registration: a tournament record of the person (who sent and registered them).
+audit_register(RegistrationCase, tournament="person__tournament")
 # The marker of a deleted application: its contact address and reason are masked like a
 # person's.
 audit_register(
@@ -365,6 +369,7 @@ audit_register(
         "retraction_reason",
         "dietary",
         "dietary_note",
+        "symposium_attending",
     ],
     mask_callable="core.activity.audit.redact_for_audit",
 )

@@ -37,7 +37,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
 - **Masked fields in the audit log.** The log records that a value was set, changed or
   cleared, never what it was, for: referee notes, a person's personal fields (e-mail, gender,
   age, country, English level, T-shirt size, notes, preferences, languages, dietary
-  requirements, the wishes, the application note, the retraction reason), the past tournaments they worked at, the days and
+  requirements, the symposium answer, the wishes, the application note, the retraction reason), the past tournaments they worked at, the days and
   times they can help, the person's values of the tournament's own qualifications
   (`PersonQualification.value`), `Person.external_id`, and the e-mail and reason of a deleted
   application's marker. Since 2026-12-15 (#692) that covers everything archiving blanks; a
@@ -224,11 +224,12 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     personal details of every volunteer there without "Retain my data", including people the
     organizers entered or imported, under the tournament row lock in the same transaction.
     Blanked: the contact address, the id from an imported CSV, gender, age, country, English
-    level, languages, T-shirt size, dietary requirements, notes, preferences, the application
+    level, languages, T-shirt size, dietary requirements, the symposium answer, notes,
+    preferences, the application
     note, the retraction reason, the wishes, the referee answers (and the copies a decider last saw), the past
     tournaments they worked at, their availability and their custom qualifications. Kept: the
     name, the sign-in account, the status and roles, the referee record and its matches, the
-    decisions and comments on the application, and the two answers. Match records do not
+    decisions and comments on the application, the Cvent registration, and the two answers. Match records do not
     change. Archiving also deletes every application draft of the tournament that nobody sent,
     with "Retain my data" ticked or not: a draft was never sent, so its tick was never given.
     The archive page says how many volunteers it will blank and how many drafts it will
@@ -302,6 +303,27 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     audit log, blanked at the archive for those without "Retain my data", and deleted with the
     application. The built-in privacy notice says who sees them; a site that kept the earlier
     draft shows that sentence once its admin saves the notice (see "Who writes the notice").
+
+- **Cvent system registration and the symposium** (Shape 7, decided by the owner). Only an
+  international tournament asks, on the volunteer form: "Do you need help with your RoboCup
+  registration?" and "Will you attend the RoboCup Symposium?". Both are off until ticked.
+  - *Who sees them:* the international side on the Cvent registration page: the junior execs
+    and the members of an international approvers group (`core.people.registration`). The LOC,
+    organizers included, does not open it.
+  - *What leaves the site:* the Cvent file, a CSV of the accepted volunteers who asked or were
+    added and are not registered yet: last and first name, e-mail, the league or sport they
+    work in, country, when they applied, and the case's state. Someone on the international
+    side downloads it and uploads it to Cvent or sends it to the slot manager. The site
+    sends it nowhere by itself. Volunteers who did not ask and were not added are never in it.
+  - *The case:* requested, sent (when and by whom), registered (when and by whom). Marking
+    someone registered sends them the text "Registered in Cvent" at once. The case is a record
+    of the tournament: archiving keeps it. It is deleted with the application.
+  - *The symposium answer* is shown to the same people and grants nothing. It is masked in the
+    audit log, blanked at the archive for those without "Retain my data", and deleted with the
+    application.
+  - The built-in privacy notice does not mention Cvent yet. The transfer happens only for
+    volunteers who ask, or whom the international side (the junior execs and the international
+    approvers) adds.
 
 ## Tournament downloads
 

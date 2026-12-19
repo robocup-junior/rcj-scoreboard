@@ -49,6 +49,7 @@ DETAILS = {
     "application_decided": {"note": "I judged in 2023"},
     "dietary": ["vegan"],
     "dietary_note": "No nuts",
+    "symposium_attending": True,
 }
 
 
@@ -92,6 +93,7 @@ def _assert_blanked(person):
         "referee_answers_decided": {},
         "application_decided": {},
         "dietary": [],
+        "symposium_attending": False,
     }
     assert not person.experience.exists()
     assert not person.availability.exists()
@@ -130,6 +132,27 @@ def test_archiving_blanks_who_did_not_tick_retain_and_keeps_who_did(
     assert plain.application_note == ""
     # Nothing is left to blank: archiving again says nothing about volunteers.
     assert "Archiving blanks" not in host_client.get(url).content.decode()
+
+
+def test_pre_registration_archive_forgets_the_symposium_answer_only_without_consent(
+    tournament, host_client, monkeypatch
+):
+    monkeypatch.delitem(retention.BLANK, "symposium_attending")
+    plain = PersonFactory(
+        tournament=tournament, symposium_attending=True, registration_support=True
+    )
+    kept = PersonFactory(
+        tournament=tournament, symposium_attending=True, retain_data_at=timezone.now()
+    )
+    other = PersonFactory(symposium_attending=True)
+
+    host_client.post(_archive_url(tournament), {"archive": "1"})
+
+    plain.refresh_from_db()
+    kept.refresh_from_db()
+    other.refresh_from_db()
+    assert not plain.symposium_attending
+    assert plain.registration_support and kept.symposium_attending and other.symposium_attending
 
 
 @pytest.fixture(params=["current", "pre-onsite"])

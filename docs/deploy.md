@@ -173,6 +173,27 @@ Some of the release notes below say a change lives in core `0001_initial` until 
 That was the old practice. Now a PR with model changes adds one new migration per app, and migrations on `main`
 stay as they are (AGENTS.md § Migrations).
 
+## Notes for the Cvent registration release (Prehistoriq shape 7)
+
+This release tracks where an accepted volunteer of an international tournament stands with their
+RoboCup registration in Cvent, one registration case per volunteer. Migration core
+`0011_registration` adds the `core_registrationcase` table and two columns on `core_person`
+(`registration_support`, `symposium_attending`). Both columns default to false in the database,
+so code that does not know them can still add people.
+
+Apply `0011_registration` with the new image before running the previous application on
+PostgreSQL. When older workers archive a tournament, the database clears symposium
+attendance for volunteers without retention consent.
+It keeps registration cases and requests for registration support.
+Leave the schema and migration history in place. Do not drop the registration
+table or the two answers. The previous application ignores them, and they will be available
+again when you redeploy. Keep the migration files and models in a roll-forward revert PR.
+
+Deleting a volunteer or tournament also deletes the corresponding cases, even from the previous
+application. Deleting a staff account clears its name from the case without deleting the case.
+These database rules are PostgreSQL-only. Do not run mixed releases on SQLite. A rollback cannot
+recall a registration email or a CSV already shared.
+
 ## Notes for the tournament export release (#646)
 
 Archive reminders are sent as a new message kind (`OutboundEmail.kind` `archive_prompt`), added by

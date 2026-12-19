@@ -5,6 +5,7 @@ from django.urls import URLResolver, get_resolver
 from core import mixins
 from core.shorturl import SiteAdminRequiredMixin
 from core.views.applications import _ApplicationDeciderMixin
+from core.views.registration import CventCasesGate
 from core.views.role_gates import RolesPageGate
 from core.views.volunteer_peers import _PeerRolesGate
 from documents.portal import TeamPortalMixin
@@ -38,6 +39,7 @@ GATES = (
     _ApplicationDeciderMixin,
     _PeerRolesGate,
     RolesPageGate,
+    CventCasesGate,
     mixins.CapabilityRequiredMixin,
     mixins.LoginRequiredVisibleMixin,
     mixins.PublicOrMemberMixin,
@@ -383,6 +385,10 @@ EXPECTED_GATES = {
     "RolesPageGate": {
         "tournament:roles",
         "tournament:role_permissions",
+    },
+    "CventCasesGate": {
+        "tournament:registration",
+        "tournament:registration_export",
     },
     "CapabilityRequiredMixin(TOURNAMENT_VOLUNTEERS_MANAGE; has_required_role=RoleEditGate)": {
         "tournament:qualification_create",
