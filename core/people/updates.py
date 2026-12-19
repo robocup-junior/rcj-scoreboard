@@ -110,7 +110,10 @@ def _details(person) -> dict:
     from documents.review_offers import offer_counts
 
     return {
-        "fields": [getattr(person, name) for name in ("gender", "age", "tshirt_size", "languages")],
+        "fields": [
+            getattr(person, name)
+            for name in ("gender", "age", "tshirt_size", "languages", "dietary", "dietary_note")
+        ],
         "days": {
             day.isoformat(): pick and [t.isoformat() for t in pick]
             for day, pick in day_picks(person).items()

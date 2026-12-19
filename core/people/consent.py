@@ -47,7 +47,9 @@ e-mail address, your answers, the roles you ask for and are given, and what is d
 your application.
 
 Who sees it: the organizers of this tournament and the people who help them decide applications \
-and plan the volunteers, such as the committee of a league you want to help in.
+and plan the volunteers, such as the committee of a league you want to help in. If the \
+tournament asks for dietary requirements, only its organizers and the people managing all its \
+volunteers see what you state; the caterer gets counts without names.
 
 How long it is kept: until an organizer deletes it, or until the tournament is archived if you \
 do not tick "Retain my data" below; then your personal details are blanked, and your name and \

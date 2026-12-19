@@ -220,6 +220,11 @@ TAGS: dict[str, Tags] = {
     "core.TournamentMembership": _none(ACCESS, "an organizer of the whole tournament"),
     "core.Person": _none(SETUP, "people are tournament-wide"),
     "core.ApplicationMarker": _none(SETUP, "what stays of a deleted application"),
+    "core.CheckinPoint": _none(
+        SETUP, "a check-in point is tournament-wide, or one of the site's defaults"
+    ),
+    "core.Checkin": Tags(SETUP, referees=("person__referee__pk",)),
+    "core.VoucherIssue": _none(SETUP, "a food voucher is for the whole tournament"),
     "core.Role": Tags(SETUP, leagues=("league_id",)),  # league is null for a tournament-wide role
     "core.Qualification": _none(SETUP, "a qualification is tournament-wide"),
     "core.PersonQualification": _none(SETUP, "people are tournament-wide"),

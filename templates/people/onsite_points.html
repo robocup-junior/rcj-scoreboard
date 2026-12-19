@@ -1,0 +1,10 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load ui %}
+{# The tournament's check-in points (core.views.onsite.OnsitePointsView). Needs tabs, rows and new_form. #}
+
+{% block tournament_content %}
+<h2 class="h4 mb-3">On site</h2>
+{% page_tabs tabs label="On site" %}
+<p class="small mb-2">Where and when volunteers are checked in. A point with check-ins stays and keeps its days. The first point is the registration desk{% if tournament.vouchers_enabled %}: the food voucher is given once a volunteer is checked in there{% endif %}.</p>
+{% include "people/_checkin_points.html" %}
+{% endblock %}
