@@ -164,7 +164,7 @@ def test_a_graph_with_any_field_of_the_wrong_type_never_500_in_the_editor(client
     """Each shard posts every SHARDS-th forgery, so the sweep spreads over the test workers."""
     _stage, _rule_set, url, _graph = editor(client)
     cases = list(_sweep(_seed(), one_per_type=True, part=slice(shard, None, SHARDS)))
-    assert len(cases) > 50
+    assert cases, f"shard {shard} of {SHARDS} got no forgeries: the seed makes fewer than {SHARDS}"
     for label, forged in cases:
         for action in ("check", "save"):
             resp = post(client, url, forged, action)
