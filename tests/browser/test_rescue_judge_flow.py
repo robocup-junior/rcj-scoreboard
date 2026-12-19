@@ -119,6 +119,7 @@ def test_a_port_dragged_onto_a_port_makes_a_link_and_its_x_deletes_it(designer):
     assert links(page) == before + 1
 
     x = panel.get_by_role("button", name=re.compile("Delete the link Clock is running")).first
+    x.wait_for(state="visible")  # the links are redrawn after the preview answers
     box = x.bounding_box()
     assert (
         box["width"] >= 24 and box["height"] >= 24
