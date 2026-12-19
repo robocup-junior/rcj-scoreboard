@@ -42,7 +42,6 @@
     r_last: { label: "This is the last stretch", type: "enum", options: YESNO, cat: "Run fact" },
   };
 
-  function esc(s) { return window.RCJJudge.util.esc(s); }
   function sources(data) { return (data && data.flow_sources) || FALLBACK; }
   function isScore(d) { return d === "set" || d === "add" || d === "raise"; }
 
@@ -435,13 +434,13 @@
   function usesOfGroup(doc, gid) { return (doc.flows && doc.flows[gid] ? doc.flows[gid].nodes.length : 0); }
 
   D.Flow = {
-    OVER: OVER, UNTIL: UNTIL, SCOPE: SCOPE, ACTS: ACTS, IN: IN, OUT: OUT, REPEAT_WORDS: REPEAT_WORDS,
-    isScore: isScore, rootSlot: rootSlot, placedGroups: placedGroups, sources: sources, flowOf: flowOf, ensureFlow: ensureFlow, node: node, ins: ins, block: block, group: group, groupOf: groupOf,
-    flowKeys: flowKeys, flowName: flowName, upLoop: upLoop, repeatOf: repeatOf, perOf: perOf, srcLabel: srcLabel, condOptions: condOptions,
-    valLabel: valLabel, ruleTarget: ruleTarget, tgtName: tgtName, actText: actText, exprText: exprText, nodeTitle: nodeTitle,
+    OVER: OVER, UNTIL: UNTIL, SCOPE: SCOPE, ACTS: ACTS, OUT: OUT, REPEAT_WORDS: REPEAT_WORDS,
+    isScore: isScore, sources: sources, flowOf: flowOf, ensureFlow: ensureFlow, node: node, block: block, group: group, groupOf: groupOf,
+    flowKeys: flowKeys, flowName: flowName, repeatOf: repeatOf, perOf: perOf, condOptions: condOptions, nodeTitle: nodeTitle,
     ruleSentences: ruleSentences, whenInfo: whenInfo, canLink: canLink, whyNot: whyNot, answerBlocks: answerBlocks,
     scoreBlocks: scoreBlocks, scopesFor: scopesFor, lockedSet: lockedSet, fixNode: fixNode, fixConds: fixConds, addNode: addNode, connect: connect, disconnect: disconnect,
     removeNode: removeNode, sharedWith: sharedWith, sharedText: sharedText, scoreActsLost: scoreActsLost, removeBlockRefs: removeBlockRefs, removeGroupRefs: removeGroupRefs, usesOfBlock: usesOfBlock,
-    usesOfGroup: usesOfGroup, newNodeId: newNodeId, esc: esc,
+    usesOfGroup: usesOfGroup, newNodeId: newNodeId,
   };
+
 })();
