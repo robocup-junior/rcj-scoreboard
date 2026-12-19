@@ -72,3 +72,70 @@ Walk both prototypes against the real pages at 1280 × 800, 800 × 1280 and 390 
 ## Pull request
 
 Draft PR "feat(rescue): judge screens built per stage from the rule set" with `[Shape 32](https://prehistoriq.com/robocup-junior/rcj-scoreboard/shapes/32)` in the body, linked with `p9q shape 32 link`, and "see #296" and "see #297" without a keyword (both are closed). Merge Danger: the new migration `rescue/0006_judge_screens` (reversible: it only adds three tables), the No show time change, the deleted old judge pages, and that a merge deploys to Portainer at once.
+
+## Status at ac013c414
+
+Handover for the next agent. Head `ac013c414781032c3d121dd0600a96e8764c10b9` on `feat/judge-screens`, draft PR [#762](https://github.com/robocup-junior/rcj-scoreboard/pull/762), main merged in at that commit. This plan's earlier text is the original slice plan: where it disagrees with the spec's Round 12 (D106 to D133) or with this section, the spec and this section win. Stale in the text above: the step 3 "Tick everything" and "History" (removed, D125), "one chip per passage direction" (map taps, D123), the 48/56 px sizes (D124: 44 px), "fold every later model change into the migration" (no model change after the first round; main's rule is now a new migration per change, never edit one on main), and "format version 1" (format 3 is current, v1 and v2 are read and upgraded).
+
+### What is built, per step
+
+- **Step 1 (models, templates, the stage's screen, `bundle`).** Done. `rescue/judge/{models,screen,bundle,upgrade}.py`, `rescue/rules/library.py`, one migration `rescue/0006_judge_screens` (three tables and a partial index). Judge screen format 3 (D130): blocks, groups, `flows`, `chips`, 12-column `layouts` per page and device (D118 to D121). Bundled templates for Line 2026, Line Entry and Maze carry their flows.
+- **Step 2 (designer and tile).** Done. Screen, Blocks and Flow tabs; page and device switcher; Fit by width and height, with the phone fitted by width and scrolling (round 13); full-screen Try it; the designer restyled to the app's look. Library mode is the same designer (no stage, no links, no To dos, score actions read-only; the server refuses a template save that changes compiled score rules, D133). Tile name tags are a tab above the tile edge with the lock sign inside it (round 13).
+- **Step 3 (judge pages).** Done. Start, Scoring, Review; renderer draws from the grid; map taps (D123); icon buttons for Checkpoint reached (D126); Redo next to a smaller Undo; ▶ clock button; the strip "Stretch N closed · Undo"; My schedule tabs; signing, reopen, withdrawn signatures. One shared parity fixture `rescue/tests/fixtures/judge_controls.json` for the Python and JS scorers.
+- **Step 4 (polish).** Done through eight screenshot sets, `judge-screens-*` in release `pr-575-images`, last sets `-13-` and `-14-`.
+- **Step 5 (switch over).** Done. The old Line and Maze judge pages, adapters and their tests are deleted (the PR body lists the tests made redundant, as AGENTS.md asks). Docs (`DESIGN.md`, `ARCHITECTURE.md`, `GLOSSARY.md`) were updated in earlier rounds.
+- **Flow graph (D127 to D133).** The Flow tab replaces Conditions: a Run flow plus a flow per group; score actions compiled by `rescue/judge/flow_rules.py` into the rule set's `score_rules`; evaluated by `controls.py` (server) and `flow_eval.js` and `model.js` (browser); checks gate Save.
+
+### Decisions of rounds 12 and 13
+
+All are in the spec's Round 12 section: D118 to D133 (table), "Calls made for blocks, the grid and conditions" and "Calls made for the flow graph". The contract with every call is the ignored working note `.p9q/flow-contract.md` (`## Decisions`) in the worktree. Short list:
+
+- **D108 (user, round 12): score rules are shared per rule set and keyed.** Identity is flow key + node id (+ the input for a stretch-list field). A save replaces that rule and writes through to sibling stages only the actions that changed; a delete removes the rule for all stages, with a confirm naming them. New score nodes get ids `s` + 6 random base36 characters. Server module `rescue/judge/flow_share.py`; late-joining stages adopt shared rules (`adopt_shared`); rule-count cap `score_rules.MAX_RULES` = 200 (`TooManyRules`); row locks in `lock_screens`.
+- **Revert safety (round 12).** `flow_rules.mirror_when` also writes old-format `when` rules marked `"mirror": true` for add and set rules from a single answer on the control's own row. `controls.derive`, `scoring_part`, `version_hash`, `model.js` and `upgrade.py` skip them.
+- **Maze (round 12).** The blue visits block `in_blue.visits` is linked by id to the rule input `in_blue`, field `visits`; the tile pop-up shows one stepper (`Flow.tileFields` hides only the row the block edits).
+- **Templates on deploy.** No data step (one migration rule): the library page shows a "newer bundled templates" notice and a Load button (`library.newer_bundled_templates`).
+- **Line templates.** Yes and No both advance the stretch; No also raises Lack of progress to at least 3 on Line 2026. Line Entry only advances. Every Line and Line Entry rule set gets a new rule version (listed in Merge Danger).
+- **Wording.** "End of run", never "End of game"; no "module" or "game" in UI text.
+- **Round 13 (Main).**
+  - A sibling that **has** the action's group but cannot take the change (no matching block that is not a plain Yes/No, or a screen that would not read, or caps) **refuses the whole save**, atomically, with a sentence naming the stage and what it lacks; the preview shows it as a Must fix; template Apply and Update refuse the same way (their sentence has no "or remove the action"). A plain Yes/No block is copied; a block matches by id, else by kind, label and equal link (an unlinked block never matches a linked one).
+  - A sibling that **lacks the group** (a group one stage added, random id) is **skipped**: the rule still applies rule-set-wide and that stage's designer shows the "Another stage on these rules adds N score actions" note. (Refusing it blocked every score action in a stage-added group; the Review stone found it.)
+  - Sibling-save locking test: sequential (a stale save gets 409 "Someone saved after you opened it", nothing lost). A threaded version was dropped as timing-dependent.
+  - Designer: tile name tab above the edge; phone Fit by width with vertical scroll (tablet Fit stays whole-frame; scroll position kept across edits).
+
+### Known gaps
+
+- **Must-have 12 of Shape 32 (Tick everything).** Removed from the judge page on the user's order (D125). The shape text still names it, so Proof stays `warn`. The user must reword the shape; do not re-add the button.
+- **Revert loss.** A code revert keeps working for add and set rules from a single answer (the `when` mirrors). It stops applying raise-to-at-least-N, compound conditions, map or run facts, answers from another question and tile-scope rules. The rule set keeps `score_rules` and its new rule version. Undo is `warn` for this; the one table door (`rescue/0006`) reverts with `migrate rescue 0005`.
+- **Main's failure.** `core/tests/test_access_matrix.py::test_every_route_is_classified` fails on main since `87bc3c97e` (the unnamed root route `/favicon.ico` is missing from GLOBAL). Not touched here; the PR body says so.
+
+### Open minors and not-checked
+
+From the last three rounds' reports (What, Review, Show me, Proof, Undo, Security):
+- A score action in a stage-added group also scores other stages that have no block for it; their judges see no element, and only their designer gets a note (not the author's).
+- Two equal-looking blocks (same kind, label, link) in a sibling make the match ambiguous: the first is taken.
+- In the scrolled phone Fit view, "Score so far" sits flush against the left border of the run bar tile.
+- Touch in the phone Fit preview: a finger scrolls, but resize and vertical moves there go through the keyboard or the inspector's number fields (a child cannot override the parent's `touch-action`).
+- The tablet strip frame's map lines did not paint in headless WebKit (the phone frame shows them); the Try it frame shows page background under its lower part (judged a capture artifact).
+- No test covers the designer's tile name tabs or the lock sign.
+- The sibling-save lock itself (`flow_share.lock_screens`) has no test of its own; only the token path is tested. The re-score panel has no browser test. No browser parity case shows a mirror counted once. Mirror order after a revert is unexamined.
+- Older minors: captain dialog focus; tournament copies lack custom element types; the `user_names` email fallback in the withdrawn-signatures list; text fields rebuilt per keystroke (`app.js`).
+- The spec still names Tick everything at lines 744 and 750 (nit).
+- Not driven live by Proof: No show, signing, Submit, map-tile taps, a two-stage designer edit. Show me did not retake the Maze pages or the library in rounds 13 and 14.
+- Review did not trace a tournament where a stage is added after another stage's group exists.
+
+### CI and stones
+
+- **Impact gate on `ac013c414`, main merged in** (`/tmp/impact12.log`, `.ci-local/ac013c414-*`): lint, format, file size and `makemigrations --check` pass; browser 631 passed; pytest 12277 passed, 4 skipped, 1 failed (main's favicon test). It is the impact gate, not a full run: `rcj_scoreboard/urls.py` changed, so it selected every mapped test, but the nightly-only sweeps did not run. No full `ci-local` was run. The gate takes about 40 min; start it with `nohup ci-local --impact <worktree> > /tmp/impactN.log 2>&1 &`.
+- **Stones for `ac013c414`** (all saved): What info https://prehistoriq.com/r/qp7nyuhh78; Review pass https://prehistoriq.com/r/c6kb7cb2y7; Show me pass https://prehistoriq.com/r/s8ujzhqx4k; Proof warn https://prehistoriq.com/r/2sq5v7dbnv; Undo warn https://prehistoriq.com/r/v9upkgkaer; Security pass https://prehistoriq.com/r/5g6yjpmerb. Combined writing pass: https://prehistoriq.com/robocup-junior/rcj-scoreboard/pull/762#t-baxfawtz3i.
+- **PR body** (`.p9q/pr-762-body.md`, ignored; edit via `gh api -X PATCH repos/robocup-junior/rcj-scoreboard/pulls/762 -F body=@.p9q/pr-762-body.md`, `gh pr edit` fails) is current for this head: Merge Danger names `rescue/0006_judge_screens`, the impact-gate caveat and the Portainer deploy. If code changes, update the CI line, rerun the gate, and refresh the stones with `p9q fill what review showme proof undo security --repo robocup-junior/rcj-scoreboard --server 'https://prehistoriq.com'`, then the combined writing pass (`p9q writing save .p9q/writing-result.md --writing checked`).
+- The PR is draft. Never mark it ready, never merge it.
+
+### Demo stack
+
+- Project `rcj-judge-screens`, web at http://localhost:8007 (mounts the worktree, so JS and CSS edits are live), mail on 1087. Log in through `/demo/accounts/` as user 2 with the cookie `noswitch=1`; open the browser tab and log in inside one eval cell (the tab closes between cells).
+- Commands: `docker compose -p rcj-judge-screens -f compose.yml -f /home/stefan/robocup/demo/rcj-judge-screens.override.yml exec -T web python manage.py ...`.
+- Data: the stage screens were reset and loaded from the bundled templates. Runs played by the stone agents remain (Line runs 43, 44, 47 were driven through No and Review; Proof added photos and a robot for Ramp Rats through a Django shell). Nothing from the demo is committed.
+
+### Working notes
+
+The ignored `.p9q/` directory in the worktree holds `blocks-contract.md`, `flow-contract.md`, `library-mode.md`, `pr-762-body.md`, `round12-msg.md` to `round14-msg.md` and the stone reports. Parked agents (`JudgeScreens.BlocksServer`, `FlowScore`, `FixRenderer`, `DesignerGrid`, `FlowRefactor`, `StoneWhat2` and the other stone agents) may be gone by the time you read this; the files are the source of truth.
