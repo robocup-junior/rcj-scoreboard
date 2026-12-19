@@ -102,6 +102,11 @@ def occasion_label(sport: str, key: str) -> str:
     return hooks.occasion_label(key) if hooks is not None else ""
 
 
+def occasion_heading(sport: str, key: str) -> str:
+    hooks = hooks_for(sport)
+    return hooks.occasion_heading(key) if hooks is not None else ""
+
+
 def occasion_error(robot, setup, key: str, *, correcting: bool = False) -> str | None:
     hooks = hooks_for(robot.team.league.league_type)
     if hooks is None:

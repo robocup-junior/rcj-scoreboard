@@ -29,7 +29,8 @@ from inspection.nav import (
     INSPECTIONS_LIST,
     sports_holding,
 )
-from inspection.sports import can_scan, scan
+from inspection.service import tournament_today
+from inspection.sports import can_scan, hooks_for, hooks_of_key, scan
 from inspection.status import STATUSES, inspected_leagues, row_count, rows, select
 
 # The days the page can work with: the day's bounds, in any timezone, must not leave datetime's
@@ -44,6 +45,31 @@ def _clean_day(raw: str) -> str | None:
     except ValueError:
         return None
     return day.isoformat() if _FIRST_DAY <= day <= _LAST_DAY else None
+
+
+def _clean_occasion(raw: str) -> str | None:
+    return raw if hooks_of_key(raw) is not None else None
+
+
+def occasion_choices(leagues, day, selected="") -> tuple[str, list[tuple[str, str]]]:
+    """The Match filter's label ("Match", "Run", "Match or run") and choices: the matches and
+    runs of ``leagues``' teams on ``day``, in time order, named with the league when there are
+    several; ``selected`` stays a choice on another day."""
+    choices, nouns = [], set()
+    for league in leagues:
+        hooks = hooks_for(league.league_type)
+        if hooks is None:
+            continue
+        nouns.add(hooks.noun)
+        prefix = f"{league.abbrev} · " if len(leagues) > 1 else ""
+        teams = league.teams.select_related("league__tournament")
+        choices += [(o.starts_at, o.key, prefix + o.label) for o in hooks.occasions_on(teams, day)]
+    choices.sort(key=lambda c: c[0])  # every occasion of a day has a start time
+    out = [(key, label) for _, key, label in choices]
+    if selected and selected not in dict(out):
+        hooks = hooks_of_key(selected)
+        out.insert(0, (selected, hooks.occasion_label(selected) or selected))
+    return " or ".join(sorted(nouns)).capitalize() or "Match", out
 
 
 def hub_leagues(tournament, sport=""):
@@ -153,6 +179,7 @@ class HubView(InspectionTabMixin, TemplateView):
                 "day": _clean_day,
                 "due": lambda raw: raw if raw == "1" else None,
                 "mac": clean_text,
+                "occasion": _clean_occasion,
             },
             multi=frozenset({"league"}),
             carry=("sport",),
@@ -195,6 +222,10 @@ class HubView(InspectionTabMixin, TemplateView):
         due = values.get("due") == "1"
         day = datetime.date.fromisoformat(values["day"]) if "day" in values and not due else None
         chosen = values.get("league")
+        shown_leagues = [league for league in leagues if not chosen or league in chosen]
+        occasion_label, occasions = occasion_choices(
+            shown_leagues, day or tournament_today(self.tournament), values.get("occasion", "")
+        )
         scan_error, team_ids = "", None
         if values.get("mac") and self.scan_sports():
             team_pk, scan_error = self.scanned_team(values["mac"])
@@ -202,10 +233,11 @@ class HubView(InspectionTabMixin, TemplateView):
         shown = select(
             rows(
                 self.tournament,
-                [league for league in leagues if not chosen or league in chosen],
+                shown_leagues,
                 day=day,
                 q=values.get("q", ""),
                 team_ids=team_ids,
+                occasion_key=values.get("occasion", ""),
             ),
             status=values.get("status", ""),
             due=due,
@@ -215,11 +247,14 @@ class HubView(InspectionTabMixin, TemplateView):
             "due": {"1": "Due today"},
             "day": {values["day"]: values["day"]} if "day" in values else {},
             "mac": {values["mac"]: values["mac"]} if "mac" in values else {},
+            "occasion": dict(occasions),
         }
         ctx.update(
             rows=shown,
             can_scan=bool(self.scan_sports()),
             status_choices=STATUSES,
+            occasion_choices=occasions,
+            occasion_label=occasion_label,
             league_groups=league_filter_groups(leagues),
             selected_leagues=sorted(lg.pk for lg in values.get("league", [])),
             archived=self.tournament.is_archived,
@@ -234,6 +269,7 @@ class HubView(InspectionTabMixin, TemplateView):
                 q_label="Team",
                 choices=(
                     ("status", "Status", texts["status"]),
+                    ("occasion", occasion_label, texts["occasion"]),
                     ("day", "Day", texts["day"]),
                     ("due", "Show", texts["due"]),
                     ("mac", "Module QR", texts["mac"]),

@@ -14,7 +14,7 @@
   {% with inspection=entry.inspection %}
   <div data-inspection-comparison>
   {% card title=entry.title %}
-    {% card_pills %}{% if inspection.result == "pass" %}<span class="pill ok">✓ Pass</span>{% elif inspection.result == "fail" %}<span class="pill danger">✕ Fail</span>{% elif inspection.cleared_at %}<span class="pill ok">✓ Pass</span>{% else %}<span class="pill warn">Conditional (open)</span>{% endif %}{% endcard_pills %}
+    {% card_pills %}{% if inspection.inspection_date == today %}<span class="pill mute" data-today>today</span> {% endif %}{% if inspection.result == "pass" %}<span class="pill ok">✓ Pass</span>{% elif inspection.result == "fail" %}<span class="pill danger">✕ Fail</span>{% elif inspection.cleared_at %}<span class="pill ok">✓ Pass</span>{% else %}<span class="pill warn">Conditional (open)</span>{% endif %}{% endcard_pills %}
     {% if inspection.point %}<div class="muted mb-3">{{ inspection.point.name }}</div>{% endif %}
     <div class="muted mb-3" data-checklist-version>Checked against {{ entry.version.checklist.name }} v{{ entry.version.number }} ({% timezone tournament.timezone %}{{ entry.version.created_at|date:"j M H:i T" }}{% endtimezone %})</div>
     <div class="mb-3">
