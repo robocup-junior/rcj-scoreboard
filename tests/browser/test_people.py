@@ -449,12 +449,12 @@ def test_ck_vol_53_request_button_hidden_for_permissions(host_page, smoke):
 
 
 @pytest.mark.parametrize("width", [1600, 390])
-def test_a_held_card_opened_on_the_dashboard_keeps_confirm_now_beside_the_name(
+def test_confirm_now_on_a_held_card_sits_beside_the_name_and_opens_the_hold_s_roles(
     page, context, live_server, smoke, width
 ):
-    """An approval group member opens "Roles they get" on a held application: the card offers the
-    roles the hold started with, ticked, the block picker stays, and "Confirm now" stays in its
-    row."""
+    """On the dashboard, an approval group member's "Confirm now" on a held application sits
+    beside the name on a wide screen, and its dialog offers the roles the hold started with,
+    ticked, and the block picker."""
     from core.people.accommodation_models import AccommodationBlock
     from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, ApprovalMode
 
@@ -488,19 +488,18 @@ def test_a_held_card_opened_on_the_dashboard_keeps_confirm_now_beside_the_name(
     page.goto(_url("dashboard", tournament))
 
     card = page.locator(".dash-request").filter(has_text="Clara Jensen")
-    card.get_by_text("Roles they get", exact=True).click()
-    roles = card.get_by_role("group", name="Roles they get when approved")
-    expect(roles.get_by_role("checkbox", name="Rescue judge", exact=True)).to_be_checked()
-    expect(card.locator(".form-label", has_text="Accommodation block")).to_be_visible()
+    confirm = card.get_by_role("button", name="Confirm now", exact=True)
     who = card.locator(".dash-request-who").bounding_box()
-    confirm = card.get_by_role("button", name="Confirm now", exact=True).bounding_box()
-    panel = card.locator(".dash-request-approve details").bounding_box()
-    # Beside the name on a wide screen (wrapped under it on a phone), and above the opened roles.
+    box = confirm.bounding_box()
+    # Beside the name on a wide screen; a phone may wrap it under the name.
     if width > 760:
-        assert (
-            confirm["y"] < who["y"] + who["height"] and who["y"] < confirm["y"] + confirm["height"]
-        )
-    assert confirm["y"] + confirm["height"] <= panel["y"] + 0.5, (confirm, panel)
+        assert box["y"] < who["y"] + who["height"] and who["y"] < box["y"] + box["height"]
+    confirm.click()
+    dialog = page.get_by_role("dialog", name="Accept Clara Jensen")
+    open_picklist(dialog, 'input[name="roles"]')
+    expect(dialog.get_by_label("Rescue judge", exact=True)).to_be_checked()
+    page.keyboard.press("Escape")
+    expect(dialog.locator(".form-label", has_text="Accommodation block")).to_be_visible()
 
 
 @pytest.mark.parametrize("width", [1600, 1000, 390])
