@@ -75,11 +75,15 @@ def _field_paths(graph: dict, one_per_type: bool):
         yield (key,)
 
 
+def _cases(graph: dict, one_per_type: bool) -> list:
+    """Every (field path, wrong value) pair ``_sweep`` forges, without copying the graph."""
+    return [(path, wrong) for path in _field_paths(graph, one_per_type) for wrong in SWEEP]
+
+
 def _sweep(graph: dict, one_per_type: bool = False, part: slice = slice(None)):
     """The graph with one field replaced by each of ``SWEEP``; ``part`` picks a slice of them
     before any is copied."""
-    cases = [(path, wrong) for path in _field_paths(graph, one_per_type) for wrong in SWEEP]
-    for path, wrong in cases[part]:
+    for path, wrong in _cases(graph, one_per_type)[part]:
         yield f"{'.'.join(map(str, path))}={wrong!r}", _put(graph, path, wrong)
 
 
@@ -157,9 +161,9 @@ def test_a_graph_with_any_field_of_the_wrong_type_is_refused_or_read_without_rai
 
 
 def test_the_editor_sweep_forges_more_than_100_graphs():
-    """The shards' floor, whatever SHARDS is, as in the single test they replaced: more than 100
-    forgeries in all, counted without copying the seed."""
-    pairs = sum(1 for _ in _field_paths(_seed(), one_per_type=True)) * len(SWEEP)
+    """Together the editor shards post more than 100 forgeries, whatever SHARDS is, as the single
+    test they replaced did."""
+    pairs = len(_cases(_seed(), one_per_type=True))
     assert pairs > 100, (
         f"the editor sweep forges only {pairs} graphs across all shards, not over 100"
     )
