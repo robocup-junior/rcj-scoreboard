@@ -27,9 +27,9 @@ from core.tests.factories import (
     UserFactory,
     make_applicant,
 )
+from core.tests.volunteer_form_helpers import TICK, volunteer_url, wishes
 from core.tests.volunteer_form_helpers import clear_cache as clear_cache
 from core.tests.volunteer_form_helpers import volunteer as volunteer
-from core.tests.volunteer_form_helpers import volunteer_url, wishes
 from core.views import volunteer_form as volunteer_views
 from core.views.auth import SESSION_CHALLENGE_KEY, SESSION_NEXT_KEY
 from core.views.volunteer_form import VolunteerFormView
@@ -55,7 +55,7 @@ def runner(public_tournament):
 
 
 def _payload(**overrides):
-    return {"first_name": "Grace", "last_name": "Hopper", **overrides}
+    return {"first_name": "Grace", "last_name": "Hopper", **TICK, **overrides}
 
 
 def _day(tournament, n):

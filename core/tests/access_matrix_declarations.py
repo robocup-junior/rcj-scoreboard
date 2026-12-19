@@ -23,9 +23,6 @@ class Outcome(enum.Enum):
     LOGIN = "redirect to the login page"
 
 
-# ---------------------------------------------------------------------------
-# The declarations
-# ---------------------------------------------------------------------------
 # Shared-looking league views that only work on soccer leagues (a rescue league 404s for a host
 # too, and has its own ``rescue:stage_create``); the matrix does not point them at rescue.
 SOCCER_ONLY = frozenset(
@@ -301,6 +298,8 @@ CAPABILITIES = {
     },
     "tournament:applications_rules": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:applications_groups": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:applications_notice": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:applications_notice_mail": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:applications_remind_drafts": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
     "tournament:applications_drafts": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
     "tournament:applications_mail": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
@@ -876,21 +875,19 @@ EXCEPTIONS: dict[str, Rule] = {
         "volunteers.manage in some sport, then the person must be one of the sports they manage "
         "(the world's person has none: any committee); core/tests/test_person_page.py",
     ),
-    "tournament:volunteer_retract": Rule(
-        lambda c, w: c.sees(w.tournament.is_public),
-        "whoever can see the tournament: it only asks to retract the caller's own application, "
-        "if any (a private tournament is a 404 for the rest; core/tests/test_retract.py)",
-        denied=Outcome.NOT_FOUND,
-    ),
     **{
         name: Rule(
             lambda c, w: c.sees(w.tournament.is_public),
-            "whoever can see the tournament: the caller's own checklist, and a question of "
-            "their own with or without an application (a private tournament is a 404 for the "
-            "rest; core/tests/test_volunteer_checklist.py, core/enquiries/tests/test_ask.py)",
+            "Only the caller's own data. A record also grants access to volunteer_data in a "
+            "private tournament after rejection (test_consent_pages.py).",
             denied=Outcome.NOT_FOUND,
         )
-        for name in ("tournament:volunteer_checklist", "tournament:volunteer_ask")
+        for name in (
+            "tournament:volunteer_retract",
+            "tournament:volunteer_data",
+            "tournament:volunteer_checklist",
+            "tournament:volunteer_ask",
+        )
     },
 }
 

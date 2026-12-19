@@ -57,6 +57,7 @@ from core.views import (
     tournament,
     venue_screen,
     volunteer_checklist,
+    volunteer_data,
     volunteer_form,
     volunteer_peers,
 )
@@ -338,6 +339,16 @@ people_patterns = [
         "applications/groups/",
         application_settings.ApplicationGroupsView.as_view(),
         name="applications_groups",
+    ),
+    path(
+        "applications/notice/",
+        application_settings.ApplicationNoticeView.as_view(),
+        name="applications_notice",
+    ),
+    path(
+        "applications/notice/mail/",
+        application_settings.ApplicationNoticeMailView.as_view(),
+        name="applications_notice_mail",
     ),
     path(
         "applications/drafts/",
@@ -753,6 +764,7 @@ urlpatterns = [
         volunteer_checklist.VolunteerChecklistView.as_view(),
         name="volunteer_checklist",
     ),
+    path("volunteer/data/", volunteer_data.VolunteerDataView.as_view(), name="volunteer_data"),
     path(
         "volunteer/ask/",
         enquiry_public_views.VolunteerAskView.as_view(),

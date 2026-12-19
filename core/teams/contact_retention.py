@@ -7,12 +7,16 @@ between. The writes are normal saves: the audit log records that each value was 
 (``[redacted]`` before, blank after) and who did it.
 """
 
+from typing import NamedTuple
+
 from django.db.models import Q
+from django.template.defaultfilters import pluralize
 
 from core.activity.audit import audit_context
 from core.archive import lock_tournament
 from core.mail.volunteer_texts import lock_rejection_notices_for_archive
 from core.models import TeamContact
+from core.people.retention import blank_unretained_people
 
 
 def contacts_to_purge(tournament):
@@ -47,19 +51,47 @@ def purge_unconsented_messaging(tournament, actor=None) -> int:
     return cleared
 
 
-def archive_tournament(tournament_id, *, actor=None, archived=True, refuse_archived=False):
-    """Set ``is_archived`` under the tournament lock; archiving also purges contacts.
+class Purged(NamedTuple):
+    """What archiving removed: contacts' Discord and phone, volunteers' personal details and
+    the application drafts nobody sent."""
 
-    Returns ``(tournament, purged)``; ``purged`` is 0 unless this call archived it.
+    contacts: int = 0
+    people: int = 0
+    drafts: int = 0
+
+    def summary(self) -> str:
+        """What archiving removed, a sentence for each kind; empty when it removed nothing."""
+        said = []
+        if self.contacts:
+            said.append(
+                f"Deleted the Discord handles and phone numbers of {self.contacts} contacts."
+            )
+        if self.people:
+            said.append(
+                f"Blanked the personal details of {self.people} volunteer{pluralize(self.people)}"
+                ' who did not tick "Retain my data".'
+            )
+        if self.drafts:
+            said.append(f"Deleted {self.drafts} unsent application draft{pluralize(self.drafts)}.")
+        return " ".join(said)
+
+
+def archive_tournament(tournament_id, *, actor=None, archived=True, refuse_archived=False):
+    """Set ``is_archived`` under the tournament lock; archiving also purges contacts, blanks
+    the volunteers who did not ask to be retained and deletes the unsent application drafts
+    (``core.people.retention``).
+
+    Returns ``(tournament, purged)``; ``purged`` counts nothing unless this call archived it.
     """
     tournament = lock_tournament(tournament_id, refuse_archived=refuse_archived)
-    purged = 0
+    purged = Purged()
     # Read by callers that must act only when this call flipped the state.
     tournament.archive_changed = tournament.is_archived != archived
     if tournament.archive_changed:
         if archived:
             lock_rejection_notices_for_archive(tournament)
-            purged = purge_unconsented_messaging(tournament, actor)
+            contacts = purge_unconsented_messaging(tournament, actor)
+            purged = Purged(contacts, *blank_unretained_people(tournament, actor))
         tournament.is_archived = archived
         tournament.save(update_fields=["is_archived", "updated_at"])
     return tournament, purged
