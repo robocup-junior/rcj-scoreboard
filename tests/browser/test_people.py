@@ -146,8 +146,8 @@ def test_a_veto_moves_the_application_to_rejected_and_tells_the_applicant(
     expect(page.get_by_role("heading", name="Send the rejection e-mail")).to_be_visible()
     page.get_by_role("button", name="Send", exact=True).click()
     expect(page.get_by_text("Nobody is waiting for approval.")).to_be_visible()
-    page.get_by_role("link", name=re.compile(r"^Rejected \(\d+")).click()
-    expect(page.get_by_role("row").filter(has_text="Dan Declined")).to_contain_text("Rejected by")
+    page.get_by_role("link", name=re.compile(r"^Declined \(\d+")).click()
+    expect(page.get_by_role("row").filter(has_text="Dan Declined")).to_contain_text("Declined by")
 
     _sign_in(context, live_server, applicant.user)
     page.goto(_url("volunteer_form", tournament))

@@ -729,6 +729,7 @@ GLOBAL = {
     "accounts:verify": G_PUBLIC,
     "accounts:logout": G_LOGOUT,
     "core:sport_order": G_SIGNED_IN,  # the user's own sidebar order, any tournament
+    "core:whats_new": G_SIGNED_IN,  # the changelog; any signed-in reader
     "core:organizer_request_create": G_SIGNED_IN,  # region admins are sent on to the create form
     "core:organizer_request_list": G_SIGNED_IN,  # your own requests, plus those you may decide
     "core:organizer_request_review": G_REQUEST_DECIDER,

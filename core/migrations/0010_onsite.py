@@ -6,10 +6,45 @@ from django.conf import settings
 from django.db import migrations, models
 
 
+TRIGGER = """
+    CREATE TRIGGER core_archive_diet
+    AFTER UPDATE OF is_archived ON core_tournament
+    FOR EACH ROW WHEN (NOT OLD.is_archived AND NEW.is_archived)
+"""
+CLEAR_DIET = """
+    UPDATE core_person SET dietary = '[]', dietary_note = ''
+    WHERE tournament_id = NEW.id AND retain_data_at IS NULL
+      AND (dietary <> '[]' OR dietary_note <> '');
+"""
+
+
+def install_guard(apps, schema_editor):
+    if schema_editor.connection.vendor == "postgresql":
+        schema_editor.execute(f"""
+            CREATE FUNCTION core_archive_diet() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                {CLEAR_DIET}
+                RETURN NULL;
+            END;
+            $$
+        """)
+        schema_editor.execute(f"{TRIGGER} EXECUTE FUNCTION core_archive_diet()")
+    elif schema_editor.connection.vendor == "sqlite":
+        schema_editor.execute(f"{TRIGGER} BEGIN {CLEAR_DIET} END")
+
+
+def remove_guard(apps, schema_editor):
+    if schema_editor.connection.vendor == "postgresql":
+        schema_editor.execute("DROP TRIGGER core_archive_diet ON core_tournament")
+        schema_editor.execute("DROP FUNCTION core_archive_diet()")
+    elif schema_editor.connection.vendor == "sqlite":
+        schema_editor.execute("DROP TRIGGER core_archive_diet")
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0010_merge_enquiry_deletes_and_consent'),
+        ('core', '0009_volunteer_consent'),
     ]
 
     operations = [
@@ -96,4 +131,5 @@ class Migration(migrations.Migration):
             model_name='voucherissue',
             constraint=models.UniqueConstraint(fields=('person', 'day'), name='core_voucher_once_a_day'),
         ),
+        migrations.RunPython(install_guard, remove_guard),
     ]

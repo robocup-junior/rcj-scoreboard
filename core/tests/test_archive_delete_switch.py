@@ -26,7 +26,13 @@ VISITOR = "visitor@example.test"
 def kept(tournament, league, host):
     """One of everything an archive may delete, and a queued mail it drops."""
     team = TeamFactory(league=league)
-    person = PersonFactory(tournament=tournament, notes="Arrives Friday")
+    person = PersonFactory(
+        tournament=tournament,
+        notes="Arrives Friday",
+        dietary=["vegan"],
+        dietary_note="No nuts",
+        symposium_attending=True,
+    )
     sent = OutboundEmailFactory(
         tournament=tournament, team=team, to_email=VISITOR, kind="follow_confirm", status="sent"
     )
@@ -65,6 +71,9 @@ def _assert_kept(kept):
     kept.proof.refresh_from_db()
     kept.sent.refresh_from_db()
     assert kept.contact.discord_handle == "plainname"
+    assert kept.person.dietary == ["vegan"]
+    assert kept.person.dietary_note == "No nuts"
+    assert kept.person.symposium_attending
     assert kept.person.notes == "Arrives Friday"
     assert ApplicationDraft.objects.filter(pk=kept.draft.pk).exists()
     assert kept.proof.proof_note == "Train ticket"
@@ -79,6 +88,9 @@ def _assert_deleted(kept):
     kept.proof.refresh_from_db()
     kept.sent.refresh_from_db()
     assert kept.contact.discord_handle == ""
+    assert kept.person.dietary == []
+    assert kept.person.dietary_note == ""
+    assert not kept.person.symposium_attending
     assert kept.person.notes == ""
     assert not ApplicationDraft.objects.filter(pk=kept.draft.pk).exists()
     assert kept.proof.proof_note == ""

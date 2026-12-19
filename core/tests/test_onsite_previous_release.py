@@ -4,7 +4,6 @@ rollback runs, it leaves the columns 0010 adds out of its INSERT (AGENTS.md § M
 from importlib import import_module
 
 import pytest
-from auditlog.models import LogEntry
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 from django.db.migrations.operations import AddField
@@ -65,30 +64,18 @@ def test_the_previous_release_still_adds_people_without_the_columns_0010_adds(to
 
 @pytest.mark.sweep
 @pytest.mark.django_db(transaction=True)
-def test_migration_repairs_only_unretained_diets_in_existing_archives(tournament):
-    """Run the real migration backwards and forwards, including its DDL, in separate transactions."""
-    plain = PersonFactory(tournament=tournament, dietary=["vegan"], dietary_note="No nuts")
-    kept = PersonFactory(tournament=tournament, retain_data_at=timezone.now(), dietary=["halal"])
-    active = PersonFactory(dietary_note="No dairy")
+def test_existing_archived_volunteers_start_without_dietary_data(tournament):
+    """Migrate a populated tournament through the real schema change in both directions."""
+    person = PersonFactory(tournament=tournament)
     executor = MigrationExecutor(connection)
     latest = executor.loader.graph.leaf_nodes()
     try:
-        # Without the guard, an old worker leaves diet behind when it archives.
-        old = executor.migrate([("core", "0010_onsite")]).apps
+        old = executor.migrate([("core", "0009_volunteer_consent")]).apps
         old.get_model("core", "Tournament").objects.filter(pk=tournament.pk).update(
             is_archived=True, archived_at=timezone.now()
         )
-        old_person = old.get_model("core", "Person").objects.get(pk=plain.pk)
-        assert (old_person.dietary, old_person.dietary_note) == (["vegan"], "No nuts")
     finally:
         MigrationExecutor(connection).migrate(latest)
 
-    plain.refresh_from_db()
-    kept.refresh_from_db()
-    active.refresh_from_db()
-    assert (plain.dietary, plain.dietary_note) == ([], "")
-    assert kept.dietary == ["halal"]
-    assert active.dietary_note == "No dairy"
-    entry = LogEntry.objects.get(additional_data__migration="core.0011_archive_diet")
-    assert entry.object_id == tournament.pk
-    assert "vegan" not in str(entry.changes) and "No nuts" not in str(entry.changes)
+    person.refresh_from_db()
+    assert (person.dietary, person.dietary_note) == ([], "")

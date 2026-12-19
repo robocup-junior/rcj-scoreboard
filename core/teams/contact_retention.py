@@ -195,8 +195,10 @@ def archive_tournament(tournament_id, *, actor=None, archived=True, refuse_archi
     tournament.archive_changed = tournament.is_archived != archived
     if tournament.archive_changed:
         if archived:
+            lock_rejection_notices_for_archive(tournament)
+            tournament.archived_without_deletion = not deletes_data()
             drop_queued_mail(tournament)
             purged = purge_kept_data(tournament, actor)
         tournament.is_archived = archived
-        tournament.save(update_fields=["is_archived", "updated_at"])
+        tournament.save(update_fields=["is_archived", "archived_without_deletion", "updated_at"])
     return tournament, purged

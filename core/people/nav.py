@@ -13,6 +13,6 @@ APPLICATION_TABS = (
     ("waiting", "Waiting", "tournament:applications"),
     ("held", "Held", "tournament:applications_held"),
     ("approved", "Accepted", "tournament:applications_approved"),
-    ("declined", "Rejected", "tournament:applications_declined"),
+    ("declined", "Declined", "tournament:applications_declined"),
     ("settings", "Settings", "tournament:applications_settings"),
 )
