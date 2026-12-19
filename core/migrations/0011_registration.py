@@ -4,6 +4,7 @@ import django.db.models.deletion
 from django.conf import settings
 from django.db import migrations, models
 
+from . import _archive_guards
 from ._delete_actions import set_delete_actions
 
 
@@ -54,6 +55,7 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        migrations.RunPython(_archive_guards.suspend, _archive_guards.restore),
         migrations.AddField(
             model_name='person',
             name='registration_support',
@@ -84,5 +86,6 @@ class Migration(migrations.Migration):
             ],
         ),
         migrations.RunPython(install_delete_actions, migrations.RunPython.noop),
+        migrations.RunPython(_archive_guards.restore, _archive_guards.suspend),
         migrations.RunPython(install, remove),
     ]

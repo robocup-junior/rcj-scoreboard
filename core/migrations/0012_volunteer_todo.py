@@ -5,6 +5,8 @@ from django.conf import settings
 from django.db import migrations, models
 from django.utils import timezone
 
+from . import _archive_guards
+
 
 def date_earlier_assignments(apps, schema_editor):
     """An enquiry assigned before this migration counts as assigned now: its assignee took it on
@@ -22,6 +24,7 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        migrations.RunPython(_archive_guards.suspend, _archive_guards.restore),
         migrations.AddField(
             model_name="applicationdecision",
             name="skip_asked",
@@ -133,5 +136,6 @@ class Migration(migrations.Migration):
             name="todo_retractions_days",
             field=models.PositiveSmallIntegerField(blank=True, db_default=7, default=7, null=True),
         ),
+        migrations.RunPython(_archive_guards.restore, _archive_guards.suspend),
         migrations.RunPython(date_earlier_assignments, migrations.RunPython.noop),
     ]
