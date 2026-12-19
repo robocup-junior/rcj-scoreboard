@@ -1,7 +1,7 @@
 """``500.html`` / ``404.html``, and the window round trip that must never end on an empty page."""
 
 import pytest
-from django.template.loader import render_to_string
+from django.template.loader import get_template, render_to_string
 from django.test import Client
 from django.urls import reverse
 
@@ -10,10 +10,12 @@ from core.models import Field
 pytestmark = pytest.mark.django_db
 
 
-def test_500_page_renders_without_a_request_or_context():
-    html = render_to_string("500.html")
-    assert "Something went wrong" in html
-    assert "{%" not in html
+@pytest.mark.parametrize(
+    ("name", "heading"), [("500.html", "Something went wrong"), ("404.html", "Page not found")]
+)
+def test_error_page_renders_without_a_request_or_context(name, heading):
+    assert heading in render_to_string(name)
+    assert "{%" not in get_template(name).template.source
 
 
 def test_unknown_url_shows_the_404_page(host_client, tournament):
