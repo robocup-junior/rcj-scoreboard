@@ -235,6 +235,7 @@ def test_a_score_action_offers_only_the_scopes_its_target_can_have(designer):
 EVIL = 'x"><img src=x onerror="window.__xss = 1">'
 
 
+@pytest.mark.console_errors_ok("the server refuses an id with markup: the preview is a 400")
 def test_an_id_with_markup_is_escaped_in_the_flow_and_blocks_tabs(designer):
     """The server refuses such ids on save; the page still must not run them (the draft is built in memory)."""
     page = designer

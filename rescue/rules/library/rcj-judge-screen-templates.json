@@ -112,7 +112,7 @@
               {"id": "n3", "type": "cond", "x": 245, "y": 230, "op": "is", "val": "no"},
               {"id": "n4", "type": "act", "x": 480, "y": 20, "do": "advance", "tgt": null},
               {"id": "n5", "type": "act", "x": 480, "y": 210, "do": "raise", "tgt": "b:in_stretches.lop", "scope": "stretch", "n": 3},
-              {"id": "n6", "type": "act", "x": 480, "y": 330, "do": "advance", "tgt": null}
+              {"id": "n6", "type": "act", "x": 480, "y": 380, "do": "advance", "tgt": null}
             ],
             "links": [
               {"from": "n1", "to": "n2"},

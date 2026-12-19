@@ -237,7 +237,10 @@ def test_an_answer_corrected_in_review_does_not_move_the_stretch(page, judged):
 
 def test_the_strip_and_the_question_show_at_once_even_when_the_score_is_slow(page, judged):
     preview = re.compile(r".*/judge/preview/$")
-    page.route(preview, lambda route: None)  # the server's number does not come until unroute
+    held = []
+    page.route(
+        preview, lambda route: held.append(route)
+    )  # the server's number does not come until the routes continue
     judged.started(FRESH)
     open_page(page, judged, "scoring")
     page.get_by_role("button", name="No, not reached").click()
@@ -245,5 +248,7 @@ def test_the_strip_and_the_question_show_at_once_even_when_the_score_is_slow(pag
     expect(page.get_by_text("Stretch 1: the checkpoint was not reached")).to_be_visible(
         timeout=1000
     )
-    page.unroute(preview)  # lets the held request through
+    for route in held:  # let the held requests through, then the number arrives
+        route.continue_()
+    page.unroute(preview)
     settled(page)  # the held request is answered before the test ends
