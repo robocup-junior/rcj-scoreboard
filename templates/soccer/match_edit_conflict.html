@@ -1,5 +1,4 @@
 {% extends "base.html" %}
-{% load static %}
 
 {% block title %}Conflict on {{ match.code }} — {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
@@ -44,26 +43,17 @@
     </div>
   </div>
 
+  {# To change the entry instead, open the current state and press Edit there. #}
   <form method="post" class="match-edit-form" novalidate>
     {% csrf_token %}
-    {{ form.version }}
-    {# "Keep mine" stores my submission's clock; the merge save stamps its own (filled on submit). #}
+    {# My entry and the current version; "Keep mine" stores my submission's clock. #}
+    {% for field in form %}{{ field.as_hidden }}{% endfor %}
     <input type="hidden" name="my_device_submitted_at" value="{{ device_time }}">
-    <input type="hidden" name="device_submitted_at" value="" data-device-time>
 
     <div class="mb-3 d-flex flex-wrap gap-2">
       <button type="submit" name="resolution" value="keep_mine" class="btn btn-warning">Keep mine (overwrite current)</button>
       <button type="submit" name="resolution" value="use_theirs" class="btn btn-secondary">Use theirs (discard my entry)</button>
     </div>
-
-    <p class="text-muted small">Or — edit below and submit to merge:</p>
-    {% include "soccer/_match_edit_form_body.html" %}
-    <div class="mt-3">
-      <button type="submit" name="resolution" value="manual" class="btn btn-primary">Save</button>
-    </div>
   </form>
 </div>
-
-<script src="{% static 'js/match_stepper.js' %}" defer></script>
-<script src="{% static 'js/reveal_when.js' %}" defer></script>
 {% endblock %}

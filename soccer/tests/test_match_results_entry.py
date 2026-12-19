@@ -29,6 +29,7 @@ from soccer.tests.match_results_entry_helpers import (
 )
 from soccer.tests.match_results_entry_helpers import match as match
 from tests.audit_guard import unlogged_writes
+from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
 
@@ -314,7 +315,7 @@ def test_json_unresolved_placeholder_is_422(scorer_client, match):
 
 
 @pytest.mark.parametrize(
-    ("stale", "status", "reason"), [(False, 422, "invalid"), (True, 409, "conflict")]
+    ("stale", "status", "reason"), [(False, 422, "invalid"), (True, 409, "stale")]
 )
 def test_json_single_elim_tie_is_checked_only_for_the_current_version(
     scorer_client, league, stale, status, reason
@@ -334,29 +335,34 @@ def test_json_single_elim_tie_is_checked_only_for_the_current_version(
     assert match.status == Match.Status.SCHEDULED
 
 
-def test_json_stale_version_is_409_conflict(scorer_client, match):
-    stale = match.version
-    _update(match, version=stale + 1)
+def test_json_save_over_a_newer_one_names_who_saved_it(client_for, tournament, match):
+    first, second = Client(), client_for("scorer")
+    saver = make_caller("scorer", tournament)
+    first.force_login(saver)
+    loaded = _score(match, 3, 1)  # both people opened the grid at this version
 
-    response = _post(scorer_client, match, {"home_goals": 5, "away_goals": 5, "version": stale})
+    assert _post(first, match, loaded).status_code == 200
+    response = _post(second, match, {**loaded, "home_goals": 5})
 
     assert response.status_code == 409
     assert response.json() == {
         "ok": False,
-        "reason": "conflict",
+        "reason": "stale",
+        "message": f"{match.code} was changed by {saver.get_full_name() or saver} just now. "
+        "Nothing was saved.",
         "edit_url": _edit_url(match),
         "current": {
-            "status": "scheduled",
-            "home_goals": None,
-            "away_goals": None,
-            "version": stale + 1,
+            "status": "completed",
+            "home_goals": 3,
+            "away_goals": 1,
+            "version": loaded["version"] + 1,
         },
     }
     match.refresh_from_db()
-    assert (match.status, match.home_goals) == (Match.Status.SCHEDULED, None)
+    assert (match.home_goals, match.away_goals) == (3, 1)
 
 
-def test_json_non_scheduled_is_409_terminal(scorer_client, match):
+def test_json_non_scheduled_at_the_same_version_is_stale(scorer_client, match):
     for status in (Match.Status.CANCELLED, Match.Status.COMPLETED, Match.Status.FORFEITED):
         with unlogged_writes("test data: a match that is no longer scheduled"):
             Match.objects.filter(pk=match.pk).update(status=status, home_goals=1, away_goals=1)
@@ -364,7 +370,7 @@ def test_json_non_scheduled_is_409_terminal(scorer_client, match):
         response = _post(scorer_client, match, _score(match, 5, 0))
 
         assert response.status_code == 409, status
-        assert response.json() == {"ok": False, "reason": "terminal", "edit_url": _edit_url(match)}
+        assert response.json()["reason"] == "stale", status
         match.refresh_from_db()
         assert match.home_goals == 1, status
 

@@ -13,7 +13,7 @@ from django.shortcuts import render
 from django.utils import timezone
 from django.views.generic import View
 
-from core.concurrency import token_for, token_matches
+from core.concurrency import Stale, token_for, token_matches
 from core.mixins import CapabilityRequiredMixin
 from core.models import League, tournament_tz
 from core.numbering import natural_name_key
@@ -254,10 +254,9 @@ class MatchResultJSONView(MatchMixin, CapabilityRequiredMixin, View):
     def post(self, request, *args, **kwargs):
         match = self.get_match()
         edit_url = self.edit_url(match)
+        # The grid offers Save on scheduled rows only, so another status means the row changed.
         if match.status != Match.Status.SCHEDULED:
-            return JsonResponse(
-                {"ok": False, "reason": "terminal", "edit_url": edit_url}, status=409
-            )
+            return self._conflict(match, edit_url)
         if not (match.home_team_id and match.away_team_id):
             return invalid_response({"__all__": ["match has unresolved placeholders"]})
         body = parse_json_body(request)
@@ -320,10 +319,12 @@ class MatchResultJSONView(MatchMixin, CapabilityRequiredMixin, View):
 
     @staticmethod
     def _conflict(current, edit_url):
+        # The shared sentence; the row keeps the typed score and links the newest version.
         return JsonResponse(
             {
                 "ok": False,
-                "reason": "conflict",
+                "reason": "stale",
+                "message": str(Stale(current)),
                 "edit_url": edit_url,
                 "current": current_state(current),
             },
