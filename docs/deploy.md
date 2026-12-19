@@ -592,10 +592,13 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   without an author, and the previous template fails on those notes. The revert also adds a
   core migration that drops the columns `0012_volunteer_todo` adds; `makemigrations core` on the restored
   models writes it. The `migrate` that `scripts/start-web.sh` runs at container start applies
-  it before gunicorn starts. It deletes the skip notes, the change and assignment times and the
-  tournaments' response times. The old code also runs before that migration, while the deploy
-  runs: the skip note and the response times in days have database defaults, so its inserts
-  still work and its new tournaments get the usual response times.
+  it, and gunicorn starts only after it, so no page request runs the old code while the dropped
+  columns still exist. That migration deletes the skip notes, the change and assignment times
+  and the tournaments' response times. A command run in the web container before `migrate`
+  finishes does run the old code against those columns: a cron `docker exec` job, or a
+  `manage.py` command typed by hand. So does a separate worker container, if one runs the same
+  image. Their inserts still work, because the skip note is the only new column that cannot be
+  empty, and it has a database default.
 - **Assignees:** the drop also deletes who the scheduled job took an overdue enquiry from. To
   give the enquiries nobody has claimed since back to that person, run this in `psql` with
   writes paused, before the revert is deployed:
