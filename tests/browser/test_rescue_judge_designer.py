@@ -87,7 +87,9 @@ def box_of(locator):
         found = locator.bounding_box()
         if found:
             return found
-        locator.page.wait_for_timeout(100)
+        locator.page.evaluate(
+            "() => new Promise(requestAnimationFrame)"
+        )  # a frame, not a fixed wait
     raise AssertionError(f"{locator} is not on screen")
 
 
@@ -273,11 +275,11 @@ def test_a_change_made_while_a_save_is_out_stays_unsaved(designer):
     page.keyboard.press("Shift+ArrowLeft")
     page.evaluate(
         """() => { const f = window.fetch; window.fetch = (u, o) => /"save"/.test(o.body)
-        ? new Promise(r => setTimeout(r, 600)).then(() => f(u, o)) : f(u, o); }"""
+        ? (window.__saveOut = true, new Promise(r => setTimeout(r, 600)).then(() => f(u, o))) : f(u, o); }"""
     )
     page.locator("#jd-save").click()
     expect(page.locator("#jd-save")).to_be_disabled()  # one Save at a time
-    page.wait_for_timeout(250)  # the preview round trip is over: the Save request is out
+    page.wait_for_function("window.__saveOut === true")  # the Save request is out
     tile(page, MAP).focus()
     page.keyboard.press("Shift+ArrowLeft")
     expect(page.locator("#jd-status")).to_contain_text("Unsaved changes")

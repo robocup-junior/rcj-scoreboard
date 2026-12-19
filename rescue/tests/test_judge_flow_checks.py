@@ -347,9 +347,7 @@ def test_a_digit_that_is_not_an_ascii_digit_is_no_number_and_no_crash():
     assert "position" in flows.problem(doc["flows"], ["sc_stretch"])
 
 
-def test_flows_that_are_too_big_are_refused_and_a_crafted_big_one_is_read_quickly():
-    import time
-
+def test_flows_that_are_too_big_are_refused_and_the_most_the_limits_allow_is_indexed_once_per_flow():
     def big(nodes, links):
         pairs = [(a, b) for a in range(nodes) for b in range(nodes) if a != b][:links]
         return {
@@ -365,15 +363,51 @@ def test_flows_that_are_too_big_are_refused_and_a_crafted_big_one_is_read_quickl
     assert "too big" in flows.problem({g: big(1, 0) for g in groups}, groups)
     spread = [f"g{i}" for i in range(20)]
     assert "too big" in flows.problem({g: big(150, 0) for g in spread}, spread)  # 3000 nodes in all
-    # the most the limits allow: 60 flows of 33 nodes and 400 links (a chain with cross links), as JSON
+    # the most the limits allow: 60 flows of 33 nodes and 400 links (a chain with cross links)
     ok = [f"g{i}" for i in range(59)]
     body = {g: big(33, 400) for g in ok}
     body["run"] = big(33, 400)
     assert len(json.dumps(body)) > 400_000
-    started = time.perf_counter()
     assert flows.problem(body, ok) is None
     canon = flows.canonical(body, ok)
-    for flow in canon.values():  # what every Check and derivation does with a flow
-        flows.in_index(flow)
-        flow_checks._has_cycle(flow)
-    assert time.perf_counter() - started < 1.0
+    counted = {"n": 0}
+    real = flows.in_index
+
+    def counting(flow):
+        counted["n"] += 1
+        return real(flow)
+
+    flows.in_index = counting
+    try:
+        for flow in canon.values():  # what a Check and a derivation do with a flow: index it once
+            counting(flow)
+            flow_checks._has_cycle(flow)
+    finally:
+        flows.in_index = real
+    assert counted["n"] == len(canon)
+
+
+def test_the_checks_and_derivations_index_each_flow_once_not_once_per_node(monkeypatch):
+    doc, targets = line()
+    calls = []
+    real = flows.in_index
+    monkeypatch.setattr(flows, "in_index", lambda flow: calls.append(1) or real(flow))
+    flows.repeats(doc)
+    assert len(calls) == 1  # the Run flow, for every group
+    calls.clear()
+    checks_of(doc, targets)
+    assert len(calls) <= 3 * len(
+        doc["flows"]
+    )  # per flow: its checks, its hidden blocks, its groups
+
+
+def test_an_id_a_flow_node_or_a_group_cannot_have_is_refused():
+    doc, _ = line()
+    doc["flows"]["run"]["nodes"][0]["id"] = '"><img src=x>'
+    assert "not one we can use" in flows.problem(doc["flows"], ["sc_stretch"])
+    doc, _ = line()
+    assert "not one a flow can use" in flows.problem(doc["flows"], ["sc stretch"])
+    with pytest.raises(screen.ScreenFormatError, match="not one we can use"):
+        bad, _ = line()
+        bad["flows"]["sc_stretch"]["nodes"][0]["id"] = "a b"
+        screen.read(bad)

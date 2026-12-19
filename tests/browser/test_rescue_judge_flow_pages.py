@@ -228,9 +228,22 @@ def test_an_answer_corrected_in_review_does_not_move_the_stretch(page, judged):
     page.get_by_role("button", name="No, not reached").first.click()
     log = settled_log(page, judged)
     assert log["controls"]["reached"]["cp:1"] is False
-    paths = [
-        x["path"][0]
-        for e in log["events"]
-        for x in (e.get("sets") or [e["set"]] if "set" in e else [])
+    edits = [
+        x for e in log["events"] for x in (e.get("sets") or ([e["set"]] if "set" in e else []))
     ]
-    assert "flow" not in paths
+    assert edits  # the correction is logged
+    assert all(x["path"][0] != "flow" for x in edits)
+
+
+def test_the_strip_and_the_question_show_at_once_even_when_the_score_is_slow(page, judged):
+    preview = re.compile(r".*/judge/preview/$")
+    page.route(preview, lambda route: None)  # the server's number does not come until unroute
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    page.get_by_role("button", name="No, not reached").click()
+    expect(page.locator(".rj-strip")).to_contain_text("Stretch 1 closed", timeout=1000)
+    expect(page.get_by_text("Stretch 1: the checkpoint was not reached")).to_be_visible(
+        timeout=1000
+    )
+    page.unroute(preview)  # lets the held request through
+    settled(page)  # the held request is answered before the test ends

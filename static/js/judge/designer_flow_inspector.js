@@ -10,7 +10,7 @@
   var LEVEL = { must: ["danger", "Must fix"], todo: ["warn", "To do"], note: ["mute", "Note"] };
 
   function select(n, k, label, items, cur) {
-    var id = "fw-" + k + "-" + n.id;
+    var id = esc("fw-" + k + "-" + n.id);
     return '<div class="jd-field"><label class="form-label" for="' + id + '">' + esc(label) + '</label><select class="form-select" id="' + id + '" data-f="nf-' + k + '" data-id="' + esc(n.id) + '">'
       + items.map(function (o) {
         return o.group
@@ -20,8 +20,8 @@
   }
 
   function number(n, k, label, min) {
-    var id = "fw-" + k + "-" + n.id;
-    return '<div class="jd-field"><label class="form-label" for="' + id + '">' + esc(label) + '</label><input class="form-control" id="' + id + '" type="number" step="1"' + (min != null ? ' min="' + min + '"' : "")
+    var id = esc("fw-" + k + "-" + n.id);
+    return '<div class="jd-field"><label class="form-label" for="' + id + '">' + esc(label) + '</label><input class="form-control" id="' + id + '" type="number" step="1"' + (min != null ? ' min="' + esc(min) + '"' : "")
       + ' data-f="nf-' + k + '" data-id="' + esc(n.id) + '" value="' + esc(n.n) + '"></div>';
   }
 

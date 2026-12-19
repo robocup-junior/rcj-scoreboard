@@ -109,7 +109,8 @@ def read_draft(stage, payload: dict, *, compile_rules: bool = False) -> Draft:
         layout = screen.read(posted)
     except screen.ScreenFormatError as error:
         raise Refused(str(error)) from error
-    controls = clean_controls(payload.get("controls"), targets.controls, targets.nodes, layout)
+    stored = targets.controls
+    controls = clean_controls(payload.get("controls"), stored, targets.nodes, layout)
     targets.controls = controls
     for b in layout["blocks"]:
         link = b["link"]
@@ -123,6 +124,8 @@ def read_draft(stage, payload: dict, *, compile_rules: bool = False) -> Draft:
         if c["link"] and not screen.fits(None, c["link"], targets):
             raise Refused(f"The map chip “{c['label']}” cannot show that.")
     rules = _compile(layout, targets, strict=compile_rules)
+    if rules is not None:  # what the rule set will hold: the other stages' rules score this one too
+        rules = union_rules(rule_set_for(stage), stage, rules, stored)
     return Draft(layout, controls, rules)
 
 
@@ -212,9 +215,10 @@ def save(stage, payload: dict) -> Saved:
     rules = union_rules(rule_set, stage, _compile(layout, targets, strict=True), stored)
     clock_changed = _clock_id(rule_set, row.layout) != _clock_id(rule_set, layout)
     rules_changed = False
-    if _rules_only(draft.controls) != _rules_only(stored) or _bare(rules) != _bare(
-        rule_set.effective_layout().get("score_rules")
-    ):
+    if _rules_only(draft.controls) != _rules_only(stored) or designer_state.bare_rules(
+        rules
+    ) != designer_state.bare_rules(rule_set.effective_layout().get("score_rules")):
+        _upgrade_siblings(stage, rule_set, stored)
         before = version_hash(rule_set.definition, rule_set.layout)
         rule_set.layout = layout_model.canonical(
             {**rule_set.effective_layout(), "controls": draft.controls, "score_rules": rules}
@@ -277,30 +281,74 @@ def union_rules(rule_set, stage, mine: list[dict] | None, controls: dict) -> lis
     return out
 
 
+def rule_problem(rule_set, rules: list[dict]) -> str:
+    """Why the rule set would refuse the score ``rules`` (a plain sentence naming the rule), or ""."""
+    layout = rule_set.effective_layout()
+    found = layout_check.must_fix(
+        layout_check._check_score_rules({**layout, "score_rules": rules}, _nodes(rule_set))
+    )
+    return found[0].message if found else ""
+
+
+def _nodes(rule_set) -> dict:
+    return screen.Targets.of(rule_set.definition, rule_set.effective_layout()).nodes
+
+
 @transaction.atomic
-def sync_score_rules(stage) -> bool:
+def sync_score_rules(stage) -> tuple[bool, str]:
     """Bring the rule set's score rules in line with the stored screens of all its stages (after a
-    screen is replaced by a template). True when that made a new rule version."""
+    screen is replaced by a template): ``(a new rule version was made, why the rules were not
+    changed)``. The rules go through the same checks as a Save; when the screen's flows cannot be
+    turned into rules, or the rule set would refuse the result, the old rules stay."""
+    from rescue.judge import flow_rules
+
     rule_set = RescueRuleSet.objects.select_for_update().get(pk=rule_set_for(stage).pk)
     layout = rule_set.effective_layout()
-    rules = union_rules(rule_set, stage, None, layout.get("controls") or {})
-    if _bare(rules) == _bare(layout.get("score_rules")):
-        return False
+    try:
+        targets = screen.targets_for(stage)
+        mine = flow_rules.compile(screen.link(screen.for_stage(stage).layout, targets), targets)
+    except (screen.ScreenFormatError, flow_rules.FlowError) as error:
+        return False, str(error)
+    rules = union_rules(rule_set, stage, mine, layout.get("controls") or {})
+    if designer_state.bare_rules(rules) == designer_state.bare_rules(layout.get("score_rules")):
+        return False, ""
+    if problem := rule_problem(rule_set, rules):
+        return False, problem
     before = version_hash(rule_set.definition, rule_set.layout)
     rule_set.layout = layout_model.canonical({**layout, "score_rules": rules})
     rule_set.save(update_fields=["layout", "updated_at"])
-    return version_hash(rule_set.definition, rule_set.layout) != before
+    return version_hash(rule_set.definition, rule_set.layout) != before, ""
+
+
+def _upgrade_siblings(stage, rule_set, controls: dict) -> None:
+    """Store the screens of the other stages on ``rule_set`` that are older than version 3 as
+    version 3, with the flows their questions' rules make (``controls``: the questions as they are
+    before this save empties those rules): a screen is read fresh every time, so it would lose them."""
+    rows = (
+        RescueJudgeScreen.objects.select_for_update()
+        .select_related("stage")
+        .filter(
+            stage__in=RescueStageRules.objects.filter(rule_set=rule_set)
+            .exclude(stage=stage)
+            .values("stage")
+        )
+    )
+    for row in rows:
+        if isinstance(row.layout, dict) and row.layout.get("version") == screen.VERSION:
+            continue
+        try:
+            targets = screen.targets_for(row.stage)
+            targets.controls = controls
+            row.layout = screen.link(row.layout, targets)
+        except screen.ScreenFormatError, NoRuleSet:
+            continue  # a screen this site cannot read stays as it is
+        row.save(update_fields=["layout", "updated_at"])
 
 
 def _clock_id(rule_set, layout: dict) -> str | None:
     """The Time input the judge's seconds fill under ``layout``'s clock link."""
     link = (layout.get("clock") or {}).get("link") or {}
     return (clock_node(rule_set.definition, link.get("input")) or {}).get("id")
-
-
-def _bare(rules) -> list[dict]:
-    """Score rules without their ids (a rule's name is no part of what it scores)."""
-    return [{k: v for k, v in r.items() if k != "id"} for r in rules or []]
 
 
 def _rules_only(controls: dict) -> dict:

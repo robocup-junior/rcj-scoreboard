@@ -522,3 +522,79 @@ def test_a_stage_that_takes_a_bundled_template_and_saves_it_unchanged_makes_no_n
     assert answer["scores_changed"] is False and answer["rescore"] == []
     assert rules.current_version() == version
     assert screen.for_stage(stage).template.name == rule_set_name
+
+
+def test_the_preview_scores_with_the_rules_of_every_stage_on_the_rule_set_and_says_so(client):
+    stage = _run_stage()
+    other = share_rule_set(stage)
+    first = save_body(opened(client, stage))
+    raise_to(first, 4)
+    assert post_json(client, stage, first).status_code == 200
+
+    body = save_body(opened(client, other))  # this stage says 3; the other one 4
+    preview = post_json(client, other, {**body, "action": "preview"}).json()
+
+    assert sorted({r["value"] for r in preview["bundle"]["score_rules"]}) == [3, 4]
+    notes = [c for c in preview["checks"] if c["level"] == "note" and "Another stage" in c["text"]]
+    assert [c["text"] for c in notes] == [
+        "Another stage on these rules adds 2 score actions; they apply to this stage too."
+    ]
+
+
+def test_a_stage_saving_keeps_the_flows_of_a_sibling_whose_screen_is_still_version_2(client):
+    stage = _run_stage()
+    other = share_rule_set(stage)
+    rules = rule_set_for(stage)
+    # the rule set as it was before flows: Checkpoint reached has its rules in `when`
+    layout = rules.effective_layout()
+    layout["controls"]["reached"]["when"] = [
+        {"is": True, "do": [{"op": "advance"}]},
+        {
+            "is": False,
+            "do": [{"op": "at_least", "input": "in_stretches", "field": "lop", "value": 3}],
+        },
+    ]
+    layout["score_rules"] = []
+    rules.layout = layout
+    rules.save()
+    row = screen.for_stage(other)
+    old = screen.read(row.layout)
+    old = {k: v for k, v in old.items() if k != "flows"} | {"version": 2}
+    old["groups"] = [
+        {**g, "repeat": "stretch" if g["id"] == "sc_stretch" else "once", "show": "always"}
+        for g in old["groups"]
+    ]
+    row.layout = old
+    row.save()
+
+    assert post_json(client, stage, save_body(opened(client, stage))).status_code == 200
+
+    row.refresh_from_db()
+    stored = row.layout
+    assert stored["version"] == 3  # stored as it was read, before the questions lost their rules
+    acts = {n["do"] for n in stored["flows"]["sc_stretch"]["nodes"] if n["type"] == "act"}
+    assert acts == {"advance", "raise"}
+    assert rule_set_for(stage).layout["controls"]["reached"]["when"] == []
+
+
+def test_a_template_whose_score_actions_the_rules_refuse_leaves_the_old_rules_and_says_why(client):
+    stage = _run_stage()
+    body = save_body(opened(client, stage))
+    flow_node(body, "n5")["n"] = 4
+    post_json(client, stage, body)
+    template = RescueJudgeScreen.objects.get(stage=stage).template
+    template.layout["flows"]["sc_stretch"]["nodes"][4]["scope"] = (
+        "run"  # a run-wide raise of a stretch field
+    )
+    template.save()
+    rules = rule_set_for(stage)
+
+    resp = client.post(
+        stage_url(DESIGNER, stage), {"action": "apply", "template": template.pk}, follow=True
+    )
+
+    rules.refresh_from_db()
+    assert {r["value"] for r in rules.layout["score_rules"]} == {4}  # not replaced
+    assert "not changed" in messages(resp) or "were not changed" in "".join(
+        str(m) for m in resp.context["messages"]
+    )

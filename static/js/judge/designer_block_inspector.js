@@ -80,7 +80,7 @@
       if (!ctx.api.library()) out += field("Linked to", "bk-link", linkSelect(ctx, b.kind, linkValue, 'id="bk-link" data-f="b-link" data-id="' + id + '"', {}), linkNote(ctx, b));
       if (entries.length > 1 && !cid) {
         out += '<div class="jd-field"><span class="form-label">How the judge enters it</span>' + entries.map(function (e) {
-          return '<label class="form-check"><input type="radio" name="bk-enter" data-f="b-enter" data-id="' + id + '" value="' + e + '"' + (b.enter === e ? " checked" : "") + "> " + (e === "buttons" ? "Yes / No buttons" : "Checkbox") + "</label>";
+          return '<label class="form-check"><input type="radio" name="bk-enter" data-f="b-enter" data-id="' + id + '" value="' + esc(e) + '"' + (b.enter === e ? " checked" : "") + "> " + (e === "buttons" ? "Yes / No buttons" : "Checkbox") + "</label>";
         }).join("") + "</div>";
       } else if (cid) {
         out += '<p class="jd-hint">Entered with Yes / No buttons: a question with rules needs both answers.</p>';

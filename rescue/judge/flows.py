@@ -93,6 +93,9 @@ def empty_flow() -> dict:
     return {"nodes": [], "links": []}
 
 
+_ID = re.compile(
+    r"[A-Za-z0-9_.-]{1,60}"
+)  # a node id or a flow key: it ends up in rule ids and selectors
 _DIGITS = re.compile(r"-?[0-9]{1,12}")  # ASCII digits only: "²" is no number, a long string no int
 
 
@@ -152,6 +155,9 @@ def problem(flows, group_ids) -> str | None:
     """Why ``flows`` is not a usable set of flows (a plain sentence), or None. What a flow means
     (a missing target, a loop with no exit) is for the Checks: this refuses only what cannot be
     stored."""
+    for key in (RUN, *group_ids):
+        if not isinstance(key, str) or not _ID.fullmatch(key):
+            return f"The group id “{key}” is not one a flow can use (letters, digits, _ . - only)."
     if flows is None:
         return None
     if not isinstance(flows, dict):
@@ -188,6 +194,10 @@ def _flow_problem(key: str, flow) -> str | None:
     for n in nodes:
         if not isinstance(n, dict) or not isinstance(n.get("id"), str) or not n["id"]:
             return f"{where} has a node with no id."
+        if not _ID.fullmatch(n["id"]):
+            return (
+                f"{where} has a node whose id is not one we can use (letters, digits, _ . - only)."
+            )
         if n["id"] in ids:
             return f"{where} has two nodes called “{n['id']}”."
         ids.add(n["id"])

@@ -77,7 +77,7 @@
 
     function renderTools() {
       var landscape = device === "land", a = arr(), ae = document.activeElement, keep = null;
-      if (ae && tools.contains(ae)) keep = Object.keys(ae.dataset).map(function (k) { return "[data-" + k + '="' + ae.dataset[k] + '"]'; }).join("");
+      if (ae && tools.contains(ae)) keep = Object.keys(ae.dataset).map(function (k) { return "[data-" + k + '="' + CSS.escape(ae.dataset[k]) + '"]'; }).join("");
       var from = el.closest("[data-jd]").dataset.template;
       tools.innerHTML = '<div class="jd-trow"><span class="form-label jd-lbl">Page</span>' + seg("Page", "page", PAGES, page) + "</div>"
         + '<div class="jd-trow"><span class="form-label jd-lbl">Device</span>' + seg("Device", "device", DEVICES, device)
@@ -105,7 +105,7 @@
       var ae = document.activeElement, keep = ae && ae.dataset && ae.dataset.pal && pal.contains(ae) ? ae.dataset.pal : null;
       pal.innerHTML = '<span class="form-label jd-pal-t">Blocks</span>' + (blocks.map(function (b) { return chip("b:" + b.id); }).join("") || '<span class="jd-hint">None yet: make one in the Blocks tab.</span>')
         + '<span class="form-label jd-pal-t">Groups</span>' + (doc.groups.map(function (g) { return chip("g:" + g.id); }).join("") || '<span class="jd-hint">None yet.</span>');
-      if (keep) { var n = pal.querySelector('[data-pal="' + keep + '"]'); if (n) n.focus({ preventScroll: true }); }
+      if (keep) { var n = pal.querySelector('[data-pal="' + CSS.escape(keep) + '"]'); if (n) n.focus({ preventScroll: true }); }
     }
 
     function renderInspector() {
@@ -162,7 +162,7 @@
       grid.appendChild(ov);
       markSelection();
       if (pendingFocus) {
-        var n = ov.querySelector('.jd-ot[data-ref="' + pendingFocus + '"]');
+        var n = ov.querySelector('.jd-ot[data-ref="' + CSS.escape(pendingFocus) + '"]');
         if (n) n.focus({ preventScroll: true });
         pendingFocus = null;
       }

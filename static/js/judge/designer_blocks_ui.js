@@ -24,7 +24,7 @@
   }
 
   function field(label, id, control, hint) {
-    return '<div class="jd-field"><label class="form-label" for="' + id + '">' + esc(label) + "</label>" + control + (hint ? '<div class="jd-hint">' + hint + "</div>" : "") + "</div>";
+    return '<div class="jd-field"><label class="form-label" for="' + esc(id) + '">' + esc(label) + "</label>" + control + (hint ? '<div class="jd-hint">' + hint + "</div>" : "") + "</div>";
   }
 
   function problem(text) { return '<div class="jd-err" role="alert">' + esc(text) + "</div>"; }

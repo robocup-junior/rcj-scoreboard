@@ -99,7 +99,7 @@
       var title = F.nodeTitle(c, f, n, cur);
       if (n.type === "act") sub = score ? '<span class="pill warn">Changes scores</span>' : '<span class="jd-hint">Screen only · no score effect</span>';
       if (p) sub += '<div class="fw-prob ' + (p.level === "must" ? "is-must" : "") + '">' + (p.level === "must" ? "✕ " : "") + esc(p.text) + "</div>";
-      return '<div class="rg-node fw-' + n.type + (sel ? " is-selected" : "") + (p ? (p.level === "must" ? " rg-invalid" : " rg-note") : "") + '" data-n="' + esc(n.id) + '" tabindex="0" role="group" aria-label="' + esc(F.kindText(n) + ": " + title) + '" style="--c:' + F.colorOf(n) + ";left:" + n.x + "px;top:" + n.y + 'px">'
+      return '<div class="rg-node fw-' + esc(n.type) + (sel ? " is-selected" : "") + (p ? (p.level === "must" ? " rg-invalid" : " rg-note") : "") + '" data-n="' + esc(n.id) + '" tabindex="0" role="group" aria-label="' + esc(F.kindText(n) + ": " + title) + '" style="--c:' + F.colorOf(n) + ";left:" + (Math.round(Number(n.x)) || 0) + "px;top:" + (Math.round(Number(n.y)) || 0) + 'px">'
         + '<div class="rg-node-head" data-nh title="' + esc(title) + '"><div class="rg-node-title">' + esc(title) + '</div><div class="rg-node-type"><span class="rg-node-kind">' + esc(F.kindText(n)) + "</span></div></div>"
         + '<div class="rg-port-row">' + (F.IN[n.type].length ? port("in", F.PORT_LABEL[n.type], n.id) : '<span class="rg-port-gap"></span>') + '<span class="rg-port-gap"></span>'
         + (n.type !== "act" ? port("out", F.OUT_LABEL[n.type] || "then", n.id) : "") + "</div>" + (sub ? '<div class="fw-sub">' + sub + "</div>" : "") + "</div>";

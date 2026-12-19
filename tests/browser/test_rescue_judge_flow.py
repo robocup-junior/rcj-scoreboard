@@ -212,9 +212,13 @@ def test_wiring_a_loop_to_a_new_group_grows_its_tile_so_the_preview_is_accepted(
     panel.get_by_label("Target").select_option(label="Group Gate")
     show = api(page, "a.doc().flows.run.nodes.at(-1).id")
     add_node(panel, "Loop", "+ Loop over the map")
-    panel.locator("#fw-connect").select_option(value=show)
+    with page.expect_response(
+        lambda r: r.request.method == "POST" and r.url.rstrip("/").endswith("data")
+    ) as preview:
+        panel.locator("#fw-connect").select_option(value=show)
     assert api(page, tile_h) == once + 1  # the heading row of a group drawn per stretch
-    page.wait_for_timeout(900)  # the preview answer
+    assert preview.value.status == 200, preview.value.text()  # the server accepts the arrangement
+    preview.value.finished()
     expect(page.locator("#jd-save")).to_have_text("Save judge screen")
 
 
@@ -226,3 +230,36 @@ def test_a_score_action_offers_only_the_scopes_its_target_can_have(designer):
     scopes = panel.locator(".fw-insp select[data-f=nf-scope] option")
     expect(scopes).to_have_text(["this stretch"])  # Lack of progress is a field of the stretch list
     assert api(page, "a.doc().flows.sc_stretch.nodes.at(-1).scope") == "stretch"
+
+
+EVIL = 'x"><img src=x onerror="window.__xss = 1">'
+
+
+def test_an_id_with_markup_is_escaped_in_the_flow_and_blocks_tabs(designer):
+    """The server refuses such ids on save; the page still must not run them (the draft is built in memory)."""
+    page = designer
+    page.evaluate(
+        """(evil) => {
+        const a = window.RCJDesigner.App.api;
+        a.commit('Evil', () => {
+          const d = a.doc();
+          d.flows.run.nodes.push({id: evil, type: 'loop', over: 'once', until: 'end', x: 5, y: 5});
+          d.blocks.push({id: evil, kind: 'yesno', label: 'Evil block', enter: 'buttons', link: null});
+        });
+      }""",
+        EVIL,
+    )
+    panel = flow_tab(page)
+    page.evaluate(
+        "(evil) => window.RCJDesigner.App.api.select({t: 'node', id: 'run:' + evil})", EVIL
+    )
+    expect(panel.locator(".rg-node.is-selected")).to_have_count(1)
+    expect(
+        panel.locator(".fw-insp").get_by_text("Once for the whole run", exact=False).first
+    ).to_be_visible()
+    page.evaluate("(evil) => window.RCJDesigner.App.api.select({t: 'blk', id: evil})", EVIL)
+    expect(
+        page.locator("#jd-panel-blocks .bk-insp").get_by_label("Label", exact=True)
+    ).to_have_value("Evil block")
+    assert page.evaluate("() => window.__xss === undefined")
+    assert page.locator("#jd-panel-flow img[src=x], #jd-panel-blocks img[src=x]").count() == 0

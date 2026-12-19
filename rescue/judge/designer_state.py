@@ -247,6 +247,36 @@ def facts_info(built: dict) -> dict:
     return {"kind": False, "stretches": len(found["rounds"]), "tiles": False}
 
 
+def bare_rules(rules) -> list[dict]:
+    """Score rules without their ids (a rule's name is no part of what it scores)."""
+    return [{k: v for k, v in r.items() if k != "id"} for r in rules or []]
+
+
+def _others_note(screen_doc: dict, targets: screen.Targets, rules: list[dict]) -> list[dict]:
+    """A Note when the rule set's score ``rules`` hold some that this screen's own flows do not make:
+    another stage on the same rules added them, and they score this stage's runs too."""
+    from rescue.judge import flow_rules
+
+    try:
+        mine = bare_rules(flow_rules.compile(screen_doc, targets))
+    except flow_rules.FlowError:
+        return []
+    extra = [r for r in bare_rules(rules) if r not in mine]
+    if not extra:
+        return []
+    many = len(extra) != 1
+    return [
+        {
+            "level": "note",
+            "text": (
+                f"Another stage on these rules adds {len(extra)} score action{'s' if many else ''}; "
+                "they apply to this stage too."
+            ),
+            "sel": None,
+        }
+    ]
+
+
 def state(stage, draft: dict | None = None) -> dict:
     """Everything the designer draws for ``stage``: the stored screen, or ``draft`` (``{"layout": a
     read screen, "controls": clean controls, "score_rules": what its flows compile to}``) in its
@@ -264,7 +294,8 @@ def state(stage, draft: dict | None = None) -> dict:
         "rounds": targets.rounds(),
         "rule_targets": rule_targets(targets),
         "todos": todos_json(found),
-        "checks": checks(built["screen"], targets, built["league"]),
+        "checks": checks(built["screen"], targets, built["league"])
+        + _others_note(built["screen"], targets, built["score_rules"]),
         "facts_info": facts_info(built),
         "flow_sources": flows.sources_json(),
     }

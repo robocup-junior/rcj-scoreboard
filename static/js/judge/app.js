@@ -223,7 +223,7 @@
     if (t.set) Object.assign(state, t.set);
     const done = commit(t.change);
     if (done && t.toast) toast(t.toast);
-    if (done && t.strip) showStrip(t.strip, t.closed);
+    if (done && t.strip) { showStrip(t.strip, t.closed); draw(); } // refreshScore drew before the strip was set
     if (!done || !t.change) draw();
     return true;
   }
