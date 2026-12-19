@@ -1,0 +1,74 @@
+"""The to-do item of a league whose robots are inspected before each match or run: how many
+robots still need that inspection before their next one. ``core.setup.todo`` calls this beside
+the sport's own provider, as it does for documents and interviews.
+"""
+
+from __future__ import annotations
+
+from urllib.parse import urlencode
+
+from django.urls import reverse
+
+from core.models import League
+from core.roles import Cap
+from core.setup.todo import PHASE_STAGES, TodoContext, TodoItem
+from inspection.models import InspectionPoint
+from inspection.sports import hooks_for
+from inspection.status import Row, rows
+
+
+def load(ctx: TodoContext) -> dict[int, list[Row]]:
+    """``{league_id: [Row, ...]}``: the "before each" rows of the context's leagues that are not
+    passed for the team's next match or run. Only the leagues with such a point are judged:
+    one query when there are none."""
+    asking = set(
+        InspectionPoint.objects.filter(
+            league__in=ctx.leagues,
+            active=True,
+            moment=InspectionPoint.Moment.BEFORE_EACH,
+            league__inspection_setup__isnull=False,
+        ).values_list("league_id", flat=True)
+    )
+    leagues = [league for league in ctx.leagues if league.pk in asking]
+    out: dict[int, list[Row]] = {}
+    if not leagues:
+        return out
+    for row in rows(ctx.tournament, leagues, now=ctx.now):
+        if row.need:
+            out.setdefault(row.league.pk, []).append(row)
+    return out
+
+
+def items(league: League, ctx: TodoContext) -> list[TodoItem]:
+    found = ctx.data.get("inspection", {}).get(league.pk)
+    if not found:
+        return []
+    waiting = [(row, cell) for row in found for cell in row.robots if cell.status != "ok"]
+    starts = [row.next_occasion.starts_at for row in found if row.next_occasion.starts_at]
+    noun = hooks_for(league.league_type).noun
+    count = len(waiting)
+    robots = "robot needs" if count == 1 else "robots need"
+    return [
+        ctx.item(
+            key=f"league:{league.pk}:inspection_due",
+            league=league,
+            stage=None,
+            phase=PHASE_STAGES,
+            title=f"{count} {robots} an inspection before their next {noun}",
+            hint=f"Inspect them on the Inspections tab, for their next {noun}.",
+            url=reverse("inspection:hub", kwargs={"slug": ctx.tournament.slug})
+            + "?"
+            + urlencode({"sport": league.league_type, "league": league.pk}),
+            cap=Cap.INSPECTION_RECORD,
+            required=True,
+            due=min(starts, default=None),
+            done=False,
+            step="inspection_due",
+            covers=tuple(
+                f"league:{league.pk}:inspection_due:{row.team.pk}:{cell.number}:"
+                f"{row.next_occasion.key}"
+                for row, cell in waiting
+            ),
+            during_event=True,
+        )
+    ]

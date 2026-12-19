@@ -23,10 +23,8 @@
   {% card title=s.heading id=s.anchor %}
     {% card_pills %}<span class="pill {% if s.status == 'ok' %}ok{% elif s.status == 'failed' %}danger{% elif s.status == 'missing' %}mute{% else %}warn{% endif %}" data-robot-status="{{ s.status }}">{{ s.status_text }}</span>{% endcard_pills %}
     {% if can_write and s.new_links %}
-      {% card_actions %}{% for link in s.new_links %}<a class="btn btn-sm btn-primary" href="{{ link.url }}">New inspection{% if s.new_links|length > 1 %}: {{ link.label }}{% endif %}</a>{% endfor %}{% endcard_actions %}
+      {% card_actions %}{% for link in s.new_links %}<a class="btn btn-sm {% if link.primary %}btn-primary{% else %}btn-outline-primary{% endif %}" href="{{ link.url }}">{{ link.text }}</a>{% endfor %}{% endcard_actions %}
     {% endif %}
-
-    {% if saved and saved == s.robot.number|stringformat:"s" %}<p class="just-saved muted">Saved.</p>{% endif %}
 
     {% if s.points %}
       <ul class="insp-points" aria-label="Status per inspection point">
@@ -59,11 +57,24 @@
       </div>
     {% endif %}
 
+    {% if s.past_conditions %}
+      <details class="row-disclosure mb-3" data-past-conditions>
+        <summary>Past conditions ({{ s.past_conditions|length }})</summary>
+        <ul class="mb-0">
+          {% for condition in s.past_conditions %}
+            <li data-past-condition="{{ condition.pk }}" data-state="{% if condition.replaced_at %}replaced{% elif condition.met_at %}met{% elif condition.inspection.cleared_at %}cleared{% else %}not-met{% endif %}"><span class="muted">{{ condition.inspection.inspection_date|date:"j M" }}</span> {{ condition.text }}
+              {% if condition.replaced_at %}<span class="pill mute">Replaced</span>{% elif condition.met_at %}<span class="pill ok">{{ condition.met_text|capfirst }}</span>{% elif condition.inspection.cleared_at %}<span class="pill ok">Cleared</span>{% else %}<span class="pill warn">Not met</span>{% endif %}</li>
+          {% endfor %}
+        </ul>
+      </details>
+    {% endif %}
+
     {% if can_write and s.occasions %}
-      <div class="insp-occasions">
-        <span class="muted">Before today's</span>
+      <div class="insp-occasions" role="group" aria-label="{{ s.occasion_title }}">
+        <strong>{{ s.occasion_title }}</strong>
         {% for occasion in s.occasions %}
-          <a class="btn btn-sm btn-outline-primary" href="{{ s.occasion_url }}&amp;occasion={{ occasion.key|urlencode }}">{{ occasion.label }}</a>
+          <span data-occasion="{{ occasion.key }}">{{ occasion.label }}</span>
+          <a class="btn btn-sm {% if forloop.first %}btn-primary{% else %}btn-outline-primary{% endif %}" aria-label="{{ s.occasion_action }}: {{ occasion.label }}" href="{{ s.occasion_url }}&amp;occasion={{ occasion.key|urlencode }}">{{ s.occasion_action }}</a>
         {% endfor %}
       </div>
     {% endif %}
@@ -92,7 +103,7 @@
               <tr data-inspection="{{ h.inspection.pk }}">
                 <td>{{ h.inspection.inspection_date|date:"j M" }}{% if h.today %} <span class="muted">today</span>{% endif %}</td>
                 <td>{{ h.label }}</td>
-                <td>{% if h.inspection.result == "conditional" and h.inspection.cleared_at %}Pass{% else %}{{ h.inspection.get_result_display }}{% if h.inspection.result == "conditional" %} (open){% endif %}{% endif %}</td>
+                <td data-history-result="{% if h.inspection.is_cleared %}cleared{% else %}{{ h.inspection.result }}{% endif %}">{% if h.inspection.is_cleared %}Cleared{% else %}{{ h.inspection.get_result_display }}{% if h.inspection.result == "conditional" %} (open){% endif %}{% endif %}</td>
                 <td class="text-end"><a class="btn btn-sm btn-outline-secondary" href="?robot={{ s.robot.number }}&amp;inspection={{ h.inspection.pk }}">View</a></td>
               </tr>
             {% endfor %}

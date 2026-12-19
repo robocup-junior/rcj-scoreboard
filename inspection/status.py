@@ -27,9 +27,16 @@ from django.utils import timezone
 from core.models import League, Team, tournament_tz
 from inspection.models import Inspection, InspectionPoint, LeagueInspection, Robot
 from inspection.nav import team_url
-from inspection.rules import attach_occasion_starts, judge_point, latest_counting, worst_status
+from inspection.rules import (
+    NEED_TEXT,
+    Need,
+    attach_occasion_starts,
+    judge_point,
+    latest_counting,
+    worst_status,
+)
 from inspection.service import robots_per_team
-from inspection.sports import Occasion, hooks_for
+from inspection.sports import Occasion, hooks_for, hooks_of_key
 
 # The Status filter's values ("passed" is a robot status of "ok") and their words.
 STATUSES = (
@@ -60,6 +67,7 @@ class Row:
     robots: list[RobotCell] = field(default_factory=list)
     next_occasion: Occasion | None = None
     due: bool = False  # not passed and due on the row's day
+    need: str = ""  # "needs an inspection before this match": a "before each" row not passed
 
     @property
     def status(self) -> str:
@@ -67,7 +75,8 @@ class Row:
 
     @property
     def inspect_url(self) -> str | None:
-        """The page of the first robot not passed (else the first robot)."""
+        """Where the first robot not passed goes (else the first robot): its page, or the form
+        for its next occasion (``_cell_url``)."""
         return next(
             (c.url for c in self.robots if c.status != "ok"),
             self.robots[0].url if self.robots else None,
@@ -129,17 +138,35 @@ def _occasions(teams, hooks, day, today, now) -> dict:
     return hooks.first_occasions_on(teams, day)
 
 
-def rows(tournament, leagues, *, day=None, now=None, q="", team_ids=None) -> list[Row]:
+def _cell_url(tournament, team, number, point, status, occasion) -> str:
+    """Where a robot's marker goes: the form for the team's next occasion when the point is
+    "before each" and that one is not passed yet, else the robot's page."""
+    if point.moment == InspectionPoint.Moment.BEFORE_EACH and occasion and status != "ok":
+        return team_url(tournament.slug, team, number, new=1, occasion=occasion.key)
+    return team_url(tournament.slug, team, number)
+
+
+def rows(
+    tournament, leagues, *, day=None, now=None, q="", team_ids=None, occasion_key=""
+) -> list[Row]:
     """One ``Row`` per team and point of ``leagues`` (those with active points; others are
     skipped), for ``day`` (today by default), ordered by league, team name, then point.
 
     ``q`` (part of a team's name) and ``team_ids`` narrow the teams before anything else is
     read, so the cost follows the rows shown: a constant number of queries per league, however
-    many teams it has. Filters on a row's status are ``select``'s."""
+    many teams it has. ``occasion_key`` (a match or run) keeps its teams and judges them for it
+    in place of their next one. Filters on a row's status are ``select``'s."""
     now = now or timezone.now()
     tz = tournament_tz(tournament)
     today = now.astimezone(tz).date()
     day = day or today
+    chosen = None
+    if occasion_key:
+        hooks = hooks_of_key(occasion_key)
+        chosen = hooks.occasion_teams(occasion_key) if hooks is not None else None
+        if chosen is None:
+            return []
+        team_ids = set(chosen[1]) if team_ids is None else set(chosen[1]) & set(team_ids)
     out = []
     for league in inspected_leagues(leagues):
         setup = LeagueInspection.objects.get(league=league)
@@ -164,7 +191,12 @@ def rows(tournament, leagues, *, day=None, now=None, q="", team_ids=None) -> lis
         attach_occasion_starts(inspections, {league.league_type})
         for inspection in inspections:
             history.setdefault(inspection.robot_id, []).append(inspection)
-        occasions = _occasions(teams, hooks_for(league.league_type), day, today, now)
+        hooks = hooks_for(league.league_type)
+        if chosen is not None:
+            occasions = {team.pk: chosen[0] for team in teams}
+        else:
+            occasions = _occasions(teams, hooks, day, today, now)
+        need = NEED_TEXT[Need.PREGAME_INSPECTION].format(noun=hooks.noun) if hooks else ""
         count = robots_per_team(setup)
         for team in teams:
             occasion = occasions.get(team.pk)
@@ -177,12 +209,21 @@ def rows(tournament, leagues, *, day=None, now=None, q="", team_ids=None) -> lis
             for point in points:
                 cells = [
                     RobotCell(
-                        number, status, MARKERS[status], team_url(tournament.slug, team, number)
+                        number,
+                        status,
+                        MARKERS[status],
+                        _cell_url(tournament, team, number, point, status, occasion),
                     )
                     for number, status in enumerate(statuses[point.pk], start=1)
                 ]
                 row = Row(team, league, point, count == 1, cells, occasion)
                 row.due = _is_due(point, row.status, day, occasion, tz)
+                if (
+                    point.moment == InspectionPoint.Moment.BEFORE_EACH
+                    and occasion
+                    and row.status != "ok"
+                ):
+                    row.need = need
                 out.append(row)
     return out
 

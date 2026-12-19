@@ -10,7 +10,7 @@ from django.db import transaction
 
 from core.web.library_copy import library_copy_name
 from inspection.checklists import _free_name, copy_checklist, copy_name, copy_row_fields
-from inspection.models import ITEM_FIELDS, ChecklistItem, ChecklistTemplate
+from inspection.models import ChecklistItem, ChecklistTemplate
 
 
 def library_rows():
@@ -64,12 +64,12 @@ def update_from_library(copy: ChecklistTemplate) -> None:
     wanted = set()
     for source_item in site.items.all():
         wanted.add(source_item.key)
-        fields = source_item.as_dict()
+        fields = {**source_item.as_dict(), "pending_review": source_item.pending_review}
         item = existing.get(source_item.key)
         if item is None:
             ChecklistItem.objects.create(checklist=copy, **fields)
             continue
-        changed = [name for name in ITEM_FIELDS if getattr(item, name) != fields[name]]
+        changed = [name for name in fields if getattr(item, name) != fields[name]]
         for name in changed:
             setattr(item, name, fields[name])
         if changed:

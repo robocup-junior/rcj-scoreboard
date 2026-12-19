@@ -312,7 +312,6 @@
 .insp-robots .panel-body > * { margin-top: 0; margin-bottom: 0; }
 .insp-robots .panel-body > * + * { margin-top: 20px; }
 .insp-robots .panel-body > .insp-sub + *, .insp-robots .panel-body > .photo-upload-row + .photo-upload-row { margin-top: 10px; }
-.insp-robots .panel-body > .just-saved + * { margin-top: 12px; }
 .insp-robots .panel-head { gap: 8px 12px; padding-top: 12px; padding-bottom: 12px; }
 .insp-robots .table td { padding: 8px; vertical-align: middle; }
 .insp-robots .insp-open .photo-upload-row { margin-top: 4px; }

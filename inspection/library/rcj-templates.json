@@ -30,10 +30,11 @@
      "unit": "",
      "limit": null,
      "expected": true,
-     "rule": "",
+     "rule": "Soccer rules 6.2.1, 3.4",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     },
     {
      "key": "ball_zone_ok",
@@ -42,10 +43,11 @@
      "unit": "",
      "limit": null,
      "expected": true,
-     "rule": "",
+     "rule": "Soccer rules 6.2.1",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     },
     {
      "key": "voltage_v",
@@ -54,10 +56,11 @@
      "unit": "V",
      "limit": 48.0,
      "expected": true,
-     "rule": "",
+     "rule": "General rules 1.3.2",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     },
     {
      "key": "top_marker",
@@ -66,10 +69,11 @@
      "unit": "",
      "limit": null,
      "expected": true,
-     "rule": "",
+     "rule": "Soccer rules 3.5",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     },
     {
      "key": "handle",
@@ -78,10 +82,11 @@
      "unit": "",
      "limit": null,
      "expected": true,
-     "rule": "",
+     "rule": "Soccer rules 3.4",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     },
     {
      "key": "kicker_compliant",
@@ -90,7 +95,7 @@
      "unit": "",
      "limit": null,
      "expected": true,
-     "rule": "",
+     "rule": "Soccer rules 6.2.3, App. A",
      "measured_allowance": "full_charge",
      "choices": [
       [
@@ -109,7 +114,8 @@
      "passing": [
       "none",
       "yes"
-     ]
+     ],
+     "pending_review": true
     },
     {
      "key": "colors_ok",
@@ -118,10 +124,24 @@
      "unit": "",
      "limit": null,
      "expected": true,
-     "rule": "",
+     "rule": "Soccer rules 3.1",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
+    },
+    {
+     "key": "comm_module",
+     "label": "Communication module fitted, at least 1 cm from the outside, protected",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "Soccer rules 3.2, 7.1",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": [],
+     "pending_review": true
     }
    ]
   },
@@ -155,10 +175,11 @@
      "unit": "",
      "limit": null,
      "expected": true,
-     "rule": "",
+     "rule": "Soccer rules 6.2.1, 3.4",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     },
     {
      "key": "weight_g",
@@ -167,10 +188,11 @@
      "unit": "g",
      "limit": 1500.0,
      "expected": true,
-     "rule": "",
+     "rule": "Soccer rules 6.2.1, 3.4",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     },
     {
      "key": "ball_zone_ok",
@@ -179,10 +201,11 @@
      "unit": "",
      "limit": null,
      "expected": true,
-     "rule": "",
+     "rule": "Soccer rules 6.2.1",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     },
     {
      "key": "no_ir_emission",
@@ -191,10 +214,11 @@
      "unit": "",
      "limit": null,
      "expected": true,
-     "rule": "",
+     "rule": "Soccer rules 6.2.2",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     },
     {
      "key": "voltage_v",
@@ -203,10 +227,11 @@
      "unit": "V",
      "limit": 48.0,
      "expected": true,
-     "rule": "",
+     "rule": "General rules 1.3.2",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     },
     {
      "key": "top_marker",
@@ -215,10 +240,11 @@
      "unit": "",
      "limit": null,
      "expected": true,
-     "rule": "",
+     "rule": "Soccer rules 3.5",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     },
     {
      "key": "handle",
@@ -227,10 +253,11 @@
      "unit": "",
      "limit": null,
      "expected": true,
-     "rule": "",
+     "rule": "Soccer rules 3.4",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     },
     {
      "key": "kicker_compliant",
@@ -239,7 +266,7 @@
      "unit": "",
      "limit": null,
      "expected": true,
-     "rule": "",
+     "rule": "Soccer rules 6.2.3, App. A",
      "measured_allowance": "full_charge",
      "choices": [
       [
@@ -258,7 +285,8 @@
      "passing": [
       "none",
       "yes"
-     ]
+     ],
+     "pending_review": true
     },
     {
      "key": "colors_ok",
@@ -267,10 +295,24 @@
      "unit": "",
      "limit": null,
      "expected": true,
-     "rule": "",
+     "rule": "Soccer rules 3.1",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
+    },
+    {
+     "key": "comm_module",
+     "label": "Communication module fitted, at least 1 cm from the outside, protected",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "Soccer rules 3.2, 7.1",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": [],
+     "pending_review": true
     }
    ]
   },
@@ -307,7 +349,8 @@
      "rule": "Entry rules 8.5.1, 4.5",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     },
     {
      "key": "weight_g",
@@ -319,7 +362,8 @@
      "rule": "Entry rules 8.5.1, 1.2, 8.5.4",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     },
     {
      "key": "ball_zone_ok",
@@ -331,7 +375,8 @@
      "rule": "Entry rules 8.5.1",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     },
     {
      "key": "battery_v",
@@ -343,7 +388,8 @@
      "rule": "Entry rules 8.5.1, 8.5.4",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     },
     {
      "key": "no_voltage_boost",
@@ -355,7 +401,8 @@
      "rule": "Entry rules 8.5.4",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     },
     {
      "key": "drive_motors",
@@ -367,7 +414,8 @@
      "rule": "Entry rules 1.2, 8.5.4 (dribbler and kicker motors are free)",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     },
     {
      "key": "motors_allowed",
@@ -379,7 +427,8 @@
      "rule": "Entry rules 1.2, 8.5.4, App. C",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     },
     {
      "key": "kicker_compliant",
@@ -407,7 +456,8 @@
      "passing": [
       "none",
       "yes"
-     ]
+     ],
+     "pending_review": true
     },
     {
      "key": "no_ir_emission",
@@ -419,7 +469,8 @@
      "rule": "Entry rules 8.5.2 (both Entry leagues)",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     },
     {
      "key": "no_ir_reflective",
@@ -431,7 +482,8 @@
      "rule": "Entry rules 8.5.2",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     },
     {
      "key": "colors_ok",
@@ -443,7 +495,8 @@
      "rule": "Entry rules 4.2",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     },
     {
      "key": "handle",
@@ -455,7 +508,8 @@
      "rule": "Entry rules 4.5",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     },
     {
      "key": "protection_ok",
@@ -467,7 +521,8 @@
      "rule": "Entry rules 8.5.6",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     },
     {
      "key": "battery_ok",
@@ -479,7 +534,8 @@
      "rule": "Entry rules 8.5.6",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     },
     {
      "key": "not_22_robot",
@@ -491,7 +547,8 @@
      "rule": "Entry rules 1.1",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     }
    ]
   },
@@ -528,7 +585,8 @@
      "rule": "Entry rules 8.5.1, 4.5",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     },
     {
      "key": "weight_g",
@@ -540,7 +598,8 @@
      "rule": "Entry rules 8.5.1, 1.3",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     },
     {
      "key": "ball_zone_ok",
@@ -552,7 +611,8 @@
      "rule": "Entry rules 8.5.1",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     },
     {
      "key": "battery_v",
@@ -564,7 +624,8 @@
      "rule": "Entry rules 8.5.1, 8.5.5",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     },
     {
      "key": "voltage_v",
@@ -576,7 +637,8 @@
      "rule": "Entry rules 8.5.5, General rules 1.3.2",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     },
     {
      "key": "boost_contacts_ok",
@@ -588,7 +650,8 @@
      "rule": "Entry rules 8.5.5",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     },
     {
      "key": "drive_motors",
@@ -600,7 +663,8 @@
      "rule": "Entry rules 1.3, 8.5.5 (no motor whitelist)",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     },
     {
      "key": "kicker_compliant",
@@ -628,7 +692,8 @@
      "passing": [
       "none",
       "yes"
-     ]
+     ],
+     "pending_review": true
     },
     {
      "key": "no_ir_emission",
@@ -640,7 +705,8 @@
      "rule": "Entry rules 8.5.2 (both Entry leagues)",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     },
     {
      "key": "no_ir_reflective",
@@ -652,7 +718,8 @@
      "rule": "Entry rules 8.5.2",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     },
     {
      "key": "colors_ok",
@@ -664,7 +731,8 @@
      "rule": "Entry rules 4.2",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     },
     {
      "key": "handle",
@@ -676,7 +744,8 @@
      "rule": "Entry rules 4.5",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     },
     {
      "key": "protection_ok",
@@ -688,7 +757,8 @@
      "rule": "Entry rules 8.5.6",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     },
     {
      "key": "battery_ok",
@@ -700,7 +770,8 @@
      "rule": "Entry rules 8.5.6",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     },
     {
      "key": "not_22_robot",
@@ -712,7 +783,8 @@
      "rule": "Entry rules 1.1",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": true
     }
    ]
   },
@@ -739,7 +811,8 @@
      "rule": "RCJ Rescue Rules 2026",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": false
     },
     {
      "key": "autonomous",
@@ -751,7 +824,8 @@
      "rule": "RCJ Rescue Rules 2026",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": false
     },
     {
      "key": "team_built",
@@ -763,7 +837,8 @@
      "rule": "RCJ Rescue Rules 2026",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": false
     },
     {
      "key": "battery_safe",
@@ -775,7 +850,8 @@
      "rule": "RCJ Rescue Rules 2026",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": false
     },
     {
      "key": "no_hazards",
@@ -787,7 +863,8 @@
      "rule": "RCJ Rescue Rules 2026",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": false
     },
     {
      "key": "start_switch",
@@ -799,7 +876,8 @@
      "rule": "RCJ Rescue Rules 2026",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": false
     }
    ]
   },
@@ -826,7 +904,8 @@
      "rule": "RCJ Rescue Rules 2026",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": false
     },
     {
      "key": "autonomous",
@@ -838,7 +917,8 @@
      "rule": "RCJ Rescue Rules 2026",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": false
     },
     {
      "key": "team_built",
@@ -850,7 +930,8 @@
      "rule": "RCJ Rescue Rules 2026",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": false
     },
     {
      "key": "battery_safe",
@@ -862,7 +943,8 @@
      "rule": "RCJ Rescue Rules 2026",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": false
     },
     {
      "key": "no_hazards",
@@ -874,7 +956,8 @@
      "rule": "RCJ Rescue Rules 2026",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": false
     },
     {
      "key": "start_switch",
@@ -886,7 +969,8 @@
      "rule": "RCJ Rescue Rules 2026",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": false
     }
    ]
   },
@@ -907,7 +991,8 @@
      "rule": "RCJ Rescue Rules 2026",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": false
     },
     {
      "key": "autonomous",
@@ -919,7 +1004,8 @@
      "rule": "RCJ Rescue Rules 2026",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": false
     },
     {
      "key": "no_internet",
@@ -931,7 +1017,8 @@
      "rule": "RCJ Rescue Rules 2026",
      "measured_allowance": "full_charge",
      "choices": [],
-     "passing": []
+     "passing": [],
+     "pending_review": false
     }
    ]
   }

@@ -16,9 +16,11 @@ from inspection.models import ChecklistItem, ChecklistTemplate
 
 BUNDLED = Path(__file__).with_name("rcj-templates.json")
 
-#: What the bundled file sets of an item (its key and position come from the file's order).
-ITEM_FIELDS = tuple(
-    field for field in MODEL_ITEM_FIELDS if field not in ("key", "position", "active")
+#: What the bundled file sets of an item (its key and position come from the file's order), with
+#: its "pending review" mark (not checklist content, so not in the model's ITEM_FIELDS).
+ITEM_FIELDS = (
+    *(field for field in MODEL_ITEM_FIELDS if field not in ("key", "position", "active")),
+    "pending_review",
 )
 
 #: The checklist-level columns the bundled file sets (besides name and sport).

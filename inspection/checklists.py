@@ -197,7 +197,9 @@ def copy_checklist(
         },
     )
     for item in source.items.all():
-        ChecklistItem.objects.create(checklist=copy, **item.as_dict())
+        ChecklistItem.objects.create(
+            checklist=copy, pending_review=item.pending_review, **item.as_dict()
+        )
     return copy
 
 

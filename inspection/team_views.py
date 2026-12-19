@@ -31,6 +31,7 @@ from inspection.checklists import points_for
 from inspection.forms import PhotoForm, build_inspection_form_class
 from inspection.models import (
     Inspection,
+    InspectionCondition,
     InspectionPoint,
     InspectionResult,
     Photo,
@@ -51,8 +52,10 @@ from inspection.service import (
     tournament_today,
 )
 from inspection.sports import (
+    NEUTRAL_NOUN,
     hooks_for,
     occasion_error,
+    occasion_heading,
     occasion_label,
     page_scripts,
     robot_extras,
@@ -66,6 +69,9 @@ STATUS_WORDS = {
     "missing": "Not inspected",
     "pregame": "Inspect before the next match",
 }
+
+# An inspection at a "before each" point made for no match or run: it counts for none.
+EXTRA_INSPECTION = "Extra inspection"
 
 
 def form_error_text(form):
@@ -242,21 +248,47 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
             self.profile.category, point.checklist if point is not None else None
         )
 
-    def entry_label(self, inspection) -> str:
+    def entry_label(self, inspection, *, full=False) -> str:
+        """What a record is called: "Before match #3" when made for an occasion (``full``: with
+        the teams, "Before match #3 (Alpha vs Bravo)"); "Extra inspection" when made at a
+        "before each" point without one; else its point's name."""
         if inspection.occasion:
-            words = occasion_label(self.league.league_type, inspection.occasion)
+            words = (occasion_heading if full else occasion_label)(
+                self.league.league_type, inspection.occasion
+            )
             return f"Before {words}" if words else "Before an earlier occasion"
+        if inspection.point_id and inspection.point.moment == InspectionPoint.Moment.BEFORE_EACH:
+            return EXTRA_INSPECTION
         return inspection.point.name if inspection.point_id else "Inspection"
 
-    def occasions(self, robot, today):
-        """The occasions of today the robot can still be inspected for and has no record of."""
+    @cached_property
+    def noun(self) -> str:
+        """What the league's robots are inspected before: "match", "run"."""
         hooks = hooks_for(self.league.league_type)
-        if hooks is None:
+        return hooks.noun if hooks is not None else NEUTRAL_NOUN
+
+    def occasions(self, robot, today):
+        """The occasions the robot can still be inspected for and has not passed: today's, then
+        the next one when it is later than today. A failed or open record stays offered, for the
+        inspection after the repair."""
+        hooks = hooks_for(self.league.league_type)
+        if hooks is None or self.before_each_point is None:
             return []
-        done = set(robot.inspections.exclude(occasion="").values_list("occasion", flat=True))
+        found = hooks.occasions_today(self.team, today)
+        upcoming = self.next_occasion
+        if upcoming is not None and all(o.key != upcoming.key for o in found):
+            found.append(upcoming)
+        done = set(
+            robot.inspections.exclude(occasion="")
+            .filter(
+                Q(result=Inspection.Result.PASS)
+                | Q(result=Inspection.Result.CONDITIONAL, cleared_at__isnull=False)
+            )
+            .values_list("occasion", flat=True)
+        )
         return [
             occasion
-            for occasion in hooks.occasions_today(self.team, today)
+            for occasion in found
             if occasion.key not in done and not occasion_error(robot, self.profile, occasion.key)
         ]
 
@@ -277,19 +309,24 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
         one of them. Without any an inspection is only counted for an occasion."""
         return [p for p in self.point_list if p.moment != InspectionPoint.Moment.BEFORE_EACH]
 
+    @cached_property
+    def before_each_point(self):
+        """The league's first "before each" point: an occasion's inspection is recorded there,
+        and so is an Extra inspection (one without an occasion, which counts for none)."""
+        return next(
+            (p for p in self.point_list if p.moment == InspectionPoint.Moment.BEFORE_EACH), None
+        )
+
     def recording_point(self, key, raw=None):
         """The point an inspection is recorded at: for an occasion (``key``) the league's
-        "before each" point; else the standing point named by ``raw`` (its id), or the only one
-        the league has. ``None`` when ``raw`` names no standing point or none was chosen among
-        several."""
+        "before each" point; else the point named by ``raw`` (its id; the "before each" one
+        records an Extra inspection), or the only standing point the league has. ``None`` when
+        ``raw`` names no active point or none was chosen among several."""
         if key:
-            return next(
-                (p for p in self.point_list if p.moment == InspectionPoint.Moment.BEFORE_EACH),
-                None,
-            )
+            return self.before_each_point
         if raw:
             pk = parse_pk(raw)
-            return next((p for p in self.standing_points if p.pk == pk), None)
+            return next((p for p in self.point_list if p.pk == pk), None)
         return self.standing_points[0] if len(self.standing_points) == 1 else None
 
     def point_missing(self, robot):
@@ -309,19 +346,24 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
         return self.redirect_to_team(robot, new=1, occasion=self.next_occasion.key)
 
     def new_links(self, robot):
-        """Where New inspection goes, as ``[{"label", "url"}]``: one link per standing point
-        (the inspector says which point is recorded), or, for a league that inspects only
-        before each, the next occasion. Empty when there is nothing to record."""
+        """The buttons for an inspection not made for an occasion, as ``[{"text", "url",
+        "primary"}]``: New inspection per standing point (named by the point when there is a
+        choice), then Extra inspection when the league has a "before each" point. Extra is never
+        the default: an occasion's own inspection is "Inspect for this match" (``occasions``)."""
         slug = self.tournament.slug
-        if self.standing_points:
-            return [
-                {"label": p.name, "url": team_url(slug, self.team, robot.number, new=1, point=p.pk)}
-                for p in self.standing_points
-            ]
-        if self.next_occasion is None:
-            return []
-        url = team_url(slug, self.team, robot.number, new=1, occasion=self.next_occasion.key)
-        return [{"label": "", "url": url}]
+        named = len(self.standing_points) > 1 or self.before_each_point is not None
+        links = [
+            {
+                "text": f"New inspection: {p.name}" if named else "New inspection",
+                "url": team_url(slug, self.team, robot.number, new=1, point=p.pk),
+                "primary": True,
+            }
+            for p in self.standing_points
+        ]
+        if self.before_each_point is not None:
+            url = team_url(slug, self.team, robot.number, new=1, point=self.before_each_point.pk)
+            links.append({"text": EXTRA_INSPECTION, "url": url, "primary": False})
+        return links
 
     def section(self, request, robot, clearance, today):
         """One robot's card. ``clearance`` is ``None`` for ``records_only``: then the card
@@ -351,6 +393,15 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
             )
             status_text = STATUS_WORDS[status]
         live = clearance is not None
+        open_block = self.open_conditional(robot) if live else None
+        # Every condition of the robot's earlier records and the ones a re-save replaced; the
+        # open Conditional's current conditions are shown above them.
+        past = InspectionCondition.objects.filter(inspection__robot=robot)
+        if open_block is not None:
+            past = past.exclude(inspection=open_block.inspection, replaced_at__isnull=True)
+        past_conditions = past.select_related("met_by", "inspection__robot__team__league").order_by(
+            "-inspection__inspection_date", "-inspection_id", "position", "id"
+        )
         return {
             "robot": robot,
             "anchor": f"robot-{robot.number}",
@@ -361,7 +412,8 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
             "status": status,
             "status_text": status_text,
             "points": points,
-            "open_block": self.open_conditional(robot) if live else None,
+            "open_block": open_block,
+            "past_conditions": list(past_conditions),
             "history": [
                 {"inspection": i, "label": self.entry_label(i), "today": i.inspection_date == today}
                 for i in history
@@ -376,6 +428,8 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
             "extras": robot_extras(request, robot) if live else "",
             "new_links": self.new_links(robot) if live else [],
             "occasion_url": team_url(self.tournament.slug, self.team, robot.number, new=1),
+            "occasion_title": f"Inspection before a {self.noun}",
+            "occasion_action": f"Inspect for this {self.noun}",
         }
 
     def team_photos(self):
@@ -413,7 +467,6 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
             team_photos=self.team_photos()
             if any(s["team_photo"] for s in sections) or (not sections and self.plan.team_photo)
             else None,
-            saved=self.request.GET.get("saved", ""),
         )
         return render(self.request, self.template_name, context)
 
@@ -426,7 +479,7 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
             pk=pk or 0,
         )
         entry, choices = record_entry(inspection, self.tournament, self.request.GET)
-        entry["label"] = self.entry_label(inspection)
+        entry["label"] = self.entry_label(inspection, full=True)
         entry["title"] = f"{entry['label']} · {date_format(inspection.inspection_date, 'j M Y')}"
         context = self.common_context(
             robot=robot,
@@ -451,7 +504,10 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
             words=self.robot_words(robot),
             occasion=key,
             point=point,
-            occasion_words=occasion_label(self.league.league_type, key) if key else "",
+            occasion_words=occasion_heading(self.league.league_type, key) if key else "",
+            extra_note=f"Extra inspection: it does not count for a {self.noun}."
+            if not key and point is not None and point == self.before_each_point
+            else "",
             slot_blocks=blocks,
             other_photos=other,
             other_label="Other photos" if slots else f"Photos of {self.robot_words(robot)}",
@@ -498,9 +554,15 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
                 if key
                 else robot.inspections.filter(point=point, inspection_date=day, occasion="").first()
             )
-            if previous is not None:  # a new inspection starts empty; the audit log keeps the old
-                for old in (*previous.conditions.all(), *previous.results.all()):
-                    old.delete()  # one by one, so each removal is audited
+            if previous is not None:  # a new inspection starts empty
+                # The conditions stay, marked replaced, among the robot's past conditions; the
+                # answers go (the audit log keeps them). One row at a time, so each is audited.
+                now = timezone.now()
+                for condition in previous.current_conditions():
+                    condition.replaced_at = now
+                    condition.save(update_fields=["replaced_at"])
+                for old in previous.results.all():
+                    old.delete()
             defaults = {
                 "result": result,
                 "notes": form.cleaned_data.get("notes", ""),
@@ -540,14 +602,14 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
                 photo.inspection = inspection
                 photo.save(update_fields=["inspection"])
         messages.success(request, self.saved_message(robot, inspection))
-        return self.redirect_to_team(robot, saved=robot.number)
+        return self.redirect_to_team(robot, inspection=inspection.pk)
 
     def saved_message(self, robot, inspection):
         message = (
-            f"Inspection saved for {self.robot_words(robot)} ({inspection.get_result_display()}"
+            f"Checklist saved for {self.robot_words(robot)} ({inspection.get_result_display()}"
         )
         if inspection.result == Inspection.Result.CONDITIONAL:
-            open_count = sum(1 for c in inspection.conditions.all() if not c.is_met)
+            open_count = sum(1 for c in inspection.current_conditions() if not c.is_met)
             if inspection.cleared_at is not None:
                 message += ", cleared"
             else:
