@@ -244,12 +244,12 @@ def _needed_blocks(flow: dict, node_id: str) -> list[str]:
 
 def _same_block(a: dict, b: dict) -> bool:
     """Whether two blocks are the same question: the same kind, the same label (trimmed, any case)
-    and, when ``a`` is linked, the same link. A designer gives a block an id of its own, so the
+    and the same link (none, or equal). A designer gives a block an id of its own, so the
     stages that added "the same" block do not agree on its id."""
     return (
         a["kind"] == b["kind"]
         and a["label"].strip().casefold() == b["label"].strip().casefold()
-        and (a["link"] is None or a["link"] == b["link"])
+        and a["link"] == b["link"]  # a linked and an unlinked block are not the same question
     )
 
 
@@ -258,15 +258,11 @@ def transfer(
 ) -> tuple[dict | None, str]:
     """``dst`` (a read screen) with the action ``node_id`` of flow ``key`` made what it is in ``src``,
     or ``(None, why not and what to do)``. A block the action reads or changes is the block of ``dst``
-    with the same id, else the one that is the same question (:func:`_same_block`: the action then
+    with the same id, else the first that is the same question (:func:`_same_block`: the action then
     names ``dst``'s own block); one ``dst`` lacks is copied when it is a plain Yes/No question (a
-    control's), into the group it is in when ``dst`` has that group; any other block missing, a group
-    missing, or a result the reader refuses, leaves ``dst`` as it is. ``can_remove``: the person can
+    control's), into the group it is in when ``dst`` has that group; any other block missing, or a
+    result the reader refuses, leaves ``dst`` as it is. ``dst`` must have the flow ``key``. ``can_remove``: the person can
     remove the action to get out of it (a template's cannot)."""
-    if key not in dst["flows"]:
-        label = next((g["label"] for g in src["groups"] if g["id"] == key), key) or key
-        add = f"Add that group to the stage first{', or remove the action' if can_remove else ''}."
-        return None, f"it has no group “{label}”. {add}"
     out = copy.deepcopy(dst)
     have = {b["id"] for b in out["blocks"]}
     sblocks = {b["id"]: b for b in src["blocks"]}
@@ -408,7 +404,7 @@ def plan(
             raise TooManyRules(len(entries))
         for sib in siblings:
             flow = sib.layout["flows"].get(key)
-            if flow is not None and (
+            if flow is None or (  # a group this stage lacks: the action is the other stage's own
                 any(n["id"] == node_id for n in flow["nodes"])
                 and same_action(new["flows"][key], flow, node_id)
             ):

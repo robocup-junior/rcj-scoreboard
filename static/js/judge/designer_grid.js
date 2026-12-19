@@ -202,8 +202,8 @@
       var lock = t.ref[0] === "f", name = tileName(t.ref), b = t.ref[0] === "b" ? item(t.ref) : null, warn = b && b.kind !== "text" && b.kind !== "button" && !b.link && !api.library();
       return '<div class="jd-ot' + (lock ? " lock" : "") + (warn ? " warn" : "") + '" data-ref="' + esc(t.ref) + '" style="' + place(t) + '" tabindex="0" role="group" aria-label="'
         + esc(name) + (lock ? ", locked" : "") + ", column " + (t.x + 1) + ", row " + (t.y + 1) + ", " + t.w + " by " + t.h + '. Arrows move, Shift and arrows resize.">'
-        + '<span class="jd-ttag">' + esc(name) + (warn ? " · Not linked" : "") + "</span>"
-        + (lock ? '<span class="jd-lock" aria-hidden="true">🔒</span>' : '<button type="button" class="jd-rm" data-rm aria-label="Remove ' + esc(name) + ' from this screen">✕</button>')
+        + '<span class="jd-ttag">' + (lock ? "🔒 " : "") + esc(name) + (warn ? " · Not linked" : "") + "</span>"
+        + (lock ? "" : '<button type="button" class="jd-rm" data-rm aria-label="Remove ' + esc(name) + ' from this screen">✕</button>')
         + '<i class="jd-rh" data-rh></i></div>';
     }
 

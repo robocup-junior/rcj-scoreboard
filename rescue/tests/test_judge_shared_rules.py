@@ -570,27 +570,79 @@ def test_a_block_the_other_stage_has_under_another_id_is_the_one_the_action_uses
     assert compiled(other) == stored_rules(stage)
 
 
-def test_a_stage_without_the_flow_of_the_group_the_action_is_in_refuses_the_save(client):
+def test_a_score_action_in_a_group_only_this_stage_has_is_saved_and_left_off_the_others(client):
     stage = _run_stage()
     other = share_rule_set(stage)
     opened(client, other)
-    row = RescueJudgeScreen.objects.get(stage=other)
-    layout = row.layout  # a stage that never had the group
-    del layout["flows"]["sc_stretch"]
-    layout["groups"] = [g for g in layout["groups"] if g["id"] != "sc_stretch"]
-    for devices in layout["layouts"].values():
-        for tiles_ in devices.values():
-            tiles_[:] = [t for t in tiles_ if t["ref"] != "g:sc_stretch"]
-    row.save()
+    stored_before = RescueJudgeScreen.objects.get(stage=other).layout
     body = save_body(opened(client, stage))
-    flow_node(body, "n5")["n"] = 4
-    before = rule_set_for(stage).layout
+    layout = body["layout"]
+    layout["blocks"].append(
+        {
+            "id": "cnt1",
+            "kind": "counter",
+            "label": "Extra",
+            "enter": "stepper",
+            "link": {"input": "in_stretches", "field": "lop"},
+            "origin": "stage",
+        }
+    )
+    layout["groups"].append({"id": "grp_x1", "label": "Extras", "members": ["cnt1"]})
+    for tiles_ in layout["layouts"]["scoring"].values():  # in the place of "last stretch"
+        placed = next(t for t in tiles_ if t["ref"] == "g:sc_last")
+        placed["ref"] = "g:grp_x1"
+    for node in layout["flows"]["run"]["nodes"]:  # the Run flow shows it where it showed that one
+        if node.get("tgt") == "g:sc_last":
+            node["tgt"] = "g:grp_x1"
+    layout["flows"]["grp_x1"] = {
+        "nodes": [
+            {
+                "id": "sx1",
+                "type": "act",
+                "x": 0,
+                "y": 0,
+                "do": "add",
+                "tgt": "b:cnt1",
+                "scope": "stretch",
+                "n": 1,
+            }
+        ],
+        "links": [],
+    }
 
     resp = post_json(client, stage, body)
 
-    label = f"{other.league.abbrev} · {other.name}"
-    assert resp.status_code == 400
-    assert resp.json()["error"].startswith(
-        f"Stage “{label}” cannot take this score action: it has no group"
-    )
-    assert rule_set_for(stage).layout == before
+    assert resp.status_code == 200, resp.json()
+    assert [r["id"] for r in rule_set_for(stage).layout["score_rules"] if "grp_x1" in r["id"]]
+    row = RescueJudgeScreen.objects.get(stage=other)
+    assert row.layout == stored_before  # the other stage has no such group: nothing written
+    screen.read(row.layout)
+    preview = post_json(
+        client, other, {**save_body(opened(client, other)), "action": "preview"}
+    ).json()
+    assert [c["text"] for c in preview["checks"] if "Another stage" in c["text"]] == [
+        "Another stage on these rules adds 1 score action; they apply to this stage too."
+    ]
+
+
+@pytest.mark.parametrize(
+    ("theirs", "mine", "same"),
+    [
+        (
+            {"input": "in_stretches", "field": "lop"},
+            {"input": "in_stretches", "field": "lop"},
+            True,
+        ),
+        (None, None, True),
+        (None, {"control": "bonus"}, False),  # a free "Bonus" is not the question "Bonus"
+        ({"control": "bonus"}, None, False),
+        ({"control": "bonus"}, {"control": "other"}, False),
+    ],
+)
+def test_two_blocks_are_the_same_question_only_when_their_links_agree(theirs, mine, same):
+    from rescue.judge import flow_share
+
+    def block(link, label):
+        return {"kind": "yesno", "label": label, "link": link}
+
+    assert flow_share._same_block(block(theirs, " Bonus "), block(mine, "bonus")) is same

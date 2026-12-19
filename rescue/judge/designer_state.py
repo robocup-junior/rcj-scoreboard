@@ -260,11 +260,13 @@ def _others_note(stage, screen_doc: dict, targets: screen.Targets, rules: list[d
     except flow_rules.FlowError:
         return found
     held = flow_share.owned_by_others(stage, rule_set_for(stage), targets.controls)
-    extra = [
-        r
+    extra = {  # the actions (one may make several rules) that only another stage's screen has
+        (k, n)
         for r in rules
-        if bare_rules([r])[0] not in mine and any(flow_share.owns(r["id"], k, n) for k, n in held)
-    ]
+        if bare_rules([r])[0] not in mine
+        for k, n in held
+        if flow_share.owns(r["id"], k, n)
+    }
     if extra:
         many = len(extra) != 1
         found.append(
