@@ -41,7 +41,7 @@
   </td>
   {% if tab == "held" %}
     <td data-label="Approved by">{{ person.hold.side|default:"—" }}{% if person.hold.step %}<div><small class="text-muted">{% firstof person.hold.step.actor.email "—" %}, {{ person.hold.step.created_at|date:"j M, H:i T" }}</small></div>{% endif %}</td>
-    <td data-label="Hold ends">{{ person.hold.until|date:"j M, H:i T" }}<div><small class="text-muted">in {{ person.hold.until|timeuntil }}</small></div></td>
+    <td data-label="Hold ends">{{ person.hold.until|date:"j M, H:i T" }}<div><small class="text-muted">{% if person.hold.soon %}runs out soon{% else %}in {{ person.hold.until|timeuntil }}{% endif %}</small></div></td>
   {% endif %}
   <td class="text-end stack-actions" data-label="">
     {% if not person.can_approve and not person.can_veto %}
