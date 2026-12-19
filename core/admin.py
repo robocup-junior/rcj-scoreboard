@@ -123,6 +123,8 @@ class TournamentModelAdmin(admin.ModelAdmin):
         if change and "is_archived" in form.changed_data and obj.is_archived:
             locked = lock_tournament(obj.pk, refuse_archived=False)
             if not locked.is_archived:
+                lock_rejection_notices_for_archive(locked)
+                obj.archived_without_deletion = not deletes_data()
                 drop_queued_mail(locked)
                 purged = purge_kept_data(locked, request.user)
                 if not deletes_data():
