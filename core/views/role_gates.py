@@ -1,18 +1,28 @@
 """Who may open the role pages.
 
-The Roles page opens to organizers and to the committee of any sport: a committee member sees
-the roles and edits those of their sport (``core.people.role_edit``). A role's edit form opens
-to organizers and to the committee of that role's sport; a committee member gets only the
-description (``RoleRulesForm``) and the requirements (``core.views.role_requirements``),
-organizers the whole role form. Creating and deleting
-roles stays organizers-only (``RoleEditGate``).
+The Roles page opens to organizers, to the committee of any sport and, in international mode, to
+the junior execs: a committee member sees the roles and edits those of their sport, a junior exec
+edits every role (``core.people.role_edit``). A role's edit form opens to organizers, to the
+committee of that role's sport and to the junior execs; a committee member gets only the
+description (``RoleRulesForm``) and the requirements (``core.views.role_requirements``), a junior
+exec only the description (``RoleDescriptionForm``), organizers the whole role form. Creating and
+deleting roles stays organizers-only (``RoleEditGate``).
 """
 
-from core.forms.volunteer import RoleRulesForm, VolunteerRoleForm
+from django.utils.functional import cached_property
+
+from core.forms.volunteer import RoleDescriptionForm, RoleRulesForm, VolunteerRoleForm
 from core.mixins import RoleRequiredMixin
 from core.people.models import Role
-from core.people.role_edit import editable_role_ids, may_edit_any_role, may_edit_role
+from core.people.role_edit import (
+    editable_role_ids,
+    is_junior_exec,
+    may_edit_requirements,
+    may_edit_role,
+    opens_roles_page,
+)
 from core.people.service import may_edit_roles
+from core.scopes import staff_snapshot
 
 
 class RoleEditGate:
@@ -23,12 +33,14 @@ class RoleEditGate:
 
 
 class RolesPageGate(RoleRequiredMixin):
-    """The Roles page: organizers, and the committee of any sport."""
+    """The Roles page: organizers, the committee of any sport, and the junior execs."""
 
-    required_role = "organizers and a sport's committee"
+    required_role = "organizers, a sport's committee and the junior execs"
 
     def has_required_role(self, user, tournament) -> bool:
-        return may_edit_any_role(user, tournament)
+        return opens_roles_page(staff_snapshot(user, tournament)) or is_junior_exec(
+            user, tournament
+        )
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -38,9 +50,10 @@ class RolesPageGate(RoleRequiredMixin):
 
 
 class RoleRulesGate(RoleRequiredMixin):
-    """One role's edit form: organizers, and the committee of the role's sport."""
+    """One role's edit form: organizers, the committee of the role's sport, and the junior
+    execs."""
 
-    required_role = "organizers and the role's sport committee"
+    required_role = "organizers, the role's sport committee and the junior execs"
 
     def has_required_role(self, user, tournament) -> bool:
         role = (
@@ -52,7 +65,12 @@ class RoleRulesGate(RoleRequiredMixin):
             return may_edit_roles(user, tournament)
         return may_edit_role(user, tournament, role)
 
+    @cached_property
+    def edits_requirements(self) -> bool:
+        """Whether the caller changes the requirements too, not only the description."""
+        return may_edit_requirements(self.request.user, self.tournament, self.object)
+
     def get_form_class(self):
         if may_edit_roles(self.request.user, self.tournament):
             return VolunteerRoleForm
-        return RoleRulesForm
+        return RoleRulesForm if self.edits_requirements else RoleDescriptionForm

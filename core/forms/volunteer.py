@@ -16,6 +16,7 @@ from core.activity.audit import created_changes, log_bulk
 from core.forms.availability import DAYS_FIELD, AvailabilityFieldsMixin
 from core.forms.qualification_fields import QualificationFieldsMixin
 from core.forms.team import PinnedParentUniqueMixin
+from core.mail.models import MailTemplate
 from core.models import League, Person, Role, VolunteerEvent
 from core.people.applications import HOST_OR_COMMITTEE, offered_roles
 from core.people.availability import availability_problems, save_days, uncovered_assignments
@@ -71,7 +72,63 @@ SPORT_HELP = (
 )
 
 
-class VolunteerRoleForm(_TournamentPinnedForm):
+ACCEPTANCE_HELP = (
+    "This role's own acceptance e-mail: a person who gets the role receives it instead of the "
+    "general text. Written as HTML, with the placeholders of Messages, Templates, such as "
+    "${first_name}, ${role_names} and ${my_page_url}. Leave subject and text empty to send the "
+    "general text."
+)
+
+
+class _AcceptanceTextMixin:
+    """Puts the role's own acceptance e-mail (``Role.acceptance_template``) on a role form: a
+    subject and a text, kept as a message template of the tournament. Both empty: the role
+    sends the general text, and a text only this role had is deleted."""
+
+    def _add_acceptance_text(self):
+        text = self.instance.acceptance_template if self.instance.pk else None
+        self.fields["acceptance_subject"] = forms.CharField(
+            label="Acceptance e-mail: subject",
+            required=False,
+            max_length=255,
+            initial=text.subject if text else "",
+        )
+        self.fields["acceptance_body"] = forms.CharField(
+            label="Acceptance e-mail: text",
+            required=False,
+            widget=forms.Textarea(attrs={"rows": 6}),
+            initial=text.html_body if text else "",
+            help_text=ACCEPTANCE_HELP,
+        )
+
+    def clean(self):
+        cleaned = super().clean()
+        subject = (cleaned.get("acceptance_subject") or "").strip()
+        body = (cleaned.get("acceptance_body") or "").strip()
+        if bool(subject) != bool(body):
+            self.add_error(
+                "acceptance_subject" if body else "acceptance_body",
+                "An acceptance e-mail needs a subject and a text.",
+            )
+        return cleaned
+
+    def save(self, commit=True):
+        role = self.instance
+        subject = (self.cleaned_data.get("acceptance_subject") or "").strip()
+        body = (self.cleaned_data.get("acceptance_body") or "").strip()
+        text = stale = role.acceptance_template
+        if subject and body:
+            text, stale = text or MailTemplate(tournament=role.tournament), None
+            text.name, text.subject, text.html_body = f"Role: {role.label}"[:120], subject, body
+            text.save()
+        role.acceptance_template = None if stale else text
+        saved = super().save(commit)
+        if stale is not None and not Role.objects.filter(acceptance_template=stale).exists():
+            stale.delete()
+        return saved
+
+
+class VolunteerRoleForm(_AcceptanceTextMixin, _TournamentPinnedForm):
     """Edit one role. New roles go through :class:`VolunteerRoleCreateForm`.
 
     A custom role that means one of the staff roles can be replaced by it
@@ -103,6 +160,7 @@ class VolunteerRoleForm(_TournamentPinnedForm):
 
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, tournament=tournament, **kwargs)
+        self._add_acceptance_text()
         if self.instance.is_referee or self.instance.permission:
             for name in ("league", "sport", "merge_into"):
                 del self.fields[name]
@@ -133,15 +191,24 @@ class VolunteerRoleForm(_TournamentPinnedForm):
         return cleaned
 
 
-class RoleRulesForm(_TournamentPinnedForm):
-    """What a committee member changes on a role of their sport: its description (its
-    requirements are the view's formset, ``core.forms.role_requirements``). Organizers use :class:`VolunteerRoleForm`, which also renames, moves and merges the role.
-    """
+class RoleDescriptionForm(_TournamentPinnedForm):
+    """What a junior exec changes on any role: its description (``core.people.role_edit``)."""
 
     class Meta:
         model = Role
         fields = ["description"]
         widgets = {"description": forms.Textarea(attrs={"rows": 3})}
+
+
+class RoleRulesForm(_AcceptanceTextMixin, RoleDescriptionForm):
+    """What a committee member changes on a role of their sport: its description and its own
+    acceptance e-mail (its requirements are the view's formset, ``core.forms.role_requirements``).
+    Organizers use :class:`VolunteerRoleForm`, which also renames, moves and merges the role.
+    """
+
+    def __init__(self, *args, tournament, **kwargs):
+        super().__init__(*args, tournament=tournament, **kwargs)
+        self._add_acceptance_text()
 
 
 def _custom_name(name: str, tournament, *, exclude=None) -> str:

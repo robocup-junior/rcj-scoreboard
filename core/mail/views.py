@@ -210,18 +210,18 @@ def _template_pool(tournament):
     return MailTemplate.objects.filter(Q(tournament=tournament) | Q(tournament__isnull=True))
 
 
-def template_groups(tournament) -> list[dict]:
+def template_groups(tournament, *, purposes=None) -> list[dict]:
     """The two groups of the compose picker and the template list (ML-002): the message
     templates the app uses (one per purpose), and the other message templates (the
     tournament's own, then the built-in ones). Each group is
     ``{"key", "label", "templates"}``; empty groups are left out, so a picker never shows a
-    heading with nothing under it."""
+    heading with nothing under it. ``purposes`` keeps only the saved texts of those purposes."""
     pool = _template_pool(tournament)
     order = {purpose: i for i, purpose in enumerate(MailTemplate.Purpose.values)}
-    saved = sorted(
-        pool.filter(tournament=tournament).exclude(purpose=""),
-        key=lambda t: order.get(t.purpose, len(order)),
-    )
+    saved = pool.filter(tournament=tournament).exclude(purpose="")
+    if purposes is not None:
+        saved = saved.filter(purpose__in=purposes)
+    saved = sorted(saved, key=lambda t: order.get(t.purpose, len(order)))
     groups = [
         {"key": "app", "label": "Message templates the app uses", "templates": saved},
         {

@@ -9,8 +9,9 @@ from django.test import Client
 from django.urls import reverse
 from playwright.sync_api import expect
 
-from core.models import JoinLink, Role
+from core.models import ApplicationDraft, JoinLink, Role
 from core.people.applications import SENTENCES
+from core.people.drafts import save_draft
 from core.people.join_links import ensure_default_join_links
 from core.people.models import Person
 from core.people.service import give_role, permission_role, referee_role
@@ -101,23 +102,25 @@ def test_apply_with_ranked_roles_and_languages_then_the_approved_role_shows_in_t
     expect(row.get_by_label(referee.label, exact=True)).to_be_checked()
     expect(row.get_by_label("Soccer committee", exact=True)).not_to_be_checked()
     # Only the first wish pre-ticks its role (the design: "pre-filled with the first wish"), so the
-    # second, Runner, starts unticked. Closing the pick list after a change keeps the change
-    # instead of submitting the form.
+    # second, Runner, starts unticked. The roles are ticked in the dialog that Approve opens.
     expect(row.get_by_label("Runner", exact=True)).not_to_be_checked()
-    row.locator("[data-pl-pop-btn]").click()
-    row.get_by_label("Runner", exact=True).check()
-    page.keyboard.press("Escape")
-    expect(row.locator("[data-pl-pop-panel]")).to_be_hidden()
-    expect(row.get_by_label("Runner", exact=True)).to_be_checked()
     row.get_by_role("button", name="Approve", exact=True).click()
+    dialog = page.get_by_role("dialog", name="Accept Vera Newcomer")
+    open_picklist(dialog, 'input[name="roles"]')
+    dialog.get_by_label("Runner", exact=True).check()
+    # Escape closes the pick list, not the dialog, and keeps the tick.
+    page.keyboard.press("Escape")
+    expect(dialog.locator("[data-pl-pop-panel]")).to_be_hidden()
+    expect(dialog.get_by_label("Runner", exact=True)).to_be_checked()
+    dialog.get_by_role("button", name="Accept", exact=True).click()
     expect(page.get_by_text("Nobody is waiting for approval.")).to_be_visible()
     given = set(
         Role.objects.filter(assignments__person__user=applicant).values_list("pk", flat=True)
     )
     assert referee.pk in given and Role.objects.filter(pk__in=given, name="Runner").exists()
-    page.get_by_role("link", name="Approved", exact=True).click()
+    page.get_by_role("link", name=re.compile(r"^Accepted \(\d+")).click()
     expect(page.get_by_role("row").filter(has_text="Vera Newcomer")).to_contain_text(
-        f"Approved by {smoke.host.email}"
+        f"Accepted by {smoke.host.email}"
     )
 
     _sign_in(context, live_server, applicant)
@@ -125,7 +128,7 @@ def test_apply_with_ranked_roles_and_languages_then_the_approved_role_shows_in_t
     expect(_sidebar(page).get_by_role("link", name="My schedule").first).to_be_visible()
 
 
-def test_decline_moves_the_application_to_declined_and_tells_the_applicant(
+def test_a_veto_moves_the_application_to_rejected_and_tells_the_applicant(
     page, context, live_server, smoke
 ):
     tournament = smoke.tournament
@@ -135,16 +138,19 @@ def test_decline_moves_the_application_to_declined_and_tells_the_applicant(
     _sign_in(context, live_server, smoke.host)
     page.goto(_url("applications", tournament))
     row = page.get_by_role("row").filter(has_text="Dan Declined")
-    row.get_by_role("button", name="Decline", exact=True).click()
+    row.get_by_role("button", name="Veto", exact=True).click()
     _confirm_dialog(page)
+    # The veto leads to the rejection e-mail, and sending it back to the tab.
+    expect(page.get_by_role("heading", name="Send the rejection e-mail")).to_be_visible()
+    page.get_by_role("button", name="Send", exact=True).click()
     expect(page.get_by_text("Nobody is waiting for approval.")).to_be_visible()
-    page.get_by_role("link", name="Declined", exact=True).click()
+    page.get_by_role("link", name=re.compile(r"^Declined \(\d+")).click()
     expect(page.get_by_role("row").filter(has_text="Dan Declined")).to_contain_text("Declined by")
 
     _sign_in(context, live_server, applicant.user)
     page.goto(_url("volunteer_form", tournament))
-    expect(page.get_by_text("The organizers declined your request")).to_be_visible()
-    expect(page.get_by_role("button", name="Send request", exact=True)).to_be_visible()
+    expect(page.get_by_text("was not accepted, so you cannot send it again")).to_be_visible()
+    expect(page.get_by_role("button", name="Send request", exact=True)).to_have_count(0)
 
 
 def test_everyone_add_person_give_a_role_in_the_grid_and_switch_layouts_keeping_the_filter(
@@ -382,10 +388,27 @@ def test_ck_vol_52_approve_on_applications_and_count_drops(host_page, smoke):
     row = page.get_by_role("row").filter(has_text="Mia Applicant")
     expect(row).to_have_count(1)
     row.get_by_role("button", name="Approve", exact=True).click()
+    page.get_by_role("dialog", name="Accept Mia Applicant").get_by_role(
+        "button", name="Accept", exact=True
+    ).click()
     expect(page.get_by_text("Nobody is waiting for approval.")).to_be_visible()
     expect(badge).to_have_count(0)
     request.refresh_from_db()
     assert request.status == "approved"
+
+
+def test_remind_drafts_now_reminds_everyone_with_an_unsent_draft(host_page, smoke):
+    tournament = smoke.tournament
+    _open_for_applications(tournament)
+    for user in (UserFactory(), UserFactory()):
+        save_draft(tournament, user, {})
+    page = host_page
+    page.goto(_url("applications_drafts", tournament))
+    page.get_by_role("button", name="Remind drafts now", exact=True).click()
+    expect(page.get_by_role("row").filter(has_text=f"by {smoke.host.email}")).to_have_count(2)
+    assert not ApplicationDraft.objects.filter(
+        tournament=tournament, last_reminded_by__isnull=True
+    ).exists()
 
 
 @pytest.mark.ledger("VA-04")

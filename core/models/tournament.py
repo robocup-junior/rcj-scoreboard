@@ -14,6 +14,7 @@ from core.models.hours import (
     validate_timezone,
 )
 from core.models.users import User
+from core.people.approval_models import ApprovalMode
 from core.regions import region_choices
 
 
@@ -118,6 +119,39 @@ class Tournament(models.Model):
             "applications of their own sport."
         ),
     )
+    approval_mode = models.CharField(
+        "Approval mode",
+        max_length=13,
+        choices=ApprovalMode.choices,
+        default=ApprovalMode.REGULAR,
+        db_default=ApprovalMode.REGULAR,
+        help_text="Regular: one approval accepts. International: a hold until the other side confirms.",
+    )
+    approval_hold_hours = models.PositiveSmallIntegerField(
+        "Hold hours",
+        default=48,
+        db_default=48,
+        help_text="International mode: how long a Held application waits for confirmation.",
+    )
+    peer_approval_from = models.DateField(
+        "Volunteers may approve from",
+        null=True,
+        blank=True,
+        help_text="Empty: volunteers may decide at any time. Otherwise from this date on.",
+    )
+    volunteer_applications_close_on = models.DateField(
+        "Volunteer applications close on",
+        null=True,
+        blank=True,
+        help_text="Applications after this date are marked late.",
+    )
+    draft_reminder_days = models.PositiveSmallIntegerField(
+        "Draft reminder after days",
+        null=True,
+        blank=True,
+        help_text="Remind volunteers with an unsent draft after this many days. Empty: never.",
+    )
+    pending_digest_sent_on = models.DateField(null=True, blank=True)
     external_ref = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

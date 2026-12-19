@@ -22,6 +22,7 @@ from django_ratelimit.core import is_ratelimited
 from core.archive import TournamentArchived, lock_tournament
 from core.forms.join import VolunteerForm
 from core.forms.qualification_fields import initial_values
+from core.mail.volunteer_texts import Purpose, address, send_now, volunteer_mail
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import (
     JoinLink,
@@ -30,7 +31,8 @@ from core.models import (
     TournamentMembership,
     normalize_join_code,
 )
-from core.people.applications import applicant_person, record_application
+from core.people.applications import WAITING, applicant_person, record_application
+from core.people.approval import Rejected
 from core.people.default_roles import (
     HOST_ADDED,
     RoleTick,
@@ -212,7 +214,7 @@ class JoinView(FormView):
     def pending_request(self) -> Person | None:
         """The caller's waiting application here, if any."""
         return (
-            self.tournament.people.filter(user=self.request.user, status=Person.Status.APPLIED)
+            self.tournament.people.filter(user=self.request.user, status__in=WAITING)
             .select_related("join_link")
             .first()
         )
@@ -255,6 +257,11 @@ class JoinView(FormView):
                 # Re-checks the archive on the locked row: a tournament archived since the
                 # code was looked up takes no new referees.
                 lock_tournament(tournament.pk)
+                if tournament.people.filter(user=user, status__in=WAITING).exists():
+                    # An application waits (a double submit, or one sent or held since the page
+                    # checked): it stays with its deciders, and not even an auto-approve link
+                    # accepts it past a hold. The page says it is on the wait list.
+                    return redirect("core:join_code", code=link.code)
                 if link.approves_at_once:
                     referee = self._join_at_once(form, can, wanted)
                     notify_hosts(
@@ -263,9 +270,6 @@ class JoinView(FormView):
                         + ("as a referee." if referee else "as a volunteer."),
                         exclude=user,
                     )
-                elif tournament.people.filter(user=user, status=Person.Status.APPLIED).exists():
-                    # A double submit: the first POST already left the application.
-                    return redirect("core:join_code", code=link.code)
                 else:
                     applicant = self._ask(form, can, wanted)
                     if applicant.status == Person.Status.APPROVED:
@@ -282,6 +286,9 @@ class JoinView(FormView):
                             f"through the link {link.label!r}.",
                             exclude=user,
                         )
+        except Rejected as exc:
+            messages.error(self.request, str(exc))
+            return redirect("core:join_code", code=link.code)
         except TournamentArchived:
             return render(self.request, "join/invalid.html", status=404)
         except IntegrityError:
@@ -312,6 +319,11 @@ class JoinView(FormView):
                 f"You are already a volunteer at {tournament.name}. Your details were updated.",
             )
             return redirect("tournament:dashboard", slug=tournament.slug)
+        send_now(
+            volunteer_mail(
+                tournament, Purpose.APPLICATION_RECEIVED, to=address(applicant), applicant=applicant
+            )
+        )
         messages.success(self.request, "Request sent. You will get an email once it is decided.")
         return redirect("core:join_code", code=link.code)
 

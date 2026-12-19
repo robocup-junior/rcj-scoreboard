@@ -468,6 +468,10 @@ COMMANDS = {
         "refused: --repair skips archived tournaments (reported) unless --force "
         "(soccer/tests/test_audit_schedule_templates_command.py)"
     ),
+    "generate_regular_notifications": (
+        "allowed: reads archive state itself: it skips archived tournaments "
+        "(core/tests/test_regular_notifications.py)"
+    ),
     "rename_retired_soccer_leagues": (
         "refused: only leagues of non-archived tournaments; the apply step re-checks under "
         "lock_tournament (soccer/tests/test_rename_retired_soccer_leagues.py)"
