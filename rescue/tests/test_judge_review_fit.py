@@ -40,7 +40,7 @@ def test_a_map_no_tile_could_hold_is_a_note_because_the_list_scrolls_inside_its_
     many = {"name": "Finals 2", "stretches": 8, "map_rows": 20}
 
     found = review_fit.checks(layout, targets, [many])
-    assert [c["level"] for c in found] == ["note"]
+    assert {c["level"] for c in found} == {"note"}  # the tablets, both
     assert (
         "Map “Finals 2” (8 stretches)" in found[0]["text"] and "scrolls inside" in found[0]["text"]
     )

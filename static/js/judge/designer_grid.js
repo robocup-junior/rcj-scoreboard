@@ -499,6 +499,9 @@
 
     function render() {
       if (drag || pdrag) { deferred = true; return; }
+      var picked = api.sel();
+      // a Check about the Review list selects it: show the page it is on (a tablet: the check is about tablets)
+      if (picked && picked.t === "tile" && picked.id.indexOf("f:rv_") === 0 && page !== "review") { page = "review"; if (device === "phone") device = "land"; }
       renderTools();
       renderPalette();
       syncView();

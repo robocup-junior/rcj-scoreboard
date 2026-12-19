@@ -83,6 +83,17 @@ def _worst(layout, targets, facts_list, device, w, h):
     return height, sorted(over, key=lambda x: -x[0])
 
 
+def _shapes(device: str):
+    """The sizes the list tile can take beside the score tile at its least size: ``(w, h)``."""
+    rows = tiles.rows_of("review", device)
+    least_w, least_h = tiles.FIXED["rv_score"]["min"]
+    lst = tiles.FIXED["rv_list"]
+    for w in range(lst["min"][0], tiles.COLS + 1):
+        h = min(rows if w <= tiles.COLS - least_w else rows - least_h, lst["max"][1])
+        if h >= lst["min"][1]:
+            yield w, h
+
+
 def _what(facts: dict) -> str:
     stretches = f" ({facts['stretches']} stretches)" if facts["stretches"] else ""
     return (
@@ -108,18 +119,17 @@ def checks(layout: dict, targets, facts_list: list[dict]) -> list[dict]:
         )
         if tile is None:
             continue
-        rows = tiles.rows_of("review", device)
         height, over = _worst(layout, targets, facts_list, device, tile["w"], tile["h"])
         if not over:
             continue
         need, worst = over[0]
-        # the biggest the list could be: the whole width, the zone minus the score tile's least height
-        room = _worst(
-            layout, targets, [worst], device, 12, rows - tiles.FIXED["rv_score"]["min"][1]
-        )[1]
+        # does any legal shape of the list hold the worst map? (the score tile keeps its least size)
+        room = any(
+            not _worst(layout, targets, [worst], device, w, h)[1] for w, h in _shapes(device)
+        )
         more = f" and {len(over) - 1} more" if len(over) > 1 else ""
         where = tiles.DEVICE_NAMES[device]
-        if not room:
+        if room:
             found.append(
                 {
                     "level": "must",

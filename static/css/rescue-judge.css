@@ -262,7 +262,9 @@ span.rj-dot { display: inline-flex; align-items: center; justify-content: center
 .rj-tilegroup { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
 
 /* review zones (D134): the scoring zone is one device screen with no scrolling and ends in Next: sign; the signing section is under its fold and is not a tile */
-.rj-zone-score { display: flex; flex-direction: column; min-height: calc(100dvh - var(--rj-top, 176px)); }
+.rj-zone-score { display: flex; flex-direction: column; outline: none; }
+.rj-judge .rj-zone-score { min-height: calc(100dvh - var(--rj-top, 176px)); }
+.rj .rj-zone-score:focus-visible { outline: none; }
 .rj-judge .rj-page-review .rj-grid:not([data-device="phone"]) { grid-template-rows: repeat(var(--rows), var(--rh, 56px)); }
 .rj-page-review .rj-tile-body { overflow: auto; }
 .rj-next { position: sticky; bottom: 0; z-index: 15; margin-top: auto; padding: 8px 0; display: flex; justify-content: flex-end; background: linear-gradient(to bottom, transparent, var(--bg) 30%); }

@@ -199,6 +199,7 @@
       nextFocus = null;
       const caret = active && "selectionStart" in active && active.tagName !== "BUTTON" ? [active.selectionStart, active.selectionEnd] : null;
       const y = window.scrollY;
+      const inner = [...rootEl.querySelectorAll(".rj-tile[data-ref] > .rj-tile-body")].map((b) => [b.parentNode.dataset.ref, b.scrollTop]).filter((x) => x[1]);
       const picture = rootEl.querySelector(".rj-img"); // kept, so the map does not blink at every tap
       const c = ctx();
       const draw = J.pages[page];
@@ -212,6 +213,8 @@
       const fresh = rootEl.querySelector(".rj-img");
       if (picture && fresh && picture.src === fresh.src) fresh.replaceWith(picture);
       if (J.afterRender) J.afterRender(rootEl, c);
+      // a list that scrolls inside its tile keeps its place across a redraw
+      inner.forEach(([ref, top]) => { const t = [...rootEl.querySelectorAll(".rj-tile[data-ref]")].find((n) => n.dataset.ref === ref); if (t) t.firstElementChild.scrollTop = top; });
       let found = null;
       if (key) {
         found = [...rootEl.querySelectorAll("[data-a],[data-in]")].find((n) => focusKey(n) === key && !n.disabled);

@@ -90,14 +90,14 @@ def repair_review(layouts: dict) -> dict:
         return layouts
     fixed = {}
     for device, arrangement in review.items():
-        if not isinstance(arrangement, list):
+        if not isinstance(arrangement, list) or device not in tiles.REVIEW_ROWS:
             return layouts  # malformed: the check says so
         kept = [t for t in arrangement if not (isinstance(t, dict) and t.get("ref") == "f:rv_sign")]
         low = any(
             isinstance(t, dict)
             and isinstance(t.get("y"), int)
             and isinstance(t.get("h"), int)
-            and t["y"] + t["h"] > tiles.REVIEW_ROWS.get(device, 0)
+            and t["y"] + t["h"] > tiles.REVIEW_ROWS[device]
             for t in kept
         )
         if low:

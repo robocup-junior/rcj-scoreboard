@@ -104,3 +104,9 @@ def test_the_template_sample_fits_one_screen_and_a_bigger_map_scrolls_inside_the
     body.evaluate("e => { e.scrollTop = e.scrollHeight; }")
     expect(body).not_to_have_attribute("data-more", "")
     assert page.evaluate("scrollY") == 0
+
+    # a tap redraws the page; the list keeps its place
+    before = body.evaluate("e => e.scrollTop")
+    body.evaluate("e => e.querySelectorAll('.rj-grp h3 .rj-btn')[2].click()")
+    expect(page.get_by_role("button", name="✓ Done")).to_have_count(1)
+    assert body.evaluate("e => e.scrollTop") == before
