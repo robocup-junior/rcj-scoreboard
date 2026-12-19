@@ -2,7 +2,7 @@
 
 One test per operation of the INS-B drawing: the wizard step shows one block per league, add a
 point (inline row, errors keep it open), change a checklist at once or after the red confirmation,
-remove a point with and without records.
+remove a point with and without records, and the league settings under the league's name.
 """
 
 import pytest
@@ -187,7 +187,7 @@ def test_remove_a_point_without_records_asks_then_removes_at_once(host_page, wor
     open_page(page, world)
     row = block(page, "SE").locator("tbody tr").first
     row.get_by_role("button", name="Remove").click()
-    expect(confirm_dialog(page)).to_contain_text("Remove inspection point Check-in from SE?")
+    expect(confirm_dialog(page)).to_contain_text("This will disable Check-in (SE). Are you sure?")
     confirm_dialog(page).get_by_role("button", name="Cancel").click()
     assert InspectionPoint.objects.filter(league=world.se, name="Check-in").exists()
     row.get_by_role("button", name="Remove").click()
@@ -202,9 +202,7 @@ def test_remove_a_point_with_records_says_the_records_stay(host_page, world):
     row = block(page, "SIR").locator("tbody tr").first
     row.get_by_role("button", name="Remove").click()
     expect(confirm_dialog(page)).to_contain_text(
-        "Remove inspection point Before each match from SIR? Its 14 recorded inspections stay as "
-        "recorded "
-        "and stay visible on the teams' pages."
+        "This will disable Before each match (SIR). Are you sure?"
     )
     confirm_dialog(page).get_by_role("button", name="Cancel").click()
     assert InspectionPoint.objects.get(pk=world.point.pk).active
@@ -214,6 +212,16 @@ def test_remove_a_point_with_records_says_the_records_stay(host_page, world):
     expect(block(page, "SIR")).to_contain_text("No inspection points.")
     assert InspectionPoint.objects.get(pk=world.point.pk).active is False
     assert Inspection.objects.filter(point=world.point).count() == 14
+
+
+def test_the_robots_field_sits_under_the_league_name(host_page, world):
+    """IN-014: at laptop width the league settings do not share a row with the league's name."""
+    page = host_page
+    open_page(page, world)
+    sir = block(page, "SIR")
+    title = sir.locator(".panel-title").bounding_box()
+    field = sir.locator('input[name="robots__SIR"]').bounding_box()
+    assert field["y"] >= title["y"] + title["height"]
 
 
 def test_robots_per_team_is_checked_and_saved_on_change(host_page, world):

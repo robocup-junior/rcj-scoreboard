@@ -137,3 +137,38 @@ def test_the_menu_is_the_standard_pick_list_choosing_one(host_client, tournament
     assert 'value=""' not in menu and "Apply" not in menu
     field = page[page.rindex("data-pl-popover", 0, page.index(f'id="{list_id}"')) :]
     assert "data-pl-no-submit" not in field[: field.index(">")]
+
+
+@pytest.mark.parametrize("action", ["set_checklist", "add_point"])
+def test_another_sports_checklist_is_saved_only_after_the_host_confirms(
+    host_client, tournament, action
+):
+    """IN-046: the menu offers every sport's checklists; picking another sport's asks first,
+    for an existing point and for a new one."""
+    sir = LeagueFactory(
+        tournament=tournament, abbrev="SIR", name="Soccer Infrared", league_type="soccer"
+    )
+    infrared = seed_checklist(tournament, "infrared", "Soccer Infrared checklist")
+    line = seed_checklist(tournament, "rescue_line", "Line rules")
+    LeagueInspectionFactory(league=sir, mode=None)
+    point = InspectionPointFactory(league=sir, checklist=infrared, name="Check-in")
+    url = reverse("inspection:setup", kwargs={"slug": tournament.slug})
+    data = {"action": action, "league": "SIR", "checklist": str(line.pk)}
+    if action == "set_checklist":
+        data["point"] = str(point.pk)
+    else:
+        data.update(name="After repairs", moment="once")
+
+    asked = host_client.post(url, data)
+
+    assert asked.status_code == 200
+    point.refresh_from_db()
+    assert point.checklist == infrared
+    assert not sir.inspection_points.filter(name="After repairs").exists()
+
+    assert host_client.post(url, {**data, "confirm": "1"}).status_code == 302
+    if action == "set_checklist":
+        point.refresh_from_db()
+        assert point.checklist == line
+    else:
+        assert sir.inspection_points.get(name="After repairs").checklist == line

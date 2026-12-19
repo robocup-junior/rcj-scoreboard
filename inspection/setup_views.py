@@ -6,7 +6,8 @@ page. Each league is one block: "Robots per team", "Missing inspection", then it
 When, Checklist, actions) and "+ Add inspection point". Changes to the points are commands, each
 its own POST that comes back to the league's block; the league's two settings save themselves
 on change (one small form per league, no Save button).
-A change that touches recorded inspections asks first, in a red box.
+A change that touches recorded inspections asks first, in a red box, and so does picking another
+sport's checklist for a point (the add row asks the same in place).
 """
 
 from django.contrib import messages
@@ -230,18 +231,18 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
         name = request.POST.get("name", "")
         moment = request.POST.get("moment", "")
         checklist = request.POST.get("checklist", "")
+        add = {"abbrev": league.abbrev, "name": name, "moment": moment, "checklist": checklist}
+        if not request.POST.get("confirm"):
+            chosen = ChecklistTemplate.objects.filter(
+                pk=parse_pk(checklist) or 0, tournament=self.tournament, archived=False
+            ).first()
+            warning = points.sport_warning(league, chosen)
+            if warning:  # another sport's checklist: the add row asks first
+                return self._render(add={**add, "warning": warning})
         try:
             point = points.add_point(league, name=name, moment=moment, checklist_id=checklist)
         except points.PointError as exc:
-            return self._render(
-                add={
-                    "abbrev": league.abbrev,
-                    "name": name,
-                    "moment": moment,
-                    "checklist": checklist,
-                    "error": str(exc),
-                }
-            )
+            return self._render(add={**add, "error": str(exc)})
         self._warn_pregame(request, league, point)
         messages.success(request, f"Added {point.name} to {league.abbrev}.")
         return self._back(league)
@@ -269,13 +270,15 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
         if point.checklist_id == new.pk:
             return self._back(league)
         records = points.records_of(point)
-        if records and not request.POST.get("confirm"):
+        warning = points.sport_warning(league, new)
+        if (records or warning) and not request.POST.get("confirm"):
             return self._render(
                 confirm={
                     "kind": "change",
                     "abbrev": league.abbrev,
                     "point": point,
                     "records": records,
+                    "warning": warning,
                     "old": points.checklist_label(point.checklist) if point.checklist else "",
                     "new": new.name,
                     "checklist": new.pk,

@@ -336,20 +336,6 @@ def test_a_junk_checklist_or_point_id_is_a_400_not_a_500(host_client, tournament
     assert bad_point.status_code == 400
 
 
-def _add_point(client, tournament, league, checklist, **extra):
-    return client.post(
-        url("inspection:setup", tournament),
-        {
-            "action": "add_point",
-            "league": league.abbrev,
-            "name": "Check-in",
-            "moment": "once",
-            "checklist": checklist.pk,
-            **extra,
-        },
-    )
-
-
 def test_the_setup_menus_offer_every_sports_checklists_the_leagues_sport_first(
     host_client, tournament, soccer, rescue
 ):
@@ -367,24 +353,3 @@ def test_the_setup_menus_offer_every_sports_checklists_the_leagues_sport_first(
     assert menu("RL") == [("Rescue", ["Rescue rules"]), ("Soccer", soccer_lists)]
     html = page.content.decode()
     assert '<span class="pl-title">Rescue</span>' in html
-
-
-def test_a_point_takes_another_sports_checklist_on_add_and_change(
-    host_client, tournament, soccer, rescue
-):
-    soccer_list = ChecklistTemplateFactory(tournament=tournament, sport="soccer")
-    rescue_list = ChecklistTemplateFactory(tournament=tournament, sport="rescue")
-    assert _add_point(host_client, tournament, rescue, soccer_list).status_code == 302
-    point = InspectionPoint.objects.get(league=rescue)
-    assert point.checklist == soccer_list
-    host_client.post(
-        url("inspection:setup", tournament),
-        {
-            "action": "set_checklist",
-            "league": rescue.abbrev,
-            "point": point.pk,
-            "checklist": rescue_list.pk,
-        },
-    )
-    point.refresh_from_db()
-    assert point.checklist == rescue_list
