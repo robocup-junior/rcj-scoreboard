@@ -442,6 +442,12 @@ class VolunteerForm(
             choices = list(self.fields[name].choices)
             if choices and choices[0][0] == "":
                 self.fields[name].choices = [("", "Not given"), *choices[1:]]
+        # A page opened before T-shirts were enabled posts no size. Only an explicit
+        # "Not given" (an empty value) should clear the stored size.
+        if not tournament.tshirts_enabled or (
+            self.is_bound and self.add_prefix("tshirt_size") not in self.data
+        ):
+            del self.fields["tshirt_size"]
         self.fields["experience"].queryset = tournament.volunteer_events.all()
         self.add_availability_fields(tournament, self.instance)
         self.add_qualification_fields(tournament, self.instance)
