@@ -159,14 +159,10 @@ EXCEPTIONS: dict[str, Rule] = {
         "volunteers and the take-back rule are tested in test_volunteer_peers.py",
     ),
     "tournament:volunteer_form": Rule(
-        lambda c, w: (
-            (w.tournament.is_public and not w.tournament.is_archived)
-            or c.referee_linked
-            or bool(c.roles)
-        ),
-        "the tournament is public and not archived, or the caller already is its referee or "
-        "holds a role (an approved volunteer keeps their application page when requests are "
-        'closed); else a 404 "closed" page for all signed in',
+        lambda c, w: (w.tournament.is_public and not w.tournament.is_archived) or c.referee_linked,
+        "the tournament is public and not archived, or the caller already is its referee; else a "
+        '404 "closed" page for all signed in, approved volunteers too (M01, #630; '
+        "test_volunteer_form.py)",
         denied=Outcome.NOT_FOUND,
     ),
     "tournament:person_edit": Rule(

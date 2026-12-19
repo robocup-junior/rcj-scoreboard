@@ -574,6 +574,8 @@ def _root_rule(route) -> str | None:
         return R_DJANGO_ADMIN
     if route.pattern.startswith("^media/"):
         return R_DEBUG_MEDIA
+    if route.pattern == "favicon.ico":  # unnamed: a redirect to the static icon
+        return R_NONE
     return ROOT.get(route.name)
 
 
