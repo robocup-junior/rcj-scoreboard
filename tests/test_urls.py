@@ -1,4 +1,5 @@
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.templatetags.static import static as static_url
 from django.urls import URLResolver, get_resolver
 
 from core import mixins
@@ -10,6 +11,12 @@ from documents.portal import TeamPortalMixin
 from documents.review import _ReviewerOrHostRequiredMixin, _ReviewerRequiredMixin
 from interviews.score_views import _ScoreMixin
 from soccer.views.match_edit import MatchEditAccessMixin
+
+
+def test_root_favicon_redirects_to_the_static_icon(client):
+    response = client.get("/favicon.ico")
+    assert response.status_code == 302
+    assert response.url == static_url("favicon.ico")
 
 
 def test_root_mounts_and_namespaces_registered():
@@ -499,6 +506,7 @@ EXPECTED_GATES = {
         "core:organizer_request_list",
         "core:organizer_request_review",
         "core:sport_order",
+        "core:whats_new",
     },
     "LoginRequiredVisibleMixin": {
         "tournament:sidebar_pin",
