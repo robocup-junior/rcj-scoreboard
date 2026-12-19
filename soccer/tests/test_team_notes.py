@@ -188,3 +188,11 @@ def test_cannot_link_checks_the_next_referee_will_not_see(
     assert response.status_code == 409
     assert response.context["drafts"][0]["decision"] == str(condition.pk)
     assert not result.note_reviews.exists()
+
+
+def test_the_marked_teams_note_starts_from_the_comment(host_client, stage):
+    match = report_match(
+        MatchFactory(stage=stage), 1, 0, comment="Loose bumper", comment_about_away=True
+    )
+    home, away = host_client.get(match_url("match_note_review", match)).context["decisions"]
+    assert (home.initial, away.initial) == ({}, {"note": "Loose bumper"})

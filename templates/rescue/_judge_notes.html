@@ -1,0 +1,20 @@
+{% comment %}
+  The committee's confirmed notes about the run's team (rescue.team_notes.judge_notes).
+  can_correct links each note to its review.
+{% endcomment %}
+{% if judge_notes %}
+  <section class="panel mb-3">
+    <div class="panel-head"><h2 class="panel-title">Team notes for judges</h2></div>
+    <div class="panel-body">
+      {% for review in judge_notes %}
+        <div class="text-break">
+          <strong>From run {{ review.run.reference }}</strong>
+          {% if can_correct %}
+            <a class="ms-2 small" href="{% url 'rescue:stage_run_note_review' slug=tournament.slug abbrev=review.run.stage.league.abbrev pk=review.run.stage_id run_pk=review.run_id %}">Edit note</a>
+          {% endif %}
+          <p class="mb-2">{{ review.note|linebreaksbr }}</p>
+        </div>
+      {% endfor %}
+    </div>
+  </section>
+{% endif %}

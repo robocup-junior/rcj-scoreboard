@@ -53,6 +53,7 @@ from soccer.schedule import warnings as registry
 from soccer.services.match_reopen import reopen_match
 from soccer.services.match_writes import (
     cleared_payload,
+    comment_marks,
     commit_match_result_cas,
     completion_payload,
     confirmation_audit,
@@ -80,6 +81,7 @@ def _raw_user_submission(post):
         "home_points": post.get("home_points", "") or None,
         "away_points": post.get("away_points", "") or None,
         "comment": post.get("comment", ""),
+        "comment_teams": post.getlist("comment_teams"),
     }
 
 
@@ -402,11 +404,18 @@ class MatchEditView(MatchEditAccessMixin, View):
                 away,
                 comment,
                 user,
+                comment_teams=cleaned.get("comment_teams", ()),
                 home_points=cleaned.get("home_points"),
                 away_points=cleaned.get("away_points"),
                 device_submitted_at=device_submitted_at,
             )
-        payload = cleared_payload(status, home_goals=home, away_goals=away, comment=comment)
+        payload = cleared_payload(
+            status,
+            home_goals=home,
+            away_goals=away,
+            comment=comment,
+            **comment_marks(match, comment, cleaned.get("comment_teams", ())),
+        )
         if status == Match.Status.FORFEITED:
             win = match.stage.league.scoring().points_win
             home_forfeits = cleaned["forfeit_side"] == "home"

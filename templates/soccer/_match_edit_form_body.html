@@ -21,7 +21,15 @@
 <div class="mt-3">
   <label for="id_comment" class="form-label fw-semibold">Comment</label>
   {{ form.comment }}
-  <div class="form-text">Name the team if the next referees need to know. The soccer committee reviews comments before sharing a note.</div>
+  {% if form.comment_teams.field.choices %}
+    <div class="mt-2" data-comment-teams>
+      <span class="me-2">{{ form.comment_teams.label }}:</span>
+      {% for choice in form.comment_teams %}
+        <div class="form-check form-check-inline">{{ choice.tag }}<label class="form-check-label" for="{{ choice.id_for_label }}">{{ choice.choice_label }}</label></div>
+      {% endfor %}
+    </div>
+  {% endif %}
+  <div class="form-text">Tick the team it is about if the next referees need to know. The soccer committee reviews comments before sharing a note.</div>
   {% if form.comment.errors %}<div class="invalid-feedback d-block">{{ form.comment.errors.0 }}</div>{% endif %}
 </div>
 

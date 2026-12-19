@@ -124,6 +124,8 @@ class _Submission:
     actual_modules: dict
     # Optional device clock; not part of the request hash, so a retry with another clock replays.
     device_submitted_at: datetime.datetime | None = None
+    # Optional ids of the teams the comment is about (#141); not part of the request hash either.
+    comment_teams: tuple = ()
 
     @classmethod
     def parse(cls, body):
@@ -139,6 +141,13 @@ class _Submission:
             if value is not None and not isinstance(value, bool):
                 errors[f"{side}_confirmed"] = ["must be a boolean"]
             confirmed[side] = value is True
+        teams = body.get("comment_teams")
+        if teams is None:
+            teams = []
+        elif not isinstance(teams, list) or any(
+            isinstance(pk, bool) or not isinstance(pk, int) for pk in teams
+        ):
+            errors["comment_teams"] = ["must be a list of ids"]
         present = "actual_modules" in body
         modules = (
             parse_actual_modules(body["actual_modules"]) if present else {"home": [], "away": []}
@@ -156,6 +165,7 @@ class _Submission:
             actual_modules_present=present,
             actual_modules=modules,
             device_submitted_at=parse_device_time(body.get("device_submitted_at")),
+            comment_teams=tuple(teams),
         ), errors
 
     @property
@@ -253,6 +263,7 @@ def _match_payload(match):
         clearance = clearances.get((match.pk, side))
         mode = mode or (clearance.mode if clearance else None)
         payload[f"{side}_team"] = team.name if team else None
+        payload[f"{side}_team_id"] = team.pk if team else None
         payload[f"{side}_team_notes"] = [note for pk, note in notes if team and pk == team.pk]
         payload[f"{side}_module_macs"] = _team_module_macs(team) if team else []
         payload[f"{side}_inspection_status"] = clearance.status if clearance else "missing"
@@ -409,6 +420,7 @@ class MatchResultAPIView(View):
             sub.away,
             sub.comment,
             token.created_by,
+            comment_teams=sub.comment_teams,
             home_confirmed=sub.home_confirmed,
             away_confirmed=sub.away_confirmed,
             device_submitted_at=sub.device_submitted_at,

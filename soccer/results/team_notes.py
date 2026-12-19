@@ -3,7 +3,6 @@
 from django.db.models import Exists, F, OuterRef, Q
 from django.db.models.functions import Trim
 
-from soccer.inspection_gate import KIND
 from soccer.models import Match, MatchNoteReview
 
 
@@ -68,25 +67,3 @@ def referee_notes(match):
         .select_related("team", "match")
         .order_by("team__name", "-reviewed_at")
     )
-
-
-def next_conditions(teams):
-    """Offer exactly the open checks the next match's referee can confirm."""
-    upcoming = KIND.next_occasions(teams)
-    next_ids = {team_id: KIND.pk(occasion.key) for team_id, occasion in upcoming.items()}
-    matches = Match.objects.filter(pk__in=next_ids.values()).select_related(
-        "stage__league__tournament", "home_team", "away_team"
-    )
-    choices = {}
-    for match_id, blocks in KIND.blocks(matches).items():
-        for block in blocks:
-            team_id = block.team.pk
-            if next_ids.get(team_id) != match_id:
-                continue
-            choices[team_id] = [
-                (str(c.pk), f"Robot {robot.number} · {c.text}")
-                for robot in block.cant_play
-                for c in robot.open_conditions
-                if not c.is_met
-            ]
-    return choices

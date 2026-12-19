@@ -414,6 +414,7 @@ CAPABILITIES = {
     "rescue:stage_ranking": CapabilityRule(Cap.RANKING_VIEW, "league"),
     "rescue:stage_ranking_print": CapabilityRule(Cap.RANKING_VIEW, "league"),
     "rescue:stage_run_edit": CapabilityRule(Cap.RESULTS_ENTER, "league"),
+    "rescue:stage_run_note_review": CapabilityRule(Cap.RESULTS_CORRECT, "league"),
     "rescue:stage_technical_challenge": CapabilityRule(Cap.RESULTS_ENTER, "league"),
     "rescue:stage_map_save_as": CapabilityRule(Cap.TOURNAMENT_MAPS_COPY, "league"),
     "rescue:stage_maps_pdf": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
