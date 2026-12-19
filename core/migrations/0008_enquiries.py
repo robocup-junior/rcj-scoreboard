@@ -4,6 +4,16 @@ import django.db.models.deletion
 from django.conf import settings
 from django.db import migrations, models
 
+from ._delete_actions import set_delete_actions
+
+
+def install_delete_actions(apps, editor):
+    set_delete_actions(apps, editor, {
+        "Enquiry": ("asker", "assignee", "person", "tournament"),
+        "EnquiryMailbox": ("tournament",),
+        "EnquiryMessage": ("author", "enquiry", "outbound"),
+    })
+
 
 class Migration(migrations.Migration):
 
@@ -84,4 +94,5 @@ class Migration(migrations.Migration):
             model_name='enquiry',
             index=models.Index(fields=['tournament', 'status'], name='core_enquir_tournam_99487a_idx'),
         ),
+        migrations.RunPython(install_delete_actions, migrations.RunPython.noop),
     ]
