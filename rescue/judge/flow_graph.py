@@ -221,7 +221,7 @@ def kind_text(settings: dict) -> str:
         return "Score action" if is_score(settings) else "Screen action"
     text = NODE_KIND.get(base, "")
     if base == "src":
-        key = settings.get("key", "")
+        key = str(settings.get("key", ""))
         text += (
             " · block answer"
             if key == "answer"

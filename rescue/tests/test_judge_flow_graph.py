@@ -135,3 +135,19 @@ def test_a_garbled_graph_is_a_400_and_stores_nothing(client):
         content_type="application/x-www-form-urlencoded",
     )
     assert answer.status_code == 400
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [{"type": "src", "key": 5}, {"type": "src", "key": [1]}, {"type": ["x"]}, {"type": 7}],
+)
+def test_a_node_with_odd_values_is_answered_never_a_server_error(client, settings):
+    stage = _run_stage()
+    opened(client, stage)
+    graph = _graph(_node("n1", **settings))
+    answer = client.post(
+        stage_url(DATA, stage),
+        urlencode({"action": "check", "flow": "run", "graph": json.dumps(graph), "payload": "{}"}),
+        content_type="application/x-www-form-urlencoded",
+    )
+    assert answer.status_code in (200, 400)
