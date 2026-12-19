@@ -211,7 +211,15 @@ class TestArchiveAuditLog:
             assert entry.actor == actor
             assert entry.content_type == ContentType.objects.get_for_model(Tournament)
             assert entry.object_pk == str(tournament.pk)
-            assert set(entry.changes_dict) == {"is_archived", "archived_at"}
+        # Archiving also records the policy it ran under (deletion is off here); unarchiving
+        # leaves that record alone.
+        assert set(archived.changes_dict) == {
+            "is_archived",
+            "archived_at",
+            "archived_without_deletion",
+        }
+        assert archived.changes_dict["archived_without_deletion"] == ["False", "True"]
+        assert set(unarchived.changes_dict) == {"is_archived", "archived_at"}
         assert archived.changes_dict["is_archived"] == ["False", "True"]
         assert unarchived.changes_dict["is_archived"] == ["True", "False"]
         old, new = archived.changes_dict["archived_at"]
