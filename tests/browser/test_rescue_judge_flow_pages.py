@@ -328,3 +328,21 @@ def test_a_blue_tile_has_one_visits_stepper_driven_by_the_tile_group(page, judge
     page.keyboard.press("Escape")
     tile(page, "PHI victim").click()
     expect(page.get_by_role("dialog").get_by_text("Blue tile visits")).to_have_count(0)
+
+
+def test_a_tile_with_two_rows_of_the_input_keeps_a_stepper_for_the_row_the_block_does_not_edit(
+    page, judged
+):
+    from rescue.tests.maze_map_editor_helpers import maze_document
+
+    maze_world(judged)
+    judged.map.definition = maze_document(
+        size=(3, 1, 1), placed=[("blue", 1, 0, 0), ("blue", 1, 0, 0, "north")]
+    )
+    judged.map.save()
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    tile(page, "Blue tile").first.click()
+    dialog = page.get_by_role("dialog")
+    # the block edits one row; the other row keeps the list's own stepper
+    expect(dialog.get_by_role("button", name=re.compile("^One more"))).to_have_count(2)

@@ -579,3 +579,24 @@ def test_a_control_whose_block_is_in_no_group_adds_to_the_run_flow_without_repla
     added = next(n for n in run["nodes"] if n["type"] == "act" and n["do"] == "add")
     assert (added["tgt"], added["scope"], added["n"]) == ("i:in_exit", "run", 5)
     assert added["y"] > max(n["y"] for n in run["nodes"] if n["id"].startswith("r"))
+
+
+def test_a_mirror_of_a_rule_in_a_questions_old_format_is_no_rule_when_a_screen_is_upgraded():
+    controls = starter(LINE)["controls"] | {
+        "reached": {
+            "label": "Checkpoint reached",
+            "kind": "yesno",
+            "per": "round",
+            "when": [
+                {"is": True, "do": [{"op": "advance"}]},
+                {
+                    "is": False,
+                    "mirror": True,  # written from a score rule: the flows already have it
+                    "do": [{"op": "add", "input": "in_stretches", "field": "lop", "n": 1}],
+                },
+            ],
+        }
+    }
+    layout = screen.read(v2_line(), controls)
+    acts = [n["do"] for n in layout["flows"]["sc_stretch"]["nodes"] if n["type"] == "act"]
+    assert acts == ["advance"]

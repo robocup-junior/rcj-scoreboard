@@ -86,7 +86,7 @@
     const items = sum.rows.map(({ chip, row }) => {
       const st = M.rowState(b, s, row);
       const f = { ...M.rowFields(b, row) };
-      f.numbers = f.numbers.filter((n) => !claimed.has(`${row.input}.${n.key}`));
+      f.numbers = f.numbers.filter((n) => !claimed.has(`${row.id}.${n.key}`));
       if (f.kind === "list" && !f.tick && !f.numbers.length) return "";
       const same = sum.rows.filter((o) => o.chip === chip).length;
       const title = rowTitle(ctx, chip, row, same);

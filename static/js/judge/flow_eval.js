@@ -470,12 +470,14 @@
     return ruleEffects(bb, s, key, tile, o);
   }
 
-  // The "input.field" entries the blocks shown for the open tile `key` fill: the tile's list leaves those numbers to them.
+  // The "row id.field" entries the blocks shown for the open tile `key` edit (the one row each resolves to): the
+  // tile's list leaves those numbers to the blocks and keeps its own stepper for every other row.
   function tileFields(b, s, key) {
     const out = new Set();
     tileGroups(b, s, key).forEach((t) => t.blocks.forEach((id) => {
-      const link = (M().block(b, id) || {}).link;
-      if (link && link.input && link.field) out.add(`${link.input}.${link.field}`);
+      const el = M().block(b, id);
+      const path = el && el.link && el.link.field ? M().elementPath(b, el, { id: key, tile: true }) : null;
+      if (path) out.add(`${path[2]}.${path[3]}`);
     }));
     return out;
   }

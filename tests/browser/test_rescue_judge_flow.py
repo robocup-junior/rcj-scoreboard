@@ -31,6 +31,11 @@ def designer(db, context, live_server, page):
     return page
 
 
+def PREVIEW(response):
+    """The designer's preview request: the page asks the server about the draft after each change."""
+    return response.request.method == "POST" and response.url.rstrip("/").endswith("data")
+
+
 def api(page, expression):
     return page.evaluate(f"() => {{ const a = window.RCJDesigner.App.api; return {expression}; }}")
 
@@ -100,7 +105,9 @@ def test_a_port_dragged_onto_a_port_makes_a_link_and_its_x_deletes_it(designer):
     page = designer
     panel = flow_tab(page)
     add_node(panel, "Source", "+ Clock running")
-    add_node(panel, "Logic", "+ is / is not")
+    with page.expect_response(PREVIEW) as preview:
+        add_node(panel, "Logic", "+ is / is not")
+    preview.value.finished()  # the answer redraws the tab: measure after it
     before = links(page)
 
     panel.locator(".fw-canvas").evaluate(
@@ -257,11 +264,16 @@ def test_a_new_score_action_gets_a_random_id_and_deleting_it_names_the_stages_it
     designer,
 ):
     page = designer
-    api(page, "(a.data().shared_with = ['Line Entry', 'Line Final'], 0)")
     panel = flow_tab(page)
     pick_flow(panel, "Group · Stretch")
-    add_node(panel, "Score action", "+ Add N")
+    with page.expect_response(PREVIEW) as preview:
+        add_node(panel, "Score action", "+ Add N")
+    preview.value.finished()  # the answer replaces the page's data: set the other stages after it
     node_id = api(page, "a.doc().flows.sc_stretch.nodes.at(-1).id")
+    api(
+        page,
+        f"(a.data().shared_with = ['Line Entry', 'Line Final'], a.select(null), a.select({{t: 'node', id: 'sc_stretch:{node_id}'}}), 0)",
+    )
     assert re.fullmatch(r"s[0-9a-z]{6}", node_id)
     expect(panel.locator(".fw-insp .jd-shared")).to_have_text(
         "Shared with: Line Entry, Line Final. Changing this changes it for them too."
@@ -271,6 +283,7 @@ def test_a_new_score_action_gets_a_random_id_and_deleting_it_names_the_stages_it
     dialog = page.locator(".rcj-dialog")
     expect(dialog).to_contain_text("Removes this score action from Line Entry, Line Final too.")
     dialog.get_by_role("button", name="Cancel").click()
+    expect(dialog).to_have_count(0)
     assert api(page, "a.doc().flows.sc_stretch.nodes.length") == count  # cancelling keeps the node
     panel.get_by_role("button", name="Delete node").click()
     dialog.get_by_role("button", name="Delete the score action").click()

@@ -172,7 +172,11 @@ def _control_flows(groups: list[dict], blocks: list[dict], controls: dict) -> di
     group_of = {m: g["id"] for g in groups for m in g["members"]}
     flows: dict[str, _Flow] = {}
     for cid, control in controls.items():
-        rules = [r for r in control.get("when") or [] if isinstance(r, dict) and r.get("do")]
+        rules = [
+            r
+            for r in control.get("when") or []
+            if isinstance(r, dict) and r.get("do") and not r.get("mirror")  # a mirror is no rule
+        ]
         block = next(
             (
                 b

@@ -680,29 +680,48 @@ def test_a_stage_that_takes_a_bundled_template_and_saves_it_unchanged_makes_no_n
     assert screen.for_stage(stage).template.name == rule_set_name
 
 
-def test_the_preview_shows_the_rules_the_rule_set_will_hold_and_notes_rules_this_screen_did_not_make(
+def test_the_preview_shows_the_rules_the_rule_set_will_hold_and_notes_rules_only_other_stages_own(
     client,
 ):
     stage = _run_stage()
-    share_rule_set(stage)
+    other = share_rule_set(stage)
+    opened(client, other)
     body = save_body(opened(client, stage))
     flow_node(body, "n5")["n"] = 4
     preview = post_json(client, stage, {**body, "action": "preview"}).json()
     assert {r["value"] for r in preview["bundle"]["score_rules"]} == {4}  # not 3 and 4
-    assert preview["shared_with"] and not [
-        c for c in preview["checks"] if "Another stage" in c["text"]
-    ]
+    assert preview["shared_with"]
+    assert not [c for c in preview["checks"] if "Another stage" in c["text"]]
 
-    rules = rule_set_for(stage)
+    rules = rule_set_for(stage)  # a rule older than the flows: nobody's screen owns it, no Note
     layout = rules.effective_layout()
     layout["score_rules"] += [
         {"id": "old1", "if": {"all": []}, "op": "add", "input": "in_exit", "n": 1, "scope": "run"}
     ]
     rules.layout = layout
     rules.save()
-    preview = post_json(
-        client, stage, {**save_body(opened(client, stage)), "action": "preview"}
-    ).json()
+    body = save_body(opened(client, stage))
+    preview = post_json(client, stage, {**body, "action": "preview"}).json()
+    assert not [c for c in preview["checks"] if "Another stage" in c["text"]]
+
+    # an action only the other stage's screen has (this one was opened before it was added)
+    mine = save_body(opened(client, stage))
+    theirs = RescueJudgeScreen.objects.get(stage=other)
+    add_score_action({"layout": theirs.layout}, "s9", 1)
+    theirs.save()
+    layout["score_rules"] += [
+        {
+            "id": "sc_stretch.s9",
+            "if": {"all": []},
+            "op": "add",
+            "input": "in_exit",
+            "n": 1,
+            "scope": "run",
+        }
+    ]
+    rules.layout = layout
+    rules.save()
+    preview = post_json(client, stage, {**mine, "action": "preview"}).json()
     assert [c["text"] for c in preview["checks"] if "Another stage" in c["text"]] == [
         "Another stage on these rules adds 1 score action; they apply to this stage too."
     ]
@@ -765,3 +784,146 @@ def test_a_template_whose_score_actions_the_rules_refuse_leaves_the_old_rules_an
     assert "not changed" in messages(resp) or "were not changed" in "".join(
         str(m) for m in resp.context["messages"]
     )
+
+
+def test_a_stage_that_joined_later_does_not_put_its_templates_values_back(client, monkeypatch):
+    from rescue.judge import flow_share
+
+    stage = _run_stage()
+    body = save_body(opened(client, stage))
+    flow_node(body, "n5")["n"] = 2
+    post_json(client, stage, body)
+
+    late = share_rule_set(stage)  # joins after: its screen is made from the template ...
+    row = RescueJudgeScreen.objects.filter(stage=late).first()
+    assert row is None
+    opened(client, late)
+    assert (
+        sibling_node(late, "n5")["n"] == 2
+    )  # ... and takes what the stages sharing the rules agreed on
+
+    with (
+        monkeypatch.context() as m
+    ):  # even a screen that still says 3 changes nothing by being saved
+        m.setattr(flow_share, "adopt_shared", lambda *a, **k: None)
+        third = share_rule_set(stage)
+        fresh = screen.for_stage(third)
+    assert (
+        next(n for n in fresh.layout["flows"]["sc_stretch"]["nodes"] if n["id"] == "n5")["n"] == 3
+    )
+    moved = save_body(opened(client, third))
+    tile(moved, "f:sc_clock", "phone").update(w=6)  # a block moved, nothing about scores
+    assert post_json(client, third, moved).json()["scores_changed"] is False
+    assert {v for k, o, v in rule_values(stage)} == {2}
+    assert sibling_node(stage, "n5")["n"] == 2 and sibling_node(late, "n5")["n"] == 2
+
+
+def add_question(body, block_id="ask1", kind="yesno", link=None):
+    body["layout"]["blocks"].append(
+        {
+            "id": block_id,
+            "kind": kind,
+            "label": "Asked",
+            "enter": "buttons" if kind == "yesno" else "stepper",
+            "link": link if link is not None else {"control": block_id},
+            "origin": "stage",
+        }
+    )
+    if kind == "yesno":
+        body["controls"][block_id] = {"label": "Asked", "kind": "yesno", "per": "round"}
+
+
+def test_an_action_that_reads_a_yes_no_question_the_other_stage_lacks_brings_the_question_along(
+    client,
+):
+    stage = _run_stage()
+    other = share_rule_set(stage)
+    opened(client, other)
+    body = save_body(opened(client, stage))
+    add_question(body)
+    flow = body["layout"]["flows"]["sc_stretch"]
+    flow["nodes"] += [
+        {"id": "sq1", "type": "src", "x": 0, "y": 500, "key": "answer", "block": "ask1"},
+        {"id": "sq2", "type": "cond", "x": 235, "y": 500, "op": "is", "val": "yes"},
+        {
+            "id": "sq3",
+            "type": "act",
+            "x": 470,
+            "y": 500,
+            "do": "add",
+            "tgt": "b:in_stretches.lop",
+            "scope": "stretch",
+            "n": 1,
+        },
+    ]
+    flow["links"] += [{"from": "sq1", "to": "sq2"}, {"from": "sq2", "to": "sq3"}]
+    resp = post_json(client, stage, body)
+    assert resp.status_code == 200, resp.json()
+    theirs = RescueJudgeScreen.objects.get(stage=other).layout
+    block = next(b for b in theirs["blocks"] if b["id"] == "ask1")
+    assert block["origin"] == "stage" and block["link"] == {"control": "ask1"}
+    assert sibling_node(other, "sq3")["n"] == 1
+    assert compiled(other) == stored_rules(stage)
+
+
+def test_an_action_on_a_block_the_other_stage_lacks_is_not_copied_and_the_stage_is_told(client):
+    stage = _run_stage()
+    other = share_rule_set(stage)
+    opened(client, other)
+    body = save_body(opened(client, stage))
+    add_question(body, "cnt1", "counter", {"input": "in_stretches", "field": "lop"})
+    add_score_action(body, "sc1", 2)
+    next(n for n in body["layout"]["flows"]["sc_stretch"]["nodes"] if n["id"] == "sc1")["tgt"] = (
+        "b:cnt1"
+    )
+    preview = post_json(client, stage, {**body, "action": "preview"})
+    assert preview.status_code == 200, preview.json()
+    preview = preview.json()
+    assert any("lacks the block “Asked” this action uses" in c["text"] for c in preview["checks"])
+    answer = post_json(client, stage, body).json()
+    assert answer["notes"] and "not copied" in answer["notes"][0]
+    assert all(n["id"] != "sc1" for n in sibling_flow(other)["nodes"])
+
+
+def test_a_flow_that_would_get_too_big_is_not_written_through_and_the_rules_cap_stops_a_plan():
+    from rescue.judge import flow_share
+    from rescue.rules.layout import score_rules
+
+    src = {
+        "blocks": [],
+        "groups": [],
+        "flows": {
+            "sc_stretch": {
+                "nodes": [
+                    {
+                        "id": "a1",
+                        "type": "act",
+                        "x": 0,
+                        "y": 0,
+                        "do": "add",
+                        "tgt": None,
+                        "scope": "run",
+                        "n": 1,
+                    },
+                    {"id": "a2", "type": "cond", "x": 0, "y": 0, "op": "is", "val": "yes"},
+                ],
+                "links": [{"from": "a2", "to": "a1"}],
+            }
+        },
+    }
+    full = {
+        "blocks": [],
+        "groups": [],
+        "flows": {
+            "sc_stretch": {
+                "nodes": [
+                    {"id": f"x{i}", "type": "loop", "x": 0, "y": 0, "over": "once", "until": "sign"}
+                    for i in range(199)
+                ],
+                "links": [],
+            }
+        },
+    }
+    assert flow_share.transfer(src, full, "sc_stretch", "a1")[0] is None
+    assert flow_share.TooManyRules(3).count == 3
+    assert score_rules.MAX_RULES >= 1

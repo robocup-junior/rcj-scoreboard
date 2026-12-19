@@ -11,7 +11,7 @@ checked like any other layout."""
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from django.db import transaction
 from django.urls import reverse
@@ -95,6 +95,7 @@ class Draft:
     layout: dict  # a read screen
     controls: dict  # clean controls
     score_rules: list | None = None  # what the flows compile to; None: they do not (yet)
+    notes: list[str] = field(default_factory=list)  # what could not be written through to others
 
 
 def read_draft(stage, payload: dict, *, preview: bool = True) -> Draft:
@@ -123,15 +124,26 @@ def read_draft(stage, payload: dict, *, preview: bool = True) -> Draft:
     for c in layout["chips"]:
         if c["link"] and not screen.fits(None, c["link"], targets):
             raise Refused(f"The map chip “{c['label']}” cannot show that.")
-    rules = None
+    rules, notes = None, []
     if preview and (mine := _compile(layout, targets, strict=False)) is not None:
         rule_set = rule_set_for(stage)
         old = screen.read(screen.for_stage(stage).layout, stored)
         linked = screen.link(layout, targets)
-        rules = flow_share.plan(
-            stage, rule_set, old, linked, mine, stored, _old_rules(old, targets)
-        ).rules
-    return Draft(layout, controls, rules)
+        try:
+            result = flow_share.plan(
+                stage, rule_set, old, linked, mine, stored, _old_rules(old, targets)
+            )
+        except flow_share.TooManyRules as error:
+            raise Refused(_too_many(error.count)) from error
+        rules, notes = result.rules, result.notes
+    return Draft(layout, controls, rules, notes)
+
+
+def _too_many(count: int) -> str:
+    return (
+        f"With the other stages' score actions this rule set would have {count} score "
+        f"rules; at most {score_rules.MAX_RULES}. Remove some score actions."
+    )
 
 
 def _old_rules(old: dict, targets: screen.Targets) -> list[dict] | None:
@@ -202,6 +214,7 @@ class Saved:
     tokens: dict
     rules_changed: bool = False  # a rule version changed: every stage on the rule set is affected
     clock_changed: bool = False  # only this stage's runs change
+    notes: list[str] = field(default_factory=list)  # what could not be written through to others
 
 
 @transaction.atomic
@@ -209,6 +222,7 @@ def save(stage, payload: dict) -> Saved:
     """Store the draft: the screen on the stage, changed controls on the rule set. Raises
     :class:`Refused` (a save over a newer one is 409)."""
     rule_set = RescueRuleSet.objects.select_for_update().get(pk=rule_set_for(stage).pk)
+    flow_share.lock_screens(rule_set)  # then the stages' screens, by stage id
     row = RescueJudgeScreen.objects.select_for_update().get(pk=screen.for_stage(stage).pk)
     posted = payload.get("tokens") or {}
     if posted != tokens(row, rule_set):
@@ -224,27 +238,25 @@ def save(stage, payload: dict) -> Saved:
     ]
     if must:
         raise Refused(must[0]["text"] + " Fix it before saving.")
-    result = flow_share.plan(
-        stage,
-        rule_set,
-        screen.read(row.layout, stored),
-        layout,
-        _compile(layout, targets, strict=True),
-        stored,
-        _old_rules(screen.read(row.layout, stored), targets),
-    )
-    rules = result.rules
-    if len(rules) > score_rules.MAX_RULES:
-        raise Refused(
-            f"With the other stages' score actions this rule set would have {len(rules)} score "
-            f"rules; at most {score_rules.MAX_RULES}. Remove some score actions."
+    try:
+        result = flow_share.plan(
+            stage,
+            rule_set,
+            screen.read(row.layout, stored),
+            layout,
+            _compile(layout, targets, strict=True),
+            stored,
+            _old_rules(screen.read(row.layout, stored), targets),
         )
+    except flow_share.TooManyRules as error:
+        raise Refused(_too_many(error.count)) from error
+    rules = result.rules
     clock_changed = _clock_id(rule_set, row.layout) != _clock_id(rule_set, layout)
     controls = flow_rules.mirror_when(draft.controls, rules)
     rules_changed = False
-    if _rules_only(controls) != _rules_only(stored) or designer_state.bare_rules(
+    if _rules_only(controls) != _rules_only(stored) or flow_share.bare_rules(
         rules
-    ) != designer_state.bare_rules(rule_set.effective_layout().get("score_rules")):
+    ) != flow_share.bare_rules(rule_set.effective_layout().get("score_rules")):
         before = version_hash(rule_set.definition, rule_set.layout)
         rule_set.layout = layout_model.canonical(
             {**rule_set.effective_layout(), "controls": controls, "score_rules": rules}
@@ -261,6 +273,7 @@ def save(stage, payload: dict) -> Saved:
         tokens(row, rule_set),
         rules_changed,
         clock_changed,
+        result.notes,
     )
 
 
@@ -278,45 +291,51 @@ def _nodes(rule_set) -> dict:
 
 
 @transaction.atomic
-def sync_score_rules(stage, old: dict | None) -> tuple[bool, str]:
-    """Bring the rule set's score rules and the other stages' screens in line with the screen ``stage``
-    now stores (a template just replaced ``old``, the one it had), as a Save of it would:
-    ``(a new rule version was made, why the rules were not changed)``. The rules go through the same
-    checks as a Save; when the screen's flows cannot be turned into rules, or the rule set would refuse
-    the result, nothing changes."""
-    from rescue.judge import flow_rules
-
+def apply_template(stage, template) -> tuple[bool, str, list[str]]:
+    """Replace ``stage``'s judge screen with ``template``'s and bring the rule set's score rules and
+    the other stages' screens in line, as a Save of the new screen would: ``(a new rule version was
+    made, why the rules were not changed, what could not be written through to other stages)``. The
+    locks are a Save's (the rule set, then the stages' screens by stage id). The rules go through the
+    same checks as a Save; when the screen's flows cannot be turned into rules, or the rule set would
+    refuse the result, the screen is replaced and the rules stay."""
     rule_set = RescueRuleSet.objects.select_for_update().get(pk=rule_set_for(stage).pk)
+    flow_share.lock_screens(rule_set)
+    row = RescueJudgeScreen.objects.select_for_update().get(pk=screen.for_stage(stage).pk)
+    old = row.layout
+    screen.apply_template(row, template)
+    row.save()
     layout = rule_set.effective_layout()
     controls = layout.get("controls") or {}
     try:
         targets = screen.targets_for(stage)
-        new = screen.link(screen.for_stage(stage).layout, targets)
-        mine = flow_rules.compile(new, targets)
+        new = screen.link(row.layout, targets)
+        before = screen.read(old, controls)
         result = flow_share.plan(
             stage,
             rule_set,
-            screen.read(old, controls) if old else None,
+            before,
             new,
-            mine,
+            flow_rules.compile(new, targets),
             controls,
-            _old_rules(screen.read(old, controls), targets) if old else None,
+            _old_rules(before, targets),
         )
     except (screen.ScreenFormatError, flow_rules.FlowError) as error:
-        return False, str(error)
+        return False, str(error), []
+    except flow_share.TooManyRules as error:
+        return False, _too_many(error.count), []
     rules = result.rules
-    if designer_state.bare_rules(rules) == designer_state.bare_rules(layout.get("score_rules")):
+    if flow_share.bare_rules(rules) == flow_share.bare_rules(layout.get("score_rules")):
         flow_share.apply(result)
-        return False, ""
+        return False, "", result.notes
     if problem := rule_problem(rule_set, rules):
-        return False, problem
+        return False, problem, []
     flow_share.apply(result)
-    before = version_hash(rule_set.definition, rule_set.layout)
+    version = version_hash(rule_set.definition, rule_set.layout)
     rule_set.layout = layout_model.canonical(
         {**layout, "controls": flow_rules.mirror_when(controls, rules), "score_rules": rules}
     )
     rule_set.save(update_fields=["layout", "updated_at"])
-    return version_hash(rule_set.definition, rule_set.layout) != before, ""
+    return version_hash(rule_set.definition, rule_set.layout) != version, "", result.notes
 
 
 def _clock_id(rule_set, layout: dict) -> str | None:

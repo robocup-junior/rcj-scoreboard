@@ -403,7 +403,3 @@ def rule_checks(doc: dict, rules: list[dict], targets, league: str) -> list[dict
                 }
             )
     return found
-
-
-def has_must(found: list[dict]) -> bool:
-    return any(c["level"] == LEVEL_MUST for c in found)

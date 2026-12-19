@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 
 from rescue.judge import flow_checks, flows, screen
 from rescue.judge.models import RescueJudgeScreen
+from rescue.rules.layout import score_rules
 from rescue.rules.models import RescueStageRules
 from rescue.rules.service import NoRuleSet
 
@@ -159,12 +160,41 @@ class Sibling:
 class Plan:
     rules: list[dict]
     siblings: list[Sibling] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)  # what could not be written through, in words
+
+
+class TooManyRules(Exception):
+    """The rule set would hold more score rules than it may; ``count`` is how many."""
+
+    def __init__(self, count: int):
+        super().__init__(count)
+        self.count = count
+
+
+def bare_rules(rules) -> list[dict]:
+    """Score rules without their ids (a rule's name is no part of what it scores)."""
+    return [bare(r) for r in rules or []]
+
+
+def _label(stage) -> str:
+    return f"{stage.league.abbrev} · {stage.name}"
+
+
+def lock_screens(rule_set) -> None:
+    """Lock the stored screens of every stage on ``rule_set``, in the order of their stage ids (the
+    caller holds the rule set's own lock first): two saves of stages that share it wait for each other
+    instead of writing over each other."""
+    list(
+        RescueJudgeScreen.objects.select_for_update()
+        .filter(stage__in=RescueStageRules.objects.filter(rule_set=rule_set).values("stage"))
+        .order_by("stage_id")
+    )
 
 
 def _siblings(stage, rule_set, controls: dict) -> list[Sibling]:
     found = []
     links = RescueStageRules.objects.filter(rule_set=rule_set).exclude(stage=stage)
-    for link in sorted(links.select_related("stage"), key=lambda link: link.stage_id):
+    for link in sorted(links.select_related("stage__league"), key=lambda link: link.stage_id):
         row = RescueJudgeScreen.objects.filter(stage=link.stage).first()
         try:
             targets = screen.targets_for(link.stage)
@@ -186,6 +216,96 @@ def _siblings(stage, rule_set, controls: dict) -> list[Sibling]:
     return found
 
 
+# --- writing an action through to another screen ----------------------------------------------
+
+
+def _needed_blocks(flow: dict, node_id: str) -> list[str]:
+    """The blocks the action reads (the answer sources that feed it) or changes (its target)."""
+    ids = ancestors(flow, node_id) | {node_id}
+    found = [
+        n["block"]
+        for n in flow["nodes"]
+        if n["id"] in ids and n["type"] == "src" and n["key"] == "answer" and n.get("block")
+    ]
+    act = next(n for n in flow["nodes"] if n["id"] == node_id)
+    if (act.get("tgt") or "")[:2] == "b:":
+        found.append(act["tgt"][2:])
+    return found
+
+
+def transfer(src: dict, dst: dict, key: str, node_id: str) -> tuple[dict | None, str]:
+    """``dst`` (a read screen) with the action ``node_id`` of flow ``key`` made what it is in ``src``,
+    or ``(None, why not)``. A block the action reads that ``dst`` lacks is copied when it is a plain
+    Yes/No question (a control's), into the group it is in when ``dst`` has that group; any other
+    block missing, or a result the reader refuses, leaves ``dst`` as it is."""
+    if key not in dst["flows"]:
+        return None, ""
+    out = copy.deepcopy(dst)
+    have = {b["id"] for b in out["blocks"]}
+    sblocks = {b["id"]: b for b in src["blocks"]}
+    for block_id in _needed_blocks(src["flows"][key], node_id):
+        if block_id in have:
+            continue
+        block = sblocks.get(block_id)
+        if not block or block["kind"] != "yesno" or "control" not in (block["link"] or {}):
+            return (
+                None,
+                f"lacks the block “{(block or {}).get('label') or block_id}” this action uses",
+            )
+        out["blocks"].append({**copy.deepcopy(block), "origin": "stage"})
+        have.add(block_id)
+        for g in src["groups"]:
+            if block_id in g["members"]:
+                for mine in out["groups"]:
+                    if mine["id"] == g["id"]:
+                        mine["members"].append(block_id)
+    copy_action(src["flows"][key], out["flows"][key], node_id)
+    try:
+        return screen.read(out), ""
+    except screen.ScreenFormatError as error:
+        return None, f"would be unreadable with it ({error})"
+
+
+def adopt_shared(stage, row) -> None:
+    """Make the screen ``row`` of ``stage``, just made from its library template, say what the other
+    stages on its rule set say about the score actions they share: the rule set holds the shared
+    values, not the template's. ``row.layout`` is changed; nothing is stored."""
+    link = RescueStageRules.objects.filter(stage=stage).first()
+    if link is None:
+        return
+    others = RescueJudgeScreen.objects.filter(
+        stage__in=RescueStageRules.objects.filter(rule_set=link.rule_set_id)
+        .exclude(stage=stage)
+        .values("stage")
+    ).order_by("stage_id")
+    layout = row.layout
+    for other in others:
+        if not isinstance(other.layout, dict) or other.layout.get("version") != screen.VERSION:
+            continue
+        for (key, node_id), _node in score_acts(layout).items():
+            flow = other.layout["flows"].get(key)
+            mine = layout["flows"].get(key)
+            if not flow or not any(n["id"] == node_id for n in flow["nodes"]):
+                continue
+            if any(n["id"] == node_id for n in mine["nodes"]) and same_action(flow, mine, node_id):
+                continue
+            changed, _why = transfer(screen.read(other.layout), layout, key, node_id)
+            if changed:
+                layout = changed
+    row.layout = layout
+
+
+def owned_by_others(stage, rule_set, controls: dict) -> set[tuple[str, str]]:
+    """The ``(flow key, node id)`` of the score actions the stored screens of the other stages hold."""
+    found = set()
+    for sib in _siblings(stage, rule_set, controls):
+        found |= set(score_acts(sib.layout))
+    return found
+
+
+# --- the plan ----------------------------------------------------------------------------------
+
+
 def plan(
     stage,
     rule_set,
@@ -196,67 +316,105 @@ def plan(
     old_rules: list[dict] | None = None,
 ) -> Plan:
     """What saving ``new`` (a read screen, linked) as ``stage``'s makes of the rule set's score rules
-    and of the other stages' screens. ``old``: the screen ``stage`` has stored (None: none);
-    ``mine``: the rules ``new``'s flows compile to; ``old_rules``: what the stored ``old`` compiles to
-    (rules of the rule set no flow has made yet, the starter's, that it makes are its from now on); ``controls``: the rule set's questions as they are
-    now (a screen older than version 3 gets its flows from their rules)."""
+    and of the other stages' screens; only the score actions this save changed (against ``old``, the
+    screen ``stage`` has stored) count, so a stage that joined late never puts its template's values
+    back. ``mine``: the rules ``new``'s flows compile to; ``old_rules``: what ``old`` compiles to (rules
+    of the rule set no flow has made yet, the starter's, that it makes are its from now on);
+    ``controls``: the rule set's questions as they are now (a screen older than version 3 gets its
+    flows from their rules). Raises :class:`TooManyRules`."""
+    if len(mine) > score_rules.MAX_RULES:
+        raise TooManyRules(len(mine))
     siblings = _siblings(stage, rule_set, controls)
-    rules = [dict(r) for r in rule_set.effective_layout().get("score_rules") or []]
     now, was = score_acts(new), score_acts(old) if old else {}
-    keys = {k for k in new["flows"]} | {k for s in siblings for k in s.layout["flows"]}
+    keys = sorted(
+        set(new["flows"]) | {k for s in siblings for k in s.layout["flows"]}, key=len, reverse=True
+    )
+    # every rule with the action it names, worked out once
+    entries = [
+        [dict(r), parse_id(r["id"], keys)]
+        for r in rule_set.effective_layout().get("score_rules") or []
+    ]
     for known in (
         old_rules or []
     ):  # the starter's rule an action of the stored screen makes: keyed now
         at = next(
-            (
-                i
-                for i, r in enumerate(rules)
-                if parse_id(r["id"], keys) is None and bare(r) == bare(known)
-            ),
+            (i for i, (r, where) in enumerate(entries) if where is None and bare(r) == bare(known)),
             None,
         )
         if at is not None:
-            rules[at] = {**rules[at], "id": known["id"]}
+            entries[at] = [{**entries[at][0], "id": known["id"]}, parse_id(known["id"], keys)]
     made: dict[tuple[str, str], list[dict]] = {}
     for rule in mine:
-        where = flow_checks._where(new, rule["id"])
-        if where:
+        if where := flow_checks._where(new, rule["id"]):
             made.setdefault(where, []).append(rule)
+    notes: list[str] = []
     for ident in now:
         key, node_id = ident
+        if (
+            old is not None
+            and ident in was
+            and same_action(new["flows"][key], old["flows"][key], node_id)
+        ):
+            continue  # not changed by this save: the rule set's value stands
         new_rules = made.get(ident, [])
         contents = [bare(r) for r in new_rules]
         # a rule no flow made (the starter's) that the action makes too is the action's now
-        rules = [r for r in rules if not (parse_id(r["id"], keys) is None and bare(r) in contents)]
-        at = next((i for i, r in enumerate(rules) if owns(r["id"], key, node_id)), len(rules))
-        rules = [r for r in rules if not owns(r["id"], key, node_id)]
-        rules[at:at] = [dict(r) for r in new_rules]
+        entries = [e for e in entries if not (e[1] is None and bare(e[0]) in contents)]
+        at = next(
+            (i for i, (r, _w) in enumerate(entries) if owns(r["id"], key, node_id)), len(entries)
+        )
+        entries = [e for e in entries if not owns(e[0]["id"], key, node_id)]
+        entries[at:at] = [[dict(r), ident] for r in new_rules]
+        if len(entries) > score_rules.MAX_RULES:
+            raise TooManyRules(len(entries))
         for sib in siblings:
             flow = sib.layout["flows"].get(key)
-            if flow is None:
-                continue
-            if any(n["id"] == node_id for n in flow["nodes"]) and same_action(
-                new["flows"][key], flow, node_id
+            if flow is None or (
+                any(n["id"] == node_id for n in flow["nodes"])
+                and same_action(new["flows"][key], flow, node_id)
             ):
                 continue
-            copy_action(new["flows"][key], flow, node_id)
-            sib.changed = True
+            changed, why = transfer(new, sib.layout, key, node_id)
+            if changed is None:
+                notes.append(f"{_label(sib.stage)} {why}: not copied.")
+            else:
+                sib.layout, sib.changed = changed, True
     for key, node_id in was.keys() - now.keys():  # deleted in this stage's draft: gone for all
-        rules = [r for r in rules if not owns(r["id"], key, node_id)]
+        entries = [e for e in entries if not owns(e[0]["id"], key, node_id)]
         for sib in siblings:
             flow = sib.layout["flows"].get(key)
             if flow and any(n["id"] == node_id for n in flow["nodes"]):
-                remove_action(flow, node_id)
-                sib.changed = True
+                candidate = copy.deepcopy(sib.layout)
+                remove_action(candidate["flows"][key], node_id)
+                try:
+                    sib.layout, sib.changed = screen.read(candidate), True
+                except screen.ScreenFormatError:
+                    notes.append(
+                        f"{_label(sib.stage)} would not be readable without it: not removed."
+                    )
     held = set(now) | {i for s in siblings for i in score_acts(s.layout)}
-    rules = [r for r in rules if (where := parse_id(r["id"], keys)) is None or where in held]
-    return Plan(rules, siblings)
+    rules = [r for r, where in entries if where is None or where in held]
+    if len(rules) > score_rules.MAX_RULES:
+        raise TooManyRules(len(rules))
+    return Plan(rules, siblings, notes)
 
 
 def apply(result: Plan) -> None:
-    """Write the other stages' screens the plan changed."""
+    """Write the other stages' screens the plan changed (the caller holds the locks)."""
     for sib in result.siblings:
         if not sib.changed:
             continue
+        if sib.row.pk is None:  # never opened: made now, unless another request just made it
+            row, made = RescueJudgeScreen.objects.get_or_create(
+                stage=sib.stage,
+                defaults={
+                    "layout": sib.layout,
+                    "template": sib.row.template,
+                    "template_hash": sib.row.template_hash,
+                },
+            )
+            if made:
+                continue
+            sib.row = row
         sib.row.layout = sib.layout
         sib.row.save()

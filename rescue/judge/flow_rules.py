@@ -16,10 +16,10 @@ from __future__ import annotations
 import copy
 
 from core.rule_graph.catalogue import list_fields
+from rescue.judge.flows import RUN
 from rescue.rules.layout import score_rules
 from rescue.rules.layout.score_rules import amount_key
 
-RUN = "run"
 SOURCE_KEYS = {
     "m_kind": {"map": "kind"},
     "m_zone": {"map": "zone"},

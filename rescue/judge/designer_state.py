@@ -6,7 +6,8 @@ same To dos (:func:`rescue.judge.screen.todos`)."""
 from __future__ import annotations
 
 from core.rule_graph.catalogue import list_fields
-from rescue.judge import bundle, flow_checks, flows, screen, tiles
+from rescue.judge import bundle, flow_checks, flow_share, flows, screen, tiles
+from rescue.judge.flow_share import bare_rules
 from rescue.rules.layout import check as layout_check
 from rescue.rules.layout.starter import starter
 
@@ -247,34 +248,39 @@ def facts_info(built: dict) -> dict:
     return {"kind": False, "stretches": len(found["rounds"]), "tiles": False}
 
 
-def bare_rules(rules) -> list[dict]:
-    """Score rules without their ids (a rule's name is no part of what it scores)."""
-    return [{k: v for k, v in r.items() if k != "id"} for r in rules or []]
-
-
-def _others_note(screen_doc: dict, targets: screen.Targets, rules: list[dict]) -> list[dict]:
-    """A Note when the rule set's score ``rules`` hold some that this screen's own flows do not make:
-    another stage on the same rules added them, and they score this stage's runs too."""
+def _others_note(
+    stage, screen_doc: dict, targets: screen.Targets, rules: list[dict], notes: list[str]
+) -> list[dict]:
+    """Notes about the other stages: one when the rule set's score ``rules`` hold some that this
+    screen's own flows do not make but another stage's screen does (they score this stage's runs too),
+    and one for each thing a change could not be written through to another stage (``notes``)."""
     from rescue.judge import flow_rules
+    from rescue.rules.service import rule_set_for
 
+    found = [{"level": "note", "text": text, "sel": None} for text in notes]
     try:
         mine = bare_rules(flow_rules.compile(screen_doc, targets))
     except flow_rules.FlowError:
-        return []
-    extra = [r for r in bare_rules(rules) if r not in mine]
-    if not extra:
-        return []
-    many = len(extra) != 1
-    return [
-        {
-            "level": "note",
-            "text": (
-                f"Another stage on these rules adds {len(extra)} score action{'s' if many else ''}; "
-                "they apply to this stage too."
-            ),
-            "sel": None,
-        }
+        return found
+    held = flow_share.owned_by_others(stage, rule_set_for(stage), targets.controls)
+    extra = [
+        r
+        for r in rules
+        if bare_rules([r])[0] not in mine and any(flow_share.owns(r["id"], k, n) for k, n in held)
     ]
+    if extra:
+        many = len(extra) != 1
+        found.append(
+            {
+                "level": "note",
+                "text": (
+                    f"Another stage on these rules adds {len(extra)} score action"
+                    f"{'s' if many else ''}; they apply to this stage too."
+                ),
+                "sel": None,
+            }
+        )
+    return found
 
 
 def shared_with(stage) -> list[str]:
@@ -308,7 +314,9 @@ def state(stage, draft: dict | None = None) -> dict:
         "rule_targets": rule_targets(targets),
         "todos": todos_json(found),
         "checks": checks(built["screen"], targets, built["league"])
-        + _others_note(built["screen"], targets, built["score_rules"]),
+        + _others_note(
+            stage, built["screen"], targets, built["score_rules"], (draft or {}).get("notes", [])
+        ),
         "facts_info": facts_info(built),
         "flow_sources": flows.sources_json(),
         "shared_with": shared_with(stage),
