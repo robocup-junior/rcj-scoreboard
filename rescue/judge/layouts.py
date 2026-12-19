@@ -83,8 +83,8 @@ def default_layouts(doc: dict, pages: dict[str, list[str]] | None = None) -> dic
 
 def repair_review(layouts: dict) -> dict:
     """``layouts`` with the Review page made to fit one screen (D134): the signing tile that used to be
-    placed is dropped, and a device arrangement that reaches below the zone is replaced by the default
-    (what an organizer placed before the zone existed). Works on a copy; other pages stay."""
+    placed is dropped, and a device arrangement that reached below the zone or placed it is replaced by
+    the default (what an organizer arranged before the zone existed was made for a taller page). Works on a copy; other pages stay."""
     review = layouts.get("review")
     if not isinstance(review, dict):
         return layouts
@@ -93,6 +93,7 @@ def repair_review(layouts: dict) -> dict:
         if not isinstance(arrangement, list) or device not in tiles.REVIEW_ROWS:
             return layouts  # malformed: the check says so
         kept = [t for t in arrangement if not (isinstance(t, dict) and t.get("ref") == "f:rv_sign")]
+        had_sign = len(kept) != len(arrangement)
         low = any(
             isinstance(t, dict)
             and isinstance(t.get("y"), int)
@@ -100,7 +101,9 @@ def repair_review(layouts: dict) -> dict:
             and t["y"] + t["h"] > tiles.REVIEW_ROWS[device]
             for t in kept
         )
-        if low:  # the defaults fill the zone, so a block tile placed here before goes too
+        if (
+            low or had_sign
+        ):  # the defaults fill the zone, so a block tile placed here before goes too
             kept = [
                 {"ref": f"f:{ident}", "x": x, "y": y, "w": w, "h": h}
                 for ident, x, y, w, h in ANCHORS["review"][device]

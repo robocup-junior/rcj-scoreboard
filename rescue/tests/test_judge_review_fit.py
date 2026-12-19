@@ -17,7 +17,7 @@ def _review_checks(client, stage, **land_list):
     body = save_body(opened(client, stage))
     tile(body, "f:rv_list", page="review").update(land_list)
     preview = post_json(client, stage, {**body, "action": "preview"}).json()
-    return body, [c for c in preview["checks"] if c["sel"] == "tile:f:rv_list"]
+    return body, [c for c in preview["checks"] if c["sel"].startswith("tile:f:rv_list")]
 
 
 def test_a_review_list_too_short_for_a_map_is_a_must_fix_that_names_the_map_and_blocks_save(client):
@@ -72,6 +72,7 @@ def test_a_stored_review_arrangement_from_before_the_zone_is_repaired_when_read(
     assert {t["ref"] for t in fixed["port"]} == {"f:rv_score", "f:rv_list"}
     assert land["f:rv_list"]["h"] == 8  # reached below the zone: the default arrangement
     assert land["f:rv_score"]["h"] == 8 and "b:note" not in land  # the defaults fill the zone
+    assert {t["ref"]: t["h"] for t in fixed["port"]} == {"f:rv_score": 4, "f:rv_list": 10}
 
 
 def test_a_map_no_tile_holds_does_not_hide_the_map_a_bigger_tile_would_fix(client):

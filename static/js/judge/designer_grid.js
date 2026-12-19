@@ -499,7 +499,9 @@
 
     function render() {
       if (drag || pdrag) { deferred = true; return; }
-      var picked = api.sel();
+      var picked = api.sel(), at = picked && picked.t === "tile" ? picked.id.indexOf("@") : -1;
+      // a Check names the device it is about ("f:rv_list@port"): show it, and select the tile itself
+      if (at > 0) { device = picked.id.slice(at + 1); page = "review"; lastPicked = null; api.select({ t: "tile", id: picked.id.slice(0, at) }); return; }
       // a Check about the Review list selects it: show the page it is on once per selection (a tablet: the check is about tablets)
       if (picked !== lastPicked && picked && picked.t === "tile" && picked.id.indexOf("f:rv_") === 0 && page !== "review") { page = "review"; if (device === "phone") device = "land"; }
       lastPicked = picked;

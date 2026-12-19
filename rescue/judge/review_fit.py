@@ -141,7 +141,7 @@ def checks(layout: dict, targets, facts_list: list[dict]) -> list[dict]:
                         f"{need} px and its tile has {height} px. Make the tile taller or wider so the "
                         "scoring fits one screen."
                     ),
-                    "sel": "tile:f:rv_list",
+                    "sel": f"tile:f:rv_list@{device}",
                 }
             )
         scrolls = [f for _, f in over if (_, f) not in holds]
@@ -156,7 +156,7 @@ def checks(layout: dict, targets, facts_list: list[dict]) -> list[dict]:
                         f"{what[0].upper()}{what[1:]}{more} has more than the Review list can hold on one "
                         f"screen ({where}): the list scrolls inside its tile."
                     ),
-                    "sel": "tile:f:rv_list",
+                    "sel": f"tile:f:rv_list@{device}",
                 }
             )
     return found

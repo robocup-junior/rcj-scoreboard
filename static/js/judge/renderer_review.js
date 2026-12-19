@@ -279,6 +279,9 @@
       body.classList.remove("is-tight", "is-scroll");
       if (over()) body.classList.add("is-tight");
       if (over()) body.classList.add("is-scroll");
+      // a list that scrolls is reachable by keyboard and named (Safari does not focus a scroller)
+      if (body.classList.contains("is-scroll")) { body.tabIndex = 0; body.setAttribute("role", "region"); body.setAttribute("aria-label", `${body.parentNode.dataset.name || "List"}, scrolls`); }
+      else { body.removeAttribute("tabindex"); body.removeAttribute("role"); body.removeAttribute("aria-label"); }
       const more = () => body.toggleAttribute("data-more", body.classList.contains("is-scroll") && body.scrollTop + body.clientHeight < body.scrollHeight - 2);
       body.removeEventListener("scroll", body.rjMore);
       body.rjMore = more;
