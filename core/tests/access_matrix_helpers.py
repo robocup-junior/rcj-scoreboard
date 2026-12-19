@@ -436,7 +436,7 @@ def build_world(public: bool) -> World:
         stored.submission.record_version()  # the submitted version holds the file reviewers get
 
     line_rules = RescueStageRules.objects.get(stage=line).rule_set
-    line_element = RescueElementType.objects.filter(tournament=tournament, league="line").first()
+    line_element = RescueElementType.objects.filter(stage=line, league="line").first()
     site_graph = ScoringGraph.objects.create(
         league_kind="soccer_infrared",
         year=2026,

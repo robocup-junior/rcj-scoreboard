@@ -29,7 +29,7 @@ from core.tests.person_updates_helpers import _apply
 from core.tests.person_updates_helpers import tour as tour
 from core.tests.person_updates_helpers import volunteer as volunteer
 from soccer.tests.factories import RefereeFactory
-from tests.helpers import make_caller
+from tests.helpers import decide_data, make_caller
 
 pytestmark = pytest.mark.django_db
 
@@ -55,7 +55,7 @@ def _url(name, tournament, **kwargs):
 
 def _decide(client, tournament, person, decision):
     url = _url("application_decide", tournament, pk=person.pk)
-    return client.post(url, {"decision": decision})
+    return client.post(url, decide_data(person, decision))
 
 
 def _dismiss(client, tournament, key):
@@ -165,7 +165,7 @@ def test_a_held_application_waits_only_for_the_side_that_confirms_it(tournament,
     committee = make_caller("soccer.committee", tournament)
     held, waiting = make_applicant(tournament=tournament), make_applicant(tournament=tournament)
 
-    _decide(host_client, tournament, held, "approve")
+    _decide(host_client, tournament, held, "hold")
 
     held.refresh_from_db()
     assert held.status == Person.Status.HELD
@@ -308,7 +308,7 @@ def test_a_rejection_notice_is_a_to_do_until_it_is_sent(tournament, host, host_c
 
     host_client.post(
         _url("application_rejection", tournament, pk=vetoed.pk),
-        {"action": "send", "subject": "Sorry", "body": "<p>No</p>"},
+        {"action": "send", "subject": "Sorry", "body": "<p>No</p>", "notice": notice.pk},
     )
 
     assert not _volunteer_items(tournament, host)
@@ -409,7 +409,13 @@ def test_a_skipped_notice_stays_due_and_says_why_and_whom_it_asks(tournament, ho
     assert notice.notice_state == "pending"
 
     host_client.post(
-        editor, {"action": "skip", "skip_note": "Ask the venue first", "skip_asked": soccer.pk}
+        editor,
+        {
+            "action": "skip",
+            "skip_note": "Ask the venue first",
+            "skip_asked": soccer.pk,
+            "notice": notice.pk,
+        },
     )
 
     notice.refresh_from_db()

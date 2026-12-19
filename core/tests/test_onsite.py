@@ -26,7 +26,7 @@ from core.setup.copy_tournament import copy_setup
 from core.tests.factories import PersonFactory, TournamentFactory
 from core.tests.person_page_helpers import opened_page, person_url, post_person_page
 from core.tests.retract_helpers import make_volunteer, signed_in
-from tests.helpers import make_caller
+from tests.helpers import make_caller, shown_rules
 
 pytestmark = pytest.mark.django_db
 
@@ -290,13 +290,11 @@ def test_enabling_dietary_questions_does_not_clear_answers_on_an_open_page(tour,
 
 def test_turning_check_in_on_copies_the_sites_points_once(public_tournament):
     host = signed_in(make_caller("host", public_tournament))
-    url = reverse("tournament:applications_rules", kwargs={"slug": public_tournament.slug})
-    posted = {
-        "approval_mode": public_tournament.approval_mode,
-        "approval_hold_hours": public_tournament.approval_hold_hours,
-        "checkin_enabled": "on",
-    }
-    host.post(url, posted)
+    kwargs = {"slug": public_tournament.slug}
+    shown = shown_rules(host.get(reverse("tournament:applications_settings", kwargs=kwargs)))
+    host.post(
+        reverse("tournament:applications_rules", kwargs=kwargs), {**shown, "checkin_enabled": "on"}
+    )
 
     names = list(public_tournament.checkin_points.values_list("name", flat=True))
     assert names == list(site_points().values_list("name", flat=True)) and names

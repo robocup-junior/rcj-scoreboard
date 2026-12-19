@@ -1,4 +1,6 @@
 {% load picklist_tags %}{# The filters of the element type pages, inside templates/_saved_filter_bar.html. The site page also filters by league; a tournament's list is for the stage's league. #}
+{# An unticked pick list sends nothing; these empty fields make a bar with no box ticked read as cleared, not as "restore the saved filter". #}
+{% if with_league %}<input type="hidden" name="league" value="">{% endif %}<input type="hidden" name="group" value="">
 {% if with_league %}
 <div>
   <span class="fbar-label">League</span>
