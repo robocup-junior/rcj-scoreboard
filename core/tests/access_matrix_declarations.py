@@ -864,14 +864,10 @@ EXCEPTIONS: dict[str, Rule] = {
         "volunteers and the take-back rule are tested in test_volunteer_peers.py",
     ),
     "tournament:volunteer_form": Rule(
-        lambda c, w: (
-            (w.tournament.is_public and not w.tournament.is_archived)
-            or c.referee_linked
-            or bool(c.roles)
-        ),
-        "the tournament is public and not archived, or the caller already is its referee or "
-        "holds a role (an approved volunteer keeps their application page when requests are "
-        'closed); else a 404 "closed" page for all signed in',
+        lambda c, w: (w.tournament.is_public and not w.tournament.is_archived) or c.referee_linked,
+        "the tournament is public and not archived, or the caller already is its referee; else a "
+        '404 "closed" page for all signed in, approved volunteers too (M01, #630; '
+        "test_volunteer_form.py)",
         denied=Outcome.NOT_FOUND,
     ),
     "tournament:person_edit": Rule(
@@ -992,4 +988,6 @@ def _global_kind(route: Route) -> str | None:
         return G_DJANGO_ADMIN
     if route.pattern.startswith("^media/"):
         return G_DEBUG_MEDIA
+    if route.pattern == "favicon.ico":  # unnamed: a redirect to the static icon
+        return G_PUBLIC
     return GLOBAL.get(route.name)
