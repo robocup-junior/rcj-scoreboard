@@ -1,13 +1,13 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load ui %}
-{# Mail sent to volunteers: the application and role e-mails. Needs tabs, emails (each with kind_label), total. #}
+{# Messages sent to volunteers: the application and role e-mails. Needs tabs, emails (each with kind_label), total. #}
 
-{% block page_title %}Mail sent to volunteers · {% endblock %}
+{% block page_title %}Messages sent to volunteers · {% endblock %}
 {% block tournament_content %}
 {% include "_back_link.html" %}
 <h2 class="h4 mb-3">Volunteer applications</h2>
 {% page_tabs tabs label="Volunteer applications" %}
-<h3 class="h5 mb-2">Mail sent to volunteers</h3>
+<h3 class="h5 mb-2">Messages sent to volunteers</h3>
 <div class="alert alert-info py-2">You see the application e-mails and the role e-mails sent to volunteers, including the "Role assigned" e-mail to anyone given a role. E-mails to approvers, teams and mentors are not shown here.</div>
 {% if emails %}
 <div class="table-wrap">

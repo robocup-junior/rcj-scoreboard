@@ -286,6 +286,13 @@ def open_rejection_notices(tournament):
     )
 
 
+def lock_rejection_notices_for_archive(tournament):
+    """Wait for sends in progress and hold off new ones until the archive commits."""
+    notices = open_rejection_notices(tournament).order_by("pk").select_for_update(of=("self",))
+    for _ in notices.values_list("pk", flat=True).iterator():
+        pass
+
+
 def _move_notice(decision, states, **changes) -> bool:
     """Change ``decision``'s notice if it is in one of ``states``, under a row lock: of two
     approvers acting at once only one succeeds. Saved, so the change log records it."""
@@ -307,7 +314,7 @@ def send_rejection_notice(decision, subject: str, body: str, by) -> bool:
     """Send ``decision``'s rejection with the organizer's ``subject`` and ``body``. The notice
     is marked sent only once the mail went out, under a row lock: of two approvers sending at
     once only one mail goes out. False when the notice is no longer open: sent already, or
-    cancelled by a lifted veto. :class:`NoticeNotSent` when the mail did not go out: the notice
+    cancelled by a lifted veto, or archived. :class:`NoticeNotSent` on delivery failure: the notice
     stays open and the failed mail stays in the record. ``by`` is logged, as the mail row has
     no sender."""
     person = decision.person
@@ -318,6 +325,11 @@ def send_rejection_notice(decision, subject: str, body: str, by) -> bool:
             .first()
         )
         if row is None:
+            return False
+        # Read after acquiring the notice lock: an archive may have committed while we waited.
+        tournament = person.tournament
+        tournament.refresh_from_db(fields=["is_archived"])
+        if tournament.is_archived:
             return False
         sent = send_now(
             compose(

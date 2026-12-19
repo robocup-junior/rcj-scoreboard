@@ -82,8 +82,8 @@ def _notice_rank(person) -> int:
 def mark_rows(view, people: list, tab: str) -> None:
     """Set on each of ``people`` (rows of ``core.people.applications.decidable_applications``)
     what the caller reads and does as an approver: ``rejection_notice`` (the open one, on the
-    Rejected tab), ``comment_list``, ``comment_choices`` and the steps open to them
-    (:func:`mark_steps`). A peer reads no comment and no notice. On the Rejected tab the open
+    Declined tab), ``comment_list``, ``comment_choices`` and the steps open to them
+    (:func:`mark_steps`). A peer reads no comment and no notice. On the Declined tab the open
     notices come first. The notices, comments and hold steps load in one query each."""
     user, tournament, staff = view.request.user, view.tournament, view.staff
     groups = cache(partial(group_sides, user, tournament))

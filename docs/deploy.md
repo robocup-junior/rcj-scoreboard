@@ -181,9 +181,9 @@ RoboCup registration in Cvent, one registration case per volunteer. Migration co
 (`registration_support`, `symposium_attending`). Both columns default to false in the database,
 so code that does not know them can still add people.
 
-Before running the previous application on PostgreSQL, apply `0012_registration_delete` and
-`0013_archive_registration` with the new image. The latter clears symposium attendance for
-volunteers without retention consent in existing archives and when older workers archive.
+Apply `0011_registration` with the new image before running the previous application on
+PostgreSQL. When older workers archive a tournament, the database clears symposium
+attendance for volunteers without retention consent.
 It keeps registration cases and requests for registration support.
 Leave the schema and migration history in place. Do not drop the registration
 table or the two answers. The previous application ignores them, and they will be available
@@ -567,7 +567,7 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
 
 ## Notes for the volunteer applications release (migration core 0007)
 
-- **Mail:** volunteers get mail when they apply, are accepted, are rejected or get a role,
+- **Mail:** volunteers get an e-mail when they apply, are accepted, are declined or get a role,
   and approvers get a daily digest. Going back does not recall mail already sent.
 - **Going back:** roll forward, as AGENTS.md § Migrations says. A revert PR restores the old
   code and adds one core migration. `makemigrations` writes the drop of what `0007` added (the
@@ -607,9 +607,8 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
 
 ## Notes for the On site release (#722)
 
-Let `manage.py migrate` finish core `0010_onsite` and `0011_archive_diet` before starting
-workers that collect dietary requirements. The web container does this at startup. If
-`0010_onsite` already ran, apply `0011_archive_diet` before archiving more tournaments.
+Let `manage.py migrate` finish core `0010_onsite` before starting workers that collect
+dietary requirements. The web container does this at startup.
 
 When a host archives a tournament from the Archive page or Django admin, the database clears
 any dietary choices and notes that an older worker missed. Volunteers who ticked "Retain my
@@ -748,9 +747,8 @@ In addition to Django request counts and latencies, use these PromQL queries.
   tournament's volunteers get a T-shirt. Sent answers stay in the outbox with the kind
   `enquiry`, a value the old code does not list.
 
-  Apply `core.0009_enquiry_delete_actions` before accepting enquiries. If you already have
-  enquiries on `0008`, pause deletes on older workers until `0009` finishes. PostgreSQL
-  then handles deletes even for workers that do not know about the enquiry tables.
+  Apply `core.0008_enquiries` before accepting enquiries. PostgreSQL then handles
+  deletes even for workers that do not know about the enquiry tables.
   The database supplies the default for `tshirts_enabled`. Deleting a person
   removes their enquiries and messages. Deleting a tournament also removes its mailbox
   settings and all its enquiries, including those from unknown senders. Deleting a user

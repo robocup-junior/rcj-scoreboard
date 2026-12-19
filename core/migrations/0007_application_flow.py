@@ -70,7 +70,7 @@ class Migration(migrations.Migration):
         migrations.AlterField(
             model_name='mailtemplate',
             name='purpose',
-            field=models.CharField(blank=True, choices=[('handin_reminder', 'Document reminder'), ('application_received', 'Application received'), ('approval_waiting', 'Waiting for the other side'), ('accepted', 'Accepted'), ('role_assigned', 'Role assigned'), ('rejected', 'Rejected'), ('pending_approvals', 'Pending approvals'), ('new_comment', 'New comment'), ('draft_reminder', 'Draft reminder')], default='', max_length=24),
+            field=models.CharField(blank=True, choices=[('handin_reminder', 'Document reminder'), ('application_received', 'Application received'), ('approval_waiting', 'Waiting for the other side'), ('accepted', 'Accepted'), ('role_assigned', 'Role assigned'), ('rejected', 'Declined'), ('pending_approvals', 'Pending approvals'), ('new_comment', 'New comment'), ('draft_reminder', 'Draft reminder')], default='', max_length=24),
         ),
         migrations.AlterField(
             model_name='outboundemail',
@@ -80,7 +80,7 @@ class Migration(migrations.Migration):
         migrations.AlterField(
             model_name='person',
             name='status',
-            field=models.CharField(choices=[('applied', 'Waiting'), ('held', 'Held'), ('approved', 'Accepted'), ('declined', 'Rejected')], default='approved', max_length=10),
+            field=models.CharField(choices=[('applied', 'Waiting'), ('held', 'Held'), ('approved', 'Accepted'), ('declined', 'Declined')], default='approved', max_length=10),
         ),
         migrations.CreateModel(
             name='ApprovalGroup',
