@@ -517,7 +517,9 @@ class TournamentUpdateView(
         return self.url("tournament:dashboard")
 
 
-class ScheduleSettingsView(CapabilityRequiredMixin, NextUrlMixin, FormPageMixin, UpdateView):
+class ScheduleSettingsView(
+    TournamentLockedPostMixin, CapabilityRequiredMixin, NextUrlMixin, FormPageMixin, UpdateView
+):
     """Honours ``next`` so auto-place's "Auto-placement enabled" fix link returns there."""
 
     required_caps = Cap.TOURNAMENT_SETTINGS

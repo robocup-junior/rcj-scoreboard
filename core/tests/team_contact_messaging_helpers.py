@@ -6,6 +6,7 @@ from django.utils.timezone import now
 
 from core.models import TeamContact
 from core.tests.factories import TeamFactory
+from tests.helpers import team_edit_token
 
 
 @pytest.fixture
@@ -29,6 +30,7 @@ def _edit_url(team):
 def _post(team, rows, name="Robo Wolves"):
     data = {
         "name": name,
+        "token": team_edit_token(team),
         "contacts-TOTAL_FORMS": str(len(rows)),
         "contacts-INITIAL_FORMS": str(sum("id" in row for row in rows)),
     }

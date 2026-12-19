@@ -3,6 +3,7 @@
 from django import forms
 
 from core.calendar.screen_setting import DEFAULT_PANELS, PANELS
+from core.concurrency import ModelForm
 from core.models import Screen, ScreenConfig, ScreenGroup
 from core.web.widgets import PickGroup, PickList
 
@@ -21,7 +22,7 @@ def _sport_group(league) -> PickGroup:
     return PickGroup(league.get_league_type_display())
 
 
-class _TournamentForm(forms.ModelForm):
+class _TournamentForm(ModelForm):
     """Pins the row to ``tournament`` and refuses a name another row of it already has. Its
     choices are the leagues, displays and TV groups of ``scope``
     (``core.views.screens.ScreenScope``): those the caller may manage."""

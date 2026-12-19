@@ -7,14 +7,21 @@ from django.urls import reverse
 from playwright.sync_api import expect
 from reportlab.pdfgen.canvas import Canvas
 
+from core.models import StandingsTemplate
+from core.standings_pdf.render import template_png
 
-def _upload_sheet(page):
+
+def _sheet():
     document = BytesIO()
     canvas = Canvas(document, pagesize=(600, 800))
     canvas.drawString(40, 750, "Tournament")
     canvas.save()
+    return document.getvalue()
+
+
+def _upload_sheet(page):
     page.locator("#artwork").set_input_files(
-        {"name": "sheet.pdf", "mimeType": "application/pdf", "buffer": document.getvalue()}
+        {"name": "sheet.pdf", "mimeType": "application/pdf", "buffer": _sheet()}
     )
 
 
@@ -81,3 +88,34 @@ def test_invalid_replacement_disables_the_previous_artwork(host_page, smoke):
     expect(page.locator("[data-pdf-sheet]")).to_be_hidden()
     expect(branded).to_be_disabled()
     expect(page.get_by_role("button", name="Download plain PDF")).to_be_enabled()
+
+
+@pytest.mark.console_errors_ok("The server refuses the stale save with HTTP 409.")
+def test_a_stale_template_save_keeps_the_placement_on_screen_and_locks_it(host_page, smoke):
+    saved = StandingsTemplate.objects.create(
+        tournament=smoke.tournament,
+        filename="sheet.pdf",
+        background=template_png(_sheet()),
+        digest="first",
+        box=[8, 18, 84, 74],
+    )
+    page = host_page
+    page.goto(
+        reverse(
+            "tournament:league_standings_pdf",
+            kwargs={"slug": smoke.tournament.slug, "abbrev": smoke.league.abbrev},
+        )
+    )
+    left = page.locator('input[name="left"]')
+    left.fill("20")
+    saved.box = [10, 10, 80, 80]
+    saved.save()
+    page.get_by_role("button", name="Save template").click()
+    dialog = page.locator(".rcj-dialog")
+    expect(dialog.get_by_role("link", name="Open latest version in a new tab")).to_be_visible()
+    dialog.locator('[data-rcj="action"]').click()
+    expect(left).to_have_value("20")
+    expect(left).to_be_disabled()
+    expect(page.locator("#artwork")).to_be_disabled()
+    saved.refresh_from_db()
+    assert saved.box == [10, 10, 80, 80]

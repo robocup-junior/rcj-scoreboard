@@ -7,6 +7,7 @@ import json
 from django import forms
 from django.core.exceptions import ValidationError
 
+from core.concurrency import ModelForm, Stale, TokenFormMixin
 from core.forms.datetime import localize_datetime_fields
 from core.models import Field, Stage, Team
 from core.numbering import order_choices_naturally
@@ -47,7 +48,7 @@ from rescue.schedule_generator import (
 )
 
 
-class RescueStageForm(forms.ModelForm):
+class RescueStageForm(ModelForm):
     """Create a Rescue-owned stage without soccer fixture configuration."""
 
     stage_type = forms.ChoiceField(
@@ -59,7 +60,7 @@ class RescueStageForm(forms.ModelForm):
         fields = ["name", "stage_type"]
 
 
-class RescueStageStatusForm(forms.ModelForm):
+class RescueStageStatusForm(ModelForm):
     """A Rescue stage's status (Draft, Open, Complete), set on its stage page.
 
     Rescue still reads ``Stage.status``: teams and the public never see a draft stage's runs.
@@ -109,7 +110,7 @@ def minutes_message(what, low, high=None) -> str:
 ROUND_LENGTH_MESSAGE = minutes_message("the run length", *ROUND_MINUTES)
 
 
-class RescueRoundForm(forms.ModelForm):
+class RescueRoundForm(ModelForm):
     """Rename a round of a stage or change its run length (the Runs page's Rounds card)."""
 
     slot_minutes = whole_number(
@@ -160,7 +161,7 @@ class RescueRoundsForm(forms.Form):
         ]
 
 
-class RescueMapCreateForm(forms.ModelForm):
+class RescueMapCreateForm(ModelForm):
     """Name a brand-new map. Creation is deliberately bound to the Map
     Editor: this form only exists so 'Create a new map' can mint a row and
     redirect straight into the editor, never a standalone map form."""
@@ -178,9 +179,11 @@ class RescueMapCreateForm(forms.ModelForm):
         return super().save(commit=commit)
 
 
-class _MapEditorForm(forms.ModelForm):
+class _MapEditorForm(ModelForm):
     """Save what a map builder posts: ``definition_json``, the ``rcj-rescue-map`` document the
     builder holds, with the size and name of the form's own fields on top."""
+
+    token_extra_fields = ("definition", "course_check", "is_finished")
 
     def _document(self, cleaned) -> dict:
         """What the builder posted as a map document; a post with none keeps the stored map."""
@@ -304,15 +307,23 @@ def read_map_upload(upload) -> dict:
         raise forms.ValidationError(str(exc)) from exc
 
 
-class RescueMapImportForm(forms.Form):
+class RescueMapImportForm(TokenFormMixin, forms.Form):
     """Import a map file (``rcj-rescue-map``, the format the Export button writes) into a map of
     the same league."""
 
+    token_required = False
+    use_version = False
+    token_extra_fields = (
+        *_MapEditorForm.token_extra_fields,
+        "name",
+        "live_victims",
+        "dead_victims",
+    )
     file = forms.FileField()
 
     def __init__(self, *args, instance=None, **kwargs):
-        super().__init__(*args, **kwargs)
         self.instance = instance
+        super().__init__(*args, **kwargs)
 
     def clean_file(self):
         doc = read_map_upload(self.cleaned_data["file"])
@@ -358,11 +369,16 @@ class RescueMazeMapEditorForm(_MapEditorForm):
         return cleaned
 
 
-class RescueRunForm(forms.ModelForm):
+class RescueRunForm(TokenFormMixin, forms.ModelForm):
     """A run's result and its round, team and normalization group, from the Runs page. Its
     time, field, map and judge are set on the run page (``rescue.run_page``), which runs the
     calendar's move check; bulk scheduling goes through the schedule generator
     (``RescueScheduleGeneratorForm``)."""
+
+    token_field = "version"
+
+    def version_conflict(self, current):
+        return f"{Stale(current)} Current result: {current.get_status_display()}, score {current.score}."
 
     class Meta:
         model = RescueRun
@@ -450,9 +466,23 @@ SCHEDULE_MODE_CHOICES = [
 ]
 
 
-class RescueRankingConfigForm(forms.ModelForm):
+class RescueRankingConfigForm(ModelForm):
     """How a stage counts a team's runs (best N, sum or normalized mean): the Ranking page's
     Runs tab. See ``rescue.models.RescueRankingConfig``."""
+
+    def __init__(self, *args, published=None, **kwargs):
+        self.published = published
+        super().__init__(*args, **kwargs)
+
+    def token_values(self, obj):
+        from rescue.models import RescuePublishedRound
+
+        published = self.published
+        if published is None:
+            published = RescuePublishedRound.objects.filter(stage=obj.stage).values_list(
+                "round_id", flat=True
+            )
+        return {**super().token_values(obj), "published_rounds": sorted(published)}
 
     class Meta:
         model = RescueRankingConfig
@@ -463,7 +493,7 @@ class RescueRankingConfigForm(forms.ModelForm):
         }
 
 
-class RescuePublishingForm(forms.ModelForm):
+class RescuePublishingForm(ModelForm):
     """How the public sees a league's published rounds (score display, rerun rule): the top of
     the Ranking page's Runs tab card. See ``rescue.models.RescuePublishing``."""
 

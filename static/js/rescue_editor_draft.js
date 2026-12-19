@@ -35,6 +35,7 @@
 
   function mount(ed, page, key, options) {
     const banner = page.querySelector("[data-draft-banner]");
+    const token = page.querySelector('[data-builder-form] input[name="token"]');
     const when = page.querySelector("[data-draft-when]");
     const ls = store();
     const at = PREFIX + key;
@@ -66,7 +67,7 @@
         return;
       }
       try {
-        ls.setItem(at, JSON.stringify({ doc: snapshot(), at: new Date().toISOString(), saved: !ed.dirty() }));
+        ls.setItem(at, JSON.stringify({ doc: snapshot(), token: token?.value, at: new Date().toISOString(), saved: !ed.dirty() }));
       } catch (e) {
         ed.say("This browser has no room to keep a draft. Save the map to keep your work.", true);
       }
@@ -92,6 +93,8 @@
         banner.hidden = false;
         if (when) when.textContent = whenText(found.at);
         banner.querySelector("[data-draft-restore]").addEventListener("click", () => {
+          // The draft belongs to the revision it was drawn on, not the one just loaded.
+          if (token) token.value = found.token || "";
           ed.replace(found.doc, "restore draft");
           banner.hidden = true;
           ed.say("The draft is back. Save the map to keep it.");

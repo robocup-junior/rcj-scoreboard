@@ -23,6 +23,7 @@ from django.views.generic import TemplateView, View
 from core.activity.audit import audit_context
 from core.archive import TournamentArchived, lock_tournament
 from core.calendar.hours import day_label, tournament_days
+from core.forms.join import JoinSettingsForm
 from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin, archived_response
 from core.models import League, PendingToast
 from core.people.applications import (
@@ -277,6 +278,9 @@ class ApplicationSettingsView(CapabilityRequiredMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         return super().get_context_data(
+            decision_switch=JoinSettingsForm(
+                instance=self.tournament, fields=["volunteers_may_decide_requests"]
+            ),
             tabs=application_tabs(self, "settings"),
             volunteer_events=self.tournament.volunteer_events.all(),
             **kwargs,

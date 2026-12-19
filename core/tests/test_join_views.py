@@ -491,6 +491,20 @@ class TestJoinThroughALink:
         client.post(_join_url(request_code), {"first_name": "G", "last_name": "H"})
         assert Person.objects.filter(user=joiner).count() == 1
 
+    def test_a_double_submit_racing_the_first_lands_on_the_link_not_a_409(
+        self, client, joiner, tournament, request_code, monkeypatch
+    ):
+        """The second POST of a double click passes dispatch before the first commits, and
+        carries the token of the page before the first POST saved."""
+        token = client.get(_join_url(request_code)).context["form"]["token"].value()
+        data = {"first_name": "G", "last_name": "H", "token": token}
+        client.post(_join_url(request_code), data)
+        monkeypatch.setattr(JoinView, "pending_request", None)
+        response = client.post(_join_url(request_code), data)
+        assert response.status_code == 302
+        assert response["Location"] == _join_url(request_code)
+        assert Person.objects.filter(user=joiner).count() == 1
+
     def test_a_host_approves_it_with_the_links_roles_preticked(
         self, client_for, tournament, request_code
     ):

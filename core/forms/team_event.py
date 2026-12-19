@@ -8,6 +8,7 @@ from django import forms
 from django.urls import reverse
 
 from core import audience_readers
+from core.concurrency import Stale, TokenFormMixin
 from core.fields import locations
 from core.forms.audience import AudienceField
 from core.forms.datetime import TournamentDateTimeField
@@ -321,7 +322,7 @@ class _EventFields(_PeopleRows, _EventFormBase):
     )
 
 
-class EditEventForm(_EventFields):
+class EditEventForm(TokenFormMixin, _EventFields):
     """The calendar item page in edit mode: the Add page with one item (P-C16'). Its Day and
     From-to are the page's own inputs (no form fields): they and a drag in the small calendar
     write ``items_json``, which carries the one item back. The reminders rows are the shared ones
@@ -329,7 +330,13 @@ class EditEventForm(_EventFields):
 
     items_json = forms.CharField(required=False, widget=forms.HiddenInput)
 
+    token_required = False
+
+    def version_conflict(self, current):
+        return str(Stale(current))
+
     def __init__(self, *args, tournament, leagues, can_global, event=None, **kwargs):
+        self.instance = event
         super().__init__(*args, **kwargs)
         _accept_legacy_kind(self)
         self.can_global = can_global
@@ -348,6 +355,9 @@ class EditEventForm(_EventFields):
         self._setup_people(event)
 
     def clean(self):
+        # Keep the draft rows even if the event version check refuses the whole edit.
+        if "reminders_present" in self.data:
+            self._read_reminders()
         cleaned = super().clean()
         kind = _set_categories(self, cleaned)
         _check_scope_for(self, cleaned)
@@ -388,19 +398,20 @@ class EditEventForm(_EventFields):
             self.add_error("custom_start", "Enter the time the grid restarts.")
         elif ends and cleaned["custom_start"] < ends:
             self.add_error("custom_start", "The grid cannot restart before the block ends.")
-        if "reminders_present" in self.data:
-            from core.notifications import reminders, reminders_describe
-
-            try:
-                befores = reminders.parse_rows(self.data, "evrem")
-                at = reminders_describe.parse_at(
-                    [{"at": v} for v in self.data.getlist("evrem_at")], self.tz
-                )
-            except (reminders.ReminderError, reminders_describe.PanelError) as exc:
-                self.add_error(None, str(exc))
-            else:
-                self.reminder_rows = (befores, at)
         return cleaned
+
+    def _read_reminders(self):
+        from core.notifications import reminders, reminders_describe
+
+        try:
+            befores = reminders.parse_rows(self.data, "evrem")
+            at = reminders_describe.parse_at(
+                [{"at": v} for v in self.data.getlist("evrem_at")], self.tz
+            )
+        except (reminders.ReminderError, reminders_describe.PanelError) as exc:
+            self.add_error(None, str(exc))
+        else:
+            self.reminder_rows = (befores, at)
 
     def service_data(self) -> dict:
         data = {k: v for k, v in self.cleaned_data.items() if k not in ("items_json", "tables")}

@@ -1,12 +1,15 @@
+import hashlib
+
 from django import forms
 from django.core.validators import MaxValueValidator, MinValueValidator
 
 from core.badges import kinds as badge_kinds
 from core.badges.pdf import Sheet, artwork_png
+from core.concurrency import ModelForm
 from core.models import BadgeKind, BadgeLayout, CustomBadge
 
 
-class BadgeLayoutForm(forms.ModelForm):
+class BadgeLayoutForm(ModelForm):
     """The badge and paper size: saved on Badge setup, posted with each print (not saved)."""
 
     class Meta:
@@ -35,7 +38,8 @@ class BadgeLayoutForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         # The model's mm limits, on the form fields: checked before clean() divides by the size,
         # and shown on the inputs.
-        for name, field in self.fields.items():
+        for name in self.Meta.fields:
+            field = self.fields[name]
             for validator in BadgeLayout._meta.get_field(name).validators:
                 if isinstance(validator, MinValueValidator | MaxValueValidator):
                     field.validators.append(validator)
@@ -62,7 +66,7 @@ class BadgeLayoutForm(forms.ModelForm):
         return cleaned
 
 
-class BadgeKindForm(forms.ModelForm):
+class BadgeKindForm(ModelForm):
     """A kind's name, band colour and artwork. The artwork is flattened to a PNG on upload."""
 
     artwork_file = forms.FileField(
@@ -88,6 +92,11 @@ class BadgeKindForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         if not self.instance.artwork:
             del self.fields["remove_artwork"]
+
+    def token_values(self, obj):
+        # The artwork is saved by the same form; a digest keeps the snapshot small.
+        artwork = hashlib.sha256(bytes(obj.artwork or b"")).hexdigest()
+        return {**super().token_values(obj), "artwork": artwork}
 
     def clean_name(self):
         name = " ".join(self.cleaned_data["name"].split())
@@ -132,7 +141,7 @@ class BadgeKindForm(forms.ModelForm):
         return cleaned
 
 
-class CustomBadgeForm(forms.ModelForm):
+class CustomBadgeForm(ModelForm):
     """An other badge: for someone with no role in the tournament."""
 
     kind = forms.ChoiceField(label="Kind")

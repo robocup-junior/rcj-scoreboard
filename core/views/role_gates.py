@@ -8,6 +8,7 @@ organizers the whole role form. Creating and deleting
 roles stays organizers-only (``RoleEditGate``).
 """
 
+from core.archive_views import TournamentLockedPostMixin
 from core.forms.volunteer import RoleRulesForm, VolunteerRoleForm
 from core.mixins import RoleRequiredMixin
 from core.people.models import Role
@@ -37,8 +38,9 @@ class RolesPageGate(RoleRequiredMixin):
         return ctx
 
 
-class RoleRulesGate(RoleRequiredMixin):
-    """One role's edit form: organizers, and the committee of the role's sport."""
+class RoleRulesGate(TournamentLockedPostMixin, RoleRequiredMixin):
+    """One role's edit form: organizers, and the committee of the role's sport. Its POST runs
+    under the tournament lock (``TournamentLockedPostMixin``), so a stale edit is refused there."""
 
     required_role = "organizers and the role's sport committee"
 

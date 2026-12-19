@@ -7,6 +7,10 @@
       <input class="form-check-input" type="checkbox" role="switch" data-show-ranges checked>
       <span class="form-check-label">Show all range descriptions</span>
     </label>
+    {{ review_revisions|json_script:"review-revisions" }}
+    <div hidden class="alert alert-warning" role="alert" data-review-stale>
+      {% include "_stale_form.html" with latest_url=request.path %}
+    </div>
     <form{% if not review.submitted_at and not tournament.is_archived %} data-review-form data-save-url="{{ save_url }}" data-submit-url="{{ submit_url }}" data-version="{{ version_id }}"{% if submit_title %} data-submit-title="{{ submit_title }}"{% endif %}{% if no_longer_text %} data-no-longer="{{ no_longer_text }}"{% endif %}{% endif %} onsubmit="return false">
       <fieldset class="border-0 p-0 m-0"{% if review.submitted_at or tournament.is_archived %} disabled{% endif %}>
       {% if not questions %}

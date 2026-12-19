@@ -20,7 +20,7 @@ from django.views.generic.edit import FormView
 from django_ratelimit.core import is_ratelimited
 
 from core.archive import TournamentArchived, lock_tournament
-from core.forms.join import VolunteerForm
+from core.forms.join import JoinLinkForm, VolunteerForm
 from core.forms.qualification_fields import initial_values
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import (
@@ -228,6 +228,7 @@ class JoinView(FormView):
         return {
             "first_name": user.first_name,
             "last_name": user.last_name,
+            "token": VolunteerForm.application_token(self.tournament, person),
             **(initial_values(person) if person else {}),
         }
 
@@ -255,6 +256,14 @@ class JoinView(FormView):
                 # Re-checks the archive on the locked row: a tournament archived since the
                 # code was looked up takes no new referees.
                 lock_tournament(tournament.pk)
+                already_applied = tournament.people.filter(
+                    user=user, status=Person.Status.APPLIED
+                ).exists()
+                if already_applied and not link.approves_at_once:
+                    # A double submit: the first POST already left the application.
+                    return redirect("core:join_code", code=link.code)
+                if not form.check_application(tournament, user):
+                    return self.render_to_response(self.get_context_data(form=form), status=409)
                 if link.approves_at_once:
                     referee = self._join_at_once(form, can, wanted)
                     notify_hosts(
@@ -263,9 +272,6 @@ class JoinView(FormView):
                         + ("as a referee." if referee else "as a volunteer."),
                         exclude=user,
                     )
-                elif tournament.people.filter(user=user, status=Person.Status.APPLIED).exists():
-                    # A double submit: the first POST already left the application.
-                    return redirect("core:join_code", code=link.code)
                 else:
                     applicant = self._ask(form, can, wanted)
                     if applicant.status == Person.Status.APPROVED:
@@ -459,6 +465,23 @@ class JoinLinkActionView(CapabilityRequiredMixin, NoJoinLinksMixin, View):
             return self._back(request)
         link = get_object_or_404(tournament.join_links, pk=self.kwargs["pk"])
         if action == "save":
+            form = JoinLinkForm(
+                request.POST,
+                instance=link,
+                role_groups=link_role_groups(tournament, request.user, link),
+            )
+            if form.stale:
+                return render(
+                    request,
+                    "crud/conflict.html",
+                    {
+                        "form": form,
+                        "latest_url": reverse(
+                            "tournament:join_link_edit", args=[tournament.slug, link.pk]
+                        ),
+                    },
+                    status=409,
+                )
             fields = self._fields(request)
             if fields is not None:
                 roles = fields.pop("roles", None)

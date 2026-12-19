@@ -24,6 +24,7 @@
   var level = "everyone";
   var ready = false;
   var before = "";
+  var token = ""; // what the rows in effect were when loaded or last saved
 
   function csrf() {
     var el = root.closest("body").querySelector("input[name=csrfmiddlewaretoken]");
@@ -114,6 +115,7 @@
     if (!r.ok) return show((data.errors || [data.error || "Could not load."])[0]);
     paint(data);
     fillRows(data.rows, data.at);
+    token = data.token;
     before = state();
     ready = true;
     toast.hidden = true;
@@ -124,11 +126,15 @@
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRFToken": csrf() },
-      body: JSON.stringify({ category: categoryValue(), level: level, verb: verb, rows: rows(), preview: !!preview }),
+      body: JSON.stringify({ category: categoryValue(), level: level, verb: verb, rows: rows(), token: token, preview: !!preview }),
     });
     var data = await r.json();
     if (!r.ok) {
       show((data.errors || [data.error || "Nothing was saved."])[0]);
+      // Someone saved this level meanwhile: the draft rows stay, the newest ones open in a new tab.
+      if (data.stale) {
+        window.rcj.dialog.info({ title: "Changed meanwhile", body: data.error, latest: true, action: "Close" });
+      }
       return null;
     }
     show("");
@@ -173,6 +179,7 @@
       bullets(data);
       paint(data);
       fillRows(data.rows, data.at);
+      token = data.token;
       before = state();
       root.removeAttribute("data-wizard-unsaved");
       toast.textContent = data.message;

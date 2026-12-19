@@ -309,13 +309,15 @@ class ChecklistEditView(_Base):
     def locked_post(self, request, *args, **kwargs):
         checklist = self.checklist()
         self.require_change(checklist)
+        editor = ChecklistEditor(checklist, request.POST)
+        if editor.conflict:
+            return self.render_to_response(self.get_context_data(editor=editor), status=409)
         if request.POST.get("action") == "update_from_library":
             if checklist.source_id is None:
                 return HttpResponseBadRequest("This checklist is not a copy of a library one.")
             update_from_library(checklist)
             messages.success(request, f"Updated from {checklist.source.name} in the library.")
             return redirect(self.edit_url(checklist.pk))
-        editor = ChecklistEditor(checklist, request.POST)
         if not editor.is_valid():
             context = self.get_context_data(editor=editor)
             return self.render_to_response(context, status=400)

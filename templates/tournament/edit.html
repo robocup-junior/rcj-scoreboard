@@ -11,7 +11,7 @@
 
 {% block tournament_content %}
 <form method="post" id="tournament-form" novalidate>
-  {% csrf_token %}
+  {% csrf_token %}{{ form.token }}
   {% include "_error_summary.html" %}
   {% include "tournament/_settings_fields.html" %}
 </form>

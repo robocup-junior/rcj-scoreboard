@@ -6,6 +6,7 @@ from django import forms
 from django.urls import reverse
 
 from core import audience as aud
+from core.concurrency import ModelForm
 from core.forms.audience import AudienceField
 from core.mail.models import MailTemplate
 from core.models import Team
@@ -142,7 +143,7 @@ class MailComposeForm(forms.Form):
             self.initial["teams"] = list(self.fields["teams"].queryset.values_list("pk", flat=True))
 
 
-class MailTemplateForm(forms.ModelForm):
+class MailTemplateForm(ModelForm):
     """Create/edit a tournament-scoped (non-system) MailTemplate.
     ``tournament``/``is_system`` are set by the view, not exposed here —
     system templates are never editable through this form (see

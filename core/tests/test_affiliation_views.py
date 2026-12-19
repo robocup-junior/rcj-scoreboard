@@ -16,6 +16,7 @@ from core.tests.factories import TeamFactory
 from core.tests.person_page_helpers import post_person_page
 from soccer.models import Referee
 from soccer.tests.factories import RefereeFactory
+from tests.helpers import team_edit_token
 
 pytestmark = pytest.mark.django_db
 
@@ -139,6 +140,7 @@ def test_host_edits_a_team_affiliation_through_the_form(host_client, league, tea
     response = host_client.post(
         _team_url("team_edit", league, pk=team.pk),
         {
+            "token": team_edit_token(team),
             "name": "Blue Comets",
             "organizations": f" {SCHOOL} ; New School ;{SCHOOL.lower()}",
             "home_region": "usa",

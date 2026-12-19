@@ -149,6 +149,36 @@ def test_map_editor_post_persists_the_document_and_its_columns(client):
     assert (speed_bump["tile"], speed_bump["attrs"]) == ([1, 0, 1], {"count": 1})
 
 
+def test_a_stale_map_save_keeps_the_drafted_tiles_on_the_page(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    map_ = RescueMapFactory(stage=stage, width=4, length=4)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    url = _map_editor_url(tournament, stage.league, stage, map_)
+    token = client.get(url).context["form"]["token"].value()
+    map_.name = "Saved elsewhere"
+    map_.save()
+
+    definition = _line_map_document(name="My draft")
+    resp = client.post(
+        url,
+        {
+            "token": token,
+            "name": "My draft",
+            "league_type": "standard",
+            "live_victims": 0,
+            "dead_victims": 0,
+            "definition_json": json.dumps(definition),
+        },
+    )
+
+    assert resp.status_code == 409
+    assert b"data-stale-reload" in resp.content
+    assert resp.context["map_document"]["tiles"] == definition["tiles"]
+    map_.refresh_from_db()
+    assert map_.name == "Saved elsewhere" and not map_.definition.get("tiles")
+
+
 @pytest.mark.parametrize(
     "locked_status",
     [
@@ -320,6 +350,23 @@ def test_a_file_that_is_not_a_map_of_this_stage_is_refused_with_the_first_proble
     assert any(problem in str(m) for m in get_messages(resp.wsgi_request))
     map_.refresh_from_db()
     assert (map_.name, map_.definition) == ("Old Map", before)
+
+
+def test_a_stale_import_does_not_replace_an_edited_map(host_client, tournament):
+    stage = _run_stage(tournament)
+    map_ = RescueMapFactory(stage=stage)
+    url = _map_editor_url(tournament, stage.league, stage, map_)
+    token = host_client.get(url).context["import_form"]["token"].value()
+    map_.name = "Edited elsewhere"
+    map_.save()
+    response = host_client.post(
+        _map_import_url(tournament, stage.league, stage, map_),
+        {"token": token, "file": _upload(_line_map_document())},
+    )
+    assert response.status_code == 409
+    assert response.context["latest_url"] == url
+    map_.refresh_from_db()
+    assert map_.name == "Edited elsewhere"
 
 
 def test_map_import_deduplicates_name_colliding_with_another_map(client):

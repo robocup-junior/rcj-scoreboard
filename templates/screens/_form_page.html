@@ -17,7 +17,7 @@
 <link rel="stylesheet" href="{% static 'css/tournament_settings.css' %}">
 <div class="screen-form{% block form_layout %}{% endblock %}">
   <form method="post" id="screen-form" novalidate>
-    {% csrf_token %}
+    {% csrf_token %}{{ form.token }}
     {% include "_error_summary.html" %}
     <div class="settings-cards">{% block form_cards %}{% endblock %}</div>
   </form>

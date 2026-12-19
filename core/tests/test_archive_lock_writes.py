@@ -28,6 +28,7 @@ from core.tests.archive_lock_helpers import (  # noqa: F401  (_fresh_rate_limits
 )
 from core.tests.factories import TeamFactory
 from tests.audit_guard import unlogged_writes
+from tests.helpers import stage_entry_tokens
 
 pytestmark = pytest.mark.django_db
 
@@ -114,6 +115,7 @@ def _seed_one_entry(world):
     with unlogged_writes("test data: unfrozen, unseeded entries"):
         StageEntry.objects.filter(stage=stage).update(frozen_at=None, seed=None, group=None)
     entries = list(stage.entries.order_by("pk"))
+    opened = stage_entry_tokens(entries)
     body = {
         "form-TOTAL_FORMS": str(len(entries)),
         "form-INITIAL_FORMS": str(len(entries)),
@@ -124,8 +126,7 @@ def _seed_one_entry(world):
         body[f"form-{i}-id"] = str(entry.pk)
         body[f"form-{i}-group"] = ""
         body[f"form-{i}-seed"] = "1" if i == 0 else ""
-        body[f"form-{i}-orig_group"] = ""
-        body[f"form-{i}-orig_seed"] = ""
+        body[f"form-{i}-token"] = opened[entry]
     return body
 
 

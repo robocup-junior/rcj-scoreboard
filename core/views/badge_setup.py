@@ -58,7 +58,9 @@ class BadgeSetupView(_SetupMixin, TournamentLockedPostMixin, TemplateView):
     def locked_post(self, request, *args, **kwargs):
         form = BadgeLayoutForm(request.POST, instance=layout_of(self.tournament))
         if not form.is_valid():
-            return self.render_to_response(self.get_context_data(form=form), status=400)
+            return self.render_to_response(
+                self.get_context_data(form=form), status=form.invalid_status
+            )
         form.save()
         messages.success(request, "Saved the badge size.")
         return redirect(self.get_success_url())

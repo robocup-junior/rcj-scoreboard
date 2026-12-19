@@ -14,6 +14,7 @@
         {% csrf_token %}
         <input type="hidden" name="next" value="{{ request.get_full_path }}">
         <input type="hidden" name="action" value="defaults">
+        <input type="hidden" name="token" value="{{ reminder_reset_token }}">
         These are the suggested reminders. Nothing is saved yet: they are saved when you press <strong>Save the suggested reminders</strong>, or when you save a level below.
         <div class="mt-2"><button type="submit" class="btn btn-sm btn-primary">Save the suggested reminders</button></div>
       </form>
@@ -47,6 +48,7 @@
     <form method="post" action="{% url 'tournament:notification_reminders' slug=tournament.slug %}" class="mt-3">
       {% csrf_token %}
       <input type="hidden" name="next" value="{{ request.get_full_path }}">
+      <input type="hidden" name="token" value="{{ reminder_reset_token }}">
       {% include "_replace_confirm.html" with label="Back to the suggested reminders" replaces=reminder_reset.replaces by=reminder_reset.by confirm="Yes, use the suggested reminders" name="action" value="defaults" novalidate=True kind="secondary" %}
     </form>
   </div>

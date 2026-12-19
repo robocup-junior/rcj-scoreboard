@@ -35,7 +35,7 @@
   </div>
   <div class="panel-body">
     <form method="post" id="document-config-form"{% if picker_url %} data-cabinet-picker-url="{{ picker_url }}"{% endif %} novalidate>
-      {% csrf_token %}
+      {% csrf_token %}{{ form.token }}
       {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
       <div data-tab-general{% if tab != "general" %} hidden{% endif %}>
       {% for field in form.ordered_fields %}{% include "tournament/_form_field.html" with field=field %}{% if field.name == "default_deadline" and not read_only %}{% include "documents/_deadline_buttons.html" with input_id=field.auto_id zone_id="id_deadline_zone" %}{% endif %}{% endfor %}

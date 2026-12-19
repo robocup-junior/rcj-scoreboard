@@ -3,7 +3,14 @@
 {% if not can_change %}<p class="text-muted">You can read and copy this checklist. Changing it requires permission to configure its sport and every league using it.</p>{% endif %}
 <form method="post" id="checklist-form" data-checklist-editor novalidate>
   {% csrf_token %}
-  <fieldset class="border-0 p-0 m-0"{% if not can_change %} disabled{% endif %}>
+  <input type="hidden" name="token" value="{{ editor.token }}">
+  {% if editor.conflict %}
+    <div class="alert alert-warning" role="alert">
+      <h2 class="h6">This checklist changed. Nothing was saved.</h2>
+      {% include "_stale_form.html" %}
+    </div>
+  {% endif %}
+  <fieldset class="border-0 p-0 m-0"{% if not can_change or editor.conflict %} disabled{% endif %}>
   {% card title="General" %}
     <p class="card-intro">{% if library %}A library checklist is a starting point. Changes here reach tournaments only when they copy it again; copies already made keep their items.{% else %}{% if users|length > 1 %}Changes reach {{ users|join:", " }}. {% elif users %}Used by {{ users.0 }}. {% else %}Used by no league. {% endif %}Inspections already recorded keep the checklist as it was; the next one uses what you save here.{% endif %}</p>
     <div class="d-flex flex-wrap gap-3 align-items-end">
@@ -71,6 +78,7 @@
 {% if update_source and can_change %}
 <dialog id="update-from-library" aria-labelledby="update-from-library-title">
   <form method="post" class="p-3">{% csrf_token %}
+    <input type="hidden" name="token" value="{{ editor.token }}">
     <input type="hidden" name="action" value="update_from_library">
     <h2 class="h5" id="update-from-library-title">Update {{ checklist.name }} from the library?</h2>
     <div class="alert alert-danger">Every item and photo of this checklist is replaced by the library's {{ update_source.name }}: your changes to the items and photos are lost and items you added are removed. The name and the leagues that use it stay. Inspections already recorded keep the checklist as it was.</div>

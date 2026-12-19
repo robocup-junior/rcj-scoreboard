@@ -11,6 +11,7 @@ from django.utils.html import format_html, format_html_join
 from django.utils.safestring import mark_safe
 
 from core.calendar.default_hours import DEFAULT_DAY_END, DEFAULT_DAY_START
+from core.concurrency import ModelForm
 from core.fields import types as field_types
 from core.forms.tournament import _DAY_WINDOW_LABELS, _DAY_WINDOW_WIDGETS
 from core.models import (
@@ -205,7 +206,7 @@ _PLAYS_LABELS = {
 }
 
 
-class LeagueForm(forms.ModelForm):
+class LeagueForm(ModelForm):
     """Create or edit a league; ``tournament`` and ``order`` are set by the view.
 
     ``abbrev`` is a plain CharField so ``clean_abbrev`` can uppercase before
@@ -461,6 +462,17 @@ class LeagueForm(forms.ModelForm):
         if value is None:
             return None
         return max(1, round(value.total_seconds() / 60))
+
+    def token_values(self, obj):
+        settings = getattr(obj, "schedule_overrides", None)
+        return {
+            **super().token_values(obj),
+            "match_duration": settings and settings.match_duration,
+            "grid_anchor": settings and settings.grid_anchor,
+            "inherited_duration": self.inherited_minutes,
+            "inherited_anchor": self.inherited_anchor,
+            "inherited_window": self.tournament_window,
+        }
 
     def save_schedule_overrides(self, league):
         if league.league_type != League.Type.SOCCER:

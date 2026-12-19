@@ -41,6 +41,8 @@
     row.querySelectorAll("input, button").forEach(function (node) { node.disabled = true; });
     var link = el("a", "", label);
     link.href = safeUrl(href, row.dataset.editUrl);
+    link.target = "_blank";
+    link.rel = "noopener";
     setStatus(row, [document.createTextNode(message + " "), link]);
   }
 
@@ -201,8 +203,9 @@
       decrementRemaining(row.dataset.code);
       unlockRows(body.unlocked);
       focusNextRow(row);
-    } else if (status === 409 && body.reason === "conflict") {
-      lockRow(row, "⚠ Updated elsewhere.", body.edit_url, "Resolve");
+    } else if (status === 409 && body.reason === "stale" && typeof body.message === "string") {
+      // The shared sentence: who changed the match and when, and that nothing was saved.
+      lockRow(row, body.message, body.edit_url, "Open latest version in a new tab");
     } else if (status === 409 && body.reason === "confirm" && Array.isArray(body.warnings)) {
       // Soft checks (#433): points that do not fit the score, a score already cut to the cap.
       // Shown in the row itself, never as a browser popup (W-21): the host sees which row
@@ -225,8 +228,6 @@
       actions.appendChild(change);
       setStatus(row, [box, actions]);
       keep.focus();
-    } else if (status === 409 && body.reason === "terminal") {
-      lockRow(row, "Match is terminal.", body.edit_url, "Open");
     } else if (status === 423 && body.reason === "archived") {
       setStatusError(row, "Tournament is archived; results are locked.");
     } else if (status === 422 && isObject(body.errors)) {
