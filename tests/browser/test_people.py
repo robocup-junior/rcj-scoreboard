@@ -25,6 +25,7 @@ from core.tests.factories import (
 from soccer.tests.factories import RefereeFactory
 from tests.browser.conftest import open_picklist
 from tests.browser.picklist import pick
+from tests.helpers import decide_data
 
 
 def _sign_in(context, live_server, user):
@@ -470,7 +471,7 @@ def test_confirm_now_on_a_held_card_sits_beside_the_name_and_opens_the_hold_s_ro
     )
     host = Client()
     host.force_login(smoke.host)
-    host.post(_url("application_decide", tournament, pk=person.pk), {"decision": "approve"})
+    host.post(_url("application_decide", tournament, pk=person.pk), decide_data(person, "hold"))
     person.refresh_from_db()
     assert person.status == Person.Status.HELD
     approver = UserFactory()
