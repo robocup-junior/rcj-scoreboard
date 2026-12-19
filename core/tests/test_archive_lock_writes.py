@@ -230,8 +230,6 @@ def test_a_valid_write_is_refused_when_archived_and_lands_when_live(name, settin
 # Writes open to every visitor on purpose: following a team is the feature. Their archived
 # answer (423, nothing written) is tested in test_notifications_follow.py.
 _OPEN_TO_VISITORS = {"tournament:team_follow"}
-# A page that is a form for its writer: an empty POST is a validation error, not a redirect.
-_FORM_PAGES: set[str] = set()
 
 
 _PUBLIC_WRITES = sorted(
@@ -246,9 +244,8 @@ _PUBLIC_WRITES = sorted(
 @pytest.mark.parametrize("name", _PUBLIC_WRITES)
 @pytest.mark.parametrize("public", [True, False], ids=["public", "private"])
 def test_a_public_write_keeps_its_403_when_archived(name, public, settings, tmp_path):
-    """A visitor (or a member) without the role gets the page's 403, archived or not; the
-    authorised writer gets 423 only when archived. Pages closed to the public answer a visitor
-    with a 404 before any of this, so a member without the role is the one refused there."""
+    """A visitor (or member) without the role gets 403, archived or not. Archiving locks
+    writes but an authorised caller can still print badges without changing any data."""
     settings.MEDIA_ROOT = tmp_path
     world = build_world(public)
     route = next(r for r in TOURNAMENT_ROUTES if r.name == name)
@@ -260,11 +257,25 @@ def test_a_public_write_keeps_its_403_when_archived(name, public, settings, tmp_
     )
     visitor = new_client("anon" if public and name in PUBLIC else member, world)
     writer = new_client("host", world)
+    printing = name == "tournament:team_badges_pdf"
+    data = {}
+    if printing:
+        data = {
+            "picks": f"t{world.team['soccer'].pk}",
+            "badge_width": "90",
+            "badge_height": "55",
+            "one_per_page": "on",
+        }
 
     for archived in (False, True):
         set_archived(world.tournament, archived)
         snapshot = Snapshot(tmp_path)
-        assert request(visitor, "post", url).status_code == 403
+        assert request(visitor, "post", url, data).status_code == 403
         assert snapshot.changes() == []
-        expected = 400 if name in _FORM_PAGES else 302
-        assert request(writer, "post", url).status_code == (423 if archived else expected)
+        response = request(writer, "post", url, data)
+        if printing:
+            assert response.status_code == 200
+            assert response["Content-Type"] == "application/pdf"
+            assert snapshot.changes() == []
+        else:
+            assert response.status_code == (423 if archived else 302)

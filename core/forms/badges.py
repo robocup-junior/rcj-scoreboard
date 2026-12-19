@@ -4,6 +4,7 @@ from django.core.validators import MaxValueValidator, MinValueValidator
 from core.badges import kinds as badge_kinds
 from core.badges.pdf import Sheet, artwork_png
 from core.models import BadgeKind, BadgeLayout, CustomBadge
+from core.web.widgets import PickList
 
 
 class BadgeLayoutForm(forms.ModelForm):
@@ -69,7 +70,7 @@ class BadgeKindForm(forms.ModelForm):
         label="Artwork",
         required=False,
         help_text="PNG, JPEG or a one-page PDF, stretched to cover the badge. "
-        "Leave the colour blank to print the artwork alone.",
+        "Leave the color blank to print the artwork alone.",
         widget=forms.ClearableFileInput(attrs={"accept": ".png,.jpg,.jpeg,.pdf"}),
     )
     remove_artwork = forms.BooleanField(label="Remove the artwork", required=False)
@@ -135,7 +136,7 @@ class BadgeKindForm(forms.ModelForm):
 class CustomBadgeForm(forms.ModelForm):
     """An other badge: for someone with no role in the tournament."""
 
-    kind = forms.ChoiceField(label="Kind")
+    kind = forms.ChoiceField(label="Kind", widget=PickList(single=True, label="Kind"))
 
     class Meta:
         model = CustomBadge
@@ -143,7 +144,7 @@ class CustomBadgeForm(forms.ModelForm):
         help_texts = {
             "name": "Leave blank to print a line to write a name on.",
             "line1": "Under the name, e.g. the organisation.",
-            "line2": "Above the band, e.g. a job title.",
+            "line2": "Above the band, e.g. a role or title.",
         }
 
     def __init__(self, *args, tournament, **kwargs):

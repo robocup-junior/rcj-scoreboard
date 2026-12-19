@@ -40,10 +40,10 @@
     <div class="panel-body text-break">{{ match.comment|linebreaksbr }}</div>
   </section>
   <h2 class="h4">Review each team</h2>
-  <p>Referees see your note before every game until you change it or select “Nothing from this match”.</p>
+  <p>Referees see your note before every match until you change it or select “Nothing from this match”.</p>
   {% if inspection_setup %}
     {% if inspection_setup.on_missing == "ignore" %}
-      <p>This league skips inspection checks before games. Use a referee note for any follow-up.</p>
+      <p>This league skips inspection checks before matches. Use a referee note for any follow-up.</p>
     {% else %}
       <p>For a condition, record a Conditional inspection in the team’s checklist. Then <a href="{{ request.path }}">reload this page</a> and choose a check for the next kickoff. Changing this review leaves the inspection in place.</p>
       <p>If kickoff is still undecided or the check doesn’t apply at the next match, use a referee note instead.</p>
