@@ -28,7 +28,7 @@ from django.utils import timezone
 from core.mail.volunteer_texts import DASHBOARD_PAGE, Purpose, address, queue, volunteer_mail
 from core.models import TournamentMembership
 from core.models.hours import tournament_tz
-from core.people.approval import A, Move, Refused, held_by, hold_steps, plan
+from core.people.approval import A, Move, Refused, expiring_holds, held_by, hold_steps, plan
 from core.people.approval_models import (
     ApprovalGroup,
     ApprovalGroupMember,
@@ -109,6 +109,7 @@ def approver_move(
         same_user=holder is not None and holder == user.pk,
         now=now,
         hold_hours=tournament.approval_hold_hours,
+        runs_out=lambda: person.pk in expiring_holds(tournament, [person]),
     )
 
 

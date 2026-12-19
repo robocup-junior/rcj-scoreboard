@@ -194,13 +194,16 @@ def plan(
     same_user=False,
     now,
     hold_hours,
+    runs_out=None,
 ) -> Move:
     """The move ``action`` makes on ``person``.
 
     ``sides``: the sides of the decider (:func:`core.people.approvers.approver_sides`); a decider
     with none is no approver. ``peer``: a volunteer who may only approve a Waiting application
     (never vetoes, lifts or confirms). ``same_user``: the decider's own approval holds the
-    application (they may not confirm it).
+    application (they may not confirm it). ``runs_out``: whether the hold check accepts a Held
+    ``person`` once the hold has ended (a callable, asked only then; :func:`expiring_holds`).
+    Without it a hold that has ended still takes a veto or confirmation.
     """
     held, vetoed = person.held_side, person.vetoed_side
     status = person.status
@@ -223,6 +226,17 @@ def plan(
         raise Refused("Only the approvers can decide this application.")
     hold = now + timedelta(hours=hold_hours)
 
+    # The next hold check accepts these roles. A late confirmation must not replace them.
+    if (
+        action in (A.APPROVE, A.VETO)
+        and status == S.HELD
+        and person.hold_until is not None
+        and now >= person.hold_until
+        and runs_out is not None
+        and runs_out()
+    ):
+        raise Refused("The hold has run out. The next hold check will accept the application.")
+
     if action == A.APPROVE:
         if status == S.APPLIED:
             if not international:
@@ -244,16 +258,12 @@ def plan(
     if action == A.VETO:
         if status not in (S.APPLIED, S.HELD):
             raise Refused(DECIDED)
-        # A hold that has run out is accepted by the next hold check (``expire_holds``), which
-        # may come minutes later; until then it is too late to veto it.
-        if status == S.HELD and person.hold_until is not None and now >= person.hold_until:
-            raise Refused("The hold has run out, so the application is accepted: too late to veto.")
         side = _pick((sides - {held}) or sides) if international else ""
         return to(S.DECLINED, held, side, side=side)
 
     if action == A.LIFT_VETO:
         if status != S.DECLINED:
-            raise Refused("Only a rejected application can have its veto lifted.")
+            raise Refused("Only a declined application can have its veto lifted.")
         if international and vetoed and vetoed not in sides:
             raise Refused("Only the side that vetoed it can lift the veto.")
         if held:
@@ -270,7 +280,7 @@ def record(person, move: Move, *, actor, warnings=(), roles=()) -> ApplicationDe
     The person's row is locked and read again first. If it is no longer in the state ``move``
     was planned from, someone else decided it in the meantime: the move is :class:`Refused` and
     nothing is written, so of two people deciding at once only one succeeds. The status goes
-    through :func:`core.people.service.set_status` (reviewer rows follow; leaving Rejected
+    through :func:`core.people.service.set_status` (reviewer rows follow; leaving Declined
     cancels the open rejection notice). A veto leaves its row as a pending rejection notice.
     """
     with transaction.atomic():
@@ -476,27 +486,38 @@ def give_picked_roles(person, roles, *, by) -> list[Role]:
     return newly
 
 
+def expiring_holds(tournament, people) -> dict[int, tuple[ApplicationDecision, list[Role]]]:
+    """``{person id: (approve step, roles)}`` for the Held among ``people`` whose hold runs out
+    into an approval with roles: the step that holds each (:func:`hold_steps`) and the roles it
+    picked that are still there (:func:`hold_roles`). A hold that cannot stays Held for a
+    decider: one with no approve step, one whose picked roles are all gone, and one of a
+    deactivated account."""
+    steps = hold_steps(people)
+    held = hold_roles(tournament, steps.values())
+    return {
+        person.pk: (steps[person.pk], roles)
+        for person in people
+        if (roles := held.get(person.pk)) and (person.user_id is None or person.user.is_active)
+    }
+
+
 def expire_holds(tournament, now) -> list[Outcome]:
     """Accept each Held application of ``tournament`` whose hold ran out with no decision from
-    the other side, through :func:`decide`: the approval that started the hold stands, its
-    picked roles are given as its approver's, and the referee answers count as read when that
-    approver may read them. Returns the outcome of each (its decision has no actor).
-
-    A hold that cannot run out into an approval with roles stays Held for a decider: one with
-    no approve step, one whose picked roles are all gone, and one of a deactivated account.
-    """
+    the other side and runs out into an approval (:func:`expiring_holds`), through
+    :func:`decide`: the approval that started the hold stands, its picked roles are given as
+    its approver's, and the referee answers count as read when that approver may read them.
+    Returns the outcome of each (its decision has no actor)."""
     outcomes = []
     expired = list(
         Person.objects.filter(tournament=tournament, status=S.HELD, hold_until__lte=now)
         .select_related("join_link", "user")
         .order_by("hold_until", "id")
     )
-    steps = hold_steps(expired)
-    held = hold_roles(tournament, steps.values())
+    expiring = expiring_holds(tournament, expired)
     for person in expired:
-        roles = held.get(person.pk)
-        if not roles or (person.user_id is not None and not person.user.is_active):
+        if person.pk not in expiring:
             continue
+        hold, roles = expiring[person.pk]
         move = plan(
             person,
             A.HOLD_EXPIRED,
@@ -504,7 +525,6 @@ def expire_holds(tournament, now) -> list[Outcome]:
             now=now,
             hold_hours=tournament.approval_hold_hours,
         )
-        hold = steps[person.pk]
         sees_answers = hold.actor is not None and may_see_answers(
             staff_snapshot(hold.actor, tournament)
         )

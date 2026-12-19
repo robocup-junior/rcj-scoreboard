@@ -61,7 +61,7 @@ VOLUNTEER_DEFAULTS = {
         "<p>Sign in with this e-mail address and open ${my_page_url}</p>",
     ),
     MailTemplate.Purpose.REJECTED: (
-        "Rejected",
+        "Declined",
         "Your volunteer application - ${tournament_name}",
         "<p>Hi ${first_name},</p>"
         "<p>Thank you for applying to volunteer at <strong>${tournament_name}</strong>. "
