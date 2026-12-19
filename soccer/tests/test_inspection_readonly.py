@@ -78,13 +78,15 @@ def test_todays_record_is_marked_today_and_an_earlier_day_cannot_start_a_new_ins
     today = tournament_today(tournament)
     day = today - dt.timedelta(days=1)
     robot = RobotFactory(team=team, number=1)
-    InspectionFactory(robot=robot, inspection_date=today)
+    todays = InspectionFactory(robot=robot, inspection_date=today)
     earlier = InspectionFactory(robot=robot, inspection_date=day)
     resp = anyone.get(robot_url(team))
     assert [h["today"] for h in resp.context["sections"][0]["history"]] == [True, False]
     assert 'id="insp-form"' not in html(resp)
+    assert "data-today" in html(anyone.get(record_url(team, todays)))  # clause: IN-061
     page = html(anyone.get(record_url(team, earlier)))
     assert 'id="insp-form"' not in page and ">New inspection</a>" not in page
+    assert "data-today" not in page
 
 
 # clause: IN-04.ro-4
@@ -104,7 +106,7 @@ def test_a_new_inspection_opens_empty_and_replaces_the_record(inspector, team, p
     record.refresh_from_db()
     assert Inspection.objects.count() == 1
     assert (record.result, record.notes) == ("fail", "bent handle")
-    assert record.conditions.count() == 0  # nothing carried over
+    assert not record.current_conditions().exists()  # nothing carried over
     # The previous state is in the audit log.
     assert LogEntry.objects.filter(object_pk=str(record.pk), changes__has_key="notes").count() >= 1
 
@@ -332,7 +334,6 @@ def test_the_read_only_page_renders_an_open_cleared_or_match_met_condition(
         assert "data-cleared" in page and ">open</span>" not in page
         assert re.search(r"cleared by Cora Mittee, \d{1,2} \w{3} \d\d:\d\d", page)
         assert "Fixed in the pit" in page
-        assert "Conditional (cleared)" not in page and "✓ Pass" in page
     else:
         assert "data-met" in page and f"at match {match.label}" in page
         assert ">open</span>" not in page

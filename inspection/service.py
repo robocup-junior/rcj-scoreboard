@@ -67,7 +67,7 @@ def sync_conditions(inspection, lines) -> bool:
     Removed conditions are deleted and new ones added, each row on its own so the audit log
     sees them. Returns True when a condition was added.
     """
-    existing = {c.text.casefold(): c for c in inspection.conditions.all()}
+    existing = {c.text.casefold(): c for c in inspection.current_conditions()}
     wanted = {line.casefold() for line in lines}
     for key, condition in existing.items():
         if key not in wanted:
@@ -88,7 +88,7 @@ def clear_if_all_met(inspection, *, user=None, now=None) -> bool:
     """Auto-clear an open Conditional once every condition is met; True when it was cleared."""
     if not inspection.is_open_conditional:
         return False
-    conditions = list(inspection.conditions.all())
+    conditions = list(inspection.current_conditions())
     if not conditions or any(not c.is_met for c in conditions):
         return False
     inspection.cleared_at = now or timezone.now()

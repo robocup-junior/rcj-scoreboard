@@ -81,6 +81,63 @@ def test_before_each_is_due_only_when_the_next_occasion_is_today(tournament, sta
     assert names(due_today(tournament, ["soccer"])) == []
 
 
+# clause: IN-072
+# clause: IN-100
+def test_a_before_each_row_not_passed_needs_and_links_the_form_for_its_next_match(
+    tournament, stage
+):
+    league = stage.league
+    LeagueInspectionFactory(league=league, mode="every_game", robots_per_team=1)
+    pre = InspectionPoint.objects.get(league=league, moment="before_each")
+    match = MatchFactory(stage=stage, scheduled_start=NOW + datetime.timedelta(hours=2))
+    key = f"match:{match.pk}"
+    InspectionFactory(
+        robot=RobotFactory(team=match.home_team, number=1),
+        point=pre,
+        inspection_date=today(tournament),
+        occasion=key,
+    )
+    by_team = {row.team: row for row in status.rows(tournament, [league], now=NOW)}
+    waiting, done = by_team[match.away_team], by_team[match.home_team]
+    assert waiting.need == "needs an inspection before this match"
+    assert waiting.robots[0].url.endswith("?robot=1&new=1&occasion=match%3A" + str(match.pk))
+    assert done.need == "" and done.robots[0].url.endswith("?robot=1")
+
+
+# clause: IN-101
+def test_a_chosen_match_keeps_its_teams_judged_for_it(tournament, stage):
+    league = stage.league
+    LeagueInspectionFactory(league=league, mode="every_game", robots_per_team=1)
+    pre = InspectionPoint.objects.get(league=league, moment="before_each")
+    first = MatchFactory(stage=stage, scheduled_start=NOW + datetime.timedelta(hours=1))
+    later = MatchFactory(
+        stage=stage,
+        home_team=first.home_team,
+        scheduled_start=NOW + datetime.timedelta(hours=4),
+    )
+    InspectionFactory(
+        robot=RobotFactory(team=first.home_team, number=1),
+        point=pre,
+        inspection_date=today(tournament),
+        occasion=f"match:{first.pk}",
+    )
+    TeamFactory(league=league, name="Idle")
+
+    def statuses(key):
+        rows = status.rows(tournament, [league], now=NOW, occasion_key=key)
+        return {row.team.name: row.status for row in rows}
+
+    assert statuses(f"match:{first.pk}") == {
+        first.home_team.name: "ok",
+        first.away_team.name: "missing",
+    }
+    assert statuses(f"match:{later.pk}") == {
+        first.home_team.name: "missing",  # passed for the first match, not for this one
+        later.away_team.name: "missing",
+    }
+    assert statuses("match:0") == {}
+
+
 def test_an_open_conditional_is_due_and_a_cleared_one_is_not(tournament, stage):
     league = stage.league
     LeagueInspectionFactory(league=league, mode="once", robots_per_team=1)

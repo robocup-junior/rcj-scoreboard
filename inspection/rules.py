@@ -71,6 +71,11 @@ class RobotClearance:
     def can_play(self) -> bool:
         return not self.needs
 
+    @property
+    def cleared(self) -> bool:
+        """Cleared to play by a Conditional whose conditions were met or cleared."""
+        return self.status == "ok" and self.inspection is not None and self.inspection.is_cleared
+
     def reasons_for(self, noun: str) -> str:
         """The needs in words; ``noun`` names the occasion (the sport's: "match", "run")."""
         return ", ".join(NEED_TEXT[need].format(noun=noun) for need in self.needs)
@@ -245,7 +250,7 @@ def occasion_clearances(requests) -> dict:
     conditions = {}
     if open_ids:
         for condition in (
-            InspectionCondition.objects.filter(inspection_id__in=open_ids)
+            InspectionCondition.objects.filter(inspection_id__in=open_ids, replaced_at__isnull=True)
             .select_related("met_by")
             .order_by("inspection_id", "position", "id")
         ):

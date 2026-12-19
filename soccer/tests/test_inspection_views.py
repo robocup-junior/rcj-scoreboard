@@ -16,6 +16,7 @@ from inspection.models import (
     InspectionResult,
 )
 from inspection.nav import team_url
+from inspection.rules import day_clearances
 from inspection.service import tournament_today
 from inspection.tests.factories import (
     FULL_PASS,
@@ -280,17 +281,15 @@ class TestRecording:
             page = html(inspector_client.get(url))
             assert "Robot 1" in page and "Robot 2" in page and "All robots" not in page
 
-    def test_save_lands_on_the_robot_overview_with_its_history(
-        self, inspector_client, profile, team
-    ):
+    # clause: IN-064
+    def test_save_lands_on_the_saved_record_read_only(self, inspector_client, profile, team):
         profile.robots_per_team = 2
         profile.save()
         resp = inspector_client.post(robot_url(team), FULL_PASS, follow=True)
-        assert resp.redirect_chain == [(robot_url(team, saved=1), 302)]
-        page = html(resp)
-        assert "Inspection saved for robot 1" in page
         inspection = Inspection.objects.get(robot__team=team)
-        assert f"?robot=1&amp;inspection={inspection.pk}" in page
+        assert resp.redirect_chain == [(robot_url(team, inspection=inspection.pk), 302)]
+        assert resp.templates[0].name == "inspection/team_record.html"
+        assert "Checklist saved for robot 1 (Pass)." in html(resp)
 
 
 class TestConditionsAndKicker:
@@ -317,9 +316,10 @@ class TestConditionsAndKicker:
             "Cover the gears",
         ]
         page = html(inspector_client.get(robot_url(team), follow=True))
-        assert "Inspection saved for the robot (Conditional, 2 conditions open)" in page
+        assert "Checklist saved for the robot (Conditional, 2 conditions open)." in page
 
     # clause: IN-04.ro-4
+    # clause: IN-092
     def test_a_new_inspection_carries_no_condition_over(self, inspector_client, profile, team):
         self.post(inspector_client, team, conditions="Tape the handle\nCover the gears")
         inspection = Inspection.objects.get()
@@ -327,12 +327,21 @@ class TestConditionsAndKicker:
         tape.met_at = timezone.now()
         tape.save()
         self.post(inspector_client, team, conditions="tape the handle\nNew one")
-        assert [(c.text, c.is_met) for c in inspection.conditions.all()] == [
+        assert [(c.text, c.is_met) for c in inspection.current_conditions()] == [
             ("tape the handle", False),
             ("New one", False),
         ]
         inspection.refresh_from_db()
         assert inspection.is_open_conditional
+        # The replaced ones stay, met or not, and no longer count for the robot.
+        replaced = inspection.conditions.exclude(replaced_at=None)
+        assert [(c.text, c.is_met) for c in replaced] == [
+            ("Tape the handle", True),
+            ("Cover the gears", False),
+        ]
+        today = tournament_today(team.league.tournament)
+        (robot,) = day_clearances([team], profile, today)[team.pk].robots
+        assert [c.text for c in robot.open_conditions] == ["tape the handle", "New one"]
 
     def test_recording_pass_afterwards_no_longer_counts_the_conditions(
         self, inspector_client, profile, team
@@ -341,7 +350,7 @@ class TestConditionsAndKicker:
         inspector_client.post(robot_url(team), FULL_PASS)
         inspection = Inspection.objects.get()
         assert inspection.result == PASS and not inspection.is_open_conditional
-        assert inspection.conditions.count() == 0  # a new inspection starts empty
+        assert not inspection.current_conditions().exists()  # a new inspection starts empty
 
     def test_edit_page_shows_the_saved_conditions(self, inspector_client, profile, team):
         self.post(inspector_client, team, conditions="Tape the handle")

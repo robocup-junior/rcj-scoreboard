@@ -2,6 +2,7 @@
 
 import datetime
 import io
+import re
 import threading
 import zoneinfo
 from concurrent.futures import ThreadPoolExecutor
@@ -16,7 +17,7 @@ from django.utils import timezone
 from PIL import Image
 
 from core.tests.factories import LeagueFactory, TeamFactory
-from inspection.models import ChecklistTemplate, Inspection, Photo
+from inspection.models import ChecklistTemplate, Inspection, InspectionCondition, Photo
 from inspection.nav import team_url
 from inspection.service import tournament_today
 from inspection.tests.factories import (
@@ -357,6 +358,33 @@ def test_conditional_keeps_its_conditions_and_the_committee_clears_them(
     assert client.post(clear, {"robot": 1, "clear_note": "Taped"}).status_code == 302
     inspection.refresh_from_db()
     assert not inspection.is_open_conditional and inspection.clear_note == "Taped"
+    # IN-088: the history and the saved record say Cleared, not Pass.
+    history = client.get(page_url(team, 1)).content.decode()
+    assert re.findall(r'data-history-result="(\w+)"', history) == ["cleared"]
+    record = client.get(page_url(team, 1, inspection=inspection.pk)).content.decode()
+    assert re.findall(r'data-record-result="(\w+)"', record) == ["cleared"]
+
+
+# clause: IN-092
+def test_past_conditions_list_earlier_and_same_day_replaced_conditions(soccer_inspector, soccer):
+    team = TeamFactory(league=soccer)
+    robot = RobotFactory(team=team, number=1)
+    yesterday = tournament_today(soccer.tournament) - datetime.timedelta(days=1)
+    earlier = InspectionFactory(robot=robot, inspection_date=yesterday, result="conditional")
+    kicker = earlier.conditions.create(text="Shorten the kicker", met_at=timezone.now())
+    body = {"robot": 1, **FULL_PASS, "result": "conditional"}
+    assert (
+        soccer_inspector.post(page_url(team), {**body, "conditions": "Tape the handle"}).status_code
+        == 302
+    )
+    assert (
+        soccer_inspector.post(page_url(team), {**body, "conditions": "Re-weigh"}).status_code == 302
+    )
+    tape = InspectionCondition.objects.get(text="Tape the handle")
+    page = soccer_inspector.get(page_url(team, 1)).content.decode()
+    past = dict(re.findall(r'data-past-condition="(\d+)" data-state="(\w+)"', page))
+    # The open "Re-weigh" stays under Open conditions, not among the past ones.
+    assert past == {str(tape.pk): "replaced", str(kicker.pk): "met"}
 
 
 def test_a_league_without_points_has_no_team_page(client, tournament):
@@ -468,7 +496,7 @@ def test_a_before_each_league_records_new_inspections_for_the_next_match(
     key = f"match:{match.pk}"
     new = f"?robot=1&amp;new=1&amp;occasion=match%3A{match.pk}"
     page = soccer_inspector.get(page_url(team)).content.decode()
-    assert new in page  # the New inspection button names the occasion
+    assert new in page  # "Inspect for this match" names the occasion
     assert 'data-robot-status="missing"' in page
 
     # Without an occasion nothing is recorded: the form is the next match's, a POST is refused.
@@ -484,19 +512,21 @@ def test_a_before_each_league_records_new_inspections_for_the_next_match(
     assert Inspection.objects.get().occasion == key
     blocked_sides = {block.side for block in KIND.block(match) if block.blocked}
     assert blocked_sides == {"away"}  # the home team is cleared for that match, the away not
-    page = soccer_inspector.get(response["Location"]).content.decode()
+    page = soccer_inspector.get(page_url(team)).content.decode()
     assert 'data-robot-status="ok"' in page and "Passed" in page
     assert "Inspect before the next match" not in page
 
 
-def test_a_before_each_league_with_no_next_match_offers_no_new_inspection(
+def test_a_before_each_league_with_no_next_match_offers_only_an_extra_inspection(
     soccer_inspector, before_each
 ):
     team = before_each.home_team
     before_each.status = before_each.Status.CANCELLED
     before_each.save()
     page = soccer_inspector.get(page_url(team)).content.decode()
-    assert "New inspection" not in page
+    assert "Inspect for this match" not in page
+    assert f"occasion=match%3A{before_each.pk}" not in page
+    assert ">Extra inspection</a>" in page
     response = soccer_inspector.get(page_url(team, 1, new=1), follow=True)
     assert response.status_code == 200 and not Inspection.objects.exists()
     assert "no upcoming match" in response.content.decode().lower()
