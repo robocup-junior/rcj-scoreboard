@@ -20,6 +20,7 @@ from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
 from core.models import (
     BadgeKind,
     CustomBadge,
+    Enquiry,
     JoinLink,
     League,
     Mailing,
@@ -325,6 +326,7 @@ class World:
     volunteer_event: object
     qualification: object
     volunteer_request: object
+    enquiry: object
     volunteer_mail: object  # a mail of the volunteer mail record
     export_link: dict  # sport -> an active calendar link of that sport's league
     team_event: dict  # sport -> a team event for that sport's league
@@ -483,6 +485,10 @@ def build_world(public: bool) -> World:
         volunteer_event=VolunteerEventFactory(tournament=tournament),
         qualification=Qualification.objects.create(tournament=tournament, name="First aid"),
         volunteer_request=make_applicant(tournament=tournament),
+        # A general enquiry from the public form: everyone who manages volunteers reads it.
+        enquiry=Enquiry.objects.create(
+            tournament=tournament, source=Enquiry.Source.FORM, from_email="asker@example.org"
+        ),
         volunteer_mail=OutboundEmailFactory(  # the record lists only the mail to volunteers
             tournament=tournament,
             team=None,
@@ -566,6 +572,7 @@ _PK_KINDS = [
     ("/fields/locations/<int:pk>/", "field"),
     ("/fields/<int:pk>/", "field"),
     ("/referees/<int:pk>/", "referee"),
+    ("/mail/enquiries/<int:pk>/", "enquiry"),
     ("/mail/sent/<int:pk>/", "email"),
     ("/mail/drafts/<int:pk>/", "draft"),
     ("/mail/templates/<int:pk>/", "template"),
@@ -601,6 +608,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "volunteer_event": world.volunteer_event,
             "qualification": world.qualification,
             "volunteer_request": world.volunteer_request,
+            "enquiry": world.enquiry,
             "volunteer_mail": world.volunteer_mail,
             "join_link": world.tournament.join_links.get(),
             "export_link": world.export_link[sport],

@@ -14,6 +14,7 @@ from django.db.models import Count, OuterRef, Subquery
 from django.urls import reverse
 from django.utils import timezone
 
+from core.enquiries.access import waiting_count
 from core.models import (
     League,
     PendingToast,
@@ -73,6 +74,8 @@ _EMPTY_NAV = {
     # Home without the sidebar, for people below the committee everywhere.
     "nav_hide_sidebar": False,
     "nav_draft_count": 0,
+    # Enquiries the caller sees that wait for an answer (core.enquiries.access).
+    "nav_enquiry_count": 0,
     "nav_soccer_caps": frozenset(),
     "nav_my_matches_url": None,
     "nav_my_reviews_url": None,
@@ -372,6 +375,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
         "nav_filtered_lists": filtered_lists,
         "nav_pins": saved.get(PINS, []),
         "nav_draft_count": draft_count(user, slug, snapshot),
+        "nav_enquiry_count": waiting_count(slug, snapshot),
     }
     ctx["nav_quick_results"] = Cap.RESULTS_ENTER in ctx["nav_soccer_caps"] and (
         ctx["nav_low_role"] or ctx["nav_has_soccer"]

@@ -52,7 +52,7 @@ REFEREE_SUMMARY = (
     "Referees matches (My schedule): enters the result of their own matches, no other permissions."
 )
 
-GENERAL_GROUP_LABEL = "General roles"
+GENERAL_GROUP_LABEL = "General Volunteers"
 # By label ("Rescue judge") and by the name of the role carrying it ("Rescue: Robot inspector").
 BUILTIN_BY_LABEL = {
     name.lower(): role for role in ROLES.values() for name in (role.label, role.display_label)
