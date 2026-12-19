@@ -693,3 +693,36 @@
 .sport-league-stages { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .sport-league-stages a.pill { text-decoration: none; }
 .sport-league-stages a.pill:hover { border-color: var(--accent); color: var(--accent); }
+
+/* What's new (templates/changelog/) */
+.changelog-page { display: flex; flex-direction: column; gap: 18px; max-width: 760px; }
+.changelog-home { max-width: 760px; }
+.changelog-card.panel, .changelog-release.panel { margin: 0; padding: 0; }
+.changelog-date { margin: 0; color: var(--mute); font-size: 12.5px; font-weight: 500; }
+.changelog-section + .changelog-section { margin-top: 16px; }
+.changelog-category {
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--mute);
+}
+.changelog-added .changelog-category { color: var(--ok); }
+.changelog-changed .changelog-category, .changelog-improved .changelog-category { color: var(--warn); }
+.changelog-fixed .changelog-category { color: var(--accent); }
+.changelog-removed .changelog-category { color: var(--danger); }
+.changelog-entries { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.changelog-entry { font-size: 13.5px; line-height: 1.5; color: var(--ink); }
+.changelog-entry a { color: var(--accent); }
+.changelog-all {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-2);
+  font-size: 13px;
+  text-decoration: none;
+}
+.changelog-all:hover { color: var(--accent); text-decoration: none; }
