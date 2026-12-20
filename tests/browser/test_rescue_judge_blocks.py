@@ -83,6 +83,12 @@ def test_a_row_is_a_button_that_opens_in_place_one_at_a_time_and_a_check_opens_i
     expect(heads.and_(page.locator('[aria-expanded="true"]'))).to_have_count(1)
     other.click()
     expect(other).to_have_attribute("aria-expanded", "false")
+    other.focus()
+    page.keyboard.press(
+        "Enter"
+    )  # by keyboard, and the focus stays on the head the repaint replaced
+    expect(other).to_have_attribute("aria-expanded", "true")
+    expect(other).to_be_focused()
 
     # a Check about the unlinked block (left column) opens the block's row
     page.locator("#jd-cards .jd-check", has_text="Gate open").first.click()

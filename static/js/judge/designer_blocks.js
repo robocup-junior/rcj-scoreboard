@@ -54,9 +54,10 @@
     }
 
     // The Checks and Not placed cards are the shell's (D.Cards), docked into the left column.
-    var shown = "";
+    var shown = "", refocus = ""; // refocus: the row head to put the focus on after the next paint
     function render() {
-      var c = ctx(), s = api.sel(), key, open;
+      var c = ctx(), s = api.sel(), key, open, held = document.activeElement;
+      if (held && main && main.contains(held) && held.dataset.toggle) refocus = held.dataset.toggle; // the repaint replaces the head the organizer is on
       if (form && s) form = null; // a Check or a tile picked something else: the unsaved form goes
       key = form ? "new-" + form.t : s ? s.t + ":" + s.id : "";
       if (!main) {
@@ -66,6 +67,11 @@
       }
       U.paint(main, blocksCard(c) + groupsCard(c));
       D.Cards.dock();
+      if (refocus) {
+        var head = main.querySelector('[data-toggle="' + CSS.escape(refocus) + '"]');
+        if (head && !(form && form.err)) head.focus({ preventScroll: true });
+        refocus = "";
+      }
       open = key && main.querySelector('[data-row="' + CSS.escape(key) + '"]');
       if (key !== shown && open && open.offsetParent) {
         shown = key;
@@ -127,6 +133,7 @@
       change("Add block " + f.label.trim(), function (x) { id = O.addBlock(x, { kind: f.kind, label: f.label.trim(), link: f.kind === "text" || f.kind === "button" ? "" : f.link, hidden: f.hidden }); });
       form = null;
       api.say("Added block " + f.label.trim() + ". It is on no page yet: place it on the Screen tab.");
+      refocus = "blk:" + id;
       select({ t: "blk", id: id });
     }
 
@@ -136,6 +143,7 @@
       change("Add group " + f.label.trim(), function (x) { id = O.addGroup(x, { label: f.label.trim(), members: f.members }); });
       form = null;
       api.say("Added group " + f.label.trim());
+      refocus = "grp:" + id;
       select({ t: "grp", id: id });
     }
 
