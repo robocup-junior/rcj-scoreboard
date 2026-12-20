@@ -19,8 +19,6 @@ RELATIONS = {
     ),
     "Person": ("accommodation_block",),
     "Role": ("accommodation_block",),
-    "ApplicationDecision": ("skip_asked", "skipped_by"),
-    "Enquiry": ("unassigned_from",),
 }
 
 
