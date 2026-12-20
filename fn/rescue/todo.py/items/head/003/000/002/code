@@ -1,0 +1,11 @@
+        stage_item(
+            "ranking_settings",
+            0,
+            title=f"Ranking settings for {stage.name}",
+            hint="Defaults are used until you change them.",
+            url=reverse("rescue:stage", kwargs=kw),
+            cap=Cap.LEAGUE_CONFIGURE,
+            required=False,
+            due=ctx.event_start,
+            done=stage.pk in data.ranking_configs,
+        )

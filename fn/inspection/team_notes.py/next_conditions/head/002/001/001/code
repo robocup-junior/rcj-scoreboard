@@ -1,0 +1,2 @@
+            if next_ids.get(team_id) != occasion_id:
+                continue

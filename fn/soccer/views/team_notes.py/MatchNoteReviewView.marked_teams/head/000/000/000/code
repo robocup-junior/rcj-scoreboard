@@ -1,0 +1,8 @@
+        return {
+            team_id
+            for team_id, marked in (
+                (match.home_team_id, match.comment_about_home),
+                (match.away_team_id, match.comment_about_away),
+            )
+            if marked
+        }

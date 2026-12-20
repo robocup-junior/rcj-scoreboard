@@ -1,0 +1,4 @@
+    return {
+        "comment_about_home": match.home_team_id is not None and match.home_team_id in ids,
+        "comment_about_away": match.away_team_id is not None and match.away_team_id in ids,
+    }

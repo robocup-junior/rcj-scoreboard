@@ -1,0 +1,1 @@
+occasion = get_occasion(), refreshed if data is not None

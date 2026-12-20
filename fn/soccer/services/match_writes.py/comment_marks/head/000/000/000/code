@@ -1,0 +1,1 @@
+    ids = set(team_ids) if (comment or "").strip() else set()

@@ -1,0 +1,3 @@
+        runs[row["stage_id"]] = RunStats(
+            row["total"], row["unscored_past"], row["oldest_unscored"], row["first_start"]
+        )

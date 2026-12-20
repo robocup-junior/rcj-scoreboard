@@ -1,0 +1,2 @@
+        teams = self.review_teams(occasion)
+        reviewable = bool(occasion.comment.strip() and all(teams) and self.is_reviewable(occasion))

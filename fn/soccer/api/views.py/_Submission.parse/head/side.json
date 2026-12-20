@@ -1,0 +1,162 @@
+{
+ "path": "soccer/api/views.py",
+ "blob": "d786d301ed87405232e6e0f3a3c2110edc39a178",
+ "s": 130,
+ "e": 169,
+ "sig": "@classmethod def _Submission.parse(cls, body)",
+ "lines": {
+  "0": {
+   "s": 133,
+   "e": 137,
+   "fixed": true
+  },
+  "0.0": {
+   "s": 133,
+   "e": 135,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 133,
+   "e": 135
+  },
+  "0.1": {
+   "s": 136,
+   "e": 137,
+   "fixed": true
+  },
+  "0.1.0": {
+   "s": 136,
+   "e": 136
+  },
+  "0.1.1": {
+   "s": 137,
+   "e": 137
+  },
+  "1": {
+   "s": 138,
+   "e": 143,
+   "fixed": true
+  },
+  "1.0": {
+   "s": 138,
+   "e": 138,
+   "fixed": true
+  },
+  "1.0.0": {
+   "s": 138,
+   "e": 138
+  },
+  "1.1": {
+   "s": 139,
+   "e": 139,
+   "fixed": true
+  },
+  "1.1.0": {
+   "s": 139,
+   "e": 139
+  },
+  "1.2": {
+   "s": 140,
+   "e": 143,
+   "fixed": true
+  },
+  "1.2.0": {
+   "s": 140,
+   "e": 140
+  },
+  "1.2.1": {
+   "s": 141,
+   "e": 141
+  },
+  "1.2.2": {
+   "s": 142,
+   "e": 142
+  },
+  "1.2.3": {
+   "s": 143,
+   "e": 143
+  },
+  "2": {
+   "s": 144,
+   "e": 150,
+   "delta": [
+    "errors"
+   ]
+  },
+  "2.0": {
+   "s": 144,
+   "e": 150,
+   "delta": [
+    "errors"
+   ]
+  },
+  "2.0.0": {
+   "s": 144,
+   "e": 144,
+   "deltaCode": "teams = body.get(\"comment_teams\")"
+  },
+  "2.0.1": {
+   "s": 145,
+   "e": 145,
+   "deltaCode": "if teams is None:"
+  },
+  "2.0.2": {
+   "s": 146,
+   "e": 146,
+   "deltaCode": "teams = []"
+  },
+  "2.0.3": {
+   "s": 147,
+   "e": 149,
+   "deltaCode": "elif not isinstance(teams, list) or any(…"
+  },
+  "2.0.4": {
+   "s": 150,
+   "e": 150,
+   "deltaCode": "errors[\"comment_teams\"] = [\"must be a l…"
+  },
+  "3": {
+   "s": 151,
+   "e": 154,
+   "fixed": true
+  },
+  "3.0": {
+   "s": 151,
+   "e": 154,
+   "fixed": true
+  },
+  "3.0.0": {
+   "s": 151,
+   "e": 154
+  },
+  "4": {
+   "s": 155,
+   "e": 156,
+   "fixed": true
+  },
+  "4.0": {
+   "s": 155,
+   "e": 156,
+   "fixed": true
+  },
+  "4.0.0": {
+   "s": 155,
+   "e": 156
+  },
+  "5": {
+   "s": 157,
+   "e": 169,
+   "deltaCode": "comment_teams=tuple(teams),"
+  },
+  "5.0": {
+   "s": 157,
+   "e": 169,
+   "deltaCode": "comment_teams=tuple(teams),"
+  },
+  "5.0.0": {
+   "s": 157,
+   "e": 169,
+   "deltaCode": "comment_teams=tuple(teams),"
+  }
+ }
+}

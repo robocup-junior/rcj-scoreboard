@@ -1,0 +1,5 @@
+        self.fields["decision"].choices = [
+            ("none", "Nothing from this match"),
+            ("note", "Show a note to referees"),
+            *conditions,
+        ]

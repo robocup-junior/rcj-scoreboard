@@ -1,0 +1,94 @@
+{
+ "path": "soccer/views/match_edit.py",
+ "blob": "33c22cd5aaa4ba85b10f650f64fa666deffa755d",
+ "s": 395,
+ "e": 429,
+ "sig": "@staticmethod def MatchEditView._build_payload(cleaned, match, user, device_submitted_at)",
+ "lines": {
+  "0": {
+   "s": 398,
+   "e": 399,
+   "fixed": true
+  },
+  "0.0": {
+   "s": 398,
+   "e": 399,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 398,
+   "e": 399
+  },
+  "1": {
+   "s": 400,
+   "e": 411,
+   "deltaCode": "comment_teams=cleaned.get(\"comment_team…"
+  },
+  "1.0": {
+   "s": 400,
+   "e": 411,
+   "aligned": true,
+   "deltaCode": "comment_teams=cleaned.get(\"comment_team…"
+  },
+  "1.0.0": {
+   "s": 400,
+   "e": 411,
+   "named": true,
+   "delta": [
+    "comment_teams"
+   ]
+  },
+  "2": {
+   "s": 412,
+   "e": 418,
+   "deltaCode": "payload = cleared_payload(…"
+  },
+  "2.0": {
+   "s": 412,
+   "e": 418,
+   "deltaCode": "payload = cleared_payload(…"
+  },
+  "2.0.0": {
+   "s": 412,
+   "e": 418,
+   "deltaCode": "payload = cleared_payload(…"
+  },
+  "3": {
+   "s": 419,
+   "e": 428,
+   "fixed": true
+  },
+  "3.0": {
+   "s": 419,
+   "e": 419,
+   "fixed": true
+  },
+  "3.0.0": {
+   "s": 419,
+   "e": 419
+  },
+  "3.1": {
+   "s": 420,
+   "e": 428,
+   "fixed": true
+  },
+  "3.1.0": {
+   "s": 420,
+   "e": 428
+  },
+  "4": {
+   "s": 429,
+   "e": 429,
+   "fixed": true
+  },
+  "4.0": {
+   "s": 429,
+   "e": 429,
+   "fixed": true
+  },
+  "4.0.0": {
+   "s": 429,
+   "e": 429
+  }
+ }
+}

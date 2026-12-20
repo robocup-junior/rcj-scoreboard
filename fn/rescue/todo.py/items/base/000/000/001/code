@@ -1,0 +1,2 @@
+    run_stages = [s for s in stages if s.stage_type in RUN_STAGE_TYPES]
+    out: list[TodoItem] = []

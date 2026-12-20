@@ -1,0 +1,2 @@
+            run.next_start = starts[run.team_id]
+            out.append(run)

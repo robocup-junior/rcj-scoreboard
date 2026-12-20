@@ -1,0 +1,789 @@
+{
+  "version": "upper-v1",
+  "prompts": "d1287f21bd39",
+  "pr": [
+    {
+      "src": "PR title",
+      "text": "feat(team-notes): mark the teams a soccer comment is about, review Rescue run notes"
+    }
+  ],
+  "intro": "soccer match comments can mark the teams they are about, and the shared committee review now also covers finished Rescue run comments.",
+  "sources": [
+    {
+      "id": "S1",
+      "name": "PR title",
+      "text": "feat(team-notes): mark the teams a soccer comment is about, review Rescue run notes"
+    },
+    {
+      "id": "S2",
+      "name": "PR description",
+      "text": "## Summary\n\nA soccer match comment can be marked as being about the home team, the away team or both. The committee review that soccer already had now covers Rescue run comments too.\n\n```diff\n match edit form / referee-app API\n   comment\n+  comment_teams: [team ids]          -\u003e Match.comment_about_home / comment_about_away\n match detail (API)\n+  home_team_id, away_team_id\n\n committee review (inspection/team_notes.py, shared)\n   soccer: MatchNoteReview           -\u003e next referees\n+  rescue: RunNoteReview             -\u003e judges of the team's later runs\n```\n\n- A mark is a hint. When the committee opens the review, a marked team's note starts with the comment text. Nothing reaches the next referees until the review is confirmed. Ids of teams outside the match are ignored, and a blank comment marks no team.\n- Rescue: a finished run with a comment gets a review button on the run edit page and a \"Review the note on run …\" to-do, due at the team's next run. The confirmed note shows under \"Team notes for judges\" on the judge and run edit pages of later runs. A changed comment needs a new review.\n- Migrations: `soccer/0003_match_comment_about` (two booleans), `rescue/0006_run_note_review` (new model).\n\nCloses #772\n\n## Evidence\n\n- **Before:** the soccer API dropped `comment_teams`, and Rescue had no review route or model.\n  **After:** new and updated tests pass:\n  - `rescue/tests/test_team_notes.py`: the to-do waits for the team's next run; the comment is the starting note; the next judge sees the confirmed note and loses it when the comment changes; \"nothing from this run\" shows no note; a stale run version gets a 409.\n  - `soccer/tests/test_api_match_result.py`: `comment_teams` marks only the match's teams; bad values get a 422.\n  - `soccer/tests/test_match_edit_view.py`: a checkbox marks its team; a blank comment marks none.\n  - `soccer/tests/test_team_notes.py`: the marked team's note starts from the comment.\n- Also run: the soccer API detail, match edit and team notes tests; export, activity tags, audit migrations, archive lock, no-db-only and `tests/test_urls.py`; the Rescue gate, run, judging and to-do tests. ruff, the file-size check and `makemigrations --check` pass.\n- `core/tests/test_access_matrix.py::test_every_route_is_classified` fails on `/favicon.ico`. That route came from `87bc3c97e` on main, and it is being fixed separately.\n\n## Open questions\n\n- `comment_teams` is not part of the replay hash. A resend with the same idempotency key but different marks is treated as a replay of the first request. Adding the field to the hash would make stored hashes from older requests stop matching.\n- Rescue has no checkbox. A run has one team, so the review always starts that team's note from the comment.\n\n## Merge Danger\n\n**Door:** two-way\n\nTwo new migrations add columns and a table. Reverting needs the migrations rolled back as well, and any saved run reviews are lost.\n\n**Blast Radius:** moderate\n\nThe soccer review view now uses the shared code. The referee-app API accepts a new optional field, and the match detail gains two keys."
+    },
+    {
+      "id": "S3",
+      "name": "commit 9e56cd3",
+      "text": "feat(team-notes): mark the teams a soccer comment is about, review Rescue run notes\n\nA soccer match comment can now be marked as being about the home team, the\naway team or both. The match edit form shows a checkbox per team, and the\nreferee app sends the team ids in comment_teams. The match detail payload now\ncarries home_team_id and away_team_id so the app knows which ids to send. A\nmark is only a hint: the committee review starts the marked team's note from\nthe comment, and nothing reaches the next referees until the review is\nconfirmed. Ids of teams outside the match are ignored, and a blank comment\nmarks no team.\n\nThe committee review now covers Rescue runs as well. A finished run with a\ncomment gets a \"Review the note on run ...\" item in the to-do list, due at\nthe team's next run. The confirmed note is shown on the judge pages and the\nrun edit page of the team's later runs. A changed comment needs a new review.\n\nThe review form and its conflict handling move to inspection/team_notes.py\nand templates/inspection/_note_review.html, and the soccer and Rescue views\nboth use them.\n\nNew migrations: soccer 0003 (two booleans on Match) and rescue 0006\n(RunNoteReview).\n\nCloses #772"
+    },
+    {
+      "id": "S4",
+      "name": "comment added in NoteReviewMixin.review",
+      "text": "Reviewing a comment leaves the result's version alone. Check every team\ndecision under the tournament lock because the form replaces them all.",
+      "fn": "inspection/team_notes.py\u0000NoteReviewMixin.review"
+    },
+    {
+      "id": "S5",
+      "name": "comment added in NoteReviewMixin.review",
+      "text": "A team may have left the draw. Keep its draft without looking up\narbitrary team or condition IDs supplied by the browser.",
+      "fn": "inspection/team_notes.py\u0000NoteReviewMixin.review"
+    },
+    {
+      "id": "S6",
+      "name": "comment added in TeamDecision.__init__",
+      "text": "A starting point only: the committee still picks what carries forward.",
+      "fn": "inspection/team_notes.py\u0000TeamDecision.__init__"
+    }
+  ],
+  "fns": [
+    {
+      "id": "F1",
+      "file": "inspection/team_notes.py",
+      "fn": "NoteReviewMixin.review",
+      "status": "new"
+    },
+    {
+      "id": "F2",
+      "file": "soccer/views/team_notes.py",
+      "fn": "MatchNoteReviewView.review",
+      "status": "deleted"
+    },
+    {
+      "id": "F3",
+      "file": "rescue/team_notes.py",
+      "fn": "pending_reviews",
+      "status": "new"
+    },
+    {
+      "id": "F4",
+      "file": "rescue/todo.py",
+      "fn": "items"
+    },
+    {
+      "id": "F5",
+      "file": "rescue/team_notes.py",
+      "fn": "judge_notes",
+      "status": "new"
+    },
+    {
+      "id": "F6",
+      "file": "inspection/team_notes.py",
+      "fn": "next_conditions"
+    },
+    {
+      "id": "F7",
+      "file": "inspection/team_notes.py",
+      "fn": "TeamDecision.__init__"
+    },
+    {
+      "id": "F8",
+      "file": "rescue/views/runs.py",
+      "fn": "RunNoteReviewView.done_url",
+      "status": "new"
+    },
+    {
+      "id": "F9",
+      "file": "inspection/team_notes.py",
+      "fn": "NoteReviewMixin.words",
+      "status": "new"
+    },
+    {
+      "id": "F10",
+      "file": "rescue/views/runs.py",
+      "fn": "RunNoteReviewView.review_context",
+      "status": "new"
+    },
+    {
+      "id": "F11",
+      "file": "soccer/views/match_edit.py",
+      "fn": "MatchEditView._build_payload"
+    },
+    {
+      "id": "F12",
+      "file": "soccer/api/views.py",
+      "fn": "_Submission.parse"
+    },
+    {
+      "id": "F13",
+      "file": "soccer/services/match_writes.py",
+      "fn": "comment_marks",
+      "status": "new"
+    },
+    {
+      "id": "F14",
+      "file": "soccer/views/team_notes.py",
+      "fn": "MatchNoteReviewView.marked_teams",
+      "status": "new"
+    },
+    {
+      "id": "F15",
+      "file": "rescue/todo.py",
+      "fn": "load"
+    }
+  ],
+  "misses": [
+    "`RunNoteReview.condition` is not in the code",
+    "`on_delete=CASCADE` is not in the code",
+    "no citation: \"In short: soccer match comments can mark the teams they are about, and\" — end it with the level-1 entries, diff lines or sources it rests on"
+  ],
+  "kind": "summary",
+  "summary": {
+    "intro": {
+      "kind": "text",
+      "text": "soccer match comments can mark the teams they are about, and the shared committee review now also covers finished Rescue run comments.",
+      "cites": [
+        {
+          "source": "S1"
+        },
+        {
+          "fn": "F13",
+          "entry": 0
+        },
+        {
+          "fn": "F13",
+          "entry": 1
+        },
+        {
+          "fn": "F1",
+          "entry": 0
+        },
+        {
+          "fn": "F1",
+          "entry": 1
+        },
+        {
+          "fn": "F1",
+          "entry": 2
+        },
+        {
+          "fn": "F1",
+          "entry": 3
+        },
+        {
+          "fn": "F1",
+          "entry": 4
+        },
+        {
+          "fn": "F1",
+          "entry": 5
+        },
+        {
+          "fn": "F1",
+          "entry": 6
+        },
+        {
+          "fn": "F1",
+          "entry": 7
+        },
+        {
+          "fn": "F1",
+          "entry": 8
+        },
+        {
+          "fn": "F3",
+          "entry": 0
+        }
+      ]
+    },
+    "sections": [
+      {
+        "kind": "theme",
+        "heading": "A soccer comment can mark the teams it is about",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The `Match` model gains two booleans, `comment_about_home` and `comment_about_away`, with migration `soccer/0003_match_comment_about`. A new helper, `comment_marks`, turns a list of team ids into those two flags. It ignores ids of teams outside the match, and a blank comment marks no team.",
+            "cites": [
+              {
+                "path": "soccer/models/match.py",
+                "start": 126,
+                "end": 132
+              },
+              {
+                "path": "soccer/migrations/0003_match_comment_about.py",
+                "start": 1,
+                "end": 22
+              },
+              {
+                "fn": "F13",
+                "entry": 0
+              },
+              {
+                "fn": "F13",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "the match edit form built its payload without any marks.",
+            "cites": [
+              {
+                "fn": "F11",
+                "entry": 1
+              },
+              {
+                "fn": "F11",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "both the completed and the non-completed payloads carry the marks from `comment_teams`. The edit form shows one checkbox per team.",
+            "cites": [
+              {
+                "fn": "F11",
+                "entry": 1
+              },
+              {
+                "fn": "F11",
+                "entry": 2
+              },
+              {
+                "path": "soccer/forms.py",
+                "start": 39,
+                "end": 78
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The referee-app API accepts an optional `comment_teams` field. Anything other than a list of integers produces the error \"must be a list of ids\". The parsed ids are passed on to the result write. The match detail payload now includes `home_team_id` and `away_team_id`, so the app knows which ids to send.",
+            "cites": [
+              {
+                "fn": "F12",
+                "entry": 2
+              },
+              {
+                "fn": "F12",
+                "entry": 5
+              },
+              {
+                "path": "soccer/api/views.py",
+                "start": 421,
+                "end": 426
+              },
+              {
+                "path": "soccer/api/views.py",
+                "start": 264,
+                "end": 266
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The commit message states that \"A mark is only a hint\". When the review opens, a marked team that has no saved review starts with the comment as its note. The soccer review view reports the marked teams from the two flags.",
+            "cites": [
+              {
+                "source": "S3"
+              },
+              {
+                "fn": "F7",
+                "entry": 3
+              },
+              {
+                "fn": "F7",
+                "entry": 4
+              },
+              {
+                "fn": "F14",
+                "entry": 0
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The review form moves into shared code",
+        "lines": [
+          {
+            "kind": "before",
+            "text": "the soccer view `MatchNoteReviewView` held the whole review flow itself. It checked the match, built the stale-data conflict page, and saved one decision per team.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 0
+              },
+              {
+                "fn": "F2",
+                "entry": 1
+              },
+              {
+                "fn": "F2",
+                "entry": 2
+              },
+              {
+                "fn": "F2",
+                "entry": 3
+              },
+              {
+                "fn": "F2",
+                "entry": 4
+              },
+              {
+                "fn": "F2",
+                "entry": 5
+              },
+              {
+                "fn": "F2",
+                "entry": 6
+              },
+              {
+                "fn": "F2",
+                "entry": 7
+              },
+              {
+                "fn": "F2",
+                "entry": 8
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "a new `NoteReviewMixin` in `inspection/team_notes.py` runs that flow for any sport. The sport's view supplies the teams, the reviewable check, the page it returns to, and the words shown to the user. The authors' comment in the mixin says: \"Reviewing a comment leaves the result's version alone.\"",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 0
+              },
+              {
+                "fn": "F1",
+                "entry": 1
+              },
+              {
+                "fn": "F1",
+                "entry": 2
+              },
+              {
+                "fn": "F1",
+                "entry": 3
+              },
+              {
+                "fn": "F1",
+                "entry": 4
+              },
+              {
+                "fn": "F1",
+                "entry": 5
+              },
+              {
+                "fn": "F1",
+                "entry": 6
+              },
+              {
+                "fn": "F1",
+                "entry": 7
+              },
+              {
+                "fn": "F1",
+                "entry": 8
+              },
+              {
+                "fn": "F9",
+                "entry": 0
+              },
+              {
+                "fn": "F9",
+                "entry": 1
+              },
+              {
+                "source": "S4"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`next_conditions` is now generic. It takes the sport's `kind` and loads that kind's occasions and team fields instead of soccer matches. `TeamDecision` takes the readers' name (\"referees\" or \"judges\") and uses it for its labels. The review template also moves into a shared `_note_review.html`, and the soccer page includes it.",
+            "cites": [
+              {
+                "fn": "F6",
+                "entry": 0
+              },
+              {
+                "fn": "F6",
+                "entry": 1
+              },
+              {
+                "fn": "F6",
+                "entry": 2
+              },
+              {
+                "fn": "F7",
+                "entry": 0
+              },
+              {
+                "path": "templates/inspection/_note_review.html",
+                "start": 1,
+                "end": 92
+              },
+              {
+                "path": "templates/soccer/match_note_review.html",
+                "start": 1,
+                "end": 20
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Finished Rescue runs with a comment get a review",
+        "lines": [
+          {
+            "kind": "before",
+            "text": "Rescue had no review route or model.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "a new `RunNoteReview` model stores one decision per run and team, unique on `run` and `team`. `RunNoteReviewView` applies the shared mixin to a run. It reviews the run's single team and treats that team as marked. After a confirmed review it returns to the run edit page. The route is `stage_run_note_review` and needs `Cap.RESULTS_CORRECT`.",
+            "cites": [
+              {
+                "path": "rescue/models.py",
+                "start": 436,
+                "end": 466
+              },
+              {
+                "path": "rescue/migrations/0006_run_note_review.py",
+                "start": 1,
+                "end": 73
+              },
+              {
+                "fn": "F10",
+                "entry": 0
+              },
+              {
+                "path": "rescue/views/runs.py",
+                "start": 187,
+                "end": 242
+              },
+              {
+                "fn": "F8",
+                "entry": 0
+              },
+              {
+                "path": "rescue/urls.py",
+                "start": 151,
+                "end": 157
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`pending_reviews` finds finished runs whose non-blank comment has no matching review. It keeps only those whose team still has a run to play, and it sorts them by that run's start. `items` turns each of these into a `run_note` to-do titled \"Review the note on run …\", due at that next start. `load` fills `note_reviews` only when the tournament has a setup, is not archived, and the viewer holds `Cap.RESULTS_CORRECT`. The run edit page shows a \"Review run note\" button when the user may review and the run is reviewable.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 0
+              },
+              {
+                "fn": "F3",
+                "entry": 1
+              },
+              {
+                "fn": "F3",
+                "entry": 2
+              },
+              {
+                "fn": "F3",
+                "entry": 3
+              },
+              {
+                "fn": "F3",
+                "entry": 4
+              },
+              {
+                "fn": "F4",
+                "entry": 5
+              },
+              {
+                "fn": "F4",
+                "entry": 6
+              },
+              {
+                "fn": "F15",
+                "entry": 3
+              },
+              {
+                "path": "rescue/views/runs.py",
+                "start": 144,
+                "end": 158
+              },
+              {
+                "path": "templates/rescue/run_edit.html",
+                "start": 13,
+                "end": 20
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Judges of later runs see the confirmed note",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "`judge_notes` returns confirmed, non-empty notes about the team of a run that is still open. It returns none for a run that is not open or has no team. It matches a note only while `reviewed_comment` equals the run's current comment, so a changed comment needs a new review. The judge pages and the run edit page include these notes under \"Team notes for judges\".",
+            "cites": [
+              {
+                "fn": "F5",
+                "entry": 0
+              },
+              {
+                "fn": "F5",
+                "entry": 1
+              },
+              {
+                "fn": "F5",
+                "entry": 1
+              },
+              {
+                "path": "rescue/judging_views.py",
+                "start": 197,
+                "end": 201
+              },
+              {
+                "path": "templates/rescue/_judge_notes.html",
+                "start": 1,
+                "end": 20
+              },
+              {
+                "path": "templates/rescue/_judge_base.html",
+                "start": 26,
+                "end": 30
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "review",
+        "heading": "Review points",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "In `NoteReviewMixin.review`, the stale check uses `check_token` on the occasion's `version`. Please confirm that a changed run comment bumps the run's `version`, since the Rescue stale-run test relies on it.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`comment_teams` is not part of the replay hash. A resend with the same idempotency key and different marks counts as a replay of the first request. The authors note this as an open question.",
+            "cites": [
+              {
+                "source": "S2"
+              },
+              {
+                "fn": "F12",
+                "entry": 2
+              },
+              {
+                "fn": "F12",
+                "entry": 5
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`judge_notes` compares `reviewed_comment` with `F(\"run__comment\")` and requires the review's run to be finished. Please check that reopening a run removes its note from circulation as the docstring claims.",
+            "cites": [
+              {
+                "fn": "F5",
+                "entry": 0
+              },
+              {
+                "fn": "F5",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The to-do gate in `load` depends on `ctx.setup`, the archive flag and `Cap.RESULTS_CORRECT`. Please check that `ctx.staff is None` is the right fallback for non-user contexts.",
+            "cites": [
+              {
+                "fn": "F15",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The `condition` field of `RunNoteReview` uses `on_delete=models.CASCADE`, so deleting an inspection condition deletes the review. Please check that this is intended. The PR description adds that reverting needs the migrations rolled back and that any saved run reviews are lost.",
+            "cites": [
+              {
+                "path": "rescue/models.py",
+                "start": 436,
+                "end": 466
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "other",
+        "heading": "Other changes",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "Access and activity: `rescue.RunNoteReview` is added to the activity tags, the audit mask settings, and the tournament export's `LEFT_OUT` as a private note.",
+            "cites": [
+              {
+                "path": "core/activity/tags.py",
+                "start": 334,
+                "end": 342
+              },
+              {
+                "path": "rescue/models.py",
+                "start": 742,
+                "end": 752
+              },
+              {
+                "path": "rescue/views/tournament_export.py",
+                "start": 38,
+                "end": 42
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The new match flags are added to the soccer audit fields, `cleared_payload` and the soccer export's `LEFT_OUT`.",
+            "cites": [
+              {
+                "path": "soccer/services/match_writes.py",
+                "start": 33,
+                "end": 40
+              },
+              {
+                "path": "soccer/services/match_writes.py",
+                "start": 179,
+                "end": 185
+              },
+              {
+                "path": "soccer/results/tournament_export.py",
+                "start": 32,
+                "end": 36
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The access matrix, archive lock, no-db-only writers and URL gate tests are updated for the new route.",
+            "cites": [
+              {
+                "path": "core/tests/access_matrix_declarations.py",
+                "start": 415,
+                "end": 418
+              },
+              {
+                "path": "core/tests/test_archive_lock.py",
+                "start": 346,
+                "end": 350
+              },
+              {
+                "path": "core/tests/test_no_db_only.py",
+                "start": 104,
+                "end": 108
+              },
+              {
+                "path": "tests/test_urls.py",
+                "start": 210,
+                "end": 216
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "New and updated tests cover the Rescue review, the soccer API result and detail, the match edit view and the soccer team notes.",
+            "cites": [
+              {
+                "path": "rescue/tests/test_team_notes.py",
+                "start": 1,
+                "end": 107
+              },
+              {
+                "path": "soccer/tests/test_api_match_result.py",
+                "start": 108,
+                "end": 148
+              },
+              {
+                "path": "soccer/tests/test_api_match_detail.py",
+                "start": 95,
+                "end": 105
+              },
+              {
+                "path": "soccer/tests/test_match_edit_view.py",
+                "start": 118,
+                "end": 128
+              },
+              {
+                "path": "soccer/tests/test_team_notes.py",
+                "start": 189,
+                "end": 198
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The referee-app API design doc describes `home_team_id`, `away_team_id` and `comment_teams`.",
+            "cites": [
+              {
+                "path": "docs/superpowers/specs/2026-06-17-referee-app-final-result-api-design.md",
+                "start": 158,
+                "end": 246
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The soccer `next_conditions` and its `KIND` import are removed from `soccer/results/team_notes.py`.",
+            "cites": [
+              {
+                "path": "soccer/results/team_notes.py",
+                "start": 4,
+                "end": 69
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The PR description reports that `core/tests/test_access_matrix.py::test_every_route_is_classified` fails on `/favicon.ico`. That failure comes from a change on main and is being fixed separately.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "stats": {
+    "calls": 2,
+    "cached": 0,
+    "frozen": 0,
+    "cost": 0.34557000000000004
+  }
+}

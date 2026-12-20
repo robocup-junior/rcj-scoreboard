@@ -1,0 +1,1 @@
+        def stage_item(step, number, *, stage=stage, base=base, **kwargs):

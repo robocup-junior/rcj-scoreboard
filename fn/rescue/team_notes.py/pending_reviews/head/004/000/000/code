@@ -1,0 +1,1 @@
+    return sorted(out, key=lambda r: (r.next_start is None, r.next_start, r.number))

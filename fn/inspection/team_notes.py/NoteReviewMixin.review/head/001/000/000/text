@@ -1,0 +1,1 @@
+if not reviewable and data is None: return self.nothing_to_review

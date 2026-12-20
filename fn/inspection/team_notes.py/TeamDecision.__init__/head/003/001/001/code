@@ -1,0 +1,1 @@
+                self.initial["decision"] = str(review.condition_id)

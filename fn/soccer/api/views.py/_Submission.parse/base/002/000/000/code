@@ -1,0 +1,4 @@
+        present = "actual_modules" in body
+        modules = (
+            parse_actual_modules(body["actual_modules"]) if present else {"home": [], "away": []}
+        )

@@ -1,0 +1,621 @@
+{
+ "engine": "pseudo-v3",
+ "binary": "f7469947b0fc",
+ "model": "sonnet",
+ "prompts": "445b17582110",
+ "rule3": "fn",
+ "base": "8fb57e9bb22b37f0b1bf4b1ac9a6ebdc2c68bfb7",
+ "head": "9e56cd337968957b4ebf2d4950434ed3ac51a1a3",
+ "pr": {
+  "host": "github.com",
+  "owner": "robocup-junior",
+  "repo": "rcj-scoreboard",
+  "number": 780,
+  "title": "feat(team-notes): mark the teams a soccer comment is about, review Rescue run notes",
+  "body": "## Summary\n\nA soccer match comment can be marked as being about the home team, the away team or both. The committee review that soccer already had now covers Rescue run comments too.\n\n```diff\n match edit form / referee-app API\n   comment\n+  comment_teams: [team ids]          -\u003e Match.comment_about_home / comment_about_away\n match detail (API)\n+  home_team_id, away_team_id\n\n committee review (inspection/team_notes.py, shared)\n   soccer: MatchNoteReview           -\u003e next referees\n+  rescue: RunNoteReview             -\u003e judges of the team's later runs\n```\n\n- A mark is a hint. When the committee opens the review, a marked team's note starts with the comment text. Nothing reaches the next referees until the review is confirmed. Ids of teams outside the match are ignored, and a blank comment marks no team.\n- Rescue: a finished run with a comment gets a review button on the run edit page and a \"Review the note on run …\" to-do, due at the team's next run. The confirmed note shows under \"Team notes for judges\" on the judge and run edit pages of later runs. A changed comment needs a new review.\n- Migrations: `soccer/0003_match_comment_about` (two booleans), `rescue/0006_run_note_review` (new model).\n\nCloses #772\n\n## Evidence\n\n- **Before:** the soccer API dropped `comment_teams`, and Rescue had no review route or model.\n  **After:** new and updated tests pass:\n  - `rescue/tests/test_team_notes.py`: the to-do waits for the team's next run; the comment is the starting note; the next judge sees the confirmed note and loses it when the comment changes; \"nothing from this run\" shows no note; a stale run version gets a 409.\n  - `soccer/tests/test_api_match_result.py`: `comment_teams` marks only the match's teams; bad values get a 422.\n  - `soccer/tests/test_match_edit_view.py`: a checkbox marks its team; a blank comment marks none.\n  - `soccer/tests/test_team_notes.py`: the marked team's note starts from the comment.\n- Also run: the soccer API detail, match edit and team notes tests; export, activity tags, audit migrations, archive lock, no-db-only and `tests/test_urls.py`; the Rescue gate, run, judging and to-do tests. ruff, the file-size check and `makemigrations --check` pass.\n- `core/tests/test_access_matrix.py::test_every_route_is_classified` fails on `/favicon.ico`. That route came from `87bc3c97e` on main, and it is being fixed separately.\n\n## Open questions\n\n- `comment_teams` is not part of the replay hash. A resend with the same idempotency key but different marks is treated as a replay of the first request. Adding the field to the hash would make stored hashes from older requests stop matching.\n- Rescue has no checkbox. A run has one team, so the review always starts that team's note from the comment.\n\n## Merge Danger\n\n**Door:** two-way\n\nTwo new migrations add columns and a table. Reverting needs the migrations rolled back as well, and any saved run reviews are lost.\n\n**Blast Radius:** moderate\n\nThe soccer review view now uses the shared code. The referee-app API accepts a new optional field, and the match detail gains two keys.\n",
+  "url": "https://github.com/robocup-junior/rcj-scoreboard/pull/780",
+  "state": "open"
+ },
+ "functions": [
+  {
+   "name": "NoteReviewMixin.review",
+   "file": "inspection/team_notes.py",
+   "status": "new",
+   "changed": 86
+  },
+  {
+   "name": "MatchNoteReviewView.review",
+   "file": "soccer/views/team_notes.py",
+   "status": "deleted",
+   "changed": 83
+  },
+  {
+   "name": "pending_reviews",
+   "file": "rescue/team_notes.py",
+   "status": "new",
+   "changed": 29
+  },
+  {
+   "name": "items",
+   "file": "rescue/todo.py",
+   "status": "changed",
+   "changed": 21
+  },
+  {
+   "name": "judge_notes",
+   "file": "rescue/team_notes.py",
+   "status": "new",
+   "changed": 17
+  },
+  {
+   "name": "next_conditions",
+   "file": "inspection/team_notes.py",
+   "status": "changed",
+   "changed": 17
+  },
+  {
+   "name": "TeamDecision.__init__",
+   "file": "inspection/team_notes.py",
+   "status": "changed",
+   "changed": 12
+  },
+  {
+   "name": "RunNoteReviewView.done_url",
+   "file": "rescue/views/runs.py",
+   "status": "new",
+   "changed": 10
+  },
+  {
+   "name": "NoteReviewMixin.words",
+   "file": "inspection/team_notes.py",
+   "status": "new",
+   "changed": 9
+  },
+  {
+   "name": "RunNoteReviewView.review_context",
+   "file": "rescue/views/runs.py",
+   "status": "new",
+   "changed": 9
+  },
+  {
+   "name": "MatchEditView._build_payload",
+   "file": "soccer/views/match_edit.py",
+   "status": "changed",
+   "changed": 9
+  },
+  {
+   "name": "_Submission.parse",
+   "file": "soccer/api/views.py",
+   "status": "changed",
+   "changed": 8
+  },
+  {
+   "name": "comment_marks",
+   "file": "soccer/services/match_writes.py",
+   "status": "new",
+   "changed": 8
+  },
+  {
+   "name": "MatchNoteReviewView.marked_teams",
+   "file": "soccer/views/team_notes.py",
+   "status": "new",
+   "changed": 8
+  },
+  {
+   "name": "load",
+   "file": "rescue/todo.py",
+   "status": "changed",
+   "changed": 7
+  }
+ ],
+ "skipped": [
+  {
+   "name": "test_review_waits_for_the_teams_next_run",
+   "file": "rescue/tests/test_team_notes.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "review_url",
+   "file": "rescue/tests/test_team_notes.py",
+   "status": "new",
+   "changed": 10,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "scored",
+   "file": "rescue/tests/test_team_notes.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_next_judge_sees_the_confirmed_note",
+   "file": "rescue/tests/test_team_notes.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "decision",
+   "file": "rescue/tests/test_team_notes.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_stale_run_is_refused",
+   "file": "rescue/tests/test_team_notes.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_comment_marks_its_team",
+   "file": "soccer/tests/test_match_edit_view.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_comment_marks_only_the_matchs_teams",
+   "file": "soccer/tests/test_api_match_result.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_marked_teams_note_starts_from_the_comment",
+   "file": "soccer/tests/test_team_notes.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_nothing_from_the_run_shows_no_note",
+   "file": "rescue/tests/test_team_notes.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "committee",
+   "file": "rescue/tests/test_team_notes.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "next_run",
+   "file": "rescue/tests/test_team_notes.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_comment_is_the_starting_note",
+   "file": "rescue/tests/test_team_notes.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_full_payload_without_inspection_profile",
+   "file": "soccer/tests/test_api_match_detail.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_invalid_body_is_422_and_leaves_match_untouched",
+   "file": "soccer/tests/test_api_match_result.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "RunNoteReviewView.get_occasion",
+   "file": "rescue/views/runs.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "TeamDecision.save",
+   "file": "inspection/team_notes.py",
+   "status": "changed",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "NoteReviewMixin._stale",
+   "file": "inspection/team_notes.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RescueRunEditView._context",
+   "file": "rescue/views/runs.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "MatchResultForm.__init__",
+   "file": "soccer/forms.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "NoteReviewMixin.review_teams",
+   "file": "inspection/team_notes.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "NoteReviewMixin.is_reviewable",
+   "file": "inspection/team_notes.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "NoteReviewMixin.marked_teams",
+   "file": "inspection/team_notes.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RunNoteReviewView.nothing_to_review",
+   "file": "rescue/views/runs.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "NoteReviewMixin.get_occasion",
+   "file": "inspection/team_notes.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "NoteReviewMixin.nothing_to_review",
+   "file": "inspection/team_notes.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "NoteReviewMixin.occasion_label",
+   "file": "inspection/team_notes.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "NoteReviewMixin.done_url",
+   "file": "inspection/team_notes.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "NoteReviewMixin.review_context",
+   "file": "inspection/team_notes.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "NoteReviewMixin.get",
+   "file": "inspection/team_notes.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "NoteReviewMixin.locked_post",
+   "file": "inspection/team_notes.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RunNoteReview.__str__",
+   "file": "rescue/models.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "is_reviewable",
+   "file": "rescue/team_notes.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RunNoteReviewView.review_teams",
+   "file": "rescue/views/runs.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RunNoteReviewView.is_reviewable",
+   "file": "rescue/views/runs.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RunNoteReviewView.marked_teams",
+   "file": "rescue/views/runs.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RunNoteReviewView.occasion_label",
+   "file": "rescue/views/runs.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "cleared_payload",
+   "file": "soccer/services/match_writes.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "completion_payload",
+   "file": "soccer/services/match_writes.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "MatchNoteReviewView.get_occasion",
+   "file": "soccer/views/team_notes.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "MatchNoteReviewView.review_teams",
+   "file": "soccer/views/team_notes.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "MatchNoteReviewView.is_reviewable",
+   "file": "soccer/views/team_notes.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "MatchNoteReviewView.occasion_label",
+   "file": "soccer/views/team_notes.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "MatchNoteReviewView.done_url",
+   "file": "soccer/views/team_notes.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "MatchNoteReviewView.review_context",
+   "file": "soccer/views/team_notes.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "MatchNoteReviewView.get",
+   "file": "soccer/views/team_notes.py",
+   "status": "deleted",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "MatchNoteReviewView.locked_post",
+   "file": "soccer/views/team_notes.py",
+   "status": "deleted",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "TeamDecision.clean",
+   "file": "inspection/team_notes.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "JudgeRunViewBase._run_context",
+   "file": "rescue/judging_views.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_match_payload",
+   "file": "soccer/api/views.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "MatchResultAPIView._submit",
+   "file": "soccer/api/views.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_raw_user_submission",
+   "file": "soccer/views/match_edit.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "MatchNoteReviewView.nothing_to_review",
+   "file": "soccer/views/team_notes.py",
+   "status": "new",
+   "changed": 1,
+   "reason": "over --max-fns"
+  }
+ ],
+ "outside": [
+  {
+   "file": "core/activity/tags.py",
+   "lines": 6
+  },
+  {
+   "file": "core/tests/access_matrix_declarations.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tests/test_archive_lock.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tests/test_no_db_only.py",
+   "lines": 1
+  },
+  {
+   "file": "inspection/team_notes.py",
+   "lines": 22
+  },
+  {
+   "file": "rescue/judging_views.py",
+   "lines": 1
+  },
+  {
+   "file": "rescue/migrations/0006_run_note_review.py",
+   "lines": 69
+  },
+  {
+   "file": "rescue/models.py",
+   "lines": 31
+  },
+  {
+   "file": "rescue/team_notes.py",
+   "lines": 5
+  },
+  {
+   "file": "rescue/tests/test_team_notes.py",
+   "lines": 13
+  },
+  {
+   "file": "rescue/todo.py",
+   "lines": 4
+  },
+  {
+   "file": "rescue/urls.py",
+   "lines": 5
+  },
+  {
+   "file": "rescue/views/runs.py",
+   "lines": 11
+  },
+  {
+   "file": "rescue/views/tournament_export.py",
+   "lines": 1
+  },
+  {
+   "file": "soccer/api/views.py",
+   "lines": 2
+  },
+  {
+   "file": "soccer/forms.py",
+   "lines": 7
+  },
+  {
+   "file": "soccer/migrations/0003_match_comment_about.py",
+   "lines": 18
+  },
+  {
+   "file": "soccer/models/match.py",
+   "lines": 3
+  },
+  {
+   "file": "soccer/results/team_notes.py",
+   "lines": 1
+  },
+  {
+   "file": "soccer/results/tournament_export.py",
+   "lines": 2
+  },
+  {
+   "file": "soccer/services/match_writes.py",
+   "lines": 2
+  },
+  {
+   "file": "soccer/views/match_edit.py",
+   "lines": 1
+  },
+  {
+   "file": "soccer/views/team_notes.py",
+   "lines": 26
+  },
+  {
+   "file": "tests/test_urls.py",
+   "lines": 3
+  }
+ ],
+ "unsupported": [
+  {
+   "file": "docs/superpowers/specs/2026-06-17-referee-app-final-result-api-design.md",
+   "lines": 9
+  },
+  {
+   "file": "templates/inspection/_note_review.html",
+   "lines": 92
+  },
+  {
+   "file": "templates/rescue/_judge_base.html",
+   "lines": 1
+  },
+  {
+   "file": "templates/rescue/_judge_notes.html",
+   "lines": 20
+  },
+  {
+   "file": "templates/rescue/run_edit.html",
+   "lines": 6
+  },
+  {
+   "file": "templates/rescue/run_note_review.html",
+   "lines": 17
+  },
+  {
+   "file": "templates/soccer/_match_edit_form_body.html",
+   "lines": 10
+  },
+  {
+   "file": "templates/soccer/match_note_review.html",
+   "lines": 89
+  }
+ ],
+ "calls": 78,
+ "cached": 1,
+ "frozen": 0,
+ "cost": 1.357548,
+ "created": "2026-12-20T01:42:02Z"
+}

@@ -1,0 +1,3 @@
+        self.marked = marked
+        self.readers = words["readers"]
+        self.fields["note"].label = f"Note for {self.readers}"

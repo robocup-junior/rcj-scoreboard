@@ -1,0 +1,12 @@
+        return cls(
+            home=home,
+            away=away,
+            version=version,
+            idem=idem.strip()[:128],
+            comment=comment,
+            home_confirmed=confirmed["home"],
+            away_confirmed=confirmed["away"],
+            actual_modules_present=present,
+            actual_modules=modules,
+            device_submitted_at=parse_device_time(body.get("device_submitted_at")),
+        ), errors

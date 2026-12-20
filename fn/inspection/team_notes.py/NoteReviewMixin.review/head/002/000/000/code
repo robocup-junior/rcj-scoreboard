@@ -1,0 +1,12 @@
+        reviews = {
+            r.team_id: r for r in occasion.note_reviews.select_related("reviewed_by", "condition")
+        }
+        # Reviewing a comment leaves the result's version alone. Check every team
+        # decision under the tournament lock because the form replaces them all.
+        revision = "|".join(
+            reviews[team.pk].reviewed_at.isoformat()
+            for team in teams
+            if team and team.pk in reviews
+        )
+        setup = getattr(occasion.stage.league, "inspection_setup", None)
+        conditions = next_conditions(self.kind, teams) if setup and reviewable else {}

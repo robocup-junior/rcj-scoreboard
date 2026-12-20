@@ -1,0 +1,1 @@
+value = body.get(f"{side}_confirmed")

@@ -1,0 +1,1 @@
+        conditions = next_conditions(teams) if setup and reviewable else {}

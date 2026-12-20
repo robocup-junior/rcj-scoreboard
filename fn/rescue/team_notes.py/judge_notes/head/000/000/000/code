@@ -1,0 +1,2 @@
+    if run.status not in RescueRun.OPEN_STATUSES or not run.team_id:
+        return RunNoteReview.objects.none()

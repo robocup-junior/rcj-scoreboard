@@ -1,0 +1,6 @@
+            choices[team_id] = [
+                (str(c.pk), f"Robot {robot.number} · {c.text}")
+                for robot in block.cant_play
+                for c in robot.open_conditions
+                if not c.is_met
+            ]

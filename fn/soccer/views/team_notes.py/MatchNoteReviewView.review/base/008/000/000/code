@@ -1,0 +1,10 @@
+        return render(
+            request,
+            "soccer/match_note_review.html",
+            self.get_context_data(
+                match=match,
+                decisions=forms,
+                inspection_setup=setup,
+                review_revision=revision,
+            ),
+        )

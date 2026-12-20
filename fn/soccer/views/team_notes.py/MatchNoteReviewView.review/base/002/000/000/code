@@ -1,0 +1,12 @@
+        teams = (match.home_team, match.away_team)
+        reviews = {
+            r.team_id: r for r in match.note_reviews.select_related("reviewed_by", "condition")
+        }
+        # Reviewing a comment leaves the score's version alone. Check both team
+        # decisions under the tournament lock because the form replaces both.
+        revision = "|".join(
+            reviews[team.pk].reviewed_at.isoformat()
+            for team in teams
+            if team and team.pk in reviews
+        )
+        setup = getattr(match.stage.league, "inspection_setup", None)

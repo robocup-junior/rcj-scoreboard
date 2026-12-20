@@ -1,0 +1,28 @@
+    add(
+        key="tournament:rescue_fields",
+        league=None,
+        stage=None,
+        phase=PHASE_SETUP,
+        title="Rescue fields",
+        hint=f"{data.fields} field{'s' if data.fields != 1 else ''} so far.",
+        url=reverse("tournament:locations", kwargs={"slug": slug}) + "?sport=rescue",
+        cap=Cap.TOURNAMENT_SETTINGS,  # a host's to-do; the committee has Fields & rooms in its sidebar
+        required=True,
+        due=ctx.event_start,
+        done=data.fields > 0,
+        step="fields",
+    )
+    team_count = ctx.team_counts.get(league.pk, 0)
+    add(
+        key=f"league:{league.pk}:teams",
+        stage=None,
+        phase=PHASE_SETUP + 2,
+        title="Add the teams",
+        hint=f"{team_count} team{'s' if team_count != 1 else ''} so far.",
+        url=reverse("tournament:team_list", kwargs=league_kw),
+        cap=Cap.LEAGUE_CONFIGURE,
+        required=True,
+        due=ctx.event_start,
+        done=team_count > 0,
+        step="teams",
+    )

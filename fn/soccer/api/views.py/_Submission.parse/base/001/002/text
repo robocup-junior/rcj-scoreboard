@@ -1,0 +1,1 @@
+set confirmed[side] from value, check boolean

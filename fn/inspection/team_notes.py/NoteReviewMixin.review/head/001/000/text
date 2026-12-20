@@ -1,0 +1,1 @@
+return nothing_to_review if not reviewable and data is None

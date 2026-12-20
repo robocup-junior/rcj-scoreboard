@@ -1,0 +1,11 @@
+    return (
+        RunNoteReview.objects.filter(
+            team_id=run.team_id,
+            run__team_id=run.team_id,
+            run__status__in=RescueRun.FINISHED_STATUSES,
+            reviewed_comment=F("run__comment"),
+        )
+        .exclude(note="")
+        .select_related("team", "run__stage__league")
+        .order_by("-reviewed_at")
+    )

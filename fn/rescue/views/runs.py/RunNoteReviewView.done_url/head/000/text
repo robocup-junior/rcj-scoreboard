@@ -1,0 +1,1 @@
+return reverse(stage_run_edit, slug, abbrev, pk, run_pk)

@@ -1,0 +1,5 @@
+    upcoming = kind.next_occasions(teams)
+    next_ids = {team_id: kind.pk(occasion.key) for team_id, occasion in upcoming.items()}
+    occasions = kind.model.objects.filter(pk__in=next_ids.values()).select_related(
+        *kind.select, *kind.team_fields
+    )

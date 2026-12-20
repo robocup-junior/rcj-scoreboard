@@ -1,0 +1,30 @@
+{
+ "file": "inspection/team_notes.py",
+ "fn": "NoteReviewMixin.words",
+ "rule3": "fn",
+ "status": "new",
+ "fallbacks": [],
+ "ruleMisses": [],
+ "added": [
+  128,
+  129,
+  130,
+  131,
+  132,
+  133,
+  134,
+  135,
+  136
+ ],
+ "deleted": [],
+ "hunks": [],
+ "h2b": {},
+ "p2b": {},
+ "aligned": [],
+ "stats": {
+  "calls": 1,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.006872
+ }
+}

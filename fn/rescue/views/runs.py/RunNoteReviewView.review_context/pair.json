@@ -1,0 +1,61 @@
+{
+ "file": "rescue/views/runs.py",
+ "fn": "RunNoteReviewView.review_context",
+ "rule3": "fn",
+ "status": "new",
+ "fallbacks": [],
+ "ruleMisses": [],
+ "added": [
+  234,
+  235,
+  236,
+  237,
+  238,
+  239,
+  240,
+  241,
+  242
+ ],
+ "deleted": [],
+ "hunks": [
+  {
+   "os": 18,
+   "oc": 0,
+   "ns": 19,
+   "nc": 1
+  },
+  {
+   "os": 22,
+   "oc": 0,
+   "ns": 24,
+   "nc": 1
+  },
+  {
+   "os": 143,
+   "oc": 0,
+   "ns": 146,
+   "nc": 1
+  },
+  {
+   "os": 151,
+   "oc": 1,
+   "ns": 154,
+   "nc": 4
+  },
+  {
+   "os": 179,
+   "oc": 0,
+   "ns": 186,
+   "nc": 57
+  }
+ ],
+ "h2b": {},
+ "p2b": {},
+ "aligned": [],
+ "stats": {
+  "calls": 1,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.006812
+ }
+}

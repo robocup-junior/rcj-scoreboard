@@ -1,0 +1,9 @@
+            win = match.stage.league.scoring().points_win
+            home_forfeits = cleaned["forfeit_side"] == "home"
+            payload.update(
+                home_points=0 if home_forfeits else win,
+                away_points=win if home_forfeits else 0,
+                reported_by=user,
+                reported_at=payload["updated_at"],
+                device_submitted_at=device_submitted_at,
+            )

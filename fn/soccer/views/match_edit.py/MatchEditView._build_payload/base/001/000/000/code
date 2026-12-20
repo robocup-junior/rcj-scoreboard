@@ -1,0 +1,11 @@
+        if status == Match.Status.COMPLETED:
+            return completion_payload(
+                match,
+                home,
+                away,
+                comment,
+                user,
+                home_points=cleaned.get("home_points"),
+                away_points=cleaned.get("away_points"),
+                device_submitted_at=device_submitted_at,
+            )

@@ -1,0 +1,1 @@
+        starts.setdefault(team_id, start)

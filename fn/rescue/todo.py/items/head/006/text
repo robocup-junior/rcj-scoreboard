@@ -1,0 +1,1 @@
+add run_note if run.stage.league_id == league.pk

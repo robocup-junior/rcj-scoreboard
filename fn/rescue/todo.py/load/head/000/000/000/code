@@ -1,0 +1,8 @@
+    leagues = [league for league in ctx.leagues if league.league_type == League.Type.RESCUE]
+    stage_ids = [
+        stage.pk
+        for league in leagues
+        for stage in ctx.stages_by_league.get(league.pk, [])
+        if stage.league_app == "rescue"
+    ]
+    runs = {}

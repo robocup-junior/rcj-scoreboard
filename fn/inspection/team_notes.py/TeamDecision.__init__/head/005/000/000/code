@@ -1,0 +1,2 @@
+            # A starting point only: the committee still picks what carries forward.
+            self.initial["note"] = comment

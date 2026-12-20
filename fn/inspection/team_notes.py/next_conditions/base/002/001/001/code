@@ -1,0 +1,2 @@
+            if next_ids.get(team_id) != match_id:
+                continue

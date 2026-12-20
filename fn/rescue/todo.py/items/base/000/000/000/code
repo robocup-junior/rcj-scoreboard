@@ -1,0 +1,4 @@
+    data: RescueData = ctx.data["rescue"]
+    slug = ctx.tournament.slug
+    league_kw = {"slug": slug, "abbrev": league.abbrev}
+    stages = [s for s in ctx.stages_by_league.get(league.pk, []) if s.league_app == "rescue"]

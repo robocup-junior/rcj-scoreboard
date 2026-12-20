@@ -1,0 +1,24 @@
+    return RescueData(
+        fields=Field.objects.filter(tournament=ctx.tournament, group=Field.Group.RESCUE).count(),
+        rounds=set(
+            RescueRound.objects.filter(stage_id__in=stage_ids).values_list("stage_id", flat=True)
+        ),
+        finished_maps=set(
+            RescueMap.objects.filter(stage_id__in=stage_ids, is_finished=True).values_list(
+                "stage_id", flat=True
+            )
+        ),
+        ranking_configs=set(
+            RescueRankingConfig.objects.filter(stage_id__in=stage_ids).values_list(
+                "stage_id", flat=True
+            )
+        ),
+        runs=runs,
+        note_reviews=(
+            pending_reviews(ctx.tournament)
+            if ctx.setup
+            and not ctx.tournament.is_archived
+            and (ctx.staff is None or Cap.RESULTS_CORRECT in ctx.staff.caps(sport="rescue"))
+            else []
+        ),
+    )

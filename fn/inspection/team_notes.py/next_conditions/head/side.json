@@ -1,0 +1,105 @@
+{
+ "path": "inspection/team_notes.py",
+ "blob": "43b66e5199fe77d38a5c65e269e4d2215984cbf7",
+ "s": 64,
+ "e": 84,
+ "sig": "def next_conditions(kind, teams)",
+ "lines": {
+  "0": {
+   "s": 67,
+   "e": 72,
+   "delta": [
+    "kind.team_fields",
+    "kind.select"
+   ]
+  },
+  "0.0": {
+   "s": 67,
+   "e": 72,
+   "delta": [
+    "kind.team_fields",
+    "kind.select"
+   ]
+  },
+  "0.0.0": {
+   "s": 67,
+   "e": 71,
+   "named": true,
+   "delta": [
+    "kind",
+    "kind.team_fields",
+    "kind.select"
+   ]
+  },
+  "0.0.1": {
+   "s": 72,
+   "e": 72
+  },
+  "1": {
+   "s": 73,
+   "e": 73,
+   "deltaCode": "for occasion_id, blocks in kind.blocks(…"
+  },
+  "1.0": {
+   "s": 73,
+   "e": 73,
+   "deltaCode": "for occasion_id, blocks in kind.blocks(…"
+  },
+  "1.0.0": {
+   "s": 73,
+   "e": 73,
+   "deltaCode": "for occasion_id, blocks in kind.blocks(…"
+  },
+  "2": {
+   "s": 74,
+   "e": 83,
+   "deltaCode": "if next_ids.get(team_id) != occasion_id:"
+  },
+  "2.0": {
+   "s": 74,
+   "e": 74,
+   "fixed": true
+  },
+  "2.0.0": {
+   "s": 74,
+   "e": 74
+  },
+  "2.1": {
+   "s": 75,
+   "e": 77,
+   "deltaCode": "if next_ids.get(team_id) != occasion_id:"
+  },
+  "2.1.0": {
+   "s": 75,
+   "e": 75
+  },
+  "2.1.1": {
+   "s": 76,
+   "e": 77,
+   "deltaCode": "if next_ids.get(team_id) != occasion_id:"
+  },
+  "2.2": {
+   "s": 78,
+   "e": 83,
+   "fixed": true
+  },
+  "2.2.0": {
+   "s": 78,
+   "e": 83
+  },
+  "3": {
+   "s": 84,
+   "e": 84,
+   "fixed": true
+  },
+  "3.0": {
+   "s": 84,
+   "e": 84,
+   "fixed": true
+  },
+  "3.0.0": {
+   "s": 84,
+   "e": 84
+  }
+ }
+}

@@ -1,0 +1,5 @@
+    upcoming = KIND.next_occasions(teams)
+    next_ids = {team_id: KIND.pk(occasion.key) for team_id, occasion in upcoming.items()}
+    matches = Match.objects.filter(pk__in=next_ids.values()).select_related(
+        "stage__league__tournament", "home_team", "away_team"
+    )

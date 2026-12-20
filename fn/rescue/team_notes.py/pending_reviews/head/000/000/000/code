@@ -1,0 +1,11 @@
+    runs = RescueRun.objects.filter(stage__league__tournament=tournament)
+    reviewed = RunNoteReview.objects.filter(
+        run=OuterRef("pk"), team=OuterRef("team_id"), reviewed_comment=OuterRef("comment")
+    )
+    pending = list(
+        runs.filter(status__in=RescueRun.FINISHED_STATUSES, team__isnull=False)
+        .alias(text=Trim("comment"))
+        .exclude(text="")
+        .exclude(Exists(reviewed))
+        .select_related("stage__league", "team")
+    )

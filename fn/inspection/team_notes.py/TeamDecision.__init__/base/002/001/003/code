@@ -1,0 +1,1 @@
+                self.initial["decision"] = "note" if review.note else "none"

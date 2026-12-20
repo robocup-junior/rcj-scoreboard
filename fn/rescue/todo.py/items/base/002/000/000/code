@@ -1,0 +1,3 @@
+        kw = {**league_kw, "pk": stage.pk}
+        base = PHASE_STAGES + index * PHASE_STAGE_STEP
+        stats = data.runs.get(stage.pk, RunStats())

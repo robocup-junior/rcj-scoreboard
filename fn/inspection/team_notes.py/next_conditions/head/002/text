@@ -1,0 +1,1 @@
+collect choices[team_id] where next_ids == occasion_id

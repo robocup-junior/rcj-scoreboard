@@ -1,0 +1,20 @@
+        last = run_stages[-1]
+        stats = data.runs.get(last.pk, RunStats())
+        ready = stats.total > 0 and not stats.unscored_past
+        out.append(
+            ctx.item(
+                key=f"league:{league.pk}:stage:{last.pk}:final_ranking",
+                league=league,
+                stage=last,
+                phase=PHASE_STAGES + len(run_stages) * PHASE_STAGE_STEP,
+                step="final_ranking",
+                title="Ranking",
+                hint="Open the ranking." if ready else "When every run has a score.",
+                url=reverse("rescue:stage_ranking", kwargs={**league_kw, "pk": last.pk}),
+                cap=Cap.RANKING_VIEW,
+                required=True,
+                due=ctx.now if ready else None,
+                done=False,
+                ready=ready,
+            )
+        )

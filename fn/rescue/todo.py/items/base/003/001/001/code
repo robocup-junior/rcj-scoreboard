@@ -1,0 +1,11 @@
+            stage_item(
+                "map",
+                1,
+                title=f"Finish a map for {stage.name}",
+                hint="Runs need a finished map.",
+                url=reverse("rescue:stage_maps", kwargs=kw),
+                cap=Cap.LEAGUE_CONFIGURE,
+                required=True,
+                due=ctx.event_start,
+                done=stage.pk in data.finished_maps,
+            )

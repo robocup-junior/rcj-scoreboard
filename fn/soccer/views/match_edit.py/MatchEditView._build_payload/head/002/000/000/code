@@ -1,0 +1,7 @@
+        payload = cleared_payload(
+            status,
+            home_goals=home,
+            away_goals=away,
+            comment=comment,
+            **comment_marks(match, comment, cleaned.get("comment_teams", ())),
+        )

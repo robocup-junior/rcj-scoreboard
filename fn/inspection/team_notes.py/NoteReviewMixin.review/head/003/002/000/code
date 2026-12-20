@@ -1,0 +1,8 @@
+            return render(
+                request,
+                self.template_name,
+                self.review_context(
+                    occasion, conflict=True, drafts=drafts, reviewable=reviewable, words=words
+                ),
+                status=409,
+            )

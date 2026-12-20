@@ -1,0 +1,18 @@
+        add(
+            key=f"league:{league.pk}:run_note:{run.pk}",
+            stage=run.stage,
+            phase=PHASE_STAGES,
+            step="run_note",
+            title=f"Review the note on run {run.reference}",
+            hint=f"{run.team.name}. Decide what the next judges should see.",
+            url=reverse(
+                "rescue:stage_run_note_review",
+                kwargs={**league_kw, "pk": run.stage_id, "run_pk": run.pk},
+            ),
+            cap=Cap.RESULTS_CORRECT,
+            required=True,
+            requires_confirmation=True,
+            during_event=True,
+            due=run.next_start,
+            done=False,
+        )

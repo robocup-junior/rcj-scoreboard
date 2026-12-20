@@ -1,0 +1,144 @@
+{
+ "path": "inspection/team_notes.py",
+ "blob": "43b66e5199fe77d38a5c65e269e4d2215984cbf7",
+ "s": 23,
+ "e": 43,
+ "sig": "def TeamDecision.__init__(self, data, *, team, conditions, review, words, marked, comment)",
+ "lines": {
+  "0": {
+   "s": 24,
+   "e": 29,
+   "delta": [
+    "self.fields",
+    "self.readers",
+    "self.marked"
+   ]
+  },
+  "0.0": {
+   "s": 24,
+   "e": 29,
+   "delta": [
+    "self.fields",
+    "self.readers",
+    "self.marked"
+   ]
+  },
+  "0.0.0": {
+   "s": 24,
+   "e": 26
+  },
+  "0.0.1": {
+   "s": 27,
+   "e": 29,
+   "delta": [
+    "self.fields",
+    "self.readers",
+    "self.marked"
+   ]
+  },
+  "1": {
+   "s": 30,
+   "e": 34,
+   "deltaCode": "(\"none\", words[\"nothing\"]),…"
+  },
+  "1.0": {
+   "s": 30,
+   "e": 34,
+   "deltaCode": "(\"none\", words[\"nothing\"]),…"
+  },
+  "1.0.0": {
+   "s": 30,
+   "e": 34,
+   "named": true,
+   "delta": [
+    "words",
+    "nothing"
+   ]
+  },
+  "2": {
+   "s": 35,
+   "e": 35,
+   "fixed": true
+  },
+  "2.0": {
+   "s": 35,
+   "e": 35,
+   "fixed": true
+  },
+  "2.0.0": {
+   "s": 35,
+   "e": 35
+  },
+  "3": {
+   "s": 36,
+   "e": 40,
+   "fixed": true
+  },
+  "3.0": {
+   "s": 36,
+   "e": 36,
+   "fixed": true
+  },
+  "3.0.0": {
+   "s": 36,
+   "e": 36
+  },
+  "3.1": {
+   "s": 37,
+   "e": 40,
+   "fixed": true
+  },
+  "3.1.0": {
+   "s": 37,
+   "e": 37
+  },
+  "3.1.1": {
+   "s": 38,
+   "e": 38
+  },
+  "3.1.2": {
+   "s": 39,
+   "e": 39
+  },
+  "3.1.3": {
+   "s": 40,
+   "e": 40
+  },
+  "4": {
+   "s": 41,
+   "e": 41,
+   "deltaCode": "elif marked:"
+  },
+  "4.0": {
+   "s": 41,
+   "e": 41,
+   "deltaCode": "elif marked:"
+  },
+  "4.0.0": {
+   "s": 41,
+   "e": 41,
+   "deltaCode": "elif marked:"
+  },
+  "5": {
+   "s": 42,
+   "e": 43,
+   "delta": [
+    "self.initial"
+   ]
+  },
+  "5.0": {
+   "s": 42,
+   "e": 43,
+   "delta": [
+    "self.initial"
+   ]
+  },
+  "5.0.0": {
+   "s": 42,
+   "e": 43,
+   "delta": [
+    "self.initial"
+   ]
+  }
+ }
+}

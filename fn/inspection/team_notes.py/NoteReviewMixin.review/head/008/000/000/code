@@ -1,0 +1,11 @@
+        return render(
+            request,
+            self.template_name,
+            self.review_context(
+                occasion,
+                decisions=decisions,
+                inspection_setup=setup,
+                review_revision=revision,
+                words=words,
+            ),
+        )

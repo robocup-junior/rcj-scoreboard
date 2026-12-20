@@ -1,0 +1,1 @@
+        payload = cleared_payload(status, home_goals=home, away_goals=away, comment=comment)

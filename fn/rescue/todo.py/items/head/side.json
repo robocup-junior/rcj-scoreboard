@@ -1,0 +1,200 @@
+{
+ "path": "rescue/todo.py",
+ "blob": "ce6a652ca23348b4ec37cff801ac70adf8f3190f",
+ "s": 102,
+ "e": 250,
+ "sig": "def items(league, ctx) -\u003e list[TodoItem]",
+ "lines": {
+  "0": {
+   "s": 103,
+   "e": 140,
+   "fixed": true
+  },
+  "0.0": {
+   "s": 103,
+   "e": 108,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 103,
+   "e": 106
+  },
+  "0.0.1": {
+   "s": 107,
+   "e": 108
+  },
+  "0.1": {
+   "s": 110,
+   "e": 140,
+   "fixed": true
+  },
+  "0.1.0": {
+   "s": 110,
+   "e": 110
+  },
+  "0.1.1": {
+   "s": 111,
+   "e": 111
+  },
+  "0.1.2": {
+   "s": 113,
+   "e": 140
+  },
+  "1": {
+   "s": 141,
+   "e": 141,
+   "fixed": true
+  },
+  "1.0": {
+   "s": 141,
+   "e": 141,
+   "fixed": true
+  },
+  "1.0.0": {
+   "s": 141,
+   "e": 141
+  },
+  "2": {
+   "s": 142,
+   "e": 144,
+   "fixed": true
+  },
+  "2.0": {
+   "s": 142,
+   "e": 144,
+   "fixed": true
+  },
+  "2.0.0": {
+   "s": 142,
+   "e": 144
+  },
+  "3": {
+   "s": 146,
+   "e": 207,
+   "fixed": true
+  },
+  "3.0": {
+   "s": 146,
+   "e": 168,
+   "fixed": true
+  },
+  "3.0.0": {
+   "s": 146,
+   "e": 146
+  },
+  "3.0.1": {
+   "s": 147,
+   "e": 156
+  },
+  "3.0.2": {
+   "s": 158,
+   "e": 168
+  },
+  "3.1": {
+   "s": 169,
+   "e": 180,
+   "fixed": true
+  },
+  "3.1.0": {
+   "s": 169,
+   "e": 169
+  },
+  "3.1.1": {
+   "s": 170,
+   "e": 180
+  },
+  "3.2": {
+   "s": 181,
+   "e": 207,
+   "fixed": true
+  },
+  "3.2.0": {
+   "s": 181,
+   "e": 207
+  },
+  "4": {
+   "s": 208,
+   "e": 228,
+   "fixed": true
+  },
+  "4.0": {
+   "s": 208,
+   "e": 228,
+   "fixed": true
+  },
+  "4.0.0": {
+   "s": 208,
+   "e": 208
+  },
+  "4.0.1": {
+   "s": 209,
+   "e": 228
+  },
+  "5": {
+   "s": 229,
+   "e": 229,
+   "deltaCode": "for run in data.note_reviews:"
+  },
+  "5.0": {
+   "s": 229,
+   "e": 229,
+   "deltaCode": "for run in data.note_reviews:"
+  },
+  "5.0.0": {
+   "s": 229,
+   "e": 229,
+   "deltaCode": "for run in data.note_reviews:"
+  },
+  "6": {
+   "s": 230,
+   "e": 249,
+   "delta": [
+    "run.next_start",
+    "Cap.RESULTS_CORRECT",
+    "run.stage_id"
+   ]
+  },
+  "6.0": {
+   "s": 230,
+   "e": 231,
+   "deltaCode": "if run.stage.league_id != league.pk:…"
+  },
+  "6.0.0": {
+   "s": 230,
+   "e": 231,
+   "deltaCode": "if run.stage.league_id != league.pk:…"
+  },
+  "6.1": {
+   "s": 232,
+   "e": 249,
+   "delta": [
+    "run.next_start",
+    "Cap.RESULTS_CORRECT",
+    "run.stage_id"
+   ]
+  },
+  "6.1.0": {
+   "s": 232,
+   "e": 249,
+   "delta": [
+    "run.next_start",
+    "Cap.RESULTS_CORRECT",
+    "run.stage_id"
+   ]
+  },
+  "7": {
+   "s": 250,
+   "e": 250,
+   "fixed": true
+  },
+  "7.0": {
+   "s": 250,
+   "e": 250,
+   "fixed": true
+  },
+  "7.0.0": {
+   "s": 250,
+   "e": 250
+  }
+ }
+}

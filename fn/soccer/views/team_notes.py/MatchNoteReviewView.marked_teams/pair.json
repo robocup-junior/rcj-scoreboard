@@ -1,0 +1,103 @@
+{
+ "file": "soccer/views/team_notes.py",
+ "fn": "MatchNoteReviewView.marked_teams",
+ "rule3": "fn",
+ "status": "new",
+ "fallbacks": [],
+ "ruleMisses": [],
+ "added": [
+  35,
+  36,
+  37,
+  38,
+  39,
+  40,
+  41,
+  42,
+  43
+ ],
+ "deleted": [],
+ "hunks": [
+  {
+   "os": 1,
+   "oc": 1,
+   "ns": 1,
+   "nc": 2
+  },
+  {
+   "os": 3,
+   "oc": 3,
+   "ns": 3,
+   "nc": 0
+  },
+  {
+   "os": 11,
+   "oc": 3,
+   "ns": 9,
+   "nc": 2
+  },
+  {
+   "os": 17,
+   "oc": 46,
+   "ns": 14,
+   "nc": 3
+  },
+  {
+   "os": 64,
+   "oc": 0,
+   "ns": 19,
+   "nc": 3
+  },
+  {
+   "os": 69,
+   "oc": 2,
+   "ns": 26,
+   "nc": 2
+  },
+  {
+   "os": 72,
+   "oc": 2,
+   "ns": 29,
+   "nc": 2
+  },
+  {
+   "os": 75,
+   "oc": 9,
+   "ns": 32,
+   "nc": 9
+  },
+  {
+   "os": 85,
+   "oc": 1,
+   "ns": 42,
+   "nc": 4
+  },
+  {
+   "os": 88,
+   "oc": 49,
+   "ns": 48,
+   "nc": 2
+  },
+  {
+   "os": 138,
+   "oc": 14,
+   "ns": 51,
+   "nc": 2
+  },
+  {
+   "os": 153,
+   "oc": 10,
+   "ns": 54,
+   "nc": 2
+  }
+ ],
+ "h2b": {},
+ "p2b": {},
+ "aligned": [],
+ "stats": {
+  "calls": 1,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.0067859999999999995
+ }
+}

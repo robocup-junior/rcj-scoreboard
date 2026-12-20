@@ -1,0 +1,80 @@
+{
+ "path": "soccer/views/match_edit.py",
+ "blob": "2f5c54f1f708706029316d03deceb67a1ab2ca79",
+ "s": 393,
+ "e": 420,
+ "sig": "@staticmethod def MatchEditView._build_payload(cleaned, match, user, device_submitted_at)",
+ "lines": {
+  "0": {
+   "s": 396,
+   "e": 397
+  },
+  "0.0": {
+   "s": 396,
+   "e": 397
+  },
+  "0.0.0": {
+   "s": 396,
+   "e": 397
+  },
+  "1": {
+   "s": 398,
+   "e": 408
+  },
+  "1.0": {
+   "s": 398,
+   "e": 408
+  },
+  "1.0.0": {
+   "s": 398,
+   "e": 408
+  },
+  "2": {
+   "s": 409,
+   "e": 409,
+   "deltaCode": "payload = cleared_payload(status, home_…"
+  },
+  "2.0": {
+   "s": 409,
+   "e": 409,
+   "deltaCode": "payload = cleared_payload(status, home_…"
+  },
+  "2.0.0": {
+   "s": 409,
+   "e": 409,
+   "deltaCode": "payload = cleared_payload(status, home_…"
+  },
+  "3": {
+   "s": 410,
+   "e": 419
+  },
+  "3.0": {
+   "s": 410,
+   "e": 410
+  },
+  "3.0.0": {
+   "s": 410,
+   "e": 410
+  },
+  "3.1": {
+   "s": 411,
+   "e": 419
+  },
+  "3.1.0": {
+   "s": 411,
+   "e": 419
+  },
+  "4": {
+   "s": 420,
+   "e": 420
+  },
+  "4.0": {
+   "s": 420,
+   "e": 420
+  },
+  "4.0.0": {
+   "s": 420,
+   "e": 420
+  }
+ }
+}

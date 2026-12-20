@@ -1,0 +1,3 @@
+        elif not isinstance(teams, list) or any(
+            isinstance(pk, bool) or not isinstance(pk, int) for pk in teams
+        ):

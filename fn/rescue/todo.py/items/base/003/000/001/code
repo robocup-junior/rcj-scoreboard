@@ -1,0 +1,10 @@
+            out.append(
+                ctx.item(
+                    key=f"league:{league.pk}:stage:{stage.pk}:{step}",
+                    league=league,
+                    stage=stage,
+                    phase=base + number,
+                    step=step,
+                    **kwargs,
+                )
+            )

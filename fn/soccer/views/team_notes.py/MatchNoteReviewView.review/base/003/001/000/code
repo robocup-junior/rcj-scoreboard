@@ -1,0 +1,3 @@
+            # A team may have left the draw. Keep its draft without looking up
+            # arbitrary team or condition IDs supplied by the browser.
+            drafts = []

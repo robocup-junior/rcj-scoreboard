@@ -1,0 +1,9 @@
+        forms = [
+            TeamDecision(
+                data,
+                team=team,
+                conditions=conditions.get(team.pk, []),
+                review=reviews.get(team.pk),
+            )
+            for team in teams
+        ]

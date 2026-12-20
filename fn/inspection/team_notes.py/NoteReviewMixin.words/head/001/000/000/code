@@ -1,0 +1,7 @@
+        return {
+            "noun": noun,
+            "noun_plural": self.kind.noun_plural,
+            "readers": self.readers,
+            "nothing": f"Nothing from this {noun}",
+            "note": f"Show a note to {self.readers}",
+        }

@@ -1,0 +1,4 @@
+                if field != "decision" and not (
+                    field == "note" and data[key] and f"{prefix}-decision" not in data
+                ):
+                    continue

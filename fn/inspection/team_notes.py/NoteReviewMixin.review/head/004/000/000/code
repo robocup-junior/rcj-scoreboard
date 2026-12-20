@@ -1,0 +1,13 @@
+        marked = self.marked_teams(occasion)
+        decisions = [
+            TeamDecision(
+                data,
+                team=team,
+                conditions=conditions.get(team.pk, []),
+                review=reviews.get(team.pk),
+                words=words,
+                marked=team.pk in marked,
+                comment=occasion.comment,
+            )
+            for team in teams
+        ]

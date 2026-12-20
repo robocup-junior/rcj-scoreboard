@@ -1,0 +1,2 @@
+        status = cleaned["status"]
+        home, away, comment = cleaned["home_goals"], cleaned["away_goals"], cleaned["comment"]

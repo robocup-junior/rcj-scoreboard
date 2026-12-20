@@ -1,0 +1,90 @@
+{
+ "path": "soccer/results/team_notes.py",
+ "blob": "eba0f5daf82228531e8fe6afcea42af3c77b688b",
+ "s": 73,
+ "e": 92,
+ "sig": "def next_conditions(teams)",
+ "lines": {
+  "0": {
+   "s": 75,
+   "e": 80,
+   "deltaCode": "upcoming = KIND.next_occasions(teams)…"
+  },
+  "0.0": {
+   "s": 75,
+   "e": 80,
+   "deltaCode": "upcoming = KIND.next_occasions(teams)…"
+  },
+  "0.0.0": {
+   "s": 75,
+   "e": 79,
+   "deltaCode": "upcoming = KIND.next_occasions(teams)…"
+  },
+  "0.0.1": {
+   "s": 80,
+   "e": 80
+  },
+  "1": {
+   "s": 81,
+   "e": 81,
+   "deltaCode": "for match_id, blocks in KIND.blocks(mat…"
+  },
+  "1.0": {
+   "s": 81,
+   "e": 81,
+   "deltaCode": "for match_id, blocks in KIND.blocks(mat…"
+  },
+  "1.0.0": {
+   "s": 81,
+   "e": 81,
+   "deltaCode": "for match_id, blocks in KIND.blocks(mat…"
+  },
+  "2": {
+   "s": 82,
+   "e": 91,
+   "deltaCode": "if next_ids.get(team_id) != match_id:"
+  },
+  "2.0": {
+   "s": 82,
+   "e": 82
+  },
+  "2.0.0": {
+   "s": 82,
+   "e": 82
+  },
+  "2.1": {
+   "s": 83,
+   "e": 85,
+   "deltaCode": "if next_ids.get(team_id) != match_id:"
+  },
+  "2.1.0": {
+   "s": 83,
+   "e": 83
+  },
+  "2.1.1": {
+   "s": 84,
+   "e": 85,
+   "deltaCode": "if next_ids.get(team_id) != match_id:"
+  },
+  "2.2": {
+   "s": 86,
+   "e": 91
+  },
+  "2.2.0": {
+   "s": 86,
+   "e": 91
+  },
+  "3": {
+   "s": 92,
+   "e": 92
+  },
+  "3.0": {
+   "s": 92,
+   "e": 92
+  },
+  "3.0.0": {
+   "s": 92,
+   "e": 92
+  }
+ }
+}

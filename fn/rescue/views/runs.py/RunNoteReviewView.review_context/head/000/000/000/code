@@ -1,0 +1,8 @@
+        return {
+            "tournament": self.tournament,
+            "league": run.stage.league,
+            "stage": run.stage,
+            "run": run,
+            "cancel_url": self.done_url(run),
+            **context,
+        }

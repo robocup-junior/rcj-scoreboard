@@ -1,0 +1,1 @@
+if errors not empty: return None, errors

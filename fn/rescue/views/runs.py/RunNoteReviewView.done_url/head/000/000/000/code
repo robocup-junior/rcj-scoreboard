@@ -1,0 +1,9 @@
+        return reverse(
+            "rescue:stage_run_edit",
+            kwargs={
+                "slug": self.tournament.slug,
+                "abbrev": run.stage.league.abbrev,
+                "pk": run.stage_id,
+                "run_pk": run.pk,
+            },
+        )

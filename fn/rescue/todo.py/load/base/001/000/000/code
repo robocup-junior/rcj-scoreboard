@@ -1,0 +1,15 @@
+    for row in (
+        RescueRun.objects.filter(stage_id__in=stage_ids)
+        .values("stage_id")
+        .annotate(
+            total=Count("pk"),
+            unscored_past=Count(
+                "pk", filter=Q(status__in=RescueRun.OPEN_STATUSES, start_time__lt=ctx.now)
+            ),
+            oldest_unscored=Min(
+                "start_time", filter=Q(status__in=RescueRun.OPEN_STATUSES, start_time__lt=ctx.now)
+            ),
+            first_start=Min("start_time"),
+        )
+        .order_by()
+    ):

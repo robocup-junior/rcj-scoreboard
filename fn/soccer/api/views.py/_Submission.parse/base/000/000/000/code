@@ -1,0 +1,3 @@
+        errors = {}
+        home, away, version, comment = parse_score_fields(body, errors)
+        idem = body.get("idempotency_key")

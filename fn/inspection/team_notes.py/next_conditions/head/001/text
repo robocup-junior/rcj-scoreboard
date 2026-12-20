@@ -1,0 +1,1 @@
+for occasion_id, blocks in kind.blocks(occasions):

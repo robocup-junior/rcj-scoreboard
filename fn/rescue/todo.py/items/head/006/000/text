@@ -1,0 +1,1 @@
+continue if run.stage.league_id != league.pk

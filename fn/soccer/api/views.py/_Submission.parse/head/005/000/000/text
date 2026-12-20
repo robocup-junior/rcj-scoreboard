@@ -1,0 +1,1 @@
+return cls(home, away, comment_teams=tuple(teams), ...), errors

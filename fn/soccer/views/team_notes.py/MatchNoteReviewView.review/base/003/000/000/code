@@ -1,0 +1,10 @@
+        if data is not None and (
+            not reviewable
+            or parse_version(data) != match.version
+            or data.get("review_revision", "") != revision
+            or any(
+                (choice := data.get(f"{team.pk}-decision", "")).isdigit()
+                and all(pk != choice for pk, _ in conditions.get(team.pk, ()))
+                for team in teams
+            )
+        ):

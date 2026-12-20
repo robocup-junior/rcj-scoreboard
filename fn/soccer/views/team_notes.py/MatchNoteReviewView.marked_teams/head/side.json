@@ -1,0 +1,21 @@
+{
+ "path": "soccer/views/team_notes.py",
+ "blob": "3bebb50411943e2732e03a274552e1e249578a99",
+ "s": 35,
+ "e": 43,
+ "sig": "def MatchNoteReviewView.marked_teams(self, match)",
+ "lines": {
+  "0": {
+   "s": 36,
+   "e": 43
+  },
+  "0.0": {
+   "s": 36,
+   "e": 43
+  },
+  "0.0.0": {
+   "s": 36,
+   "e": 43
+  }
+ }
+}

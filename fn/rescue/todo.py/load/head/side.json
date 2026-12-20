@@ -1,0 +1,78 @@
+{
+ "path": "rescue/todo.py",
+ "blob": "ce6a652ca23348b4ec37cff801ac70adf8f3190f",
+ "s": 49,
+ "e": 99,
+ "sig": "def load(ctx) -\u003e RescueData",
+ "lines": {
+  "0": {
+   "s": 50,
+   "e": 57,
+   "fixed": true
+  },
+  "0.0": {
+   "s": 50,
+   "e": 57,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 50,
+   "e": 57
+  },
+  "1": {
+   "s": 58,
+   "e": 72,
+   "fixed": true
+  },
+  "1.0": {
+   "s": 58,
+   "e": 72,
+   "fixed": true
+  },
+  "1.0.0": {
+   "s": 58,
+   "e": 72
+  },
+  "2": {
+   "s": 73,
+   "e": 75,
+   "fixed": true
+  },
+  "2.0": {
+   "s": 73,
+   "e": 75,
+   "fixed": true
+  },
+  "2.0.0": {
+   "s": 73,
+   "e": 75
+  },
+  "3": {
+   "s": 76,
+   "e": 99,
+   "delta": [
+    "Cap.RESULTS_CORRECT",
+    "ctx.tournament.is_archived",
+    "ctx.setup"
+   ]
+  },
+  "3.0": {
+   "s": 76,
+   "e": 99,
+   "delta": [
+    "Cap.RESULTS_CORRECT",
+    "ctx.tournament.is_archived",
+    "ctx.setup"
+   ]
+  },
+  "3.0.0": {
+   "s": 76,
+   "e": 99,
+   "delta": [
+    "Cap.RESULTS_CORRECT",
+    "ctx.tournament.is_archived",
+    "ctx.setup"
+   ]
+  }
+ }
+}

@@ -1,0 +1,6 @@
+        reviewable = (
+            match.is_reopenable
+            and match.comment.strip()
+            and match.home_team_id
+            and match.away_team_id
+        )

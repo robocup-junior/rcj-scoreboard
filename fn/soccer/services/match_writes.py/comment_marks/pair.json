@@ -1,0 +1,60 @@
+{
+ "file": "soccer/services/match_writes.py",
+ "fn": "comment_marks",
+ "rule3": "fn",
+ "status": "new",
+ "fallbacks": [],
+ "ruleMisses": [],
+ "added": [
+  194,
+  195,
+  196,
+  197,
+  198,
+  199,
+  200,
+  201
+ ],
+ "deleted": [],
+ "hunks": [
+  {
+   "os": 34,
+   "oc": 0,
+   "ns": 35,
+   "nc": 2
+  },
+  {
+   "os": 178,
+   "oc": 0,
+   "ns": 181,
+   "nc": 2
+  },
+  {
+   "os": 189,
+   "oc": 0,
+   "ns": 194,
+   "nc": 10
+  },
+  {
+   "os": 196,
+   "oc": 0,
+   "ns": 211,
+   "nc": 1
+  },
+  {
+   "os": 222,
+   "oc": 0,
+   "ns": 238,
+   "nc": 1
+  }
+ ],
+ "h2b": {},
+ "p2b": {},
+ "aligned": [],
+ "stats": {
+  "calls": 1,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.007206000000000001
+ }
+}
