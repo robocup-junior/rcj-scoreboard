@@ -582,6 +582,33 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   and each tournament's approval settings. Mail templates with the new purposes and outbound
   mail of kind `volunteer` stay in the database, with values the old code does not list.
 
+## Notes for the volunteer to-dos release (#723, migration core 0012)
+
+- **Deploy:** core `0012_volunteer_todo` adds response times, skip notes and timestamps for changes and
+  assignments. It dates existing assignments to the deploy. The scheduled job releases an
+  assignment only if the reply falls due after that time.
+- **Going back:** roll forward (AGENTS.md § Migrations). A revert PR restores the old code but
+  keeps this release's `templates/enquiries/detail.html`: the scheduled job writes staff notes
+  without an author, and the previous template fails on those notes. The revert also adds a
+  core migration that drops the columns `0012_volunteer_todo` adds; `makemigrations core` on the restored
+  models writes it. The `migrate` that `scripts/start-web.sh` runs at container start applies
+  it, and gunicorn starts only after it, so no page request runs the old code while the dropped
+  columns still exist. That migration deletes the skip notes, the change and assignment times
+  and the tournaments' response times. A command run in the web container before `migrate`
+  finishes does run the old code against those columns: a cron `docker exec` job, or a
+  `manage.py` command typed by hand. So does a separate worker container, if one runs the same
+  image. Their inserts still work, because the skip note is the only new column that cannot be
+  empty, and it has a database default. Deleting a user also works: on PostgreSQL, 0012 has the
+  database clear the three user links it adds, which the old code doesn't know about.
+- **Assignees:** the drop also deletes who the scheduled job took an overdue enquiry from. To
+  give the enquiries nobody has claimed since back to that person, run this in `psql` with
+  writes paused, before the revert is deployed:
+
+  ```sql
+  UPDATE core_enquiry SET assignee_id = unassigned_from_id
+  WHERE assignee_id IS NULL AND unassigned_from_id IS NOT NULL;
+  ```
+
 ## Notes for the On site release (#722)
 
 Let `manage.py migrate` finish core `0010_onsite` before starting workers that collect

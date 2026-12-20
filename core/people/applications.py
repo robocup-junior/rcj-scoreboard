@@ -552,7 +552,11 @@ def record_application(
     Details, days and review numbers are saved at once; when the wishes
     or the referee answers change, ``wishes_changed_at`` marks it for a decider
     (:func:`wishes_changed`, Rulings G and AE), and a changed note is marked by the copy taken
-    here (``core.people.updates``). The caller holds the tournament lock.
+    here (``core.people.updates``). For the volunteer to-do, ``note_changed_at`` dates a changed
+    note and ``referee_answers_changed_at`` changed referee answers: saving the page as another
+    sport's committee clears ``wishes_changed_at`` while the answers still wait for the Soccer
+    committee.
+    The caller holds the tournament lock.
     """
     from documents.review_offers import save_offers
 
@@ -576,7 +580,7 @@ def record_application(
             "so it can't be sent again. Contact the organizers."
         )
     if person.status == Person.Status.APPROVED:
-        before = _application_state(person)
+        before, note = _application_state(person), person.application_note
         if not person.application_decided:
             # Approved without a decision (a link that approves at once, or added by hand): what
             # they had until now is what a decider would have seen.
@@ -648,9 +652,20 @@ def record_application(
     if approved:
         counts = {doc: count for doc, count in counts.items() if count is not None}
     save_offers(person, counts, replace=not approved)
-    if approved and (new_link or re_offer or _application_state(person) != before):
-        person.wishes_changed_at = timezone.now()
-        person.save(update_fields=["wishes_changed_at"])
+    if approved:
+        changed = []
+        after = _application_state(person)
+        if new_link or re_offer or after != before:
+            changed.append("wishes_changed_at")
+        if after["answers"] != before["answers"]:
+            changed.append("referee_answers_changed_at")
+        if person.application_note != note:
+            changed.append("note_changed_at")
+        if changed:
+            now = timezone.now()
+            for field in changed:
+                setattr(person, field, now)
+            person.save(update_fields=changed)
     return person
 
 
