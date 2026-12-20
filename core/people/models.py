@@ -29,6 +29,7 @@ from django.utils import timezone
 from django.utils.functional import cached_property
 from django_countries.fields import CountryField
 
+from core.people.approval_models import Side
 from core.roles import ROLES, Sport
 
 
@@ -90,6 +91,14 @@ class Role(models.Model):
         help_text="Shown with the role wherever people choose or are given it.",
     )
     created_at = models.DateTimeField(auto_now_add=True)
+    acceptance_template = models.ForeignKey(
+        "core.MailTemplate",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text="The text an accepted volunteer gets for this role; empty: the default text.",
+    )
 
     class Meta:
         # nulls_first pinned explicitly so SQLite and PostgreSQL order alike: general
@@ -215,8 +224,9 @@ class Person(models.Model):
     """
 
     class Status(models.TextChoices):
-        APPLIED = "applied", "Applied"
-        APPROVED = "approved", "Approved"
+        APPLIED = "applied", "Waiting"
+        HELD = "held", "Held"
+        APPROVED = "approved", "Accepted"
         DECLINED = "declined", "Declined"
 
     class TShirt(models.TextChoices):
@@ -387,6 +397,32 @@ class Person(models.Model):
         related_name="+",
     )
     decided_at = models.DateTimeField(null=True, blank=True)
+    # db_default on the NOT NULL columns 0007 adds: the previous release leaves them out of its
+    # INSERT while a revert is deployed (docs/deploy.md).
+    applied_late = models.BooleanField(
+        default=False,
+        db_default=False,
+        help_text="Applied after the tournament's application close date.",
+    )
+    held_side = models.CharField(
+        max_length=13,
+        blank=True,
+        default="",
+        db_default="",
+        choices=Side.choices,
+        help_text="The side that approved this person, while they are Held.",
+    )
+    hold_until = models.DateTimeField(
+        null=True, blank=True, help_text="When a Held application is accepted if no one confirms."
+    )
+    vetoed_side = models.CharField(
+        max_length=13,
+        blank=True,
+        default="",
+        db_default="",
+        choices=Side.choices,
+        help_text="The side that vetoed this person; empty for a regular-mode veto.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -472,6 +508,12 @@ class Person(models.Model):
         belong to a sport (``share_leagues`` fills it for a list)."""
         return _role_sports(self.tournament)
 
+    def role_wish_sport(self, wish) -> str:
+        """The sport of a wish for a role of no league (a Referee wish: soccer); "" for none."""
+        if wish["role_name"] == REFEREE_WISH:
+            return Sport.SOCCER.value
+        return self.role_sports.get(wish["role_name"].casefold()) or ""
+
     def wished_sports(self) -> set[str]:
         """The sports their application is for: those of the leagues their wishes name, of the
         roles of no league their wishes name (a Referee wish: soccer) and of their join link's
@@ -481,12 +523,7 @@ class Person(models.Model):
         for wish in self.preferred_roles or []:
             if wish["league"]:
                 continue
-            name = wish["role_name"]
-            if name == REFEREE_WISH:
-                sport = Sport.SOCCER.value
-            else:
-                sport = self.role_sports.get(name.casefold())
-            if sport:
+            if sport := self.role_wish_sport(wish):
                 sports.add(sport)
         if self.join_link_id:
             sports.update(self.join_link.join_disciplines)

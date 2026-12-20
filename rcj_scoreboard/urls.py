@@ -22,7 +22,11 @@ from soccer.views.referee_app import (
 
 urlpatterns = [
     # Browsers ask for /favicon.ico when a response has no icon link (PDFs, images).
-    path("favicon.ico", RedirectView.as_view(url=lazy(static_url, str)("favicon.ico"))),
+    path(
+        "favicon.ico",
+        RedirectView.as_view(url=lazy(static_url, str)("favicon.ico")),
+        name="favicon",
+    ),
     path("healthz/", healthz, name="healthz"),
     path("metrics/", metrics, name="metrics"),
     path("admin/", admin.site.urls),

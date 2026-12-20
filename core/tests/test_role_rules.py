@@ -40,7 +40,7 @@ from core.tests.factories import (
 )
 from core.tests.people_views_helpers import _url
 from core.tests.qualification_helpers import level_rows
-from tests.helpers import give_permission
+from tests.helpers import decide_data, give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -186,7 +186,7 @@ def test_approving_with_a_warning_still_approves_and_gives_the_role(host_client,
 
     response = host_client.post(
         _url("application_decide", tournament, pk=person.pk),
-        {"decision": "approve", "roles": [role.pk], "roles_shown": "1"},
+        decide_data(person, "approve", roles=[role.pk], roles_shown="1"),
     )
 
     assert response.status_code == 302
@@ -221,6 +221,33 @@ def test_a_committee_member_sets_the_requirements_of_their_sports_role(client, c
     assert asked == {"Age": "16", "English": "Basic", "First aid": ""}
     requirement = scorer.requirements.get(qualification__name="Age")
     assert LogEntry.objects.get_for_object(requirement).filter(action=LogEntry.Action.CREATE)
+
+
+@pytest.mark.parametrize("mode", ["international", "regular"])
+def test_a_junior_exec_edits_a_description_only_in_international_mode(client, tournament, mode):
+    tournament.approval_mode = mode
+    tournament.save(update_fields=["approval_mode"])
+    scorer = RoleFactory(tournament=tournament, sport="soccer", name="Scorer", description="Old")
+    user = UserFactory()
+    PersonFactory(tournament=tournament, user=user, status=Person.Status.APPROVED)
+    group = tournament.approval_groups.create(name="Junior execs", kind="junior_execs")
+    group.members.create(user=user)
+    client.force_login(user)
+
+    response = client.post(
+        _url("role_edit", tournament, pk=scorer.pk),
+        {"description": "Keeps the score sheet.", **_rows(tournament, Age="16")},
+    )
+
+    scorer.refresh_from_db()
+    if mode == "regular":
+        assert response.status_code == 403
+        assert scorer.description == "Old"
+        return
+    assert response.status_code == 302
+    assert scorer.description == "Keeps the score sheet."
+    assert not scorer.requirements.exists()  # a junior exec changes only the description
+    assert LogEntry.objects.get_for_object(scorer).filter(action=LogEntry.Action.UPDATE)
 
 
 def test_a_role_editor_can_clear_a_minimum_and_untick_a_requirement_after_an_error(
@@ -308,7 +335,7 @@ def test_a_fellow_volunteer_who_approves_sees_no_warning(client, tournament):
 
     response = client.post(
         _url("application_decide", tournament, pk=applicant.pk),
-        {"decision": "approve", "roles": [inspector.pk], "roles_shown": "1"},
+        decide_data(applicant, "approve", roles=[inspector.pk], roles_shown="1"),
     )
 
     assert response.status_code == 302

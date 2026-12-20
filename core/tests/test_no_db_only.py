@@ -75,6 +75,12 @@ WRITERS: dict[str, str] = {
     "core.TeamEventReferee": "tournament:team_event_create",  # the People rows of the form
     "core.TeamEventUser": "tournament:team_event_create",
     "core.PendingToast": "tournament:application_decide",  # tells the requester the outcome
+    "core.ApplicationDecision": "tournament:application_decide",  # the decide view records it
+    "core.ApplicationDraft": "tournament:volunteer_form",  # the form saves and clears it
+    "core.PersonComment": "tournament:application_comment",  # the comment form
+    "core.ApprovalGroup": "tournament:applications_groups",
+    "core.ApprovalGroupMember": "tournament:applications_groups",
+    "core.EnquiryMessage": "tournament:mail_enquiry_detail",  # replies and staff notes
     "core.UserPreference": "tournament:referee_list",  # list filters are saved by core.web.saved_filters._save
     "soccer.AwardScore": "soccer:ranking_overall",
     "soccer.SoccerStageConfig": "tournament:stage_series",

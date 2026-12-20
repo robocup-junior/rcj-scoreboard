@@ -332,6 +332,12 @@ EXPECTED_GATES = {
         "tournament:people",
     },
     "CapabilityRequiredMixin(VOLUNTEERS_MANAGE)": {
+        "tournament:mail_enquiries",
+        "tournament:mail_enquiry_detail",
+        "tournament:applications_remind_drafts",
+        "tournament:applications_drafts",
+        "tournament:applications_mail",
+        "tournament:applications_mail_detail",
         "tournament:person_create",
         "tournament:people_inline_assign",
         "tournament:people_badges_pdf",
@@ -340,6 +346,7 @@ EXPECTED_GATES = {
         "tournament:applications",
         "tournament:applications_approved",
         "tournament:applications_declined",
+        "tournament:applications_held",
     },
     "CapabilityRequiredMixin(MAIL_SEND)": {
         "tournament:notification_log",
@@ -426,6 +433,9 @@ EXPECTED_GATES = {
         "tournament:screen_config_delete",
     },
     "CapabilityRequiredMixin(TOURNAMENT_SETTINGS)": {
+        "tournament:mail_enquiry_mailbox",
+        "tournament:applications_rules",
+        "tournament:applications_groups",
         "tournament:join_links",
         "tournament:join_link_new",
         "tournament:join_link_edit",
@@ -490,6 +500,10 @@ EXPECTED_GATES = {
     "_ApplicationDeciderMixin": {
         "tournament:application_decide",
     },
+    "_ApplicationDeciderMixin(has_required_role=_ApplicationApproverMixin)": {
+        "tournament:application_comment",
+        "tournament:application_rejection",
+    },
     "_PeerRolesGate": {
         "tournament:people_peer_roles",
     },
@@ -506,6 +520,8 @@ EXPECTED_GATES = {
         "tournament:my_matches_old",
         "tournament:volunteer_form",
         "tournament:volunteer_retract",
+        "tournament:volunteer_checklist",
+        "tournament:volunteer_ask",
     },
     "CapabilityRequiredMixin(VOLUNTEERS_MANAGE; has_required_role=_PersonPageMixin)": {
         "tournament:person_edit",
@@ -530,6 +546,7 @@ EXPECTED_GATES = {
         "soccer:match_referee_pin",
     },
     "PublicOrMemberMixin": {
+        "tournament:contact",
         "tournament:team_schedule",
         "tournament:team_follow",
         "rescue:landing",
@@ -636,6 +653,7 @@ EXPECTED_GATES = {
         "documents:answer_image",  # the image key in the URL is the credential
         "documents:my_reviews",  # signed in with a reviewer row (404 for anyone else)
         "interviews:my_interviews",  # signed in holding interviews.score (404 for anyone else)
+        "favicon",
         "healthz",
         "metrics",  # active Django staff or a dedicated Prometheus token
         "referee_app_link",

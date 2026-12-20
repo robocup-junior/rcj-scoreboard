@@ -1,0 +1,43 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load ui %}
+{# Messages sent to volunteers: the application and role e-mails. Needs tabs, emails (each with kind_label), total. #}
+
+{% block page_title %}Messages sent to volunteers · {% endblock %}
+{% block tournament_content %}
+{% include "_back_link.html" %}
+<h2 class="h4 mb-3">Volunteer applications</h2>
+{% page_tabs tabs label="Volunteer applications" %}
+<h3 class="h5 mb-2">Messages sent to volunteers</h3>
+<div class="alert alert-info py-2">You see the application e-mails and the role e-mails sent to volunteers, including the "Role assigned" e-mail to anyone given a role. E-mails to approvers, teams and mentors are not shown here.</div>
+{% if emails %}
+<div class="table-wrap">
+  <table class="table table-sm align-middle stack">
+    <thead>
+      <tr>
+        <th scope="col">Sent</th>
+        <th scope="col">To</th>
+        <th scope="col">Kind</th>
+        <th scope="col">Subject</th>
+        <th scope="col">State</th>
+        <th scope="col" class="text-end">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for email in emails %}
+        <tr>
+          <td class="stack-title">{% firstof email.sent_at|date:"j M, H:i T" email.created_at|date:"j M, H:i T" %}</td>
+          <td data-label="To">{{ email.to_email }}</td>
+          <td data-label="Kind">{{ email.kind_label|default:"—" }}</td>
+          <td data-label="Subject">{{ email.subject }}</td>
+          <td data-label="State"><span class="pill {{ email.pill_class }}">{{ email.get_status_display|lower }}</span></td>
+          <td class="text-end stack-actions" data-label=""><a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:applications_mail_detail' slug=tournament.slug pk=email.pk %}">Open</a></td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if total > emails|length %}<p class="form-text">The newest {{ emails|length }} of {{ total }} e-mails.</p>{% endif %}
+{% else %}
+  <p class="text-muted">No e-mail sent to a volunteer yet.</p>
+{% endif %}
+{% endblock %}

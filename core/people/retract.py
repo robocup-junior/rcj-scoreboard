@@ -30,13 +30,18 @@ from core.people.models import ApplicationMarker, Person
 
 #: What the collector may reach when an application is deleted: their application (wishes, answers,
 #: days, qualification values, the roles given), the review numbers they offered, their referee
-#: record with its leagues and conflicts, and the event seats of that record.
+#: record with its leagues and conflicts, the event seats of that record, and their enquiries with
+#: the messages.
 DELETED_WITH_APPLICATION = frozenset(
     {
         "core.Person",
         "core.Person_experience",
         "core.RoleAssignment",
         "core.PersonAvailability",
+        "core.ApplicationDecision",
+        "core.PersonComment",
+        "core.Enquiry",
+        "core.EnquiryMessage",
         "core.PersonQualification",
         "documents.ReviewOffer",
         "soccer.Referee",
@@ -61,7 +66,7 @@ LOCKED_LINE = (
 
 #: The statuses Retract application is shown for, and the only ones an application is deleted in: a
 #: declined person keeps their record (the decline and the organizers' notes).
-_RETRACTABLE = (Person.Status.APPLIED, Person.Status.APPROVED)
+_RETRACTABLE = (Person.Status.APPLIED, Person.Status.HELD, Person.Status.APPROVED)
 
 
 class RetractRefused(Exception):

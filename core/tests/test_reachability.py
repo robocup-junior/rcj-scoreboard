@@ -195,6 +195,7 @@ _PUBLIC_LEAGUE_CALLERS = (
     "inactive_superuser-public",
     "foreign_admin-public",
     "viewer-public",
+    "junior_exec-public",
     "referee-public",
     "referee-private",
     "assigned_referee-public",
@@ -237,6 +238,25 @@ _STAGE_PAGES_UNLINKED = (
 # route name -> (the test ids it is exempt for, the decision). Unlike ``UNLINKED`` this hides the
 # route for the named callers only, so a staff gap on the same route still fails.
 UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
+    "tournament:contact": (
+        (
+            "anon-public",
+            "inactive_host-public",
+            "inactive_superuser-public",
+            "onstage.judge-private",
+            "onstage.reviewer-private",
+            "rescue.inspector-private",
+            "rescue.interviewer-private",
+            "rescue.judge-private",
+            "rescue.reviewer-private",
+            "reviewer_row-private",
+            "reviewer_row-public",
+            "soccer.inspector-private",
+            "soccer.interviewer-private",
+            "soccer.reviewer-private",
+        ),
+        "volunteer-only form (owner 2026-12-15, #691): linked only from the volunteer pages",
+    ),
     "soccer:next_matches": _DISPLAYS_CARD,
     "soccer:league_next_matches": _DISPLAYS_CARD,
     "tournament:team_list": _TEAMS_FIELDS_REMOVED,
@@ -308,6 +328,31 @@ UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
     },
 }
 
+
+# The callers of the reachability world that hold a role and have no volunteer application.
+_WITHOUT_APPLICATION = (
+    "host-private",
+    "host-public",
+    "onstage.committee-private",
+    "onstage.judge-private",
+    "onstage.reviewer-private",
+    "region_admin-private",
+    "region_admin-public",
+    "rescue.committee-private",
+    "rescue.inspector-private",
+    "rescue.interviewer-private",
+    "rescue.judge-private",
+    "rescue.reviewer-private",
+    "reviewer_row-private",
+    "reviewer_row-public",
+    "scorer-private",
+    "soccer.committee-private",
+    "soccer.inspector-private",
+    "soccer.interviewer-private",
+    "soccer.reviewer-private",
+    "superuser-private",
+    "superuser-public",
+)
 
 # route name -> (the test ids "<caller>-<public|private>" it is missing for, ledger row, the
 # wave-3 task that links it ("" when none is named yet), why it is unreached today).
@@ -543,6 +588,17 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
         "W3-E7",
         "referees may open the Teams page; the Teams entry is staff only now (VA-01) (the public gets a 404, user decision 2026-11-19)",
     ),
+    **{
+        name: (
+            _WITHOUT_APPLICATION,
+            f"GAP-{name.split(':')[1]}",
+            "",
+            "applicant-only page (owner decision 2026-12-15, #691): linked from 'Your checklist'"
+            " in the sidebar, which shows only to someone with an application; these callers"
+            " hold a role and never applied",
+        )
+        for name in ("tournament:volunteer_checklist", "tournament:volunteer_ask")
+    },
 }
 
 

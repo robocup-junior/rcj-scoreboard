@@ -82,7 +82,7 @@
         {% for role in volunteer_roles %}
         <tr>
           <td>{{ role.label }}</td>
-          <td>{% if role.league %}{{ role.league.name }}{% elif role.sport %}{{ role.get_sport_display }}{% else %}General{% endif %}</td>
+          <td>{% if role.league %}{{ role.league.name }}{% elif role.sport %}{{ role.get_sport_display }}{% else %}General Volunteers{% endif %}</td>
           <td>{{ role.position }}</td>
           <td>{{ role.description|default:"—" }}</td>
           <td>{% include "people/_role_requirements.html" with role=role %}</td>

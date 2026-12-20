@@ -2,6 +2,8 @@
 
 from django.urls import include, path
 
+from core.enquiries import public_views as enquiry_public_views
+from core.enquiries import views as enquiry_views
 from core.ical import views as ical_views
 from core.mail import compose_views as mail_compose_views
 from core.mail import template_views as mail_template_views
@@ -9,7 +11,9 @@ from core.notifications import views as notification_views
 from core.standings_pdf import views as standings_pdf
 from core.views import (
     activity,
+    application_pages,
     application_retract,
+    application_settings,
     applications,
     audience,
     badge_pdfs,
@@ -52,6 +56,7 @@ from core.views import (
     todo,
     tournament,
     venue_screen,
+    volunteer_checklist,
     volunteer_form,
     volunteer_peers,
 )
@@ -300,6 +305,11 @@ people_patterns = [
         name="applications",
     ),
     path(
+        "applications/held/",
+        applications.ApplicationListView.as_view(tab="held"),
+        name="applications_held",
+    ),
+    path(
         "applications/approved/",
         applications.ApplicationListView.as_view(tab="approved"),
         name="applications_approved",
@@ -318,6 +328,46 @@ people_patterns = [
         "applications/<int:pk>/decide/",
         applications.ApplicationDecideView.as_view(),
         name="application_decide",
+    ),
+    path(
+        "applications/rules/",
+        application_settings.ApplicationRulesView.as_view(),
+        name="applications_rules",
+    ),
+    path(
+        "applications/groups/",
+        application_settings.ApplicationGroupsView.as_view(),
+        name="applications_groups",
+    ),
+    path(
+        "applications/drafts/",
+        application_pages.ApplicationDraftsView.as_view(),
+        name="applications_drafts",
+    ),
+    path(
+        "applications/drafts/remind/",
+        application_settings.ApplicationRemindDraftsView.as_view(),
+        name="applications_remind_drafts",
+    ),
+    path(
+        "applications/mail/",
+        application_pages.VolunteerMailLogView.as_view(),
+        name="applications_mail",
+    ),
+    path(
+        "applications/mail/<int:pk>/",
+        application_pages.VolunteerMailDetailView.as_view(),
+        name="applications_mail_detail",
+    ),
+    path(
+        "applications/<int:pk>/comment/",
+        applications.ApplicationCommentView.as_view(),
+        name="application_comment",
+    ),
+    path(
+        "applications/<int:pk>/rejection/",
+        applications.ApplicationRejectionView.as_view(),
+        name="application_rejection",
     ),
     path("join-links/", staff.JoinLinksView.as_view(), name="join_links"),
     path("join-links/new/", staff.JoinLinkEditView.as_view(), name="join_link_new"),
@@ -697,5 +747,27 @@ urlpatterns = [
         "volunteer/retract/",
         application_retract.VolunteerRetractView.as_view(),
         name="volunteer_retract",
+    ),
+    path(
+        "volunteer/checklist/",
+        volunteer_checklist.VolunteerChecklistView.as_view(),
+        name="volunteer_checklist",
+    ),
+    path(
+        "volunteer/ask/",
+        enquiry_public_views.VolunteerAskView.as_view(),
+        name="volunteer_ask",
+    ),
+    path("contact/", enquiry_public_views.ContactView.as_view(), name="contact"),
+    path("mail/enquiries/", enquiry_views.EnquiryListView.as_view(), name="mail_enquiries"),
+    path(
+        "mail/enquiries/mailbox/",
+        enquiry_views.EnquiryMailboxView.as_view(),
+        name="mail_enquiry_mailbox",
+    ),
+    path(
+        "mail/enquiries/<int:pk>/",
+        enquiry_views.EnquiryDetailView.as_view(),
+        name="mail_enquiry_detail",
     ),
 ]
