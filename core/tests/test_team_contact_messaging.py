@@ -186,7 +186,7 @@ def test_archive_page_purges_counts_and_unarchive_restores_nothing(host_client, 
     assert "Archiving deletes the Discord handles and phone numbers of" in body
     assert "of 1 contact who" in body
     response = host_client.post(url, {"archive": "1"}, follow=True)
-    assert "of 1 contacts" in response.content.decode()
+    assert "of 1 contact." in response.content.decode()
     tournament.refresh_from_db()
     assert tournament.is_archived
     assert team.contacts.get(email="p@example.test").discord_handle == ""
