@@ -1,11 +1,12 @@
 """What archiving a tournament does to notifications (called inside the archive transaction).
 
 Queued mail (notifications and composed mail) is dropped (``drop_queued_mail``), always.
-Opt-ins and the mail log stay. ``forget_followers`` deletes visitors' follows and the
-planner's bookkeeping (item and recipient state) and blanks a follower's address in the mail
-rows that were sent to it (a stranger's address must not outlive the follow; an address that
-also has an opt-in stays, as the opt-in does). It runs only while deleting personal data is
-switched on (``core.retention_switch``), through ``core.teams.contact_retention``.
+Opt-ins and the mail log stay. ``forget_followers`` deletes visitors' follows and blanks a
+follower's address in the mail rows that were sent to it (a stranger's address must not outlive
+the follow; an address that also has an opt-in stays, as the opt-in does).
+``forget_planner_state`` deletes the planner's bookkeeping (item and recipient state). Both run
+only while deleting personal data is switched on (``core.retention_switch``), through
+``core.teams.contact_retention``.
 """
 
 from auditlog.models import LogEntry
@@ -87,8 +88,8 @@ def followers_to_forget(tournament) -> set[str]:
 
 
 def forget_followers(tournament) -> int:
-    """Delete the follows and the planner's bookkeeping and blank the strangers' addresses in
-    the mail rows. Returns how many addresses were forgotten."""
+    """Delete the follows and blank the strangers' addresses in the mail rows. Returns how many
+    addresses were forgotten."""
     follows, strangers = _followers(tournament)
     for email in strangers:
         mails = OutboundEmail.objects.filter(
@@ -99,6 +100,19 @@ def forget_followers(tournament) -> int:
         redact_action_addresses(mails, email)
         mails.update(to_email="", dedupe_key=None)
     TeamFollow.objects.filter(tournament=tournament).delete()
+    return len(follows | strangers)
+
+
+def planner_addresses(tournament) -> int:
+    """How many addresses the planner's bookkeeping (item and recipient state) holds."""
+    items = NotifiedItemState.objects.filter(tournament=tournament).values_list("email")
+    seen = NotificationRecipientState.objects.filter(tournament=tournament).values_list("email")
+    return items.union(seen).count()
+
+
+def forget_planner_state(tournament) -> int:
+    """Delete the planner's bookkeeping; returns how many addresses it held."""
+    count = planner_addresses(tournament)
     NotifiedItemState.objects.filter(tournament=tournament).delete()
     NotificationRecipientState.objects.filter(tournament=tournament).delete()
-    return len(follows | strangers)
+    return count
