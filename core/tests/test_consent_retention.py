@@ -47,6 +47,8 @@ DETAILS = {
     "referee_answers": {"organizations": ["RCJ"]},
     "referee_answers_decided": {"organizations": ["RCJ"]},
     "application_decided": {"note": "I judged in 2023"},
+    "dietary": ["vegan"],
+    "dietary_note": "No nuts",
 }
 
 
@@ -99,6 +101,7 @@ def _assert_blanked(person):
         "referee_answers": {},
         "referee_answers_decided": {},
         "application_decided": {},
+        "dietary": [],
     }
     assert not person.experience.exists()
     assert not person.availability.exists()
@@ -139,6 +142,40 @@ def test_archiving_blanks_who_did_not_tick_retain_and_keeps_who_did(
     assert host_client.get(url).context["blank_count"] == 0
 
 
+@pytest.fixture(params=["current", "pre-onsite"])
+def archive_worker(request, monkeypatch):
+    # The previous worker looks for and clears only the fields it knows. It still saves
+    # is_archived last, in both the host view and the Django admin.
+    if request.param == "pre-onsite":
+        monkeypatch.delitem(retention.BLANK, "dietary")
+        monkeypatch.delitem(retention.BLANK, "dietary_note")
+
+
+@pytest.mark.usefixtures("archive_worker")
+def test_archive_clears_diet_even_when_it_is_the_only_detail(host_client, tournament):
+    choice = Person.objects.create(
+        tournament=tournament, first_name="Ada", last_name="A", dietary=["vegan"]
+    )
+    note = Person.objects.create(
+        tournament=tournament, first_name="Bea", last_name="B", dietary_note="No nuts"
+    )
+    kept = PersonFactory(
+        tournament=tournament, retain_data_at=timezone.now(), dietary=["halal"], dietary_note="Tea"
+    )
+    other = PersonFactory(dietary=["kosher"])
+
+    host_client.post(_archive_url(tournament), {"archive": "1"})
+
+    choice.refresh_from_db()
+    note.refresh_from_db()
+    kept.refresh_from_db()
+    other.refresh_from_db()
+    assert (choice.dietary, note.dietary_note) == ([], "")
+    assert (kept.dietary, kept.dietary_note) == (["halal"], "Tea")
+    assert other.dietary == ["kosher"]
+
+
+@pytest.mark.usefixtures("archive_worker")
 def test_archiving_in_the_django_admin_blanks_too_and_says_so(admin_client, tournament, stage):
     plain = _volunteer_with_everything(tournament, stage)
     _draft(tournament)
@@ -202,7 +239,15 @@ def test_the_log_says_what_changed_but_never_the_values(host_client, tournament,
     logged = json.dumps(
         [(e.object_repr, e.changes_dict, e.additional_data) for e in [*person, *windows]]
     )
-    for secret in ("ada@example.test", "ada@lovelace.test", "Maze judge 7"):
+    purge = person.get(additional_data__operation="archive_purge", changes__has_key="dietary")
+    assert purge.changes_dict["dietary_note"] == ["[redacted]", ""]
+    for secret in (
+        "ada@example.test",
+        "ada@lovelace.test",
+        "Maze judge 7",
+        "vegan",
+        "No nuts",
+    ):
         assert secret not in logged
     sizes = {size for e in person for size in e.changes_dict.get("tshirt_size", [])}
     assert "[redacted]" in sizes and sizes <= {"[redacted]", "None", ""}

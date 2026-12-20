@@ -236,6 +236,16 @@ class Person(models.Model):
         XXL = "xxl", "XXL"
         XXXL = "xxxl", "XXXL"
 
+    class Diet(models.TextChoices):
+        VEGETARIAN = "vegetarian", "Vegetarian"
+        VEGAN = "vegan", "Vegan"
+        NO_PORK = "no_pork", "No pork"
+        HALAL = "halal", "Halal"
+        KOSHER = "kosher", "Kosher"
+        GLUTEN_FREE = "gluten_free", "Gluten-free"
+        LACTOSE_FREE = "lactose_free", "Lactose-free"
+        NUT_ALLERGY = "nut_allergy", "Nut allergy"
+
     class Gender(models.TextChoices):
         MALE = "male", "Male"
         FEMALE = "female", "Female"
@@ -356,6 +366,19 @@ class Person(models.Model):
     )
     tshirt_size = models.CharField(max_length=4, choices=TShirt.choices, blank=True, default="")
     languages = models.CharField(max_length=200, blank=True, default="")
+    # The database trigger core_archive_diet (migration 0010) clears dietary and dietary_note when
+    # a tournament is archived; renaming either column means updating the trigger.
+    # db_default on the NOT NULL columns 0010 adds: the previous release leaves them out of its
+    # INSERT while a deploy or a rollback runs.
+    dietary = models.JSONField(
+        default=list,
+        db_default=[],
+        blank=True,
+        help_text="Dietary requirements (Diet values), asked while the tournament asks for them.",
+    )
+    dietary_note = models.CharField(
+        "Other dietary requirements", max_length=200, blank=True, default="", db_default=""
+    )
     application_note = models.TextField(
         blank=True, default="", max_length=1000, validators=[MaxLengthValidator(1000)]
     )
@@ -807,3 +830,11 @@ def _validate_person_experience_invariant(sender, instance, action, pk_set, reve
 def in_discipline(queryset, sport: str):
     """People who help with ``sport`` (their primary ``league_type`` or any listed one)."""
     return queryset.filter(models.Q(league_type=sport) | models.Q(disciplines__contains=sport))
+
+
+def in_leagues(queryset, leagues):
+    """A league's people: who holds one of its roles, and its referees."""
+    return queryset.filter(
+        models.Q(assignments__role__league__in=leagues)
+        | models.Q(referee__league_eligibilities__league__in=leagues)
+    )

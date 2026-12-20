@@ -61,6 +61,8 @@ __all__ = [
     "BadgeKind",
     "BadgeLayout",
     "CalendarExportLink",
+    "Checkin",
+    "CheckinPoint",
     "ContactKind",
     "CustomBadge",
     "Enquiry",
@@ -117,6 +119,7 @@ __all__ = [
     "UserManager",
     "UserPreference",
     "VolunteerEvent",
+    "VoucherIssue",
     "_leagues_error",
     "default_tiebreak_order",
     "generate_join_code",
@@ -198,6 +201,7 @@ from core.people.models import (  # noqa: E402
     RoleAssignment,
     VolunteerEvent,
 )
+from core.people.onsite_models import Checkin, CheckinPoint, VoucherIssue  # noqa: E402
 from core.people.qualifications import (  # noqa: E402
     PersonQualification,
     Qualification,
@@ -318,6 +322,11 @@ audit_register(ApplicationDraft, tournament="tournament", exclude_fields=["data"
 # A privacy notice text: each saved text is one row. The site's rows (no tournament) write no
 # tournament entry, like the built-in message templates.
 audit_register(PrivacyNotice, tournament="tournament", unscoped_rows=True)
+# On site: the site's default check-in points write no tournament entry; a check-in and a food
+# voucher are tournament records of the person (who checked them in, when).
+audit_register(CheckinPoint, tournament="tournament", unscoped_rows=True)
+audit_register(Checkin, tournament="person__tournament")
+audit_register(VoucherIssue, tournament="person__tournament")
 # The marker of a deleted application: its contact address and reason are masked like a
 # person's.
 audit_register(
@@ -327,11 +336,11 @@ audit_register(
     mask_callable="core.activity.audit.redact_for_audit",
 )
 # A person's personal data (contact address, gender, age, country, English level, languages,
-# T-shirt size, the ID in the source system, the past tournaments they worked at) and what they
-# wrote (notes, preferences, wishes, application note, the referee card's answers and the copies
-# the deciders last decided on) is masked like a referee's notes: the trail says it was set,
-# changed or cleared, never what it says (#692). So the log keeps none of what archiving blanks
-# (``core.people.retention``); the name stays readable.
+# T-shirt size, dietary requirements, the ID in the source system, the past tournaments they
+# worked at) and what they wrote (notes, preferences, wishes, application note, the referee
+# card's answers and the copies the deciders last decided on) is masked like a referee's notes:
+# the trail says it was set, changed or cleared, never what it says (#692). So the log keeps
+# none of what archiving blanks (``core.people.retention``); the name stays readable.
 audit_register(
     Person,
     tournament="tournament",
@@ -354,6 +363,8 @@ audit_register(
         "referee_answers_decided",
         "application_decided",
         "retraction_reason",
+        "dietary",
+        "dietary_note",
     ],
     mask_callable="core.activity.audit.redact_for_audit",
 )

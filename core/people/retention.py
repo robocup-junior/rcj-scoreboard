@@ -2,13 +2,15 @@
 my data" (#692). Those who ticked it keep everything.
 
 What goes: the contact address and the id of the system a CSV came from, gender, age, country,
-English level, languages, T-shirt size, the notes, preferences, application note and retraction
+English level, languages, T-shirt size, dietary requirements, the notes, preferences,
+application note and retraction
 reason, the wishes and referee answers (and the copies a decider last saw), the past tournaments
 they worked at, when they can help, their custom qualifications and the warnings recorded with
 their decisions (they quote those values). What stays: the name, the
 sign-in account, the status and roles they had, the referee record and the matches it is on,
-the decisions and comments on the application, and the two answers themselves. So the
-tournament's records (who refereed which match, who did which job) stay as they were.
+the decisions and comments on the application, the check-ins on site and the food vouchers
+collected, and the two answers themselves. So the tournament's records (who refereed which
+match, who did which job, who was there) stay as they were.
 
 The application drafts nobody sent are deleted, whatever their boxes say: a draft is no
 application, so its "Retain my data" was never given.
@@ -18,6 +20,11 @@ tournament row lock in the archiving transaction. The writes are normal saves in
 ``archive_purge`` audit context, so the activity log says who blanked which field; it never
 holds the values, before or after (every one is masked there). Unarchiving does not bring
 anything back.
+
+Dietary requirements are also cleared by the ``core_archive_diet`` database trigger (migration
+0010), which fires when a tournament goes from not archived to archived, whoever writes it. That
+write is not a save and has no audit entry; this module's ``BLANK`` entry for them is what the
+activity log records. A rename of ``dietary`` or ``dietary_note`` has to update the trigger.
 """
 
 from typing import NamedTuple
@@ -41,6 +48,8 @@ BLANK = {
     "preferences": "",
     "languages": "",
     "tshirt_size": "",
+    "dietary": list,
+    "dietary_note": "",
     "application_note": "",
     "retraction_reason": "",
     "preferred_roles": list,

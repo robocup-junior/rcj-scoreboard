@@ -561,6 +561,33 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   and each tournament's approval settings. Mail templates with the new purposes and outbound
   mail of kind `volunteer` stay in the database, with values the old code does not list.
 
+## Notes for the On site release (#722)
+
+Let `manage.py migrate` finish core `0010_onsite` before starting workers that collect
+dietary requirements. The web container does this at startup.
+
+When a host archives a tournament from the Archive page or Django admin, the database clears
+any dietary choices and notes that an older worker missed. Volunteers who ticked "Retain my
+data" keep their answers. Current workers log the changes in Activity with the values hidden.
+Older workers do not log the fields that the database clears. They also omit volunteers with
+only dietary data from the count, but the database still clears those answers.
+
+`0010` installs the database trigger that does this. It fires only when a tournament changes
+from not archived to archived, so it never touches tournaments that were archived before. Those
+hold no dietary answers: the fields are new in `0010` and start empty. There is no need to
+reopen them.
+
+Going back is a roll forward (AGENTS.md § Migrations). A revert PR restores the old code and
+adds one core migration that undoes `0010`. `0010` stays on `main`. The previous release can
+still add tournaments and people before that migration runs, and the trigger keeps clearing
+dietary answers when it archives a tournament. In the new migration, drop the
+`core_archive_diet` trigger and its function first (what `remove_guard` in `0010` does), then
+the columns. A plpgsql function keeps naming a dropped column, so archiving a tournament would
+fail if the function outlived `dietary` and `dietary_note`. Undoing `0010` removes the trigger,
+the check-in, food voucher and dietary question switches, every volunteer's dietary choices
+and notes, and all check-in points, check-ins and voucher records. Neither going back nor
+unarchiving restores cleared answers.
+
 ## Prometheus metrics
 
 Staff can sign in to Django and open `/metrics/`. Other visitors go to the
