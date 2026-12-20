@@ -431,20 +431,9 @@ CAPABILITIES = {
     **{
         f"rescue:stage_run_judge_{name}": CapabilityRule(Cap.RESULTS_ENTER, "league")
         for name in (
-            "start",
-            "scoring",
-            "review",
-            "map_png",
-            "team_photo",
-            "robot_photo",
-            "draft",
-            "preview",
-            "advance",
-            "no_show",
-            "sign",
-            "unsign_captain",
-            "submit",
-        )
+            "start scoring review map_png team_photo robot_photo draft preview "
+            "advance no_show sign unsign_captain submit"
+        ).split()
     },
     "rescue:stage_run_reopen": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_run_judge": CapabilityRule(Cap.RESULTS_ENTER, "league"),
