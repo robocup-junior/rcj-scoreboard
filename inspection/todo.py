@@ -12,6 +12,7 @@ from django.urls import reverse
 from core.models import League
 from core.roles import Cap
 from core.setup.todo import PHASE_STAGES, TodoContext, TodoItem
+from core.web.saved_filters import ONCE_PARAM
 from inspection.models import InspectionPoint
 from inspection.sports import hooks_for
 from inspection.status import Row, rows
@@ -43,7 +44,14 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
     found = ctx.data.get("inspection", {}).get(league.pk)
     if not found:
         return []
-    waiting = [(row, cell) for row in found for cell in row.robots if cell.status != "ok"]
+    # One row per point: a robot under two "before each" points is waiting once, since one
+    # inspection for the occasion counts for every such point.
+    waiting = {
+        (row.team.pk, cell.number, row.next_occasion.key)
+        for row in found
+        for cell in row.robots
+        if cell.status != "ok"
+    }
     starts = [row.next_occasion.starts_at for row in found if row.next_occasion.starts_at]
     noun = hooks_for(league.league_type).noun
     count = len(waiting)
@@ -58,16 +66,16 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
             hint=f"Inspect them on the Inspections tab, for their next {noun}.",
             url=reverse("inspection:hub", kwargs={"slug": ctx.tournament.slug})
             + "?"
-            + urlencode({"sport": league.league_type, "league": league.pk}),
+            # For this visit only: never saved over the hub's own filter.
+            + urlencode({"sport": league.league_type, "league": league.pk, ONCE_PARAM: 1}),
             cap=Cap.INSPECTION_RECORD,
             required=True,
             due=min(starts, default=None),
             done=False,
             step="inspection_due",
             covers=tuple(
-                f"league:{league.pk}:inspection_due:{row.team.pk}:{cell.number}:"
-                f"{row.next_occasion.key}"
-                for row, cell in waiting
+                f"league:{league.pk}:inspection_due:{team}:{number}:{occasion}"
+                for team, number, occasion in sorted(waiting)
             ),
             during_event=True,
         )

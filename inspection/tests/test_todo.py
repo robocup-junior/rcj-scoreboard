@@ -4,10 +4,16 @@ import datetime
 
 import pytest
 
+from core.models import UserPreference
 from core.scopes import StaffSnapshot
 from core.setup.todo import TodoContext, league_todo
 from inspection.models import InspectionPoint
-from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
+from inspection.tests.factories import (
+    InspectionFactory,
+    InspectionPointFactory,
+    LeagueInspectionFactory,
+    RobotFactory,
+)
 from soccer.tests.factories import MatchFactory
 
 pytestmark = pytest.mark.django_db
@@ -45,3 +51,29 @@ def test_the_todo_counts_the_robots_not_inspected_for_their_next_match(stage):
         robot=robots[1], point=pre, inspection_date=NOW.date(), occasion=f"match:{match.pk}"
     )
     assert inspection_items(league) == []
+
+
+# clause: IN-100
+def test_a_robot_under_two_before_each_points_is_counted_once(stage):
+    league = stage.league
+    LeagueInspectionFactory(league=league, mode="every_game", robots_per_team=1)
+    InspectionPointFactory(league=league, name="Weigh-in", moment="before_each")
+    assert InspectionPoint.objects.filter(league=league, moment="before_each").count() == 2
+    match = MatchFactory(stage=stage, scheduled_start=NOW + datetime.timedelta(hours=2))
+    for team in (match.home_team, match.away_team):
+        RobotFactory(team=team, number=1)
+
+    (item,) = inspection_items(league)
+    assert item.title == "2 robots need an inspection before their next match"
+    assert len(item.covers) == 2
+
+
+def test_the_todo_link_leaves_the_hubs_saved_filter_alone(stage, host_client):
+    league = stage.league
+    LeagueInspectionFactory(league=league, mode="every_game", robots_per_team=1)
+    match = MatchFactory(stage=stage, scheduled_start=NOW + datetime.timedelta(hours=2))
+    RobotFactory(team=match.home_team, number=1)
+    (item,) = inspection_items(league)
+
+    assert host_client.get(item.url).status_code == 200
+    assert not UserPreference.objects.exists()
