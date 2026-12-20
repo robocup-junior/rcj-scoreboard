@@ -406,7 +406,7 @@ class VolunteerForm(
         }
 
     def __init__(
-        self, *args, tournament, actor=None, sport="", referee_hours=True, dietary=True, **kwargs
+        self, *args, tournament, actor=None, sport="", referee_hours=True, dietary=False, **kwargs
     ):
         super().__init__(*args, tournament=tournament, **kwargs)
         self.actor = actor

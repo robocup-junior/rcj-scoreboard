@@ -276,6 +276,9 @@
   <a class="side-item{% if view_name == 'rescue_elements:library' or view_name == 'rescue_elements:library_edit' or view_name == 'rescue_elements:library_new' %} active{% endif %}" href="{% url 'rescue_elements:library' %}">
     <span class="icon">◆</span><span>Element types</span>
   </a>
+  <a class="side-item{% if view_name == 'core:checkin_points' %} active{% endif %}" href="{% url 'core:checkin_points' %}">
+    <span class="icon">☑</span><span>Check-in points</span>
+  </a>
 {% endif %}
 {% endwith %}
 

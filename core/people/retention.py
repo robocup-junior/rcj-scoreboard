@@ -20,6 +20,11 @@ tournament row lock in the archiving transaction. The writes are normal saves in
 ``archive_purge`` audit context, so the activity log says who blanked which field; it never
 holds the values, before or after (every one is masked there). Unarchiving does not bring
 anything back.
+
+Dietary requirements are also cleared by the ``core_archive_diet`` database trigger (migration
+0010), which fires when a tournament goes from not archived to archived, whoever writes it. That
+write is not a save and has no audit entry; this module's ``BLANK`` entry for them is what the
+activity log records. A rename of ``dietary`` or ``dietary_note`` has to update the trigger.
 """
 
 from typing import NamedTuple
