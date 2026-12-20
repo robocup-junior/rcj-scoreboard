@@ -32,6 +32,7 @@ from core.models.league import (
     validate_tiebreak_order,
 )
 from core.models.screens import HiddenReadyDisplay, Screen, ScreenConfig, ScreenGroup
+from core.models.site import SiteSettings
 from core.models.stage import PlaceOverride, QualifyOverride, Stage, StageEntry, StageRound
 from core.models.team import (
     ContactKind,
@@ -105,6 +106,7 @@ __all__ = [
     "ScreenConfig",
     "ScreenGroup",
     "ShortLink",
+    "SiteSettings",
     "Stage",
     "StageEntry",
     "StageRound",
@@ -172,6 +174,8 @@ audit_register_site(User, exclude_fields=["password", "last_login", "nav_sport_o
 audit_register_site(RegionAdmin)
 # A request exists before its tournament does (it is approved into one), so it is site-scoped.
 audit_register_site(OrganizerRequest)
+# Site admins change the site settings in Django admin; each change is a site entry.
+audit_register_site(SiteSettings)
 
 # Bare imports so migration autodetection sees models living in feature modules.
 from core.badges.models import BadgeKind, BadgeLayout, CustomBadge  # noqa: E402

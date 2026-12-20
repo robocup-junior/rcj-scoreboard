@@ -1,6 +1,6 @@
 """What archiving a tournament deletes of its enquiries (#692): the enquiries of the volunteers
-who did not tick "Retain my data", and the mail sent to them, when the server switch
-``ARCHIVE_DELETES_DATA`` is on.
+who did not tick "Retain my data", and the mail sent to them, when the site switch
+``archive_deletes_data`` is on (``core.retention_switch``).
 
 An enquiry counts when it is linked to such a volunteer (``Enquiry.person``); one from a sender
 who is no volunteer stays. The mail is what the volunteer mail log lists

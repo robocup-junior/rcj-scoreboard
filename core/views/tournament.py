@@ -725,8 +725,9 @@ class TournamentArchiveView(CapabilityRequiredMixin, TemplateView):
 
 
 class TournamentArchiveDeleteKeptView(CapabilityRequiredMixin, View):
-    """POST "Delete kept data": delete what an archive kept while ``ARCHIVE_DELETES_DATA``
-    was off (#692). Writes nothing while it is off or the tournament is live."""
+    """POST "Delete kept data": delete what an archive kept while the site switch
+    ``archive_deletes_data`` was off (#692). Writes nothing while it is off or the tournament
+    is live."""
 
     required_caps = Cap.TOURNAMENT_SETTINGS
     allow_when_archived = True  # it exists for archived tournaments only

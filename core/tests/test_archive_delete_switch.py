@@ -1,6 +1,7 @@
-"""The server switch ``ARCHIVE_DELETES_DATA`` (#692): off, archiving only locks the tournament
-and drops queued mail; on, it deletes what it always did. "Delete kept data" deletes later what
-an archive kept, and no audit entry is rewritten while the switch is off."""
+"""The site switch "archiving deletes personal data" (#692, #753; site settings in Django admin):
+off, archiving only locks the tournament and drops queued mail; on, it deletes what it always
+did. "Delete kept data" deletes later what an archive kept, and no audit entry is rewritten while
+the switch is off."""
 
 import json
 from types import SimpleNamespace
@@ -9,11 +10,12 @@ import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
 
-from core.activity.audit import log_change
-from core.models import OutboundEmail, TeamFollow
+from core.activity.audit import log_change, site_entries
+from core.models import OutboundEmail, SiteSettings, TeamFollow
 from core.notifications.optin import forget_pending_for_address
 from core.people.accommodation_models import AccommodationRequest
 from core.people.approval_models import ApplicationDraft
+from core.retention_switch import deletes_data
 from core.tests.factories import OutboundEmailFactory, PersonFactory, TeamFactory, UserFactory
 from core.tests.team_contact_messaging_helpers import _contact
 
@@ -127,8 +129,8 @@ def test_switch_off_archiving_locks_drops_queued_mail_and_deletes_nothing(
     assert "Delete kept data" not in host_client.get(url).content.decode()
 
 
-def test_switch_on_archiving_deletes_as_before(host_client, tournament, kept, settings):
-    settings.ARCHIVE_DELETES_DATA = True
+@pytest.mark.usefixtures("archive_deletes_data")
+def test_switch_on_archiving_deletes_as_before(host_client, tournament, kept):
     url = _archive_url(tournament)
     assert "Archiving deletes the Discord handles" in _text(host_client.get(url))
 
@@ -171,11 +173,10 @@ def test_admin_with_the_switch_off_archives_and_deletes_nothing(admin_client, to
     _assert_dropped(kept)
 
 
+@pytest.mark.usefixtures("archive_deletes_data")
 def test_admin_with_the_switch_on_deletes_what_the_archive_page_does(
-    admin_client, tournament, kept, settings
+    admin_client, tournament, kept
 ):
-    settings.ARCHIVE_DELETES_DATA = True
-
     response = _admin_archive(admin_client, tournament)
 
     assert "Deleted the e-mail addresses of 1 visitor who followed teams." in _text(response)
@@ -183,10 +184,10 @@ def test_admin_with_the_switch_on_deletes_what_the_archive_page_does(
     _assert_dropped(kept)
 
 
-def test_delete_kept_data_deletes_what_an_archive_kept(host_client, tournament, kept, settings):
+def test_delete_kept_data_deletes_what_an_archive_kept(host_client, tournament, kept):
     host_client.post(_archive_url(tournament), {"archive": "1"})
     _assert_kept(kept)
-    settings.ARCHIVE_DELETES_DATA = True
+    SiteSettings(archive_deletes_data=True).save()
     page = _text(host_client.get(_archive_url(tournament)))
     assert "Delete kept data" in page
     assert "It still holds the Discord handles and phone numbers of 1 team contact," in page
@@ -209,9 +210,8 @@ def test_delete_kept_data_refuses_with_the_switch_off(host_client, tournament, k
     _assert_kept(kept)
 
 
-def test_delete_kept_data_refuses_on_a_live_tournament(host_client, tournament, kept, settings):
-    settings.ARCHIVE_DELETES_DATA = True
-
+@pytest.mark.usefixtures("archive_deletes_data")
+def test_delete_kept_data_refuses_on_a_live_tournament(host_client, tournament, kept):
     response = host_client.post(_delete_kept_url(tournament), follow=True)
 
     assert "Only an archived tournament" in _text(response)
@@ -224,9 +224,9 @@ def test_delete_kept_data_refuses_on_a_live_tournament(host_client, tournament, 
 
 @pytest.mark.parametrize("deletes", [False, True], ids=["switch off", "switch on"])
 def test_a_rejoining_visitor_s_deleted_reminder_keeps_no_address_in_the_audit_log(
-    tournament, host, settings, deletes
+    tournament, host, deletes
 ):
-    settings.ARCHIVE_DELETES_DATA = deletes
+    SiteSettings(archive_deletes_data=deletes).save()
     queued = OutboundEmailFactory(
         tournament=tournament, to_email=VISITOR, kind="reminder", status="queued"
     )
@@ -238,3 +238,26 @@ def test_a_rejoining_visitor_s_deleted_reminder_keeps_no_address_in_the_audit_lo
 
     assert not OutboundEmail.objects.filter(pk=queued.pk).exists()
     assert VISITOR not in json.dumps(LogEntry.objects.values().get(pk=entry.pk), default=str)
+
+
+def test_a_site_admin_switches_deleting_in_django_admin_and_each_change_is_logged(
+    admin_client, admin_user
+):
+    add_url = reverse("admin:core_sitesettings_add")
+    assert not deletes_data()
+
+    admin_client.post(add_url, {"archive_deletes_data": "on"})
+
+    assert deletes_data()
+    (entry,) = site_entries().filter(content_type__model="sitesettings")
+    assert entry.actor == admin_user
+    assert entry.changes_dict["archive_deletes_data"][1] == "True"
+    # The one row is changed from now on, never added again.
+    assert admin_client.get(add_url).status_code == 403
+
+    admin_client.post(reverse("admin:core_sitesettings_change", args=[entry.object_pk]), {})
+
+    assert not deletes_data()
+    latest = site_entries().filter(content_type__model="sitesettings").first()
+    assert latest.action == LogEntry.Action.UPDATE
+    assert latest.changes_dict["archive_deletes_data"] == ["True", "False"]

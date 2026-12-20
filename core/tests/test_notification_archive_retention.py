@@ -22,7 +22,7 @@ from core.tests.notification_retention_helpers import world as world
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
 from tests.helpers import make_caller
 
-# Archive retention: what archiving deletes with ARCHIVE_DELETES_DATA on.
+# Archive retention: what archiving deletes with the site switch archive_deletes_data on.
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("archive_deletes_data")]
 
 

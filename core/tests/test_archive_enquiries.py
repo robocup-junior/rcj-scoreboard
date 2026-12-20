@@ -1,6 +1,7 @@
 """Archiving deletes the enquiries of volunteers who did not tick "Retain my data" and the mail
-sent to them, after the archive page listed them (#692). Only with ``ARCHIVE_DELETES_DATA`` on:
-the module switches it on, the tests of the switch turned off switch it back off."""
+sent to them, after the archive page listed them (#692). Only with the site switch
+``archive_deletes_data`` on: the module switches it on, the tests of the switch turned off switch
+it back off."""
 
 import json
 from html import unescape
@@ -18,6 +19,7 @@ from core.activity.audit import log_change
 from core.enquiries import service
 from core.enquiries.models import Enquiry, EnquiryMessage
 from core.mail.models import MailTemplate, OutboundEmail
+from core.models import SiteSettings
 from core.teams.contact_retention import archive_tournament
 from core.tests.factories import (
     OutboundEmailFactory,
@@ -187,8 +189,8 @@ def test_the_log_keeps_its_entries_without_the_subject_or_the_address(
 
 
 @pytest.mark.parametrize("switched_on", [False, True], ids=["switch off", "switch on"])
-def test_a_deleted_enquiry_leaves_its_subject_out_of_the_log(tournament, settings, switched_on):
-    settings.ARCHIVE_DELETES_DATA = switched_on
+def test_a_deleted_enquiry_leaves_its_subject_out_of_the_log(tournament, switched_on):
+    SiteSettings(archive_deletes_data=switched_on).save()
     enquiry = service.open_enquiry(
         tournament,
         source=Enquiry.Source.FORM,
@@ -204,9 +206,9 @@ def test_a_deleted_enquiry_leaves_its_subject_out_of_the_log(tournament, setting
 
 
 def test_with_deleting_switched_off_archiving_keeps_them_until_delete_kept_data(
-    host_client, tournament, scene, settings
+    host_client, tournament, scene
 ):
-    settings.ARCHIVE_DELETES_DATA = False
+    SiteSettings(archive_deletes_data=False).save()
     url = _archive_url(tournament)
     keeps = (
         '2 enquiries from volunteers without "Retain my data" and 3 e-mails sent to volunteers'
@@ -224,7 +226,7 @@ def test_with_deleting_switched_off_archiving_keeps_them_until_delete_kept_data(
     asked = LogEntry.objects.filter(content_type__model="enquiry", object_id=scene.waiting.pk)
     assert {e.object_repr for e in asked} == {"Parking at the venue"}
 
-    settings.ARCHIVE_DELETES_DATA = True
+    SiteSettings(archive_deletes_data=True).save()
     page = host_client.get(url)
     assert 'id="archive-delete-kept"' in page.content.decode()
     assert keeps in _text(page)

@@ -6,9 +6,10 @@ stamps hand-written ones. A ``pre_save`` guard on ``LogEntry`` refuses anything 
 ``audit_context`` adds markers (and an actor) to every entry written inside it, either way.
 
 The one exception is ``SITE_MODELS``: a short, fixed list of records that sit above any
-tournament (accounts, region-admin grants, organizer requests). Their entries carry ``"scope": "site"`` instead
-of a tournament, never appear on a tournament's Activity page, and are read with
-``site_entries()``. Any other entry without a tournament is still refused.
+tournament (accounts, region-admin grants, organizer requests, the site settings). Their
+entries carry ``"scope": "site"`` instead of a tournament, never appear on a tournament's
+Activity page, and are read with ``site_entries()``. Any other entry without a tournament is
+still refused.
 
 Update entries also carry ``additional_data["unchanged"]``: the record's other audited
 fields as they stood, so the Activity page can show the whole row before and after.
@@ -61,7 +62,13 @@ _SCOPES: dict[type[Model], str] = {}
 #: The only models whose entries may be written without a tournament, by label. Adding one
 #: is a decision, not a convenience: its entries never show on any tournament's Activity.
 SITE_MODELS = frozenset(
-    {"core.User", "core.RegionAdmin", "core.OrganizerRequest", "core.ShortLink"}
+    {
+        "core.User",
+        "core.RegionAdmin",
+        "core.OrganizerRequest",
+        "core.ShortLink",
+        "core.SiteSettings",
+    }
 )
 #: ``additional_data["scope"]`` of a site entry.
 SITE_SCOPE = "site"
@@ -288,8 +295,9 @@ def audit_register(
 ) -> None:
     """``mask_label_on_delete``: when a row is deleted, its entries (the delete's too) keep
     ``REDACTED`` in place of its ``str()``, for a label that is personal data while the row is
-    shown to those who may read it. Whatever ``ARCHIVE_DELETES_DATA`` says: with it off,
-    archiving deletes no such row, and an explicit delete must not leave the label behind."""
+    shown to those who may read it. Whatever the site switch ``archive_deletes_data`` says: with
+    it off, archiving deletes no such row, and an explicit delete must not leave the label
+    behind."""
     audit_scope(model, tournament=tournament)
     if unscoped_rows:
         _UNSCOPED_ROWS.add(model)

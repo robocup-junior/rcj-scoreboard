@@ -6,7 +6,7 @@ so the purge and the ``is_archived`` flip commit together and no contact edit ca
 between. The writes are normal saves: the audit log records that each value was cleared
 (``[redacted]`` before, blank after) and who did it.
 
-Archiving deletes personal data only while ``ARCHIVE_DELETES_DATA`` is on
+Archiving deletes personal data only while the site switch ``archive_deletes_data`` is on
 (``core.retention_switch``, #692); "Delete kept data" on the Archive page runs the same
 ``purge_kept_data`` on a tournament archived while it was off.
 """
