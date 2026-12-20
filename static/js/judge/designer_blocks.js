@@ -49,12 +49,14 @@
       var c = ctx();
       if (!main) {
         el.classList.add("bk");
-        el.innerHTML = '<div class="bk-main"></div><aside class="bk-insp panel" aria-label="Block inspector"><div class="panel-body"></div></aside>';
+        // the inspector on the left, the Not placed and Checks cards under it (docked by D.Cards), the tables right of it
+        el.innerHTML = '<div class="bk-left" data-jd-cards><aside class="bk-insp panel" aria-label="Block inspector"><div class="panel-body"></div></aside></div><div class="bk-main"></div>';
         main = el.querySelector(".bk-main");
         insp = el.querySelector(".bk-insp .panel-body");
       }
       U.paint(main, blocksTable(c) + groupsTable(c) + checksPanel(c));
       U.paint(insp, '<fieldset class="jd-fields"' + (api.readonly() ? " disabled" : "") + ">" + I.html(c, api.sel(), form) + "</fieldset>");
+      D.Cards.dock();
     }
 
     function select(sel) {

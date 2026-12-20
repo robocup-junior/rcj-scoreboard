@@ -23,7 +23,7 @@
     var page = "scoring", device = window.innerWidth < 700 ? "phone" : "land", zoom = "fit", tryer = null;
     var view = null, lastBundle = null, lastDoc = null, lastRev = -1, shown = {};
     var lastPicked = null, drag = null, pdrag = null, deferred = false, pendingFocus = null, error = "", swallow = false;
-    var preview, pal, insp, tools;
+    var preview, pal, insp, tools, stageWatch = null;
 
     // --- reading the draft ------------------------------------------------------------------------
 
@@ -64,11 +64,13 @@
     }
 
     function skeleton() {
+      // The left column holds the inspector and, under it, the Not placed and Checks cards (docked by D.Cards); the preview card sits right of it.
       el.innerHTML = '<div class="jd-tools" role="toolbar" aria-label="Screen"></div>'
-        + '<div class="jd-split"><div class="jd-col">'
+        + '<div class="jd-split"><div class="jd-left" data-jd-cards>'
+        + '<aside class="jd-insp panel" aria-label="Inspector"><div class="panel-head"><div class="panel-title">Inspector</div></div><div class="panel-body" id="jd-insp"></div></aside></div>'
+        + '<div class="jd-col">'
         + '<div class="jd-pal" id="jd-pal" role="group" aria-label="Blocks and groups to place"></div>'
-        + '<div class="jd-pvbox"><div class="jd-preview" id="jd-preview" aria-label="Preview of the judge screen"></div></div></div>'
-        + '<aside class="jd-insp panel" aria-label="Inspector"><div class="panel-head"><div class="panel-title">Inspector</div></div><div class="panel-body" id="jd-insp"></div></aside></div>';
+        + '<div class="jd-pvbox"><div class="jd-preview" id="jd-preview" aria-label="Preview of the judge screen"></div></div></div></div>';
       tools = el.querySelector(".jd-tools");
       pal = el.querySelector("#jd-pal");
       preview = el.querySelector("#jd-preview");
@@ -78,13 +80,11 @@
     function renderTools() {
       var landscape = device === "land", a = arr(), ae = document.activeElement, keep = null;
       if (ae && tools.contains(ae)) keep = Object.keys(ae.dataset).map(function (k) { return "[data-" + k + '="' + CSS.escape(ae.dataset[k]) + '"]'; }).join("");
-      var from = el.closest("[data-jd]").dataset.template;
       tools.innerHTML = '<div class="jd-trow"><span class="form-label jd-lbl">Page</span>' + seg("Page", "page", PAGES, page) + "</div>"
         + '<div class="jd-trow"><span class="form-label jd-lbl">Device</span>' + seg("Device", "device", DEVICES, device)
         + (landscape || readonly() ? "" : '<button type="button" class="btn btn-sm btn-outline-secondary" data-act="copy">Copy from tablet landscape</button>') + "</div>"
         + '<div class="jd-trow"><button type="button" class="btn btn-sm btn-outline-secondary" data-act="try" aria-haspopup="dialog">Try it</button>'
         + seg("Preview size", "zoom", { fit: "Fit", full: "100%" }, zoom) + "</div>"
-        + (api.library() ? "" : '<span class="pill mute jd-tpl">' + esc((from ? "From template " + from : "Started empty") + " · stage copy") + "</span>")
         + (a ? "" : '<p class="jd-hint jd-stack-note">The ' + PAGES[page] + " page has no arrangement for " + DEVICES[device]
           + ": the judge sees the tablet landscape tiles one under the other. Copy it to arrange this device.</p>");
       var again = keep && tools.querySelector("button" + keep.replace(/\[data-(aria-pressed)[^\]]*\]/g, ""));
@@ -122,30 +122,63 @@
       insp.innerHTML = '<fieldset class="jd-fields"' + (readonly() ? " disabled" : "") + ">" + body + "</fieldset>";
     }
 
+    // Try it's Map pick list: the toolbar's (the house pick list, one choice), drawn here by script as the overlay is.
+    function mapPick() {
+      var maps = api.data().maps || [], box = document.createElement("div");
+      box.className = "jd-try-map";
+      if (!maps.length) { box.innerHTML = '<span class="pill mute">Map: template sample</span>'; return box; }
+      box.innerHTML = '<div class="pl-pop" data-pl-popover data-pl-filter data-pl-no-submit data-label="Map" data-empty="">'
+        + '<button type="button" class="btn btn-sm pl-pop-btn" aria-haspopup="dialog" aria-expanded="false" data-pl-pop-btn hidden></button>'
+        + '<div class="pl-pop-panel" data-pl-pop-panel><div class="picklist" data-picklist data-group="all" data-noun="maps" role="radiogroup" aria-label="Map" style="--pl-rows:8"><div class="pl-scroll" data-pl-scroll>'
+        + maps.map(function (m) {
+          var id = "jd-try-map_" + m.id;
+          return '<div class="form-check pl-row" data-pl-row><input class="form-check-input" type="radio" name="jd-try-map" id="' + id + '" value="' + m.id + '"'
+            + (String(m.id) === String(api.map()) ? " checked" : "") + '><label class="form-check-label" for="' + id + '">' + esc(m.name) + "</label></div>";
+        }).join("") + "</div></div></div></div>";
+      return box;
+    }
+
     // --- the preview -------------------------------------------------------------------------------
 
     function visibleHeight() {
       var box = preview.getBoundingClientRect();
-      return Math.max(260, window.innerHeight - (box.top + window.scrollY) - 12);
+      return Math.max(Math.round(window.innerHeight * 0.4), window.innerHeight - (box.top + window.scrollY) - 12); // never a thumbnail, whatever the header above holds (the page scrolls)
     }
 
+    // The preview card is the renderer's `.rj-stage`: hugCard() sizes it to the device frame it shows (the
+    // frame scaled by the renderer's `--z`) plus its padding, so there is no empty area around the frame.
+    function hugCard() {
+      var stage = preview.querySelector(".rj-stage"), dev = stage && stage.querySelector(".rj-dev");
+      if (!dev) return;
+      var z = parseFloat(dev.style.getPropertyValue("--z")) || 1, edge = 2 * parseFloat(getComputedStyle(stage).paddingLeft);
+      // a scrollbar the card shows (a phone that scrolls, a 100% frame wider than the room) takes room of the card's own, not of the frame's
+      var w = Math.ceil(dev.offsetWidth * z) + edge + stage.offsetWidth - stage.clientWidth, h = Math.ceil(dev.offsetHeight * z) + edge + stage.offsetHeight - stage.clientHeight;
+      if (stage.style.getPropertyValue("--jd-w") !== w + "px") stage.style.setProperty("--jd-w", w + "px");
+      if (stage.style.getPropertyValue("--jd-h") !== h + "px") stage.style.setProperty("--jd-h", h + "px");
+    }
+
+    function scroller() { return preview.querySelector(".rj-stage"); }
+
     // Fit shows a tablet whole (width and height); a phone is tall and narrow, so it fits by width only
-    // and the preview box scrolls, no taller than what the window shows.
+    // and the card scrolls, no taller than what the window shows.
     function sizePreview() {
       var phone = device === "phone" && zoom === "fit";
-      preview.style.maxHeight = phone ? visibleHeight() + "px" : "";
-      preview.style.overflowY = phone ? "auto" : "";
-      preview.style.scrollbarGutter = phone ? "stable" : "";
+      if (phone) preview.style.setProperty("--jd-max", visibleHeight() + "px");
+      else preview.style.removeProperty("--jd-max");
       preview.classList.toggle("jd-scrolls", phone);
     }
 
     function bundleNow() { return Object.assign({}, api.data().bundle, { screen: api.doc(), page: page }); }
 
     function syncView() {
-      var b = api.data().bundle, top = preview.scrollTop;
+      var b = api.data().bundle, top = scroller() ? scroller().scrollTop : 0;
       sizePreview();
       if (!view) {
-        view = window.RCJJudge.Renderer.create(preview, { bundle: bundleNow(), mode: "design", device: device, library: api.library(), fitHeight: function () { return device === "phone" ? null : visibleHeight(); }, onRender: decorate });
+        // fit() keeps 28 px of air above and below the frame; the card has 8 px (its padding), so it may ask for 20 more
+        view = window.RCJJudge.Renderer.create(preview, { bundle: bundleNow(), mode: "design", device: device, library: api.library(), fitHeight: function () { return device === "phone" ? null : visibleHeight() + 20; }, onRender: decorate });
+        // a refit (the window or the box changed) changes the frame's style: the card follows
+        stageWatch = new MutationObserver(hugCard);
+        stageWatch.observe(preview, { attributes: true, attributeFilter: ["style"], subtree: true });
         view.setZoom(zoom);
         shown = { page: page, device: device };
         lastBundle = b; lastDoc = api.doc(); lastRev = api.rev();
@@ -155,14 +188,14 @@
       redraw(b);
       // A redraw replaces the frame: the box would jump to the top. Put it back, and keep the tile the
       // keyboard just moved in view.
-      if (preview.scrollTop !== top) preview.scrollTop = top;
+      if (scroller() && scroller().scrollTop !== top) scroller().scrollTop = top;
       keepInView();
     }
 
     function keepInView() {
-      var ae = document.activeElement, box, r;
-      if (preview.scrollHeight <= preview.clientHeight || !ae || !ae.classList || !ae.classList.contains("jd-ot") || !preview.contains(ae)) return;
-      box = preview.getBoundingClientRect();
+      var ae = document.activeElement, box = scroller(), r;
+      if (!box || box.scrollHeight <= box.clientHeight || !ae || !ae.classList || !ae.classList.contains("jd-ot") || !preview.contains(ae)) return;
+      box = box.getBoundingClientRect();
       r = ae.getBoundingClientRect();
       if (r.bottom < box.top + 24 || r.top > box.bottom - 24) ae.scrollIntoView({ block: "nearest" });
     }
@@ -179,6 +212,7 @@
     // layer per tile, over the renderer's own grid.
     function decorate() {
       var grid = preview.querySelector(".rj-grid"), a = arr();
+      hugCard();
       if (!grid) return;
       var old = grid.querySelector(":scope > .jd-ov");
       if (old) old.remove();
@@ -463,14 +497,13 @@
       ov.appendChild(host);
       ov.appendChild(close);
       if (!api.library()) {
-        var pick = document.createElement("label"), maps = document.createElement("select");
-        pick.className = "jd-try-map";
-        pick.textContent = "Map ";
-        maps.className = "form-select form-select-sm";
-        api.fillMaps(maps);
-        maps.addEventListener("change", function () { api.setMap(maps.value).then(function () { inner.setBundle(bundleNow()); }); });
-        pick.appendChild(maps);
+        var pick = mapPick();
         ov.appendChild(pick);
+        var list = pick.querySelector("[data-picklist]");
+        if (list) {
+          window.RCJPickList.init(pick);
+          list.addEventListener("picklist:change", function () { api.setMap(list.picklist.values()[0]).then(function () { inner.setBundle(bundleNow()); }); });
+        }
       }
       Array.prototype.forEach.call(document.body.children, function (n) {
         if (n.tagName !== "SCRIPT" && !n.inert) { n.inert = true; held.push(n); }
@@ -559,11 +592,13 @@
     });
     window.addEventListener("resize", function () { if (view) { sizePreview(); view.refit(); } });
     render();
+    D.Cards.dock();
 
     return {
       render: render,
       destroy: function () {
         if (tryer) tryer.shut();
+        if (stageWatch) stageWatch.disconnect();
         document.removeEventListener("pointermove", onPalMove);
         document.removeEventListener("pointerup", onPalUp);
         document.removeEventListener("pointercancel", onPalUp);

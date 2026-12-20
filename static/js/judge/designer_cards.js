@@ -45,8 +45,19 @@
       + (rows || '<p class="jd-hint">Nothing to fix.</p>') + "</div>", counts.must + counts.todo > 0);
   }
 
+  // The cards sit under the inspector, in the left column of the tab on show (the one with a `[data-jd-cards]` slot:
+  // Screen, Blocks), and at the foot of the page on a tab without a slot (Flow). A tab is shown or hidden by its
+  // `hidden` attribute, so watching that moves the cards without the shell's help.
+  function dock() {
+    var cards = document.getElementById("jd-cards"), home = document.querySelector("[data-jd]");
+    var to = document.querySelector(".jd-panel:not([hidden]) [data-jd-cards]") || home;
+    if (cards && to && cards.parentNode !== to) to.appendChild(cards);
+  }
+  if (document.querySelector("[data-jd]")) new MutationObserver(dock).observe(document.querySelector("[data-jd]"), { attributes: true, attributeFilter: ["hidden"], subtree: true });
+
   D.Cards = {
     html: function (S) { return (S.mode === "library" ? "" : notPlaced(S)) + checks(S); }, // a template links nothing: no inputs to place
     remember: function (key, open) { chosen[key] = open; },
+    dock: dock,
   };
 })();

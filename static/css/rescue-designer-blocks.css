@@ -1,13 +1,15 @@
 /* The judge screen designer's Blocks and Flow tabs (static/js/judge/designer_blocks.js,
    designer_flow.js). The graph's nodes, ports and lines are rule_graph.css (`rg-*`), loaded
    with this file; the panels and fields are the designer's (rescue-designer.css). */
-.bk, .fw { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 14px; align-items: start; }
-.bk-main, .fw-main { display: grid; gap: 12px; min-width: 0; align-content: start; }
-.bk-main .panel, .fw-main .panel { margin: 0; }
-.bk-insp, .fw-insp { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; margin: 0; }
+/* Blocks: the inspector (with the Not placed and Checks cards under it) on the left, the tables right of it. */
+.bk { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 10px; align-items: start; }
+.bk-left { display: grid; gap: 10px; min-width: 0; position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow: auto; }
+.bk-insp { margin: 0; }
+.bk-main { display: grid; gap: 10px; min-width: 0; align-content: start; }
+.bk-main .panel { margin: 0; }
 @media (max-width: 1100px) {
-  .bk, .fw { grid-template-columns: minmax(0, 1fr); }
-  .bk-insp, .fw-insp { position: static; max-height: none; overflow: visible; }
+  .bk { grid-template-columns: minmax(0, 1fr); }
+  .bk-left { order: 2; position: static; max-height: none; }
 }
 
 .bk-table { margin: 0; font-size: 13px; }
@@ -23,9 +25,14 @@
 .bk-member-btns { display: inline-flex; gap: 4px; flex: none; }
 .bk .jd-field legend { float: none; width: auto; padding: 0; }
 
+/* Flow: the 'Flow of' bar, the editor in one card (palette, toolbar, canvas; the canvas clips its nodes to the card), what the flow says, its Checks. */
+.fw { display: grid; gap: 10px; min-width: 0; }
+.fw .panel { margin: 0; }
 .fw-sub-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .fw-canvas { height: max(360px, calc(100vh - 430px)); min-height: 12rem; }
+.fw-rules summary { padding: 10px 16px; cursor: pointer; font-weight: 600; }
+.fw-rules .panel-body { padding-top: 0; }
+.fw-rules .jd-check { width: 100%; text-align: left; }
 .fw-empty { position: absolute; z-index: 1; left: 20px; top: 20px; width: 320px; font-size: 13px; color: var(--ink-2); pointer-events: none; }
 .fw-palnote { margin: 0 0 8px; }
-.fw-insp .btn-link { text-align: left; }
 @media (max-width: 1100px) { .fw-canvas { height: 420px; } }
