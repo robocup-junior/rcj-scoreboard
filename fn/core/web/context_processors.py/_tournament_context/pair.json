@@ -300,15 +300,11 @@
   "271": 253,
   "280": 262
  },
- "aligned": [
-  "base L1: section_key",
-  "base L3: decidable_count",
-  "base L3: nav_quick_results"
- ],
+ "aligned": [],
  "stats": {
-  "calls": 11,
-  "cached": 2,
-  "frozen": 0,
-  "cost": 0.22415
+  "calls": 0,
+  "cached": 0,
+  "frozen": 85,
+  "cost": 0
  }
 }

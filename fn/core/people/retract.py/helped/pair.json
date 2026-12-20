@@ -3,10 +3,7 @@
  "fn": "helped",
  "rule3": "fn",
  "fallbacks": [],
- "ruleMisses": [
-  "head s0: hides what changed inside a line: show checks and _work_checks (the new value, in place, e.g. as the argument it is)",
-  "head s1: hides what changed inside a line: show reason and recorded (the new value, in place, e.g. as the argument it is)"
- ],
+ "ruleMisses": [],
  "added": [
   15,
   16,
@@ -216,9 +213,9 @@
  "p2b": {},
  "aligned": [],
  "stats": {
-  "calls": 8,
+  "calls": 0,
   "cached": 0,
-  "frozen": 0,
-  "cost": 0.148358
+  "frozen": 46,
+  "cost": 0
  }
 }

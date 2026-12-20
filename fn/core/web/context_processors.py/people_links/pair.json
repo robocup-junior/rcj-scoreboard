@@ -3,13 +3,7 @@
  "fn": "people_links",
  "rule3": "fn",
  "fallbacks": [],
- "ruleMisses": [
-  "base s9: over 45 characters",
-  "head s7: hides what changed inside a line: show , applications,  (the new value, in place, e.g. as the argument it is); the code under it added \", applications, \"; name at least 1 of them",
-  "head s9: hides what changed inside a line: show , applications,  (the new value, in place, e.g. as the argument it is); the code under it added \", applications, \"; name at least 1 of them",
-  "head P3: line 4 (\"add applications, applications, entry i…\") hides what changed inside a line: show , applications, ; , applications,  (the new value, in place, e.g. as the argument it is)",
-  "head P2: line 3 (\"add applications, applications, join, r…\") hides what changed inside a line: show , applications, ; , applications,  (the new value, in place, e.g. as the argument it is)"
- ],
+ "ruleMisses": [],
  "added": [
   192,
   193,
@@ -198,15 +192,11 @@
   "240": 224,
   "244": 227
  },
- "aligned": [
-  "head L2: slot_manager",
-  "base L2: slot_manager",
-  "base L2: opens_roles_page"
- ],
+ "aligned": [],
  "stats": {
-  "calls": 17,
+  "calls": 0,
   "cached": 0,
-  "frozen": 0,
-  "cost": 0.30008799999999997
+  "frozen": 68,
+  "cost": 0
  }
 }
