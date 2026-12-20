@@ -7,15 +7,34 @@ same way (``rescue.maps.format``), so none of them needs a rewrite here. Each to
 picture tiles in a stage gets one Activity entry.
 
 Reversible: the field and the choice come back; the tiles stay blank drawings (their pictures are
-not kept, and the old code reads a drawing with no shapes without a problem).
+not kept, and the old code reads a drawing with no shapes without a problem). A former bundled
+picture (tile-58, which the bundle no longer ships) stops being a bundled tile.
 """
+
+import hashlib
+import json
 
 from django.db import migrations, models
 
 from core.activity.migration_audit import summary
-from rescue.maps.tile_library.library import content_hash
 
 MIGRATION = "rescue.0006_line_tiles_are_drawings"
+
+
+def blank_hash(row) -> str:
+    """The content hash of ``row`` as a blank drawing: what ``rescue.maps.tile_library.library.
+    content_hash`` gives as of writing (the fields it hashes, with the two it once hashed as
+    constants), inlined so a later change to it cannot change this migration."""
+    content = {
+        "name": row.name,
+        "kind": "drawing",
+        "role": row.role,
+        "shapes": [],
+        "links": row.links,
+        "image": "",
+        "paths": {},
+    }
+    return hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()
 
 
 def blank_the_pictures(apps, schema_editor):
@@ -27,16 +46,11 @@ def blank_the_pictures(apps, schema_editor):
     for stage_id in pictures.filter(stage__isnull=False).values_list("stage_id", flat=True):
         per_stage[stage_id] = per_stage.get(stage_id, 0) + 1
     pictures.update(kind="drawing", image="", shapes=[], edges=[], paths={})
-    # The stored hashes of what a tile was loaded with or copied from: make them the blank tile's, so
-    # a former bundled picture is not "edited" and its stage copies are not "newer".
-    hashes = {}
+    # A bundled picture is not in the bundle any more: its row is the admin's own tile now (it can be
+    # deleted), and the hash its stage copies hold is the blank tile's, so they are not "newer".
     for row in Tile.objects.filter(pk__in=ids):
-        hashes[row.pk] = content_hash(
-            {"name": row.name, "kind": "drawing", "role": row.role, "shapes": [], "links": row.links}
-        )
-    for pk, digest in hashes.items():
-        Tile.objects.filter(pk=pk).exclude(bundled_id="").update(bundled_hash=digest)
-        Tile.objects.filter(source_id=pk).update(source_hash=digest)
+        Tile.objects.filter(source_id=row.pk).update(source_hash=blank_hash(row))
+    Tile.objects.filter(pk__in=ids).update(bundled_id="", bundled_version=0, bundled_hash="")
     per_tournament: dict[int, int] = {}
     for stage in Stage.objects.filter(pk__in=per_stage).select_related("league"):
         tournament_id = stage.league.tournament_id

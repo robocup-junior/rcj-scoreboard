@@ -37,7 +37,13 @@ def test_pictures_become_blank_drawings_and_it_goes_back():
         Tile = old.get_model("rescue", "RescueTileDesign")
         RescueTileDesign.objects.filter(stage=stage).delete()
         site = Tile.objects.create(
-            name="Pic", kind="picture", image="tile-58.png", paths={"left": "right"}, bundled_id="x"
+            name="Pic",
+            kind="picture",
+            image="tile-58.png",
+            paths={"left": "right"},
+            bundled_id="x",
+            bundled_version=1,
+            bundled_hash="old",
         )
         Tile.objects.create(name="Drawn", kind="drawing", shapes=[ACROSS])
         Tile.objects.create(
@@ -59,7 +65,8 @@ def test_pictures_become_blank_drawings_and_it_goes_back():
             {"name": "Pic", "kind": "drawing", "role": "normal", "shapes": [], "links": []}
         )
         library_pic = RescueTileDesign.objects.get(stage=None, name="Pic")
-        assert library_pic.bundled_hash == blank  # not "edited", and its stage copy not "newer"
+        assert not library_pic.builtin  # no longer shipped: the admin can delete it
+        assert library_pic.bundled_hash == "" and library_pic.bundled_version == 0
         assert RescueTileDesign.objects.get(stage=stage, name="Pic").source_hash == blank
         entry = LogEntry.objects.get(
             additional_data__migration="rescue.0006_line_tiles_are_drawings"
