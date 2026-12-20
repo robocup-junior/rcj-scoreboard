@@ -35,6 +35,14 @@ def managed_sports(staff) -> set[str]:
     }
 
 
+def _league_sports(staff, source) -> set[str]:
+    """The sports whose league enquiries ``staff`` (a volunteer manager) sees: all for
+    organizers and for a volunteer's question, else those they manage."""
+    if sees_all(staff) or (managed_sports(staff) and source == Enquiry.Source.QUESTION):
+        return {sport.value for sport in Sport}
+    return managed_sports(staff)
+
+
 def _hidden(sports: set[str]) -> Q:
     """The enquiries someone who manages volunteers in ``sports`` only does not see: those of
     another league that are not a volunteer's question."""
@@ -84,9 +92,6 @@ def assignment_scopes(enquiry) -> dict:
         staff = staff_snapshot(user, enquiry.tournament)
         if Cap.VOLUNTEERS_MANAGE not in staff.caps():
             continue
-        sports = managed_sports(staff)
-        if sees_all(staff) or (sports and enquiry.source == Enquiry.Source.QUESTION):
-            sports = {sport.value for sport in Sport}
-        if sports:
+        if sports := _league_sports(staff, enquiry.source):
             scopes[user] = ["", *sorted(sports)]
     return scopes
