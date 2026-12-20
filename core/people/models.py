@@ -366,6 +366,8 @@ class Person(models.Model):
     )
     tshirt_size = models.CharField(max_length=4, choices=TShirt.choices, blank=True, default="")
     languages = models.CharField(max_length=200, blank=True, default="")
+    # The database trigger core_archive_diet (migration 0010) clears dietary and dietary_note when
+    # a tournament is archived; renaming either column means updating the trigger.
     # db_default on the NOT NULL columns 0010 adds: the previous release leaves them out of its
     # INSERT while a deploy or a rollback runs.
     dietary = models.JSONField(
@@ -599,6 +601,12 @@ class Person(models.Model):
         belong to a sport (``share_leagues`` fills it for a list)."""
         return _role_sports(self.tournament)
 
+    def role_wish_sport(self, wish) -> str:
+        """The sport of a wish for a role of no league (a Referee wish: soccer); "" for none."""
+        if wish["role_name"] == REFEREE_WISH:
+            return Sport.SOCCER.value
+        return self.role_sports.get(wish["role_name"].casefold()) or ""
+
     def wished_sports(self, *, wishes=None) -> set[str]:
         """The sports their application is for: those of the leagues their wishes name, of the
         roles of no league their wishes name (a Referee wish: soccer) and of their join link's
@@ -611,12 +619,7 @@ class Person(models.Model):
         for wish in wishes or []:
             if wish["league"]:
                 continue
-            name = wish["role_name"]
-            if name == REFEREE_WISH:
-                sport = Sport.SOCCER.value
-            else:
-                sport = self.role_sports.get(name.casefold())
-            if sport:
+            if sport := self.role_wish_sport(wish):
                 sports.add(sport)
         if self.join_link_id:
             sports.update(self.join_link.join_disciplines)

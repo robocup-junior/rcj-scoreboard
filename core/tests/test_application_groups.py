@@ -91,3 +91,14 @@ def test_switching_t_shirts_off_takes_the_size_off_the_volunteer_form(
     )
     person = Person.objects.get(tournament=public_tournament, user=volunteer)
     assert person.tshirt_size == ""  # a size posted anyway is not kept
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_the_staff_form_of_a_person_asks_for_a_size_only_when_t_shirts_are_on(
+    host_client, public_tournament, enabled
+):
+    public_tournament.tshirts_enabled = enabled
+    public_tournament.save(update_fields=["tshirts_enabled"])
+    url = reverse("tournament:person_create", kwargs={"slug": public_tournament.slug})
+    asked = 'name="tshirt_size"' in host_client.get(url).content.decode()
+    assert asked is enabled

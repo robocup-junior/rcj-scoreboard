@@ -31,7 +31,7 @@ from core.models.hours import tournament_tz
 from core.people.availability import day_picks, whole_day_hours
 from core.people.models import Person
 from core.people.onsite_models import Checkin, CheckinPoint, VoucherIssue
-from core.people.retract import deletable_application_ids
+from core.people.retract import ONSITE_WORK, deletable_application_ids, helped
 
 #: The site's default points while its list is empty: (name, checked in each day).
 BUNDLED = (("Arrival", False), ("Each day", True), ("Referee training", False))
@@ -95,7 +95,7 @@ def local_today(tournament, now=None) -> datetime.date:
     return timezone.localdate(now, timezone=tournament_tz(tournament))
 
 
-def pick_day(tournament, value: str | None, now=None) -> datetime.date:
+def pick_day(tournament, value: str | None) -> datetime.date:
     """The tournament day ``value`` names (``YYYY-MM-DD``); else today while the tournament runs,
     its first day before it and its last day after it."""
     days = tournament_days(tournament)
@@ -105,8 +105,7 @@ def pick_day(tournament, value: str | None, now=None) -> datetime.date:
         day = None
     if day in days:
         return day
-    today = local_today(tournament, now)
-    return min(max(today, days[0]), days[-1])
+    return min(max(local_today(tournament), days[0]), days[-1])
 
 
 def no_show_offered(tournament, now=None) -> bool:
@@ -126,11 +125,11 @@ def stated_hours(picks, day) -> tuple[bool | None, str]:
     return True, "" if times is None else f"{times[0]:%H:%M}-{times[1]:%H:%M}"
 
 
-def outside_stated(person, day, now=None, whole=False) -> str:
+def outside_stated(person, day, now=None) -> str:
     """Why checking ``person`` in on ``day`` (at ``now``, for today) falls outside the days and
     hours they stated: :data:`DAY_NOT_STATED` or :data:`HOURS_OUTSIDE`; ``""`` when it does not.
     Someone who stated no days is never outside."""
-    picks = day_picks(person, whole=whole)
+    picks = day_picks(person)
     expected, _ = stated_hours(picks, day)
     if expected is None:
         return ""
@@ -179,8 +178,11 @@ class DeskRow:
     hours: str  # their hours that day when they help part of it
 
 
-def no_show_ids(rows) -> set[int]:
-    """Only check deletion eligibility for visible volunteers who never arrived."""
+def no_show_ids(tournament, rows, now=None) -> set[int]:
+    """The volunteers of ``rows`` the desk offers "Did not show up" for (:func:`no_show_offered`):
+    who never arrived and whose application may be deleted. Only they are checked."""
+    if not no_show_offered(tournament, now):
+        return set()
     return deletable_application_ids(row.person for row in rows if not row.arrived)
 
 
@@ -228,27 +230,41 @@ def desk_rows(tournament, points, day, *, desk) -> list[DeskRow]:
     return rows
 
 
-def check_in(point, person, day, by, now=None) -> str:
+def _usable(point) -> None:
+    """A point of the tournament while check-in is on; else there is none to pick."""
+    if point is None or not point.tournament.checkin_enabled:
+        raise OnsiteRefused("Pick a check-in point first.")
+
+
+def check_in(point, person, day, by) -> str:
     """Check ``person`` in at ``point`` (on its own day, if it has one); returns a warning when
     that is outside their stated times, else ``""``."""
+    _usable(point)
     day = point.day or day
     if found := _checkins_at(point, person, day).first():
         raise OnsiteRefused(
             f"{person.full_name} was checked in at {point.name} on {day_label(found.day)} already."
         )
     Checkin.objects.create(point=point, person=person, day=day, by=by)
-    if reason := outside_stated(person, day, now):
+    if reason := outside_stated(person, day):
         when = "now" if reason == HOURS_OUTSIDE else day_label(day)
         return f"{person.full_name} is checked in, but {when} {reason}."
     return ""
 
 
 def undo_check_in(point, person, day) -> bool:
+    _usable(point)
     return _checkins_at(point, person, day).delete()[0] > 0
+
+
+def _vouchers_on(person) -> None:
+    if not person.tournament.vouchers_enabled:
+        raise OnsiteRefused("Food vouchers are off for this tournament.")
 
 
 def give_voucher(person, day, by) -> None:
     """Give ``person`` the voucher of ``day``, after registration if check-in is enabled."""
+    _vouchers_on(person)
     if VoucherIssue.objects.filter(person=person, day=day).exists():
         raise OnsiteRefused(f"{person.full_name} has the voucher of {day_label(day)} already.")
     desk = registration_desk(person.tournament)
@@ -264,17 +280,23 @@ def give_voucher(person, day, by) -> None:
 
 
 def take_voucher_back(person, day) -> bool:
+    _vouchers_on(person)
     return VoucherIssue.objects.filter(person=person, day=day).delete()[0] > 0
+
+
+def delete_point(point) -> None:
+    """Delete ``point``, unless volunteers were checked in at it: those records stay."""
+    if used := point.checkins.count():
+        raise OnsiteRefused(
+            f"{point.name} has {used} check-in{'s' if used != 1 else ''}, so it stays."
+        )
+    point.delete()
 
 
 def onsite_delete_refusal(person) -> str | None:
     """Why deleting ``person`` from People is refused: a check-in or a food voucher recorded
     under their name (a record of the tournament); None when there is none."""
-    work = []
-    if person.checkins.exists():
-        work.append("was checked in on site")
-    if person.vouchers.exists():
-        work.append("collected a food voucher")
+    work = [what for what in helped(person) if what in ONSITE_WORK]
     if not work:
         return None
     return (

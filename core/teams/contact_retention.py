@@ -64,7 +64,8 @@ class Purged(NamedTuple):
         said = []
         if self.contacts:
             said.append(
-                f"Deleted the Discord handles and phone numbers of {self.contacts} contacts."
+                "Deleted the Discord handles and phone numbers of "
+                f"{self.contacts} contact{pluralize(self.contacts)}."
             )
         if self.people:
             said.append(

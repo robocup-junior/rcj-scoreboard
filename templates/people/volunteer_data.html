@@ -16,7 +16,7 @@
     <p data-no-application>You have no volunteer application at {{ tournament.name }}, so there is nothing to change here.</p>
     {% if tournament.accepts_volunteer_requests %}<p><a href="{% url 'tournament:volunteer_form' slug=tournament.slug %}">Apply to volunteer</a></p>{% endif %}
   {% else %}
-    <p>The privacy notice of {{ tournament.name }} and your two choices. What you entered when you applied is on <a href="{% url 'tournament:volunteer_form' slug=tournament.slug %}">your application</a>.</p>
+    <p>The privacy notice of {{ tournament.name }} and your two choices.{% if nav_my_application_url %} What you entered when you applied is on <a href="{{ nav_my_application_url }}">your application</a>.{% endif %}</p>
     {% if tournament.is_archived %}
       <p class="form-text" data-withdraw-only>{{ tournament.name }} is archived: you can withdraw a choice here, but not make a new one or confirm the notice.</p>
     {% endif %}
@@ -30,7 +30,7 @@
       {% endcard %}
       <div class="d-flex gap-2 mb-4 form-actions">
         <button type="submit" class="btn btn-primary">Save</button>
-        <a class="btn btn-outline-secondary" href="{% url 'tournament:volunteer_checklist' slug=tournament.slug %}">Your checklist</a>
+        {% if sees_tournament %}<a class="btn btn-outline-secondary" href="{% url 'tournament:volunteer_checklist' slug=tournament.slug %}">Your checklist</a>{% endif %}
       </div>
     </form>
     {% card title="What is recorded" id="recorded" %}
