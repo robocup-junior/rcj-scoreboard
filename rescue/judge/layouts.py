@@ -110,3 +110,76 @@ def repair_review(layouts: dict) -> dict:
             ]
         fixed[device] = kept
     return {**layouts, "review": fixed}
+
+
+STRIP = "f:sc_stretches"
+CLOCK = "f:sc_clock"
+
+
+def repair_stretches(layouts: dict, stretches: bool) -> dict:
+    """``layouts`` with the Stretches tile where a Line screen has it (``stretches``) and nowhere else: on the
+    Scoring page of every device, directly below the clock and as wide as the clock, keeping its height
+    (2 rows at first). A tile in its cells moves down, in reading order, as far as it must; one that
+    then leaves the grid goes from that arrangement (the Checks say it is not on every device). When a locked tile would
+    leave the grid, the device gets the default arrangement. Works on a copy; idempotent."""
+    scoring = layouts.get("scoring")
+    if not isinstance(scoring, dict):
+        return layouts
+    fixed = {}
+    for device, arrangement in scoring.items():
+        if not isinstance(arrangement, list) or device not in tiles.ROWS:
+            return layouts  # malformed: the check says so
+        if not all(
+            isinstance(t, dict) and all(type(t.get(k)) is int for k in ("x", "y", "w", "h"))
+            for t in arrangement
+        ):
+            return layouts  # malformed: the check says so
+        kept = [dict(t) for t in arrangement if t.get("ref") != STRIP]
+        old = next((t for t in arrangement if t.get("ref") == STRIP), None)
+        clock = next((t for t in kept if t.get("ref") == CLOCK), None)
+        if not stretches or clock is None:
+            fixed[device] = kept
+            continue
+        height = old["h"] if old else tiles.FIXED["sc_stretches"]["def"][1]
+        fixed[device] = _pin(kept, clock, height, tiles.ROWS[device], device)
+    return {**layouts, "scoring": fixed}
+
+
+def _pin(kept: list[dict], clock: dict, height: int, rows: int, device: str) -> list[dict]:
+    lim = tiles.FIXED["sc_stretches"]
+    strip = {
+        "ref": STRIP,
+        "x": clock["x"],
+        "y": clock["y"] + clock["h"],
+        "w": min(max(clock["w"], lim["min"][0]), lim["max"][0]),
+        "h": min(max(height, lim["min"][1]), lim["max"][1]),
+    }
+    # moved: the strip and every tile it pushed; placed: the tiles that stay where they are
+    placed, moved = [clock], [strip]
+    out = [clock, strip]
+    todo = sorted((t for t in kept if t is not clock), key=lambda t: (t["y"], t["x"]))
+    for i, t in enumerate(todo):
+        if any(tiles.overlap(t, o) for o in moved):
+            while hit := [o for o in (*moved, *placed) if tiles.overlap(t, o)]:
+                t["y"] = max(o["y"] + o["h"] for o in hit)
+            if t["y"] + t["h"] > rows:
+                if t["ref"].startswith("f:"):
+                    return _default(device, strip["h"])
+                room = _first_fit([*out, *todo[i + 1 :]], t["w"], t["h"], rows)  # free cells
+                if room is None:
+                    continue
+                t.update(room)
+            moved.append(t)
+        else:
+            placed.append(t)
+        out.append(t)
+    return out
+
+
+def _default(device: str, height: int) -> list[dict]:
+    base = [
+        {"ref": f"f:{ident}", "x": x, "y": y, "w": w, "h": h}
+        for ident, x, y, w, h in ANCHORS["scoring"][device]
+    ]
+    clock = next(t for t in base if t["ref"] == CLOCK)
+    return _pin(base, clock, height, tiles.ROWS[device], device)

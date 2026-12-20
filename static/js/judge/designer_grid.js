@@ -237,7 +237,7 @@
         + esc(name) + (lock ? ", locked" : "") + ", column " + (t.x + 1) + ", row " + (t.y + 1) + ", " + t.w + " by " + t.h + '. Arrows move, Shift and arrows resize.">'
         + '<span class="jd-ttag">' + (lock ? "🔒 " : "") + esc(name) + (warn ? " · Not linked" : "") + "</span>"
         + (lock ? "" : '<button type="button" class="jd-rm" data-rm aria-label="Remove ' + esc(name) + ' from this screen">✕</button>')
-        + '<i class="jd-rh" data-rh></i></div>';
+        + (t.ref === L.STRIP ? "" : '<i class="jd-rh" data-rh></i>') + "</div>";
     }
 
     function markSelection() {
@@ -277,10 +277,11 @@
       if (!t || readonly()) { if (readonly()) refuse("This tournament is archived: nothing can be changed."); return false; }
       if (c.w < lim.min[0] || c.w > lim.max[0] || c.h < lim.min[1] || c.h > lim.max[1]) { refuse(limitText(ref, lim)); return false; }
       if (c.x < 0 || c.y < 0 || c.x + c.w > COLS || c.y + c.h > rows()) { refuse("That is outside the grid."); return false; }
-      if (L.blocked(a, c, rows(), ref)) { refuse("Another tile is in the way. Nothing changed."); return false; }
+      if (ref === L.STRIP) { refuse("The Stretches tile stays right below the clock. Move or resize the clock instead."); return false; }
+      if (L.blockedMove(a, ref, c, rows())) { refuse("Another tile is in the way. Nothing changed."); return false; }
       error = "";
       pendingFocus = ref;
-      return api.commit(label + " " + nameOf(ref), function () { var t2 = L.find(arr(), ref); t2.x = c.x; t2.y = c.y; t2.w = c.w; t2.h = c.h; });
+      return api.commit(label + " " + nameOf(ref), function () { var arr2 = arr(), t2 = L.find(arr2, ref); t2.x = c.x; t2.y = c.y; t2.w = c.w; t2.h = c.h; L.pinStretches(arr2); });
     }
 
     function nudge(ref, dx, dy, resize) {
@@ -291,6 +292,7 @@
 
     function removeTile(ref) {
       if (readonly()) return refuse("This tournament is archived: nothing can be changed.");
+      if (ref === L.STRIP) return refuse("The Stretches tile is locked: it stays right below the clock and cannot be moved, resized or removed.");
       if (ref[0] === "f") return refuse("This tile is locked. It can be moved and resized, not removed.");
       var name = tileName(ref), plain = nameOf(ref);
       error = "";
@@ -330,7 +332,7 @@
     function copyFromLand() {
       var land = L.arrangement(api.doc(), page, "land");
       if (readonly() || device === "land" || !land) return;
-      var result = L.reflow(land, device, rows(), function (ref) { return api.limits(ref); });
+      var result = L.reflowWithStretches(land, device, rows(), function (ref) { return api.limits(ref); });
       api.commit("Copy " + PAGES[page] + " from tablet landscape to " + DEVICES[device].toLowerCase(), function () { api.doc().layouts[page][device] = result.tiles; });
       error = "";
       api.say("Copied the tablet landscape arrangement into " + DEVICES[device] + "." + (result.left.length ? " No room for " + result.left.map(nameOf).join(", ") + "." : ""));
@@ -342,7 +344,7 @@
       var ot = e.target.closest && e.target.closest(".jd-ot");
       if (!ot || e.target.closest("[data-rm]") || e.button > 0) return;
       var ref = ot.dataset.ref, t = L.find(arr(), ref), g = geometry();
-      if (!t || !g || readonly()) { api.select({ t: "tile", id: ref }); return; }
+      if (!t || !g || readonly() || ref === L.STRIP) { api.select({ t: "tile", id: ref }); return; } // the Stretches tile follows the clock
       api.select({ t: "tile", id: ref });
       drag = { ref: ref, rh: !!e.target.closest("[data-rh]"), sx: e.clientX, sy: e.clientY, o: { x: t.x, y: t.y, w: t.w, h: t.h }, g: g, moved: false, el: ot, cand: null, bad: false, id: e.pointerId };
       ot.setPointerCapture(e.pointerId);
@@ -362,7 +364,7 @@
         c = { w: o.w, h: o.h, x: clamp(o.x + dx, 0, COLS - o.w), y: clamp(o.y + dy, 0, rows() - o.h) };
       }
       drag.cand = c;
-      drag.bad = L.blocked(arr(), c, rows(), drag.ref);
+      drag.bad = L.blockedMove(arr(), drag.ref, c, rows());
       drag.el.style.cssText = place(c);
       drag.el.classList.add("drag");
       drag.el.classList.toggle("bad", drag.bad);

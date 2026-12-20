@@ -200,3 +200,5 @@ Added after "Round 16"; where they disagree, this section wins. Spec: D139 to D1
 - **Stretch strip.** Buttons, `s.view`, D140 and D141 (`model.js` `viewRound`, `tap` "view-round", `back`). A Yes-closed stretch's counter is editable while it is on show.
 - **Tests.** Reviewed with the repo rules: 406 → 404 Python tests in the files the PR added and 192 → 190 browser tests (after adding about 12 for this round), the redundant ones listed in the PR body when it is updated.
 - **Demo.** The stage 1 judge screen had lost its Run loop (saved by someone at 17:51 UTC); it was reloaded from the bundled template.
+
+- **Stretches tile (D142).** The strip left the stretch group and is the locked tile `f:sc_stretches` under the clock (`tiles.FIXED`, `layouts.repair_stretches`, `renderer_blocks.js` `stretchStrip`, `designer_layouts.js` `unit` / `blockedMove` / `pinStretches` / `reflowWithStretches`). Whether a screen has it is read from its Run flow (a loop over the stretches), so no stored screen needs a data step. Edit view of the map: samples only without a map; the map-picker browser test compares the edit view's tiles, frame and picture with Try it's.

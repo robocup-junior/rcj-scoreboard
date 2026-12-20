@@ -152,7 +152,7 @@ def test_a_version_2_screen_gets_its_run_flow_and_the_flows_of_its_controls_rule
 @pytest.mark.parametrize(
     ("change", "said"),
     [
-        (lambda t, _: t.update(x=0, y=0), "overlap"),
+        (lambda t, layout: tile(layout, "f:sc_runctl").update(x=0, y=0), "overlap"),
         (lambda t, _: t.update(x=9), "outside the grid"),
         (lambda t, _: t.update(y=12), "outside the grid"),
         (lambda t, _: t.update(w=2), "can be 3 to 12 columns"),
@@ -608,7 +608,7 @@ def test_a_control_whose_block_is_in_no_group_adds_to_the_run_flow_without_repla
             "link": {"control": "solo"},
         },
     ]
-    doc["layouts"]["scoring"]["land"].append({"ref": "b:solo", "x": 0, "y": 9, "w": 3, "h": 2})
+    doc["layouts"]["scoring"]["land"].append({"ref": "b:solo", "x": 8, "y": 9, "w": 3, "h": 2})
     layout = screen.read(doc, controls)
     run = layout["flows"]["run"]
     assert flows.repeats(layout) == {
@@ -641,3 +641,44 @@ def test_a_mirror_of_a_rule_in_a_questions_old_format_is_no_rule_when_a_screen_i
     layout = screen.read(v2_line(), controls)
     acts = [n["do"] for n in layout["flows"]["sc_stretch"]["nodes"] if n["type"] == "act"]
     assert acts == ["advance"]
+
+
+def _scoring(layout, device="land"):
+    return {t["ref"]: t for t in layout["layouts"]["scoring"][device]}
+
+
+@pytest.mark.parametrize("device", ["land", "port", "phone"])
+def test_a_line_screen_has_the_stretches_tile_right_below_the_clock_and_a_maze_screen_none(device):
+    line = _scoring(line_screen(), device)
+    clock, strip = line["f:sc_clock"], line["f:sc_stretches"]
+    assert (strip["x"], strip["w"], strip["y"]) == (clock["x"], clock["w"], clock["y"] + clock["h"])
+    assert not any(tiles.overlap(a, b) for a in line.values() for b in line.values() if a is not b)
+    assert "f:sc_stretches" not in _scoring(screen.read(TEMPLATES["Rescue Maze 2026"]), device)
+
+
+def test_reading_an_old_line_screen_puts_the_tile_under_the_clock_and_pushes_the_tiles_below_down():
+    old = line_screen()
+    for devices in old["layouts"]["scoring"].values():
+        devices[:] = [t for t in devices if t["ref"] != "f:sc_stretches"]
+    clock = _scoring(old)["f:sc_clock"]
+    _scoring(old)["g:sc_stretch"].update(
+        y=clock["y"] + clock["h"]
+    )  # as stored before the tile existed
+    read = _scoring(screen.read(old))
+    assert read["g:sc_stretch"]["y"] == clock["y"] + clock["h"] + read["f:sc_stretches"]["h"]
+    assert screen.read(screen.read(old)) == screen.read(old)  # and reading it again changes nothing
+
+
+def test_the_tile_follows_the_clock_and_is_dropped_when_the_run_flow_has_no_stretch_loop():
+    moved = line_screen()
+    clock = _scoring(moved, "phone")["f:sc_clock"]
+    clock.update(x=3, w=9)
+    strip = _scoring(screen.read(moved), "phone")["f:sc_stretches"]
+    assert (strip["x"], strip["w"]) == (3, 9)
+
+    loopless = line_screen()
+    loopless["flows"]["run"]["nodes"] = [
+        n for n in loopless["flows"]["run"]["nodes"] if n["type"] != "loop"
+    ]
+    loopless["flows"]["run"]["links"] = []
+    assert "f:sc_stretches" not in _scoring(screen.read(loopless))

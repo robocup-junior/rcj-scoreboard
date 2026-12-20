@@ -96,7 +96,7 @@
               {"id": "r1", "type": "loop", "x": 10, "y": 40, "over": "stretches", "until": "end"},
               {"id": "r2", "type": "act", "x": 245, "y": 40, "do": "show", "tgt": "g:sc_stretch"},
               {"id": "r3", "type": "src", "x": 10, "y": 250, "key": "m_zone"},
-              {"id": "r4", "type": "cond", "x": 245, "y": 250, "op": "is", "val": "yes"},
+              {"id": "r4", "type": "cond", "x": 245, "y": 250, "val": "yes"},
               {"id": "r5", "type": "act", "x": 480, "y": 250, "do": "show", "tgt": "g:sc_last"}
             ],
             "links": [
@@ -108,8 +108,8 @@
           "sc_stretch": {
             "nodes": [
               {"id": "n1", "type": "src", "x": 10, "y": 120, "key": "answer", "block": "reached"},
-              {"id": "n2", "type": "cond", "x": 245, "y": 20, "op": "is", "val": "yes"},
-              {"id": "n3", "type": "cond", "x": 245, "y": 230, "op": "is", "val": "no"},
+              {"id": "n2", "type": "cond", "x": 245, "y": 20, "val": "yes"},
+              {"id": "n3", "type": "cond", "x": 245, "y": 230, "val": "no"},
               {"id": "n4", "type": "act", "x": 480, "y": 20, "do": "advance", "tgt": null},
               {"id": "n5", "type": "act", "x": 480, "y": 210, "do": "raise", "tgt": "b:in_stretches.lop", "scope": "stretch", "n": 3},
               {"id": "n6", "type": "act", "x": 480, "y": 380, "do": "advance", "tgt": null}
@@ -147,25 +147,28 @@
           },
           "scoring": {
             "land": [
-              {"ref": "f:sc_map", "x": 0, "y": 0, "w": 8, "h": 7},
+              {"ref": "f:sc_map", "x": 0, "y": 0, "w": 8, "h": 6},
               {"ref": "f:sc_clock", "x": 8, "y": 0, "w": 4, "h": 2},
-              {"ref": "g:sc_stretch", "x": 8, "y": 2, "w": 4, "h": 5},
-              {"ref": "f:sc_runctl", "x": 0, "y": 7, "w": 8, "h": 2},
-              {"ref": "g:sc_last", "x": 8, "y": 7, "w": 4, "h": 4}
+              {"ref": "f:sc_stretches", "x": 8, "y": 2, "w": 4, "h": 2},
+              {"ref": "g:sc_stretch", "x": 8, "y": 4, "w": 4, "h": 5},
+              {"ref": "f:sc_runctl", "x": 0, "y": 6, "w": 8, "h": 2},
+              {"ref": "g:sc_last", "x": 0, "y": 8, "w": 8, "h": 4}
             ],
             "port": [
               {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 6, "h": 2},
+              {"ref": "f:sc_stretches", "x": 0, "y": 2, "w": 6, "h": 2},
               {"ref": "f:sc_runctl", "x": 6, "y": 0, "w": 6, "h": 2},
-              {"ref": "f:sc_map", "x": 0, "y": 2, "w": 12, "h": 7},
-              {"ref": "g:sc_stretch", "x": 0, "y": 9, "w": 6, "h": 5},
-              {"ref": "g:sc_last", "x": 6, "y": 9, "w": 6, "h": 4}
+              {"ref": "f:sc_map", "x": 0, "y": 4, "w": 12, "h": 7},
+              {"ref": "g:sc_stretch", "x": 0, "y": 11, "w": 6, "h": 5},
+              {"ref": "g:sc_last", "x": 6, "y": 11, "w": 6, "h": 4}
             ],
             "phone": [
               {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 12, "h": 2},
-              {"ref": "f:sc_map", "x": 0, "y": 2, "w": 12, "h": 6},
-              {"ref": "f:sc_runctl", "x": 0, "y": 8, "w": 12, "h": 3},
-              {"ref": "g:sc_stretch", "x": 0, "y": 11, "w": 12, "h": 5},
-              {"ref": "g:sc_last", "x": 0, "y": 16, "w": 12, "h": 4}
+              {"ref": "f:sc_stretches", "x": 0, "y": 2, "w": 12, "h": 2},
+              {"ref": "f:sc_map", "x": 0, "y": 4, "w": 12, "h": 6},
+              {"ref": "f:sc_runctl", "x": 0, "y": 10, "w": 12, "h": 3},
+              {"ref": "g:sc_stretch", "x": 0, "y": 13, "w": 12, "h": 5},
+              {"ref": "g:sc_last", "x": 0, "y": 18, "w": 12, "h": 4}
             ]
           },
           "review": {
@@ -281,7 +284,7 @@
               {"id": "r1", "type": "loop", "x": 10, "y": 40, "over": "stretches", "until": "end"},
               {"id": "r2", "type": "act", "x": 245, "y": 40, "do": "show", "tgt": "g:sc_stretch"},
               {"id": "r3", "type": "src", "x": 10, "y": 250, "key": "m_zone"},
-              {"id": "r4", "type": "cond", "x": 245, "y": 250, "op": "is", "val": "yes"},
+              {"id": "r4", "type": "cond", "x": 245, "y": 250, "val": "yes"},
               {"id": "r5", "type": "act", "x": 480, "y": 250, "do": "show", "tgt": "g:sc_last"}
             ],
             "links": [
@@ -293,8 +296,8 @@
           "sc_stretch": {
             "nodes": [
               {"id": "n1", "type": "src", "x": 10, "y": 120, "key": "answer", "block": "reached"},
-              {"id": "n2", "type": "cond", "x": 245, "y": 20, "op": "is", "val": "yes"},
-              {"id": "n3", "type": "cond", "x": 245, "y": 230, "op": "is", "val": "no"},
+              {"id": "n2", "type": "cond", "x": 245, "y": 20, "val": "yes"},
+              {"id": "n3", "type": "cond", "x": 245, "y": 230, "val": "no"},
               {"id": "n4", "type": "act", "x": 480, "y": 20, "do": "advance", "tgt": null},
               {"id": "n6", "type": "act", "x": 480, "y": 330, "do": "advance", "tgt": null}
             ],
@@ -330,25 +333,28 @@
           },
           "scoring": {
             "land": [
-              {"ref": "f:sc_map", "x": 0, "y": 0, "w": 8, "h": 7},
+              {"ref": "f:sc_map", "x": 0, "y": 0, "w": 8, "h": 6},
               {"ref": "f:sc_clock", "x": 8, "y": 0, "w": 4, "h": 2},
-              {"ref": "g:sc_stretch", "x": 8, "y": 2, "w": 4, "h": 5},
-              {"ref": "f:sc_runctl", "x": 0, "y": 7, "w": 8, "h": 2},
-              {"ref": "g:sc_last", "x": 8, "y": 7, "w": 4, "h": 4}
+              {"ref": "f:sc_stretches", "x": 8, "y": 2, "w": 4, "h": 2},
+              {"ref": "g:sc_stretch", "x": 8, "y": 4, "w": 4, "h": 5},
+              {"ref": "f:sc_runctl", "x": 0, "y": 6, "w": 8, "h": 2},
+              {"ref": "g:sc_last", "x": 0, "y": 8, "w": 8, "h": 4}
             ],
             "port": [
               {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 6, "h": 2},
+              {"ref": "f:sc_stretches", "x": 0, "y": 2, "w": 6, "h": 2},
               {"ref": "f:sc_runctl", "x": 6, "y": 0, "w": 6, "h": 2},
-              {"ref": "f:sc_map", "x": 0, "y": 2, "w": 12, "h": 7},
-              {"ref": "g:sc_stretch", "x": 0, "y": 9, "w": 6, "h": 5},
-              {"ref": "g:sc_last", "x": 6, "y": 9, "w": 6, "h": 4}
+              {"ref": "f:sc_map", "x": 0, "y": 4, "w": 12, "h": 7},
+              {"ref": "g:sc_stretch", "x": 0, "y": 11, "w": 6, "h": 5},
+              {"ref": "g:sc_last", "x": 6, "y": 11, "w": 6, "h": 4}
             ],
             "phone": [
               {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 12, "h": 2},
-              {"ref": "f:sc_map", "x": 0, "y": 2, "w": 12, "h": 6},
-              {"ref": "f:sc_runctl", "x": 0, "y": 8, "w": 12, "h": 3},
-              {"ref": "g:sc_stretch", "x": 0, "y": 11, "w": 12, "h": 5},
-              {"ref": "g:sc_last", "x": 0, "y": 16, "w": 12, "h": 4}
+              {"ref": "f:sc_stretches", "x": 0, "y": 2, "w": 12, "h": 2},
+              {"ref": "f:sc_map", "x": 0, "y": 4, "w": 12, "h": 6},
+              {"ref": "f:sc_runctl", "x": 0, "y": 10, "w": 12, "h": 3},
+              {"ref": "g:sc_stretch", "x": 0, "y": 13, "w": 12, "h": 5},
+              {"ref": "g:sc_last", "x": 0, "y": 18, "w": 12, "h": 4}
             ]
           },
           "review": {
@@ -488,7 +494,7 @@
           "sc_tile": {
             "nodes": [
               {"id": "t1", "type": "src", "x": 10, "y": 90, "key": "m_kind"},
-              {"id": "t2", "type": "cond", "x": 245, "y": 90, "op": "is", "val": "blue"},
+              {"id": "t2", "type": "cond", "x": 245, "y": 90, "val": "blue"},
               {"id": "t3", "type": "act", "x": 480, "y": 90, "do": "show", "tgt": "b:in_blue.visits"}
             ],
             "links": [
@@ -670,7 +676,7 @@
           "sc_tile": {
             "nodes": [
               {"id": "t1", "type": "src", "x": 10, "y": 90, "key": "m_kind"},
-              {"id": "t2", "type": "cond", "x": 245, "y": 90, "op": "is", "val": "blue"},
+              {"id": "t2", "type": "cond", "x": 245, "y": 90, "val": "blue"},
               {"id": "t3", "type": "act", "x": 480, "y": 90, "do": "show", "tgt": "b:in_blue.visits"}
             ],
             "links": [

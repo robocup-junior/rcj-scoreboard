@@ -108,6 +108,14 @@ MAX_FLOWS, MAX_TOTAL_NODES = 60, 2000  # flows that hold nodes, and nodes in all
 REPEAT_OF_LOOP = {"stretches": "stretch", "tiles": "tile", "once": "once"}
 
 
+def has_stretches(flows) -> bool:
+    """Whether the Run flow in ``flows`` (a screen's, as :func:`problem` accepts them) loops over the
+    stretches of a Line map: the screens that have the Stretches tile."""
+    run = flows.get(RUN) if isinstance(flows, dict) else None
+    nodes = run.get("nodes", []) if isinstance(run, dict) else []
+    return any(n.get("type") == "loop" and n.get("over") == "stretches" for n in nodes)
+
+
 def sources_for(league: str | None) -> dict:
     """The sources a stage (or template) of league type ``league`` offers; every source for ``None``."""
     return {k: v for k, v in SOURCES.items() if league is None or league in v["leagues"]}

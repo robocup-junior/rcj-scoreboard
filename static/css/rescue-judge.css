@@ -305,3 +305,7 @@ span.rj-dot { display: inline-flex; align-items: center; justify-content: center
 .rj-scorehead { display: flex; align-items: center; gap: 12px; }
 .rj-scorecard .rj-big { font-size: 48px; }
 .rj-scorecard .rj-k { font-size: 15px; line-height: 1.3; }
+/* the Stretches tile (Line): the numbers of the route's stretches under the clock */
+.rj-stretches .rj-navrow { flex-wrap: nowrap; }
+.rj-stretches .rj-rounds { justify-content: flex-start; }
+.rj-stretches .rj-note { margin-top: 2px; }

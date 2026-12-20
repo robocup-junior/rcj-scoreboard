@@ -218,6 +218,38 @@ def test_shift_arrows_resize_a_tile_and_delete_removes_a_group_but_never_a_locke
     expect(page.locator("#jd-undo")).to_have_attribute("title", re.compile("Remove"))
 
 
+def test_the_stretches_tile_sits_below_the_clock_and_follows_it_and_cannot_be_moved_or_removed(
+    designer,
+):
+    page = designer
+    strip, clock = "f:sc_stretches", "f:sc_clock"
+    land = arrangement(page)
+    assert land[strip][:3] == [land[clock][0], land[clock][1] + land[clock][3], land[clock][2]]
+    expect(tile(page, strip).locator("[data-rh], [data-rm]")).to_have_count(0)
+
+    tile(page, strip).focus()
+    page.keyboard.press("ArrowLeft")  # nothing moves it
+    assert arrangement(page)[strip] == land[strip]
+    page.keyboard.press("Delete")
+    assert arrangement(page)[strip] == land[strip]
+    expect(page.locator("#jd-say")).to_contain_text("Stretches tile is locked")
+
+    tile(page, clock).focus()
+    page.keyboard.press(
+        "Shift+ArrowLeft"
+    )  # the clock is a column narrower: the tile is too, still right below it
+    after = arrangement(page)
+    assert after[clock][2] == land[clock][2] - 1
+    assert after[strip][:3] == [after[clock][0], after[clock][1] + after[clock][3], after[clock][2]]
+    assert problems(page) == []
+
+    page.get_by_role("button", name="Phone").click()
+    page.get_by_role("button", name="Copy from tablet landscape").click()
+    phone = arrangement(page)
+    assert phone[strip][:3] == [phone[clock][0], phone[clock][1] + phone[clock][3], phone[clock][2]]
+    assert problems(page) == []
+
+
 def test_copying_the_tablet_landscape_arrangement_gives_a_valid_phone_arrangement(designer):
     page = designer
     page.get_by_role("button", name="Phone").click()
@@ -426,14 +458,18 @@ def test_the_map_picker_redraws_the_preview_and_try_it_on_another_map_inside_the
     overlay = page.get_by_role("dialog")
     first = page.evaluate(frame)
     assert dots(overlay) == 3
-    # the preview puts a tile where the map holds a scoring element, as Try it and the judge's page do
-    tile_ids = ".rj-maptile[data-id]"
-    in_preview = page.locator(f"#jd-preview {tile_ids}").evaluate_all(
-        "els => els.map(e => e.dataset.id).sort()"
-    )
-    assert in_preview and in_preview == overlay.locator(tile_ids).evaluate_all(
-        "els => els.map(e => e.dataset.id).sort()"
-    )
+    # the edit view draws the map as Try it does: the same picture, and the same elements in the same places (its
+    # taps are off), with no sample tiles and the same frame round the stretch
+    snapshot = """root => ({
+        tiles: Object.fromEntries([...root.querySelectorAll('.rj-maptile')].map(e => [e.dataset.id || '?', e.getAttribute('style')])),
+        frame: [...root.querySelectorAll('.rj-frame-tile')].map(e => e.getAttribute('style')),
+        picture: (root.querySelector('.rj-img') || {}).getAttribute('src'),
+    })"""
+    in_preview = page.locator("#jd-preview .rj-mapwrap").evaluate(snapshot)
+    in_try_it = overlay.locator(".rj-mapwrap").evaluate(snapshot)
+    assert in_preview["tiles"] and "?" not in in_preview["tiles"]
+    assert in_preview == in_try_it
+    assert page.locator("#jd-preview .rj-maptile[disabled]").count() == len(in_preview["tiles"])
     expect(overlay.locator(".rj-img")).to_have_attribute(
         "src", re.compile(r"/png/\?detail=2&floor=0$")
     )

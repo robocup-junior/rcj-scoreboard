@@ -157,12 +157,17 @@
 
   // --- the stretch heading of a group repeated per stretch ----------------------------------------------
 
-  // The strip of stretch numbers: the run's stretch is marked current (a flow's advance and back move it), and a tap on a
-  // number shows that stretch's entries and its tiles on the map, so the judge can correct one (model.js `view-round`).
-  function stretchNav(ctx, g) {
+  // The stretches of the route as numbers (the Stretches tile, `f:sc_stretches`): the run's stretch is marked current (a
+  // flow's advance and back move it), and a tap on a number shows that stretch's entries and its tiles on the map, so the
+  // judge can correct one (model.js `view-round`). The note under them says where the stretch on show leads.
+  function stretchStrip(ctx) {
     const { b, s } = ctx;
     const all = M.rounds(b);
-    if (!all.length) return `<h3 class="rj-gh">${esc(g.label)}</h3>`;
+    if (!all.length) {
+      // a template, or a stage with no map: sample numbers so the tile shows what it is
+      const sample = [1, 2, 3].map((i) => btn(ctx, i, { a: "view-round", id: "" }, `rj-dot${i === 1 ? " is-cur" : ""}`, { aria: `Stretch ${i}`, current: i === 1, always: true })).join("");
+      return `<div class="rj-card rj-stretches"><div class="rj-navrow"><span class="rj-k">Stretches</span><div class="rj-rounds" role="group" aria-label="Stretches">${sample}</div></div><div class="rj-note">Pick a map to see its stretches.</div></div>`;
+    }
     const cur = M.viewRound(b, s);
     const n = all.findIndex((r) => r.id === cur.id);
     const at = all.findIndex((r) => r.id === M.round(b, s).id);
@@ -184,7 +189,16 @@
     const tiles = cur.count != null ? `${cur.count} tile${cur.count === 1 ? "" : "s"}` : "";
     const where = M.isLastRound(b, cur) ? "from the last checkpoint" : `to checkpoint ${n + 1}`;
     const zone = cur.zone ? pill("holds the evacuation zone", "ok") : "";
-    return `<div class="rj-nav"><div class="rj-navrow"><h3 class="rj-gh">${esc(g.label)} ${n + 1} of ${all.length}${ctx.design ? " " + pill("Scoring", "accent") : ""}</h3><div class="rj-rounds" role="group" aria-label="Stretches">${dots}</div></div><div class="rj-note">${tiles ? `${tiles} ` : ""}${where} ${zone}</div>${stuck ? `<div class="rj-banner is-bad">The run ended in a stretch. Press End of run.</div>` : ""}</div>`;
+    return `<div class="rj-card rj-stretches"><div class="rj-navrow"><span class="rj-k">Stretches</span><div class="rj-rounds" role="group" aria-label="Stretches">${dots}</div></div><div class="rj-note">${tiles ? `${tiles} ` : ""}${where} ${zone}</div>${stuck ? `<div class="rj-banner is-bad">The run ended in a stretch. Press End of run.</div>` : ""}</div>`;
+  }
+
+  // The heading of a group the Run flow draws once per stretch: which stretch its entries are for.
+  function stretchHead(ctx, g) {
+    const { b, s } = ctx;
+    const all = M.rounds(b);
+    if (!all.length) return `<h3 class="rj-gh">${esc(g.label)}</h3>`;
+    const n = all.findIndex((r) => r.id === M.viewRound(b, s).id);
+    return `<h3 class="rj-gh">${esc(g.label)} ${n + 1} of ${all.length}${ctx.design ? " " + pill("Scoring", "accent") : ""}</h3>`;
   }
 
   // --- tile bodies --------------------------------------------------------------------------------
@@ -211,7 +225,7 @@
     const r = repeat === "tile" ? (tile ? { id: tile, tile: true } : null) : repeat === "stretch" ? M.viewRound(b, s) : M.round(b, s);
     // A group of one block needs no heading of its own: the block's label says it. (A stretch group keeps its nav.)
     let head = g.members.length === 1 ? "" : `<h3 class="rj-gh">${esc(g.label)}</h3>`;
-    if (repeat === "stretch") head = stretchNav(ctx, g);
+    if (repeat === "stretch") head = stretchHead(ctx, g);
     const switched = shownId !== id
       ? `<div class="rj-banner rj-switched" role="status">Switched ${tile && ((s.flow || {}).switched || {})[F.switchKey(id, tile)] != null ? "this tile" : "the run"} to ${esc(g.label)} · ${btn(ctx, "Back", { a: "unswitch", slot: id, tile: tile || "" }, "rj-link rj-secondary", { aria: `Back to ${(M.group(b, id) || {}).label || id}` })}</div>`
       : "";
@@ -222,5 +236,5 @@
   // The groups a flow shows for the open tile `key`, for the tile's list on the map.
   const tileGroupsHtml = (ctx, key) => J.Flow.tileGroups(ctx.b, ctx.s, key).map((t) => `<div class="rj-tilegroup">${groupTile(ctx, t.slot, key)}</div>`).join("");
 
-  J.blocks = { elementBody, blockTile, groupTile, tileGroupsHtml, unlinked };
+  J.blocks = { elementBody, blockTile, groupTile, tileGroupsHtml, unlinked, stretchStrip };
 })(window);

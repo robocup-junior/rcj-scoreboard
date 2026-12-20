@@ -1,5 +1,5 @@
 /*
- * The Scoring page: its header and banners and the three fixed tiles, "f:sc_clock" (the run clock),
+ * The Scoring page: its header and banners and the three fixed tiles, "f:sc_clock" (the run clock), "f:sc_stretches" (Line: the stretch numbers, below the clock),
  * "f:sc_map" (the league's map with its tappable tiles, map_view.js) and "f:sc_runctl" (Undo, Redo,
  * the score so far, End of run or the link to Review and sign).
  * Registers RCJJudge.pages.scoring and RCJJudge.tiles["f:sc_*"].
@@ -12,6 +12,8 @@
   const { esc, btn, linkBtn, pill, mmss } = U;
 
   J.tiles["f:sc_clock"] = (ctx) => `<div class="rj-card">${U.clockBlock(ctx, true)}</div>`;
+
+  J.tiles["f:sc_stretches"] = (ctx) => J.blocks.stretchStrip(ctx);
 
   J.tiles["f:sc_map"] = (ctx) => {
     const lib = J.maps[ctx.b.league];

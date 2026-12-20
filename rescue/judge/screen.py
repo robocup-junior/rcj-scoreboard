@@ -254,12 +254,18 @@ def read(data, controls: dict | None = None) -> dict:
     if found := flows.problem(data.get("flows"), group_ids):
         raise ScreenFormatError(found)
     blocks, groups = data.get("blocks", []), data.get("groups", [])
+    line = flows.has_stretches(data.get("flows"))
     if isinstance(data.get("layouts"), dict):
-        data = {**data, "layouts": layouts.repair_review(data["layouts"])}
-    if found := tiles.problem(data.get("layouts", {}), blocks, groups, sizes=False):
+        data = {
+            **data,
+            "layouts": layouts.repair_stretches(layouts.repair_review(data["layouts"]), line),
+        }
+    if found := tiles.problem(data.get("layouts", {}), blocks, groups, sizes=False, stretches=line):
         raise ScreenFormatError(found)
     doc = canonical(data)
-    if found := tiles.problem(doc["layouts"], doc["blocks"], doc["groups"], flows.repeats(doc)):
+    if found := tiles.problem(
+        doc["layouts"], doc["blocks"], doc["groups"], flows.repeats(doc), stretches=line
+    ):
         raise ScreenFormatError(found)
     return doc
 

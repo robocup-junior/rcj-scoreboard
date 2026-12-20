@@ -55,6 +55,15 @@ FIXED = {
         "max": [12, 3],
         "def": [4, 2],
     },
+    "sc_stretches": {
+        "page": "scoring",
+        "name": "Stretches",
+        "why": "The numbers of the route's stretches: a tap shows that stretch's entries and frames it on the map, so a forgotten entry can be corrected. It sits right below the clock and is as wide as the clock; Line screens only.",
+        "min": [3, 2],
+        "max": [12, 3],
+        "def": [4, 2],
+        "line": True,
+    },
     "sc_map": {
         "page": "scoring",
         "name": "Map",
@@ -105,9 +114,14 @@ def rows_of(page: str, device: str) -> int:
     return (REVIEW_ROWS if page == "review" else ROWS)[device]
 
 
-def fixed_of(page: str) -> list[str]:
-    """The fixed tile ids of ``page``, in the order the table lists them."""
-    return [ident for ident, f in FIXED.items() if f["page"] == page]
+def fixed_of(page: str, stretches: bool = False) -> list[str]:
+    """The fixed tile ids of ``page``, in the order the table lists them. The Stretches tile (``"line"``)
+    belongs to a screen whose Run flow loops over the stretches of a Line map, and only to such a screen."""
+    return [
+        ident
+        for ident, f in FIXED.items()
+        if f["page"] == page and (stretches or not f.get("line"))
+    ]
 
 
 def group_limits(group: dict, kinds: dict[str, str], repeat: str | None = None) -> dict:
@@ -161,7 +175,12 @@ def _is_int(value) -> bool:
 
 
 def problem(
-    layouts, blocks: list[dict], groups: list[dict], repeats: dict | None = None, sizes: bool = True
+    layouts,
+    blocks: list[dict],
+    groups: list[dict],
+    repeats: dict | None = None,
+    sizes: bool = True,
+    stretches: bool = False,
 ) -> str | None:
     """Why ``layouts`` is not a usable arrangement of the screen (a plain sentence), or None. The
     blocks and groups are already checked."""
@@ -178,14 +197,26 @@ def problem(
         for device, tiles in devices.items():
             where = f"{PAGE_NAMES[page]} page, {DEVICE_NAMES[device]}"
             found = _check_arrangement(
-                tiles, page, device, where, by_id, grouped, blocks, groups, repeats, sizes
+                tiles,
+                page,
+                device,
+                where,
+                by_id,
+                grouped,
+                blocks,
+                groups,
+                repeats,
+                sizes,
+                stretches,
             )
             if found:
                 return found
     return None
 
 
-def _check_arrangement(tiles, page, device, where, by_id, grouped, blocks, groups, repeats, sizes):
+def _check_arrangement(
+    tiles, page, device, where, by_id, grouped, blocks, groups, repeats, sizes, stretches
+):
     if not isinstance(tiles, list):
         return f"The arrangement of the {where} is malformed."
     placed: list[dict] = []
@@ -203,7 +234,11 @@ def _check_arrangement(tiles, page, device, where, by_id, grouped, blocks, group
         seen.add(ref)
         kind, _, ident = ref.partition(":")
         if kind == "f":
-            if ident not in FIXED or FIXED[ident]["page"] != page:
+            if (
+                ident not in FIXED
+                or FIXED[ident]["page"] != page
+                or (FIXED[ident].get("line") and not stretches)
+            ):
                 return f"The {where} has a tile “{ref}” that does not belong on it."
         elif kind in by_id and ident in by_id[kind]:
             if kind == "b" and ident in grouped:
@@ -241,7 +276,7 @@ def _check_arrangement(tiles, page, device, where, by_id, grouped, blocks, group
             if overlap(t, other):
                 return f"The tiles “{ref}” and “{other['ref']}” overlap on the {where}."
         placed.append(t)
-    for ident in fixed_of(page):
+    for ident in fixed_of(page, stretches):
         if f"f:{ident}" not in seen:
             return f"The {where} is missing the tile “{FIXED[ident]['name']}”, which cannot be removed."
     return None

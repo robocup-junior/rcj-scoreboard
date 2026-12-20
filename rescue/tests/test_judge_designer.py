@@ -432,8 +432,12 @@ def test_a_moved_tile_is_saved(client):
     body = save_body(opened(client, stage))
     tile(body, "f:sc_clock", "phone").update(x=3, w=9)  # the free part of the phone's top row
     assert post_json(client, stage, body).status_code == 200
-    stored = RescueJudgeScreen.objects.get(stage=stage).layout
-    assert stored["layouts"]["scoring"] == body["layout"]["layouts"]["scoring"]
+    stored = RescueJudgeScreen.objects.get(stage=stage).layout["layouts"]["scoring"]["phone"]
+    by_ref = {t["ref"]: t for t in stored}
+    assert (by_ref["f:sc_clock"]["x"], by_ref["f:sc_clock"]["w"]) == (3, 9)
+    # the Stretches tile is not the organizer's to place: it follows the clock, right below it and as wide
+    below = {"x": 3, "y": by_ref["f:sc_clock"]["y"] + by_ref["f:sc_clock"]["h"], "w": 9}
+    assert {k: by_ref["f:sc_stretches"][k] for k in below} == below
 
 
 @pytest.mark.parametrize(

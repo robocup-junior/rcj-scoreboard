@@ -106,8 +106,8 @@
 
   // --- the design preview ---------------------------------------------------------------------------
 
-  // One sample tile per chip of the screen that has no row on the map (a chip the map does not hold, or one linked to
-  // nothing), on the next free tile; the chips with rows are drawn on their own tiles, as the judge's page does.
+  // One sample tile per chip of a screen with no map (a template): where there is a map, the design preview draws the
+  // map's own tiles, as Try it does.
   function designTiles(ctx, map, geo, taken) {
     const chips = ctx.b.screen.chips;
     const cols = map.width;
@@ -149,10 +149,10 @@
     let layer, pop = "";
     const cur = M.viewRound(b, s);
     // A tile has a button when something is scored on it or a flow shows blocks on it (a blue tile's visits). The
-    // design preview draws the same tiles where the map has them (its taps are off), then a sample for each chip the map lacks.
+    // design preview draws exactly these (its taps are off); only a screen with no map (a template) gets a sample tile per chip.
     const flowed = Object.keys((map && map.tiles) || {}).filter((k) => J.Flow.tileGroups(b, s, k).length);
     const keys = [...new Set([...M.chipRows(b).map((x) => x.row.tile), ...flowed])].filter((k) => tileOf(k)[2] === z);
-    layer = `${img}${overlay}${keys.map((k) => tileHtml(ctx, geo, map, k, cur)).join("")}${design ? designTiles(ctx, map, geo, keys) : ""}`;
+    layer = `${img}${overlay}${keys.map((k) => tileHtml(ctx, geo, map, k, cur)).join("")}${design && !b.map ? designTiles(ctx, map, geo, keys) : ""}`;
     if (!design && s.selected_row && tileOf(s.selected_row)[2] === z) pop = popup(ctx, s.selected_row);
     const legend = design ? "" : `<div class="rj-legend"><span>Tap a tile to score it. A tile with several things opens a list.</span>${b.league === "line" ? `<span class="rj-legend-frame">Orange frame: the stretch on show</span>` : ""}</div>`;
     return `${floorBar(ctx, map, z)}<div class="rj-mapwrap"><div class="rj-mapscroll" data-cols="${map.width}" data-tile="${geo.rect(map, 0, 0).w}"><div class="rj-map" style="aspect-ratio:${w}/${h};--ar:${(w / h).toFixed(4)}">${layer}</div></div>${pop}</div>${legend}`;

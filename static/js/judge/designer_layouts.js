@@ -151,7 +151,47 @@
     return null;
   }
 
+  // The Stretches tile of a Line screen follows the run clock: right below it, as wide, 2 rows or more (the
+  // server does the same when it reads a screen, rescue/judge/layouts.py repair_stretches). `unit` is the clock
+  // with the tile below it, the rectangle the clock moves and resizes as one.
+  var CLOCK = "f:sc_clock", STRIP = "f:sc_stretches";
+  function unit(arr, ref, c) {
+    var strip = ref === CLOCK ? find(arr, STRIP) : null;
+    return strip ? { x: c.x, y: c.y, w: c.w, h: c.h + strip.h } : c;
+  }
+  // Does the clock at `c` (with its Stretches tile) sit on another tile or outside the grid?
+  function blockedMove(arr, ref, c, rows) {
+    var strip = ref === CLOCK ? find(arr, STRIP) : null, r = unit(arr, ref, c);
+    return arr.some(function (t) { return t.ref !== ref && t.ref !== (strip && STRIP) && overlap(t, r); })
+      || r.x < 0 || r.y < 0 || r.w < 1 || r.x + r.w > COLS || r.y + r.h > rows;
+  }
+  // The Stretches tile put below the clock (the other tiles as they are: callers check the room with blockedMove).
+  function pinStretches(arr) {
+    var clock = find(arr, CLOCK), strip = find(arr, STRIP);
+    if (!clock || !strip) return;
+    strip.x = clock.x; strip.y = clock.y + clock.h; strip.w = clock.w;
+  }
+
+  // `reflow` with the Stretches tile kept under the clock: the two are packed as one tile, then told apart again.
+  function reflowWithStretches(src, device, rows, limitsOf) {
+    var strip = find(src, STRIP), extra = strip ? strip.h : 0, result;
+    if (!strip) return reflow(src, device, rows, limitsOf);
+    result = reflow(src.filter(function (t) { return t.ref !== STRIP; }).map(function (t) {
+      return t.ref === CLOCK ? { ref: t.ref, x: t.x, y: t.y, w: t.w, h: t.h + extra } : t;
+    }), device, rows, function (ref) {
+      var lim = limitsOf(ref);
+      return ref === CLOCK && lim ? { min: [lim.min[0], lim.min[1] + extra], max: [lim.max[0], lim.max[1] + extra], def: lim.def } : lim;
+    });
+    var clock = find(result.tiles, CLOCK);
+    if (clock) {
+      clock.h -= extra;
+      result.tiles.push({ ref: STRIP, x: clock.x, y: clock.y + clock.h, w: clock.w, h: extra });
+    }
+    return result;
+  }
+
   D.Layouts = {
+    reflowWithStretches: reflowWithStretches, unit: unit, blockedMove: blockedMove, pinStretches: pinStretches, STRIP: STRIP,
     COLS: COLS, DEVICES: DEVICES, PAGES: PAGES, clamp: clamp,
     overlap: overlap, find: find, blocked: blocked, firstFree: firstFree, arrangement: arrangement,
     limits: limits, removeRef: removeRef, fitRef: fitRef, refitGroups: refitGroups, spot: spot, reflow: reflow,
