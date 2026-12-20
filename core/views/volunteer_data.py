@@ -7,12 +7,12 @@ from django.views.generic import TemplateView
 
 from core.archive import lock_tournament
 from core.forms.consent import ConsentForm
-from core.mixins import LoginRequiredVisibleMixin
+from core.mixins import OwnRecordVisibleMixin
 from core.people.consent import consent_record, record_answers
 from core.people.retract import retraction_refusal
 
 
-class VolunteerDataView(LoginRequiredVisibleMixin, TemplateView):
+class VolunteerDataView(OwnRecordVisibleMixin, TemplateView):
     """``/t/<slug>/volunteer/data/``: the privacy notice the signed-in volunteer confirmed (and
     the newer one, if the text changed since), their two boxes, and what is recorded of both.
     They confirm the notice and change the boxes here.
@@ -28,13 +28,6 @@ class VolunteerDataView(LoginRequiredVisibleMixin, TemplateView):
 
     template_name = "people/volunteer_data.html"
     allow_when_archived = True
-
-    def ensure_visible(self, request):
-        user = request.user
-        slug = self.kwargs.get("slug")
-        if user.is_authenticated and user.person_records.filter(tournament__slug=slug).exists():
-            return
-        super().ensure_visible(request)
 
     def get_context_data(self, form=None, **kwargs):
         ctx = super().get_context_data(**kwargs)

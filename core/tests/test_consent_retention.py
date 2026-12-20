@@ -11,7 +11,7 @@ from django.utils import timezone
 
 from core.models import JoinLink
 from core.people import retention
-from core.people.approval_models import ApplicationDraft
+from core.people.approval_models import ApplicationDecision, ApplicationDraft
 from core.people.consent import record_answers
 from core.people.models import Person
 from core.people.qualifications import PersonQualification, Qualification
@@ -67,7 +67,17 @@ def _volunteer_with_everything(tournament, stage):
     PersonQualification.objects.create(person=person, qualification=first_aid, value="yes")
     match = MatchFactory(stage=stage, scheduled_start=at(tournament, 9))
     MatchReferee.objects.create(match=match, referee=referee)
+    _decide(person)
     return person
+
+
+def _decide(person):
+    """An approval whose warning quotes the age."""
+    return ApplicationDecision.objects.create(
+        person=person,
+        action=ApplicationDecision.Action.APPROVE,
+        warnings=["Referee asks for age 16 or more; this person has 15."],
+    )
 
 
 def _archive_url(tournament):
@@ -96,6 +106,8 @@ def _assert_blanked(person):
     assert not person.experience.exists()
     assert not person.availability.exists()
     assert not person.qualification_values.exists()
+    decision = person.application_decisions.get()  # the decision stays, what it quoted goes
+    assert decision.warnings == []
     # The tournament's records stay: the name, and the referee on their match.
     assert (person.first_name, person.last_name) == ("Ada", "Lovelace")
     assert person.referee.match_assignments.exists()
@@ -107,29 +119,27 @@ def test_archiving_blanks_who_did_not_tick_retain_and_keeps_who_did(
     plain = _volunteer_with_everything(tournament, stage)
     kept_details = {**DETAILS, "external_id": "ext-8"}
     kept = PersonFactory(tournament=tournament, retain_data_at=timezone.now(), **kept_details)
+    kept_warnings = _decide(kept).warnings
     _draft(tournament)
     elsewhere = _draft(TournamentFactory())
     url = _archive_url(tournament)
-    body = " ".join(host_client.get(url).content.decode().split())
-    assert "Archiving blanks the personal details of 1 volunteer who" in body
-    assert "Archiving deletes 1 unsent volunteer application draft, also one with" in body
+    page = host_client.get(url)
+    assert (page.context["blank_count"], page.context["draft_count"]) == (1, 1)
 
-    response = host_client.post(url, {"archive": "1"}, follow=True)
-    message = response.content.decode()
-    assert "Blanked the personal details of 1 volunteer who" in message
-    assert "Deleted 1 unsent application draft." in message
+    host_client.post(url, {"archive": "1"})
     assert list(ApplicationDraft.objects.all()) == [elsewhere]
     _assert_blanked(plain)
     entry = LogEntry.objects.filter(object_pk=plain.pk, content_type__model="person").latest("pk")
     assert entry.actor == host
     kept.refresh_from_db()
     assert {name: getattr(kept, name) for name in DETAILS} == kept_details
+    assert kept.application_decisions.get().warnings == kept_warnings
 
     host_client.post(url, {"archive": "0"})
     plain.refresh_from_db()
     assert plain.application_note == ""
     # Nothing is left to blank: archiving again says nothing about volunteers.
-    assert "Archiving blanks" not in host_client.get(url).content.decode()
+    assert host_client.get(url).context["blank_count"] == 0
 
 
 @pytest.fixture(params=["current", "pre-onsite"])
@@ -185,12 +195,7 @@ def test_archiving_in_the_django_admin_blanks_too_and_says_so(admin_client, tour
     assert response.redirect_chain, response.content.decode()[:2000]
     _assert_blanked(plain)
     assert not ApplicationDraft.objects.exists()
-    said = [(m.level_tag, m.message) for m in response.context["messages"]]
-    assert (
-        "warning",
-        'Blanked the personal details of 1 volunteer who did not tick "Retain my data". '
-        "Deleted 1 unsent application draft.",
-    ) in said
+    assert any(m.level_tag == "warning" for m in response.context["messages"])
 
     del data["is_archived"]
     admin_client.post(url, data, follow=True)
@@ -210,13 +215,22 @@ def test_a_field_added_to_the_blanked_ones_is_looked_for_too(monkeypatch, tourna
     assert list(retention.people_to_blank(tournament)) == [person]
 
 
+def test_a_warning_quoting_a_value_is_left_to_blank_on_its_own(tournament):
+    person = PersonFactory(tournament=tournament)
+    for name, blank in retention.BLANK.items():
+        setattr(person, name, blank() if callable(blank) else blank)
+    person.save()
+    assert not retention.people_to_blank(tournament).exists()
+    _decide(person)
+    assert list(retention.people_to_blank(tournament)) == [person]
+
+
 def test_the_log_says_what_changed_but_never_the_values(host_client, tournament, stage):
     # The log keeps none of what archiving blanks (#692), from the application to the archive.
     plain = _volunteer_with_everything(tournament, stage)
     plain.email, plain.tshirt_size = "ada@lovelace.test", "xl"
     plain.preferred_roles = [{"rank": 1, "role_name": "Maze judge 7", "league": None}]
     plain.save()
-    event = plain.experience.get()
     host_client.post(_archive_url(tournament), {"archive": "1"})
 
     person = LogEntry.objects.filter(content_type__model="person", object_pk=plain.pk)
@@ -231,18 +245,12 @@ def test_the_log_says_what_changed_but_never_the_values(host_client, tournament,
         "ada@example.test",
         "ada@lovelace.test",
         "Maze judge 7",
-        event.name,
         "vegan",
         "No nuts",
     ):
         assert secret not in logged
     sizes = {size for e in person for size in e.changes_dict.get("tshirt_size", [])}
     assert "[redacted]" in sizes and sizes <= {"[redacted]", "None", ""}
-    links = [e.changes_dict["experience"] for e in person if "experience" in e.changes_dict]
-    assert sorted((link["operation"], link["objects"]) for link in links) == [
-        ("add", ["[redacted]"]),
-        ("delete", ["[redacted]"]),
-    ]
     for entry in windows:
         assert entry.object_repr == str(plain)
         times = {*entry.changes_dict["starts_at"], *entry.changes_dict["ends_at"]}

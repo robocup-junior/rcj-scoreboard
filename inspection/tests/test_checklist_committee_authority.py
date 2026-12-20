@@ -86,7 +86,8 @@ def test_foreign_type_stays_readable_and_copyable_and_only_own_points_may_use_it
     assert not clone.points.exists()
     settings = reverse("inspection:setup", kwargs={"slug": tournament.slug})
     assert client.get(settings, {"assign": source.pk}).status_code == 200
-    data = {"action": "assign", "assign_checklist": source.pk, "target": "existing"}
+    # "confirm": the committee accepted the other-sport warning (IN-046).
+    data = {"action": "assign", "assign_checklist": source.pk, "target": "existing", "confirm": 1}
     assert client.post(settings, {**data, "existing": own_point.pk}).status_code == 302
     own_point.refresh_from_db()
     assert own_point.checklist_id == source.pk  # the Setup menu offers every sport's checklists
