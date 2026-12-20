@@ -317,6 +317,18 @@ class LoginRequiredVisibleMixin(RoleRequiredMixin):
         return True
 
 
+class OwnRecordVisibleMixin(LoginRequiredVisibleMixin):
+    """Whoever has a volunteer record at the tournament opens the page, whatever the tournament's
+    visibility: a rejected applicant of a private tournament keeps their way to their own data."""
+
+    def ensure_visible(self, request):
+        user = request.user
+        slug = self.kwargs.get("slug")
+        if user.is_authenticated and user.person_records.filter(tournament__slug=slug).exists():
+            return
+        super().ensure_visible(request)
+
+
 class CapabilityRequiredMixin(RoleRequiredMixin):
     """Gate on a hardcoded capability (``core.roles.Cap``) instead of a role.
 
