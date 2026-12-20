@@ -108,9 +108,9 @@
  },
  "aligned": [],
  "stats": {
-  "calls": 7,
+  "calls": 0,
   "cached": 0,
-  "frozen": 0,
-  "cost": 0.084424
+  "frozen": 19,
+  "cost": 0
  }
 }

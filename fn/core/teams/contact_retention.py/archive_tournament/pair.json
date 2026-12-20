@@ -3,9 +3,7 @@
  "fn": "archive_tournament",
  "rule3": "fn",
  "fallbacks": [],
- "ruleMisses": [
-  "head s6: hides what changed inside a line: show Purged and blank_unretained_people (the new value, in place, e.g. as the argument it is)"
- ],
+ "ruleMisses": [],
  "added": [
   10,
   11,
@@ -113,13 +111,11 @@
   "87": 56,
   "93": 62
  },
- "aligned": [
-  "base L2: lock_rejection_notices_for_archive"
- ],
+ "aligned": [],
  "stats": {
-  "calls": 10,
+  "calls": 0,
   "cached": 0,
-  "frozen": 0,
-  "cost": 0.13952799999999999
+  "frozen": 40,
+  "cost": 0
  }
 }
