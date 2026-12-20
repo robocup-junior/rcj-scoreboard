@@ -12,7 +12,7 @@
 <div class="page" style="max-width:720px">
   <h2 class="h4 mb-3">Apply to volunteer</h2>
   {% if user.is_authenticated and not slot_manager %}
-    <p class="small"><a href="{% url 'tournament:volunteer_checklist' slug=tournament.slug %}">Your checklist</a> · <a href="{% url 'tournament:volunteer_data' slug=tournament.slug %}">Your data</a> · <a href="{% url 'tournament:volunteer_ask' slug=tournament.slug %}">Ask the organizers a question</a> · <a href="{% url 'tournament:contact' slug=tournament.slug %}">Contact form</a></p>
+    <p class="small"><a href="{% url 'tournament:volunteer_checklist' slug=tournament.slug %}">Your checklist</a> · <a href="{% url 'tournament:volunteer_data' slug=tournament.slug %}">Your data</a>{% if tournament.accommodation_enabled %} · <a href="{% url 'tournament:volunteer_accommodation' slug=tournament.slug %}">Accommodation</a>{% endif %} · <a href="{% url 'tournament:volunteer_ask' slug=tournament.slug %}">Ask the organizers a question</a> · <a href="{% url 'tournament:contact' slug=tournament.slug %}">Contact form</a></p>
   {% else %}
     <p class="small">A question before you apply? <a href="{% url 'tournament:contact' slug=tournament.slug %}">Write to the organizers</a>.</p>
   {% endif %}

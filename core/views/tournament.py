@@ -36,6 +36,7 @@ from core.models import (
 )
 from core.notifications.archive import purge_for_archive as purge_notifications_for_archive
 from core.people import todo as volunteer_todo
+from core.people.accommodation import proofs_to_delete
 from core.people.applications import (
     WAITING,
     decidable_count,
@@ -691,6 +692,7 @@ class TournamentArchiveView(CapabilityRequiredMixin, TemplateView):
         ctx["purge_count"] = contacts_to_purge(self.tournament).count()
         ctx["blank_count"] = people_to_blank(self.tournament).count()
         ctx["draft_count"] = drafts_to_delete(self.tournament).count()
+        ctx["proof_count"] = proofs_to_delete(self.tournament).count()
         return ctx
 
     def post(self, request, *args, **kwargs):

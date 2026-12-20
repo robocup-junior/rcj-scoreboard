@@ -397,6 +397,7 @@ class MailTemplate(models.Model):
         DRAFT_REMINDER = "draft_reminder", "Draft reminder"
         NOTICE_CHANGED = "notice_changed", "Privacy notice changed"
         CVENT_REGISTERED = "cvent_registered", "Registered in Cvent"
+        ACCOMMODATION_CONFIRMED = "accommodation_confirmed", "Accommodation confirmed"
 
     #: A *saved text* (glossary): the tournament's text for one purpose, which every send of
     #: that purpose opens in the editor prefilled. Blank for an ordinary template.

@@ -20,6 +20,13 @@ class ApplicationRulesForm(TokenFormMixin, forms.ModelForm):
     approval_hold_hours = Tournament._meta.get_field("approval_hold_hours").formfield(min_value=1)
     # Empty still turns the reminder off.
     draft_reminder_days = Tournament._meta.get_field("draft_reminder_days").formfield(min_value=1)
+    # Empty means none: volunteers help on the tournament's days only.
+    availability_days_before = Tournament._meta.get_field("availability_days_before").formfield(
+        required=False
+    )
+    availability_days_after = Tournament._meta.get_field("availability_days_after").formfield(
+        required=False
+    )
 
     class Meta:
         model = Tournament
@@ -29,6 +36,8 @@ class ApplicationRulesForm(TokenFormMixin, forms.ModelForm):
             "peer_approval_from",
             "volunteer_applications_close_on",
             "draft_reminder_days",
+            "availability_days_before",
+            "availability_days_after",
             "tshirts_enabled",
             "checkin_enabled",
             "vouchers_enabled",
@@ -48,6 +57,12 @@ class ApplicationRulesForm(TokenFormMixin, forms.ModelForm):
                 continue
             if not isinstance(field.widget, PickList):
                 field.widget.attrs["class"] = "form-control"
+
+    def clean_availability_days_before(self):
+        return self.cleaned_data["availability_days_before"] or 0
+
+    def clean_availability_days_after(self):
+        return self.cleaned_data["availability_days_after"] or 0
 
     @property
     def peer_approval_turned_off(self) -> bool:

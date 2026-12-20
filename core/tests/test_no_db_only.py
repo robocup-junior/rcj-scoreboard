@@ -64,6 +64,8 @@ WRITERS: dict[str, str] = {
     "core.Checkin": "tournament:onsite",  # the On site desk: Check in
     "core.VoucherIssue": "tournament:onsite",  # the On site desk: Give voucher
     "core.RegistrationCase": "tournament:registration",  # Cvent registration: Add, Mark registered
+    "core.AccommodationRequest": "tournament:volunteer_accommodation",  # Save, I need no bed
+    "core.ProofFile": "tournament:volunteer_accommodation",  # upload, Delete
     "core.ReminderRule": "tournament:calendar_reminders",
     "core.NotificationOptIn": "core:notify_manage",
     "core.NotificationRecipientState": "tournament:calendar_publish",  # planner baseline
