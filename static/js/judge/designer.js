@@ -12,7 +12,7 @@
  *   commit(label, fn, key?)  fn changes doc/controls; one named Undo step (the same key within two
  *                seconds is one step), marks the draft unsaved, draws again, asks the server for a preview
  *   select(sel) / sel()      {t: "blk"|"grp"|"tile"|"chip"|"node"|"np", id}; selecting opens the tab it lives in
- *   newId(prefix), limits(ref), say(text), setTab(name), rev(), readonly(), library()  (library: a site template, no links)
+ *   newId(prefix), limits(ref, width?), say(text), setTab(name), rev(), readonly(), library()  (library: a site template, no links)
  * `dataChanged()` (optional) is called instead of render() when the server's answer arrives while
  * the organizer is typing in a field of the tab: it must not redraw that field. */
 (function () {
@@ -35,6 +35,16 @@
 
   // --- the api the tabs get -----------------------------------------------------------------------
 
+  // A group's tile needs a height that depends on its width: the renderer measures its blocks as the tile draws them.
+  // It caches by the screen object, and the draft is edited in place, so it gets a copy of the draft as it reads now
+  // (kept while the draft does not change).
+  var seen = { json: "", screen: null };
+  D.Layouts.measure = function (doc, id, w) {
+    var json = JSON.stringify(doc);
+    if (seen.json !== json) seen = { json: json, screen: JSON.parse(json) };
+    return window.RCJJudge.Renderer.measureGroup(Object.assign({}, S.data.bundle, { screen: seen.screen }), id, w);
+  };
+
   var api = {
     doc: function () { return S.doc; },
     controls: function () { return S.controls; },
@@ -45,7 +55,7 @@
     facts: function () { return S.facts; },
     sel: function () { return S.sel; },
     newId: function (prefix) { return M.newId(prefix); },
-    limits: function (ref) { return D.Layouts.limits(S.doc, S.data.bundle.tiles, ref); },
+    limits: function (ref, w) { return D.Layouts.limits(S.doc, S.data.bundle.tiles, ref, w); }, // a group's minimum height depends on its width `w`
     say: say,
     setTab: setTab,
     commit: function (label, fn, key) {

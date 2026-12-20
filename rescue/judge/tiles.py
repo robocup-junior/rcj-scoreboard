@@ -54,8 +54,8 @@ def hpx(cells: int) -> int:
     return 64 * cells - 8
 
 
-#: The heading of a group drawn once per stretch or per tile, with the gap below it, px.
-HEADING = ROW + GAP
+#: The heading of a group (one line) with the gap below it, px: part of a group's default height.
+HEADING = 32
 
 
 def height_of(page: str, device: str) -> int:
@@ -186,18 +186,19 @@ def group_limits_cells(group: dict, kinds: dict[str, str], repeat: str | None = 
 
 
 def group_limits(group: dict, kinds: dict[str, str], repeat: str | None = None) -> dict:
-    """The limits of a group's tile in px: as wide as its widest member needs at least, and tall enough for the
-    members one above the other at their least height with a gap between, plus the heading of a group the Run
-    flow draws once per stretch or per tile (``repeat``); the blocks flow in rows when the tile is wider."""
+    """The limits of a group's tile in px. As wide as its widest member needs at least; how tall depends on how
+    wide it is (the blocks flow in rows, so a wide group is shorter), which only the browser can measure: the
+    server holds just the least height of any tile, and the designer holds a group to the measured height at
+    its width. The default size stacks the members under a heading (``repeat``: the Run flow draws it once per
+    stretch or per tile)."""
     members = [KINDS[kinds[m]] for m in group.get("members", []) if m in kinds]
-    height = HEADING if repeat in ("stretch", "tile") else 0
-    height += sum(k["min"][1] for k in members) + GAP * max(len(members) - 1, 0)
-    height = min(max(height, hpx(2)), HEIGHT["land"])
+    stacked = HEADING if repeat in ("stretch", "tile") or len(members) > 1 else 0
+    stacked += sum(k["min"][1] for k in members) + GAP * max(len(members) - 1, 0)
     width = max([wpx(3), *(k["min"][0] for k in members)])
     return {
-        "min": [width, height],
+        "min": [width, hpx(1)],
         "max": [WIDTH["land"], HEIGHT["land"]],
-        "def": [max(width, wpx(4)), height],
+        "def": [max(width, wpx(4)), min(max(stacked, hpx(2)), HEIGHT["land"])],
     }
 
 
@@ -336,15 +337,6 @@ def _check_arrangement(
         if not sizes:  # the shape only: what a tile may measure depends on the Run flow
             placed.append(t)
             continue
-        if kind == "g" and lim["min"][0] <= t["w"] <= lim["max"][0] and t["h"] < lim["min"][1]:
-            label = next(g.get("label") or ident for g in groups if g["id"] == ident)
-            because = {
-                "stretch": " because it repeats per stretch",
-                "tile": " because it repeats per tile",
-            }.get((repeats or {}).get(ident), "")
-            return (
-                f"The group “{label}” needs at least {lim['min'][1]} px{because} (on the {where})."
-            )
         if (
             not lim["min"][0] <= t["w"] <= lim["max"][0]
             or not lim["min"][1] <= t["h"] <= lim["max"][1]

@@ -164,8 +164,8 @@ def test_a_version_2_screen_gets_its_run_flow_and_the_flows_of_its_controls_rule
         (lambda t, layout: layout["layouts"]["scoring"].pop("land"), "no arrangement"),
         (lambda t, layout: layout["layouts"]["scoring"].update(tiny=[]), "malformed"),
         (
-            lambda t, layout: tile(layout, "g:sc_stretch").update(h=100),
-            "needs at least 312 px because it repeats per stretch",  # two members and the heading
+            lambda t, layout: tile(layout, "g:sc_stretch").update(h=40),
+            "56 to 760 px tall",  # a group's real least height depends on its width: the designer measures it
         ),
         (
             lambda t, layout: layout["layouts"]["scoring"]["land"].append(

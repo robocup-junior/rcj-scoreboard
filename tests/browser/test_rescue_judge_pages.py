@@ -242,8 +242,8 @@ def test_the_pages_fit_the_screen_and_every_target_is_big_enough(page, judged, s
               .map((n) => {
                 const z = Number((n.closest('.rj-scr') || document.body).style.getPropertyValue('--z')) || 1;  // the screen is scaled
                 const r = { width: n.getBoundingClientRect().width / z, height: n.getBoundingClientRect().height / z };
-                const icon = n.matches('.rj-sq, .rj-icon, .rj-dot');
-                const floor = n.matches('.rj-secondary, .rj-link') ? 40 : 44;
+                const icon = n.matches('.rj-sq, .rj-icon, .rj-dot, .rj-x');
+                const floor = n.matches('.rj-x') ? 36 : n.matches('.rj-secondary, .rj-link') ? 40 : 44;  // a row's remove button is as high as its 36 px row
                 return [(n.getAttribute('aria-label') || n.textContent).trim().slice(0, 30), r.width, r.height, floor, icon];
               })
               .filter(([, w, h, floor, icon]) => h < floor - 0.5 || (icon && w < floor - 0.5) || (!icon && w < 24))"""
@@ -513,3 +513,33 @@ def test_a_group_puts_its_blocks_side_by_side_in_a_wide_tile_and_stacks_them_in_
     )
     assert len(tops) >= 2
     assert (len(set(tops)) == 1) is side_by_side, tops
+
+
+def test_a_group_needs_less_height_when_it_is_wide_and_the_measure_is_the_tiles_own_content_height(
+    page, judged
+):
+    """Renderer.measureGroup draws the group as its tile does: wide, the blocks sit side by side, so it is shorter, and
+    its number is the height of the content of a real tile of that width."""
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    found = page.evaluate(
+        """() => {
+          const bundle = JSON.parse(document.getElementById('judge-bundle').textContent);
+          delete bundle.run;
+          const [wide, narrow] = [700, 248].map((w) => RCJJudge.Renderer.measureGroup(bundle, 'sc_stretch', w));
+          const holder = document.createElement('div');
+          document.body.prepend(holder);
+          const view = RCJJudge.Renderer.create(holder, { bundle, mode: 'design', device: 'land' });
+          view.setPage('scoring');
+          view.setZoom('full');
+          const tile = holder.querySelector('[data-ref="g:sc_stretch"]');
+          const real = [700, 248].map((w) => {
+            tile.style.width = w + 'px';
+            tile.style.height = 'auto';  // as tall as its content
+            return Math.ceil(tile.getBoundingClientRect().height);
+          });
+          return { wide, narrow, real };
+        }"""
+    )
+    assert found["wide"] < found["narrow"]
+    assert [found["wide"], found["narrow"]] == found["real"]

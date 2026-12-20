@@ -351,5 +351,30 @@
     };
   }
 
-  J.Renderer = { create, tileBody };
+  // --- measuring a group ---------------------------------------------------------------------------
+
+  // The px height a group's tile needs at tile width `width` (the whole tile: border and padding too): the group's
+  // tile body drawn with the tile's own markup and CSS (design mode, as the designer's preview) in a hidden box of that
+  // width, so the heading and the wrapping row of blocks lay out exactly as in the tile. The caller snaps it up to the
+  // grid. Cached per screen, group, width and device; a screen changed by the designer is a new object.
+  const measured = new WeakMap();
+  function measureGroup(bundle, groupId, width, device) {
+    device = device || "land";
+    const key = `${groupId}|${width}|${device}`;
+    let cache = measured.get(bundle.screen);
+    if (!cache) measured.set(bundle.screen, (cache = new Map()));
+    if (cache.has(key)) return cache.get(key);
+    const ctx = ctxFor(bundle, { mode: "design", device, page: "scoring" });
+    const box = document.createElement("div");
+    box.className = "rj rj-design";
+    box.style.cssText = `${cssVars(bundle)};position:absolute;left:-10000px;top:0;visibility:hidden;pointer-events:none`;
+    box.innerHTML = `<div class="rj-grid" data-page="scoring" data-device="${device}" style="width:${bundle.tiles.grid.width[device]}px"><div class="rj-tile rj-tile-card" style="left:0;top:0;width:${width}px"><div class="rj-tile-body">${J.blocks.groupTile(ctx, groupId)}</div></div></div>`;
+    document.body.appendChild(box);
+    const height = Math.ceil(box.querySelector(".rj-tile-body").getBoundingClientRect().height);
+    box.remove();
+    if (!document.fonts || document.fonts.status === "loaded") cache.set(key, height); // a font still loading changes the text
+    return height;
+  }
+
+  J.Renderer = { create, tileBody, measureGroup };
 })(window);

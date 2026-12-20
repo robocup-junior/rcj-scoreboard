@@ -58,27 +58,38 @@
     return (p && p[device]) || null;
   }
 
-  // The limits {min, max, def} of a tile's ref, as tiles.limits on the server computes them.
-  function limits(doc, info, ref) {
-    var kind = ref.slice(0, 1), id = ref.slice(2), found;
-    if (kind === "f") return info.fixed[id] || null;
+  // The limits {min, max, def, least} of a tile's ref, as tiles.limits on the server computes them. A group's real
+  // minimum height depends on its width (its blocks flow side by side when it is wide): `D.Layouts.measure(doc, id, w)`
+  // (set by designer.js from the renderer) answers the px the tile needs at width `w` (default: its default width);
+  // `min[1]` is that height, `least` the smallest size {min width, height at it}.
+  function limits(doc, info, ref, w) {
+    var kind = ref.slice(0, 1), id = ref.slice(2), found, lim, wide = 0;
+    if (kind === "f") return withLeast(info.fixed[id] || null);
     if (kind === "b") {
       found = doc.blocks.filter(function (b) { return b.id === id; })[0];
-      return found ? info.kinds[found.kind] : null;
+      return found ? withLeast(info.kinds[found.kind]) : null;
     }
     found = doc.groups.filter(function (g) { return g.id === id; })[0];
     if (!found) return null;
-    var rep = D.Flow && D.Flow.repeatOf(doc, found.id), h = rep === "stretch" || rep === "tile" ? 64 : 0; // a group repeated per stretch or tile draws its heading
-    var w = 0, n = 0, most = function (o) { return Math.max.apply(null, Object.keys(o).map(function (k) { return o[k]; })); };
     found.members.forEach(function (m) {
       var b = doc.blocks.filter(function (x) { return x.id === m; })[0];
-      if (!b) return;
-      h += info.kinds[b.kind].min[1] + (n++ ? 8 : 0);
-      w = Math.max(w, info.kinds[b.kind].min[0]);
+      if (b) wide = Math.max(wide, info.kinds[b.kind].min[0]);
     });
-    var min = [Math.max(w, 248), Math.max(h, 120)]; // at least 3 columns (248 px) wide, 2 rows tall, as the server does
-    return { min: min, max: [most(info.grid.width), Math.min(Math.max(most(info.grid.height), most(info.grid.review_height)), 760)], def: min.slice() };
+    wide = Math.max(wide, 248); // at least 3 columns wide, as the server does
+    var most = function (o) { return Math.max.apply(null, Object.keys(o).map(function (k) { return o[k]; })); };
+    var high = function (at) { return Math.max(56, D.Layouts.measure ? Math.ceil(D.Layouts.measure(doc, id, at) / SNAP) * SNAP : 0); };
+    var defW = Math.max(wide, 328);
+    w = Math.max(w || defW, wide);
+    lim = {
+      min: [wide, high(w)],
+      max: [most(info.grid.width), Math.min(Math.max(most(info.grid.height), most(info.grid.review_height)), 760)],
+      def: [defW, high(defW)],
+      least: [wide, high(wide)],
+    };
+    return lim;
   }
+
+  function withLeast(lim) { return lim && Object.assign({ least: lim.min }, lim); }
 
   // Every page and device arrangement that holds `ref` (not the fixed tiles' own page rule: a ref sits on one page).
   function eachArrangement(doc, fn) {
@@ -97,37 +108,28 @@
     });
   }
 
-  // The limits of `ref` changed (a group got another member): bring each of its tiles inside them. A
-  // tile that cannot grow where it sits goes from that arrangement (the Checks note it).
-  function fitRef(doc, ref, lim, grid) {
+  // The limits of `ref` changed (a group got another member): bring each of its tiles inside them, a group at
+  // the height its own width needs. A tile that cannot grow where it sits goes from that arrangement (the Checks note it).
+  function fitRef(doc, ref, info) {
     eachArrangement(doc, function (arr, page, device) {
-      var t = find(arr, ref), box = area(grid, page, device), c, free;
-      if (!t) return;
-      c = {
-        x: t.x, y: t.y,
-        w: clamp(t.w, lim.min[0], Math.min(lim.max[0], box.w)),
-        h: clamp(t.h, lim.min[1], Math.min(lim.max[1], box.h)),
-      };
+      var t = find(arr, ref), box = area(info.grid, page, device), c, lim = t && limits(doc, info, ref);
+      if (!t || !lim) return;
+      c = { x: t.x, y: t.y, w: clamp(t.w, lim.min[0], Math.min(lim.max[0], box.w)) };
+      lim = limits(doc, info, ref, c.w);
+      c.h = clamp(t.h, lim.min[1], Math.min(lim.max[1], box.h));
       if (c.x + c.w > box.w) c.x = box.w - c.w;
       if (c.y + c.h > box.h) c.y = box.h - c.h;
-      // grow it where it stands while that stays above the safe height, else in the first free spot (above it
-      // first), else where it stands when that is free, else it leaves
-      if (c.x === t.x && c.y === t.y && c.w === t.w && c.h === t.h) return; // nothing to fit
-      var safe = box.safe && box.safe < box.h ? { w: box.w, h: box.safe } : box;
-      if (!blocked(arr, c, safe, ref)) { t.x = c.x; t.y = c.y; t.w = c.w; t.h = c.h; return; }
-      arr.splice(arr.indexOf(t), 1);
-      free = firstFree(arr, c.w, c.h, box);
-      if (free) arr.push({ ref: ref, x: free.x, y: free.y, w: c.w, h: c.h });
-      else if (!blocked(arr, c, box, ref)) arr.push({ ref: ref, x: c.x, y: c.y, w: c.w, h: c.h });
+      if (blocked(arr, c, box, ref)) {
+        arr.splice(arr.indexOf(t), 1); // grow it where it stands, else in the first free spot, else it leaves
+        var free = firstFree(arr, c.w, c.h, box);
+        if (free) arr.push({ ref: ref, x: free.x, y: free.y, w: c.w, h: c.h });
+      } else { t.x = c.x; t.y = c.y; t.w = c.w; t.h = c.h; }
     });
   }
 
   // Every group's tile inside its limits (a Run-flow edit can make a group's limits grow).
   function refitGroups(doc, info) {
-    doc.groups.forEach(function (g) {
-      var lim = limits(doc, info, "g:" + g.id);
-      if (lim) fitRef(doc, "g:" + g.id, lim, info.grid);
-    });
+    doc.groups.forEach(function (g) { fitRef(doc, "g:" + g.id, info); });
   }
 
   // Where a new tile goes in `arr`: each of `sizes` (default, then least) in the first free spot above the
@@ -143,7 +145,7 @@
     return null;
   }
 
-  function spot(arr, lim, box) { return place(arr, [lim.def, lim.min], box); }
+  function spot(arr, lim, box) { return place(arr, [lim.def, lim.least], box); }
 
   // The landscape arrangement packed into another device's tile area `box`. The tiles keep their reading order
   // (top to bottom, left to right), their limits and 8 px of air between them; on a phone (`full`) each gets the
@@ -159,9 +161,9 @@
         var lim = limitsOf(t.ref), w, h, s, from;
         if (!lim || lim.min[0] > box.w) { if (lim) left.push(t.ref); return; }
         w = clamp(full ? lim.max[0] : t.w, lim.min[0], Math.min(lim.max[0], box.w));
-        h = clamp(t.h, lim.min[1], lim.max[1]);
+        h = clamp(t.h, limitsOf(t.ref, w).min[1], lim.max[1]);
         for (from = cursor; from >= 0 && !s; from = from > 0 ? 0 : -1) {
-          s = place(out, [[w, h], lim.min], box, from, 8);
+          s = place(out, [[w, h], lim.least], box, from, 8);
         }
         if (!s) { left.push(t.ref); return; }
         out.push({ ref: t.ref, x: s.x, y: s.y, w: s.w, h: s.h });
@@ -200,9 +202,9 @@
     if (!strip) return reflow(src, box, limitsOf, full);
     result = reflow(src.filter(function (t) { return t.ref !== STRIP; }).map(function (t) {
       return t.ref === CLOCK ? { ref: t.ref, x: t.x, y: t.y, w: t.w, h: t.h + extra } : t;
-    }), box, function (ref) {
-      var lim = limitsOf(ref);
-      return ref === CLOCK && lim ? { min: [lim.min[0], lim.min[1] + extra], max: [lim.max[0], lim.max[1] + extra], def: lim.def } : lim;
+    }), box, function (ref, w) {
+      var lim = limitsOf(ref, w);
+      return ref === CLOCK && lim ? { min: [lim.min[0], lim.min[1] + extra], max: [lim.max[0], lim.max[1] + extra], def: lim.def, least: [lim.least[0], lim.least[1] + extra] } : lim;
     }, full);
     var clock = find(result.tiles, CLOCK);
     if (clock) {
@@ -237,6 +239,7 @@
   }
 
   D.Layouts = {
+    measure: null,
     reflowWithStretches: reflowWithStretches, unit: unit, blockedMove: blockedMove, pinStretches: pinStretches, STRIP: STRIP,
     SNAP: SNAP, DEVICES: DEVICES, PAGES: PAGES, clamp: clamp, snap: snap, area: area, edges: edges, magnet: magnet,
     overlap: overlap, find: find, blocked: blocked, firstFree: firstFree, arrangement: arrangement,

@@ -133,8 +133,10 @@
 .rj-plus > .rj-btn, .rj-ask .rj-btn { white-space: nowrap; min-height: 44px; }
 .rj-list { list-style: none; margin: 4px 0 0; padding: 0; font-variant-numeric: tabular-nums; }
 .rj-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; border-bottom: 1px solid var(--line); }
-/* the 40 px target of Remove overflows the 36 px row instead of growing it */
-.rj-list li .rj-btn { margin: -2px 0; }
+/* Remove is a small plain ✕ (like the app's close buttons); its target is the row's right edge, 44 px wide and as high as the row, so it neither grows the row nor reaches the next one */
+.rj-x { align-self: stretch; flex: none; width: 44px; min-height: 0; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--ink-2); font-size: 18px; line-height: 1; }
+.rj-x:hover { background: var(--surface-2); color: var(--ink); }
+.rj-x:disabled { background: none; border: 0; color: var(--ink-2); opacity: 0.5; }
 /* the stretch heading of a group: previous, the stretches, next */
 .rj-nav { margin-bottom: 4px; }
 .rj-nav .rj-gh { margin: 0; flex: none; }

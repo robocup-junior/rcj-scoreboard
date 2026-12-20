@@ -79,14 +79,15 @@ def arrangement(page):
 
 
 def problems(page):
-    """Why the draft's arrangements would be refused by the server (an empty list when none)."""
-    return page.evaluate(
+    """Why the draft's arrangements would be refused (an empty list when none): outside the area, outside the limits
+    (a group's height measured at its width), or on another tile."""
+    found = page.evaluate(
         """() => {
         const D = window.RCJDesigner, S = D.App.state(), info = S.data.bundle.tiles, out = [];
         Object.entries(S.doc.layouts).forEach(([pg, devices]) => Object.entries(devices).forEach(([dev, arr]) => {
           const box = D.Layouts.area(info.grid, pg, dev);
           arr.forEach((t, i) => {
-            const lim = D.Layouts.limits(S.doc, info, t.ref);
+            const lim = D.Layouts.limits(S.doc, info, t.ref, t.w);
             if (t.x < 0 || t.y < 0 || t.x + t.w > box.w || t.y + t.h > box.h) out.push(pg + dev + ' outside ' + t.ref);
             if (t.w < lim.min[0] || t.w > lim.max[0] || t.h < lim.min[1] || t.h > lim.max[1]) out.push(pg + dev + ' limits ' + t.ref);
             arr.slice(i + 1).forEach(o => { if (D.Layouts.overlap(t, o)) out.push(pg + dev + ' overlap ' + t.ref + ' ' + o.ref); });
@@ -95,6 +96,7 @@ def problems(page):
         return out;
       }"""
     )
+    return found
 
 
 def scale(page):
@@ -104,10 +106,18 @@ def scale(page):
     )
 
 
-def limits(page, ref):
-    """The tile's limits {min: [w, h], max: [w, h]} in px, as the designer computes them."""
+def limits(page, ref, width=None):
+    """The tile's limits {min: [w, h], max: [w, h]} in px, as the designer computes them (a group's least height at `width`)."""
     return page.evaluate(
-        "(ref) => { const D = window.RCJDesigner, S = D.App.state(); return D.Layouts.limits(S.doc, S.data.bundle.tiles, ref); }",
+        "([ref, w]) => { const D = window.RCJDesigner, S = D.App.state(); return D.Layouts.limits(S.doc, S.data.bundle.tiles, ref, w); }",
+        [ref, width],
+    )
+
+
+def flow_height(page, ref):
+    """The height in px (on screen) of the blocks of a group tile: lower when the tile is wider, as they wrap less."""
+    return page.evaluate(
+        """(ref) => document.querySelector(`#jd-preview .rj-tile[data-ref="${ref}"] .rj-flow`).getBoundingClientRect().height""",
         ref,
     )
 
@@ -213,7 +223,7 @@ def test_a_new_tile_takes_a_smaller_size_above_the_safe_height_before_its_defaul
     placed = designer.evaluate(
         """() => {
           const L = window.RCJDesigner.Layouts, full = [{ ref: "x", x: 0, y: 0, w: 1016, h: 540 }];
-          const lim = { def: [328, 184], min: [248, 120] };
+          const lim = { def: [328, 184], min: [248, 120], least: [248, 120] };
           return [L.spot(full, lim, { w: 1016, h: 760, safe: 704 }), L.spot(full, lim, { w: 1016, h: 760 })];
         }"""
     )
@@ -326,6 +336,42 @@ def test_an_edge_near_another_tiles_edge_shows_a_guide_and_snaps_to_it(designer)
     start = "x" if found["axis"] == "x" else "y"
     arr = arrangement(page)[found["ref"]]
     assert arr["xywh".index(start)] + arr["xywh".index(key)] == found["edge"]
+    assert problems(page) == []
+
+
+GROUP = "g:sc_stretch"
+
+
+def test_a_group_can_be_shorter_when_it_is_wider_and_narrowing_it_raises_its_height(designer):
+    page = designer
+    x, _, _, _ = arrangement(page)[GROUP]
+    widest = 1016 - x  # the room right of the tile
+    wide_min, narrow_min = limits(page, GROUP, widest)["min"][1], limits(page, GROUP, 248)["min"][1]
+    assert wide_min < narrow_min  # its blocks sit side by side when it is wide
+    tile(page, GROUP).click()
+    page.locator('#jd-insp [data-f="w"]').fill(str(widest))
+    page.locator('#jd-insp [data-f="w"]').press("Tab")
+    settled(page, GROUP, w=widest)
+    page.locator('#jd-insp [data-f="h"]').fill(str(wide_min))
+    page.locator('#jd-insp [data-f="h"]').press("Tab")
+    settled(page, GROUP, h=wide_min)  # accepted at this width
+    page.locator('#jd-insp [data-f="w"]').fill("248")
+    page.locator('#jd-insp [data-f="w"]').press("Tab")
+    settled(page, GROUP, w=248, h=narrow_min)  # narrower: taller, as the blocks need
+    assert problems(page) == []
+
+
+def test_a_group_reflows_its_blocks_while_it_is_resized_before_the_mouse_is_released(designer):
+    page = designer
+    _, _, w, _ = arrangement(page)[GROUP]
+    k = scale(page)
+    px, py = grab(page, tile(page, GROUP).locator("[data-rh]"))
+    page.mouse.move(px - (w - 248) * k, py, steps=6)  # narrow, not released
+    narrow = flow_height(page, GROUP)
+    page.mouse.move(px + 8 * k, py, steps=6)  # wide
+    wide = flow_height(page, GROUP)
+    page.mouse.up()
+    assert wide < narrow  # the blocks wrapped less in the wider tile, before the release
     assert problems(page) == []
 
 

@@ -113,7 +113,7 @@
       var ref = s.id, kind = ref[0], fixedInfo = kind === "f" ? info().fixed[ref.slice(2)] : null;
       body = D.Inspector.html({
         name: nameOf(ref), why: fixedInfo ? fixedInfo.why : "", locked: kind === "f", kind: kind, item: kind === "f" ? null : item(ref),
-        template: el.closest("[data-jd]").dataset.template, tile: t, lim: api.limits(ref), area: box(),
+        template: el.closest("[data-jd]").dataset.template, tile: t, lim: api.limits(ref, t.w), area: box(),
         pageName: PAGES[page], deviceName: DEVICES[device], error: error,
         library: api.library(),
         clock: !api.library() && /^f:(st|sc)_clock$/.test(ref) ? { inputs: api.data().time_inputs || [], current: ((api.doc().clock || {}).link || {}).input || "" } : null,
@@ -278,9 +278,18 @@
       return tileName(ref) + " can be " + lim.min[0] + " to " + lim.max[0] + " px wide and " + lim.min[1] + " to " + lim.max[1] + " px tall.";
     }
 
+    // The tile's element in the preview (what the renderer drew), to re-flow its blocks while its size changes.
+    function tileEl(ref) { return preview.querySelector('.rj-grid > .rj-tile[data-ref="' + CSS.escape(ref) + '"]'); }
+
+    // Draw tile `ref` at rectangle `c` now (a group's blocks re-flow at once), before the change is committed.
+    function live(ref, c) {
+      var n = tileEl(ref);
+      if (n) { n.style.left = c.x + "px"; n.style.top = c.y + "px"; n.style.width = c.w + "px"; n.style.height = c.h + "px"; }
+    }
+
     // Try a new rectangle for the tile `ref`; true when it was applied.
     function setRect(ref, c, label) {
-      var a = arr(), t = a && L.find(a, ref), lim = api.limits(ref);
+      var a = arr(), t = a && L.find(a, ref), lim = api.limits(ref, c.w);
       if (!t || readonly()) { if (readonly()) refuse("This tournament is archived: nothing can be changed."); return false; }
       if (c.w < lim.min[0] || c.w > lim.max[0] || c.h < lim.min[1] || c.h > lim.max[1]) { refuse(limitText(ref, lim)); return false; }
       if (c.x < 0 || c.y < 0 || c.x + c.w > box().w || c.y + c.h > box().h) { refuse("That is outside the tile area."); return false; }
@@ -288,12 +297,14 @@
       if (L.blockedMove(a, ref, c, box())) { refuse("Another tile is in the way. Nothing changed."); return false; }
       error = "";
       pendingFocus = ref;
+      live(ref, c);
       return api.commit(label + " " + nameOf(ref), function () { var arr2 = arr(), t2 = L.find(arr2, ref); t2.x = c.x; t2.y = c.y; t2.w = c.w; t2.h = c.h; L.pinStretches(arr2); });
     }
 
     function nudge(ref, dx, dy, resize) {
       var t = L.find(arr(), ref), c = { x: t.x, y: t.y, w: t.w, h: t.h };
-      if (resize) { c.w += dx * SNAP; c.h += dy * SNAP; } else { c.x += dx * SNAP; c.y += dy * SNAP; }
+      // narrowing a group raises its height as needed
+      if (resize) { c.w += dx * SNAP; c.h = Math.max(c.h + dy * SNAP, ref[0] === "g" && dx ? api.limits(ref, c.w).min[1] : 0); } else { c.x += dx * SNAP; c.y += dy * SNAP; }
       if (setRect(ref, c, resize ? "Resize" : "Move")) api.say(tileName(ref) + ", " + c.x + " px from the left, " + c.y + " px from the top, " + c.w + " by " + c.h + " px.");
     }
 
@@ -330,7 +341,7 @@
     function dropRect(a, lim, at) {
       var b = box(), x = L.snap(at.x), y = L.snap(at.y), c = { x: clamp(x, 0, b.w - lim.def[0]), y: clamp(y, 0, b.h - lim.def[1]), w: lim.def[0], h: lim.def[1] };
       if (!L.blocked(a, c, b)) return c;
-      c = { x: clamp(x, 0, b.w - lim.min[0]), y: clamp(y, 0, b.h - lim.min[1]), w: lim.min[0], h: lim.min[1] };
+      c = { x: clamp(x, 0, b.w - lim.least[0]), y: clamp(y, 0, b.h - lim.least[1]), w: lim.least[0], h: lim.least[1] };
       if (!L.blocked(a, c, b)) return c;
       c.bad = true;
       return c;
@@ -339,7 +350,7 @@
     function copyFromLand() {
       var land = L.arrangement(api.doc(), page, "land");
       if (readonly() || device === "land" || !land) return;
-      var result = L.reflowWithStretches(land, box(), function (ref) { return api.limits(ref); }, device === "phone");
+      var result = L.reflowWithStretches(land, box(), function (ref, w) { return api.limits(ref, w); }, device === "phone");
       api.commit("Copy " + PAGES[page] + " from tablet landscape to " + DEVICES[device].toLowerCase(), function () { api.doc().layouts[page][device] = result.tiles; });
       error = "";
       api.say("Copied the tablet landscape arrangement into " + DEVICES[device] + "." + (result.left.length ? " No room for " + result.left.map(nameOf).join(", ") + "." : ""));
@@ -364,13 +375,14 @@
       if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 4) return;
       drag.moved = true;
       lines(true);
-      var o = drag.o, lim = api.limits(drag.ref), b = box(), free = e.altKey, c, mx, my;
+      var o = drag.o, lim = api.limits(drag.ref, o.w), b = box(), free = e.altKey, c, mx, my;
       var dx = Math.round((e.clientX - drag.sx) / drag.g.scale), dy = Math.round((e.clientY - drag.sy) / drag.g.scale), at = free ? Math.round : L.snap;
       if (drag.rh) {
         c = { x: o.x, y: o.y, w: o.w + dx, h: o.h + dy };
         mx = free ? { a: o.x, len: c.w } : L.magnet(o.x, c.w, drag.edges.x, true, TOL);
         my = free ? { a: o.y, len: c.h } : L.magnet(o.y, c.h, drag.edges.y, true, TOL);
         c.w = clamp(mx.guide != null ? mx.len : at(c.w), lim.min[0], Math.min(lim.max[0], b.w - o.x));
+        lim = api.limits(drag.ref, c.w); // a group's least height goes with its width
         c.h = clamp(my.guide != null ? my.len : at(c.h), lim.min[1], Math.min(lim.max[1], b.h - o.y));
       } else {
         c = { x: o.x + dx, y: o.y + dy, w: o.w, h: o.h };
@@ -383,6 +395,7 @@
       drag.cand = c;
       drag.bad = L.blockedMove(arr(), drag.ref, c, b);
       drag.el.style.cssText = place(c);
+      live(drag.ref, c);
       drag.el.classList.add("drag");
       drag.el.classList.toggle("bad", drag.bad);
     }
@@ -398,6 +411,7 @@
         setRect(d.ref, d.cand, d.rh ? "Resize" : "Move");
       } else {
         d.el.style.cssText = place(o);
+        live(d.ref, o);
         if (d.moved && d.bad) refuse("That spot is taken. The tile went back. Nothing changed.");
       }
       if (deferred) { deferred = false; render(); }
@@ -592,6 +606,7 @@
         if (!t) return;
         c = Object.assign({ x: t.x, y: t.y, w: t.w, h: t.h }, patch);
         c.w = clamp(c.w, lim.min[0], Math.min(lim.max[0], box().w));
+        lim = api.limits(s.id, c.w);
         c.h = clamp(c.h, lim.min[1], Math.min(lim.max[1], box().h));
         c.x = clamp(c.x, 0, box().w - c.w);
         c.y = clamp(c.y, 0, box().h - c.h);
