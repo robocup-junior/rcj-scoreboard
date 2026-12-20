@@ -3,6 +3,8 @@ Everyone that checks volunteers in and hands out food vouchers, the tournament's
 points, the caterer's counts, and the site's default points (site admins). The rules are in
 ``core.people.onsite``."""
 
+from functools import cached_property
+
 from django.contrib import messages
 from django.db.models import Count
 from django.shortcuts import redirect
@@ -18,6 +20,7 @@ from core.people.onsite import (
     OnsiteRefused,
     catering_counts,
     check_in,
+    delete_point,
     desk_rows,
     give_voucher,
     load_bundled,
@@ -27,7 +30,6 @@ from core.people.onsite import (
     pick_day,
     points_of_day,
     registration_desk,
-    site_points,
     take_voucher_back,
     undo_check_in,
 )
@@ -117,7 +119,6 @@ def onsite_context(view) -> dict:
     ]
     show_texts = {key: label for key, (label, _) in SHOW.items()}
     leagues = tournament.leagues.order_by("order", "abbrev")
-    offer = no_show_offered(tournament)
     bar = filter_bar_context(
         spec,
         state,
@@ -146,9 +147,36 @@ def onsite_context(view) -> dict:
             for i, point in enumerate(points)
         ],
         "vouchers": sum(row.voucher is not None for row in rows),
-        "no_show_offered": offer,
-        "no_show_ids": no_show_ids(shown) if offer else set(),
+        "no_show_offered": no_show_offered(tournament),
+        "no_show_ids": no_show_ids(tournament, shown),
     }
+
+
+class PeopleLayoutMixin:
+    """Everyone's layouts (table, grid, On site) for a view with ``is_host`` and ``sport``. The
+    On site layout is for organizers on the whole tournament, not on one sport's page."""
+
+    @cached_property
+    def onsite_offered(self) -> bool:
+        return self.is_host and not self.sport
+
+    @cached_property
+    def layout(self) -> str:
+        view = self.request.GET.get("view")
+        if view == "onsite" and self.onsite_offered:
+            return "onsite"
+        return "grid" if view == "grid" else "table"
+
+    def layout_queries(self) -> dict[str, str]:
+        """The current query under each layout, so switching keeps what was filtered."""
+        queries = {}
+        for layout in ("table", "grid", "onsite"):
+            params = self.request.GET.copy()
+            params.pop("view", None)
+            if layout != "table":
+                params["view"] = layout
+            queries[layout] = params.urlencode()
+        return queries
 
 
 class _OnsiteMixin(CapabilityRequiredMixin):
@@ -180,9 +208,7 @@ class OnsiteDeskView(TournamentLockedPostMixin, _OnsiteMixin, View):
         person = tournament.people.filter(
             status=Person.Status.APPROVED, pk=_int(post.get("person"))
         ).first()
-        point = None
-        if tournament.checkin_enabled:
-            point = tournament.checkin_points.filter(pk=_int(post.get("point"))).first()
+        point = tournament.checkin_points.filter(pk=_int(post.get("point"))).first()
         day = pick_day(tournament, post.get("day"))
         back = redirect(safe_next_url(request) or onsite_url(tournament.slug))
         if person is None:
@@ -190,9 +216,7 @@ class OnsiteDeskView(TournamentLockedPostMixin, _OnsiteMixin, View):
             return back
         name = person.full_name
         try:
-            if action in ("checkin", "undo_checkin") and point is None:
-                messages.error(request, "Pick a check-in point first.")
-            elif action == "checkin":
+            if action == "checkin":
                 warning = check_in(point, person, day, request.user)
                 if warning:
                     messages.warning(request, warning)
@@ -201,8 +225,6 @@ class OnsiteDeskView(TournamentLockedPostMixin, _OnsiteMixin, View):
             elif action == "undo_checkin":
                 if undo_check_in(point, person, day):
                     messages.success(request, f"Took back the check-in of {name} at {point.name}.")
-            elif action in ("voucher", "undo_voucher") and not tournament.vouchers_enabled:
-                messages.error(request, "Food vouchers are off for this tournament.")
             elif action == "voucher":
                 give_voucher(person, day, request.user)
                 messages.success(request, f"{name} got the voucher of {day_label(day)}.")
@@ -221,7 +243,6 @@ class _PointsEditor:
     (``points_tournament``) or the site's (``None``)."""
 
     points_tournament = None
-    done = ""
 
     def point_list(self):
         return CheckinPoint.objects.filter(tournament=self.points_tournament)
@@ -242,13 +263,11 @@ class _PointsEditor:
         point = points.filter(pk=_int(request.POST.get("point"))).first()
         options = {"points": points, "tournament": self.points_tournament}
         if action == "delete" and point is not None:
-            if used := point.checkins.count():
-                messages.error(
-                    request,
-                    f"{point.name} has {used} check-in{'s' if used != 1 else ''}, so it stays.",
-                )
+            try:
+                delete_point(point)
+            except OnsiteRefused as exc:
+                messages.error(request, str(exc))
             else:
-                point.delete()
                 messages.success(request, f"Deleted the point {point.name}.")
         elif action == "add":
             blank = CheckinPoint(tournament=self.points_tournament, position=next_position(points))
@@ -256,24 +275,13 @@ class _PointsEditor:
             self._save(request, form, "Added")
         elif action == "save" and point is not None:
             form = CheckinPointForm(request.POST, instance=point, prefix=f"p{point.pk}", **options)
-            if (
-                form.is_valid()
-                and form.changed_data
-                and point.checkins.exists()
-                and ({"daily", "day"} & set(form.changed_data))
-            ):
-                messages.error(
-                    request,
-                    f"{point.name} has check-ins, so it keeps its days. Add a new point instead.",
-                )
-            else:
-                self._save(request, form, "Saved")
+            self._save(request, form, "Saved")
         elif action == "load" and self.points_tournament is None:
             added = load_bundled()
             messages.success(request, f"Added {added} default point{'s' if added != 1 else ''}.")
         else:
             messages.error(request, "Nothing to change.")
-        return redirect(self.done)
+        return redirect(request.path)
 
     @staticmethod
     def _save(request, form, verb):
@@ -289,10 +297,6 @@ class OnsitePointsView(TournamentLockedPostMixin, _OnsiteMixin, _PointsEditor, T
     deleted, nor moved to other days."""
 
     template_name = "people/onsite_points.html"
-
-    def setup(self, request, *args, **kwargs):
-        super().setup(request, *args, **kwargs)
-        self.done = request.path
 
     @property
     def points_tournament(self):
@@ -327,15 +331,9 @@ class SiteCheckinPointsView(SiteAdminRequiredMixin, _PointsEditor, TemplateView)
 
     template_name = "people/checkin_points_site.html"
 
-    def setup(self, request, *args, **kwargs):
-        super().setup(request, *args, **kwargs)
-        self.done = request.path
-
     def get_context_data(self, **kwargs):
         rows, new = self.point_forms()
-        return super().get_context_data(
-            rows=rows, new_form=new, empty=not site_points().exists(), **kwargs
-        )
+        return super().get_context_data(rows=rows, new_form=new, empty=not rows, **kwargs)
 
     def post(self, request, *args, **kwargs):
         return self.edit_points(request)

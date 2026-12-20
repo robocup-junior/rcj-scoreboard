@@ -392,7 +392,9 @@ def _tournament_context(user, slug, is_region_admin, request, match):
             slot_manager=people_source == Tournament.PeopleSource.SLOT_MANAGER,
             junior_exec=ApprovalGroup.Kind.JUNIOR_EXECS in seats,
             on_site=any(on_site),
-            on_site_view=request.GET.get("view") == "onsite",
+            # Everyone shows Table for ?view=onsite on a sport's page (core.views.onsite).
+            on_site_view=request.GET.get("view") == "onsite"
+            and request.GET.get("sport") not in League.Type.values,
             registration=bool(seats),
             accommodation=bool(accommodation) and bool(seats or group_sides(user, tournament_id)),
         ),

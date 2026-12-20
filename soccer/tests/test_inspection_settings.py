@@ -241,7 +241,8 @@ class TestRemovingAPoint:
         page = response.content.decode()
         assert response.status_code == 200
         assert (
-            "has 1 inspection recorded. Removing the inspection point keeps it as recorded" in page
+            f"This will disable {point.name} ({league.abbrev}). Are you sure? Its 1 recorded "
+            "inspection stays as recorded" in page
         )
         assert ">Remove inspection point</button>" in page
         assert "witch" not in page.replace("Switched off (not checked)", "")
