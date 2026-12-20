@@ -97,6 +97,21 @@ def test_take_photo_opens_the_camera_and_highlights_the_saved_photo(host_page, c
     assert Photo.objects.count() == 1
 
 
+# clause: IN-109
+def test_with_reduced_motion_the_highlight_still_goes(host_page, context, robot_url, tmp_path):
+    host_page.emulate_media(reduced_motion="reduce")
+    _open(host_page, context, robot_url)
+    assert host_page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches")
+    _upload_photo(host_page, tmp_path)
+    link = host_page.locator("[data-photo-newest] a.just-saved")
+    # Played out (or run to its end now): no outline is left behind.
+    shadow = link.evaluate(
+        "el => { el.getAnimations().forEach((a) => a.finish());"
+        " return getComputedStyle(el).boxShadow; }"
+    )
+    assert shadow == "none"
+
+
 # clause: IN-102
 def test_take_photo_falls_back_to_the_capture_input_when_no_camera_opens(
     host_page, context, robot_url, tmp_path

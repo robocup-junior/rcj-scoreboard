@@ -82,12 +82,12 @@
         <p style="margin:4px 0 0">{{ inspection.notes }}</p>
       </div>
     {% endif %}
-    {% if inspection.photos.all %}
+    {% if photos %}
       <div class="mb-3">
         <div class="mre-toolbar-label">Photos</div>
         <ul class="photo-list photo-list-flush">
-          {% for photo in inspection.photos.all %}
-            <li class="photo-item"><a href="{% url 'inspection:photo_image' slug=tournament.slug team_pk=team.pk photo_pk=photo.pk %}" target="_blank" rel="noopener"><img src="{% url 'inspection:photo_image' slug=tournament.slug team_pk=team.pk photo_pk=photo.pk %}?variant=thumb" alt="Photo of {{ words }}" class="photo-thumb"></a></li>
+          {% for photo in photos %}
+            <li class="photo-item"><a href="{% url 'inspection:photo_image' slug=tournament.slug team_pk=team.pk photo_pk=photo.pk %}" target="_blank" rel="noopener" class="photo-link"><img src="{% url 'inspection:photo_image' slug=tournament.slug team_pk=team.pk photo_pk=photo.pk %}?variant=thumb" alt="Photo {{ photo.number }} of {{ words }}" class="photo-thumb"><span class="photo-num" data-photo-number>{{ photo.number }}</span></a></li>
           {% endfor %}
         </ul>
       </div>

@@ -5,9 +5,12 @@ import io
 import os
 import pathlib
 import re
+import threading
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
+from django.test import Client
 from django.urls import reverse
 from PIL import Image
 
@@ -26,6 +29,7 @@ from inspection.tests.factories import (
     pixels_equal,
     png,
     robot_url,
+    staff_client,
 )
 from inspection.tests.factories import upload as make_upload
 
@@ -187,6 +191,16 @@ class TestUploadAndServe:
         page = inspector_client.get(robot_url(team)).content.decode()
         assert sorted(re.findall(r"data-photo-number>(\d+)<", page)) == ["1", "2", "3"]
 
+    # clause: IN-109
+    def test_the_record_page_numbers_its_photos_as_the_team_page_does(self, inspector_client, team):
+        robot = RobotFactory(team=team, number=1)
+        PhotoFactory(robot=robot)  # photo 1: of no record
+        inspection = InspectionFactory(robot=robot)
+        PhotoFactory(robot=robot, inspection=inspection)
+        PhotoFactory(robot=robot, inspection=inspection)
+        page = inspector_client.get(robot_url(team, inspection=inspection.pk)).content.decode()
+        assert sorted(re.findall(r"data-photo-number>(\d+)<", page)) == ["2", "3"]
+
     def test_uploads_add_and_never_replace(
         self, inspector_client, team, django_capture_on_commit_callbacks
     ):
@@ -321,6 +335,51 @@ class TestUploadAndServe:
         assert resp.redirect_chain[-1][0] == robot_url(team)
         assert "Photo deleted." in resp.content.decode()
         assert not Photo.objects.exists()
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores select_for_update.")
+def test_two_uploads_at_once_never_name_the_same_number(tournament, team, monkeypatch):
+    """The first upload stops after taking its upload time, before its row is in (a moment
+    long in the test), and the second runs meanwhile. Each message still names a number of
+    its own."""
+    RobotFactory(team=team, number=1)
+    created_at = Photo._meta.get_field("created_at")
+    stamp, reached, release = created_at.pre_save, threading.Event(), threading.Event()
+    messages = []
+
+    def paused_stamp(photo, add):
+        if threading.current_thread() is not first:
+            return stamp(photo, add)
+        if reached.is_set():  # Django asks again for the insert: keep the first time
+            return photo.created_at
+        value = stamp(photo, add)
+        reached.set()
+        release.wait(timeout=30)
+        return value
+
+    def upload():
+        client = staff_client(Client(), tournament, "soccer.inspector")
+        try:
+            response = client.post(
+                _url(team, "photo_upload"),
+                {"image": png(), "robot": 1},
+                headers={"X-Requested-With": "fetch"},
+            )
+            messages.append(response.json()["message"])
+        finally:
+            connection.close()
+
+    monkeypatch.setattr(created_at, "pre_save", paused_stamp)
+    first, second = threading.Thread(target=upload), threading.Thread(target=upload)
+    first.start()
+    assert reached.wait(timeout=30)
+    second.start()
+    second.join(timeout=2)  # done by now, unless it waits for the first
+    release.set()
+    first.join(timeout=30)
+    second.join(timeout=30)
+    assert sorted(messages) == ["Photo 1 saved.", "Photo 2 saved."]
 
 
 class TestStorageCleanup:

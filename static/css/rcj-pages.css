@@ -346,7 +346,9 @@
   0%, 40% { box-shadow: 0 0 0 3px rgba(26, 140, 70, 0.75); background-color: rgba(26, 140, 70, 0.12); }
   100% { box-shadow: 0 0 0 3px rgba(26, 140, 70, 0); background-color: transparent; }
 }
-@media (prefers-reduced-motion: reduce) { .just-saved { animation: none; box-shadow: 0 0 0 3px rgba(26, 140, 70, 0.75); } }
+/* Reduced motion: the outline holds without fading and goes when the 3 s are up. */
+@keyframes just-saved-hold { from, to { box-shadow: 0 0 0 3px rgba(26, 140, 70, 0.75); } }
+@media (prefers-reduced-motion: reduce) { .just-saved { animation: just-saved-hold 3s step-end 1; } }
 
 /* Row actions */
 .row-actions { display: inline-flex; gap: 6px; align-items: center; justify-content: flex-end; }

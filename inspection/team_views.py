@@ -126,6 +126,15 @@ def photo_number(photo) -> int:
     ).count()
 
 
+def numbered(photos, robot):
+    """``photos`` (of ``robot``), each with its ``number`` as ``slot_blocks`` gives it."""
+    order = robot.photos.order_by("created_at", "pk").values_list("pk", flat=True)
+    numbers = {pk: index for index, pk in enumerate(order, start=1)}
+    for photo in photos:
+        photo.number = numbers[photo.pk]
+    return photos
+
+
 class _TeamMixin(CapabilityRequiredMixin):
     """Resolve the URL's team and gate on ``inspection.record`` in the team's league, so an
     inspector of one sport is refused (403) the teams of another."""
@@ -443,6 +452,7 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
             robot=robot,
             words=self.robot_words(robot),
             entry=entry,
+            photos=numbered(list(inspection.photos.all()), robot),
             compare_choices=choices,
             back_url=team_url(self.tournament.slug, self.team, robot.number),
             record_url=team_url(
@@ -683,8 +693,12 @@ class PhotoUploadView(_TeamMixin, View):
             photo.slot = Photo.SLOT_OTHER  # the team photo has no slots
             photo.team = self.team
         photo.thumbnail.save(form.thumbnail.name, form.thumbnail, save=False)
-        photo.save()
-        number = photo_number(photo) if robot is not None else None
+        with transaction.atomic():
+            # Uploads for one robot take turns, so two at once never count the same number.
+            if robot is not None:
+                Robot.objects.select_for_update().filter(pk=robot.pk).first()
+            photo.save()
+            number = photo_number(photo) if robot is not None else None
         if robot is None:
             saved = "Team photo saved"
         elif is_other:
