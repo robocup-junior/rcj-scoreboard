@@ -10,6 +10,8 @@ import zoneinfo
 import pytest
 from django.urls import reverse
 
+from core.forms.join import VolunteerForm as JoinForm
+from core.models import JoinLink
 from core.people import onsite
 from core.people.models import Person
 from core.people.onsite import (
@@ -26,6 +28,7 @@ from core.setup.copy_tournament import copy_setup
 from core.tests.factories import PersonFactory, TournamentFactory
 from core.tests.person_page_helpers import opened_page, person_url, post_person_page
 from core.tests.retract_helpers import make_volunteer, signed_in
+from core.tests.volunteer_form_helpers import TICK
 from tests.helpers import make_caller, shown_rules
 
 pytestmark = pytest.mark.django_db
@@ -165,6 +168,49 @@ def test_on_site_is_a_layout_of_everyone_with_a_column_per_point(tour, volunteer
     assert [row.person for row in picked.context["rows"]] == [other]
 
 
+def test_on_site_is_not_offered_on_a_sports_page(tour, host):
+    shown = host.get(_everyone(tour), {"view": "onsite", "sport": "soccer"})
+
+    assert shown.context["layout"] == "table" and not shown.context["onsite_offered"]
+    active = {item["label"]: item["active"] for item in shown.context["nav_people"]}
+    assert active["Everyone"] and not active["On site"]
+
+
+def test_a_point_with_check_ins_stays_and_keeps_its_days(tour, volunteer, host):
+    point = CheckinPoint.objects.create(tournament=tour, name="Arrival")
+    Checkin.objects.create(point=point, person=volunteer, day=tour.start_date)
+    url = reverse("tournament:onsite_points", kwargs={"slug": tour.slug})
+
+    def post(**data):
+        return host.post(url, data, follow=True).content.decode()
+
+    assert "has 1 check-in, so it stays" in post(action="delete", point=point.pk)
+    prefix = f"p{point.pk}"
+    moved = post(
+        action="save", point=point.pk, **{f"{prefix}-name": "Arrival", f"{prefix}-daily": "on"}
+    )
+    assert "keeps its days" in moved
+    assert "Saved the point Gate" in post(
+        action="save", point=point.pk, **{f"{prefix}-name": "Gate"}
+    )
+    point.refresh_from_db()
+    assert (point.name, point.daily) == ("Gate", False)
+
+
+def test_the_desk_refuses_vouchers_while_off_and_points_while_check_in_is_off(
+    tour, volunteer, host
+):
+    point = CheckinPoint.objects.create(tournament=tour, name="Arrival")
+    posted = {"person": volunteer.pk, "point": point.pk}
+    tour.vouchers_enabled = tour.checkin_enabled = False
+    tour.save()
+
+    assert "Food vouchers are off" in _desk(host, tour, action="voucher", **posted)
+    assert "Food vouchers are off" in _desk(host, tour, action="undo_voucher", **posted)
+    assert "Pick a check-in point first" in _desk(host, tour, action="checkin", **posted)
+    assert not Checkin.objects.exists()
+
+
 def test_a_day_without_points_lists_volunteers_and_filter_links_keep_the_day(tour, volunteer, host):
     tour.vouchers_enabled = False
     tour.save()
@@ -192,7 +238,7 @@ def test_who_never_arrived_is_offered_as_no_show_from_the_second_day(
     def offered(day):
         now = datetime.datetime.combine(day, datetime.time(12), tzinfo=tz)
         rows = desk_rows(tour, [point], day, desk=point)
-        return onsite.no_show_ids(rows) if onsite.no_show_offered(tour, now) else set()
+        return onsite.no_show_ids(tour, rows, now)
 
     assert offered(_day(tour, 0)) == set()
     with django_assert_max_num_queries(7):
@@ -210,6 +256,27 @@ def test_people_delete_refuses_someone_checked_in(tour, host):
 
     assert "was checked in on site, so they cannot be deleted" in response.content.decode()
     assert Checkin.objects.filter(person=added).exists()
+
+
+def test_an_older_join_form_does_not_supply_new_detail_fields(tour):
+    tour.tshirts_enabled = True
+    form = JoinForm(
+        {**TICK, "first_name": "G", "last_name": "H"},
+        tournament=tour,
+        join_link=JoinLink.create_for(tour),
+    )
+    assert form.is_valid(), form.errors
+    assert {"dietary", "dietary_note", "tshirt_size"}.isdisjoint(form.details())
+
+
+def test_a_check_in_outside_the_stated_hours_is_warned_about(tour, volunteer):
+    tz = zoneinfo.ZoneInfo(tour.timezone)
+
+    def at(hour):
+        return datetime.datetime.combine(tour.start_date, datetime.time(hour), tzinfo=tz)
+
+    assert onsite.outside_stated(volunteer, tour.start_date, at(10)) == ""
+    assert onsite.outside_stated(volunteer, tour.start_date, at(12)) == onsite.HOURS_OUTSIDE
 
 
 def test_a_default_another_request_added_meanwhile_is_skipped(monkeypatch):

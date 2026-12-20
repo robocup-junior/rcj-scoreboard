@@ -375,7 +375,9 @@ def _tournament_context(user, slug, is_region_admin, request, match):
             and not opens_roles_page(snapshot)
             and is_junior_exec(user, tournament_id),
             on_site=any(on_site),
-            on_site_view=request.GET.get("view") == "onsite",
+            # Everyone shows Table for ?view=onsite on a sport's page (core.views.onsite).
+            on_site_view=request.GET.get("view") == "onsite"
+            and request.GET.get("sport") not in League.Type.values,
         ),
         "nav_application_count": application_count,
         # Sport-wide: a committee member has the results desk before the first soccer league
