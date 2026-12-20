@@ -480,7 +480,18 @@ def add_role_picks(user, tournament, people, kinds) -> list[Person]:
 
 
 #: The application fields a volunteer fills in besides names and wishes, stored as sent.
-DETAILS = ("gender", "age", "english_proficiency", "tshirt_size", "languages", "application_note")
+DETAILS = (
+    "gender",
+    "age",
+    "english_proficiency",
+    "tshirt_size",
+    "languages",
+    "dietary",
+    "dietary_note",
+    "registration_support",
+    "symposium_attending",
+    "application_note",
+)
 
 
 def applications_closed(tournament, now=None) -> bool:
@@ -573,7 +584,9 @@ def record_application(
         person.add_wishes(picks)
         person.add_referee_wishes(leagues, offer=offer)
         for name, value in details.items():
-            if value not in (None, "", []):
+            # A dietary section the form sent empty clears the answers; one it left out is not in
+            # ``details`` at all, so they stay.
+            if value not in (None, "", []) or name in ("dietary", "dietary_note"):
                 setattr(person, name, value)
         if referee_answers:
             person.referee_answers = referee_answers

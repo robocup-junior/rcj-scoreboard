@@ -7,11 +7,13 @@ from django.db.models import Case, F, IntegerField, When
 from core.concurrency import ModelForm, TokenFormMixin, posted_token_matches, snapshot_token
 from core.forms.availability import DAYS_FIELD, AvailabilityFieldsMixin
 from core.forms.consent import BOX_FIELDS, NOTICE_FIELD, ConsentFieldsMixin
+from core.forms.dietary import dietary_fields, dietary_section_present
 from core.forms.qualification_fields import QualificationFieldsMixin, initial_values
 from core.forms.referee_card import CARD_FIELDS, RefereeCardMixin
 from core.models import Tournament
 from core.people.applications import DETAILS, applicant_person
 from core.people.models import Person, Role
+from core.people.registration import offered as registration_offered
 from core.roles import ROLES, SPORTS_ORDERED, Sport
 from core.web.widgets import PickList, RankedChoiceField, RankedPicker
 from documents.review_offers import (
@@ -53,6 +55,25 @@ def wish_label(role) -> str:
     if name.casefold().startswith(sport.casefold()):
         name = name[len(sport) :].lstrip(": ").strip() or name
     return f"{sport}: {name[:1].upper()}{name[1:]}"
+
+
+#: The two questions of an international tournament (Shape 7), in the card "RoboCup registration".
+REGISTRATION_FIELDS = ("registration_support", "symposium_attending")
+
+
+def registration_fields() -> dict:
+    """The volunteer's questions about their RoboCup registration in Cvent and the symposium."""
+    box = {"widget": forms.CheckboxInput(attrs={"class": "form-check-input"})}
+    return {
+        "registration_support": Person._meta.get_field("registration_support").formfield(
+            label="Do you need help with your RoboCup registration?",
+            help_text="Free registration may be available for accepted volunteers.",
+            **box,
+        ),
+        "symposium_attending": Person._meta.get_field("symposium_attending").formfield(
+            label="Will you attend the RoboCup Symposium?", help_text="", **box
+        ),
+    }
 
 
 def _sport_rank():
@@ -196,13 +217,21 @@ class VolunteerForm(
         "english_proficiency",
         "tshirt_size",
         "languages",
+        "dietary",
+        "dietary_note",
         "wish_roles",
     )
 
     def __init__(self, *args, tournament, join_link=None, person=None, **kwargs):
         super().__init__(*args, **kwargs)
-        if not tournament.tshirts_enabled:
-            del self.fields["tshirt_size"]  # the tournament gives no T-shirt: nothing to ask
+        if not tournament.tshirts_enabled or (
+            self.is_bound and self.add_prefix("tshirt_size") not in self.data
+        ):
+            del self.fields["tshirt_size"]
+        if tournament.asks_dietary and dietary_section_present(self):
+            self.fields.update(dietary_fields(own=True))
+        if registration_offered(tournament):
+            self.fields.update(registration_fields())
         roles = wish_choices(tournament)
         # By sport, then league and name, so each sport's roles sit together. A link that already
         # signs referees up has no use for the referee wish.
@@ -246,6 +275,7 @@ class VolunteerForm(
                 *(name for name in self.fields if name in self.review_names),
                 DAYS_FIELD,
                 *(name for name in self.fields if name in self.availability_names),
+                *REGISTRATION_FIELDS,
                 "application_note",
                 NOTICE_FIELD,
                 *BOX_FIELDS,
