@@ -1,0 +1,2 @@
+            contacts = purge_unconsented_messaging(tournament, actor)
+            purged = Purged(contacts, *blank_unretained_people(tournament, actor))

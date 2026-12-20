@@ -1,0 +1,145 @@
+{
+ "file": "core/views/tournament.py",
+ "fn": "TournamentArchiveView.get_context_data",
+ "rule3": "fn",
+ "fallbacks": [],
+ "ruleMisses": [
+  "base s1: hides what changed inside a line: show purge_count and contacts_to_purge; drafts_to_delete and tournament; proofs_to_delete and tournament (the old value, in place, e.g. as the argument it is)",
+  "head s1: hides what changed inside a line: show kept and contacts; kept and people (the new value, in place, e.g. as the argument it is)"
+ ],
+ "added": [
+  50,
+  70,
+  71,
+  72,
+  73,
+  74,
+  75,
+  695,
+  696,
+  697,
+  698,
+  699,
+  700,
+  708,
+  709,
+  710,
+  711,
+  714,
+  717,
+  718,
+  719,
+  720,
+  721,
+  722,
+  723,
+  724,
+  725,
+  726,
+  727,
+  728,
+  729,
+  730,
+  731,
+  732,
+  733,
+  734,
+  735,
+  736,
+  737,
+  738,
+  739,
+  740
+ ],
+ "deleted": [
+  37,
+  39,
+  48,
+  72,
+  692,
+  693,
+  694,
+  695,
+  703,
+  704,
+  705,
+  706,
+  707,
+  708,
+  711
+ ],
+ "hunks": [
+  {
+   "os": 37,
+   "oc": 1,
+   "ns": 36,
+   "nc": 0
+  },
+  {
+   "os": 39,
+   "oc": 1,
+   "ns": 37,
+   "nc": 0
+  },
+  {
+   "os": 48,
+   "oc": 1,
+   "ns": 45,
+   "nc": 0
+  },
+  {
+   "os": 52,
+   "oc": 0,
+   "ns": 50,
+   "nc": 1
+  },
+  {
+   "os": 72,
+   "oc": 1,
+   "ns": 70,
+   "nc": 6
+  },
+  {
+   "os": 692,
+   "oc": 4,
+   "ns": 695,
+   "nc": 6
+  },
+  {
+   "os": 703,
+   "oc": 6,
+   "ns": 708,
+   "nc": 4
+  },
+  {
+   "os": 711,
+   "oc": 1,
+   "ns": 714,
+   "nc": 1
+  },
+  {
+   "os": 713,
+   "oc": 0,
+   "ns": 717,
+   "nc": 24
+  }
+ ],
+ "h2b": {
+  "693": 690,
+  "694": 691,
+  "701": 696
+ },
+ "p2b": {
+  "696": 692,
+  "698": 693,
+  "699": 694,
+  "700": 695
+ },
+ "aligned": [],
+ "stats": {
+  "calls": 8,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.10391399999999998
+ }
+}

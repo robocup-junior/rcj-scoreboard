@@ -1,0 +1,1 @@
+condition += "AND NOT NEW.archived_without_deletion"

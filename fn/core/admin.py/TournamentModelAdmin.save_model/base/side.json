@@ -1,0 +1,109 @@
+{
+ "path": "core/admin.py",
+ "blob": "4b14b02c9cb7aee2d659b55c143df6c14c7c69e2",
+ "s": 112,
+ "e": 124,
+ "sig": "def TournamentModelAdmin.save_model(self, request, obj, form, change)",
+ "lines": {
+  "0": {
+   "s": 113,
+   "e": 116
+  },
+  "0.0": {
+   "s": 113,
+   "e": 116
+  },
+  "0.0.0": {
+   "s": 113,
+   "e": 116
+  },
+  "1": {
+   "s": 117,
+   "e": 117
+  },
+  "1.0": {
+   "s": 117,
+   "e": 117
+  },
+  "1.0.0": {
+   "s": 117,
+   "e": 117
+  },
+  "2": {
+   "s": 118,
+   "e": 118
+  },
+  "2.0": {
+   "s": 118,
+   "e": 118
+  },
+  "2.0.0": {
+   "s": 118,
+   "e": 118
+  },
+  "3": {
+   "s": 119,
+   "e": 121,
+   "delta": [
+    "contacts",
+    "purge_unconsented_messaging"
+   ]
+  },
+  "3.0": {
+   "s": 119,
+   "e": 119
+  },
+  "3.0.0": {
+   "s": 119,
+   "e": 119
+  },
+  "3.1": {
+   "s": 120,
+   "e": 121,
+   "delta": [
+    "contacts",
+    "purge_unconsented_messaging"
+   ]
+  },
+  "3.1.0": {
+   "s": 120,
+   "e": 121,
+   "named": true,
+   "delta": [
+    "contacts",
+    "purge_unconsented_messaging"
+   ]
+  },
+  "4": {
+   "s": 122,
+   "e": 123,
+   "deltaCode": "if summary := purged.summary():"
+  },
+  "4.0": {
+   "s": 122,
+   "e": 123,
+   "deltaCode": "if summary := purged.summary():"
+  },
+  "4.0.0": {
+   "s": 122,
+   "e": 122,
+   "deltaCode": "if summary := purged.summary():"
+  },
+  "4.0.1": {
+   "s": 123,
+   "e": 123
+  },
+  "5": {
+   "s": 124,
+   "e": 124
+  },
+  "5.0": {
+   "s": 124,
+   "e": 124
+  },
+  "5.0.0": {
+   "s": 124,
+   "e": 124
+  }
+ }
+}

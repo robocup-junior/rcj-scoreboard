@@ -1,0 +1,1 @@
+purged = archive_tournament(pk, actor, target)

@@ -1,0 +1,509 @@
+{
+ "engine": "pseudo-v3",
+ "binary": "f7469947b0fc",
+ "model": "sonnet",
+ "prompts": "445b17582110",
+ "rule3": "fn",
+ "base": "7621381a93d966b33712e8fcfc219eb9402f4d6d",
+ "head": "8214ed9dcc6193102659760515424d26e867fde8",
+ "pr": {
+  "host": "github.com",
+  "owner": "robocup-junior",
+  "repo": "rcj-scoreboard",
+  "number": 753,
+  "title": "feat(archive): a server switch that stops archiving from deleting data",
+  "body": "Refs #692\n\nArchiving a tournament deleted personal data straight away. This adds a server setting, `ARCHIVE_DELETES_DATA`, that controls those deletions. It is off unless set, so after this PR a server deletes nothing on archive until someone sets `ARCHIVE_DELETES_DATA=1`. There is no UI to change it; `docs/deploy.md` describes it, and `.env.portainer.example` has a commented line.\n\n## Deletions the switch controls\n\nWith the switch off, archiving (the Archive page or the Django admin) no longer:\n\n- clears the Discord handle, phone and consent of team contacts without `keep_after_archive`;\n- blanks the details of volunteers without \"Retain my data\";\n- deletes unsent application drafts;\n- deletes the proof of travel of accommodation requests and blanks their note and times;\n- deletes the visitors who follow teams (`TeamFollow`), the planner bookkeeping (`NotifiedItemState`, `NotificationRecipientState`) and the follower addresses in sent mail rows;\n- redacts follower addresses in audit log entries.\n\nWith the switch on, archiving does all of this as before.\n\n## Unchanged by the switch\n\n- Archiving still locks the tournament (read-only) under the row lock.\n- Archiving still drops the tournament's queued mail.\n- Delete buttons keep working: deleting an application, a person, a tournament, an accommodation request or proof, a registration, an on-site undo, and the visitor's \"forget me\" (`forget_pending_for_address`), which still deletes queued mail and planner state for that address.\n\n## Audit log (`LogEntry`) rewrites\n\nWhile the switch is off, no button and no side effect deletes or redacts a `LogEntry` row. All places that change existing entries:\n\n1. **Gated:** `redact_action_addresses` in `core/notifications/archive.py` is the only app code that redacts entries. It runs from the archive step and from `forget_pending_for_address` (`core/notifications/optin.py`, reached from three views in `notifications/views.py`), and with the switch off it returns without changing anything.\n2. Not gated: `core/activity/backfill.py` retags `additional_data` with `bulk_update`, a one-off tag migration that removes no personal data.\n3. Not gated: `LogEntry.actor` is `SET_NULL`. Only the Django admin can delete a user, and `actor_email` keeps who it was.\n4. Not gated, operations only: the `content_type` cascade (`remove_stale_contenttypes`) and `auditlogflush`. The auditlog admin refuses deletes.\n\nNot rewrites, so unchanged: `delete_application` adds DELETE entries, and field masking (`mask_fields`, `redact_for_audit`) happens when an entry is written.\n\n## Delete kept data\n\nAn archived tournament's Archive page now shows what its archive kept, with a \"Delete kept data\" button, but only while the switch is on and something is left. The button posts to `tournament:archive_delete_kept`, which needs the tournament-settings capability, is allowed on an archived tournament, locks the tournament row, refuses on a live tournament or with the switch off, and reports what it deleted. The route is in the access matrix, the archive-lock sweep, `tests/test_urls.py` and the nav sections.\n\nWith the switch off, the Archive page says that archiving deletes nothing and lists what it keeps. The Django admin's help text and message say the same.\n\n## Volunteer texts\n\nThe volunteer notices in `core/people/consent.py` stay as they are. `docs/data-protection.md` has a dated entry (2026-12-17): archive deletion is off for now, and the promise is kept later through \"Delete kept data\". The archive paragraphs there say the deletion needs the switch.\n\nNo model changes, so no migration and no `WRITERS` entry in `test_no_db_only.py`.\n\n## Tests\n\n`core/tests/test_archive_delete_switch.py` (9 tests) covers archiving with the switch off and on, the Django admin in both states, the button (refused when live, refused with the switch off, deleting what the archive kept), and the explicit forget with the switch off and on. On the unchanged code, 7 of them failed; the two that passed check the switch-on behaviour, which is what archiving did before.\n\nExisting tests that expect deletion turn the switch on with an `archive_deletes_data` fixture in `conftest.py`. `test_notification_archive_preview.py` now expects the planner bookkeeping to stay after archiving, since its fixture archives with the switch off.\n\nRun: the new file and the 15 touched or related test files, the archive-lock sweep for the new route (`-m sweep`), the access matrix (`test_every_route_is_classified`, `test_tournament_routes_by_caller`), ruff, the file-size check and `makemigrations --check`.\n\n",
+  "url": "https://github.com/robocup-junior/rcj-scoreboard/pull/753",
+  "state": "open"
+ },
+ "functions": [
+  {
+   "name": "Purged.listing",
+   "file": "core/teams/contact_retention.py",
+   "status": "new",
+   "changed": 24
+  },
+  {
+   "name": "install_guards",
+   "file": "core/migrations/0014_archive_policy.py",
+   "status": "new",
+   "changed": 18
+  },
+  {
+   "name": "TournamentModelAdmin.get_form",
+   "file": "core/admin.py",
+   "status": "changed",
+   "changed": 16
+  },
+  {
+   "name": "TournamentModelAdmin.save_model",
+   "file": "core/admin.py",
+   "status": "changed",
+   "changed": 15
+  },
+  {
+   "name": "TournamentArchiveDeleteKeptView.post",
+   "file": "core/views/tournament.py",
+   "status": "new",
+   "changed": 15
+  },
+  {
+   "name": "purge_kept_data",
+   "file": "core/teams/contact_retention.py",
+   "status": "new",
+   "changed": 12
+  },
+  {
+   "name": "archive_tournament",
+   "file": "core/teams/contact_retention.py",
+   "status": "changed",
+   "changed": 12
+  },
+  {
+   "name": "TournamentArchiveView.post",
+   "file": "core/views/tournament.py",
+   "status": "changed",
+   "changed": 12
+  },
+  {
+   "name": "TournamentArchiveView.get_context_data",
+   "file": "core/views/tournament.py",
+   "status": "changed",
+   "changed": 10
+  },
+  {
+   "name": "drop_guards",
+   "file": "core/migrations/0014_archive_policy.py",
+   "status": "new",
+   "changed": 9
+  },
+  {
+   "name": "kept_data",
+   "file": "core/teams/contact_retention.py",
+   "status": "new",
+   "changed": 9
+  },
+  {
+   "name": "redact_action_addresses",
+   "file": "core/notifications/archive.py",
+   "status": "changed",
+   "changed": 6
+  },
+  {
+   "name": "_followers",
+   "file": "core/notifications/archive.py",
+   "status": "new",
+   "changed": 6
+  },
+  {
+   "name": "forget_followers",
+   "file": "core/notifications/archive.py",
+   "status": "new",
+   "changed": 6
+  },
+  {
+   "name": "purge_for_archive",
+   "file": "core/notifications/archive.py",
+   "status": "deleted",
+   "changed": 6
+  }
+ ],
+ "skipped": [
+  {
+   "name": "kept",
+   "file": "core/tests/test_archive_delete_switch.py",
+   "status": "new",
+   "changed": 29,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_admin_archive",
+   "file": "core/tests/test_archive_delete_switch.py",
+   "status": "new",
+   "changed": 19,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_switch_off_archiving_locks_drops_queued_mail_and_deletes_nothing",
+   "file": "core/tests/test_archive_delete_switch.py",
+   "status": "new",
+   "changed": 16,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_assert_kept",
+   "file": "core/tests/test_archive_delete_switch.py",
+   "status": "new",
+   "changed": 15,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_assert_deleted",
+   "file": "core/tests/test_archive_delete_switch.py",
+   "status": "new",
+   "changed": 15,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_delete_kept_data_deletes_what_an_archive_kept",
+   "file": "core/tests/test_archive_delete_switch.py",
+   "status": "new",
+   "changed": 13,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_an_explicit_delete_with_the_switch_off_keeps_the_audit_entries",
+   "file": "core/tests/test_archive_delete_switch.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestArchiveAuditLog.test_each_toggle_is_one_entry_with_actor_and_timestamps",
+   "file": "core/tests/test_archive.py",
+   "status": "changed",
+   "changed": 10,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_an_explicit_delete_with_the_switch_on_redacts_the_address",
+   "file": "core/tests/test_archive_delete_switch.py",
+   "status": "new",
+   "changed": 10,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_delete_kept_data_refuses_on_a_live_tournament",
+   "file": "core/tests/test_archive_delete_switch.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_switch_on_archiving_deletes_as_before",
+   "file": "core/tests/test_archive_delete_switch.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_admin_with_the_switch_on_deletes_what_the_archive_page_does",
+   "file": "core/tests/test_archive_delete_switch.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_admin_with_the_switch_off_archives_and_deletes_nothing",
+   "file": "core/tests/test_archive_delete_switch.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "archive_worker",
+   "file": "core/tests/test_consent_retention.py",
+   "status": "changed",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_delete_kept_data_refuses_with_the_switch_off",
+   "file": "core/tests/test_archive_delete_switch.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_archiving_deletes_follows_and_item_state",
+   "file": "core/tests/test_notifications_follow.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_archiving_blanks_a_followers_address_in_mail_rows_but_not_an_opted_in_one",
+   "file": "core/tests/test_notifications_follow.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "archive_deletes_data",
+   "file": "conftest.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_archiving_drops_queued_deliveries_and_keeps_the_optins",
+   "file": "core/tests/test_notifications_optin.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_assert_dropped",
+   "file": "core/tests/test_archive_delete_switch.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "world",
+   "file": "core/tests/test_notification_archive_preview.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_archive_removes_visitor_address_from_actual_reminder_and_change_rows",
+   "file": "core/tests/test_notification_archive_retention.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_archive_removes_confirmation_address_after_the_last_followed_team_is_deleted",
+   "file": "core/tests/test_notification_archive_retention.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_archive_keeps_opted_in_address_and_ordinary_notification_history",
+   "file": "core/tests/test_notification_archive_retention.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_archive_preserves_action_trail_without_retaining_visitor_address",
+   "file": "core/tests/test_notification_archive_retention.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_hosts_dropped_held_visitor_record_stays_private_and_is_purged_on_archive",
+   "file": "core/tests/test_outgoing_mails.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_archive_url",
+   "file": "core/tests/test_archive_delete_switch.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_delete_kept_url",
+   "file": "core/tests/test_archive_delete_switch.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_text",
+   "file": "core/tests/test_archive_delete_switch.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_archiving_blanks_who_did_not_tick_retain_and_keeps_who_did",
+   "file": "core/tests/test_consent_retention.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_pre_registration_archive_forgets_the_symposium_answer_only_without_consent",
+   "file": "core/tests/test_consent_retention.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_log_says_what_changed_but_never_the_values",
+   "file": "core/tests/test_consent_retention.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_visitors_explicit_held_release_keeps_the_archive_audit_redaction",
+   "file": "core/tests/test_notification_held_release_audit.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_archive_page_purges_counts_and_unarchive_restores_nothing",
+   "file": "core/tests/test_team_contact_messaging.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_archive_purge_runs_under_the_tournament_lock",
+   "file": "core/tests/test_team_contact_messaging.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_admin_archive_toggle_also_purges",
+   "file": "core/tests/test_team_contact_messaging.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "Purged.summary",
+   "file": "core/teams/contact_retention.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "followers_to_forget",
+   "file": "core/notifications/archive.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "drop_queued_mail",
+   "file": "core/notifications/archive.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "restore_guards",
+   "file": "core/migrations/0014_archive_policy.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "deletes_data",
+   "file": "core/retention_switch.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  }
+ ],
+ "outside": [
+  {
+   "file": "core/admin.py",
+   "lines": 5
+  },
+  {
+   "file": "core/migrations/0014_archive_policy.py",
+   "lines": 16
+  },
+  {
+   "file": "core/mixins.py",
+   "lines": 8
+  },
+  {
+   "file": "core/models/tournament.py",
+   "lines": 2
+  },
+  {
+   "file": "core/notifications/archive.py",
+   "lines": 11
+  },
+  {
+   "file": "core/people/accommodation.py",
+   "lines": 3
+  },
+  {
+   "file": "core/people/retention.py",
+   "lines": 8
+  },
+  {
+   "file": "core/retention_switch.py",
+   "lines": 6
+  },
+  {
+   "file": "core/setup/tournament_export.py",
+   "lines": 1
+  },
+  {
+   "file": "core/teams/contact_retention.py",
+   "lines": 16
+  },
+  {
+   "file": "core/tests/access_matrix_declarations/general.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tests/test_archive_delete_switch.py",
+   "lines": 17
+  },
+  {
+   "file": "core/tests/test_archive_lock.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tests/test_audit_migrations.py",
+   "lines": 3
+  },
+  {
+   "file": "core/tests/test_notification_archive_retention.py",
+   "lines": 5
+  },
+  {
+   "file": "core/tests/test_outgoing_mails.py",
+   "lines": 2
+  },
+  {
+   "file": "core/tournament_urls.py",
+   "lines": 5
+  },
+  {
+   "file": "core/views/tournament.py",
+   "lines": 16
+  },
+  {
+   "file": "core/web/nav_sections.py",
+   "lines": 1
+  },
+  {
+   "file": "rcj_scoreboard/settings.py",
+   "lines": 5
+  },
+  {
+   "file": "tests/test_urls.py",
+   "lines": 1
+  }
+ ],
+ "unsupported": [
+  {
+   "file": ".env.portainer.example",
+   "lines": 4
+  },
+  {
+   "file": "docs/data-protection.md",
+   "lines": 24
+  },
+  {
+   "file": "docs/deploy.md",
+   "lines": 10
+  },
+  {
+   "file": "templates/tournament/archive_confirm.html",
+   "lines": 28
+  }
+ ],
+ "calls": 82,
+ "cached": 12,
+ "frozen": 0,
+ "cost": 1.4034819999999997,
+ "created": "2026-12-20T02:05:39Z"
+}

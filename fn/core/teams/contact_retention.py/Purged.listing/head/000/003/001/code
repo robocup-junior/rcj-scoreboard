@@ -1,0 +1,1 @@
+            said.append(f"{self.drafts} unsent application draft{pluralize(self.drafts)}")

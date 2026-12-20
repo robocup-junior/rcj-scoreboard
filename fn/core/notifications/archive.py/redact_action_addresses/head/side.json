@@ -1,0 +1,93 @@
+{
+ "path": "core/notifications/archive.py",
+ "blob": "a588794192aa4d89a760a9d60322b048b076fcd5",
+ "s": 26,
+ "e": 43,
+ "sig": "def redact_action_addresses(mails, email) -\u003e None",
+ "lines": {
+  "0": {
+   "s": 31,
+   "e": 32,
+   "deltaCode": "if not deletes_data():…"
+  },
+  "0.0": {
+   "s": 31,
+   "e": 32,
+   "deltaCode": "if not deletes_data():…"
+  },
+  "0.0.0": {
+   "s": 31,
+   "e": 32,
+   "deltaCode": "if not deletes_data():…"
+  },
+  "1": {
+   "s": 33,
+   "e": 36,
+   "fixed": true
+  },
+  "1.0": {
+   "s": 33,
+   "e": 36,
+   "fixed": true
+  },
+  "1.0.0": {
+   "s": 33,
+   "e": 36
+  },
+  "2": {
+   "s": 37,
+   "e": 37,
+   "fixed": true
+  },
+  "2.0": {
+   "s": 37,
+   "e": 37,
+   "fixed": true
+  },
+  "2.0.0": {
+   "s": 37,
+   "e": 37
+  },
+  "3": {
+   "s": 38,
+   "e": 40,
+   "fixed": true
+  },
+  "3.0": {
+   "s": 38,
+   "e": 39,
+   "fixed": true
+  },
+  "3.0.0": {
+   "s": 38,
+   "e": 38
+  },
+  "3.0.1": {
+   "s": 39,
+   "e": 39
+  },
+  "3.1": {
+   "s": 40,
+   "e": 40,
+   "fixed": true
+  },
+  "3.1.0": {
+   "s": 40,
+   "e": 40
+  },
+  "4": {
+   "s": 41,
+   "e": 43,
+   "fixed": true
+  },
+  "4.0": {
+   "s": 41,
+   "e": 43,
+   "fixed": true
+  },
+  "4.0.0": {
+   "s": 41,
+   "e": 43
+  }
+ }
+}

@@ -1,0 +1,126 @@
+{
+ "path": "core/teams/contact_retention.py",
+ "blob": "f7542dabe5d6fdf251ba46abe1efe0b99cf65e80",
+ "s": 152,
+ "e": 170,
+ "sig": "def archive_tournament(tournament_id, *, actor, archived, refuse_archived)",
+ "lines": {
+  "0": {
+   "s": 158,
+   "e": 161,
+   "fixed": true
+  },
+  "0.0": {
+   "s": 158,
+   "e": 161,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 158,
+   "e": 161
+  },
+  "1": {
+   "s": 162,
+   "e": 162,
+   "fixed": true
+  },
+  "1.0": {
+   "s": 162,
+   "e": 162,
+   "fixed": true
+  },
+  "1.0.0": {
+   "s": 162,
+   "e": 162
+  },
+  "2": {
+   "s": 163,
+   "e": 163
+  },
+  "2.0": {
+   "s": 163,
+   "e": 163
+  },
+  "2.0.0": {
+   "s": 163,
+   "e": 163
+  },
+  "3": {
+   "s": 164,
+   "e": 164
+  },
+  "3.0": {
+   "s": 164,
+   "e": 164
+  },
+  "3.0.0": {
+   "s": 164,
+   "e": 164
+  },
+  "4": {
+   "s": 165,
+   "e": 167,
+   "delta": [
+    "archived_without_deletion",
+    "tournament.archived_without_deletion"
+   ]
+  },
+  "4.0": {
+   "s": 165,
+   "e": 167,
+   "delta": [
+    "deletes_data",
+    "tournament.archived_without_deletion"
+   ]
+  },
+  "4.0.0": {
+   "s": 165,
+   "e": 167,
+   "named": true,
+   "delta": [
+    "drop_queued_mail",
+    "purge_kept_data",
+    "tournament.archived_without_deletion"
+   ]
+  },
+  "5": {
+   "s": 168,
+   "e": 169,
+   "aligned": true,
+   "deltaCode": "tournament.save(update_fields=[\"is_arch…"
+  },
+  "5.0": {
+   "s": 168,
+   "e": 168,
+   "fixed": true
+  },
+  "5.0.0": {
+   "s": 168,
+   "e": 168
+  },
+  "5.1": {
+   "s": 169,
+   "e": 169,
+   "deltaCode": "tournament.save(update_fields=[\"is_arch…"
+  },
+  "5.1.0": {
+   "s": 169,
+   "e": 169,
+   "deltaCode": "tournament.save(update_fields=[\"is_arch…"
+  },
+  "6": {
+   "s": 170,
+   "e": 170,
+   "fixed": true
+  },
+  "6.0": {
+   "s": 170,
+   "e": 170,
+   "fixed": true
+  },
+  "6.0.0": {
+   "s": 170,
+   "e": 170
+  }
+ }
+}

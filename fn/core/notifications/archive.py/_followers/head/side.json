@@ -1,0 +1,33 @@
+{
+ "path": "core/notifications/archive.py",
+ "blob": "a588794192aa4d89a760a9d60322b048b076fcd5",
+ "s": 54,
+ "e": 82,
+ "sig": "def _followers(tournament) -\u003e tuple[set[str], set[str]]",
+ "lines": {
+  "0": {
+   "s": 57,
+   "e": 81
+  },
+  "0.0": {
+   "s": 57,
+   "e": 81
+  },
+  "0.0.0": {
+   "s": 57,
+   "e": 81
+  },
+  "1": {
+   "s": 82,
+   "e": 82
+  },
+  "1.0": {
+   "s": 82,
+   "e": 82
+  },
+  "1.0.0": {
+   "s": 82,
+   "e": 82
+  }
+ }
+}

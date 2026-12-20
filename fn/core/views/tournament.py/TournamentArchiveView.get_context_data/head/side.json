@@ -1,0 +1,80 @@
+{
+ "path": "core/views/tournament.py",
+ "blob": "b98a6c544404b75cbf41d0022e42028c91a9709f",
+ "s": 693,
+ "e": 701,
+ "sig": "def TournamentArchiveView.get_context_data(self, **kwargs)",
+ "lines": {
+  "0": {
+   "s": 694,
+   "e": 694,
+   "fixed": true
+  },
+  "0.0": {
+   "s": 694,
+   "e": 694,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 694,
+   "e": 694
+  },
+  "1": {
+   "s": 695,
+   "e": 698,
+   "delta": [
+    "contacts",
+    "people",
+    "kept.people"
+   ]
+  },
+  "1.0": {
+   "s": 695,
+   "e": 698,
+   "delta": [
+    "contacts",
+    "people",
+    "kept.people"
+   ]
+  },
+  "1.0.0": {
+   "s": 695,
+   "e": 698,
+   "named": true,
+   "delta": [
+    "contacts",
+    "people",
+    "kept.people"
+   ]
+  },
+  "2": {
+   "s": 699,
+   "e": 700,
+   "deltaCode": "ctx[\"draft_count\"] = kept.drafts…"
+  },
+  "2.0": {
+   "s": 699,
+   "e": 700,
+   "deltaCode": "ctx[\"draft_count\"] = kept.drafts…"
+  },
+  "2.0.0": {
+   "s": 699,
+   "e": 700,
+   "deltaCode": "ctx[\"draft_count\"] = kept.drafts…"
+  },
+  "3": {
+   "s": 701,
+   "e": 701,
+   "fixed": true
+  },
+  "3.0": {
+   "s": 701,
+   "e": 701,
+   "fixed": true
+  },
+  "3.0.0": {
+   "s": 701,
+   "e": 701
+  }
+ }
+}

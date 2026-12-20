@@ -1,0 +1,1 @@
+return if vendor not postgresql and not sqlite

@@ -1,0 +1,4 @@
+    for name, body in (
+        ("core_archive_diet", import_module("core.migrations.0010_onsite").CLEAR_DIET),
+        ("core_archive_symposium", import_module("core.migrations.0011_registration").CLEAR),
+    ):

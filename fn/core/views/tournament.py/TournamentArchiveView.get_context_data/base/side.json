@@ -1,0 +1,61 @@
+{
+ "path": "core/views/tournament.py",
+ "blob": "b76cd6d208182e5886f0bb2aebf21fc0abfed2f3",
+ "s": 690,
+ "e": 696,
+ "sig": "def TournamentArchiveView.get_context_data(self, **kwargs)",
+ "lines": {
+  "0": {
+   "s": 691,
+   "e": 691
+  },
+  "0.0": {
+   "s": 691,
+   "e": 691
+  },
+  "0.0.0": {
+   "s": 691,
+   "e": 691
+  },
+  "1": {
+   "s": 692,
+   "e": 695,
+   "delta": [
+    "purge_count",
+    "contacts_to_purge",
+    "drafts_to_delete"
+   ]
+  },
+  "1.0": {
+   "s": 692,
+   "e": 695,
+   "delta": [
+    "purge_count",
+    "contacts_to_purge",
+    "drafts_to_delete"
+   ]
+  },
+  "1.0.0": {
+   "s": 692,
+   "e": 695,
+   "named": true,
+   "delta": [
+    "purge_count",
+    "contacts_to_purge",
+    "drafts_to_delete"
+   ]
+  },
+  "2": {
+   "s": 696,
+   "e": 696
+  },
+  "2.0": {
+   "s": 696,
+   "e": 696
+  },
+  "2.0.0": {
+   "s": 696,
+   "e": 696
+  }
+ }
+}

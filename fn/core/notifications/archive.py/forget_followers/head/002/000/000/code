@@ -1,0 +1,3 @@
+    TeamFollow.objects.filter(tournament=tournament).delete()
+    NotifiedItemState.objects.filter(tournament=tournament).delete()
+    NotificationRecipientState.objects.filter(tournament=tournament).delete()

@@ -1,0 +1,2 @@
+        ctx["draft_count"] = kept.drafts
+        ctx["proof_count"] = kept.proofs

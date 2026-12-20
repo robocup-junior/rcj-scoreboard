@@ -1,0 +1,3 @@
+            tournament, purged = archive_tournament(
+                self.tournament.pk, actor=request.user, archived=target
+            )

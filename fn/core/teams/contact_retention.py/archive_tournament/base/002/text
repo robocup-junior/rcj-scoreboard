@@ -1,0 +1,1 @@
+if archived: purged = Purged(blank_unretained_people), lock_rejection_notices_for_archive

@@ -1,0 +1,5 @@
+                messages.error(
+                    request,
+                    "Only an archived tournament has kept data to delete; archiving this one "
+                    "deletes it.",
+                )

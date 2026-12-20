@@ -1,0 +1,4 @@
+        ctx["deletes_data"] = deletes_data()
+        ctx["kept"] = kept = kept_data(self.tournament)
+        ctx["purge_count"] = kept.contacts
+        ctx["blank_count"] = kept.people

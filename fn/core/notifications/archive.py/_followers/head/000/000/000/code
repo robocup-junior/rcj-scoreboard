@@ -1,0 +1,25 @@
+    opted = {
+        e.lower()
+        for e in NotificationOptIn.objects.filter(tournament=tournament).values_list(
+            "email", flat=True
+        )
+    }
+    follows = {
+        e.lower()
+        for e in TeamFollow.objects.filter(tournament=tournament).values_list("email", flat=True)
+    }
+    followers = set(follows)
+    # Follow rows may already have cascaded away with a deleted team. Mail keeps its origin.
+    followers.update(
+        e.lower()
+        for e in OutboundEmail.objects.filter(
+            tournament=tournament, kind__in=OutboundEmail.NOTIFICATION_KINDS
+        )
+        .filter(
+            Q(kind=OutboundEmail.Kind.FOLLOW_CONFIRM)
+            | Q(payload__follow_stops__isnull=False)
+            | Q(payload__follow_origin=True)
+        )
+        .values_list("to_email", flat=True)
+        if e
+    )

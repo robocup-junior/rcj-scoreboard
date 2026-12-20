@@ -1,0 +1,4 @@
+        # Archiving from here drops the queued mail and deletes what the Archive page deletes
+        # (#384, #692), under the same tournament lock; the admin changeform is one
+        # transaction.
+        if change and "is_archived" in form.changed_data and obj.is_archived:

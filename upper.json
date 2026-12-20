@@ -1,0 +1,729 @@
+{
+  "version": "upper-v1",
+  "prompts": "d1287f21bd39",
+  "pr": [
+    {
+      "src": "PR title",
+      "text": "feat(archive): a server switch that stops archiving from deleting data"
+    }
+  ],
+  "intro": "The PR adds an `ARCHIVE_DELETES_DATA` setting, off by default, so archiving deletes nothing unless set, plus a later \"Delete kept data\" button.",
+  "sources": [
+    {
+      "id": "S1",
+      "name": "PR title",
+      "text": "feat(archive): a server switch that stops archiving from deleting data"
+    },
+    {
+      "id": "S2",
+      "name": "PR description",
+      "text": "Refs #692\n\nArchiving a tournament deleted personal data straight away. This adds a server setting, `ARCHIVE_DELETES_DATA`, that controls those deletions. It is off unless set, so after this PR a server deletes nothing on archive until someone sets `ARCHIVE_DELETES_DATA=1`. There is no UI to change it; `docs/deploy.md` describes it, and `.env.portainer.example` has a commented line.\n\n## Deletions the switch controls\n\nWith the switch off, archiving (the Archive page or the Django admin) no longer:\n\n- clears the Discord handle, phone and consent of team contacts without `keep_after_archive`;\n- blanks the details of volunteers without \"Retain my data\";\n- deletes unsent application drafts;\n- deletes the proof of travel of accommodation requests and blanks their note and times;\n- deletes the visitors who follow teams (`TeamFollow`), the planner bookkeeping (`NotifiedItemState`, `NotificationRecipientState`) and the follower addresses in sent mail rows;\n- redacts follower addresses in audit log entries.\n\nWith the switch on, archiving does all of this as before.\n\n## Unchanged by the switch\n\n- Archiving still locks the tournament (read-only) under the row lock.\n- Archiving still drops the tournament's queued mail.\n- Delete buttons keep working: deleting an application, a person, a tournament, an accommodation request or proof, a registration, an on-site undo, and the visitor's \"forget me\" (`forget_pending_for_address`), which still deletes queued mail and planner state for that address.\n\n## Audit log (`LogEntry`) rewrites\n\nWhile the switch is off, no button and no side effect deletes or redacts a `LogEntry` row. All places that change existing entries:\n\n1. **Gated:** `redact_action_addresses` in `core/notifications/archive.py` is the only app code that redacts entries. It runs from the archive step and from `forget_pending_for_address` (`core/notifications/optin.py`, reached from three views in `notifications/views.py`), and with the switch off it returns without changing anything.\n2. Not gated: `core/activity/backfill.py` retags `additional_data` with `bulk_update`, a one-off tag migration that removes no personal data.\n3. Not gated: `LogEntry.actor` is `SET_NULL`. Only the Django admin can delete a user, and `actor_email` keeps who it was.\n4. Not gated, operations only: the `content_type` cascade (`remove_stale_contenttypes`) and `auditlogflush`. The auditlog admin refuses deletes.\n\nNot rewrites, so unchanged: `delete_application` adds DELETE entries, and field masking (`mask_fields`, `redact_for_audit`) happens when an entry is written.\n\n## Delete kept data\n\nAn archived tournament's Archive page now shows what its archive kept, with a \"Delete kept data\" button, but only while the switch is on and something is left. The button posts to `tournament:archive_delete_kept`, which needs the tournament-settings capability, is allowed on an archived tournament, locks the tournament row, refuses on a live tournament or with the switch off, and reports what it deleted. The route is in the access matrix, the archive-lock sweep, `tests/test_urls.py` and the nav sections.\n\nWith the switch off, the Archive page says that archiving deletes nothing and lists what it keeps. The Django admin's help text and message say the same.\n\n## Volunteer texts\n\nThe volunteer notices in `core/people/consent.py` stay as they are. `docs/data-protection.md` has a dated entry (2026-12-17): archive deletion is off for now, and the promise is kept later through \"Delete kept data\". The archive paragraphs there say the deletion needs the switch.\n\nNo model changes, so no migration and no `WRITERS` entry in `test_no_db_only.py`.\n\n## Tests\n\n`core/tests/test_archive_delete_switch.py` (9 tests) covers archiving with the switch off and on, the Django admin in both states, the button (refused when live, refused with the switch off, deleting what the archive kept), and the explicit forget with the switch off and on. On the unchanged code, 7 of them failed; the two that passed che"
+    },
+    {
+      "id": "S3",
+      "name": "commit 8214ed9",
+      "text": "test(archive): the archive log entry records the deletion policy\n\n- Since 416b5a18e archiving saves archived_without_deletion, so the archive entry logs it\n  too; unarchiving leaves it alone."
+    },
+    {
+      "id": "S4",
+      "name": "commit 416b5a1",
+      "text": "fix(archive): keep dietary and symposium answers when deletion is off\n\nRecord the policy when the archive page or Django admin archives a tournament. Both database triggers now check it before clearing volunteer answers."
+    },
+    {
+      "id": "S5",
+      "name": "commit 770889c",
+      "text": "feat(archive): a server switch that stops archiving from deleting data\n\nARCHIVE_DELETES_DATA (off unless set) gates every deletion archiving did:\nteam contacts' Discord and phone, volunteers without \"Retain my data\",\nunsent drafts, proofs of travel, followers and the planner bookkeeping,\nand the follower addresses in sent mail and in the audit log. Archiving\nstill locks the tournament and drops queued mail.\n\nWith the switch off nothing redacts an audit log entry: the redaction in\nforget_pending_for_address waits for the switch too.\n\nAn archived tournament's Archive page offers \"Delete kept data\" with the\ncounts, while the switch is on and something is left.\n\nRefs #692"
+    },
+    {
+      "id": "S6",
+      "name": "comment added in TournamentModelAdmin.save_model",
+      "text": "Archiving from here drops the queued mail and deletes what the Archive page deletes\n(#384, #692), under the same tournament lock; the admin changeform is one\ntransaction.",
+      "fn": "core/admin.py\u0000TournamentModelAdmin.save_model"
+    },
+    {
+      "id": "S7",
+      "name": "comment added in drop_guards",
+      "text": "PostgreSQL keeps the trigger functions. SQLite may drop the triggers when rebuilding\nthe tournament table, so remove them first and install them after the field change.",
+      "fn": "core/migrations/0014_archive_policy.py\u0000drop_guards"
+    },
+    {
+      "id": "S8",
+      "name": "comment added in _followers",
+      "text": "Follow rows may already have cascaded away with a deleted team. Mail keeps its origin.",
+      "fn": "core/notifications/archive.py\u0000_followers"
+    }
+  ],
+  "fns": [
+    {
+      "id": "F1",
+      "file": "core/teams/contact_retention.py",
+      "fn": "Purged.listing",
+      "status": "new"
+    },
+    {
+      "id": "F2",
+      "file": "core/migrations/0014_archive_policy.py",
+      "fn": "install_guards",
+      "status": "new"
+    },
+    {
+      "id": "F3",
+      "file": "core/admin.py",
+      "fn": "TournamentModelAdmin.get_form"
+    },
+    {
+      "id": "F4",
+      "file": "core/admin.py",
+      "fn": "TournamentModelAdmin.save_model"
+    },
+    {
+      "id": "F5",
+      "file": "core/views/tournament.py",
+      "fn": "TournamentArchiveDeleteKeptView.post",
+      "status": "new"
+    },
+    {
+      "id": "F6",
+      "file": "core/teams/contact_retention.py",
+      "fn": "purge_kept_data",
+      "status": "new"
+    },
+    {
+      "id": "F7",
+      "file": "core/teams/contact_retention.py",
+      "fn": "archive_tournament"
+    },
+    {
+      "id": "F8",
+      "file": "core/views/tournament.py",
+      "fn": "TournamentArchiveView.post"
+    },
+    {
+      "id": "F9",
+      "file": "core/views/tournament.py",
+      "fn": "TournamentArchiveView.get_context_data"
+    },
+    {
+      "id": "F10",
+      "file": "core/migrations/0014_archive_policy.py",
+      "fn": "drop_guards",
+      "status": "new"
+    },
+    {
+      "id": "F11",
+      "file": "core/teams/contact_retention.py",
+      "fn": "kept_data",
+      "status": "new"
+    },
+    {
+      "id": "F12",
+      "file": "core/notifications/archive.py",
+      "fn": "redact_action_addresses"
+    },
+    {
+      "id": "F13",
+      "file": "core/notifications/archive.py",
+      "fn": "_followers",
+      "status": "new"
+    },
+    {
+      "id": "F14",
+      "file": "core/notifications/archive.py",
+      "fn": "forget_followers",
+      "status": "new"
+    },
+    {
+      "id": "F15",
+      "file": "core/notifications/archive.py",
+      "fn": "purge_for_archive",
+      "status": "deleted"
+    }
+  ],
+  "misses": [
+    "the number 0014 is in neither the code nor the authors' words",
+    "the quote \"While the switch is off, no button and no side eff\" is not word for word in the sources or the code"
+  ],
+  "kind": "summary",
+  "summary": {
+    "intro": {
+      "kind": "text",
+      "text": "The PR adds an `ARCHIVE_DELETES_DATA` setting, off by default, so archiving deletes nothing unless set, plus a later \"Delete kept data\" button.",
+      "cites": [
+        {
+          "source": "S1"
+        },
+        {
+          "source": "S2"
+        }
+      ]
+    },
+    "sections": [
+      {
+        "kind": "theme",
+        "heading": "Archiving deletes nothing unless the switch is on",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The setting `ARCHIVE_DELETES_DATA` is read from the environment and defaults to false. A small helper, `deletes_data()`, returns that value. The authors describe the problem as \"Archiving a tournament deleted personal data straight away.\"",
+            "cites": [
+              {
+                "path": "rcj_scoreboard/settings.py",
+                "start": 257,
+                "end": 265
+              },
+              {
+                "path": "core/retention_switch.py",
+                "start": 1,
+                "end": 12
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "`archive_tournament` always purged team contacts and blanked unretained volunteers, and the view then called `purge_for_archive`. That function dropped queued mail, redacted follower addresses in mail rows, and deleted follows and planner state.",
+            "cites": [
+              {
+                "fn": "F7",
+                "entry": 2
+              },
+              {
+                "fn": "F8",
+                "entry": 2
+              },
+              {
+                "fn": "F8",
+                "entry": 3
+              },
+              {
+                "fn": "F15",
+                "entry": 0
+              },
+              {
+                "fn": "F15",
+                "entry": 1
+              },
+              {
+                "fn": "F15",
+                "entry": 2
+              },
+              {
+                "fn": "F15",
+                "entry": 3
+              },
+              {
+                "fn": "F15",
+                "entry": 4
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "`archive_tournament` records `archived_without_deletion` as the opposite of the switch, drops the queued mail, and calls `purge_kept_data`.",
+            "cites": [
+              {
+                "fn": "F7",
+                "entry": 2
+              },
+              {
+                "fn": "F7",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`purge_kept_data` returns an empty `Purged` result when the switch is off. Otherwise it purges contacts, blanks the volunteers, and forgets followers.",
+            "cites": [
+              {
+                "fn": "F6",
+                "entry": 0
+              },
+              {
+                "fn": "F6",
+                "entry": 1
+              },
+              {
+                "fn": "F6",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The old notification function is split in two. `drop_queued_mail` always runs. `forget_followers` deletes follows and planner state, blanks stranger addresses in mail rows, and returns how many addresses it forgot. A \"stranger\" is a follower address without an opt-in.",
+            "cites": [
+              {
+                "fn": "F15",
+                "entry": 0
+              },
+              {
+                "fn": "F15",
+                "entry": 1
+              },
+              {
+                "fn": "F15",
+                "entry": 2
+              },
+              {
+                "fn": "F15",
+                "entry": 3
+              },
+              {
+                "fn": "F15",
+                "entry": 4
+              },
+              {
+                "fn": "F13",
+                "entry": 0
+              },
+              {
+                "fn": "F13",
+                "entry": 1
+              },
+              {
+                "fn": "F14",
+                "entry": 0
+              },
+              {
+                "fn": "F14",
+                "entry": 1
+              },
+              {
+                "fn": "F14",
+                "entry": 2
+              },
+              {
+                "fn": "F14",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The archive page now shows a different message depending on the switch. Unarchiving keeps its old message.",
+            "cites": [
+              {
+                "fn": "F8",
+                "entry": 4
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The Django admin follows the same rule",
+        "lines": [
+          {
+            "kind": "before",
+            "text": "archiving in the admin built a `Purged` result from `blank_unretained_people` and showed its summary as a warning.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 3
+              },
+              {
+                "fn": "F4",
+                "entry": 4
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "the admin records the policy on the object, drops the queued mail, and calls `purge_kept_data`. With the switch off it shows the `NOTHING_DELETED` message as an info message. With it on, it shows the summary as before.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 0
+              },
+              {
+                "fn": "F4",
+                "entry": 3
+              },
+              {
+                "fn": "F4",
+                "entry": 4
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The help text on the `is_archived` field also depends on the switch. When the switch is on, the text now mentions proofs of travel and follower addresses. When it is off, the text says archiving deletes nothing.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 0
+              },
+              {
+                "fn": "F3",
+                "entry": 1
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The database triggers respect the recorded policy",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "A new `Tournament` field, `archived_without_deletion`, stores the policy used at the last archive. The authors say: \"Both database triggers now check it before clearing volunteer answers.\"",
+            "cites": [
+              {
+                "path": "core/models/tournament.py",
+                "start": 73,
+                "end": 78
+              },
+              {
+                "source": "S4"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The new migration first drops the two triggers, adds the field, and then reinstalls the triggers. The new condition adds `AND NOT NEW.archived_without_deletion`.",
+            "cites": [
+              {
+                "fn": "F10",
+                "entry": 0
+              },
+              {
+                "fn": "F10",
+                "entry": 1
+              },
+              {
+                "fn": "F10",
+                "entry": 2
+              },
+              {
+                "fn": "F2",
+                "entry": 0
+              },
+              {
+                "fn": "F2",
+                "entry": 1
+              },
+              {
+                "fn": "F2",
+                "entry": 2
+              },
+              {
+                "fn": "F2",
+                "entry": 3
+              },
+              {
+                "path": "core/migrations/0014_archive_policy.py",
+                "start": 41,
+                "end": 57
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The migration comment explains the order: \"PostgreSQL keeps the trigger functions. SQLite may drop the triggers when rebuilding the tournament table, so remove them first and install them after the field change.\"",
+            "cites": [
+              {
+                "source": "S7"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "No audit entry is rewritten while the switch is off",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "`redact_action_addresses` now returns at once when the switch is off. A commit message states the aim: \"With the switch off nothing redacts an audit log entry\".",
+            "cites": [
+              {
+                "fn": "F12",
+                "entry": 0
+              },
+              {
+                "source": "S5"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "This covers the redaction that runs from `forget_pending_for_address`.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "\"Delete kept data\" removes what an archive kept",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "A new view, `TournamentArchiveDeleteKeptView`, handles a POST to `tournament:archive_delete_kept`.",
+            "cites": [
+              {
+                "path": "core/tournament_urls.py",
+                "start": 440,
+                "end": 448
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "It locks the tournament and then checks two refusals in order. If the switch is off, it shows `NOTHING_DELETED`. If the tournament is not archived, it shows an error. Otherwise it runs `purge_kept_data` and reports the summary, or \"Nothing was left to delete.\"",
+            "cites": [
+              {
+                "fn": "F5",
+                "entry": 0
+              },
+              {
+                "fn": "F5",
+                "entry": 1
+              },
+              {
+                "fn": "F5",
+                "entry": 2
+              },
+              {
+                "fn": "F5",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The Archive page now also puts `deletes_data` and a `kept` result into its context. `kept_data` counts what `purge_kept_data` would delete. `Purged.listing` turns those counts into one phrase for the template.",
+            "cites": [
+              {
+                "fn": "F9",
+                "entry": 1
+              },
+              {
+                "fn": "F11",
+                "entry": 0
+              },
+              {
+                "fn": "F1",
+                "entry": 0
+              },
+              {
+                "fn": "F1",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The template shows the red \"Delete kept data\" form only when the tournament is archived, the switch is on, and something is left. With the switch off, it says archiving deletes nothing and lists what it keeps.",
+            "cites": [
+              {
+                "path": "templates/tournament/archive_confirm.html",
+                "start": 5,
+                "end": 65
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "review",
+        "heading": "Review points",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "In `save_model`, the policy is set on `obj`, while the purge runs on the separately locked `locked` row. Check that `super().save_model` writes `archived_without_deletion` and that the trigger sees it.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 1
+              },
+              {
+                "fn": "F4",
+                "entry": 3
+              },
+              {
+                "fn": "F4",
+                "entry": 5
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`save_model` calls `deletes_data()` twice, once for the policy and once for the message. Check that both reads agree.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 3
+              },
+              {
+                "fn": "F4",
+                "entry": 4
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "In the new migration, `restore_guards` reinstalls the triggers without the policy check. Check that this is the intended reverse and that the SQLite trigger bodies still install.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 1
+              },
+              {
+                "fn": "F2",
+                "entry": 2
+              },
+              {
+                "fn": "F2",
+                "entry": 3
+              },
+              {
+                "path": "core/migrations/0014_archive_policy.py",
+                "start": 32,
+                "end": 57
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`kept_data` counts `followers_to_forget`, and `forget_followers` returns `len(follows | strangers)`. Check that the preview count and the deleted count match.",
+            "cites": [
+              {
+                "fn": "F11",
+                "entry": 0
+              },
+              {
+                "fn": "F14",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "In the new view, the switch check comes before the archived check. Check the messages and that nothing is written on either refusal.",
+            "cites": [
+              {
+                "fn": "F5",
+                "entry": 1
+              },
+              {
+                "fn": "F5",
+                "entry": 2
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "other",
+        "heading": "Other changes",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "Tests: 9 new tests cover the switch, the admin, the button and the explicit forget. Older tests gained the `archive_deletes_data` fixture or the new function names.",
+            "cites": [
+              {
+                "path": "core/tests/test_archive_delete_switch.py",
+                "start": 1,
+                "end": 248
+              },
+              {
+                "path": "conftest.py",
+                "start": 130,
+                "end": 139
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Access and routing: the new route appears in the access matrix, the archive-lock list, the nav sections and `tests/test_urls.py`.",
+            "cites": [
+              {
+                "path": "core/tests/access_matrix_declarations/general.py",
+                "start": 138,
+                "end": 142
+              },
+              {
+                "path": "core/tests/test_archive_lock.py",
+                "start": 478,
+                "end": 482
+              },
+              {
+                "path": "core/web/nav_sections.py",
+                "start": 51,
+                "end": 55
+              },
+              {
+                "path": "tests/test_urls.py",
+                "start": 469,
+                "end": 473
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Migration audit: the new migration file is added to the exempt data migrations.",
+            "cites": [
+              {
+                "path": "core/tests/test_audit_migrations.py",
+                "start": 19,
+                "end": 25
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Tournament export: the new field is listed as left out of the export.",
+            "cites": [
+              {
+                "path": "core/setup/tournament_export.py",
+                "start": 85,
+                "end": 90
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Docs and config: the PR updates `docs/deploy.md`, `docs/data-protection.md`, `.env.portainer.example`, and several module docstrings.",
+            "cites": [
+              {
+                "path": "docs/deploy.md",
+                "start": 806,
+                "end": 820
+              },
+              {
+                "path": "docs/data-protection.md",
+                "start": 6,
+                "end": 20
+              },
+              {
+                "path": ".env.portainer.example",
+                "start": 44,
+                "end": 52
+              },
+              {
+                "path": "core/mixins.py",
+                "start": 285,
+                "end": 294
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "stats": {
+    "calls": 2,
+    "cached": 0,
+    "frozen": 0,
+    "cost": 0.32905599999999996
+  }
+}

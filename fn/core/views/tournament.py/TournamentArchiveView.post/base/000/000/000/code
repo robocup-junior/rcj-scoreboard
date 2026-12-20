@@ -1,0 +1,1 @@
+        target = {"1": True, "0": False}.get(request.POST.get("archive"))

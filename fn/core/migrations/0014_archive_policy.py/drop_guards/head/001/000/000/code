@@ -1,0 +1,1 @@
+    table = " ON core_tournament" if vendor == "postgresql" else ""

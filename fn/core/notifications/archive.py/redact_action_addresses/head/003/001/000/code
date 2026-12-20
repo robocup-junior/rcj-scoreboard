@@ -1,0 +1,1 @@
+            changes["to_email"] = [redact_for_audit(value) for value in changes["to_email"]]

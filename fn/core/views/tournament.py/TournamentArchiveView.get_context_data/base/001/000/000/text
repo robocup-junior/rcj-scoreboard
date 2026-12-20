@@ -1,0 +1,1 @@
+ctx blank_count = people_to_blank(tournament)  # purge_count, contacts_to_purge, drafts_to_delete

@@ -1,0 +1,1 @@
+locked = lock_tournament(obj.pk, refuse_archived=False)

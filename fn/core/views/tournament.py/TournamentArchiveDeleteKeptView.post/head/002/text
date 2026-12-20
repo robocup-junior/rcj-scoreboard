@@ -1,0 +1,1 @@
+purged = purge_kept_data(tournament, request.user)

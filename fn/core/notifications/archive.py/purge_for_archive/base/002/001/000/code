@@ -1,0 +1,7 @@
+        mails = OutboundEmail.objects.filter(
+            tournament=tournament,
+            kind__in=OutboundEmail.NOTIFICATION_KINDS,
+            to_email__iexact=email,
+        )
+        redact_action_addresses(mails, email)
+        mails.update(to_email="", dedupe_key=None)

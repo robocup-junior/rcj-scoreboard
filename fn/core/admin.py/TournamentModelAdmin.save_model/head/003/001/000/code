@@ -1,0 +1,3 @@
+                obj.archived_without_deletion = not deletes_data()
+                drop_queued_mail(locked)
+                purged = purge_kept_data(locked, request.user)

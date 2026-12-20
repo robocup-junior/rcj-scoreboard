@@ -1,0 +1,116 @@
+{
+ "file": "core/admin.py",
+ "fn": "TournamentModelAdmin.get_form",
+ "rule3": "fn",
+ "fallbacks": [],
+ "ruleMisses": [
+  "base s0: hides what changed inside a line: show none of it back. (the old value, in place, e.g. as the argument it is); the code under it removed \"none of it back.\"; name at least 1 of them",
+  "head s1: hides what changed inside a line: show it back. (the new value, in place, e.g. as the argument it is); the code under it added archive_help, \"it back.\"; name at least 2 of them"
+ ],
+ "added": [
+  30,
+  32,
+  33,
+  102,
+  103,
+  107,
+  108,
+  109,
+  111,
+  112,
+  113,
+  114,
+  115,
+  116,
+  120,
+  121,
+  122,
+  127,
+  128,
+  129,
+  130,
+  131,
+  132
+ ],
+ "deleted": [
+  31,
+  32,
+  101,
+  102,
+  106,
+  107,
+  109,
+  113,
+  114,
+  115,
+  120,
+  121,
+  122
+ ],
+ "hunks": [
+  {
+   "os": 29,
+   "oc": 0,
+   "ns": 30,
+   "nc": 1
+  },
+  {
+   "os": 31,
+   "oc": 2,
+   "ns": 32,
+   "nc": 2
+  },
+  {
+   "os": 101,
+   "oc": 2,
+   "ns": 102,
+   "nc": 2
+  },
+  {
+   "os": 106,
+   "oc": 2,
+   "ns": 107,
+   "nc": 3
+  },
+  {
+   "os": 109,
+   "oc": 1,
+   "ns": 111,
+   "nc": 6
+  },
+  {
+   "os": 113,
+   "oc": 3,
+   "ns": 120,
+   "nc": 3
+  },
+  {
+   "os": 120,
+   "oc": 3,
+   "ns": 127,
+   "nc": 6
+  }
+ ],
+ "h2b": {
+  "101": 100,
+  "104": 103,
+  "105": 104,
+  "106": 105,
+  "110": 108,
+  "117": 110
+ },
+ "p2b": {
+  "102": 101,
+  "103": 102
+ },
+ "aligned": [
+  "base L2: deletes",
+  "base L3: deletes"
+ ],
+ "stats": {
+  "calls": 8,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.106446
+ }
+}

@@ -1,0 +1,47 @@
+{
+ "path": "core/admin.py",
+ "blob": "4b14b02c9cb7aee2d659b55c143df6c14c7c69e2",
+ "s": 100,
+ "e": 110,
+ "sig": "def TournamentModelAdmin.get_form(self, request, obj, **kwargs)",
+ "lines": {
+  "0": {
+   "s": 101,
+   "e": 109,
+   "named": true,
+   "delta": [
+    "none of it back."
+   ]
+  },
+  "0.0": {
+   "s": 101,
+   "e": 109,
+   "named": true,
+   "aligned": true,
+   "delta": [
+    "none of it back."
+   ]
+  },
+  "0.0.0": {
+   "s": 101,
+   "e": 109,
+   "named": true,
+   "aligned": true,
+   "delta": [
+    "none of it back."
+   ]
+  },
+  "1": {
+   "s": 110,
+   "e": 110
+  },
+  "1.0": {
+   "s": 110,
+   "e": 110
+  },
+  "1.0.0": {
+   "s": 110,
+   "e": 110
+  }
+ }
+}

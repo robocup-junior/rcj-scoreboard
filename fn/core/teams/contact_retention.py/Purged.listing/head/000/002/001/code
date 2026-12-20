@@ -1,0 +1,4 @@
+            said.append(
+                f"the personal details of {self.people} volunteer{pluralize(self.people)}"
+                ' without "Retain my data"'
+            )

@@ -1,0 +1,3 @@
+            tournament.archived_without_deletion = not deletes_data()
+            drop_queued_mail(tournament)
+            purged = purge_kept_data(tournament, actor)

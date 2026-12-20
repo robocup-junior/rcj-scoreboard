@@ -1,0 +1,2 @@
+                contacts = purge_unconsented_messaging(locked, request.user)
+                purged = Purged(contacts, *blank_unretained_people(locked, request.user))

@@ -1,0 +1,85 @@
+{
+ "path": "core/admin.py",
+ "blob": "836231dfe086ee6267b7d23e1cce46f5c3407a23",
+ "s": 101,
+ "e": 117,
+ "sig": "def TournamentModelAdmin.get_form(self, request, obj, **kwargs)",
+ "lines": {
+  "0": {
+   "s": 102,
+   "e": 115,
+   "delta": [
+    "it back."
+   ]
+  },
+  "0.0": {
+   "s": 102,
+   "e": 102,
+   "deltaCode": "if deletes_data():"
+  },
+  "0.0.0": {
+   "s": 102,
+   "e": 102,
+   "deltaCode": "if deletes_data():"
+  },
+  "0.1": {
+   "s": 103,
+   "e": 110,
+   "delta": [
+    "it back."
+   ]
+  },
+  "0.1.0": {
+   "s": 103,
+   "e": 110,
+   "named": true,
+   "delta": [
+    "it back."
+   ]
+  },
+  "0.2": {
+   "s": 111,
+   "e": 115,
+   "deltaCode": "else:…"
+  },
+  "0.2.0": {
+   "s": 111,
+   "e": 111,
+   "deltaCode": "else:"
+  },
+  "0.2.1": {
+   "s": 112,
+   "e": 115,
+   "deltaCode": "archive_help = (…"
+  },
+  "1": {
+   "s": 116,
+   "e": 116,
+   "deltaCode": "kwargs[\"help_texts\"] = {\"is_archived\": …"
+  },
+  "1.0": {
+   "s": 116,
+   "e": 116,
+   "deltaCode": "kwargs[\"help_texts\"] = {\"is_archived\": …"
+  },
+  "1.0.0": {
+   "s": 116,
+   "e": 116,
+   "deltaCode": "kwargs[\"help_texts\"] = {\"is_archived\": …"
+  },
+  "2": {
+   "s": 117,
+   "e": 117,
+   "fixed": true
+  },
+  "2.0": {
+   "s": 117,
+   "e": 117,
+   "fixed": true
+  },
+  "2.0.0": {
+   "s": 117,
+   "e": 117
+  }
+ }
+}

@@ -1,0 +1,9 @@
+        kwargs["help_texts"] = {
+            "is_archived": (
+                "Archiving makes the tournament read-only and deletes for good: the Discord "
+                "handles and phone numbers of team contacts who did not agree to keep them, the "
+                'personal details of volunteers who did not tick "Retain my data" (their names '
+                "and roles stay), and the application drafts nobody sent. Unarchiving brings "
+                "none of it back."
+            )
+        }

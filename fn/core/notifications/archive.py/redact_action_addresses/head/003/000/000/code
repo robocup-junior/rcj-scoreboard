@@ -1,0 +1,1 @@
+        changes = dict(entry.changes or {})

@@ -1,0 +1,4 @@
+    tournament = lock_tournament(tournament_id, refuse_archived=refuse_archived)
+    purged = Purged()
+    # Read by callers that must act only when this call flipped the state.
+    tournament.archive_changed = tournament.is_archived != archived

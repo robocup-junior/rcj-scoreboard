@@ -1,0 +1,3 @@
+        LogEntry.objects.filter(pk=entry.pk).update(
+            changes=changes, object_repr=entry.object_repr.replace(email, REDACTED)
+        )

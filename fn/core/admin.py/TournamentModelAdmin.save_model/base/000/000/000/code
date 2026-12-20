@@ -1,0 +1,4 @@
+        # Archiving from here purges contacts' Discord/phone (#384) and blanks volunteers not
+        # retained (#692) like the Archive page does, under the same tournament lock; the
+        # admin changeform is one transaction.
+        if change and "is_archived" in form.changed_data and obj.is_archived:

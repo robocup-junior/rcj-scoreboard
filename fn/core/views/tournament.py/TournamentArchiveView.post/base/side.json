@@ -1,0 +1,124 @@
+{
+ "path": "core/views/tournament.py",
+ "blob": "b76cd6d208182e5886f0bb2aebf21fc0abfed2f3",
+ "s": 698,
+ "e": 713,
+ "sig": "def TournamentArchiveView.post(self, request, *args, **kwargs)",
+ "lines": {
+  "0": {
+   "s": 699,
+   "e": 701
+  },
+  "0.0": {
+   "s": 699,
+   "e": 701
+  },
+  "0.0.0": {
+   "s": 699,
+   "e": 699
+  },
+  "0.0.1": {
+   "s": 700,
+   "e": 701
+  },
+  "1": {
+   "s": 702,
+   "e": 702
+  },
+  "1.0": {
+   "s": 702,
+   "e": 702
+  },
+  "1.0.0": {
+   "s": 702,
+   "e": 702
+  },
+  "2": {
+   "s": 703,
+   "e": 705,
+   "deltaCode": "tournament, purged = archive_tournament(…"
+  },
+  "2.0": {
+   "s": 703,
+   "e": 705,
+   "deltaCode": "tournament, purged = archive_tournament(…"
+  },
+  "2.0.0": {
+   "s": 703,
+   "e": 705,
+   "deltaCode": "tournament, purged = archive_tournament(…"
+  },
+  "3": {
+   "s": 706,
+   "e": 707,
+   "delta": [
+    "tournament.archive_changed"
+   ]
+  },
+  "3.0": {
+   "s": 706,
+   "e": 707,
+   "delta": [
+    "tournament.archive_changed"
+   ]
+  },
+  "3.0.0": {
+   "s": 706,
+   "e": 706,
+   "deltaCode": "if target and tournament.archive_change…"
+  },
+  "3.0.1": {
+   "s": 707,
+   "e": 707,
+   "deltaCode": "purge_notifications_for_archive(tournam…"
+  },
+  "4": {
+   "s": 708,
+   "e": 712,
+   "deltaCode": "if target:…"
+  },
+  "4.0": {
+   "s": 708,
+   "e": 711,
+   "deltaCode": "if target:…"
+  },
+  "4.0.0": {
+   "s": 708,
+   "e": 708,
+   "deltaCode": "if target:"
+  },
+  "4.0.1": {
+   "s": 709,
+   "e": 709
+  },
+  "4.0.2": {
+   "s": 710,
+   "e": 710
+  },
+  "4.0.3": {
+   "s": 711,
+   "e": 711,
+   "deltaCode": "message = \"Tournament unarchived; editi…"
+  },
+  "4.1": {
+   "s": 712,
+   "e": 712
+  },
+  "4.1.0": {
+   "s": 712,
+   "e": 712
+  },
+  "5": {
+   "s": 713,
+   "e": 713
+  },
+  "5.0": {
+   "s": 713,
+   "e": 713
+  },
+  "5.0.0": {
+   "s": 713,
+   "e": 713
+  }
+ }
+}

@@ -1,0 +1,140 @@
+{
+ "path": "core/admin.py",
+ "blob": "836231dfe086ee6267b7d23e1cce46f5c3407a23",
+ "s": 119,
+ "e": 134,
+ "sig": "def TournamentModelAdmin.save_model(self, request, obj, form, change)",
+ "lines": {
+  "0": {
+   "s": 120,
+   "e": 123
+  },
+  "0.0": {
+   "s": 120,
+   "e": 123
+  },
+  "0.0.0": {
+   "s": 120,
+   "e": 123
+  },
+  "1": {
+   "s": 124,
+   "e": 124,
+   "fixed": true
+  },
+  "1.0": {
+   "s": 124,
+   "e": 124,
+   "fixed": true
+  },
+  "1.0.0": {
+   "s": 124,
+   "e": 124
+  },
+  "2": {
+   "s": 125,
+   "e": 125,
+   "fixed": true
+  },
+  "2.0": {
+   "s": 125,
+   "e": 125,
+   "fixed": true
+  },
+  "2.0.0": {
+   "s": 125,
+   "e": 125
+  },
+  "3": {
+   "s": 126,
+   "e": 129,
+   "delta": [
+    "archived_without_deletion",
+    "deletes_data",
+    "obj.archived_without_deletion"
+   ]
+  },
+  "3.0": {
+   "s": 126,
+   "e": 126,
+   "fixed": true
+  },
+  "3.0.0": {
+   "s": 126,
+   "e": 126
+  },
+  "3.1": {
+   "s": 127,
+   "e": 129,
+   "delta": [
+    "archived_without_deletion",
+    "deletes_data",
+    "obj.archived_without_deletion"
+   ]
+  },
+  "3.1.0": {
+   "s": 127,
+   "e": 129,
+   "named": true,
+   "delta": [
+    "archived_without_deletion",
+    "deletes_data",
+    "obj.archived_without_deletion"
+   ]
+  },
+  "4": {
+   "s": 130,
+   "e": 133,
+   "aligned": true,
+   "deltaCode": "if not deletes_data():…"
+  },
+  "4.0": {
+   "s": 130,
+   "e": 130,
+   "deltaCode": "if not deletes_data():"
+  },
+  "4.0.0": {
+   "s": 130,
+   "e": 130,
+   "deltaCode": "if not deletes_data():"
+  },
+  "4.1": {
+   "s": 131,
+   "e": 131,
+   "deltaCode": "messages.info(request, NOTHING_DELETED)"
+  },
+  "4.1.0": {
+   "s": 131,
+   "e": 131,
+   "deltaCode": "messages.info(request, NOTHING_DELETED)"
+  },
+  "4.2": {
+   "s": 132,
+   "e": 133,
+   "deltaCode": "elif summary := purged.summary():"
+  },
+  "4.2.0": {
+   "s": 132,
+   "e": 132,
+   "deltaCode": "elif summary := purged.summary():"
+  },
+  "4.2.1": {
+   "s": 133,
+   "e": 133
+  },
+  "5": {
+   "s": 134,
+   "e": 134,
+   "fixed": true
+  },
+  "5.0": {
+   "s": 134,
+   "e": 134,
+   "fixed": true
+  },
+  "5.0.0": {
+   "s": 134,
+   "e": 134
+  }
+ }
+}

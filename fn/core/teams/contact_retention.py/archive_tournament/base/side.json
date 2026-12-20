@@ -1,0 +1,103 @@
+{
+ "path": "core/teams/contact_retention.py",
+ "blob": "6a5ba2352ef7d64cf81ae475a6a14bc97457bed0",
+ "s": 84,
+ "e": 102,
+ "sig": "def archive_tournament(tournament_id, *, actor, archived, refuse_archived)",
+ "lines": {
+  "0": {
+   "s": 91,
+   "e": 94
+  },
+  "0.0": {
+   "s": 91,
+   "e": 94
+  },
+  "0.0.0": {
+   "s": 91,
+   "e": 94
+  },
+  "1": {
+   "s": 95,
+   "e": 95
+  },
+  "1.0": {
+   "s": 95,
+   "e": 95
+  },
+  "1.0.0": {
+   "s": 95,
+   "e": 95
+  },
+  "2": {
+   "s": 96,
+   "e": 99,
+   "aligned": true,
+   "delta": [
+    "contacts",
+    "purge_unconsented_messaging"
+   ]
+  },
+  "2.0": {
+   "s": 96,
+   "e": 99,
+   "aligned": true,
+   "delta": [
+    "contacts",
+    "purge_unconsented_messaging"
+   ]
+  },
+  "2.0.0": {
+   "s": 96,
+   "e": 96
+  },
+  "2.0.1": {
+   "s": 97,
+   "e": 97
+  },
+  "2.0.2": {
+   "s": 98,
+   "e": 99,
+   "named": true,
+   "delta": [
+    "contacts",
+    "purge_unconsented_messaging"
+   ]
+  },
+  "3": {
+   "s": 100,
+   "e": 101,
+   "deltaCode": "tournament.save(update_fields=[\"is_arch…"
+  },
+  "3.0": {
+   "s": 100,
+   "e": 100
+  },
+  "3.0.0": {
+   "s": 100,
+   "e": 100
+  },
+  "3.1": {
+   "s": 101,
+   "e": 101,
+   "deltaCode": "tournament.save(update_fields=[\"is_arch…"
+  },
+  "3.1.0": {
+   "s": 101,
+   "e": 101,
+   "deltaCode": "tournament.save(update_fields=[\"is_arch…"
+  },
+  "4": {
+   "s": 102,
+   "e": 102
+  },
+  "4.0": {
+   "s": 102,
+   "e": 102
+  },
+  "4.0.0": {
+   "s": 102,
+   "e": 102
+  }
+ }
+}

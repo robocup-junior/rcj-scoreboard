@@ -1,0 +1,1 @@
+tournament.save(is_archived, updated_at)

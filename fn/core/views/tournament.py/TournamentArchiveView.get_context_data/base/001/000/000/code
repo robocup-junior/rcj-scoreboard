@@ -1,0 +1,4 @@
+        ctx["purge_count"] = contacts_to_purge(self.tournament).count()
+        ctx["blank_count"] = people_to_blank(self.tournament).count()
+        ctx["draft_count"] = drafts_to_delete(self.tournament).count()
+        ctx["proof_count"] = proofs_to_delete(self.tournament).count()

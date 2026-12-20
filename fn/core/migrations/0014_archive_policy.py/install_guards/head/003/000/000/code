@@ -1,0 +1,4 @@
+        trigger = (
+            f"CREATE TRIGGER {name} AFTER UPDATE OF is_archived ON core_tournament "
+            f"FOR EACH ROW WHEN ({condition})"
+        )

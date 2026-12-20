@@ -1,0 +1,131 @@
+{
+ "path": "core/views/tournament.py",
+ "blob": "b98a6c544404b75cbf41d0022e42028c91a9709f",
+ "s": 703,
+ "e": 716,
+ "sig": "def TournamentArchiveView.post(self, request, *args, **kwargs)",
+ "lines": {
+  "0": {
+   "s": 704,
+   "e": 706,
+   "fixed": true
+  },
+  "0.0": {
+   "s": 704,
+   "e": 706,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 704,
+   "e": 704
+  },
+  "0.0.1": {
+   "s": 705,
+   "e": 706
+  },
+  "1": {
+   "s": 707,
+   "e": 707,
+   "fixed": true
+  },
+  "1.0": {
+   "s": 707,
+   "e": 707,
+   "fixed": true
+  },
+  "1.0.0": {
+   "s": 707,
+   "e": 707
+  },
+  "2": {
+   "s": 708,
+   "e": 708,
+   "deltaCode": "_, purged = archive_tournament(self.tou…"
+  },
+  "2.0": {
+   "s": 708,
+   "e": 708,
+   "deltaCode": "_, purged = archive_tournament(self.tou…"
+  },
+  "2.0.0": {
+   "s": 708,
+   "e": 708,
+   "deltaCode": "_, purged = archive_tournament(self.tou…"
+  },
+  "3": {
+   "s": 709,
+   "e": 714,
+   "deltaCode": "if not target:…"
+  },
+  "3.0": {
+   "s": 709,
+   "e": 710,
+   "deltaCode": "if not target:…"
+  },
+  "3.0.0": {
+   "s": 709,
+   "e": 709,
+   "deltaCode": "if not target:"
+  },
+  "3.0.1": {
+   "s": 710,
+   "e": 710,
+   "deltaCode": "message = \"Tournament unarchived; editi…"
+  },
+  "3.1": {
+   "s": 711,
+   "e": 712,
+   "deltaCode": "elif deletes_data():"
+  },
+  "3.1.0": {
+   "s": 711,
+   "e": 711,
+   "deltaCode": "elif deletes_data():"
+  },
+  "3.1.1": {
+   "s": 712,
+   "e": 712
+  },
+  "3.2": {
+   "s": 713,
+   "e": 714,
+   "deltaCode": "message = f\"Tournament archived; it is …"
+  },
+  "3.2.0": {
+   "s": 713,
+   "e": 713
+  },
+  "3.2.1": {
+   "s": 714,
+   "e": 714,
+   "deltaCode": "message = f\"Tournament archived; it is …"
+  },
+  "4": {
+   "s": 715,
+   "e": 715
+  },
+  "4.0": {
+   "s": 715,
+   "e": 715,
+   "fixed": true
+  },
+  "4.0.0": {
+   "s": 715,
+   "e": 715
+  },
+  "5": {
+   "s": 716,
+   "e": 716,
+   "fixed": true
+  },
+  "5.0": {
+   "s": 716,
+   "e": 716,
+   "fixed": true
+  },
+  "5.0.0": {
+   "s": 716,
+   "e": 716
+  }
+ }
+}

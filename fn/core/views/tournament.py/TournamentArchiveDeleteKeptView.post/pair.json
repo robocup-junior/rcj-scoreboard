@@ -1,0 +1,91 @@
+{
+ "file": "core/views/tournament.py",
+ "fn": "TournamentArchiveDeleteKeptView.post",
+ "rule3": "fn",
+ "status": "new",
+ "fallbacks": [],
+ "ruleMisses": [],
+ "added": [
+  726,
+  727,
+  728,
+  729,
+  730,
+  731,
+  732,
+  733,
+  734,
+  735,
+  736,
+  737,
+  738,
+  739,
+  740
+ ],
+ "deleted": [],
+ "hunks": [
+  {
+   "os": 37,
+   "oc": 1,
+   "ns": 36,
+   "nc": 0
+  },
+  {
+   "os": 39,
+   "oc": 1,
+   "ns": 37,
+   "nc": 0
+  },
+  {
+   "os": 48,
+   "oc": 1,
+   "ns": 45,
+   "nc": 0
+  },
+  {
+   "os": 52,
+   "oc": 0,
+   "ns": 50,
+   "nc": 1
+  },
+  {
+   "os": 72,
+   "oc": 1,
+   "ns": 70,
+   "nc": 6
+  },
+  {
+   "os": 692,
+   "oc": 4,
+   "ns": 695,
+   "nc": 6
+  },
+  {
+   "os": 703,
+   "oc": 6,
+   "ns": 708,
+   "nc": 4
+  },
+  {
+   "os": 711,
+   "oc": 1,
+   "ns": 714,
+   "nc": 1
+  },
+  {
+   "os": 713,
+   "oc": 0,
+   "ns": 717,
+   "nc": 24
+  }
+ ],
+ "h2b": {},
+ "p2b": {},
+ "aligned": [],
+ "stats": {
+  "calls": 4,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.039814
+ }
+}

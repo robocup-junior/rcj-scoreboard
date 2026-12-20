@@ -1,0 +1,4 @@
+    entries = LogEntry.objects.filter(
+        content_type=ContentType.objects.get_for_model(OutboundEmail),
+        object_id__in=mails.values("pk"),
+    )

@@ -1,0 +1,2 @@
+        if target is None:
+            return HttpResponseBadRequest("Missing archive direction.")

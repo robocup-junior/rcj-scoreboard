@@ -1,0 +1,2 @@
+                purged = purge_kept_data(tournament, request.user)
+                messages.success(request, purged.summary() or "Nothing was left to delete.")

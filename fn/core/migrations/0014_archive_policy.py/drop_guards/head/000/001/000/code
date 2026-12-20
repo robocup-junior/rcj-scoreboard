@@ -1,0 +1,2 @@
+    if vendor not in ("postgresql", "sqlite"):
+        return
