@@ -1,0 +1,218 @@
+{
+  "version": "upper-v1",
+  "prompts": "d1287f21bd39",
+  "pr": [
+    {
+      "src": "PR title",
+      "text": "fix(tests): declare /favicon.ico in the access matrix"
+    }
+  ],
+  "intro": "the PR names the `/favicon.ico` route `favicon` and lists it as public in the two access tests, so they stop failing.",
+  "sources": [
+    {
+      "id": "S1",
+      "name": "PR title",
+      "text": "fix(tests): declare /favicon.ico in the access matrix"
+    },
+    {
+      "id": "S2",
+      "name": "PR description",
+      "text": "## Cause\n\nPR #766 added a `/favicon.ico` redirect in `rcj_scoreboard/urls.py`. The route has no name, so the access matrix has no key for it. `core/tests/test_access_matrix.py::test_every_route_is_classified` reports it as a root-mounted route missing from GLOBAL, and `tests/test_urls.py::test_every_route_has_the_expected_access_gate` reports it as missing from EXPECTED_GATES.\n\n## Fix\n\n- Name the route `favicon` in `rcj_scoreboard/urls.py`.\n- Declare `\"favicon\": G_PUBLIC` in GLOBAL in `core/tests/access_matrix_declarations.py`, next to `healthz`.\n- List `\"favicon\"` as ungated in EXPECTED_GATES in `tests/test_urls.py`.\n\nThe redirect itself is unchanged. The new name is used only for these lookups.\n\n## Tests\n\nRun with `PG=1` on the box (`remote-test.sh`):\n\n- `core/tests/test_access_matrix.py -k \"classified or favicon or urls or access\"` and `tests/test_urls.py`: 4 passed, before and after the matrix entry. The first run after the rename failed on the EXPECTED_GATES check, which is why that entry was added.\n- `ruff check` and `ruff format --check` pass on the three changed files.\n\nCloses #781"
+    },
+    {
+      "id": "S3",
+      "name": "commit 9b404c3",
+      "text": "fix(tests): declare /favicon.ico in the access matrix\n\nPR #766 added the /favicon.ico redirect without a route name or an\nentry in the access matrix, so test_every_route_is_classified failed\nwith /favicon.ico missing from GLOBAL.\n\nName the route \"favicon\", declare it G_PUBLIC in GLOBAL, and list it\nas ungated in EXPECTED_GATES in tests/test_urls.py.\n\nCloses #781"
+    }
+  ],
+  "fns": [],
+  "misses": [
+    "`path(...)` is not in the code",
+    "no citation: \"In short: the PR names the `/favicon.ico` route `favicon` and lists it\" — end it with the level-1 entries, diff lines or sources it rests on"
+  ],
+  "kind": "summary",
+  "summary": {
+    "intro": {
+      "kind": "text",
+      "text": "the PR names the `/favicon.ico` route `favicon` and lists it as public in the two access tests, so they stop failing.",
+      "cites": [
+        {
+          "path": "rcj_scoreboard/urls.py",
+          "start": 23,
+          "end": 31
+        },
+        {
+          "path": "core/tests/access_matrix_declarations.py",
+          "start": 865,
+          "end": 869
+        },
+        {
+          "path": "tests/test_urls.py",
+          "start": 634,
+          "end": 638
+        }
+      ]
+    },
+    "sections": [
+      {
+        "kind": "theme",
+        "heading": "The favicon route now has a name",
+        "lines": [
+          {
+            "kind": "before",
+            "text": "the `/favicon.ico` route in `rcj_scoreboard/urls.py` had no name, so the access tests had no key to look it up by. The PR description says the route \"has no name, so the access matrix has no key for it.\"",
+            "cites": [
+              {
+                "path": "rcj_scoreboard/urls.py",
+                "start": 23,
+                "end": 31
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "the route is declared with `name=\"favicon\"`. The redirect target, `RedirectView.as_view(url=lazy(static_url, str)(\"favicon.ico\"))`, is the same as before. The authors say \"The redirect itself is unchanged. The new name is used only for these lookups.\"",
+            "cites": [
+              {
+                "path": "rcj_scoreboard/urls.py",
+                "start": 23,
+                "end": 31
+              },
+              {
+                "path": "rcj_scoreboard/urls.py",
+                "start": 23,
+                "end": 31
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The access tests now classify the route as public",
+        "lines": [
+          {
+            "kind": "before",
+            "text": "neither test file had an entry for the route, so `test_every_route_is_classified` and `test_every_route_has_the_expected_access_gate` reported it as missing.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "`GLOBAL` in `core/tests/access_matrix_declarations.py` has the entry `\"favicon\": G_PUBLIC`, placed next to `healthz`. The `EXPECTED_GATES` table in `tests/test_urls.py` lists `\"favicon\"` among the ungated routes, just before `\"healthz\"`.",
+            "cites": [
+              {
+                "path": "core/tests/access_matrix_declarations.py",
+                "start": 865,
+                "end": 869
+              },
+              {
+                "path": "tests/test_urls.py",
+                "start": 634,
+                "end": 638
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The authors explain the second entry this way: \"The first run after the rename failed on the EXPECTED_GATES check, which is why that entry was added.\"",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "review",
+        "heading": "Review points",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "Check that `G_PUBLIC` is the right class for `favicon`. The new comment in `GLOBAL` says \"the static icon redirect, no login\".",
+            "cites": [
+              {
+                "path": "core/tests/access_matrix_declarations.py",
+                "start": 865,
+                "end": 869
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check that the ungated group in `EXPECTED_GATES` is the right place for `\"favicon\"`. The neighbouring entries there are `\"healthz\"` and `\"metrics\"`, and `\"metrics\"` carries a comment about staff or a Prometheus token.",
+            "cites": [
+              {
+                "path": "tests/test_urls.py",
+                "start": 634,
+                "end": 638
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check that nothing else depends on this route having no name, since it now has one.",
+            "cites": [
+              {
+                "path": "rcj_scoreboard/urls.py",
+                "start": 23,
+                "end": 31
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check that the call to `path` keeps the same arguments as the old one-line call, apart from the added `name`.",
+            "cites": [
+              {
+                "path": "rcj_scoreboard/urls.py",
+                "start": 23,
+                "end": 31
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "other",
+        "heading": "Other changes",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "The PR description reports that the selected access-matrix tests and `tests/test_urls.py` gave \"4 passed, before and after the matrix entry\". It also reports that `ruff check` and `ruff format --check` pass on the three changed files.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The PR closes issue #781.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "stats": {
+    "calls": 2,
+    "cached": 0,
+    "frozen": 0,
+    "cost": 0.053112000000000006
+  }
+}

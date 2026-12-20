@@ -1,0 +1,41 @@
+{
+ "engine": "pseudo-v3",
+ "binary": "f7469947b0fc",
+ "model": "sonnet",
+ "prompts": "445b17582110",
+ "rule3": "fn",
+ "base": "8fb57e9bb22b37f0b1bf4b1ac9a6ebdc2c68bfb7",
+ "head": "9b404c3cf673f18920e6c5f666316b65a25641c5",
+ "pr": {
+  "host": "github.com",
+  "owner": "robocup-junior",
+  "repo": "rcj-scoreboard",
+  "number": 782,
+  "title": "fix(tests): declare /favicon.ico in the access matrix",
+  "body": "## Cause\n\nPR #766 added a `/favicon.ico` redirect in `rcj_scoreboard/urls.py`. The route has no name, so the access matrix has no key for it. `core/tests/test_access_matrix.py::test_every_route_is_classified` reports it as a root-mounted route missing from GLOBAL, and `tests/test_urls.py::test_every_route_has_the_expected_access_gate` reports it as missing from EXPECTED_GATES.\n\n## Fix\n\n- Name the route `favicon` in `rcj_scoreboard/urls.py`.\n- Declare `\"favicon\": G_PUBLIC` in GLOBAL in `core/tests/access_matrix_declarations.py`, next to `healthz`.\n- List `\"favicon\"` as ungated in EXPECTED_GATES in `tests/test_urls.py`.\n\nThe redirect itself is unchanged. The new name is used only for these lookups.\n\n## Tests\n\nRun with `PG=1` on the box (`remote-test.sh`):\n\n- `core/tests/test_access_matrix.py -k \"classified or favicon or urls or access\"` and `tests/test_urls.py`: 4 passed, before and after the matrix entry. The first run after the rename failed on the EXPECTED_GATES check, which is why that entry was added.\n- `ruff check` and `ruff format --check` pass on the three changed files.\n\nCloses #781\n",
+  "url": "https://github.com/robocup-junior/rcj-scoreboard/pull/782",
+  "state": "open"
+ },
+ "functions": [],
+ "skipped": [],
+ "outside": [
+  {
+   "file": "core/tests/access_matrix_declarations.py",
+   "lines": 1
+  },
+  {
+   "file": "rcj_scoreboard/urls.py",
+   "lines": 6
+  },
+  {
+   "file": "tests/test_urls.py",
+   "lines": 1
+  }
+ ],
+ "unsupported": [],
+ "calls": 2,
+ "cached": 0,
+ "frozen": 0,
+ "cost": 0.053112000000000006,
+ "created": "2026-12-20T01:49:56Z"
+}
