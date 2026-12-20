@@ -6,7 +6,7 @@ to a score in the evaluator's tests."""
 import pytest
 
 from rescue.judge import bundle, designer_state, screen
-from rescue.judge.models import RescueJudgeScreen
+from rescue.judge.models import RescueJudgeScreen, RescueJudgeScreenTemplate
 from rescue.rules.models import RescueStageRules
 from rescue.rules.service import rule_set_for
 from rescue.tests.factories import RescueMapFactory
@@ -20,9 +20,15 @@ from rescue.tests.judge_designer_helpers import (
     reached,
     save_body,
     tile,
+    use_template,
 )
-from rescue.tests.rules_helpers import host_client, messages, stage_url
-from rescue.tests.views_helpers import _map_with_two_checkpoints, _run_stage, _staff
+from rescue.tests.rules_helpers import host_client, stage_url
+from rescue.tests.views_helpers import (
+    _map_with_two_checkpoints,
+    _rescue_league,
+    _run_stage,
+    _staff,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -209,7 +215,7 @@ def test_a_malformed_or_wrongly_linked_layout_is_refused_and_stores_nothing(clie
 # --- templates ------------------------------------------------------------------------------------
 
 
-def test_start_again_and_update_available_replace_the_presentation(client):
+def test_choosing_a_template_and_update_available_replace_the_presentation(client):
     stage = _run_stage()
     host_client(client, stage.league.tournament)
     row = screen.for_stage(stage)
@@ -217,8 +223,7 @@ def test_start_again_and_update_available_replace_the_presentation(client):
     row.layout["blocks"][0]["label"] = "Ours"
     row.save()
     page = stage_url(DESIGNER, stage)
-    resp = client.post(page, {"action": "apply", "template": template.pk}, follow=True)
-    assert "now follows" in messages(resp)
+    assert use_template(client, stage, template).status_code == 200
     row.refresh_from_db()
     assert row.layout["blocks"][0]["label"] == "Lack of progress"
 
@@ -229,7 +234,75 @@ def test_start_again_and_update_available_replace_the_presentation(client):
     client.post(page, {"action": "update"})
     row.refresh_from_db()
     assert row.layout["chips"] == [] and client.get(page).context["update_available"] is False
-    assert client.post(page, {"action": "apply", "template": 0}).status_code == 404
+    draft = {"action": "template", "template": 0, "layout": row.layout}
+    assert post_json(client, stage, draft).status_code == 404
+
+
+def save_as_template(client, stage, name):
+    design = opened(client, stage)
+    return post_json(
+        client,
+        stage,
+        {
+            "action": "save_template",
+            "name": name,
+            "layout": design["bundle"]["screen"],
+            "controls": design["bundle"]["controls"],
+        },
+    )
+
+
+def test_a_screen_saved_as_a_template_is_offered_to_the_tournaments_stages_of_that_league_type_only(
+    client,
+):
+    stage = _run_stage()
+    sibling = _run_stage(league=stage.league)
+    elsewhere = _run_stage()
+    maze = _run_stage(
+        league=_rescue_league(stage.league.tournament, abbrev="RM"), stage_type="maze"
+    )
+
+    made = save_as_template(client, stage, "  Our   screen ")
+    assert made.status_code == 200, made.content
+
+    row = RescueJudgeScreenTemplate.objects.get(name="Our screen")
+    assert (row.tournament, row.league_type) == (stage.league.tournament, "line")
+    assert all(b["link"] is None for b in row.layout["blocks"])  # a template links nothing
+    offered = {
+        s.pk: set(screen.templates_for(s).values_list("pk", flat=True))
+        for s in (stage, sibling, elsewhere, maze)
+    }
+    listed = client.get(stage_url(DESIGNER, sibling)).context[
+        "template_choices"
+    ]  # what the pick list shows
+    assert row.pk in {pk for _group, rows in listed for pk, _name in rows}
+    assert row.pk in offered[stage.pk] and row.pk in offered[sibling.pk]
+    assert row.pk not in offered[elsewhere.pk] and row.pk not in offered[maze.pk]
+    assert not RescueJudgeScreenTemplate.objects.filter(
+        tournament__isnull=True, name="Our screen"
+    ).exists()  # the site library page lists site rows only
+
+    assert use_template(client, sibling, row).status_code == 200
+    assert RescueJudgeScreen.objects.get(stage=sibling).template == row
+    assert post_json(
+        client, elsewhere, {"action": "template", "template": row.pk, "layout": {}}
+    ).status_code in (400, 404)
+
+
+def test_a_template_name_that_is_taken_or_empty_is_refused(client):
+    stage = _run_stage()
+    assert save_as_template(client, stage, "Mine").status_code == 200
+    taken = save_as_template(client, stage, "mine")
+    assert taken.status_code == 400 and "already" in taken.json()["error"]
+    assert save_as_template(client, stage, "Rescue Line 2026").status_code == 400  # the site's
+    assert save_as_template(client, stage, "   ").status_code == 400
+
+
+def test_choosing_the_empty_judge_screen_replaces_the_blocks_and_forgets_the_template(client):
+    stage = _run_stage()
+    assert use_template(client, stage, "empty").status_code == 200
+    row = RescueJudgeScreen.objects.get(stage=stage)
+    assert row.template is None and row.layout["blocks"] == []
 
 
 # --- what the page offers -------------------------------------------------------------------------

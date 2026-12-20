@@ -8,14 +8,13 @@ from rescue.judge.models import RescueJudgeScreen
 from rescue.rules.models import RescueStageRules
 from rescue.rules.service import rule_set_for
 from rescue.tests.judge_designer_helpers import (
-    DESIGNER,
     flow_node,
     opened,
     post_json,
     save_body,
     tile,
+    use_template,
 )
-from rescue.tests.rules_helpers import stage_url
 from rescue.tests.views_helpers import _run_stage
 
 pytestmark = pytest.mark.django_db
@@ -212,9 +211,7 @@ def test_applying_a_template_writes_its_score_actions_through_to_the_other_stage
     assert sibling_node(other, "n5")["n"] == 5
 
     template = RescueJudgeScreen.objects.get(stage=stage).template
-    client.post(
-        stage_url(DESIGNER, stage), {"action": "apply", "template": template.pk}
-    )  # back to 3
+    assert use_template(client, stage, template).status_code == 200  # back to 3
 
     assert {v for k, o, v in rule_values(stage)} == {3}
     assert sibling_node(other, "n5")["n"] == 3
@@ -367,14 +364,12 @@ def test_a_template_whose_score_actions_the_rules_refuse_changes_nothing_and_say
     rules = rule_set_for(stage)
     screen_before = RescueJudgeScreen.objects.get(stage=stage).layout
 
-    resp = client.post(
-        stage_url(DESIGNER, stage), {"action": "apply", "template": template.pk}, follow=True
-    )
+    resp = use_template(client, stage, template)
 
     rules.refresh_from_db()
+    assert resp.status_code == 400 and resp.json()["error"]
     assert {r["value"] for r in rules.layout["score_rules"]} == {4}  # not replaced
     assert RescueJudgeScreen.objects.get(stage=stage).layout == screen_before  # nor the screen
-    assert "The judge screen was not changed" in "".join(str(m) for m in resp.context["messages"])
 
 
 def test_a_stage_that_joined_later_does_not_put_its_templates_values_back(client, monkeypatch):

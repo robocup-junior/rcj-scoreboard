@@ -63,7 +63,11 @@ class Migration(migrations.Migration):
         ),
         migrations.AddConstraint(
             model_name='rescuejudgescreentemplate',
-            constraint=models.UniqueConstraint(fields=('name',), name='rescue_judge_template_name_uniq'),
+            constraint=models.UniqueConstraint(condition=models.Q(('tournament__isnull', True)), fields=('name',), name='rescue_judge_template_name_uniq'),
+        ),
+        migrations.AddConstraint(
+            model_name='rescuejudgescreentemplate',
+            constraint=models.UniqueConstraint(fields=('tournament', 'name'), name='rescue_judge_template_tournament_name_uniq'),
         ),
         migrations.AddConstraint(
             model_name='runsignature',

@@ -30,10 +30,20 @@ from core.web.saved_filters import (
     multi_cleaner,
     resolve_filters,
 )
-from rescue.judge import designer_state, flow_checks, flow_graph, flows, review_fit, screen
+from core.web.widgets import PickGroup
+from rescue.judge import (
+    designer_state,
+    flow_checks,
+    flow_editor,
+    flow_graph,
+    flows,
+    review_fit,
+    screen,
+)
 from rescue.judge.designer_save import Refused
 from rescue.judge.designer_views import json_body
 from rescue.judge.models import RescueJudgeScreenTemplate
+from rescue.judge.screen import without_links
 from rescue.rules import library
 from rescue.rules.models import RescueRuleSet
 
@@ -57,28 +67,6 @@ def name_problem(name: str, row=None) -> str | None:
     if name in library.bundled_template_names() and (row is None or row.name != name):
         return f"{name} is a bundled template's name. Choose another name."
     return None
-
-
-def without_links(layout: dict) -> tuple[dict, int]:
-    """``layout`` with every block's and chip's link emptied (a template links nothing: a stage
-    makes the links when it copies the template) and nothing marked as added in a stage, and how
-    many links were there (the clock's included)."""
-    out = {
-        **layout,
-        "chips": [dict(c) for c in layout["chips"]],
-        "blocks": [dict(b) for b in layout["blocks"]],
-        "groups": [dict(g) for g in layout["groups"]],
-    }
-    cleared = 0
-    for item in (*out["chips"], *out["blocks"]):
-        cleared += item["link"] is not None
-        item["link"] = None
-    for item in (*out["blocks"], *out["groups"]):
-        item.pop("origin", None)
-    if out.get("clock"):
-        cleared += 1
-        del out["clock"]
-    return out, cleared
 
 
 class FactsForm(forms.ModelForm):
@@ -295,6 +283,10 @@ class LibraryEditView(SiteAdminRequiredMixin, TemplateView):
             object=row,
             rule_set=rules,
             design=design,
+            template_choices=[
+                (PickGroup("Template"), [(row.pk, row.name), ("copy", "Save as a copy…")])
+            ],
+            template_value=str(row.pk),
             list_url=reverse("rescue_judge_templates:library"),
         )
 
@@ -310,20 +302,21 @@ class LibraryDataView(SiteAdminRequiredMixin, View):
         if (
             request.content_type == "application/x-www-form-urlencoded"
         ):  # the Flow tab's graph editor
-            answer, status = flow_graph.handle(
-                request.POST, lambda posted: self.checks_of(row, posted), library=True
+            return flow_editor.handle(
+                request.POST, lambda posted: self.state_of(row, posted), library=True
             )
-            return JsonResponse(answer, status=status)
         payload = json_body(request)
         if payload is None:
             return JsonResponse({"error": "That request could not be read."}, status=400)
         try:
             action = payload.get("action")
-            if action not in ("preview", "save"):
+            if action not in ("preview", "save", "copy"):
                 raise Refused("That request could not be read.")
             layout, cleared, form = self.read(row, payload)
             if action == "save":
                 return self.save(row, form, layout, cleared)
+            if action == "copy":
+                return self.copy(row, payload, form, layout)
             return JsonResponse({**self.state(form, layout), "cleared": cleared})
         except Refused as refused:
             return JsonResponse({"error": refused.message}, status=refused.status)
@@ -344,13 +337,13 @@ class LibraryDataView(SiteAdminRequiredMixin, View):
             rules, form.data["league_type"], form.data["variant"] == "entry", layout
         )
 
-    def checks_of(self, row, payload: dict) -> list[dict]:
-        """The Checks of a posted draft; none when it is refused (the designer says why itself)."""
+    def state_of(self, row, payload: dict) -> dict:
+        """The designer's state of a posted draft; empty when it is refused (the designer says why itself)."""
         try:
             layout, _, form = self.read(row, payload)
-            return self.state(form, layout)["checks"]
+            return self.state(form, layout)
         except Refused:
-            return []
+            return {}
 
     @staticmethod
     def facts_form(row, posted) -> FactsForm:
@@ -369,7 +362,9 @@ class LibraryDataView(SiteAdminRequiredMixin, View):
             raise Refused(next(iter(form.errors.values()))[0])
         return form
 
-    def save(self, row, form, layout: dict, cleared: int):
+    @staticmethod
+    def refuse_unfit(row, form, layout: dict, doing: str) -> None:
+        """Refuse ``layout`` while it has a Must fix or changes the score actions ``row`` holds."""
         league = form.cleaned_data["league_type"]
         rules = rules_for(row, form.data)
         must = designer_state.label_checks(layout) + flow_checks.flow_checks(
@@ -379,13 +374,36 @@ class LibraryDataView(SiteAdminRequiredMixin, View):
             targets = screen.Targets.of(rules.definition, rules.effective_layout())
             must += review_fit.checks(screen.link(layout, targets), targets, [])
         if problem := next((c for c in must if c["level"] == "must"), None):
-            raise Refused(problem["text"] + " Fix it before saving.")
+            raise Refused(problem["text"] + f" Fix it before {doing}.")
         if _score_actions(layout, rules_for(row, form.data)) != _score_actions(
             screen.read(row.layout), rules_for(row, form.data)
         ):
             raise Refused(
                 "Score actions belong to a rule set. Edit them on a stage, not in the library."
             )
+
+    def copy(self, row, payload: dict, form, layout: dict):
+        """A new library row with the posted name, the facts and the draft's layout; the edited row
+        stays as it was saved."""
+        name = " ".join(str(payload.get("name") or "").split())[:NAME_MAX]
+        if problem := name_problem(name):
+            raise Refused(problem)
+        self.refuse_unfit(row, form, layout, "saving a copy")
+        made = RescueJudgeScreenTemplate.objects.create(
+            name=name,
+            league_type=form.cleaned_data["league_type"],
+            year=form.cleaned_data["year"],
+            variant=form.cleaned_data["variant"],
+            notes=form.cleaned_data["notes"],
+            layout=layout,
+            source_hash=screen.layout_hash(layout),
+        )
+        return JsonResponse(
+            {"ok": True, "url": reverse("rescue_judge_templates:library_edit", args=[made.pk])}
+        )
+
+    def save(self, row, form, layout: dict, cleared: int):
+        self.refuse_unfit(row, form, layout, "saving")
         with transaction.atomic():
             row = form.save(commit=False)
             row.layout, row.source_hash = layout, screen.layout_hash(layout)

@@ -14,13 +14,14 @@ import re
 from dataclasses import dataclass, field
 
 from django.db import transaction
+from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
 
 from core.models import tournament_tz
 from rescue.judge import designer_state, flow_rules, flow_share, flows, screen
-from rescue.judge.models import RescueJudgeScreen
-from rescue.rules import rescore
+from rescue.judge.models import RescueJudgeScreen, RescueJudgeScreenTemplate
+from rescue.rules import library, rescore
 from rescue.rules.layout import check as layout_check
 from rescue.rules.layout import model as layout_model
 from rescue.rules.layout import score_rules
@@ -29,6 +30,7 @@ from rescue.rules.service import clock_node, rule_set_for
 
 CONTROL_ID = re.compile(r"[A-Za-z0-9_.-]{1,60}")
 MAX_CONTROLS = 60
+NAME_MAX = RescueJudgeScreenTemplate._meta.get_field("name").max_length
 STALE = "Someone saved after you opened it. Reload."
 
 
@@ -236,14 +238,7 @@ def save(stage, payload: dict) -> Saved:
     _unusable_removals(stage, rule_set, [c for c in stored if c not in draft.controls])
     targets.controls = draft.controls
     layout = screen.link(draft.layout, targets)
-    must = [
-        c
-        for c in designer_state.checks(layout, targets, stage.stage_type)
-        + designer_state.review_checks(stage, layout, targets)
-        if c["level"] == "must"
-    ]
-    if must:
-        raise Refused(must[0]["text"] + " Fix it before saving.")
+    _refuse_must_fix(stage, layout, targets, "saving")
     try:
         result = flow_share.plan(
             stage,
@@ -273,7 +268,10 @@ def save(stage, payload: dict) -> Saved:
         rules_changed = version_hash(rule_set.definition, rule_set.layout) != before
     flow_share.apply(result)
     row.layout = layout
-    row.save(update_fields=["layout", "updated_at"])
+    if "template" in payload:  # the organizer chose another template (or none) in the designer
+        template = chosen_template(stage, payload["template"])
+        row.template, row.template_hash = template, template.source_hash if template else ""
+    row.save(update_fields=["layout", "template", "template_hash", "updated_at"])
     when = timezone.localtime(row.updated_at, tournament_tz(stage.league.tournament))
     return Saved(
         when.strftime("%H:%M %Z"),
@@ -281,6 +279,76 @@ def save(stage, payload: dict) -> Saved:
         tokens(row, rule_set),
         rules_changed,
         clock_changed,
+    )
+
+
+def _refuse_must_fix(stage, layout: dict, targets: screen.Targets, doing: str) -> None:
+    must = [
+        c
+        for c in designer_state.checks(layout, targets, stage.stage_type)
+        + designer_state.review_checks(stage, layout, targets)
+        if c["level"] == "must"
+    ]
+    if must:
+        raise Refused(must[0]["text"] + f" Fix it before {doing}.")
+
+
+def chosen_template(stage, value) -> RescueJudgeScreenTemplate | None:
+    """The template the designer's Template pick list names: a row ``stage`` may start from (the
+    site library's or its tournament's, for its league type), or None for ``"empty"``."""
+    if value == "empty":
+        return None
+    text = str(value)
+    template = (
+        screen.templates_for(stage).filter(pk=int(text)).first() if text.isdecimal() else None
+    )
+    if template is None:
+        raise Refused("That template is not one this stage can use.", 404)
+    return template
+
+
+def template_draft(stage, payload: dict) -> dict:
+    """The presentation ``stage``'s screen would have under the template the payload names, linked
+    against the stage's rules (what Apply writes, :func:`apply_template`, drawn as a draft: nothing is
+    stored, Undo takes it back, the Save does the score rules' write-through and refusals, D108)."""
+    template = chosen_template(stage, payload.get("template"))
+    try:
+        current = screen.read(payload.get("layout"))
+    except screen.ScreenFormatError as error:
+        raise Refused(str(error)) from error
+    return screen.layout_from(template, current, screen.targets_for(stage))
+
+
+@transaction.atomic
+def save_as_template(stage, payload: dict) -> RescueJudgeScreenTemplate:
+    """Save the posted screen as a template of ``stage``'s tournament, for the stages of its league
+    type: its links are cleared (a template links nothing). Raises :class:`Refused` for a name that is
+    taken or a screen with a Must fix."""
+    tournament = stage.league.tournament
+    name = " ".join(str(payload.get("name") or "").split())
+    if not name:
+        raise Refused("Give the template a name.")
+    if len(name) > NAME_MAX:
+        raise Refused(f"Use at most {NAME_MAX} characters for the name.")
+    taken = RescueJudgeScreenTemplate.objects.filter(
+        Q(tournament__isnull=True) | Q(tournament=tournament), name__iexact=name
+    )
+    if taken.exists() or name in library.bundled_template_names():
+        raise Refused(f"There is already a template called {name}.")
+    rule_set = rule_set_for(stage)
+    draft = read_draft(stage, payload, preview=False)
+    targets = screen.targets_for(stage)
+    targets.controls = draft.controls
+    _refuse_must_fix(stage, screen.link(draft.layout, targets), targets, "saving it as a template")
+    layout, _ = screen.without_links(draft.layout)
+    return RescueJudgeScreenTemplate.objects.create(
+        tournament=tournament,
+        name=name,
+        league_type=stage.stage_type,
+        year=rule_set.year,
+        variant=rule_set.variant,
+        layout=layout,
+        source_hash=screen.layout_hash(layout),
     )
 
 

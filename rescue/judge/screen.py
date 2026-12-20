@@ -47,7 +47,7 @@ import hashlib
 import json
 from dataclasses import dataclass, field
 
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, models, transaction
 
 from core.rule_graph.catalogue import list_fields
 from rescue.judge import flows, layouts, tiles
@@ -484,22 +484,83 @@ def copy_stage(source_stage, stage):
     source = RescueJudgeScreen.objects.filter(stage=source_stage).first()
     if source is None:
         return None
+    template = source.template
+    if (
+        template is not None and template.tournament_id
+    ):  # the twin's own copy of a tournament's template
+        template = stage.league.tournament.rescue_judge_screen_templates.filter(
+            name=template.name
+        ).first()
     return RescueJudgeScreen.objects.update_or_create(
         stage=stage,
         defaults={
             "layout": link(source.layout, targets_for(stage)),
-            "template": source.template,
-            "template_hash": source.template_hash,
+            "template": template,
+            "template_hash": source.template_hash if template else "",
         },
     )[0]
 
 
-def _apply(row, template, targets: Targets) -> None:
-    row.template = template
-    row.template_hash = template.source_hash if template else ""
+def copy_tournament_templates(source, target) -> None:
+    """Give ``target`` (a copy of the tournament ``source``) a copy of each of the templates
+    ``source`` saved: same names, league types and layouts. :func:`copy_stage` then points a copied
+    stage's screen at the copy."""
+    from rescue.judge.models import RescueJudgeScreenTemplate
+
+    for row in source.rescue_judge_screen_templates.all():
+        RescueJudgeScreenTemplate.objects.get_or_create(
+            tournament=target,
+            name=row.name,
+            defaults={
+                "league_type": row.league_type,
+                "year": row.year,
+                "variant": row.variant,
+                "notes": row.notes,
+                "layout": row.layout,
+                "source_hash": row.source_hash,
+            },
+        )
+
+
+def without_links(layout: dict) -> tuple[dict, int]:
+    """``layout`` with every block's and chip's link emptied (a template links nothing: a stage
+    makes the links when it copies the template) and nothing marked as added in a stage, and how
+    many links were there (the clock's included)."""
+    out = {
+        **layout,
+        "chips": [dict(c) for c in layout["chips"]],
+        "blocks": [dict(b) for b in layout["blocks"]],
+        "groups": [dict(g) for g in layout["groups"]],
+    }
+    cleared = 0
+    for item in (*out["chips"], *out["blocks"]):
+        cleared += item["link"] is not None
+        item["link"] = None
+    for item in (*out["blocks"], *out["groups"]):
+        item.pop("origin", None)
+    if out.get("clock"):
+        cleared += 1
+        del out["clock"]
+    return out, cleared
+
+
+def templates_for(stage):
+    """The templates ``stage``'s screen can start from: the site library's and its tournament's own,
+    for the stage's league type."""
+    from rescue.judge.models import RescueJudgeScreenTemplate
+
+    return RescueJudgeScreenTemplate.objects.filter(
+        models.Q(tournament__isnull=True) | models.Q(tournament=stage.league.tournament),
+        league_type=stage.stage_type,
+    ).order_by("tournament_id", "-year", "name")
+
+
+def layout_from(template, current: dict | None, targets: Targets) -> dict:
+    """``template``'s presentation (the empty screen when None) linked against ``targets``, as a
+    stage's screen holds it; ``current`` is the screen it replaces (it keeps its clock link)."""
     layout = link(template.layout if template else empty(), targets)
     # a template links no clock, so the stage keeps its own while it still names a Time input
-    kept = ((row.layout or {}).get("clock") or {}) if isinstance(row.layout, dict) else {}
+    kept = ((current or {}).get("clock") or {}) if isinstance(current, dict) else {}
     if (kept.get("link") or {}).get("input") in targets.nodes and (
         targets.nodes[kept["link"]["input"]]["type"] == "time"
     ):
@@ -509,7 +570,13 @@ def _apply(row, template, targets: Targets) -> None:
         *layout["groups"],
     ):  # what the template has is from the template
         item.pop("origin", None)
-    row.layout = layout
+    return layout
+
+
+def _apply(row, template, targets: Targets) -> None:
+    row.template = template
+    row.template_hash = template.source_hash if template else ""
+    row.layout = layout_from(template, row.layout, targets)
 
 
 def apply_template(row, template) -> None:

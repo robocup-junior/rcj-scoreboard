@@ -52,6 +52,7 @@ from inspection.models import (
 from interviews.models import Interview, InterviewTemplate
 from interviews.rubric import sync_interview_rubric
 from interviews.templates_lib import rubric_payload
+from rescue.judge import screen
 from rescue.league_provisioning import ADDABLE_STAGES, provision_rescue_league
 from rescue.models import (
     RescueLeagueConfig,
@@ -265,6 +266,9 @@ def _copy_rescue(source, target, leagues, report) -> None:
                 score_display=publishing.score_display,
                 rerun_rule=publishing.rerun_rule,
             )
+    screen.copy_tournament_templates(
+        source, target
+    )  # before the stages' screens point at the copies
     copy_rescue_stage_rules(rule_pairs)
 
 

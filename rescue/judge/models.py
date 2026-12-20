@@ -11,10 +11,11 @@ from rescue.rules.models import RescueRuleSet
 
 class RescueJudgeScreenTemplate(models.Model):
     """A judge screen the site ships or a site admin made (site library, like a rule set's library
-    row). Its links are empty: they are filled when a stage copies it
-    (:func:`rescue.judge.screen.link`)."""
+    row), or one a tournament saved from a stage's screen (its own template, offered on that
+    tournament's stages of the same league type). Its links are empty: they are filled when a stage
+    copies it (:func:`rescue.judge.screen.link`)."""
 
-    #: NULL: the site library, which is all there is today (as the rule set library's rows).
+    #: NULL: the site library (as the rule set library's rows). Set: this tournament's own template.
     tournament = models.ForeignKey(
         "core.Tournament",
         null=True,
@@ -37,7 +38,14 @@ class RescueJudgeScreenTemplate(models.Model):
     class Meta:
         ordering = ["league_type", "-year", "name"]
         constraints = [
-            models.UniqueConstraint(fields=["name"], name="rescue_judge_template_name_uniq")
+            models.UniqueConstraint(
+                fields=["name"],
+                condition=models.Q(tournament__isnull=True),
+                name="rescue_judge_template_name_uniq",
+            ),
+            models.UniqueConstraint(
+                fields=["tournament", "name"], name="rescue_judge_template_tournament_name_uniq"
+            ),
         ]
 
     def __str__(self):

@@ -428,6 +428,47 @@ def test_copying_a_tournament_gives_the_twin_stage_the_edited_screen_linked_to_i
     ] == ("Lack of progress (ours)")
 
 
+@pytest.mark.django_db
+def test_copying_a_tournament_copies_its_templates_and_points_the_twin_stage_at_the_copy():
+    from core.setup.copy_tournament import copy_setup
+    from core.tests.factories import TournamentFactory
+    from rescue.league_provisioning import provision_rescue_league
+    from rescue.tests.views_helpers import _rescue_league
+
+    source, target, other = TournamentFactory(), TournamentFactory(), TournamentFactory()
+    league = _rescue_league(source, abbrev="RL")
+    provision_rescue_league(league, "line")
+    stage = league.stages.get(name="Main competition")
+    site = screen.for_stage(
+        stage
+    ).template  # a site library template: the copy keeps pointing at it
+    mine = RescueJudgeScreenTemplate.objects.create(
+        tournament=source,
+        name="Our screen",
+        league_type="line",
+        year=2026,
+        layout=site.layout,
+        source_hash=site.source_hash,
+    )
+    row = screen.for_stage(stage)
+    row.template, row.template_hash = mine, mine.source_hash
+    row.save()
+
+    copy_setup(source, target)
+
+    twin = target.leagues.get().stages.get(name="Main competition")
+    copy = target.rescue_judge_screen_templates.get(name="Our screen")
+    assert copy.pk != mine.pk and copy.layout == mine.layout and copy.league_type == "line"
+    assert RescueJudgeScreen.objects.get(stage=twin).template == copy
+    assert not other.rescue_judge_screen_templates.exists()
+    assert screen.templates_for(twin).filter(pk=copy.pk).exists()
+    assert (
+        not screen.templates_for(stage).filter(pk=copy.pk).exists()
+    )  # the source's own are its own
+    assert screen.templates_for(stage).filter(pk=mine.pk).exists()
+    assert screen.templates_for(stage).filter(pk=site.pk).exists()
+
+
 # --- the clock's link to a Time input -----------------------------------------------------------
 
 

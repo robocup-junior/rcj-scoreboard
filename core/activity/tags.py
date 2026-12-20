@@ -325,7 +325,8 @@ TAGS: dict[str, Tags] = {
     "rescue.RescueStageRules": Tags(SETUP, leagues=("stage__league_id",)),
     "rescue.RescueJudgeScreen": Tags(SETUP, leagues=("stage__league_id",)),
     "rescue.RescueJudgeScreenTemplate": _none(
-        SETUP, "a template of the site library, shared by the stages that copy it"
+        SETUP,
+        "a judge screen template (site library or a tournament's own), shared by the stages that copy it",
     ),
     "rescue.RescueTileDesign": Tags(SETUP, leagues=("stage__league_id",)),
     "rescue.RescueMap": Tags(SETUP, leagues=("stage__league_id",)),

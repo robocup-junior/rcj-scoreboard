@@ -10,15 +10,15 @@ import json
 from django.contrib import messages
 from django.http import Http404, JsonResponse
 from django.middleware.csrf import get_token
-from django.shortcuts import get_object_or_404, redirect
+from django.shortcuts import redirect
 from django.urls import reverse
 from django.views.generic import TemplateView, View
 
 from core.archive_views import TournamentLockedPostMixin
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
 from core.roles import Cap
-from rescue.judge import designer_save, designer_state, flow_graph, screen
-from rescue.judge.models import RescueJudgeScreenTemplate
+from core.web.widgets import PickGroup
+from rescue.judge import designer_save, designer_state, flow_editor, flow_graph, screen
 from rescue.rules.service import NoRuleSet, rule_set_for
 from rescue.views.guards import _require_map_stage, _require_rescue_stage
 
@@ -46,9 +46,26 @@ class _StageMixin(CapabilityRequiredMixin, StageScopedMixin):
         )
 
 
+def template_choices(stage) -> list:
+    """The Template pick list's rows: the site library's templates and the tournament's own for the
+    stage's league type, then the two entries that are not templates."""
+    rows = list(screen.templates_for(stage))
+    groups = [
+        (PickGroup(name), [(t.pk, t.name) for t in rows if bool(t.tournament_id) is own])
+        for name, own in (("Site library", False), ("This tournament", True))
+    ]
+    return [g for g in groups if g[1]] + [
+        (
+            PickGroup("This screen"),
+            [("empty", "Empty judge screen"), ("new", "Save this screen as a new template…")],
+        )
+    ]
+
+
 class StageJudgeScreenView(TournamentLockedPostMixin, _StageMixin, TemplateView):
-    """The designer page. A posted ``apply`` (a library template chosen from the ⋯ menu) or
-    ``update`` (the template this screen came from, changed since) replaces the presentation."""
+    """The designer page. A posted ``update`` (the template this screen came from, changed since)
+    replaces the presentation; choosing another template is a draft the designer makes (the data
+    view's ``template``) and Save writes."""
 
     template_name = "rescue/judge/designer.html"
 
@@ -64,6 +81,8 @@ class StageJudgeScreenView(TournamentLockedPostMixin, _StageMixin, TemplateView)
             return ctx
         row = screen.for_stage(stage)
         targets = screen.targets_for(stage)
+        design = self.design(stage, rule_set, row)
+        drawn = design["bundle"].get("map") or {}
         ctx.update(
             rule_set=rule_set,
             template=row.template,
@@ -71,11 +90,12 @@ class StageJudgeScreenView(TournamentLockedPostMixin, _StageMixin, TemplateView)
             changes=designer_save.template_changes(row, targets)
             if screen.update_available(row)
             else [],
-            templates=RescueJudgeScreenTemplate.objects.filter(
-                tournament__isnull=True, league_type=stage.stage_type
-            ),
+            template_choices=template_choices(stage),
+            template_value=str(row.template_id) if row.template_id else "empty",
             rules_url=self.stage_url("rescue:stage_rules"),
-            design=self.design(stage, rule_set, row),
+            design=design,
+            map_choices=[(m["id"], m["name"]) for m in design["maps"]],
+            map_value=str(drawn.get("id", "")),
         )
         return ctx
 
@@ -85,6 +105,7 @@ class StageJudgeScreenView(TournamentLockedPostMixin, _StageMixin, TemplateView)
             **designer_state.state(stage),
             "flow_palette": flow_graph.palette(),
             "tokens": designer_save.tokens(row, rule_set),
+            "template": str(row.template_id) if row.template_id else "empty",
             "kept": designer_save.kept_controls(stage, rule_set),
             "shared": rule_set.stage_links.count(),
             "readonly": self.tournament.is_archived,
@@ -107,18 +128,9 @@ class StageJudgeScreenView(TournamentLockedPostMixin, _StageMixin, TemplateView)
         except NoRuleSet:
             raise Http404 from None
         action = request.POST.get("action")
-        if action == "update" and row.template is not None:
-            template = row.template
-        elif action == "apply":
-            pk = request.POST.get("template", "")
-            template = get_object_or_404(
-                RescueJudgeScreenTemplate,
-                pk=int(pk) if pk.isascii() and pk.isdigit() else 0,
-                tournament__isnull=True,
-                league_type=stage.stage_type,
-            )
-        else:
+        if action != "update" or row.template is None:
             raise Http404
+        template = row.template
         try:
             changed = designer_save.apply_template(stage, template)
         except designer_save.Refused as refused:
@@ -149,7 +161,9 @@ def json_body(request) -> dict | None:
 
 
 class StageJudgeScreenDataView(TournamentLockedPostMixin, _StageMixin, View):
-    """The designer's JSON: ``{"action": "preview" | "save", "layout", "controls", "tokens"}``."""
+    """The designer's JSON: ``{"action": "preview" | "save", "layout", "controls", "tokens"}``; ``template``
+    (``{"template": <id> | "empty", "layout"}``) answers the presentation that template gives the screen,
+    ``save_template`` (``{"name", "layout", "controls"}``) stores the screen as a template of the tournament."""
 
     http_method_names = ["post", "options"]
 
@@ -158,10 +172,7 @@ class StageJudgeScreenDataView(TournamentLockedPostMixin, _StageMixin, View):
         if (
             request.content_type == "application/x-www-form-urlencoded"
         ):  # the Flow tab's graph editor
-            answer, status = flow_graph.handle(
-                request.POST, lambda posted: self.checks_of(stage, posted)
-            )
-            return JsonResponse(answer, status=status)
+            return flow_editor.handle(request.POST, lambda posted: self.state_of(stage, posted))
         payload = json_body(request)
         if payload is None:
             return JsonResponse({"error": "That request could not be read."}, status=400)
@@ -186,6 +197,11 @@ class StageJudgeScreenDataView(TournamentLockedPostMixin, _StageMixin, View):
                 )
             if payload.get("action") == "preview":
                 return JsonResponse(self.preview(stage, payload))
+            if payload.get("action") == "template":
+                return JsonResponse({"layout": designer_save.template_draft(stage, payload)})
+            if payload.get("action") == "save_template":
+                made = designer_save.save_as_template(stage, payload)
+                return JsonResponse({"ok": True, "id": made.pk, "name": made.name})
         except designer_save.Refused as refused:
             return JsonResponse({"error": refused.message}, status=refused.status)
         except NoRuleSet:
@@ -206,9 +222,9 @@ class StageJudgeScreenDataView(TournamentLockedPostMixin, _StageMixin, View):
             map_pk=_pk(payload.get("map")),
         )
 
-    def checks_of(self, stage, payload: dict) -> list[dict]:
-        """The Checks of a posted draft; none when the server refuses the draft (the designer says why itself)."""
+    def state_of(self, stage, payload: dict) -> dict:
+        """The designer's state of a posted draft; empty when the server refuses the draft (the designer says why itself)."""
         try:
-            return self.preview(stage, payload)["checks"]
+            return self.preview(stage, payload)
         except designer_save.Refused, NoRuleSet:
-            return []
+            return {}

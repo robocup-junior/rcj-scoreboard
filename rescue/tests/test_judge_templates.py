@@ -267,6 +267,42 @@ def test_a_copy_has_the_layout_and_a_name_no_bundled_template_has(admin_client):
     assert all(c.layout == row.layout and c.source_hash == row.source_hash for c in copies)
 
 
+def test_save_as_a_copy_makes_a_library_row_from_the_draft_and_leaves_the_edited_one(admin_client):
+    row = row_of()
+    body = save_body(row, action="copy", name="  Line,  our copy ")
+    body["layout"]["blocks"][0]["label"] = "Only in the copy"
+    before = row.layout
+
+    made = post_json(admin_client, row, body)
+
+    assert made.status_code == 200, made.json()
+    copy = RescueJudgeScreenTemplate.objects.get(name="Line, our copy")
+    assert made.json()["url"] == edit_url(copy)
+    assert copy.tournament is None and copy.league_type == row.league_type
+    assert copy.layout["blocks"][0]["label"] == "Only in the copy"
+    row.refresh_from_db()
+    assert row.layout == before  # the edited template stays as it was saved
+    again = post_json(admin_client, row, body)
+    assert again.status_code == 400 and "already" in again.json()["error"]
+    assert post_json(admin_client, row, {**body, "name": LINE}).status_code == 400
+
+
+def test_a_tournaments_own_template_is_not_in_the_site_library_and_cannot_be_edited_there(
+    admin_client,
+):
+    row_of()
+    mine = RescueJudgeScreenTemplate.objects.create(
+        tournament=_run_stage().league.tournament,
+        name="Ours",
+        league_type="line",
+        year=2026,
+        layout=screen.empty(),
+    )
+
+    assert "Ours" not in admin_client.get(LIBRARY).content.decode()
+    assert admin_client.get(edit_url(mine)).status_code == 404
+
+
 def test_deleting_a_template_leaves_the_stages_that_copied_it_their_screens(admin_client):
     row = row_of()
     stage = _run_stage()

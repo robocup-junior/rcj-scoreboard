@@ -44,3 +44,19 @@ def tile(body, ref, device="land", page="scoring"):
 
 def flow_node(body, node, key="sc_stretch"):
     return next(n for n in body["layout"]["flows"][key]["nodes"] if n["id"] == node)
+
+
+def use_template(client, stage, template):
+    """Choose ``template`` (a row, or ``"empty"``) in the designer's Template pick list and Save it: the draft
+    the server answers for the choice, then the Save of that draft. Returns the Save's response."""
+    design = opened(client, stage)
+    value = template if template == "empty" else template.pk
+    draft = post_json(
+        client,
+        stage,
+        {"action": "template", "template": value, "layout": design["bundle"]["screen"]},
+    )
+    assert draft.status_code == 200, draft.content
+    return post_json(
+        client, stage, save_body(design, layout=draft.json()["layout"], template=value)
+    )

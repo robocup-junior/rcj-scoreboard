@@ -178,7 +178,9 @@ def newer_bundled_templates() -> list[str]:
 
     hashes = _bundled_template_hashes(BUNDLED_TEMPLATES.stat().st_mtime_ns)
     rows = dict(
-        RescueJudgeScreenTemplate.objects.filter(name__in=hashes).values_list("name", "layout")
+        RescueJudgeScreenTemplate.objects.filter(
+            tournament__isnull=True, name__in=hashes
+        ).values_list("name", "layout")
     )
     stale = []
     for name, digest in hashes.items():
@@ -214,7 +216,9 @@ def load_bundled_templates(only: str = "") -> int:
             "layout": layout,
             "source_hash": screen.layout_hash(layout),
         }
-        row = RescueJudgeScreenTemplate.objects.filter(name=entry["name"]).first()
+        row = RescueJudgeScreenTemplate.objects.filter(
+            tournament__isnull=True, name=entry["name"]
+        ).first()
         if row is None:
             try:
                 with transaction.atomic():  # a savepoint: a concurrent creator may win the name
@@ -238,13 +242,17 @@ def template_for(rule_set: RescueRuleSet):
     if rule_set.kind != RescueRuleSet.Kind.STANDARD:
         return None
     key = (rule_set.league_type, rule_set.year, rule_set.variant)
-    rows = RescueJudgeScreenTemplate.objects.filter(league_type=key[0], year=key[1], variant=key[2])
+    rows = RescueJudgeScreenTemplate.objects.filter(
+        tournament__isnull=True, league_type=key[0], year=key[1], variant=key[2]
+    )
     entries = json.loads(BUNDLED_TEMPLATES.read_text(encoding="utf-8"))["templates"]
     bundled = [
         e["name"] for e in entries if (e["league_type"], e["year"], e.get("variant", "")) == key
     ]
     have = set(
-        RescueJudgeScreenTemplate.objects.filter(name__in=bundled).values_list("name", flat=True)
+        RescueJudgeScreenTemplate.objects.filter(
+            tournament__isnull=True, name__in=bundled
+        ).values_list("name", flat=True)
     )
     for name in bundled:
         if name not in have:  # never rewrites a row a site admin edited
