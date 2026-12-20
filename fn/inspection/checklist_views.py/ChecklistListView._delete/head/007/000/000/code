@@ -1,0 +1,1 @@
+            switched, replacement = lists.delete_in_use(checklist, replacement_id)

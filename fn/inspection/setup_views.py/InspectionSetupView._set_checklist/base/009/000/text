@@ -1,0 +1,1 @@
+return self._render if records and not confirm

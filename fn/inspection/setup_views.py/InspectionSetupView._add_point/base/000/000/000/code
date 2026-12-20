@@ -1,0 +1,3 @@
+        name = request.POST.get("name", "")
+        moment = request.POST.get("moment", "")
+        checklist = request.POST.get("checklist", "")

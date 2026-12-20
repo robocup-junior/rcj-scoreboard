@@ -1,0 +1,1 @@
+if records and not request.POST.get("confirm"): return self._render

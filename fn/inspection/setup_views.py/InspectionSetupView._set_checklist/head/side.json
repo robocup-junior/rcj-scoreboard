@@ -1,0 +1,197 @@
+{
+ "path": "inspection/setup_views.py",
+ "blob": "75ba538a09949d67988c7d8f95c5acedbe056b6d",
+ "s": 260,
+ "e": 289,
+ "sig": "def InspectionSetupView._set_checklist(self, request, league)",
+ "lines": {
+  "0": {
+   "s": 261,
+   "e": 261,
+   "fixed": true
+  },
+  "0.0": {
+   "s": 261,
+   "e": 261,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 261,
+   "e": 261
+  },
+  "1": {
+   "s": 262,
+   "e": 263,
+   "fixed": true
+  },
+  "1.0": {
+   "s": 262,
+   "e": 263,
+   "fixed": true
+  },
+  "1.0.0": {
+   "s": 262,
+   "e": 263
+  },
+  "10": {
+   "s": 274,
+   "e": 286,
+   "deltaCode": "if (records or warning) and not request…"
+  },
+  "10.0": {
+   "s": 274,
+   "e": 286,
+   "deltaCode": "if (records or warning) and not request…"
+  },
+  "10.0.0": {
+   "s": 274,
+   "e": 286,
+   "deltaCode": "if (records or warning) and not request…"
+  },
+  "11": {
+   "s": 287,
+   "e": 288,
+   "fixed": true
+  },
+  "11.0": {
+   "s": 287,
+   "e": 288,
+   "fixed": true
+  },
+  "11.0.0": {
+   "s": 287,
+   "e": 288
+  },
+  "12": {
+   "s": 289,
+   "e": 289,
+   "fixed": true
+  },
+  "12.0": {
+   "s": 289,
+   "e": 289,
+   "fixed": true
+  },
+  "12.0.0": {
+   "s": 289,
+   "e": 289
+  },
+  "2": {
+   "s": 264,
+   "e": 264,
+   "fixed": true
+  },
+  "2.0": {
+   "s": 264,
+   "e": 264,
+   "fixed": true
+  },
+  "2.0.0": {
+   "s": 264,
+   "e": 264
+  },
+  "3": {
+   "s": 265,
+   "e": 265,
+   "fixed": true
+  },
+  "3.0": {
+   "s": 265,
+   "e": 265,
+   "fixed": true
+  },
+  "3.0.0": {
+   "s": 265,
+   "e": 265
+  },
+  "4": {
+   "s": 266,
+   "e": 266,
+   "fixed": true
+  },
+  "4.0": {
+   "s": 266,
+   "e": 266,
+   "fixed": true
+  },
+  "4.0.0": {
+   "s": 266,
+   "e": 266
+  },
+  "5": {
+   "s": 267,
+   "e": 267,
+   "fixed": true
+  },
+  "5.0": {
+   "s": 267,
+   "e": 267,
+   "fixed": true
+  },
+  "5.0.0": {
+   "s": 267,
+   "e": 267
+  },
+  "6": {
+   "s": 268,
+   "e": 268,
+   "fixed": true
+  },
+  "6.0": {
+   "s": 268,
+   "e": 268,
+   "fixed": true
+  },
+  "6.0.0": {
+   "s": 268,
+   "e": 268
+  },
+  "7": {
+   "s": 269,
+   "e": 269,
+   "fixed": true
+  },
+  "7.0": {
+   "s": 269,
+   "e": 269,
+   "fixed": true
+  },
+  "7.0.0": {
+   "s": 269,
+   "e": 269
+  },
+  "8": {
+   "s": 270,
+   "e": 271,
+   "fixed": true
+  },
+  "8.0": {
+   "s": 270,
+   "e": 271,
+   "fixed": true
+  },
+  "8.0.0": {
+   "s": 270,
+   "e": 271
+  },
+  "9": {
+   "s": 272,
+   "e": 273,
+   "deltaCode": "warning = points.sport_warning(league, …"
+  },
+  "9.0": {
+   "s": 272,
+   "e": 273,
+   "deltaCode": "warning = points.sport_warning(league, …"
+  },
+  "9.0.0": {
+   "s": 272,
+   "e": 272
+  },
+  "9.0.1": {
+   "s": 273,
+   "e": 273,
+   "deltaCode": "warning = points.sport_warning(league, …"
+  }
+ }
+}

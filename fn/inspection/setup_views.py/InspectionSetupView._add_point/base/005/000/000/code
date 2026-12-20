@@ -1,0 +1,2 @@
+        self._warn_pregame(request, league, point)
+        messages.success(request, f"Added {point.name} to {league.abbrev}.")

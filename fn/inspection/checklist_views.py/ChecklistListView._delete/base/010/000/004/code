@@ -1,0 +1,2 @@
+            verb = "uses" if switched == 1 else "use"
+            text += f" {switched} league{pluralize(switched)} now {verb} {replacement.name}."

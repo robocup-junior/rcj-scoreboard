@@ -1,0 +1,2 @@
+            if warning:  # another sport's checklist: the add row asks first
+                return self._render(add={**add, "warning": warning})

@@ -1,0 +1,9 @@
+            return self._render(
+                add={
+                    "abbrev": league.abbrev,
+                    "name": name,
+                    "moment": moment,
+                    "checklist": checklist,
+                    "error": str(exc),
+                }
+            )

@@ -1,0 +1,1 @@
+            point = points.add_point(league, name=name, moment=moment, checklist_id=checklist)

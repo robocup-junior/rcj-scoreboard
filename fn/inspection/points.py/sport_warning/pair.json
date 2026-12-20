@@ -1,0 +1,38 @@
+{
+ "file": "inspection/points.py",
+ "fn": "sport_warning",
+ "rule3": "fn",
+ "status": "new",
+ "fallbacks": [],
+ "ruleMisses": [],
+ "added": [
+  123,
+  124,
+  125,
+  126,
+  127,
+  128,
+  129,
+  130,
+  131,
+  132
+ ],
+ "deleted": [],
+ "hunks": [
+  {
+   "os": 122,
+   "oc": 0,
+   "ns": 123,
+   "nc": 12
+  }
+ ],
+ "h2b": {},
+ "p2b": {},
+ "aligned": [],
+ "stats": {
+  "calls": 3,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.024102000000000002
+ }
+}

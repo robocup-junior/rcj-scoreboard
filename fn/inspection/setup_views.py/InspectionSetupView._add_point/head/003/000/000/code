@@ -1,0 +1,4 @@
+            chosen = ChecklistTemplate.objects.filter(
+                pk=parse_pk(checklist) or 0, tournament=self.tournament, archived=False
+            ).first()
+            warning = points.sport_warning(league, chosen)

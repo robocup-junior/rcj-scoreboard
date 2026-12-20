@@ -1,0 +1,131 @@
+{
+ "engine": "pseudo-v3",
+ "binary": "f7469947b0fc",
+ "model": "sonnet",
+ "prompts": "445b17582110",
+ "rule3": "fn",
+ "base": "b3d0484f6e0712660f5c6626f258fc4dad0a3548",
+ "head": "e47a708e4df4f41bd6dc0cf6a85e6a8bb7be2a69",
+ "pr": {
+  "host": "github.com",
+  "owner": "robocup-junior",
+  "repo": "rcj-scoreboard",
+  "number": 773,
+  "title": "fix(inspection): Setup tab layout, remove wording and a warning for another sport's checklist",
+  "body": "## Summary\n\nFour changes to the inspection Setup tab and checklist list:\n\n```diff\n league card\n-  card header: Robots per team, Missing inspection\n+  top of the card body: Robots per team, Missing inspection\n\n remove point (red box and data-confirm)\n-  \"Remove inspection point X from SIR? Its N recorded inspections stay…\"\n+  \"This will disable X (SIR). Are you sure?\" (+ records line when there are records)\n\n add point / change a point's checklist\n+  if checklist.sport != league type and no \"confirm\":\n+    re-render and ask: \"Line rules is a Rescue checklist. SIR is a Soccer league.\"\n   save\n\n delete checklist with a replacement\n-  \"Deleted X. N leagues now use Y.\"\n+  \"Deleted X.\"\n```\n\nThe sport check is `points.sport_warning(league, checklist)`. The add row asks in place (\"Add it anyway?\"); a change uses the existing red confirm box.\n\nCloses #731\n\n## Evidence\n\nTests added or changed in this branch:\n\n- `inspection/tests/test_setup_checklist_menu_order.py`: adding a point and changing a point's checklist to another sport's checklist re-render with the warning, then save after confirm.\n- `tests/browser/test_inspection_settings.py`: settings at the top of the card, new remove wording.\n- `test_checklist_committee_authority`, `test_checklist_delete_in_use`, `soccer/tests/test_inspection_settings.py`: updated for the confirm step and the shorter delete message.\n\nI did not run them locally for this PR. CI results are on the checks tab.\n\n## Merge Danger\n\n**Door:** two-way\n\nNo migrations or data changes. The other-sport warning adds a confirm step, so any script or test that POSTs a point with another sport's checklist now needs `confirm=1`.\n\n**Blast Radius:** Setup tab\n",
+  "url": "https://github.com/robocup-junior/rcj-scoreboard/pull/773",
+  "state": "open"
+ },
+ "functions": [
+  {
+   "name": "InspectionSetupView._add_point",
+   "file": "inspection/setup_views.py",
+   "status": "changed",
+   "changed": 18
+  },
+  {
+   "name": "sport_warning",
+   "file": "inspection/points.py",
+   "status": "new",
+   "changed": 10
+  },
+  {
+   "name": "InspectionSetupView._set_checklist",
+   "file": "inspection/setup_views.py",
+   "status": "changed",
+   "changed": 4
+  },
+  {
+   "name": "ChecklistListView._delete",
+   "file": "inspection/checklist_views.py",
+   "status": "changed",
+   "changed": 3
+  }
+ ],
+ "skipped": [
+  {
+   "name": "test_another_sports_checklist_is_saved_only_after_the_host_confirms",
+   "file": "inspection/tests/test_setup_checklist_menu_order.py",
+   "status": "new",
+   "changed": 30,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_point_takes_another_sports_checklist_on_add_and_change",
+   "file": "inspection/tests/test_hub.py",
+   "status": "deleted",
+   "changed": 19,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_add_point",
+   "file": "inspection/tests/test_hub.py",
+   "status": "deleted",
+   "changed": 12,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_robots_field_sits_under_the_league_name",
+   "file": "tests/browser/test_inspection_settings.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_remove_a_point_with_records_says_the_records_stay",
+   "file": "tests/browser/test_inspection_settings.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_foreign_type_stays_readable_and_copyable_and_only_own_points_may_use_it",
+   "file": "inspection/tests/test_checklist_committee_authority.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestRemovingAPoint.test_with_records_the_red_box_asks_and_removing_keeps_them",
+   "file": "soccer/tests/test_inspection_settings.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_replacement_moves_exactly_those_points",
+   "file": "inspection/tests/test_checklist_delete_in_use.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_remove_a_point_without_records_asks_then_removes_at_once",
+   "file": "tests/browser/test_inspection_settings.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  }
+ ],
+ "outside": [
+  {
+   "file": "inspection/setup_views.py",
+   "lines": 3
+  },
+  {
+   "file": "tests/browser/test_inspection_settings.py",
+   "lines": 2
+  }
+ ],
+ "unsupported": [
+  {
+   "file": "templates/inspection/setup.html",
+   "lines": 13
+  }
+ ],
+ "calls": 30,
+ "cached": 3,
+ "frozen": 0,
+ "cost": 0.53578,
+ "created": "2026-12-20T01:54:06Z"
+}

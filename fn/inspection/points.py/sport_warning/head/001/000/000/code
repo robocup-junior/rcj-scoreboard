@@ -1,0 +1,1 @@
+    sports = dict(League.Type.choices)

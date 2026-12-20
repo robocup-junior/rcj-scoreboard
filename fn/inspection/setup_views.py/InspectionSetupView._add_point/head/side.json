@@ -1,0 +1,176 @@
+{
+ "path": "inspection/setup_views.py",
+ "blob": "75ba538a09949d67988c7d8f95c5acedbe056b6d",
+ "s": 230,
+ "e": 248,
+ "sig": "def InspectionSetupView._add_point(self, request, league)",
+ "lines": {
+  "0": {
+   "s": 231,
+   "e": 233,
+   "fixed": true
+  },
+  "0.0": {
+   "s": 231,
+   "e": 233,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 231,
+   "e": 233
+  },
+  "1": {
+   "s": 234,
+   "e": 234,
+   "deltaCode": "add = {\"abbrev\": league.abbrev, \"name\":…"
+  },
+  "1.0": {
+   "s": 234,
+   "e": 234,
+   "deltaCode": "add = {\"abbrev\": league.abbrev, \"name\":…"
+  },
+  "1.0.0": {
+   "s": 234,
+   "e": 234,
+   "deltaCode": "add = {\"abbrev\": league.abbrev, \"name\":…"
+  },
+  "2": {
+   "s": 235,
+   "e": 235,
+   "deltaCode": "if not request.POST.get(\"confirm\"):"
+  },
+  "2.0": {
+   "s": 235,
+   "e": 235,
+   "deltaCode": "if not request.POST.get(\"confirm\"):"
+  },
+  "2.0.0": {
+   "s": 235,
+   "e": 235,
+   "deltaCode": "if not request.POST.get(\"confirm\"):"
+  },
+  "3": {
+   "s": 236,
+   "e": 239,
+   "delta": [
+    "self.tournament",
+    "parse_pk",
+    "checklist"
+   ]
+  },
+  "3.0": {
+   "s": 236,
+   "e": 239,
+   "delta": [
+    "self.tournament",
+    "parse_pk",
+    "checklist"
+   ]
+  },
+  "3.0.0": {
+   "s": 236,
+   "e": 239,
+   "delta": [
+    "self.tournament",
+    "parse_pk",
+    "checklist"
+   ]
+  },
+  "4": {
+   "s": 240,
+   "e": 241,
+   "delta": [
+    "add"
+   ]
+  },
+  "4.0": {
+   "s": 240,
+   "e": 241,
+   "delta": [
+    "add"
+   ]
+  },
+  "4.0.0": {
+   "s": 240,
+   "e": 241,
+   "delta": [
+    "add"
+   ]
+  },
+  "5": {
+   "s": 242,
+   "e": 242,
+   "fixed": true
+  },
+  "5.0": {
+   "s": 242,
+   "e": 242,
+   "fixed": true
+  },
+  "5.0.0": {
+   "s": 242,
+   "e": 242
+  },
+  "6": {
+   "s": 243,
+   "e": 243,
+   "fixed": true
+  },
+  "6.0": {
+   "s": 243,
+   "e": 243,
+   "fixed": true
+  },
+  "6.0.0": {
+   "s": 243,
+   "e": 243
+  },
+  "7": {
+   "s": 244,
+   "e": 244,
+   "fixed": true
+  },
+  "7.0": {
+   "s": 244,
+   "e": 244,
+   "fixed": true
+  },
+  "7.0.0": {
+   "s": 244,
+   "e": 244
+  },
+  "8": {
+   "s": 245,
+   "e": 245,
+   "deltaCode": "return self._render(add={**add, \"error\"…"
+  },
+  "8.0": {
+   "s": 245,
+   "e": 245,
+   "deltaCode": "return self._render(add={**add, \"error\"…"
+  },
+  "8.0.0": {
+   "s": 245,
+   "e": 245,
+   "deltaCode": "return self._render(add={**add, \"error\"…"
+  },
+  "9": {
+   "s": 246,
+   "e": 248,
+   "fixed": true
+  },
+  "9.0": {
+   "s": 246,
+   "e": 248,
+   "fixed": true
+  },
+  "9.0.0": {
+   "s": 246,
+   "e": 247
+  },
+  "9.0.1": {
+   "s": 248,
+   "e": 248
+  }
+ }
+}

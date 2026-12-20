@@ -1,0 +1,2 @@
+        points.set_checklist(point, new.pk)
+        messages.success(request, f"{league.abbrev} · {point.name} now uses {new.name}.")

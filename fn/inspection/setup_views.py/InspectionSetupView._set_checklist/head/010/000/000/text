@@ -1,0 +1,1 @@
+if (records or warning) and not confirm: return self._render

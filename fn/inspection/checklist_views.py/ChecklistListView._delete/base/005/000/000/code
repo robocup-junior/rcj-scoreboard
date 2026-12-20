@@ -1,0 +1,1 @@
+        replacement_id = None if raw == "none" else (parse_pk(raw) or 0)

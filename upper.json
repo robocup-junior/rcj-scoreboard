@@ -1,0 +1,474 @@
+{
+  "version": "upper-v1",
+  "prompts": "d1287f21bd39",
+  "pr": [
+    {
+      "src": "PR title",
+      "text": "fix(inspection): Setup tab layout, remove wording and a warning for another sport's checklist"
+    }
+  ],
+  "intro": "The PR moves league settings into the card body, rewords point removal, asks before another sport's checklist is used, and shortens delete messages.",
+  "sources": [
+    {
+      "id": "S1",
+      "name": "PR title",
+      "text": "fix(inspection): Setup tab layout, remove wording and a warning for another sport's checklist"
+    },
+    {
+      "id": "S2",
+      "name": "PR description",
+      "text": "## Summary\n\nFour changes to the inspection Setup tab and checklist list:\n\n```diff\n league card\n-  card header: Robots per team, Missing inspection\n+  top of the card body: Robots per team, Missing inspection\n\n remove point (red box and data-confirm)\n-  \"Remove inspection point X from SIR? Its N recorded inspections stay…\"\n+  \"This will disable X (SIR). Are you sure?\" (+ records line when there are records)\n\n add point / change a point's checklist\n+  if checklist.sport != league type and no \"confirm\":\n+    re-render and ask: \"Line rules is a Rescue checklist. SIR is a Soccer league.\"\n   save\n\n delete checklist with a replacement\n-  \"Deleted X. N leagues now use Y.\"\n+  \"Deleted X.\"\n```\n\nThe sport check is `points.sport_warning(league, checklist)`. The add row asks in place (\"Add it anyway?\"); a change uses the existing red confirm box.\n\nCloses #731\n\n## Evidence\n\nTests added or changed in this branch:\n\n- `inspection/tests/test_setup_checklist_menu_order.py`: adding a point and changing a point's checklist to another sport's checklist re-render with the warning, then save after confirm.\n- `tests/browser/test_inspection_settings.py`: settings at the top of the card, new remove wording.\n- `test_checklist_committee_authority`, `test_checklist_delete_in_use`, `soccer/tests/test_inspection_settings.py`: updated for the confirm step and the shorter delete message.\n\nI did not run them locally for this PR. CI results are on the checks tab.\n\n## Merge Danger\n\n**Door:** two-way\n\nNo migrations or data changes. The other-sport warning adds a confirm step, so any script or test that POSTs a point with another sport's checklist now needs `confirm=1`.\n\n**Blast Radius:** Setup tab"
+    },
+    {
+      "id": "S3",
+      "name": "commit e47a708",
+      "text": "test(inspection): confirm the other-sport warning in the Setup tests from #637\n\nSince IN-046 (8c2f126a3) the Setup tab asks before a point takes another\nsport's checklist, so a POST without \"confirm\" re-renders the page.\n\n- test_checklist_committee_authority: the assign POST sends \"confirm\",\n  as the committee would after the warning.\n- test_hub: drop test_a_point_takes_another_sports_checklist_on_add_and_change\n  and its _add_point helper. test_setup_checklist_menu_order now covers\n  add and change with another sport's checklist, both before and after\n  the confirmation."
+    },
+    {
+      "id": "S4",
+      "name": "commit 8c2f126",
+      "text": "fix(inspection): Setup tab layout, remove wording and a warning for another sport's checklist\n\n- The robots and on-missing settings sit at the top of each league card, under the\n  league's name, instead of in the card header (IN-014).\n- Removing a point asks \"This will disable \u003cpoint\u003e (\u003cleague\u003e). Are you sure?\", with or\n  without records (IN-017).\n- Picking another sport's checklist for a point, new or existing, asks first and names\n  both sports (IN-046).\n- Deleting a checklist with a replacement says just \"Deleted \u003cname\u003e.\" (IN-051).\n\nCloses #731"
+    }
+  ],
+  "fns": [
+    {
+      "id": "F1",
+      "file": "inspection/setup_views.py",
+      "fn": "InspectionSetupView._add_point"
+    },
+    {
+      "id": "F2",
+      "file": "inspection/points.py",
+      "fn": "sport_warning",
+      "status": "new"
+    },
+    {
+      "id": "F3",
+      "file": "inspection/setup_views.py",
+      "fn": "InspectionSetupView._set_checklist"
+    },
+    {
+      "id": "F4",
+      "file": "inspection/checklist_views.py",
+      "fn": "ChecklistListView._delete"
+    }
+  ],
+  "misses": [
+    "no citation: \"In short: the PR moves the league settings to the top of the card body\" — end it with the level-1 entries, diff lines or sources it rests on"
+  ],
+  "kind": "summary",
+  "summary": {
+    "intro": {
+      "kind": "text",
+      "text": "The PR moves league settings into the card body, rewords point removal, asks before another sport's checklist is used, and shortens delete messages.",
+      "cites": [
+        {
+          "path": "templates/inspection/setup.html",
+          "start": 37,
+          "end": 110
+        },
+        {
+          "fn": "F1",
+          "entry": 2
+        },
+        {
+          "fn": "F1",
+          "entry": 4
+        },
+        {
+          "fn": "F2",
+          "entry": 0
+        },
+        {
+          "fn": "F3",
+          "entry": 9
+        },
+        {
+          "fn": "F4",
+          "entry": 10
+        }
+      ]
+    },
+    "sections": [
+      {
+        "kind": "theme",
+        "heading": "Settings sit under the league name",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The robots-per-team and on-missing settings used to be in the card header. They now sit at the top of the card body, under the league's name.",
+            "cites": [
+              {
+                "path": "templates/inspection/setup.html",
+                "start": 37,
+                "end": 60
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "the settings form was wrapped in `card_actions`, which put it in the card header.",
+            "cites": [
+              {
+                "path": "templates/inspection/setup.html",
+                "start": 37,
+                "end": 60
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "the form is a plain block in the card body, with a bottom margin class `mb-3`.",
+            "cites": [
+              {
+                "path": "templates/inspection/setup.html",
+                "start": 37,
+                "end": 60
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The commit message gives this as change IN-014.",
+            "cites": [
+              {
+                "source": "S4"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Removing a point uses one wording",
+        "lines": [
+          {
+            "kind": "before",
+            "text": "the remove button's confirm text was \"Remove inspection point X from SIR?\", with a longer variant when the point had records. The red confirm box said how many inspections were recorded.",
+            "cites": [
+              {
+                "path": "templates/inspection/setup.html",
+                "start": 60,
+                "end": 110
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "the button's confirm text is \"This will disable X (SIR). Are you sure?\", with or without records. The red box starts with the same sentence and then says the recorded inspections stay as recorded.",
+            "cites": [
+              {
+                "path": "templates/inspection/setup.html",
+                "start": 60,
+                "end": 110
+              },
+              {
+                "source": "S4"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Another sport's checklist asks first",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "A new function, `sport_warning(league, checklist)`, returns a warning when the checklist's sport differs from the league's type. The text is, for example, \"Line rules is a Rescue checklist. SIR is a Soccer league.\" It returns an empty string when there is no checklist or the sports match.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 0
+              },
+              {
+                "fn": "F2",
+                "entry": 1
+              },
+              {
+                "fn": "F2",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "adding a point saved at once, and changing a point's checklist asked only when the point had records.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 2
+              },
+              {
+                "fn": "F1",
+                "entry": 5
+              },
+              {
+                "fn": "F1",
+                "entry": 6
+              },
+              {
+                "fn": "F3",
+                "entry": 9
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "`_add_point` looks up the chosen checklist and, unless the request carries `confirm`, re-renders the add row with a `warning`. The row shows the warning followed by \"Add it anyway?\" and adds a hidden `confirm` field to the next submit.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 1
+              },
+              {
+                "fn": "F1",
+                "entry": 2
+              },
+              {
+                "fn": "F1",
+                "entry": 3
+              },
+              {
+                "fn": "F1",
+                "entry": 4
+              },
+              {
+                "path": "templates/inspection/setup.html",
+                "start": 135,
+                "end": 141
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "`_set_checklist` asks when the point has records or there is a warning, and passes the warning to the red confirm box. The box shows the warning. When the point has no records, it says the point \"would use\" the new checklist.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 9
+              },
+              {
+                "path": "templates/inspection/setup.html",
+                "start": 60,
+                "end": 70
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`_add_point` now builds the `add` dictionary once and reuses it when it reports an error.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 1
+              },
+              {
+                "fn": "F1",
+                "entry": 8
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The commit message gives this as change IN-046.",
+            "cites": [
+              {
+                "source": "S4"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The delete message is shorter",
+        "lines": [
+          {
+            "kind": "before",
+            "text": "deleting a checklist with a replacement said how many leagues now use the replacement.",
+            "cites": [
+              {
+                "path": "inspection/checklist_views.py",
+                "start": 263,
+                "end": 268
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "the message is just \"Deleted X.\" The \"No inspections\" note for leagues switched to no checklist is unchanged.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 10
+              },
+              {
+                "path": "inspection/checklist_views.py",
+                "start": 263,
+                "end": 268
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The commit message gives this as change IN-051.",
+            "cites": [
+              {
+                "source": "S4"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "review",
+        "heading": "Review points",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "In `_add_point`, the checklist lookup filters by `tournament` and `archived=False`, and uses `parse_pk(checklist) or 0`. Check that it matches how `points.add_point` resolves the checklist, so the warning and the save judge the same list.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "In `_set_checklist`, `sport_warning` runs before the `confirm` check. Check that the `warning` key reaches the template in the `confirm` dictionary.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 9
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The `confirm` check in `_add_point` tests only that the field is present. A script that posts a point with another sport's checklist now needs `confirm=1`, as the PR description notes.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 2
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "In the red box template, the `change` branch now has a separate path when there are no records. Check the wording and markup in both paths.",
+            "cites": [
+              {
+                "path": "templates/inspection/setup.html",
+                "start": 60,
+                "end": 70
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The PR description says the tests were not run locally. Check the CI results.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "other",
+        "heading": "Other changes",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "`test_setup_checklist_menu_order.py` gains a parametrized test that covers add and change with another sport's checklist, before and after `confirm`.",
+            "cites": [
+              {
+                "path": "inspection/tests/test_setup_checklist_menu_order.py",
+                "start": 138,
+                "end": 174
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`test_hub.py` drops the old add-and-change test and its `_add_point` helper.",
+            "cites": [
+              {
+                "path": "inspection/tests/test_hub.py",
+                "start": 337,
+                "end": 375
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`test_checklist_committee_authority.py` now sends `confirm` in the assign POST.",
+            "cites": [
+              {
+                "path": "inspection/tests/test_checklist_committee_authority.py",
+                "start": 87,
+                "end": 92
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`test_checklist_delete_in_use.py` expects the shorter delete message.",
+            "cites": [
+              {
+                "path": "inspection/tests/test_checklist_delete_in_use.py",
+                "start": 287,
+                "end": 292
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`soccer/tests/test_inspection_settings.py` expects the new removal wording.",
+            "cites": [
+              {
+                "path": "soccer/tests/test_inspection_settings.py",
+                "start": 242,
+                "end": 248
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`tests/browser/test_inspection_settings.py` updates the removal wording and adds a layout test that checks the robots field sits under the league name.",
+            "cites": [
+              {
+                "path": "tests/browser/test_inspection_settings.py",
+                "start": 3,
+                "end": 230
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The module docstring in `setup_views.py` now mentions the other-sport confirmation.",
+            "cites": [
+              {
+                "path": "inspection/setup_views.py",
+                "start": 7,
+                "end": 10
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "stats": {
+    "calls": 2,
+    "cached": 0,
+    "frozen": 0,
+    "cost": 0.134164
+  }
+}

@@ -1,0 +1,12 @@
+        if records and not request.POST.get("confirm"):
+            return self._render(
+                confirm={
+                    "kind": "change",
+                    "abbrev": league.abbrev,
+                    "point": point,
+                    "records": records,
+                    "old": points.checklist_label(point.checklist) if point.checklist else "",
+                    "new": new.name,
+                    "checklist": new.pk,
+                }
+            )

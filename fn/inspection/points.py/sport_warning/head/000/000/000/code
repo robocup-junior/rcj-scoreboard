@@ -1,0 +1,2 @@
+    if checklist is None or checklist.sport == league.league_type:
+        return ""

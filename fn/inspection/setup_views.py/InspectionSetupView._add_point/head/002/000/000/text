@@ -1,0 +1,1 @@
+if not confirm in request.POST:

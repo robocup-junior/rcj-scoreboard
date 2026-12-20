@@ -1,0 +1,2 @@
+        if raw is None:
+            return self._delete_box(checklist)

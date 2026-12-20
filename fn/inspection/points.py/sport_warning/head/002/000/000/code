@@ -1,0 +1,4 @@
+    return (
+        f"{checklist.name} is a {sports.get(checklist.sport, checklist.sport)} checklist. "
+        f"{league.abbrev} is a {sports.get(league.league_type, league.league_type)} league."
+    )

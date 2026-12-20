@@ -1,0 +1,1 @@
+return self._back(league) if point.checklist_id == new.pk

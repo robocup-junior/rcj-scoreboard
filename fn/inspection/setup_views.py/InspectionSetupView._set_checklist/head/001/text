@@ -1,0 +1,1 @@
+return HttpResponseBadRequest if point is None

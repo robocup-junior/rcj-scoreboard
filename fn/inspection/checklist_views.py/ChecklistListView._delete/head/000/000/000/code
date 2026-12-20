@@ -1,0 +1,2 @@
+        checklist = self._own(request)
+        self.require_change(checklist)

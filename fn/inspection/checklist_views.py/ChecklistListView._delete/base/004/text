@@ -1,0 +1,1 @@
+return self._delete_box if replacement is None

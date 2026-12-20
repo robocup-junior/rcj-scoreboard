@@ -1,0 +1,2 @@
+            lists.archive_checklist(checklist)
+            messages.success(request, f"Deleted {checklist.name}.")

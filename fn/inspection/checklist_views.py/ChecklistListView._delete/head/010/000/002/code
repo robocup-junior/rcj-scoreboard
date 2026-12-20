@@ -1,0 +1,2 @@
+            verb = "has" if switched == 1 else "have"
+            text += f" {switched} league{pluralize(switched)} now {verb} No inspections."
