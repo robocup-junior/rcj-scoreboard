@@ -901,6 +901,7 @@ G_JOIN_CODE = "join code"
 
 GLOBAL = {
     "healthz": G_PUBLIC,
+    "favicon": G_PUBLIC,  # the static icon redirect, no login
     "metrics": G_DJANGO_ADMIN,
     "core:home": G_PUBLIC,
     "core:ical_feed": G_PUBLIC,  # the export token in the URL is the credential
@@ -985,6 +986,4 @@ def _global_kind(route: Route) -> str | None:
         return G_DJANGO_ADMIN
     if route.pattern.startswith("^media/"):
         return G_DEBUG_MEDIA
-    if route.pattern == "favicon.ico":  # unnamed: a redirect to the static icon
-        return G_PUBLIC
     return GLOBAL.get(route.name)
