@@ -221,13 +221,24 @@ TAGS: dict[str, Tags] = {
     "core.Person": _none(SETUP, "people are tournament-wide"),
     "core.ApplicationMarker": _none(SETUP, "what stays of a deleted application"),
     "core.Role": Tags(SETUP, leagues=("league_id",)),  # league is null for a tournament-wide role
+    "core.Qualification": _none(SETUP, "a qualification is tournament-wide"),
+    "core.PersonQualification": _none(SETUP, "people are tournament-wide"),
+    "core.RoleRequirement": Tags(SETUP, leagues=("role__league_id",)),
     "core.VolunteerEvent": _none(SETUP, "volunteer setup"),
     "core.PersonAvailability": Tags(SETUP, referees=("person__referee__pk",)),
     "core.RoleAssignment": _none(ACCESS, "a role a person holds; its role may carry permissions"),
+    "core.ApplicationDecision": _none(SETUP, "a decision on one application"),
+    "core.PersonComment": _none(SETUP, "a comment on one application"),
+    "core.ApplicationDraft": _none(SETUP, "a partly filled application"),
+    "core.ApprovalGroup": _none(ACCESS, "an approver or junior execs group is tournament-wide"),
+    "core.ApprovalGroupMember": _none(ACCESS, "a member of an approver or junior execs group"),
     "core.TodoDismissal": _none(SETUP, "the to-do list is shared by the whole tournament"),
-    "core.Screen": _none(SETUP, "a TV at the venue; its configurations may show any league"),
-    "core.ScreenGroup": _none(SETUP, "TVs that show the same pages, tournament-wide"),
-    "core.ScreenConfig": _none(SETUP, "a saved display choice, usually across several leagues"),
+    "core.Screen": _none(SETUP, "a TV at the venue; its displays may show any league"),
+    "core.ScreenGroup": _none(SETUP, "a TV group: TVs that show the same pages, tournament-wide"),
+    "core.ScreenConfig": _none(SETUP, "a display, usually across several leagues"),
+    "core.HiddenReadyDisplay": _none(
+        SETUP, "a ready-made display taken off the public page; room doors span every league"
+    ),
     "soccer.Match": Tags(
         GAMEPLAY,
         leagues=("stage__league_id",),
@@ -239,6 +250,7 @@ TAGS: dict[str, Tags] = {
         match_code="code",
         on_update=frozenset({"match_referees__referee_id"}),
     ),
+    "soccer.MatchNoteReview": Tags(GAMEPLAY, **_MATCH),
     "soccer.MatchReferee": Tags(
         GAMEPLAY,
         **_MATCH,
@@ -314,11 +326,11 @@ TAGS: dict[str, Tags] = {
     "rescue.RescueRound": Tags(SETUP, leagues=("stage__league_id",)),
     "rescue.RescueRuleSet": _none(SETUP, "a rule set is shared by the stages that score with it"),
     "rescue.RescueRuleSetVersion": _none(SETUP, "a frozen snapshot of a rule set"),
-    "rescue.RescueElementType": _none(
-        SETUP, "an element type is shared by the maps of a league's stages"
-    ),
+    "rescue.RescueElementType": Tags(SETUP, leagues=("stage__league_id",)),
     "rescue.RescueStageRules": Tags(SETUP, leagues=("stage__league_id",)),
+    "rescue.RescueTileDesign": Tags(SETUP, leagues=("stage__league_id",)),
     "rescue.RescueMap": Tags(SETUP, leagues=("stage__league_id",)),
+    "rescue.RescueRunCounter": Tags(GAMEPLAY, leagues=("stage__league_id",)),
     "rescue.RescueRun": Tags(GAMEPLAY, leagues=("stage__league_id",), teams=("team_id",)),
     "rescue.RunPerson": Tags(
         GAMEPLAY,
@@ -347,6 +359,9 @@ TAGS: dict[str, Tags] = {
     "documents.CabinetFile": Tags(SETUP, leagues=("league_id",), teams=("team_id",)),
     "documents.DocumentSettings": _none(SETUP, "a tournament-wide setting"),
     "documents.RankingSettings": Tags(SETUP, leagues=("league_id",)),
+    "documents.DocumentType": _none(
+        SETUP, "a template is offered to every league of its audience, or is the site library"
+    ),
     "documents.ScoringGraph": _none(
         SETUP, "a graph is shared by the documents, interviews and leagues that score with it"
     ),

@@ -23,7 +23,11 @@ def render_with_error_aria(field):
     if field.errors:
         attrs["aria-invalid"] = "true"
         attrs["aria-describedby"] = error_id(field)
-    return field.as_widget(attrs=attrs)
+    widget = field.as_widget(attrs=attrs)
+    # Match BoundField.__str__: correcting an error must not lose the original value.
+    if field.field.show_hidden_initial:
+        return widget + field.as_hidden(only_initial=True)
+    return widget
 
 
 @register.filter

@@ -91,8 +91,7 @@ for _model, _path in (
     (ReviewQuestion, "review_block__document__league__tournament"),
     (ReviewAssignment, "review_block__document__league__tournament"),
     (ReviewOffer, "document__tournament"),
-    # Cabinet files are logged too (user, 2026-11-08); the site template library
-    # (DocumentType) is not.
+    # Cabinet files are logged too (user, 2026-11-08).
     (CabinetFile, "tournament"),
     (DocumentSettings, "tournament"),
     (RankingSettings, "league__tournament"),
@@ -100,6 +99,9 @@ for _model, _path in (
     audit_register(_model, tournament=_path)
 # Tournament copies are logged; the site library rows (tournament NULL) belong to no tournament.
 audit_register(ScoringGraph, tournament="tournament", unscoped_rows=True)
+# The tournament's copies of the document types are logged too (Shape 40); the site library rows
+# (tournament NULL) are not.
+audit_register(DocumentType, tournament="tournament", unscoped_rows=True)
 # The per-question revision stamps change on every autosave; the answers themselves are logged.
 audit_register(
     Submission, tournament="team__league__tournament", exclude_fields=["answer_revisions"]

@@ -1,9 +1,10 @@
 from django import forms
 from django.contrib import admin
-from django.db import models
+from django.db import models, transaction
 
 from core.admin import FrozenOneToOneMixin, PickListAdminMixin
-from core.models import TournamentMembership
+from core.archive import lock_tournament
+from core.models import Stage, TournamentMembership
 from core.web.widgets import PickList, league_group
 from soccer.models import (
     AwardScore,
@@ -100,8 +101,32 @@ class FieldAvailabilityAdmin(admin.ModelAdmin):
     readonly_fields = ("created_at",)
 
 
+class MatchAdminForm(forms.ModelForm):
+    """The code is read-only here and comes from the stage and the sequence, so a taken code is
+    the sequence's error: the form has no code field, and naming one would make it raise."""
+
+    def _update_errors(self, errors):
+        error_dict = getattr(errors, "error_dict", None)
+        if error_dict and "code" in error_dict:
+            error_dict.setdefault("sequence", []).extend(error_dict.pop("code"))
+        super()._update_errors(errors)
+
+
+def _posted_stage_tournament(request):
+    """The tournament of the stage a POST names, or ``None``. The id is read as the form's stage
+    field reads it (``int``: spaces around it pass, "²" does not)."""
+    if request.method != "POST":
+        return None
+    try:
+        stage_pk = int(request.POST.get("stage", ""))
+    except ValueError:
+        return None
+    return Stage.objects.filter(pk=stage_pk).values_list("league__tournament_id", flat=True).first()
+
+
 @admin.register(Match)
 class MatchAdmin(admin.ModelAdmin):
+    form = MatchAdminForm
     list_display = (
         "code",
         "stage",
@@ -129,6 +154,18 @@ class MatchAdmin(admin.ModelAdmin):
         "away_confirmed",
     )
     inlines = (MatchRefereeInline,)
+
+    def changeform_view(self, request, object_id=None, form_url="", extra_context=None):
+        # The form derives the code's prefix from the league's abbrev before save_model runs.
+        # renaming_matches takes this same tournament lock, so a rename cannot commit between
+        # that read and the match's insert.
+        view = super().changeform_view
+        tournament_id = _posted_stage_tournament(request)
+        if tournament_id is None:
+            return view(request, object_id, form_url, extra_context)
+        with transaction.atomic():
+            lock_tournament(tournament_id, refuse_archived=False)
+            return view(request, object_id, form_url, extra_context)
 
 
 @admin.register(Referee)

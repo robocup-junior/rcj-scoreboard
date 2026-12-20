@@ -22,6 +22,11 @@ AOE_LABEL = "AoE"
 AOE_VALUE = "aoe"
 #: The AoE entry of every zone list: ``(value, label)``.
 AOE_CHOICE = (AOE_VALUE, "Anywhere on Earth (UTC-12)")
+#: The tooltip of an AoE deadline; the page script adds the viewer's own reading to it.
+AOE_HELP = (
+    "AoE is Anywhere on Earth (UTC-12): the deadline passes once every place on Earth has "
+    "reached that date and time."
+)
 
 
 @cache
@@ -118,14 +123,16 @@ def deadline_text(deadline, zone, tournament) -> str:
 
 
 def deadline_html(deadline, zone, tournament):
-    """The deadline as a span the page script extends with the viewer's local reading."""
+    """The deadline as a span the page script extends with the viewer's local reading; an AoE
+    deadline explains AoE in its tooltip."""
     if not deadline:
         return ""
     offset = dj_timezone.localtime(deadline, zone_tz(zone, tournament)).utcoffset()
     return format_html(
-        '<span class="deadline" data-deadline="{}" data-zone-offset="{}">{}</span>',
+        '<span class="deadline" data-deadline="{}" data-zone-offset="{}"{}>{}</span>',
         deadline.isoformat(),
         int(offset.total_seconds() // 60),
+        format_html(' title="{}"', AOE_HELP) if zone == AOE_VALUE else "",
         deadline_text(deadline, zone, tournament),
     )
 

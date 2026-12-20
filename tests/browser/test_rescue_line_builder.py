@@ -6,11 +6,14 @@ close the evacuation zone (tinted) an entrance opens. The rules are ``rescue/tes
 from playwright.sync_api import expect
 
 from rescue.maps import format as map_format
-from rescue.maps.tile_library import palette
+from rescue.maps.tile_library import palette, stage_tiles
+from rescue.models import RescueMap, RescueTileDesign
 from rescue.tests.factories import RescueMapFactory
 from rescue.tests.line_map_helpers import library_designs, line_doc
 from rescue.tests.views_helpers import _run_stage
 from tests.browser.map_builder import click, doc, drag, open_editor, tool, walls
+
+from .conftest import open_picklist
 
 
 def line(host_page, smoke):
@@ -42,6 +45,28 @@ def test_the_tile_tool_places_a_design_and_a_second_click_turns_it(host_page, sm
     assert ids["straight"] in doc(page)["tile_set"]["designs"]  # the map embeds the design
     click(page, 0.5, 0.5)
     assert doc(page)["tiles"][0]["rotation"] == 90
+
+
+def test_the_label_filter_starts_on_the_stages_label_and_the_ticked_labels_pick_the_tiles(
+    host_page, smoke
+):
+    page, ids = line(host_page, smoke)
+    stage = RescueMap.objects.get().stage
+    start = stage_tiles.stage_label(stage)
+    RescueTileDesign.objects.create(
+        stage=stage, name="Seesaw", kind="picture", image="tile-0.png", labels=["Extras"]
+    )
+    page.reload()
+    page.wait_for_selector(".med-svg")
+    tool(page, "tile")
+    chips = page.locator("[data-palette-designs] button[data-design]")
+    expect(chips).to_have_count(len(ids))  # the stage's label: its loaded tiles, not Seesaw
+    pop = open_picklist(page, 'input[name="tile_labels"]')
+    pop.get_by_label("Extras", exact=True).check()
+    expect(chips).to_have_count(len(ids) + 1)
+    pop.get_by_label(start, exact=True).uncheck()
+    expect(chips).to_have_count(1)
+    assert doc(page)["tile_set"]["id"] == ""  # the filter is not part of the map
 
 
 def test_removing_a_floor_with_placed_tiles_asks_and_the_tiles_go_with_it(host_page, smoke):

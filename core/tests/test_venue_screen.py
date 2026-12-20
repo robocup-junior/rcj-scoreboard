@@ -93,7 +93,7 @@ def test_room_link_refreshes_without_exposing_private_interviews(host_client, pu
     event.fields.add(room)
     set_published([event], "publish")
 
-    (listed,) = host_client.get(reverse("tournament:screens", args=[t.slug])).context["rooms"]
+    (listed,) = host_client.get(reverse("tournament:screens", args=[t.slug])).context["ready"]
     response = host_client.get(listed.link)
     assert response.context["door"] == {"room": "", "current": [], "upcoming": []}
     assert response.context["next_url"] == reverse(

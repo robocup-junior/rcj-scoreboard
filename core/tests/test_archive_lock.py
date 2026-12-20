@@ -59,7 +59,9 @@ pytestmark = pytest.mark.django_db
 
 READ_ONLY = frozenset(
     {
+        "tournament:qualifications",
         "tournament:badge_sample",
+        "tournament:show_display",
         "soccer:match_entry_row",
         "soccer:referee_plan_preview",
         "tournament:referee_detail",  # forwards to the person's page, or the read-only page
@@ -130,9 +132,14 @@ READ_ONLY = frozenset(
         "tournament:team_import_example",
         "tournament:referee_import_template",
         "tournament:roles",
+        "tournament:role_permissions",
         "tournament:applications",
         "tournament:applications_approved",
         "tournament:applications_declined",
+        "tournament:applications_held",
+        "tournament:applications_drafts",
+        "tournament:applications_mail",
+        "tournament:applications_mail_detail",
         "tournament:applications_settings",
         "tournament:join_links",
         "tournament:join_link_new",
@@ -140,6 +147,7 @@ READ_ONLY = frozenset(
         "tournament:people_import_template",
         "tournament:activity",
         "tournament:activity_csv",
+        "tournament:export",
         "tournament:ical_links",
         "tournament:team_event_list",
         "soccer:landing",
@@ -172,6 +180,7 @@ READ_ONLY = frozenset(
 
 LOCKED = frozenset(
     {
+        "tournament:screen_ready_public",
         "tournament:screen_create",
         "tournament:screen_edit",
         "tournament:screen_delete",
@@ -245,6 +254,11 @@ LOCKED = frozenset(
         "tournament:join_link_create",
         "tournament:setup_reminders",
         "tournament:application_decide",
+        "tournament:application_comment",
+        "tournament:application_rejection",
+        "tournament:applications_rules",
+        "tournament:applications_groups",
+        "tournament:applications_remind_drafts",
         "tournament:league_create",
         "tournament:league_select",
         "tournament:league_reorder",
@@ -298,6 +312,7 @@ LOCKED = frozenset(
         "soccer:referee_plan",
         "soccer:referee_plan_apply",
         "soccer:match_result_json",
+        "soccer:match_note_review",
         "soccer:match_reopen",
         "soccer:match_reopen_confirm",
         "soccer:advance_confirm",
@@ -320,9 +335,13 @@ LOCKED = frozenset(
         "rescue:rule_set_edit",
         "rescue:stage_rules",
         "rescue:stage_rescore",
-        "rescue:stage_element_types",
-        "rescue:stage_element_type_new",
-        "rescue:stage_element_type_edit",
+        "rescue:stage_map_element_types",
+        "rescue:stage_map_element_type_new",
+        "rescue:stage_map_element_type_edit",
+        "rescue:map_tiles",
+        "rescue:map_tile_new",
+        "rescue:map_tile_edit",
+        "rescue:map_tile_preview",
         "rescue:stage_create",
         "rescue:stage_status",
         "rescue:stage_maps",
@@ -384,6 +403,9 @@ LOCKED = frozenset(
         "tournament:role_create",
         "tournament:role_edit",
         "tournament:role_delete",
+        "tournament:qualification_create",
+        "tournament:qualification_edit",
+        "tournament:qualification_delete",
         "tournament:past_event_create",
         "tournament:past_event_edit",
         "tournament:past_event_delete",
@@ -467,6 +489,7 @@ ROOT = {
     "healthz": R_NONE,
     "metrics": R_NONE,
     "core:home": R_NONE,
+    "core:whats_new": R_NONE,
     "accounts:login": R_NONE,
     "accounts:login_sent": R_NONE,
     "accounts:verify": R_NONE,
@@ -542,6 +565,8 @@ def _root_rule(route) -> str | None:
         return R_DJANGO_ADMIN
     if route.pattern.startswith("^media/"):
         return R_DEBUG_MEDIA
+    if route.pattern == "favicon.ico":  # unnamed: a redirect to the static icon
+        return R_NONE
     return ROOT.get(route.name)
 
 

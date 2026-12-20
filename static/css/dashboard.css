@@ -27,9 +27,6 @@ dl.kv.dash-kv { grid-template-columns: 108px minmax(0, 1fr); }
 .dash-request-who { flex: 1 1 14rem; min-width: 0; }
 .dash-request-who .muted { margin-left: 6px; }
 .dash-request form { margin: 0; }
-.dash-request-approve { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.dash-request-approve details[open] { flex: 1 1 100%; order: 3; }
-.dash-request-approve summary { cursor: pointer; font-size: 12.5px; color: var(--ink-2); }
 .dash-col .lg-code { min-width: 3.2rem; text-align: center; }
 @media (max-width: 760px) {
   .dash-col .btn, .dash-request .btn, .alert .btn { min-height: 44px; }

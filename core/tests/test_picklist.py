@@ -312,3 +312,20 @@ def test_join_link_leagues_are_a_pick_list(tour):
     link = JoinLink.create_for(tour)
     html = str(VolunteerForm(tournament=tour, join_link=link)["leagues"])
     assert "data-picklist" in html and "Lightweight" in html
+
+
+def test_the_location_list_heads_rooms_first_then_leagues_and_always_searches(tour):
+    from core.forms.team_event import AddEventsForm
+    from core.tests.factories import FieldFactory
+
+    league = LeagueFactory(tournament=tour, name="Soccer Entry", abbrev="SE")
+    pitch = FieldFactory(tournament=tour, name="Field 1")
+    pitch.leagues.set([league])
+    FieldFactory(tournament=tour, group="room", name="Room A", short_name="Room A")
+    html = str(AddEventsForm(tournament=tour, leagues=[league], can_global=True)["tables"])
+    assert re.search(r"data-search[ >]", html) and 'data-name="tables"' in html
+    assert html.index("Spaces &amp; Rooms") < html.index("Room A") < html.index("Soccer Entry")
+    assert html.index("Soccer Entry") < html.index("Field 1")
+    assert "(Room" not in html and "(Soccer" not in html
+    plain = str(PickList(choices=[(1, "a")]).render("l", []))
+    assert not re.search(r"data-search[ >]", plain)

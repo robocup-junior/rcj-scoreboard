@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   {# Looks again now and then, so the TV picks up a configuration once one is added. #}
   <meta http-equiv="refresh" content="{{ refresh_seconds }}">
+  {% include "_favicon.html" %}
   <title>{{ screen.name }} · {{ tournament.name }}</title>
   <link rel="stylesheet" href="{% static 'css/rcj-theme.css' %}">
   <link rel="stylesheet" href="{% static 'css/rcj-elements.css' %}">
@@ -13,7 +14,7 @@
 <body>
 <main class="venue">
   <header><h1>{{ tournament.name }} <span>· {{ screen.name }}</span></h1></header>
-  <div class="panel panel-empty" role="status">This screen has nothing to show yet. Give it a configuration on the Screens page.</div>
+  <div class="panel panel-empty" role="status">This TV has nothing to show yet. Give it a display on the Displays page.</div>
 </main>
 </body>
 </html>

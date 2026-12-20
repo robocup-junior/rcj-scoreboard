@@ -54,6 +54,21 @@ NO_LOG_NEEDED = {
         "marks queued outbox rows with why they wait (PUBLIC_BASE_URL is not set); the outbox "
         "row is itself the record and is not audit-registered"
     ),
+    "rescue/maps/tile_library/stage_tiles.py::_add": (
+        "copies library tiles into a stage; the caller (load, apply) writes the one summary "
+        "entry (summarize), by design: loading tiles is one entry, not one per tile (Shape 40)"
+    ),
+    "rescue/maps/tile_library/stage_tiles.py::copy_stage": (
+        "a copied tournament's stage gets its tiles; one summary entry (summarize) says so"
+    ),
+    "rescue/maps/tile_library/stage_tiles.py::apply": (
+        "Update from the site library: updated copies are part of the one summary entry "
+        "(summarize) the function writes"
+    ),
+    "rescue/maps/tile_library/stage_tiles.py::clear_missing_links": (
+        "a rule change: links to missing inputs become none; one summary entry (summarize), by "
+        "design (Shape 40)"
+    ),
     "core/notifications/planner.py::_write": (
         "notification recipient/item states are derived planner cursors and delivery dedupe "
         "state, not user-authored tournament changes; delivery rows are separately processed"

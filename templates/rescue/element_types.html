@@ -1,11 +1,12 @@
 {% extends base_template %}
 {% load ui picklist_tags %}
-{# The element types: the site library (scope None) or a stage's tournament copies (scope the tournament). #}
+{# The element types: the site library (scope None) or the Element types tab of a map builder (scope the stage). #}
 {% block page_title %}Element types · {% endblock %}
-{% block topbar_crumbs_extra %}{% if scope %}<span class="sep">/</span><a href="{{ rules_url }}">Rules</a><span class="sep">/</span><span class="cur">Element types</span>{% endif %}{% endblock %}
-{% block tournament_heading %}{% if scope %}{{ stage.name }} &middot; {% endif %}Element types{% endblock %}
+{% block topbar_crumbs_extra %}{% if scope %}<span class="sep">/</span><a href="{{ maps_url }}">Maps</a><span class="sep">/</span><a href="{{ builder_url }}">{{ map.name }}</a><span class="sep">/</span><span class="cur">Element types</span>{% endif %}{% endblock %}
+{% block tournament_heading %}{% if scope %}{{ builder_title }}{% else %}Element types{% endif %}{% endblock %}
 
 {% block tournament_content %}
+{% if scope %}{% include "rescue/_builder_tabs.html" %}{% endif %}
 {% if not scope %}
 {% card title="Library tools" %}
   <div class="d-flex flex-wrap gap-2">
@@ -15,18 +16,18 @@
       <button type="submit" class="btn btn-outline-secondary btn-field">Load the bundled types</button>
     </form>
   </div>
-  <p class="muted mt-3 mb-0">"Load the bundled types" adds the committee's types that ship with the app (the victims of 2026 and 2027, the Maze and Line common types) and restores the ones you changed. Types you added or copied are never touched. Tournaments get their own copies; editing a type here never changes a copy, and nothing here changes a map or a score.</p>
+  <p class="muted mt-3 mb-0">"Load the bundled types" adds the committee's types that ship with the app (the victims of 2026 and 2027, the Maze and Line common types) and restores the ones you changed. Types you added or copied are never touched. Every Line and Maze stage gets its own copies; editing a type here never changes a copy, and nothing here changes a map or a score.</p>
 {% endcard %}
 {% elif not archived %}
 {% card title="New type" %}
   <a class="btn btn-primary btn-field" href="{{ new_url }}">New {{ league_label }} type</a>
-  <p class="muted mt-3 mb-0">A map embeds the types it uses. Editing a copy here changes only maps that add or update the type afterwards; a map with judged runs changes its types only when you re-score.</p>
+  <p class="muted mt-3 mb-0">A new type belongs to this stage only; the tournament's other stages keep theirs. A map embeds the types it uses. Editing a type here changes only maps that add or update it afterwards; a map with judged runs changes its types only when you re-score.</p>
 {% endcard %}
 {% endif %}
 
 {% include "_saved_filter_bar.html" with controls="rescue/_element_filter_controls.html" live=1 %}
 
-{% card title=scope|yesno:"This tournament's types,Site library" count=entries|length flush=True %}
+{% card title=scope|yesno:"This stage's types,Site library" count=entries|length flush=True %}
   {% if scope and is_site_admin %}{% card_actions %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'rescue_elements:library' %}">Open the site library</a>{% endcard_actions %}{% endif %}
   {% if entries %}
   <div class="table-wrap">
@@ -36,7 +37,7 @@
         {% for e in entries %}
         <tr data-type="{{ e.row.pk }}">
           <td style="width:3rem">{% include "rescue/_element_swatch.html" with colour=e.doc.colour icon_html=e.icon_html icon_text=e.icon_text %}</td>
-          <td>{{ e.row.name }}{% if scope and e.row.source_id %} <span class="muted">(copy from the library)</span>{% endif %}</td>
+          <td>{{ e.row.name }}{% if scope and e.row.source_id %} <span class="muted">(copy from the library)</span>{% endif %}{% if e.changed %} <span class="pill mute">changed here</span>{% endif %}{% if e.newer %} <span class="pill warn">library has a newer version</span>{% endif %}</td>
           {% if not scope %}<td>{{ e.row.get_league_display }}</td>{% endif %}
           <td>{{ e.row.group|default:"-" }}</td>
           <td>{{ e.placement }}</td>
@@ -47,8 +48,8 @@
             {% if scope %}
               <a class="btn btn-sm btn-outline-secondary" href="{{ e.edit_url }}">Edit</a>
               {% if not archived %}
-              {% if e.row.source_id %}
-              <form method="post" class="d-inline" data-confirm="Replace {{ e.row.name }} with the library's current type? Maps are not changed." data-confirm-label="Update from library">{% csrf_token %}
+              {% if e.changed or e.newer %}
+              <form method="post" class="d-inline" data-confirm="Replace {{ e.row.name }} with the library's current type?{% if e.changed %} It was changed here; its edits are lost.{% endif %} Maps are not changed." data-confirm-label="Update from library">{% csrf_token %}
                 <input type="hidden" name="action" value="update"><input type="hidden" name="type" value="{{ e.row.pk }}">
                 <button type="submit" class="btn btn-sm btn-outline-secondary">Update from library</button>
               </form>
@@ -65,7 +66,7 @@
             {% else %}
               <a class="btn btn-sm btn-outline-secondary" href="{% url 'rescue_elements:library_edit' pk=e.row.pk %}">Edit</a>
               {% include "_library_copy_form.html" with route="rescue_elements:library_copy" pk=e.row.pk %}
-              <form method="post" action="{% url 'rescue_elements:library_edit' pk=e.row.pk %}" class="d-inline" data-confirm="Delete {{ e.row.name }} from the library? Tournament copies stay as they are." data-confirm-label="Delete the type" data-confirm-danger>{% csrf_token %}
+              <form method="post" action="{% url 'rescue_elements:library_edit' pk=e.row.pk %}" class="d-inline" data-confirm="Delete {{ e.row.name }} from the library? Stage copies stay as they are." data-confirm-label="Delete the type" data-confirm-danger>{% csrf_token %}
                 <input type="hidden" name="action" value="delete">
                 <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
               </form>
@@ -81,22 +82,32 @@
 
 {% if scope %}
 {% card title="From the library" count=site_groups|length flush=True %}
-  <p class="card-intro">Copy a group of the library into this tournament. Nothing changes by itself: editing the library never changes a copy, and "Update from library" on a copy pulls the library's version in.</p>
+  <p class="card-intro">Copy a group of the library into this stage; the tournament's other stages keep their own copies. Nothing changes by itself: editing the library never changes a copy, and "Update from the site library" brings in what the library has that this stage lacks.</p>
+  {% if not archived %}
+  <form method="post" class="d-flex flex-wrap gap-2 align-items-center px-3 pb-3">{% csrf_token %}
+    <input type="hidden" name="action" value="sync">
+    {% for g in picked_groups %}<input type="hidden" name="group" value="{{ g }}">{% endfor %}
+    <button type="submit" class="btn btn-outline-secondary btn-field"{% if not plan %} disabled{% endif %}>Update from the site library</button>
+    <span role="status">{{ plan_text }}</span>
+  </form>
+  {% endif %}
   {% if site_groups %}
   <div class="table-wrap">
     <table class="table table-sm table-borderless align-middle" aria-label="Library groups">
-      <thead><tr><th>Group</th><th class="text-end">Types</th><th></th></tr></thead>
+      <thead><tr><th>Group</th><th class="text-end">Types</th><th class="text-end">Missing here</th><th>Newer in the library</th><th></th></tr></thead>
       <tbody>
         {% for g in site_groups %}
         <tr>
           <td>{{ g.group|default:"No group" }}</td>
           <td class="text-end mono">{{ g.count }}</td>
+          <td class="text-end mono">{% if g.missing %}{{ g.missing }}{% else %}<span class="muted">0</span>{% endif %}</td>
+          <td>{% if g.newer %}{{ g.newer }}{% if g.changed %} <span class="muted">({{ g.changed }} changed here)</span>{% endif %}{% else %}<span class="muted">none</span>{% endif %}</td>
           <td>
             {% if not g.missing %}<span class="muted">Copied</span>
             {% elif not archived %}
             <form method="post" class="d-inline">{% csrf_token %}
               <input type="hidden" name="action" value="copy_group"><input type="hidden" name="group" value="{{ g.group }}">
-              <button type="submit" class="btn btn-sm btn-outline-secondary">Copy {% if g.missing != g.count %}{{ g.missing }} missing {% endif %}into this tournament</button>
+              <button type="submit" class="btn btn-sm btn-outline-secondary">Copy {% if g.missing != g.count %}{{ g.missing }} missing {% endif %}into this stage</button>
             </form>
             {% endif %}
           </td>

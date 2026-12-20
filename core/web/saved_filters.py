@@ -230,7 +230,7 @@ def filter_bar_context(
     choices: tuple = (),
     next_url: str | None = None,
     q_label: str = "Name",
-    league_field: str = "league",
+    league_field: str | None = "league",
     q_field: str = "q",
 ) -> dict:
     """What ``_saved_filter_bar.html`` needs: ``state``, ``chips`` and ``count_label``.

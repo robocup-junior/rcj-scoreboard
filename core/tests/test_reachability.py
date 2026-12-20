@@ -73,7 +73,7 @@ _MAX_REQUESTS = 2500
 # route name -> why it is not a screen to link to. Growing this needs the user's OK.
 UNLINKED: dict[str, str] = {
     "tournament:saved_screen": (
-        "a TV's own address: the Screens page lists it with Copy and Open for organizers, "
+        "a TV's own address: the Displays page lists it with Copy link and Open for organizers, "
         "who open it on the TV"
     ),
     "rescue:stage_map_export": ("export: downloads the map list"),
@@ -195,6 +195,7 @@ _PUBLIC_LEAGUE_CALLERS = (
     "inactive_superuser-public",
     "foreign_admin-public",
     "viewer-public",
+    "junior_exec-public",
     "referee-public",
     "referee-private",
     "assigned_referee-public",
@@ -209,6 +210,14 @@ _LINKED_PUBLIC_VIEW = (
     "assigned_referee-public",
     "assigned_referee-private",
     *_BELOW_COMMITTEE_STAFF,
+)
+# The public Displays card: a pick list and Show (a GET form to tournament:show_display), which the
+# crawl does not follow. Next matches is one of what a visitor may pick there (Shape 28, must-have 6).
+_DISPLAYS_CARD = (
+    # The public world's visitors and below-committee callers; a scorer is on the staff dashboard.
+    tuple(c for c in _PUBLIC_LEAGUE_CALLERS if c.endswith("-public") and c != "scorer-public"),
+    "the Displays card's links to Next matches became a pick list and Show, a GET form the crawl "
+    "does not follow (Shape 28, must-have 6); organizers reach them on the Displays page",
 )
 _TEAMS_FIELDS_REMOVED = (
     _LINKED_PUBLIC_VIEW,
@@ -229,6 +238,8 @@ _STAGE_PAGES_UNLINKED = (
 # route name -> (the test ids it is exempt for, the decision). Unlike ``UNLINKED`` this hides the
 # route for the named callers only, so a staff gap on the same route still fails.
 UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
+    "soccer:next_matches": _DISPLAYS_CARD,
+    "soccer:league_next_matches": _DISPLAYS_CARD,
     "tournament:team_list": _TEAMS_FIELDS_REMOVED,
     "tournament:team_schedule": (
         _PUBLIC_LEAGUE_CALLERS,
@@ -325,8 +336,8 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
         ),
         "NV-01 (open)",
         "",
-        "per-league display screen; linked from the Displays Next matches menu, which a private"
-        " tournament shows only in the organizers' sidebar (DBONLY #7)",
+        "per-league display screen; linked from a ready-made display on the Displays page, which a private"
+        " tournament shows only to the organizers (DBONLY #7)",
     ),
     "soccer:next_matches": (
         (
@@ -347,8 +358,8 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
         ),
         "NV-01 (open)",
         "",
-        "display screen for the venue; linked from the Displays Next matches menu, which a private"
-        " tournament shows only in the organizers' sidebar (DBONLY #7)",
+        "display screen for the venue; linked from a ready-made display on the Displays page, which a private"
+        " tournament shows only to the organizers (DBONLY #7)",
     ),
     "tournament:entry_create": (
         (

@@ -3,7 +3,7 @@
   <span class="lg-code">{{ m.code }}</span>
   <span class="mre-league-abbrev">{{ m.stage.league.abbrev }}</span>
   <span class="mre-meta-sep">·</span>
-  <span class="mre-when">{% if m.scheduled_start %}{% timezone display_tz %}{{ m.scheduled_start|date:"H:i" }}{% endtimezone %}{% else %}TBA{% endif %}</span>
+  <span class="mre-when">{% if m.scheduled_start %}{% timezone display_tz %}{{ m.scheduled_start|date:"H:i T" }}{% endtimezone %}{% else %}TBA{% endif %}</span>
   <span class="mre-meta-sep">·</span>
   <span class="mre-where">{{ m.field.name|default:"—" }}</span>
   {% if m.row_state == "enterable" %}

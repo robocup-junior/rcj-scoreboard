@@ -15,7 +15,7 @@ from django.views.generic import DetailView, View
 from core.forms.mail import MailComposeForm, MailDirectory
 from core.ids import parse_pk
 from core.mail.html_text import html_to_text
-from core.mail.texts import ensure_mail_texts, render_preview
+from core.mail.texts import DEFAULTS, ensure_mail_texts, render_preview
 from core.mail.views import (
     _append_open_pixel,
     _batch_deadlines,
@@ -243,7 +243,7 @@ class MailComposeView(_MailScopeMixin, View):
             }
         if request.GET.getlist("reviewers"):
             return self._reviewers_initial(request)
-        if request.GET.get("purpose") in MailTemplate.Purpose.values:
+        if request.GET.get("purpose") in DEFAULTS:
             return self._purpose_initial(request, request.GET["purpose"])
         if request.GET.getlist("teams"):
             # ``?teams=``: the hand-in filter page's "Mail the selected teams".
@@ -260,7 +260,9 @@ class MailComposeView(_MailScopeMixin, View):
         return {
             "subject": template.subject,
             "html_body": template.html_body,
-            "purpose": template.purpose,
+            # Only a text composed by hand names its purpose: a volunteer text is sent by the
+            # application flow, so mail composed from it is ordinary mail.
+            "purpose": template.purpose if template.purpose in DEFAULTS else "",
         }
 
     def _context(self, form, *, initial=None, draft=None):
@@ -271,7 +273,7 @@ class MailComposeView(_MailScopeMixin, View):
         initial = initial if initial is not None else {}
         if not self.tournament.is_archived:
             ensure_mail_texts(self.tournament)  # the saved texts are always in the picker
-        groups = template_groups(self.tournament)
+        groups = template_groups(self.tournament, purposes=DEFAULTS)
         rule = {
             "audience": initial.get("audience") or {},
             "handin": initial.get("handin") or "any",
@@ -552,7 +554,7 @@ class MailComposeView(_MailScopeMixin, View):
 
             if when is not None:
                 local = when.astimezone(tournament_tz_of(self.tournament))
-                where = f"{local:%a} {local.day} {local:%b %H:%M}"
+                where = f"{local:%a} {local.day} {local:%b %H:%M %Z}"
                 text = (
                     f"Queued for {where}: {describe(rule, self.tournament)}. The list is worked out again at that time."
                     if action == "send_rule"
@@ -579,7 +581,7 @@ class MailComposeView(_MailScopeMixin, View):
             local = when.astimezone(tournament_tz_of(self.tournament))
             messages.success(
                 request,
-                f"Queued for {local:%a} {local.day} {local:%b %H:%M}. See Outgoing messages.",
+                f"Queued for {local:%a} {local.day} {local:%b %H:%M %Z}. See Outgoing messages.",
             )
             return redirect("tournament:mail_outgoing", slug=self.tournament.slug)
         mailing.send_at = None
