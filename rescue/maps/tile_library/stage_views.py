@@ -273,8 +273,10 @@ class StageTilePreviewView(LineStageMixin, View):
 class StageTilesPdfView(StageTilesView):
     """The tiles the tab shows (same filter) as a PDF to print, each drawn to scale."""
 
+    http_method_names = ["get", "head", "options"]  # not the tab's bulk actions
+
     def get(self, request, *args, **kwargs):
-        _spec, state, _known = self.spec_and_state()
+        state = self.spec_and_state()[1]
         shown = shown_designs(stage_tiles.rows(self.line_stage), state.values)
         response = HttpResponse(
             tile_set_pdf.render(shown, read_picture), content_type="application/pdf"

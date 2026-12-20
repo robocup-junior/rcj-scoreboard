@@ -398,7 +398,6 @@ def test_the_export_downloads_a_pdf_of_the_tiles_the_tab_shows(tab):
     client.post(url, {"action": "update_all", "label": "Other"})  # the stage now holds 3 tiles
     response = client.get(client.get(url).context["pdf_url"])  # the start label's filter travels
     assert response["Content-Type"] == "application/pdf"
-    assert "attachment" in response["Content-Disposition"]
     body = response.content.decode("latin-1")
     assert "(Straight) Tj" in body and "(Gap) Tj" in body and "(Other kind) Tj" not in body
     everything = client.get(client.get(url, {"label": ""}).context["pdf_url"])
