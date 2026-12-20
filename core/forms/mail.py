@@ -9,6 +9,7 @@ from core import audience as aud
 from core.concurrency import ModelForm
 from core.forms.audience import AudienceField
 from core.mail.models import MailTemplate
+from core.mail.texts import DEFAULTS
 from core.models import Team
 from core.richtext import sanitize_host_html
 from core.web.widgets import PickList, team_league_group
@@ -82,9 +83,12 @@ class MailComposeForm(forms.Form):
     audience = AudienceField(required=False, label="Who gets it")
     mentors_only = forms.BooleanField(required=False, label="Send to mentors only")
     #: Set when the text came from a saved text (the document reminder): the sent rows then
-    #: carry that mail type, and the Documents hub derives "sent" from them.
+    #: carry that mail type, and the Documents hub derives "sent" from them. Only the purposes
+    #: composed by hand: the volunteer texts are sent by the application flow.
     purpose = forms.ChoiceField(
-        required=False, choices=MailTemplate.Purpose.choices, widget=forms.HiddenInput
+        required=False,
+        choices=[(purpose, purpose.label) for purpose in DEFAULTS],
+        widget=forms.HiddenInput,
     )
     subject = forms.CharField(max_length=255)
     html_body = forms.CharField(

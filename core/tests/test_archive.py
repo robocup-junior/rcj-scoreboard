@@ -258,6 +258,7 @@ class TestArchiveAuditLog:
         want = expected_outcome(route, CALLERS[kind], "POST", public=False, sport=None, world=world)
         stamp = Tournament.objects.get(pk=tournament.pk).archived_at
         before = LogEntry.objects.count()
+        toggles = LogEntry.objects.get_for_model(Tournament).count()
 
         response = client.post(self._url(tournament), {"archive": "0" if archived else "1"})
 
@@ -266,7 +267,8 @@ class TestArchiveAuditLog:
         if want is Outcome.ALLOW:
             assert Cap.TOURNAMENT_SETTINGS in CALLERS[kind].caps(None)
             assert tournament.is_archived is not archived
-            assert LogEntry.objects.count() == before + 1
+            # Archiving also logs the volunteers it blanks (core/people/retention.py).
+            assert LogEntry.objects.get_for_model(Tournament).count() == toggles + 1
         else:
             assert (tournament.is_archived, tournament.archived_at) == (archived, stamp)
             assert LogEntry.objects.count() == before
@@ -468,9 +470,17 @@ COMMANDS = {
         "refused: --repair skips archived tournaments (reported) unless --force "
         "(soccer/tests/test_audit_schedule_templates_command.py)"
     ),
+    "generate_regular_notifications": (
+        "allowed: reads archive state itself: it skips archived tournaments "
+        "(core/tests/test_regular_notifications.py)"
+    ),
     "rename_retired_soccer_leagues": (
         "refused: only leagues of non-archived tournaments; the apply step re-checks under "
         "lock_tournament (soccer/tests/test_rename_retired_soccer_leagues.py)"
+    ),
+    "fetch_enquiry_mail": (
+        "allowed: reads archive state itself: it reads no mailbox for an archived tournament "
+        "(core/enquiries/tests/test_imap.py)"
     ),
 }
 

@@ -63,6 +63,9 @@ __all__ = [
     "CalendarExportLink",
     "ContactKind",
     "CustomBadge",
+    "Enquiry",
+    "EnquiryMailbox",
+    "EnquiryMessage",
     "EventCategory",
     "Field",
     "FieldType",
@@ -84,6 +87,7 @@ __all__ = [
     "PersonAvailability",
     "PersonQualification",
     "PlaceOverride",
+    "PrivacyNotice",
     "Qualification",
     "QualifyOverride",
     "RegionAdmin",
@@ -164,6 +168,7 @@ audit_register_site(OrganizerRequest)
 
 # Bare imports so migration autodetection sees models living in feature modules.
 from core.badges.models import BadgeKind, BadgeLayout, CustomBadge  # noqa: E402
+from core.enquiries.models import Enquiry, EnquiryMailbox, EnquiryMessage  # noqa: E402
 from core.ical.models import (  # noqa: E402
     CalendarExportLink,
 )
@@ -177,6 +182,14 @@ from core.notifications.models import (  # noqa: E402
     ReminderRule,
     TeamFollow,
 )
+from core.people.approval_models import (  # noqa: E402
+    ApplicationDecision,
+    ApplicationDraft,
+    ApprovalGroup,
+    ApprovalGroupMember,
+    PersonComment,
+)
+from core.people.consent import PrivacyNotice  # noqa: E402
 from core.people.models import (  # noqa: E402
     ApplicationMarker,
     Person,
@@ -207,6 +220,33 @@ audit_register_site(ShortLink, exclude_fields=["click_count"])
 # Message templates are audited per tournament (user OK 2026-11-07, ML-09 b). The built-in rows
 # without a tournament write no entry; W3-M2-fu copies them into every tournament.
 audit_register(MailTemplate, tournament="tournament", unscoped_rows=True)
+# An enquiry: who wrote and their subject are masked, like a volunteer's personal fields; the
+# messages' text is never logged. The mailbox's last-run fields are the fetch command's notes,
+# not a change anyone made.
+audit_register(
+    Enquiry,
+    tournament="tournament",
+    mask_fields=["from_name", "from_email", "subject"],
+    mask_callable="core.activity.audit.redact_for_audit",
+)
+audit_register(
+    EnquiryMessage,
+    tournament="enquiry__tournament",
+    exclude_fields=["body", "message_id"],
+    mask_fields=["from_email"],
+    mask_callable="core.activity.audit.redact_for_audit",
+)
+audit_register(
+    EnquiryMailbox,
+    tournament="tournament",
+    exclude_fields=[
+        "last_checked_at",
+        "last_fetched",
+        "last_error",
+        "set_aside",
+        "set_aside_reason",
+    ],
+)
 # A visitor following a team: the address is masked, like a volunteer's personal fields; the
 # manage token is a bearer secret and ``events`` is the follow's own trail (user OK 2026-11-07,
 # ML-09 b).
@@ -256,24 +296,51 @@ audit_register(
 )
 audit_register(VolunteerEvent, tournament="tournament")
 audit_register(RoleAssignment, tournament="person__tournament")
-audit_register(PersonAvailability, tournament="person__tournament")
-# The marker of a deleted application: its reason is masked like a person's notes.
+# When a volunteer can help is masked like the rest of their details (#692); its row reads as
+# the person's name alone (``PersonAvailability.__str__``).
+audit_register(
+    PersonAvailability,
+    tournament="person__tournament",
+    mask_fields=["starts_at", "ends_at"],
+    mask_callable="core.activity.audit.redact_for_audit",
+)
+# A decision's warnings quote the person's values (an age, a level), masked like the values.
+audit_register(
+    ApplicationDecision,
+    tournament="person__tournament",
+    mask_fields=["warnings"],
+    mask_callable="core.activity.audit.redact_for_audit",
+)
+audit_register(PersonComment, tournament="person__tournament", exclude_fields=["body"])
+audit_register(ApprovalGroup, tournament="tournament")
+audit_register(ApprovalGroupMember, tournament="group__tournament")
+audit_register(ApplicationDraft, tournament="tournament", exclude_fields=["data"])
+# A privacy notice text: each saved text is one row. The site's rows (no tournament) write no
+# tournament entry, like the built-in message templates.
+audit_register(PrivacyNotice, tournament="tournament", unscoped_rows=True)
+# The marker of a deleted application: its contact address and reason are masked like a
+# person's.
 audit_register(
     ApplicationMarker,
     tournament="tournament",
-    mask_fields=["reason"],
+    mask_fields=["email", "reason"],
     mask_callable="core.activity.audit.redact_for_audit",
 )
-# A person's personal data (gender, age, country, English level, languages, the ID in the source
-# system) and free text (notes, preferences, application note, the referee card's answers and the
-# copies the deciders last decided on) is masked like a referee's notes: the trail says it was
-# set, changed or cleared, never what it says, so the log holds no more of it than the name and
-# contact a host already sees.
+# A person's personal data (contact address, gender, age, country, English level, languages,
+# T-shirt size, the ID in the source system, the past tournaments they worked at) and what they
+# wrote (notes, preferences, wishes, application note, the referee card's answers and the copies
+# the deciders last decided on) is masked like a referee's notes: the trail says it was set,
+# changed or cleared, never what it says (#692). So the log keeps none of what archiving blanks
+# (``core.people.retention``); the name stays readable.
 audit_register(
     Person,
     tournament="tournament",
     m2m_fields={"experience"},
     mask_fields=[
+        "email",
+        "tshirt_size",
+        "preferred_roles",
+        "experience",
         "gender",
         "age",
         "country",

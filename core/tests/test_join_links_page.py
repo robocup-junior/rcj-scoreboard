@@ -10,9 +10,10 @@ from core.models import JoinLink, Tournament
 from core.people.models import Person, Role
 from core.people.service import referee_role
 from core.tests.factories import LeagueFactory, UserFactory, make_applicant
+from core.tests.volunteer_form_helpers import TICK
 from core.views.join import link_role_labels
 from soccer.models import Referee
-from tests.helpers import give_permission, link_keys, roles
+from tests.helpers import decide_data, give_permission, link_keys, roles
 
 pytestmark = pytest.mark.django_db
 
@@ -218,7 +219,7 @@ class TestAutoApproveReferee:
     def _join(self, client, link, **extra):
         return client.post(
             reverse("core:join_code", args=[link.code]),
-            {"first_name": "Grace", "last_name": "Hopper", **extra},
+            {"first_name": "Grace", "last_name": "Hopper", **TICK, **extra},
         )
 
     def test_with_the_referee_role_ticked_they_are_a_referee_at_once(
@@ -289,8 +290,13 @@ class TestGeneralSection:
     def test_the_general_switch_saves_only_itself(self, host_client, tournament):
         tournament.show_join_link_to_members = True
         tournament.save(update_fields=["show_join_link_to_members"])
+        panel = host_client.get(_url("join_links", tournament)).context["join_panel"]
         host_client.post(
-            _url("join_link_settings", tournament), {"fields": "accept_volunteer_requests"}
+            _url("join_link_settings", tournament),
+            {
+                "fields": "accept_volunteer_requests",
+                "token": panel["application_switch"]["token"].value(),
+            },
         )
         tournament.refresh_from_db()
         assert not tournament.accept_volunteer_requests
@@ -306,7 +312,7 @@ class TestPeopleSource:
         assert f'href="{applications}"' in host_client.get(dashboard).content.decode()
         _slot_manager(tournament)
         assert f'href="{applications}"' not in host_client.get(dashboard).content.decode()
-        for name in ("applications", "applications_approved", "applications_declined"):
+        for name in ("applications", "applications_held", "applications_approved"):
             response = host_client.get(_url(name, tournament))
             assert response.status_code == 200
             assert b"Volunteers apply in the" in response.content
@@ -337,7 +343,8 @@ class TestSlotManagerWaiting:
         page = host_client.get(applications)
         assert b"Volunteers apply in the" not in page.content and b"Byron" in page.content
         host_client.post(
-            _url("application_decide", tournament, pk=applicant.pk), {"decision": "approve"}
+            _url("application_decide", tournament, pk=applicant.pk),
+            decide_data(applicant, "approve"),
         )
         applicant.refresh_from_db()
         assert applicant.status == Person.Status.APPROVED

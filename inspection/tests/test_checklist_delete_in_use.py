@@ -286,7 +286,7 @@ def test_a_replacement_moves_exactly_those_points(host_client, tournament, setup
         },
     )
     assert response.status_code == 302
-    assert _message(response) == "Deleted Doomed. 2 leagues now use Vision rules."
+    assert _message(response) == "Deleted Doomed."
     setup["doomed"].refresh_from_db()
     assert setup["doomed"].archived
     moved = [setup["checkin"], setup["morning"], setup["walk"]]

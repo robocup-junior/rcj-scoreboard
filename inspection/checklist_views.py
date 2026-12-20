@@ -262,9 +262,6 @@ class ChecklistListView(_Base, InspectionTabMixin):
         if replacement is None and switched:
             verb = "has" if switched == 1 else "have"
             text += f" {switched} league{pluralize(switched)} now {verb} No inspections."
-        elif replacement is not None:
-            verb = "uses" if switched == 1 else "use"
-            text += f" {switched} league{pluralize(switched)} now {verb} {replacement.name}."
         messages.success(request, text)
         return redirect(self.list_url())
 

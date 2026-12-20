@@ -48,6 +48,7 @@ from soccer.referees.assignments import (
     set_pinned,
 )
 from soccer.results.scoring import result_warnings, unconfirmed
+from soccer.results.team_notes import referee_notes
 from soccer.schedule import warnings as registry
 from soccer.services.match_reopen import reopen_match
 from soccer.services.match_writes import (
@@ -192,6 +193,7 @@ class MatchEditView(MatchEditAccessMixin, View):
             ).exists()
         )
         context.update(KIND.panel(match, context["caps"], next_url=self.edit_url(match)))
+        context["referee_notes"] = referee_notes(match)
         context["inspection_notices"] = (
             notices_for_league(match.stage.league) if match.status == Match.Status.SCHEDULED else []
         )

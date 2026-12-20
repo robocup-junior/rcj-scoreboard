@@ -10,10 +10,13 @@ from django.views.generic import TemplateView, View
 from core.forms.mail import MailTemplateForm
 from core.mail.texts import ensure_mail_texts
 from core.mail.views import _template_pool, template_groups
+from core.mail.volunteer_texts import PURPOSES, ensure_volunteer_texts
 from core.mixins import CapabilityRequiredMixin, NotGrantableDenied
 from core.models import MailTemplate
 from core.richtext import sanitize_host_html
 from core.roles import Cap
+
+VOLUNTEER_PURPOSES = frozenset(PURPOSES)
 
 
 class _MailTemplatesMixin(CapabilityRequiredMixin):
@@ -21,14 +24,34 @@ class _MailTemplatesMixin(CapabilityRequiredMixin):
 
     required_caps = Cap.MAIL_TEMPLATES_MANAGE
 
+    @property
+    def edits_volunteer_texts(self) -> bool:
+        """The volunteer application texts are for organizers and volunteer managers of the
+        whole tournament to change; other template managers only read them."""
+        caps = self.staff.caps()
+        return Cap.TOURNAMENT_SETTINGS in caps or Cap.VOLUNTEERS_MANAGE in caps
+
+    def guard_volunteer_text(self, purpose) -> None:
+        if purpose in VOLUNTEER_PURPOSES and not self.edits_volunteer_texts:
+            raise NotGrantableDenied("Only organizers and volunteer managers may edit these texts.")
+
 
 class MailTemplateListView(_MailTemplatesMixin, TemplateView):
     template_name = "mail/template_list.html"
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
+        if not self.tournament.is_archived:
+            # The volunteer texts are listed before the first mail of each goes out.
+            ensure_volunteer_texts(self.tournament)
         ctx["groups"] = template_groups(self.tournament)
         ctx["templates"] = [t for g in ctx["groups"] for t in g["templates"]]
+        for template in ctx["templates"]:
+            # A volunteer text is sent by the application flow, never composed by hand.
+            template.volunteer_text = template.purpose in VOLUNTEER_PURPOSES
+            template.editable = not template.is_system and (
+                not template.volunteer_text or self.edits_volunteer_texts
+            )
         return ctx
 
 
@@ -129,6 +152,7 @@ class MailTemplateEditView(_MailTemplatesMixin, View):
         template = get_object_or_404(_template_pool(self.tournament), pk=self.kwargs["pk"])
         if template.is_system:
             raise NotGrantableDenied("System templates are read-only.")
+        self.guard_volunteer_text(template.purpose)
         return template
 
     def _context(self, template, form):
@@ -162,6 +186,7 @@ class MailTemplateDeleteView(_MailTemplatesMixin, View):
         template = get_object_or_404(_template_pool(self.tournament), pk=self.kwargs["pk"])
         if template.is_system:
             raise NotGrantableDenied("System templates cannot be deleted.")
+        self.guard_volunteer_text(template.purpose)
         template.delete()
         messages.success(request, "Template deleted.")
         return redirect("tournament:mail_template_list", slug=self.tournament.slug)

@@ -2,8 +2,9 @@
 {% comment %} The volunteer application as one card per section (core.forms.join.VolunteerForm), on the
   tournament's volunteer page and on a join link's page: About you, Roles you would like, Refereeing
   and Documents you can review (each only while its role is picked: static/js/referee_card.js,
-  review_counts.js), When you can help, Anything else, then the action row. Needs ``form``;
-  ``submit_label`` and ``cancel_url`` name the buttons. {% endcomment %}
+  review_counts.js), When you can help, Anything else, Your data (the privacy notice and the two
+  opt-in boxes), then the action row. Needs ``form``; ``submit_label`` and ``cancel_url`` name the
+  buttons. {% endcomment %}
 {% include "_error_summary.html" with title="Not sent" intro="Fix the problems below and send again." %}
 {{ form.token }}
 {% if form.stale %}<fieldset disabled>{% endif %}
@@ -17,7 +18,7 @@
   {% include "tournament/_form_field.html" with field=form.age %}
   {% include "tournament/_form_field.html" with field=form.english_proficiency %}
   {% for field in form.qualification_fields %}{% include "tournament/_form_field.html" with field=field %}{% endfor %}
-  {% include "tournament/_form_field.html" with field=form.tshirt_size %}
+  {% if "tshirt_size" in form.fields %}{% include "tournament/_form_field.html" with field=form.tshirt_size %}{% endif %}
   {% include "tournament/_form_field.html" with field=form.languages %}
 {% endcard %}
 
@@ -41,8 +42,17 @@
   {% include "tournament/_form_field.html" with field=form.application_note %}
 {% endcard %}
 
+{% card title="Your data" id="your-data" %}
+  {% include "people/_consent_fields.html" %}
+{% endcard %}
+
 <div class="d-flex gap-2 mb-4 form-actions">
   <button type="submit" class="btn btn-primary">{{ submit_label }}</button>
+  {% if draft_button %}
+    <button type="submit" name="save_draft" value="1" class="btn btn-outline-secondary">
+      Save
+    </button>
+  {% endif %}
   <a href="{{ cancel_url }}" class="btn btn-outline-secondary">Cancel</a>
 </div>
 <p class="form-text" data-marker-notice>{% include "people/_marker_notice.txt" %}</p>

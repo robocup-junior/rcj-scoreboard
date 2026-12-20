@@ -1,34 +1,50 @@
-"""The Volunteer applications page (People): three tabs over the applications the caller may
-decide (``core.people.applications``), each its own URL, and the decision with its role picker.
+"""The Volunteer applications page (People): the tabs Waiting, Held, Accepted and Declined over
+the applications the caller may decide (``core.people.applications``), and Drafts for those who
+manage volunteers (:func:`application_tabs`), each its own URL, and the decision with its role
+picker.
 
 Approving gives the picked roles in the same step: the picker starts with the first wish's role
 (and the join link's roles, or the tournament's default roles); the server gives only roles the
 picker offered. An approved person whose application was updated (Ruling G) is marked on the
-Approved tab and settled on the person's page (``core.views.person_page``): this page decides
+Accepted tab and settled on the person's page (``core.views.person_page``): this page decides
 only new applications.
 """
 
-import logging
-import smtplib
-from functools import cached_property
+from functools import cached_property, partial
+from urllib.parse import urlencode
 
 from django.contrib import messages
-from django.core.mail import send_mail
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
+from django.utils import timezone
 from django.views.generic import TemplateView, View
 
-from core.activity.audit import audit_context
 from core.archive import TournamentArchived, lock_tournament
 from core.calendar.hours import day_label, tournament_days
+from core.forms.application_rules import ApplicationRulesForm
 from core.forms.join import JoinSettingsForm
+from core.mail.volunteer_texts import (
+    NoticeNotSent,
+    acceptance_mails,
+    address,
+    open_rejection_notices,
+    rejection_text,
+    send_now,
+    send_rejection_notice,
+    skip_rejection_notice,
+)
 from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin, archived_response
-from core.models import League, PendingToast
+from core.models import League
 from core.people.applications import (
+    GROUP,
     HOST_OR_COMMITTEE,
+    PEER,
+    confirm_offer,
     decidable_applications,
+    decidable_count,
     decider_kind,
     decision_defaults,
     offered_roles,
@@ -37,17 +53,42 @@ from core.people.applications import (
     prefilled_roles,
     shown_wishes,
 )
+from core.people.approval import (
+    A,
+    Move,
+    Refused,
+    changed_message,
+    decide,
+    hold_roles,
+    hold_steps,
+    offer_changed_message,
+    plan,
+    rights_changed_message,
+    seen_state,
+    step_name,
+)
+from core.people.approval_models import ApprovalMode, PersonComment
+from core.people.approvers import (
+    approver_move,
+    notify_hold,
+)
 from core.people.availability import availability_lines, day_picks, whole_day_hours
+from core.people.comments import add_comment
+from core.people.consent import current_notice, own_text
+from core.people.drafts import unsent_drafts
 from core.people.models import REFEREE_WISH, VOLUNTEER_WISH, Person
 from core.people.nav import APPLICATION_TABS, APPLICATIONS_LIST
-from core.people.referee_answers import answer_names, describe, keep_decided, may_see_answers
+from core.people.notice_mail import notice_mail_recipients
+from core.people.referee_answers import answer_names, describe, may_see_answers
 from core.people.retract import application_email, markers_by_email
-from core.people.role_rules import role_warnings
-from core.people.service import GENERAL_GROUP_LABEL, give_role, notify_grant, set_status
+from core.people.service import GENERAL_GROUP_LABEL
 from core.people.slot_manager import SlotManagerNoticeMixin
-from core.people.updates import keep_application
+from core.people.wish_groups import wish_groups
 from core.roles import SPORTS_ORDERED, Cap, Sport
-from core.views.volunteer_form import _decision_toast_text, approve, make_referee
+from core.scopes import staff_snapshot
+from core.views.application_panels import mark_rows
+from core.views.application_settings import group_purposes
+from core.web.nav import safe_next_url
 from core.web.saved_filters import (
     FilterSpec,
     clean_text,
@@ -59,20 +100,36 @@ from core.web.ui import tab_items
 from documents.review_offers import offer_labels
 from soccer.models import Referee
 
-logger = logging.getLogger(__name__)
+#: The decision a form posts, and the action it asks for. The three approvals are one action:
+#: which step it takes follows from the application and the decider, and the view refuses one
+#: whose button named another step (``core.people.approval.step_name``).
+DECISIONS = {
+    "approve": A.APPROVE,
+    "hold": A.APPROVE,
+    "confirm": A.APPROVE,
+    "decline": A.VETO,
+    "lift": A.LIFT_VETO,
+}
 
 TAB_STATUS = {
-    "waiting": Person.Status.APPLIED,
-    "approved": Person.Status.APPROVED,
-    "declined": Person.Status.DECLINED,
+    "waiting": (Person.Status.APPLIED,),
+    "held": (Person.Status.HELD,),
+    "approved": (Person.Status.APPROVED,),
+    "declined": (Person.Status.DECLINED,),
 }
+
+#: Who of the Accepted lists: people who applied, and people an organizer added who sent a
+#: change since.
+ACCEPTED_LISTED = (
+    Q(applied_at__isnull=False) | Q(wishes_changed_at__isnull=False) | ~Q(application_decided={})
+)
 
 
 class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, TemplateView):
     """One tab of Volunteer applications (``tab``): the applications of its status that the
-    caller may decide, the same rule as the sidebar badge. Approved lists only people who
+    caller may decide, the same rule as the sidebar badge. Accepted lists only people who
     applied, never those an organizer added. The filter bar (name, wished sport, wished role,
-    day) is one saved filter for all three tabs."""
+    day) is one saved filter for all the list tabs."""
 
     template_name = "people/applications.html"
     required_caps = Cap.STAFF_GRANT
@@ -129,14 +186,9 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
         )
 
     def _people(self, tab):
-        people = self.tournament.people.filter(status=TAB_STATUS[tab])
+        people = self.tournament.people.filter(status__in=TAB_STATUS[tab])
         if tab == "approved":
-            # People who applied, and people an organizer added who sent a change since.
-            people = people.filter(
-                Q(applied_at__isnull=False)
-                | Q(wishes_changed_at__isnull=False)
-                | ~Q(application_decided={})
-            )
+            people = people.filter(ACCEPTED_LISTED)
         return people
 
     def _rows(self) -> list[Person]:
@@ -178,6 +230,13 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
             return None
         committees = {s.value for s in Sport if Cap.VOLUNTEERS_MANAGE in self.staff.caps(None, s)}
         return committees | peer_sports(self.request.user, self.tournament)
+
+    def get(self, request, *args, **kwargs):
+        # Held is a tab only while it shows (``application_tabs``): its URL lands on Waiting
+        # in regular mode with nobody held, e.g. from a bookmark kept after a mode switch.
+        if self.tab == "held" and not shows_held(self, held_count(self)):
+            return redirect("tournament:applications", slug=self.tournament.slug)
+        return super().get(request, *args, **kwargs)
 
     def _updated_count(self, rows) -> int:
         """Approved people the caller may decide whose application is updated: new wishes, a
@@ -222,6 +281,8 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
         organizer = Cap.TOURNAMENT_VOLUNTEERS_MANAGE in self.staff.caps()
         emails = {person.pk: application_email(person) for person in people} if organizer else {}
         markers = markers_by_email(self.tournament, emails.values()) if organizer else {}
+        # Comments, the rejection notice and the steps of a hold are the approvers'.
+        mark_rows(self, people, self.tab)
         for person in people:
             person.application_markers = markers.get(emails.get(person.pk), [])
         sport_choices = dict(League.Type.ordered_choices())
@@ -242,17 +303,17 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
             )
         )
         changed = self._updated_count(rows)
-        tabs = application_tabs(self, self.tab)
-        for item in tabs:
-            if item["key"] == "approved" and changed:
-                item["label"] = f"{item['label']} ({changed} updated)"
         ctx.update(
             tab=self.tab,
-            tabs=tabs,
+            tabs=application_tabs(self, self.tab, updated=changed),
             changed_count=changed,
             is_organizer=organizer,
+            international=self.tournament.approval_mode == ApprovalMode.INTERNATIONAL,
+            manages_volunteers=self.holds(Cap.VOLUNTEERS_MANAGE),
             retract_count=sum(person.retraction_requested_at is not None for person in people),
             people=people,
+            # One group per league of the first wish; the sport filter folds the others.
+            groups=wish_groups(people, state.values.get("sport") or ()),
             sport_choices=list(sport_choices.items()),
             role_choices=[(label, [(n, n) for n in names]) for label, names in self.role_groups],
             day_choices=list(self.days.items()),
@@ -260,55 +321,84 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
         return ctx
 
 
-def application_tabs(view, active) -> list[dict]:
-    """The Volunteer applications tab bar; Settings only for organizers."""
-    spec = APPLICATION_TABS
+def application_tabs(view, active, *, updated=0) -> list[dict]:
+    """The Volunteer applications tab bar. Drafts shows to those who manage volunteers, Held
+    while the tournament decides in international mode or someone is held, Settings to
+    organizers. Every tab but Settings carries how many it lists, and Accepted also how many of
+    them are ``updated`` ("Accepted (5, 2 updated)")."""
+    tournament = view.tournament
+    count = partial(decidable_count, view.request.user, tournament.slug, view.staff)
+    counts = {
+        "waiting": count(where=Q(status=Person.Status.APPLIED)),
+        "held": held_count(view),
+        "approved": count(where=Q(status=Person.Status.APPROVED) & ACCEPTED_LISTED),
+        "declined": count(where=Q(status=Person.Status.DECLINED)),
+    }
+    hidden = set()
+    if view.holds(Cap.VOLUNTEERS_MANAGE):
+        counts["drafts"] = unsent_drafts(tournament).count()
+    else:
+        hidden.add("drafts")
     if not view.holds(Cap.TOURNAMENT_VOLUNTEERS_MANAGE):
-        spec = [tab for tab in spec if tab[0] != "settings"]
-    return tab_items(view.request, spec, active, slug=view.tournament.slug)
+        hidden.add("settings")
+    if not shows_held(view, counts["held"]):
+        hidden.add("held")
+    spec = [tab for tab in APPLICATION_TABS if tab[0] not in hidden]
+    tabs = tab_items(view.request, spec, active, slug=tournament.slug)
+    for item in tabs:
+        notes = [str(counts[item["key"]])] if counts.get(item["key"]) else []
+        if item["key"] == "approved" and updated:
+            notes.append(f"{updated} updated")
+        if notes:
+            item["label"] = f"{item['label']} ({', '.join(notes)})"
+    return tabs
+
+
+def held_count(view) -> int:
+    """How many held applications the caller may decide."""
+    return decidable_count(
+        view.request.user, view.tournament.slug, view.staff, where=Q(status=Person.Status.HELD)
+    )
+
+
+def shows_held(view, held: int) -> bool:
+    """Whether the Held tab shows: in international mode, or while ``held`` (the caller's
+    :func:`held_count`) is not zero."""
+    return view.tournament.approval_mode == ApprovalMode.INTERNATIONAL or bool(held)
 
 
 class ApplicationSettingsView(CapabilityRequiredMixin, TemplateView):
     """The Settings tab of Volunteer applications (organizers): who may decide applications
-    (saved by ``core.views.staff.JoinSettingsView``) and the past tournaments a volunteer can
-    tick."""
+    (saved by ``core.views.staff.JoinSettingsView``), the tournament's own privacy notice and
+    the past tournaments a volunteer can tick."""
 
     template_name = "people/applications_settings.html"
     required_caps = Cap.TOURNAMENT_VOLUNTEERS_MANAGE
 
     def get_context_data(self, **kwargs):
+        organizer = self.holds(Cap.TOURNAMENT_SETTINGS)
         return super().get_context_data(
             decision_switch=JoinSettingsForm(
                 instance=self.tournament, fields=["volunteers_may_decide_requests"]
             ),
             tabs=application_tabs(self, "settings"),
             volunteer_events=self.tournament.volunteer_events.all(),
+            is_organizer=organizer,
+            rules_form=ApplicationRulesForm(instance=self.tournament) if organizer else None,
+            notice_own=own_text(self.tournament) if organizer else "",
+            notice_shown=current_notice(self.tournament) if organizer else None,
+            notice_mail_count=len(notice_mail_recipients(self.tournament)) if organizer else 0,
+            approval_groups=self.tournament.approval_groups.prefetch_related("members__user"),
+            draft_count=unsent_drafts(self.tournament).count(),
+            group_purposes=group_purposes(),
             **kwargs,
         )
 
 
-def _notify_requester(person, *, level, text, subject, body):
-    """In-app toast plus a best-effort email to the applicant (to the person's e-mail when
-    their account was deleted since they applied)."""
-    user = person.user
-    if user is not None:
-        PendingToast.objects.create(recipient=user, level=level, text=text)
-    email = user.email if user is not None else person.email
-    if not email:
-        return
-    try:
-        send_mail(subject=subject, message=body, from_email=None, recipient_list=[email])
-    except (ValueError, smtplib.SMTPException, OSError) as exc:
-        # The decision is saved and the toast carries it; a mail outage must not fail it.
-        logger.warning(
-            "send_mail failed for volunteer application %s notification: %s", person.pk, exc
-        )
-
-
 class _ApplicationDeciderMixin(RoleRequiredMixin):
-    """Who may decide an application: organizers, the committees of the wished leagues' sports
-    and, if the tournament allows it, its volunteers holding a role of a wished sport
-    (``core.people.applications.decider_kind``, Ruling AW)."""
+    """Who may decide an application: organizers, the committees of the wished leagues' sports,
+    the members of an approval group and, if the tournament allows it, its volunteers holding a
+    role of a wished sport (``core.people.applications.decider_kind``, Ruling AW)."""
 
     @cached_property
     def target(self) -> Person:
@@ -328,15 +418,58 @@ class _ApplicationDeciderMixin(RoleRequiredMixin):
             "(if the organizers allow it) its other volunteers can decide a volunteer application."
         )
 
+    def _home(self, tab="applications") -> str:
+        """Where to go when the posting page sent no ``next``: the applications ``tab`` for those
+        who see Volunteer applications, else the dashboard (a group member or a peer)."""
+        name = tab if Cap.STAFF_GRANT in self.staff.caps() else "dashboard"
+        return reverse(f"tournament:{name}", kwargs={"slug": self.tournament.slug})
+
+    def _back(self):
+        """Back to the page that posted, if its ``next`` is safe; else :meth:`_home`."""
+        return redirect(safe_next_url(self.request) or self._home())
+
+
+class _ApplicationApproverMixin(_ApplicationDeciderMixin):
+    """Only an approver of the application (``core.people.approvers``): a volunteer who decides
+    as a peer approves and does nothing else."""
+
+    def has_required_role(self, user, tournament) -> bool:
+        return self.decider in (HOST_OR_COMMITTEE, GROUP)
+
+    def permission_denied_message(self) -> str:
+        return (
+            "Only the approvers of a volunteer application can comment on it or handle its "
+            "rejection notice."
+        )
+
 
 class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, View):
-    """POST ``decision=approve|decline`` on one application the caller may decide.
+    """POST ``decision=approve|hold|confirm|decline|lift`` and ``seen`` on one application the
+    caller may decide.
 
-    ``approve`` with ``roles`` (role ids; ``roles_shown`` says the picker was posted, else the
-    picker's pre-filled roles apply) approves a waiting applicant and gives the roles in one
-    step. ``decline`` declines a waiting applicant. Only roles the picker offered are given, and
-    the new ones are mailed once (Ruling W). An approved person is left as they are: their
-    updates are settled on their page.
+    ``decision`` names the step the button showed (``core.people.approval.step_name``), and
+    ``seen`` the application the form showed (``core.people.approval.seen_state``). Under the
+    tournament lock the view works out again who the caller is to this application and the
+    step their decision would take now. When the application changed since (say a hold started
+    while an approval dialog was open, or it was sent again with other wishes), what the caller
+    may do with it changed (their approver group, their roles or the peer switch: no step or
+    another one), or a ticked role is no longer offered, the decision is refused with a message
+    saying which, and nothing happens: it would take a step the decider never saw.
+
+    Where the application goes is ``core.people.approval``: in regular mode ``approve`` accepts
+    a waiting applicant; in international mode ``hold`` holds it for the other side, and the
+    other side's ``confirm`` accepts it. ``decline`` vetoes a waiting or held applicant and
+    ``lift`` lifts a veto. A peer only approves (``approve``) a waiting applicant.
+
+    The step that accepts gives the roles in the same step: ``roles`` (role ids; ``roles_shown``
+    says the picker was posted, else the picker's pre-filled roles apply), all of which the
+    picker must still offer. The applicant then gets one mail: the texts of the new roles,
+    or the accepted text. An approval that starts a hold picks its roles the same way and needs
+    at least one: they are kept on its step and given only if the hold runs out
+    (``core.people.approval.expire_holds``). A hold and a veto mail the applicant nothing.
+    The confirmation is offered the roles the hold started with too, pre-ticked, even those the
+    confirmer could not give (``core.people.applications.confirm_offer``); those it keeps are
+    given as the first approver's.
     """
 
     http_method_names = ["post"]
@@ -348,133 +481,254 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
             return archived_response(request, exc.tournament)
 
     def _decide(self, request):
-        decision = request.POST.get("decision")
-        if decision not in ("approve", "decline"):
+        action = DECISIONS.get(request.POST.get("decision"))
+        if action is None:
             return self._back()
-        newly = []
-        with transaction.atomic():
-            lock_tournament(self.tournament.pk)
-            # A double click, or a second decider at the same moment, finds it decided.
-            person = Person.objects.select_for_update().filter(pk=self.target.pk).first()
-            if person is None or person.status != Person.Status.APPLIED:
-                person = None
-            elif decision == "approve":
-                newly = self._approve(person)
-            else:
-                set_status(person, Person.Status.DECLINED, by=request.user)
-        if person is None:
+        try:
+            with transaction.atomic():
+                tournament = lock_tournament(self.tournament.pk)
+                person = Person.objects.select_for_update().filter(pk=self.target.pk).first()
+                if person is None:
+                    raise Refused(
+                        f"The application from {self.target.full_name} was already decided."
+                    )
+                if request.POST.get("seen") != seen_state(person, tournament.approval_mode):
+                    raise Refused(changed_message(person))
+                # Who the caller is to the application now: the check before the lock read the
+                # groups, the peer switch and their roles as they were then.
+                staff = staff_snapshot(request.user, tournament)
+                decider = decider_kind(request.user, tournament, staff, person)
+                if decider is None:
+                    raise Refused(rights_changed_message(person))
+                move = self._plan(person, action, tournament, staff, decider)
+                if step_name(move) != request.POST["decision"]:
+                    raise Refused(rights_changed_message(person))
+                # Read before ``decide`` accepts it: the step that started the hold.
+                hold = hold_steps([person]).get(person.pk) if move.action == A.CONFIRM else None
+                held = hold_roles(tournament, [hold]).get(person.pk, []) if hold else []
+                outcome = decide(
+                    person,
+                    move,
+                    actor=request.user,
+                    roles=self._picked(person, tournament, decider, held)
+                    if action == A.APPROVE
+                    else (),
+                    hold=hold,
+                    sees_answers=may_see_answers(staff),
+                    warns=decider != PEER,
+                )
+                if outcome.held:
+                    notify_hold(person, outcome.decision)
+        except Refused as exc:
+            messages.info(request, str(exc))
+            return self._back()
+        decided = outcome.decision
+        if decided.action == A.VETO:
+            messages.info(request, f"Vetoed the application from {person.full_name}.")
+            if decider in (HOST_OR_COMMITTEE, GROUP):
+                return self._to_rejection(person)
+        elif decided.action == A.LIFT_VETO:
+            messages.info(request, f"Lifted the veto on the application from {person.full_name}.")
+        elif not outcome.accepted:
             messages.info(
-                request, f"The application from {self.target.full_name} was already decided."
+                request,
+                f"Approved {person.full_name} for now. A volunteer of the other side has "
+                f"{tournament.approval_hold_hours} hours to confirm it; otherwise it is "
+                "accepted with the roles you ticked when the hold runs out.",
             )
-            return self._back()
-        if decision == "decline":
-            self._notify_denied(person)
-            messages.info(request, f"Declined the application from {person.full_name}.")
-            return self._back()
-        referee = (
-            person.offers_to_referee
-            and self.tournament.referees.filter(person=person, active=True).exists()
-        )
-        self._notify_approved(person, referee=referee)
-        # One mail for every role this save gave. On approval, the approval mail already says
-        # they referee if they offered to: no grant mail for that role alone.
-        covered = person.offers_to_referee
-        mailed = newly if any(not (covered and role.is_referee) for role in newly) else []
-        recipient = person.user if person.user_id is not None else person
-        if mailed and recipient.email:
-            notify_grant(request, recipient, self.tournament, [role.label for role in mailed])
-        messages.success(
-            request,
-            f"Approved {person.full_name}: now a volunteer"
-            + (" and a referee." if referee else "."),
-        )
-        if self.decider == HOST_OR_COMMITTEE:
-            # A fellow volunteer sees no age, English level or qualification value.
-            for text in role_warnings(person, newly):
+            for text in outcome.warnings:
                 messages.warning(request, text)
+        else:
+            self._tell_accepted(outcome)
         return self._back()
 
-    def _approve(self, person):
-        """Approve ``person`` and give the picked roles; returns the roles newly given."""
-        actor = self.request.user
-        approve(
+    def _plan(self, person, action, tournament, staff, decider) -> Move:
+        """The move ``action`` makes on ``person`` for the caller deciding as ``decider`` with
+        ``staff``, or ``Refused``. ``tournament``: the row as locked, in the approval mode the
+        form was checked against."""
+        now = timezone.now()
+        if decider != PEER:
+            return approver_move(self.request.user, tournament, staff, person, action, now=now)
+        return plan(
             person,
-            decided_by=actor,
-            disciplines=person.join_link.join_disciplines if person.join_link_id else (),
+            A.PEER_APPROVE if action == A.APPROVE else action,
+            mode=tournament.approval_mode,
+            peer=True,
+            now=now,
+            hold_hours=tournament.approval_hold_hours,
         )
-        # Any decider saw the application as it is now: what changes later is "updated".
-        keep_application(person)
-        if may_see_answers(self.staff):
-            # Only organizers and the Soccer committee read the referee answers: a Rescue or
-            # OnStage committee's decision leaves those rows for them.
-            keep_decided(person)
-        roles = self._picked(person)
-        if person.user_id is not None and not person.user.is_active:
-            return []  # a deactivated account gets no roles
-        newly = []
-        with audit_context(additional_data={"reason": "volunteer application approved"}):
-            for role in roles:
-                if role.is_referee and not role.league_id:
-                    # Every refereeing wish is a league they want (the ranks say no "can only");
-                    # a Referee wish naming no league: every soccer league, as on Everyone.
-                    leagues = person.wish_leagues(REFEREE_WISH) or None
-                    newly += make_referee(person, leagues, leagues, by=actor, actor=actor)
-                elif give_role(person, role, by=actor)[1]:
-                    newly.append(role)
-        return newly
 
-    def _picked(self, person):
-        """The posted roles the picker offered; without a posted picker, its pre-filled ones."""
-        offered = offered_roles(self.request.user, self.tournament, self.decider, person)
+    def _picked(self, person, tournament, decider, held=()):
+        """The posted roles, which the picker must still offer (else ``Refused``); without a
+        posted picker, its pre-filled ones. ``held``: on a confirmation, the roles the hold
+        started with, offered and pre-filled instead (``confirm_offer``)."""
+        offered = offered_roles(self.request.user, tournament, decider, person)
+        if held:
+            offered = confirm_offer(offered, held)
         post = self.request.POST
         if post.get("roles_shown"):
-            return picked_roles(post.getlist("roles"), offered)
-        return prefilled_roles(person, offered, decision_defaults(self.tournament, self.decider))
+            picked = picked_roles(post.getlist("roles"), offered)
+            if picked is None:
+                raise Refused(offer_changed_message(person))
+            return picked
+        if held:
+            return list(held)
+        return prefilled_roles(person, offered, decision_defaults(tournament, decider))
 
-    def _back(self):
-        """Back to Volunteer applications for those who see it, else the dashboard."""
-        if Cap.STAFF_GRANT in self.staff.caps():
-            return redirect("tournament:applications", slug=self.tournament.slug)
-        return redirect("tournament:dashboard", slug=self.tournament.slug)
+    def _to_rejection(self, person):
+        """On to the rejection e-mail of the veto just made, which an approver sends or skips;
+        it returns to the page the veto came from."""
+        url = reverse(
+            "tournament:application_rejection",
+            kwargs={"slug": self.tournament.slug, "pk": person.pk},
+        )
+        back = safe_next_url(self.request)
+        return redirect(f"{url}?{urlencode({'next': back})}" if back else url)
 
-    def _notify_approved(self, person, *, referee):
-        tournament = self.tournament
-        role = "referee" if referee else "volunteer"
-        page = "tournament:my_matches" if referee else "tournament:volunteer_form"
-        destination = self.request.build_absolute_uri(
-            reverse(page, kwargs={"slug": tournament.slug})
+    def _tell_accepted(self, outcome):
+        """Mail the applicant one mail per text, now that the acceptance is saved, and tell the
+        decider."""
+        person = outcome.person
+        for mail in acceptance_mails(person, outcome.newly):
+            send_now(mail)
+        messages.success(
+            self.request,
+            f"Approved {person.full_name}: now a volunteer"
+            + (" and a referee." if outcome.referee else "."),
         )
-        detail = (
-            "now on its referee list. Your matches will show up here:"
-            if referee
-            else "now a volunteer. View your request here:"
-        )
-        _notify_requester(
-            person,
-            level=PendingToast.Level.SUCCESS,
-            text=_decision_toast_text(tournament, Person.Status.APPROVED, referee=referee),
-            subject=f"You are a {role} at {tournament.name}",
-            body=(
-                f"Your request to volunteer at {tournament.name} was approved, and you are "
-                f"{detail}\n{destination}\n"
-            ),
-        )
+        for text in outcome.warnings:
+            messages.warning(self.request, text)
 
-    def _notify_denied(self, person):
-        tournament = self.tournament
-        body = f"Your request to volunteer at {tournament.name} was declined.\n"
-        if tournament.accepts_volunteer_requests:
-            # The same offer the volunteer page makes after a decline.
-            volunteer_url = self.request.build_absolute_uri(
-                reverse("tournament:volunteer_form", kwargs={"slug": tournament.slug})
+
+class ApplicationCommentView(_ApplicationApproverMixin, View):
+    """POST ``body`` and ``visibility`` to comment on one application the caller approves
+    (``core.people.comments``)."""
+
+    http_method_names = ["post"]
+    MAX_LENGTH = 2000
+
+    def post(self, request, *args, **kwargs):
+        body = (request.POST.get("body") or "").strip()
+        visibility = request.POST.get("visibility") or PersonComment.Visibility.SHARED
+        if not 0 < len(body) <= self.MAX_LENGTH or visibility not in PersonComment.Visibility:
+            messages.error(request, "A comment needs 1 to 2000 characters and a valid visibility.")
+            return self._back()
+        try:
+            with transaction.atomic():
+                tournament = lock_tournament(self.tournament.pk)
+                # The application and the caller's rights as they are now: the check before
+                # the lock read their groups and roles as they were then.
+                person = tournament.people.filter(pk=self.target.pk).first()
+                if person is None:
+                    raise PermissionDenied(
+                        f"The application from {self.target.full_name} was deleted."
+                    )
+                staff = staff_snapshot(request.user, tournament)
+                add_comment(person, request.user, staff, body, visibility)
+        except PermissionDenied as exc:
+            messages.error(request, str(exc))
+        except TournamentArchived as exc:
+            return archived_response(request, exc.tournament)
+        return self._back()
+
+
+class ApplicationRejectionView(_ApplicationApproverMixin, TemplateView):
+    """The rejection e-mail of one declined application (``core.mail.volunteer_texts``). GET
+    shows its text for editing. POST ``action=send`` sends the approver's ``subject`` and
+    ``body``; ``action=skip`` keeps it as a to-do. Both post the ``notice`` the editor showed:
+    once another one waits (the veto was lifted and the applicant vetoed again), nothing is
+    done. Nothing reaches the applicant until an approver sends it, and a notice whose mail did
+    not go out stays open."""
+
+    template_name = "people/application_rejection.html"
+    http_method_names = ["get", "post"]
+
+    def _notice(self):
+        return open_rejection_notices(self.tournament).filter(person=self.target).first()
+
+    def _editor(self, notice, subject, body):
+        return self.render_to_response(
+            self.get_context_data(
+                person=self.target,
+                notice=notice,
+                to=address(self.target),
+                subject=subject,
+                body=body,
+                back=safe_next_url(self.request) or self._home("applications_declined"),
             )
-            body += f"You can send a new request here:\n{volunteer_url}\n"
-        else:
-            body += "Contact the organizers for details.\n"
-        _notify_requester(
-            person,
-            level=PendingToast.Level.WARNING,
-            text=_decision_toast_text(tournament, Person.Status.DECLINED),
-            subject=f"Volunteer request declined: {tournament.name}",
-            body=body,
         )
+
+    def get(self, request, *args, **kwargs):
+        notice = self._notice()
+        if notice is None:
+            messages.info(request, "No rejection notice is waiting for this applicant.")
+            return self._back()
+        text = rejection_text(self.tournament)
+        return self._editor(notice, text.subject, text.html_body)
+
+    def post(self, request, *args, **kwargs):
+        action = request.POST.get("action")
+        skipped = False
+        try:
+            with transaction.atomic():
+                tournament = lock_tournament(self.tournament.pk)
+                decision = self._notice()
+                if decision is not None:
+                    staff = staff_snapshot(request.user, tournament)
+                    kind = decider_kind(request.user, tournament, staff, decision.person)
+                    if kind not in (HOST_OR_COMMITTEE, GROUP):
+                        messages.error(request, rights_changed_message(decision.person))
+                        return self._back()
+                shown = decision is not None and str(decision.pk) == request.POST.get("notice")
+                if shown and action == "skip":
+                    skipped = skip_rejection_notice(decision, by=request.user)
+        except TournamentArchived as exc:
+            return archived_response(request, exc.tournament)
+        if decision is None:
+            messages.error(request, "No rejection notice is waiting for this applicant.")
+        elif not shown:
+            messages.error(
+                request,
+                f"The rejection notice for {self.target.full_name} changed while your page was "
+                "open, so nothing was done. Look at it again.",
+            )
+        elif action == "skip":
+            if skipped:
+                messages.success(request, "Skipped the rejection notice.")
+        elif action == "send":
+            # Sent once the tournament lock is let go, so a slow mail server holds up only a
+            # lift of this veto or an archive, which wait for the notice's row lock. It lets
+            # only one of two approvers send it.
+            if not self._send(request, decision):  # keep what was typed
+                return self._editor(
+                    decision, request.POST.get("subject", ""), request.POST.get("body", "")
+                )
+        else:
+            messages.error(request, "Choose send or skip.")
+        return self._back()
+
+    def _send(self, request, decision) -> bool:
+        """Whether the notice is settled. False leaves the editor open: a text is missing, or
+        the mail did not go out and the notice stays open."""
+        subject = " ".join((request.POST.get("subject") or "").split())
+        body = (request.POST.get("body") or "").strip()
+        if not subject or not body:
+            messages.error(request, "A rejection notice needs a subject and a body.")
+            return False
+        try:
+            if send_rejection_notice(decision, subject, body, by=request.user):
+                messages.success(request, "Sent the rejection notice.")
+            else:
+                messages.warning(
+                    request,
+                    f"The rejection e-mail for {self.target.full_name} was not sent: it went "
+                    "out already, or the veto was lifted, or the tournament was archived.",
+                )
+        except NoticeNotSent:
+            messages.error(
+                request,
+                "The rejection e-mail could not be sent. The notice stays open: try again, or "
+                "skip it for now.",
+            )
+            return False
+        return True

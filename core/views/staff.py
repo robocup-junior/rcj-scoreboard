@@ -13,9 +13,8 @@ from core.archive import TournamentArchived, lock_tournament
 from core.forms.join import JoinLinkForm, JoinSettingsForm
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import TodoDismissal
-from core.people.applications import SENTENCES, _role_names, join_summary, link_sports
+from core.people.applications import SENTENCES, WAITING, _role_names, join_summary, link_sports
 from core.people.join_links import ensure_default_join_links
-from core.people.models import Person
 from core.people.slot_manager import NoJoinLinksMixin
 from core.roles import Cap
 from core.views.join import join_link_context, join_links, link_role_groups
@@ -85,7 +84,7 @@ class JoinLinksView(CapabilityRequiredMixin, NoJoinLinksMixin, TemplateView):
             "join_links": links,
             "volunteer_link": volunteer_link(self.request, tournament),
             "tournament": tournament,
-            "pending_requests": tournament.people.filter(status=Person.Status.APPLIED).count(),
+            "pending_requests": tournament.people.filter(status__in=WAITING).count(),
         }
 
 
@@ -117,7 +116,9 @@ class JoinSettingsView(CapabilityRequiredMixin, View):
     """POST of the switches on Join links and Volunteer applications, Settings: who sees the
     join links, whether volunteer requests are taken, and who may decide them. A form names the
     boxes it shows in ``fields``; without it all three were sent. Every shown box is sent, so an
-    unticked one means off."""
+    unticked one means off. A form posts the ``token`` of the boxes it showed
+    (``JoinSettingsForm``): one opened before someone else changed those boxes saves nothing, as
+    its unticked boxes would turn off what they turned on, and gets the conflict page."""
 
     required_caps = Cap.TOURNAMENT_SETTINGS
     http_method_names = ["post"]

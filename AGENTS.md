@@ -27,6 +27,11 @@
 - docs/ARCHITECTURE.md says where code lives. Put a new module in its domain's package, not at the top level of an app.
 - A source file is at most 1,000 lines. Run `scripts/check_file_size.py` yourself; CI runs it only at night.
 
+## Data model changes
+
+- A data model change (a new model with a foreign key path to a tournament, or a new, renamed or removed field of an exported model) updates the tournament export in the same change: export the model or field in `_FIELDS` in `core/setup/tournament_export.py`, or list it in `_LEFT_OUT` next to it with a reason. Soccer and Rescue models use `FIELDS` and `LEFT_OUT` in their own `tournament_export.py`.
+- `test_every_tournament_model_is_exported_or_left_out` and `test_every_field_of_an_exported_model_is_exported_or_left_out` (`core/tests/test_tournament_export.py`) fail until you do.
+
 ## Migrations
 
 - Every merge to `main` redeploys production, and `scripts/start-web.sh` runs `migrate` when the container starts, so a model change gets a new migration (`uv run python manage.py makemigrations`). Never edit, fold or delete a migration that is on `main`, and do not put a model change into `0001_initial` instead of a new migration.
@@ -46,7 +51,7 @@
 ## Tests in a feature PR
 
 - Test each rule once, at the lowest level that can see it: pure function, then view, then browser. Write a browser test only for what a view test cannot see (JS, focus, layout). Never assert the same rule at two levels.
-- Do not add: a test per role for a new route's 403/404 (add the route to `core/tests/access_matrix_declarations.py` instead), "page renders" tests, template-wording tests, or a browser test of a shared widget on one more page (picklist, dialog, calendar toolbar).
+- Do not add: a test per role for a new route's 403/404 (add the route to its area's part in `core/tests/access_matrix_declarations/`, or a new part module, instead), "page renders" tests, template-wording tests, or a browser test of a shared widget on one more page (picklist, dialog, calendar toolbar).
 - Parametrize near-copies, and vary one axis at a time (no full cross-product).
 - Reuse the shared test data instead of building your own: the fixtures in the root `conftest.py` (`tournament`, `league`, `stage`, `host_client`, `client_for`) and the access matrix `World` (`core/tests/access_matrix_helpers.py`).
 - Do not commit a big fixture per test. Tests of the CatiGoal import (`soccer/catigoal`, which reads CatiGoal's public JSON feed) use the trimmed feed from `soccer/tests/catigoal_fixtures.py`, about a dozen rows. Pass `keep=` with the match numbers a test needs. Use `full=True` only for a smoke import or a test that counts what a whole feed holds.

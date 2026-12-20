@@ -12,6 +12,7 @@ from django.views.generic.edit import UpdateView
 from core.archive_views import TournamentLockedPostMixin
 from core.mixins import CapabilityRequiredMixin
 from core.people.applications import person_in_scope, scope_sports, shown_wishes, wishes_changed
+from core.people.consent import consent_record
 from core.people.models import Person
 from core.people.referee_answers import keep_decided, may_see_answers
 from core.people.retract import application_email, markers_by_email, retractable
@@ -23,6 +24,7 @@ from core.people.updates import (
     shown_state,
 )
 from core.roles import Cap
+from core.views.application_panels import person_panels
 from core.views.people import SPORT_LIST_URLS, _notify, _PersonFormMixin
 from core.views.person_referee import PersonRefereeCardMixin
 from soccer.models import Referee
@@ -88,7 +90,7 @@ class PersonUpdateView(
             return self.form_invalid(form)
         if granted is None:
             return self.render_to_response(self.get_context_data(form=form))
-        _notify(self.request, [(self.object, granted)])
+        _notify([(self.object, granted)])
         self.finish_referee()
         if form.unassigned:
             codes = ", ".join(match.code for match in form.unassigned)
@@ -158,6 +160,7 @@ class PersonUpdateView(
                 for part, token in stored.items()
             }
         else:
+            stored_person = person
             shown = shown_state(person)
         ctx.update(
             person=person,
@@ -180,8 +183,12 @@ class PersonUpdateView(
                 [role.label for role in person.join_link.roles.all()] if person.join_link_id else []
             ),
             is_referee=Referee.objects.filter(person=person).first(),
+            consent=consent_record(person),
         )
         ctx.update(self.referee_context())
+        # The approvers' decisions and comments: their forms decide the application as stored,
+        # not the fields a failed save posted.
+        ctx.update(person_panels(self, stored_person), stored_person=stored_person)
         # The organizers' own: the retraction reason, deleting an application and the markers
         # of earlier ones.
         ctx["is_organizer"] = self.is_organizer

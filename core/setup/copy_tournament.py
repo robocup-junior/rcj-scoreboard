@@ -4,7 +4,8 @@ What is copied is the *setup*, never the people or the results: leagues (with th
 scoring and daily hours), the schedule template and each league's overrides, soccer stages with
 their configs and seed links, tables with their leagues and availability windows, event blocks,
 the inspection profile and checklist amendments, the saved mail texts (the document
-reminder), and the Rescue rounds, fields and run-counting settings, and the rule sets of the Rescue run stages (a copy of each, linked to the new stage), the
+reminder), the tournament's own privacy notice text (its latest, saved as the new tournament's
+own; volunteers confirm the copy, nobody is mailed), and the Rescue rounds, fields and run-counting settings, and the rule sets of the Rescue run stages (a copy of each, linked to the new stage), the
 interview templates and each league's interview (settings and rubric), the role
 list (names, descriptions, sports, leagues, permission sets, the referee mark, which roles are
 defaults), and the qualifications with what each role asks for (never anyone's values).
@@ -41,6 +42,7 @@ from core.models import (
     Stage,
     TeamEvent,
 )
+from core.people.consent import own_text, save_notice
 from core.people.qualification_service import ensure_builtin_qualifications
 from core.team_events.models import VENUE_KINDS
 from inspection.checklists import copy_checklist
@@ -148,6 +150,7 @@ def copy_setup(source, target) -> CopyReport:
     _copy_inspection(source, target, leagues, report)
     _copy_interviews(source, target, leagues, report)
     _copy_mail_texts(source, target, report)
+    _copy_privacy_notice(source, target, report)
     roles = _copy_roles(source, target, leagues, report)
     _copy_qualifications(source, target, roles, report)
     return report
@@ -458,6 +461,15 @@ def _copy_mail_texts(source, target, report) -> None:
     for text in MailTemplate.objects.filter(tournament=source).exclude(purpose="").order_by("pk"):
         MailTemplate.objects.create(**_values(text, tournament_id=target.pk))
         report.add("message text")
+
+
+def _copy_privacy_notice(source, target, report) -> None:
+    """The source's own privacy notice text (its latest), saved as the target's own text, which
+    its organizers can change. None while the source shows the site's notice: then so does the
+    target. Earlier texts and who confirmed them stay with the source."""
+    text = own_text(source)
+    if text and save_notice(target, text, by=None):
+        report.add("privacy notice")
 
 
 def _copy_roles(source, target, leagues, report) -> dict[int, Role]:

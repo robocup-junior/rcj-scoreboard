@@ -6,8 +6,9 @@ from django.urls import reverse
 
 from core.people.models import Person
 from core.tests.join_link_discipline_boundary_helpers import setup_link
+from core.tests.volunteer_form_helpers import TICK
 from soccer.models import Referee
-from tests.helpers import held_keys, link_keys
+from tests.helpers import decide_data, held_keys, link_keys
 
 pytestmark = pytest.mark.django_db
 
@@ -37,7 +38,7 @@ def test_non_soccer_helper_can_submit_their_name_without_referee_selection(clien
     tournament, _, _, link, user = setup_link(client, discipline, True)
     response = client.post(
         reverse("core:join_code", args=[link.code]),
-        {"first_name": "Ava", "last_name": "Helper"},
+        {"first_name": "Ava", "last_name": "Helper", **TICK},
     )
     assert response.status_code == 302
     assert Person.objects.filter(tournament=tournament, user=user).exists()
@@ -55,7 +56,13 @@ def test_following_rendered_join_form_preserves_discipline_through_approval(
     url = reverse("core:join_code", args=[link.code])
     assert client.get(url).status_code == 200
     response = client.post(
-        url, {"first_name": "Ava", "last_name": "Helper", "wanted_leagues": [league.pk]}
+        url,
+        {
+            "first_name": "Ava",
+            "last_name": "Helper",
+            **TICK,
+            "wanted_leagues": [league.pk],
+        },
     )
     assert response.status_code == 302
     request = Person.objects.get(tournament=tournament, user=user)
@@ -68,7 +75,7 @@ def test_following_rendered_join_form_preserves_discipline_through_approval(
                 "tournament:application_decide",
                 kwargs={"slug": tournament.slug, "pk": request.pk},
             ),
-            {"decision": "approve"},
+            decide_data(request, "approve"),
         )
         assert response.status_code == 302
         client.force_login(user)
@@ -111,7 +118,8 @@ def test_non_soccer_join_records_discipline_through_approval(client, discipline,
             league_type="soccer",
         )
     response = client.post(
-        reverse("core:join_code", args=[link.code]), {"first_name": "Ava", "last_name": "Helper"}
+        reverse("core:join_code", args=[link.code]),
+        {"first_name": "Ava", "last_name": "Helper", **TICK},
     )
     assert response.status_code == 302
     request = Person.objects.get(tournament=tournament, user=user)
@@ -131,7 +139,7 @@ def test_non_soccer_join_records_discipline_through_approval(client, discipline,
                     "tournament:application_decide",
                     kwargs={"slug": tournament.slug, "pk": request.pk},
                 ),
-                {"decision": "approve"},
+                decide_data(request, "approve"),
             ).status_code
             == 302
         )
@@ -158,7 +166,7 @@ def test_renamed_seeded_onstage_link_remains_onstage(client):
     assert (
         client.post(
             reverse("core:join_code", args=[link.code]),
-            {"first_name": "Ava", "last_name": "Helper"},
+            {"first_name": "Ava", "last_name": "Helper", **TICK},
         ).status_code
         == 302
     )
@@ -171,7 +179,7 @@ def test_renamed_seeded_onstage_link_remains_onstage(client):
                 "tournament:application_decide",
                 kwargs={"slug": tournament.slug, "pk": request.pk},
             ),
-            {"decision": "approve"},
+            decide_data(request, "approve"),
         ).status_code
         == 302
     )

@@ -8,6 +8,7 @@ from core.fields import setup as field_setup
 from core.setup import setup_templates, wizard
 from core.setup.apply_template import apply_template
 from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory
+from tests.helpers import join_settings_token
 
 pytestmark = pytest.mark.django_db
 
@@ -96,6 +97,7 @@ def test_join_settings_save_the_three_approval_boxes(host_client, started):
         _url("join_link_settings", started),
         {
             "panel": "join",
+            "token": join_settings_token(started),
             "accept_volunteer_requests": "on",
             "next": _url("join_links", started),
         },
@@ -109,6 +111,7 @@ def test_join_settings_save_the_three_approval_boxes(host_client, started):
         _url("join_link_settings", started),
         {
             "panel": "join",
+            "token": join_settings_token(started),
             "volunteers_may_decide_requests": "on",
             "next": _url("join_links", started),
         },

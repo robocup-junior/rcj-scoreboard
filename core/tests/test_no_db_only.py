@@ -75,6 +75,13 @@ WRITERS: dict[str, str] = {
     "core.TeamEventReferee": "tournament:team_event_create",  # the People rows of the form
     "core.TeamEventUser": "tournament:team_event_create",
     "core.PendingToast": "tournament:application_decide",  # tells the requester the outcome
+    "core.ApplicationDecision": "tournament:application_decide",  # the decide view records it
+    "core.ApplicationDraft": "tournament:volunteer_form",  # the form saves and clears it
+    "core.PersonComment": "tournament:application_comment",  # the comment form
+    "core.ApprovalGroup": "tournament:applications_groups",
+    "core.ApprovalGroupMember": "tournament:applications_groups",
+    "core.PrivacyNotice": "tournament:applications_notice",  # a tournament's own text
+    "core.EnquiryMessage": "tournament:mail_enquiry_detail",  # replies and staff notes
     "core.UserPreference": "tournament:referee_list",  # list filters are saved by core.web.saved_filters._save
     "soccer.AwardScore": "soccer:ranking_overall",
     "soccer.SoccerStageConfig": "tournament:stage_series",
@@ -94,6 +101,7 @@ WRITERS: dict[str, str] = {
     "core.PersonQualification": "tournament:person_edit",  # the person form's fields
     "core.RoleRequirement": "tournament:role_edit",  # the role form's Requirements
     "soccer.RefereeLeagueEligibility": "tournament:referee_edit",
+    "soccer.MatchNoteReview": "soccer:match_note_review",
     "soccer.MatchReferee": "soccer:match_referee_assign",
     "soccer.ResultSubmission": "soccer_api:match_result",
     "soccer.RefereePlanDraft": "soccer:referee_plan",
@@ -106,7 +114,7 @@ WRITERS: dict[str, str] = {
     "rescue.RunPerson": "rescue:stage_run",  # the run page's Judge picker
     "rescue.RescuePublishedRound": "rescue:ranking_runs",
     "rescue.RescueRuleSet": "rescue:rule_set_edit",
-    "rescue.RescueElementType": "rescue:stage_element_type_edit",
+    "rescue.RescueElementType": "rescue:stage_map_element_type_edit",
     "rescue.RescueTileDesign": "rescue_tiles:library_edit",
     "rescue.RescueStageRules": "rescue:stage_rules",
 }
