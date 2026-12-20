@@ -1,0 +1,87 @@
+{
+ "engine": "pseudo-v3",
+ "binary": "f7469947b0fc",
+ "model": "sonnet",
+ "prompts": "445b17582110",
+ "rule3": "fn",
+ "base": "eb24cde7a91ae41b75fcf1135eec0cb5ba283854",
+ "head": "18c4f5fb5b44215a6cefde6ae02e248e96130a7f",
+ "pr": {
+  "host": "github.com",
+  "owner": "robocup-junior",
+  "repo": "rcj-scoreboard",
+  "number": 771,
+  "title": "test(rescue): shard the forged-graph editor sweep over 32 tests",
+  "body": "## Summary\n\nRefs #556\n\n`test_a_graph_with_any_field_of_the_wrong_type_never_500_in_the_editor` posted all 1884 forged graphs twice (check and save) in one test. In a full run of main at `-n 48`, pytest's `--durations` timed it at 166.54 s on one xdist worker, out of 254.3 s for the whole run. The test is now parametrized over 32 shards. Each shard posts every 32nd forgery, so together they still send the same 3768 posts. At `-n 48` the suite's wall time (without browser tests) drops from 270.9 s to 137.1 s, measured on the first commit, so the single test was most likely the last to finish. The first commit's message says the other workers had finished; no log shows that.\n\n```diff\n-def test_a_graph_with_any_field_of_the_wrong_type_never_500_in_the_editor(client):\n+SHARDS = 32\n+\n+@pytest.mark.parametrize(\"shard\", range(SHARDS))\n+def test_a_graph_with_any_field_of_the_wrong_type_never_500_in_the_editor(client, shard):\n     ...\n-    for label, forged in _sweep(_seed(), one_per_type=True):\n+    cases = list(_sweep(_seed(), one_per_type=True, part=slice(shard, None, SHARDS)))\n+    assert cases, f\"shard {shard} of {SHARDS} got no forgeries: the seed makes fewer than {SHARDS}\"\n+    for label, forged in cases:\n```\n\n`_sweep` takes a new `part` slice and applies it to the (field, value) pairs before it deep-copies the seed graph, so each shard copies only its own 58 or 59 graphs. The assert fails a shard that gets no forgery. Main's `sent \u003e 200` count (more than 100 forgeries) moves to a new test, `test_the_editor_sweep_forges_more_than_100_graphs`. It takes the length of `_cases`, the list of (field, value) pairs `_sweep` slices, so it counts without copying the seed and holds whatever `SHARDS` is.\n\nEvery worker builds the pairs in the same order: `_field_paths` walks dicts and lists, and its `seen` set is only used for membership. Run in separate processes with `PYTHONHASHSEED` set to 1, 2 and 7, the sweep comes out in the same order each time (same digest of labels and of graphs), and the 32 slices together equal the whole sweep, labels and graphs, with no repeats. CI runs `--dist loadgroup`; the file has no `xdist_group`, so the shards spread there too.\n\nThe split also changed which tests share a worker, and that made `rescue/tests/test_views_schedule.py::test_a_preview_made_before_the_runs_changed_is_refused` fail in all three `-n 16` runs of the sharding commit (footnote ¹). The second commit fixes that test.\n\nA full run of the third commit failed `rescue/tests/test_public_builders.py::test_the_checks_are_limited_an_address_at_a_time[check]` (footnote ⁴). The test posts 242 times and expects the last post to be refused with \"Too many\". django-ratelimit 4.1.0 counts each address in 60-second windows whose edges are shifted per address by `crc32(address) % 60` (`_get_window` in `django_ratelimit/core.py`), so when the posts cross that edge they split over two counters, and the last post can land in one that has not passed 240. The fourth commit freezes the clock django-ratelimit reads for that test, as the core rate-limit tests already do. Its commit message calls the window an \"epoch-aligned minute\", which is wrong because of that shift. The test is the same on main, so main can fail the same way.\n\nThe fifth commit replaces the shard test's `len(cases) \u003e 50`, which held only up to `SHARDS = 36`, with the assert in the diff above. The sixth commit corrects the rate-limit fixture's docstring, which said the limit is never reached. The seventh adds the floor test, and the eighth moves the pair list into `_cases` so the floor test and `_sweep` count the same pairs.\n\nThe messages of 7a05d8732 (\"the limit is never reached\"), 208735283 (11 ms, 425 ms and 42 MiB, numbers no kept log shows), d65b2e790 (\"only holds for 32 shards\") and 2fe393d4e (\"in the cards case the loop gets no 429\"; it may still get one, and then the last post is not refused) also contain claims this description corrects or cannot back. The commits are left as they are.\n\n## Evidence\n\nFull suite on the shared test box with Postgres, through `remote-test.sh` (a local script, not in this repository), which runs `--dist worksteal`. `tests/browser` is ignored, and `tests/test_ledger_coverage.py::test_real_checklists_are_covered_and_frozen` is deselected: it checks the meeting ledger in `~/scoreboard-meeting/ledger/checklists` (or `$LEDGER_ROOT`), outside the repository, which this change does not touch. Where that folder is missing, as in CI, it is skipped. \"wall s\" is the whole command including setup on the box; \"pytest s\" is the time pytest reports. The branch counts 31 more tests than main because one test became 32; the floor test, added after these runs, makes it 32 more. The logs are in `~/pr771-logs/` on dbscoach's laptop.\n\n| | -n | wall s | pytest s | result | log |\n|---|---|---|---|---|---|\n| main (eb24cde7a) | 48 | 270.9 | 254.3 | 11945 passed | `mem-main-w48-run1.log` |\n| 95a6af647 | 48 | 137.1 | 119.7 | 11976 passed | `mem-pr-w48-run2.log` |\n| main | 16 | 249.6 | 238.6 | 11945 passed | `mem-main-w16-run3.log` |\n| 95a6af647 | 16 | 225.0 | 207.1 | 11975 passed, 1 failed ¹ | `mem-pr-w16-run1.log` |\n| 7316f6a0b | 16 | 247.5 ² | 213.3 ² | 11976 passed | `mem-pr-w16-run4.log` |\n| 208735283 | 16 | 271.7 | 253.3 | 11964 passed, 5 failed, 10 errors ³ | `pr771-run-lockfail-tail.log` |\n| 208735283 | 16 | 313 ² | 296.8 ² | 11976 passed | `pr771-run-A.log` |\n| 208735283 | 16 | 250 | 219.7 | 11975 passed, 1 failed ⁴ | `pr771-run-B.log` |\n| 7a05d8732 | 16 | 357 ⁵ | 314.4 ² | 11976 passed | `pr771-run-C.log` |\n| 7a05d8732 | 16 | 217 | 197.3 | 11976 passed | `pr771-run-D.log` |\n\nThe last four commits change the shard test's assert and the fixture's docstring and add the floor test; `test_rules_graph_forged.py`, `test_views_schedule.py` and `test_public_builders.py` pass on the head, 18c4f5fb5 (129 passed, `pr771-changed-files-18c4f5fb5.log`), and so do ruff and the file-size check (`static-checks-18c4f5fb5.log`). The floor test passes with the seed's 1884 forgeries and fails when the sweep is cut to 96, while all 32 shards still get one (`floor-check.log`). The `PYTHONHASHSEED` check and its script are in `hashseed-check.log`.\n\n¹ `test_a_preview_made_before_the_runs_changed_is_refused` fails with `UniqueViolation` on `core_field_tournament_name_uniq`, key `(1, F2)`. `RescueRunFactory` builds its field with `RescueFieldFactory`, whose name comes from a sequence counted per xdist worker (`F{n}`). When that counter hands out 2, the name collides with the `F2` the test's `World` already made, so the test depends on which tests ran on that worker first. It passed in the four main runs (`mem-main.jsonl`) and failed in the first three `-n 16` branch runs (`mem-pr.jsonl`). The second commit passes `field=w.fields[0]`, so the run added in the test uses the World's field and no new field gets a sequence name.\n² Other full-suite runs shared the box for part of these runs, so their times are high.\n³ This run's log keeps only its last 15 lines: the durations, but no clock times and no `-n` line; the `-n 16` comes from the command in the session. The run fell between the commit (11:26 UTC) and run A (12:14 UTC), and Postgres on the box ran out of lock-table space at 12:01–12:02 UTC (`out of shared memory`, 40 times, `box-pg-lock-errors.log`); the failing tests are ones this change does not touch. A shard holds about as many locks as a `test_autoplace_rest` test (`lockprobe.log`).\n⁴ The last of the 242 posts got \"This file is not a map file: it is not valid JSON.\" instead of \"Too many\". A scratch test that moves django-ratelimit's clock a minute on during the posts fails both cases without the new fixture and passes with it; its output is in the Proof stone.\n⁵ Includes the time the run waited at the box's start gate; another run also shared the box.\n\n## Notes\n\n- Follow-up, no issue yet: `_freeze_ratelimit_window` now has five copies (four in `core/tests/`, one here); one fixture in the root `conftest.py` could replace them.\n\n## Merge Danger\n\n**Door:** two-way. Three test files change; a revert restores the single test, the old schedule test and the unfrozen rate-limit test.\n\n**Blast Radius:** tests. The sweep posts the same forgeries as before; a failure now names the shard it came from.\n",
+  "url": "https://github.com/robocup-junior/rcj-scoreboard/pull/771",
+  "state": "open"
+ },
+ "functions": [],
+ "skipped": [
+  {
+   "name": "test_a_graph_with_any_field_of_the_wrong_type_never_500_in_the_editor",
+   "file": "rescue/tests/test_rules_graph_forged.py",
+   "status": "changed",
+   "changed": 11,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_sweep",
+   "file": "rescue/tests/test_rules_graph_forged.py",
+   "status": "changed",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_freeze_ratelimit_window",
+   "file": "rescue/tests/test_public_builders.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_editor_sweep_forges_more_than_100_graphs",
+   "file": "rescue/tests/test_rules_graph_forged.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_cases",
+   "file": "rescue/tests/test_rules_graph_forged.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_preview_made_before_the_runs_changed_is_refused",
+   "file": "rescue/tests/test_views_schedule.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_checks_are_limited_an_address_at_a_time",
+   "file": "rescue/tests/test_public_builders.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  }
+ ],
+ "outside": [
+  {
+   "file": "rescue/tests/test_public_builders.py",
+   "lines": 3
+  },
+  {
+   "file": "rescue/tests/test_rules_graph_forged.py",
+   "lines": 1
+  }
+ ],
+ "unsupported": [],
+ "calls": 2,
+ "cached": 0,
+ "frozen": 0,
+ "cost": 0.11241000000000001,
+ "created": "2026-12-20T01:53:07Z"
+}

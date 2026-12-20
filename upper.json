@@ -1,0 +1,404 @@
+{
+  "version": "upper-v1",
+  "prompts": "d1287f21bd39",
+  "pr": [
+    {
+      "src": "PR title",
+      "text": "test(rescue): shard the forged-graph editor sweep over 32 tests"
+    }
+  ],
+  "intro": "The PR splits the forged-graph editor test into 32 shards, and it fixes two other tests that the split or a full run exposed.",
+  "sources": [
+    {
+      "id": "S1",
+      "name": "PR title",
+      "text": "test(rescue): shard the forged-graph editor sweep over 32 tests"
+    },
+    {
+      "id": "S2",
+      "name": "PR description",
+      "text": "## Summary\n\nRefs #556\n\n`test_a_graph_with_any_field_of_the_wrong_type_never_500_in_the_editor` posted all 1884 forged graphs twice (check and save) in one test. In a full run of main at `-n 48`, pytest's `--durations` timed it at 166.54 s on one xdist worker, out of 254.3 s for the whole run. The test is now parametrized over 32 shards. Each shard posts every 32nd forgery, so together they still send the same 3768 posts. At `-n 48` the suite's wall time (without browser tests) drops from 270.9 s to 137.1 s, measured on the first commit, so the single test was most likely the last to finish. The first commit's message says the other workers had finished; no log shows that.\n\n```diff\n-def test_a_graph_with_any_field_of_the_wrong_type_never_500_in_the_editor(client):\n+SHARDS = 32\n+\n+@pytest.mark.parametrize(\"shard\", range(SHARDS))\n+def test_a_graph_with_any_field_of_the_wrong_type_never_500_in_the_editor(client, shard):\n     ...\n-    for label, forged in _sweep(_seed(), one_per_type=True):\n+    cases = list(_sweep(_seed(), one_per_type=True, part=slice(shard, None, SHARDS)))\n+    assert cases, f\"shard {shard} of {SHARDS} got no forgeries: the seed makes fewer than {SHARDS}\"\n+    for label, forged in cases:\n```\n\n`_sweep` takes a new `part` slice and applies it to the (field, value) pairs before it deep-copies the seed graph, so each shard copies only its own 58 or 59 graphs. The assert fails a shard that gets no forgery. Main's `sent \u003e 200` count (more than 100 forgeries) moves to a new test, `test_the_editor_sweep_forges_more_than_100_graphs`. It takes the length of `_cases`, the list of (field, value) pairs `_sweep` slices, so it counts without copying the seed and holds whatever `SHARDS` is.\n\nEvery worker builds the pairs in the same order: `_field_paths` walks dicts and lists, and its `seen` set is only used for membership. Run in separate processes with `PYTHONHASHSEED` set to 1, 2 and 7, the sweep comes out in the same order each time (same digest of labels and of graphs), and the 32 slices together equal the whole sweep, labels and graphs, with no repeats. CI runs `--dist loadgroup`; the file has no `xdist_group`, so the shards spread there too.\n\nThe split also changed which tests share a worker, and that made `rescue/tests/test_views_schedule.py::test_a_preview_made_before_the_runs_changed_is_refused` fail in all three `-n 16` runs of the sharding commit (footnote ¹). The second commit fixes that test.\n\nA full run of the third commit failed `rescue/tests/test_public_builders.py::test_the_checks_are_limited_an_address_at_a_time[check]` (footnote ⁴). The test posts 242 times and expects the last post to be refused with \"Too many\". django-ratelimit 4.1.0 counts each address in 60-second windows whose edges are shifted per address by `crc32(address) % 60` (`_get_window` in `django_ratelimit/core.py`), so when the posts cross that edge they split over two counters, and the last post can land in one that has not passed 240. The fourth commit freezes the clock django-ratelimit reads for that test, as the core rate-limit tests already do. Its commit message calls the window an \"epoch-aligned minute\", which is wrong because of that shift. The test is the same on main, so main can fail the same way.\n\nThe fifth commit replaces the shard test's `len(cases) \u003e 50`, which held only up to `SHARDS = 36`, with the assert in the diff above. The sixth commit corrects the rate-limit fixture's docstring, which said the limit is never reached. The seventh adds the floor test, and the eighth moves the pair list into `_cases` so the floor test and `_sweep` count the same pairs.\n\nThe messages of 7a05d8732 (\"the limit is never reached\"), 208735283 (11 ms, 425 ms and 42 MiB, numbers no kept log shows), d65b2e790 (\"only holds for 32 shards\") and 2fe393d4e (\"in the cards case the loop gets no 429\"; it may still get one, and then the last post is not refused) also contain claims this description corrects or cannot back. The commits are left as they ar"
+    },
+    {
+      "id": "S3",
+      "name": "commit 18c4f5f",
+      "text": "test(rescue): count the floor from the pairs _sweep forges\n\n_cases builds the (path, wrong) list once; _sweep slices it and the floor test takes its length, so the two cannot drift apart."
+    },
+    {
+      "id": "S4",
+      "name": "commit 3a76669",
+      "text": "test(rescue): keep the editor sweep's floor of more than 100 forgeries\n\nThe per-shard assert only needs one forgery per shard, so the sweep could shrink to SHARDS forgeries unnoticed. A separate test counts the (path, wrong) pairs once, without copying the seed, and needs more than 100, as main's single test did."
+    },
+    {
+      "id": "S5",
+      "name": "commit 2fe393d",
+      "text": "test(rescue): say what a window edge does to the check limit test\n\ndjango-ratelimit shifts each address's 60 s window edge by crc32(address) % 60. A run of posts that crosses it splits over two counters, so a post that should be limited may not be: in the cards case the loop gets no 429, in the check case the last post is not refused. The fixture's docstring said the limit is never reached."
+    },
+    {
+      "id": "S6",
+      "name": "commit d65b2e7",
+      "text": "test(rescue): let each forged-graph shard require only some forgeries\n\nThe shard test asserted more than 50 cases, a number that only holds for\n32 shards. Require that every shard gets a forgery and say which shard\nand SHARDS value failed."
+    },
+    {
+      "id": "S7",
+      "name": "commit 7a05d87",
+      "text": "test(rescue): keep the check limit test in one rate-limit window\n\ntest_the_checks_are_limited_an_address_at_a_time posts 242 times and\nexpects the last post to be limited. django-ratelimit counts per\nepoch-aligned minute, so when the posts straddle a minute edge they\nsplit over two counters and the limit is never reached. A full run at\n-n 16 failed this way. Freeze the clock the library reads, as the core\nrate-limit tests already do."
+    },
+    {
+      "id": "S8",
+      "name": "commit 2087352",
+      "text": "test(rescue): copy only the shard's own forgeries\n\nEach of the 32 shards built and deep-copied all 1884 forgeries, then posted every 32nd. _sweep now slices the (field, value) pairs before copying, so a shard builds about 59 graphs (11 ms instead of 425 ms, and none of the 42 MiB list)."
+    },
+    {
+      "id": "S9",
+      "name": "commit 7316f6a",
+      "text": "test(rescue): give the run added during a preview the world's field\n\nRescueRunFactory names its field from a sequence counted per xdist worker.\nWhen it handed out F2, the name collided with the F2 the World already made\non core_field_tournament_name_uniq, depending on which tests the worker ran\nfirst. With the forged-graph sweep split over 32 tests, this failed in every\n-n 16 run."
+    },
+    {
+      "id": "S10",
+      "name": "commit 95a6af6",
+      "text": "test(rescue): shard the forged-graph editor sweep over 32 tests\n\nThe editor sweep posted all 1884 forged graphs twice in one test, about 160 s on one\nxdist worker while the others had finished. Each of 32 shards now posts every 32nd\nforgery; together they send the same 3768 posts."
+    }
+  ],
+  "fns": [],
+  "misses": [
+    "`django_ratelimit.core.time` is not in the code",
+    "`part=slice(None)` is not in the code",
+    "no citation: \"**In short:** The PR splits the forged-graph editor test into 32 shard\" — end it with the level-1 entries, diff lines or sources it rests on"
+  ],
+  "kind": "summary",
+  "summary": {
+    "intro": {
+      "kind": "text",
+      "text": "The PR splits the forged-graph editor test into 32 shards, and it fixes two other tests that the split or a full run exposed.",
+      "cites": [
+        {
+          "source": "S1"
+        },
+        {
+          "source": "S2"
+        },
+        {
+          "path": "rescue/tests/test_rules_graph_forged.py",
+          "start": 76,
+          "end": 186
+        }
+      ]
+    },
+    "sections": [
+      {
+        "kind": "theme",
+        "heading": "The editor sweep runs as 32 shard tests",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The old test `test_a_graph_with_any_field_of_the_wrong_type_never_500_in_the_editor` posted every forged graph twice, once as \"check\" and once as \"save\". It did this in a single test.",
+            "cites": [
+              {
+                "path": "rescue/tests/test_rules_graph_forged.py",
+                "start": 161,
+                "end": 186
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "One test looped over all of `_sweep(_seed(), one_per_type=True)` and counted the posts in `sent`. It asserted `sent \u003e 200`.",
+            "cites": [
+              {
+                "path": "rescue/tests/test_rules_graph_forged.py",
+                "start": 161,
+                "end": 186
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "The test takes a `shard` argument from `range(SHARDS)`, with `SHARDS = 32`. Each shard builds its cases with `part=slice(shard, None, SHARDS)`, so it posts every 32nd forgery. A shard that gets no cases fails with a message naming the shard and `SHARDS`.",
+            "cites": [
+              {
+                "path": "rescue/tests/test_rules_graph_forged.py",
+                "start": 161,
+                "end": 186
+              },
+              {
+                "path": "rescue/tests/test_rules_graph_forged.py",
+                "start": 161,
+                "end": 186
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The authors say the old test took 166.54 s on one xdist worker, out of 254.3 s for the whole run at `-n 48`. They also state: \"Each shard posts every 32nd forgery, so together they still send the same 3768 posts.\"",
+            "cites": [
+              {
+                "source": "S2"
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The sweep helper changed so that a shard does not copy graphs it will not post. `_cases` builds the list of (field path, wrong value) pairs without copying the seed graph. `_sweep` now takes a `part` slice, applies it to that list, and only then calls `_put` to copy the graph. The parameter is declared as `part: slice = slice(None)`, so a call without it still yields every forgery.",
+            "cites": [
+              {
+                "path": "rescue/tests/test_rules_graph_forged.py",
+                "start": 76,
+                "end": 89
+              },
+              {
+                "path": "rescue/tests/test_rules_graph_forged.py",
+                "start": 76,
+                "end": 89
+              },
+              {
+                "path": "rescue/tests/test_rules_graph_forged.py",
+                "start": 76,
+                "end": 89
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The floor of more than 100 forgeries has its own test",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The per-shard assert only needs one forgery per shard. The authors say that without a separate check the sweep \"could shrink to SHARDS forgeries unnoticed\".",
+            "cites": [
+              {
+                "source": "S4"
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "The `sent \u003e 200` assert in the single test guarded the size of the sweep.",
+            "cites": [
+              {
+                "path": "rescue/tests/test_rules_graph_forged.py",
+                "start": 161,
+                "end": 186
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "The new test `test_the_editor_sweep_forges_more_than_100_graphs` takes the length of `_cases(_seed(), one_per_type=True)` and asserts it is over 100. It uses the same `_cases` list that `_sweep` slices, so the two counts cannot drift apart.",
+            "cites": [
+              {
+                "path": "rescue/tests/test_rules_graph_forged.py",
+                "start": 161,
+                "end": 186
+              },
+              {
+                "source": "S3"
+              },
+              {
+                "path": "rescue/tests/test_rules_graph_forged.py",
+                "start": 76,
+                "end": 89
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The check limit test stays in one rate-limit window",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The test `test_the_checks_are_limited_an_address_at_a_time` posts 242 times and expects the last post to be refused. The PR description explains the failure: \"so when the posts cross that edge they split over two counters, and the last post can land in one that has not passed 240.\"",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "The test used the real clock, so its posts could straddle a window edge.",
+            "cites": [
+              {
+                "path": "rescue/tests/test_public_builders.py",
+                "start": 153,
+                "end": 167
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "The new fixture `_freeze_ratelimit_window` records `time.time()` once. It then uses `monkeypatch.setattr` to replace the name `\"time\"` on the `django_ratelimit.core` module with a `types.SimpleNamespace` whose `time` returns that value. The test uses the fixture through `usefixtures`. The fixture's docstring says it follows `core/tests/test_volunteer_form.py`.",
+            "cites": [
+              {
+                "path": "rescue/tests/test_public_builders.py",
+                "start": 8,
+                "end": 15
+              },
+              {
+                "path": "rescue/tests/test_public_builders.py",
+                "start": 153,
+                "end": 167
+              },
+              {
+                "path": "rescue/tests/test_public_builders.py",
+                "start": 153,
+                "end": 167
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "A schedule test gives its added run the world's field",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The test `test_a_preview_made_before_the_runs_changed_is_refused` adds a run in \"another tab\" after a preview is made.",
+            "cites": [
+              {
+                "path": "rescue/tests/test_views_schedule.py",
+                "start": 444,
+                "end": 448
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "The test called `RescueRunFactory(stage=w.stage)`, so the factory chose the field itself.",
+            "cites": [
+              {
+                "path": "rescue/tests/test_views_schedule.py",
+                "start": 444,
+                "end": 448
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "The call passes `field=w.fields[0]`.",
+            "cites": [
+              {
+                "path": "rescue/tests/test_views_schedule.py",
+                "start": 444,
+                "end": 448
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The authors explain: \"When it handed out F2, the name collided with the F2 the World already made on core_field_tournament_name_uniq, depending on which tests the worker ran first.\" They add that with the sharded sweep this \"failed in every -n 16 run\".",
+            "cites": [
+              {
+                "source": "S9"
+              },
+              {
+                "source": "S9"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "review",
+        "heading": "Review points",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "Check that `_cases` returns pairs in a stable order, because every shard slices it independently. The slices must cover the sweep exactly once.",
+            "cites": [
+              {
+                "path": "rescue/tests/test_rules_graph_forged.py",
+                "start": 76,
+                "end": 89
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check that the floor test and the shard test both use `_seed()` and `one_per_type=True`, so both count the same pairs.",
+            "cites": [
+              {
+                "path": "rescue/tests/test_rules_graph_forged.py",
+                "start": 161,
+                "end": 186
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check that the shard assert's message (\"the seed makes fewer than `SHARDS`\") matches the condition it tests, which is an empty `cases` list.",
+            "cites": [
+              {
+                "path": "rescue/tests/test_rules_graph_forged.py",
+                "start": 161,
+                "end": 186
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check that replacing `time` on `django_ratelimit.core` with a namespace holding only `time` is enough for everything the library reads from that name.",
+            "cites": [
+              {
+                "path": "rescue/tests/test_public_builders.py",
+                "start": 153,
+                "end": 167
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check that `w.fields[0]` exists in the `World` helper at that point in the schedule test.",
+            "cites": [
+              {
+                "path": "rescue/tests/test_views_schedule.py",
+                "start": 444,
+                "end": 448
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "other",
+        "heading": "Other changes",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "The `sent` counter and the `sent \u003e 200` assert are removed from the editor test. The new floor test replaces them.",
+            "cites": [
+              {
+                "path": "rescue/tests/test_rules_graph_forged.py",
+                "start": 161,
+                "end": 186
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The PR description says some commit messages contain claims it corrects or cannot back, and that the commits are left as they are.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "stats": {
+    "calls": 2,
+    "cached": 0,
+    "frozen": 0,
+    "cost": 0.11241000000000001
+  }
+}
