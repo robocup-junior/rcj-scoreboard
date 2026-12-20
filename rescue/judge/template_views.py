@@ -36,20 +36,17 @@ from rescue.judge import (
     flow_checks,
     flow_editor,
     flow_graph,
-    flows,
     review_fit,
     screen,
 )
-from rescue.judge.designer_save import Refused
+from rescue.judge.designer_save import NAME_MAX, Refused
 from rescue.judge.designer_views import json_body
 from rescue.judge.models import RescueJudgeScreenTemplate
 from rescue.judge.screen import without_links
 from rescue.rules import library
-from rescue.rules.models import RescueRuleSet
+from rescue.rules.views import LEAGUE_TYPES
 
 SITE_LIST = "rescue_judge_templates_site"
-LEAGUE_TYPES = list(RescueRuleSet.League.choices)
-NAME_MAX = RescueJudgeScreenTemplate._meta.get_field("name").max_length
 
 
 def library_rows():
@@ -118,7 +115,7 @@ def _score_actions(layout: dict, rules):
             flow["links"],
         )
         for key, flow in layout["flows"].items()
-        if any(n["type"] == "act" and n["do"] in flows.SCORE_ACTS for n in flow["nodes"])
+        if any(flow_graph.is_score(n) for n in flow["nodes"])
     ]
 
 
