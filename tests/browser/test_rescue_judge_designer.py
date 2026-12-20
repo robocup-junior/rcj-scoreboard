@@ -243,14 +243,16 @@ def test_a_change_in_the_scrolled_phone_preview_keeps_where_it_was_scrolled(desi
     page = designer
     page.get_by_role("button", name="Phone").click()
     page.get_by_role("button", name="Copy from tablet landscape").click()
-    box = page.locator("#jd-preview .rj-stage")  # the preview card scrolls
-    box.evaluate("e => { e.scrollTop = e.scrollHeight; }")
+    # The card is drawn again (a new element) at each change and again when the server answers, so a
+    # locator's element can be a detached one that reads 0: ask the page for the card on show each time.
+    scroll = "() => document.querySelector('#jd-preview .rj-stage').scrollTop"
+    page.evaluate(
+        "() => { const e = document.querySelector('#jd-preview .rj-stage'); e.scrollTop = e.scrollHeight; }"
+    )
     placed = arrangement(page)
     lowest = max(placed, key=lambda ref: placed[ref][1] + placed[ref][3])
     tile(page, lowest).focus()
-    before_scroll = box.evaluate(
-        "e => e.scrollTop"
-    )  # after the focus: it may scroll the tile into view
+    before_scroll = page.evaluate(scroll)  # after the focus: it may scroll the tile into view
     assert before_scroll > 0
     for key in (
         "ArrowDown",
@@ -269,7 +271,28 @@ def test_a_change_in_the_scrolled_phone_preview_keeps_where_it_was_scrolled(desi
         if arrangement(page)[lowest] != placed[lowest]:
             break
     assert arrangement(page)[lowest] != placed[lowest]  # the frame was drawn again
-    assert box.evaluate("e => e.scrollTop") == before_scroll
+    assert page.evaluate(scroll) == before_scroll
+
+
+@pytest.mark.parametrize("width", [1280, 1920])
+def test_the_designer_keeps_the_pages_default_width_and_fit_shows_the_frame_whole_in_the_room_left(
+    designer, width
+):
+    page = designer
+    page.set_viewport_size({"width": width, "height": 1000})
+    page.get_by_role("button", name="Fit", exact=True).click()
+    expect(page.locator("#jd-preview .jd-ot").first).to_be_visible()
+    got = page.evaluate(
+        """async () => {
+        await new Promise(requestAnimationFrame);
+        const r = (s) => document.querySelector(s).getBoundingClientRect();
+        const pg = r('.page'), room = r('#jd-preview'), card = r('#jd-preview .rj-stage'), dev = r('#jd-preview .rj-dev');
+        return {page: pg.width, roomRight: room.right, cardRight: card.right, whole: dev.right <= card.right + 1 && dev.bottom <= card.bottom + 1};
+    }"""
+    )
+    assert got["page"] <= 1280  # the default container: its cap, not the window
+    assert got["cardRight"] <= got["roomRight"] + 1
+    assert got["whole"]
 
 
 @pytest.mark.parametrize(
