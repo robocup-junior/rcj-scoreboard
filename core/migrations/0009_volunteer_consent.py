@@ -5,6 +5,14 @@ import django.db.models.deletion
 from django.conf import settings
 from django.db import migrations, models
 
+from ._delete_actions import set_delete_actions
+
+
+def install_delete_actions(apps, editor):
+    set_delete_actions(apps, editor, {
+        "PrivacyNotice": ("created_by", "tournament"),
+    })
+
 
 class Migration(migrations.Migration):
 
@@ -57,4 +65,5 @@ class Migration(migrations.Migration):
             name='purpose',
             field=models.CharField(blank=True, choices=[('handin_reminder', 'Document reminder'), ('application_received', 'Application received'), ('approval_waiting', 'Waiting for the other side'), ('accepted', 'Accepted'), ('role_assigned', 'Role assigned'), ('rejected', 'Declined'), ('pending_approvals', 'Pending approvals'), ('new_comment', 'New comment'), ('draft_reminder', 'Draft reminder'), ('notice_changed', 'Privacy notice changed')], default='', max_length=24),
         ),
+        migrations.RunPython(install_delete_actions, migrations.RunPython.noop),
     ]

@@ -4,6 +4,8 @@ import datetime
 import re
 
 import pytest
+from django.db import connection
+from django.db.migrations.executor import MigrationExecutor
 from django.urls import reverse
 from django.utils import timezone
 
@@ -26,6 +28,25 @@ NEW_WORDS = "We now also print your name on a badge."
 @pytest.fixture
 def runner(public_tournament):
     return RoleFactory(tournament=public_tournament, name="Runner")
+
+
+@pytest.mark.skipif(connection.vendor != "postgresql", reason="Production PostgreSQL constraints")
+def test_previous_release_deletes_without_knowing_the_privacy_notices(tournament):
+    """Use the pre-consent collector. It knows neither the notices nor who saved them."""
+    old = MigrationExecutor(connection).loader.project_state([("core", "0008_enquiries")]).apps
+    staff = UserFactory()
+    site = PrivacyNotice.objects.create(body="The site's notice.", created_by=staff)
+    ours = PrivacyNotice.objects.create(tournament=tournament, body="Ours.", created_by=staff)
+    make_applicant(tournament=tournament, privacy_notice=ours)
+
+    old.get_model(staff._meta.label).objects.filter(pk=staff.pk).delete()
+    site.refresh_from_db()
+    ours.refresh_from_db()
+    assert (site.created_by_id, ours.created_by_id) == (None, None)
+
+    old.get_model("core", "Tournament").objects.filter(pk=tournament.pk).delete()
+    assert not PrivacyNotice.objects.filter(pk=ours.pk).exists()
+    assert PrivacyNotice.objects.filter(pk=site.pk).exists()
 
 
 def _send(client, tournament, runner, **answers):
