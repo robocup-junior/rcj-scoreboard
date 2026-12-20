@@ -57,8 +57,9 @@
     {% endif %}
     {% if kept.follows %}
       <strong id="archive-follow-count">Archiving deletes the e-mail addresses of
-      {{ kept.follows }} visitor{{ kept.follows|pluralize }} who follow teams. Unarchiving does
-      not bring them back.</strong>
+      {{ kept.follows }} visitor{{ kept.follows|pluralize }}
+      who follow{{ kept.follows|pluralize:"s," }} teams. Unarchiving does not bring them
+      back.</strong>
     {% endif %}
     {% endif %}
   {% endif %}

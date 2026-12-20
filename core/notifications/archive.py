@@ -20,16 +20,14 @@ from core.models import (
     OutboundEmail,
     TeamFollow,
 )
-from core.retention_switch import deletes_data
 
 
 def redact_action_addresses(mails, email: str) -> None:
     """Remove a visitor address from these mail actions while retaining the action trail.
 
-    Does nothing while deleting personal data is switched off: then no audit entry is
-    rewritten (#692)."""
-    if not deletes_data():
-        return
+    Runs whatever ``ARCHIVE_DELETES_DATA`` says: archiving reaches it only with the switch on
+    (``forget_followers``), and a rejoining visitor's queued mail is deleted either way, so its
+    entries would keep the address with no row left to find them by (#692)."""
     entries = LogEntry.objects.filter(
         content_type=ContentType.objects.get_for_model(OutboundEmail),
         object_id__in=mails.values("pk"),

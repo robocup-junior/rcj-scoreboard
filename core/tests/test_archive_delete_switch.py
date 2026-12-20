@@ -111,7 +111,10 @@ def test_switch_off_archiving_locks_drops_queued_mail_and_deletes_nothing(
     page = _text(host_client.get(url))
     assert "Deleting personal data is switched off on this server, so archiving deletes" in page
     assert "It keeps the Discord handles and phone numbers of 1 team contact," in page
-    assert "the proof of travel of 1 volunteer and the e-mail addresses of 1 visitor" in page
+    assert (
+        "the proof of travel of 1 volunteer and the e-mail addresses of 1 visitor who follows"
+        " teams" in page
+    )
     assert "Archiving deletes the Discord" not in page
 
     response = host_client.post(url, {"archive": "1"}, follow=True)
@@ -131,7 +134,7 @@ def test_switch_on_archiving_deletes_as_before(host_client, tournament, kept, se
 
     response = host_client.post(url, {"archive": "1"}, follow=True)
 
-    assert "Deleted the Discord handles and phone numbers of 1 contacts." in _text(response)
+    assert "Deleted the Discord handles and phone numbers of 1 contact." in _text(response)
     _assert_deleted(kept)
     _assert_dropped(kept)
 
@@ -219,30 +222,19 @@ def test_delete_kept_data_refuses_on_a_live_tournament(host_client, tournament, 
     _assert_kept(kept)
 
 
-def test_an_explicit_delete_with_the_switch_off_keeps_the_audit_entries(tournament, host):
+@pytest.mark.parametrize("deletes", [False, True], ids=["switch off", "switch on"])
+def test_a_rejoining_visitor_s_deleted_reminder_keeps_no_address_in_the_audit_log(
+    tournament, host, settings, deletes
+):
+    settings.ARCHIVE_DELETES_DATA = deletes
     queued = OutboundEmailFactory(
         tournament=tournament, to_email=VISITOR, kind="reminder", status="queued"
     )
     entry = log_change(
         queued, action=LogEntry.Action.UPDATE, actor=host, changes={"to_email": [VISITOR, VISITOR]}
     )
-    before = LogEntry.objects.values().get(pk=entry.pk)
 
     forget_pending_for_address(tournament.pk, VISITOR)
 
     assert not OutboundEmail.objects.filter(pk=queued.pk).exists()
-    assert LogEntry.objects.values().get(pk=entry.pk) == before
-
-
-def test_an_explicit_delete_with_the_switch_on_redacts_the_address(tournament, host, settings):
-    settings.ARCHIVE_DELETES_DATA = True
-    queued = OutboundEmailFactory(
-        tournament=tournament, to_email=VISITOR, kind="reminder", status="queued"
-    )
-    entry = log_change(
-        queued, action=LogEntry.Action.UPDATE, actor=host, changes={"to_email": [VISITOR, VISITOR]}
-    )
-
-    forget_pending_for_address(tournament.pk, VISITOR)
-
     assert VISITOR not in json.dumps(LogEntry.objects.values().get(pk=entry.pk), default=str)
