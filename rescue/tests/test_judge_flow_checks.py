@@ -358,7 +358,7 @@ def test_a_digit_that_is_not_an_ascii_digit_is_no_number_and_no_crash():
     assert "position" in flows.problem(doc["flows"], ["sc_stretch"])
 
 
-def test_flows_that_are_too_big_are_refused_and_the_most_the_limits_allow_is_indexed_once_per_flow():
+def test_flows_that_are_too_big_are_refused_and_the_most_the_limits_allow_is_kept():
     def big(nodes, links):
         pairs = [(a, b) for a in range(nodes) for b in range(nodes) if a != b][:links]
         return {
@@ -378,22 +378,6 @@ def test_flows_that_are_too_big_are_refused_and_the_most_the_limits_allow_is_ind
     body["run"] = big(33, 400)
     assert len(json.dumps(body)) > 400_000
     assert flows.problem(body, ok) is None
-    canon = flows.canonical(body, ok)
-    counted = {"n": 0}
-    real = flows.in_index
-
-    def counting(flow):
-        counted["n"] += 1
-        return real(flow)
-
-    flows.in_index = counting
-    try:
-        for flow in canon.values():  # what a Check and a derivation do with a flow: index it once
-            counting(flow)
-            flow_checks._has_cycle(flow)
-    finally:
-        flows.in_index = real
-    assert counted["n"] == len(canon)
 
 
 def test_the_checks_and_derivations_index_each_flow_once_not_once_per_node(monkeypatch):

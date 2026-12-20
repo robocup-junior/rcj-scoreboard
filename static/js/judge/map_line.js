@@ -15,9 +15,9 @@
   const geo = {
     aspect: (map) => ({ w: map.width, h: map.length }),
     rect: (map, x, y) => ({ l: x / map.width, t: y / map.length, w: 1 / map.width, h: 1 / map.length }),
-    // The current stretch: its tiles tinted, its outer edges 4 px orange.
+    // The stretch on show (the run's own unless the judge opened another): its tiles tinted, its outer edges 4 px orange.
     overlay(ctx, map, floor) {
-      const cur = M.round(ctx.b, ctx.s);
+      const cur = M.viewRound(ctx.b, ctx.s);
       if (!cur) return "";
       const tiles = new Set(cur.tiles.filter((t) => t.endsWith(`,${floor}`)).map((t) => t.split(",").slice(0, 2).join(",")));
       // Boxes, not an SVG: WebKit paints a stretched SVG with non-scaling strokes over the picture.

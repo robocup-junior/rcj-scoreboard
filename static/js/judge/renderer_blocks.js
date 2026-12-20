@@ -101,9 +101,10 @@
       const floor = shown <= fx.atLeast;
       return `${line(shown, { min: floor ? shown : bounds.min, max: bounds.max }, linked)}<div class="rj-note">${floor ? `At least ${fx.atLeast} because the checkpoint was not reached.` : `${shown} is more than the ${fx.atLeast} the checkpoint answer asks for.`} ${clear()}</div>`;
     }
-    // Closed by an answer and nothing raises or sets the number: it is final. (A No also closes the stretch, but
-    // the at-least rule above says what it scores.)
-    if (fx && fx.done && !fx.add) {
+    // Closed by an answer and nothing raises or sets the number: it is final, unless the judge went back to this
+    // stretch from the strip to correct it. (A No also closes the stretch, but the at-least rule above says what it scores.)
+    const wentBack = r && !r.tile && r.id !== (M.round(b, ctx.s) || {}).id;
+    if (fx && fx.done && !fx.add && !wentBack) {
       // The note says what closed the stretch: the answer of the control the advance listened to.
       const how = fx.by ? M.controlValue(ctx.s, fx.by, M.controlRow(b, fx.by, r)) : undefined;
       const word = how === true ? "Final: the checkpoint was reached" : how === false ? "Stretch closed: the checkpoint was not reached" : "Stretch closed";
@@ -116,7 +117,7 @@
   // The body of one block for stretch `r` (the current one unless the caller says otherwise).
   function elementBody(ctx, el, r) {
     const b = ctx.b;
-    if (r === undefined) r = M.round(b, ctx.s);
+    if (r === undefined) r = M.viewRound(b, ctx.s);
     const F = J.Flow;
     // What the flows say of this block now: hidden (not drawn; the designer draws it as a ghost), disabled.
     const c = F.cursor(b, ctx.s, r && r.tile ? { tile: r.id } : r ? { round: r } : {});
@@ -156,13 +157,15 @@
 
   // --- the stretch heading of a group repeated per stretch ----------------------------------------------
 
-  // The dots only show where the judge is: a flow's advance and back move the stretch.
+  // The strip of stretch numbers: the run's stretch is marked current (a flow's advance and back move it), and a tap on a
+  // number shows that stretch's entries and its tiles on the map, so the judge can correct one (model.js `view-round`).
   function stretchNav(ctx, g) {
     const { b, s } = ctx;
     const all = M.rounds(b);
     if (!all.length) return `<h3 class="rj-gh">${esc(g.label)}</h3>`;
-    const cur = M.round(b, s);
+    const cur = M.viewRound(b, s);
     const n = all.findIndex((r) => r.id === cur.id);
+    const at = all.findIndex((r) => r.id === M.round(b, s).id);
     const reach = Object.keys(b.controls).find((id) => b.controls[id].checkpoint);
     const ender = M.closesLater(b);
     const status = (r) => {
@@ -171,17 +174,17 @@
     };
     const dots = all.map((r, i) => {
       const st = status(r);
-      const mark = st === "reached" ? "✓" : st === "not reached" ? "✕" : i < n ? "✓" : i + 1;
-      const cls = `${i === n ? "is-cur" : ""} ${st === "reached" ? "is-yes" : st === "not reached" ? "is-no" : ""}`;
-      const name = `Stretch ${i + 1}${st ? ", checkpoint " + st : ""}${i === n ? ", current" : ""}`;
-      return `<span class="rj-dot ${cls}" role="listitem" aria-label="${esc(name)}" ${i === n ? 'aria-current="step"' : ""}>${mark}</span>`;
+      const mark = st === "reached" ? "✓" : st === "not reached" ? "✕" : i < at ? "✓" : i + 1;
+      const cls = `${i === at ? "is-cur" : ""} ${i === n && n !== at ? "is-view" : ""} ${st === "reached" ? "is-yes" : st === "not reached" ? "is-no" : ""}`;
+      const name = `Stretch ${i + 1}${st ? ", checkpoint " + st : ""}${i === at ? ", current" : ""}${i === n && n !== at ? ", on show" : ""}`;
+      return btn(ctx, mark, { a: "view-round", id: r.id }, `rj-dot ${cls}`, { aria: name, current: i === at, always: true });
     }).join("");
     // The run ended on a stretch the flow has moved on from: the judge still has to press End of run.
     const stuck = !ctx.design && ender && all.some((r) => M.controlValue(s, ender, r.id) === true);
     const tiles = cur.count != null ? `${cur.count} tile${cur.count === 1 ? "" : "s"}` : "";
     const where = M.isLastRound(b, cur) ? "from the last checkpoint" : `to checkpoint ${n + 1}`;
     const zone = cur.zone ? pill("holds the evacuation zone", "ok") : "";
-    return `<div class="rj-nav"><div class="rj-navrow"><h3 class="rj-gh">${esc(g.label)} ${n + 1} of ${all.length}${ctx.design ? " " + pill("Scoring", "accent") : ""}</h3><div class="rj-rounds" role="list" aria-label="Stretches">${dots}</div></div><div class="rj-note">${tiles ? `${tiles} ` : ""}${where} ${zone}</div>${stuck ? `<div class="rj-banner is-bad">The run ended in a stretch. Press End of run.</div>` : ""}</div>`;
+    return `<div class="rj-nav"><div class="rj-navrow"><h3 class="rj-gh">${esc(g.label)} ${n + 1} of ${all.length}${ctx.design ? " " + pill("Scoring", "accent") : ""}</h3><div class="rj-rounds" role="group" aria-label="Stretches">${dots}</div></div><div class="rj-note">${tiles ? `${tiles} ` : ""}${where} ${zone}</div>${stuck ? `<div class="rj-banner is-bad">The run ended in a stretch. Press End of run.</div>` : ""}</div>`;
   }
 
   // --- tile bodies --------------------------------------------------------------------------------
@@ -205,7 +208,7 @@
     const g = M.group(b, shownId);
     if (!g) return "";
     const repeat = F.repeatOf(b, g);
-    const r = repeat === "tile" ? (tile ? { id: tile, tile: true } : null) : M.round(b, s);
+    const r = repeat === "tile" ? (tile ? { id: tile, tile: true } : null) : M.viewRound(b, s);
     // A group of one block needs no heading of its own: the block's label says it. (A stretch group keeps its nav.)
     let head = g.members.length === 1 ? "" : `<h3 class="rj-gh">${esc(g.label)}</h3>`;
     if (repeat === "stretch") head = stretchNav(ctx, g);

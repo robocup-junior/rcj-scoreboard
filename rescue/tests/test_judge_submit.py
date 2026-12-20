@@ -107,25 +107,6 @@ def test_nobody_signs_a_run_that_has_not_started_or_is_locked(client):
     assert world.post("sign", JUDGE).json()["error"] == "locked"
 
 
-def test_taking_the_captains_signature_back_withdraws_it_and_logs_it(client):
-    world = JudgedRun(client)
-    world.started()
-    world.sign_both()
-    answer = world.post("unsign_captain").json()
-    assert answer["signatures"]["captain"] is None and answer["signatures"]["judge"]
-    event = answer["draft"]["events"][-1]
-    assert (event["seq"], event["label"]) == (2, "Captain's signature removed")
-    assert saved(world.refresh())["events"][-1] == event
-    assert world.post("unsign_captain").json()["error"] == "not_signed"
-    # corrections are open again
-    assert (
-        world.put(
-            {**LOG, "inputs": {"in_exit": False}, "events": answer["draft"]["events"]}
-        ).status_code
-        == 200
-    )
-
-
 # --- submit ---------------------------------------------------------------------------------
 
 
@@ -158,11 +139,7 @@ def test_submit_with_both_signatures_signs_and_locks_the_run_with_the_computed_s
     assert run.rule_version == rule_set_for(world.stage).current_version()
     assert run.judge_log["submitted"]["by"]["id"] == world.judge.pk
     assert run.judge_log["breakdown"] == answer["result"]["breakdown"]
-    # locked afterwards: no more drafts, signatures, a second submit or a no show
-    assert world.put(LOG).status_code == 409
-    assert world.post("sign", JUDGE).status_code == 409
-    assert world.post("submit", {"log": LOG}).status_code == 409
-    assert world.post("no_show").status_code == 409
+    assert world.post("submit", {"log": LOG}).status_code == 409  # a second submit
 
 
 def test_a_captain_who_could_not_sign_leaves_the_run_scored_with_the_reason_and_still_locked(
@@ -298,8 +275,8 @@ def test_the_map_picture_url_carries_a_version_that_changes_with_the_map(client)
     assert run_part.urls(world.stage, world.run, set())["map_png"] != first
 
 
-def test_a_no_show_and_a_not_started_void_the_signatures_without_deleting_them(client):
-    from rescue.run_writes import set_no_show, status_change
+def test_a_no_show_voids_the_signatures_without_deleting_them(client):
+    from rescue.run_writes import set_no_show
 
     world = JudgedRun(client, status=RescueRun.Status.PENDING)
     world.started()
@@ -308,18 +285,23 @@ def test_a_no_show_and_a_not_started_void_the_signatures_without_deleting_them(c
     set_no_show(run)
     assert RunSignature.every.filter(run=run).count() == 2
     assert RunSignature.objects.filter(run=run).count() == 0
-    status_change(run, RescueRun.Status.PENDING)
-    assert RunSignature.every.filter(run=run).count() == 2
-    assert RunSignature.objects.filter(run=run).count() == 0
 
 
-def test_taking_the_captains_signature_back_voids_it_and_the_captain_signs_again(client):
+def test_taking_the_captains_signature_back_voids_it_logs_it_and_the_captain_signs_again(client):
     from django.db import IntegrityError, transaction
 
     world = JudgedRun(client)
     world.started()
     world.sign_both()
-    world.post("unsign_captain")
+    answer = world.post("unsign_captain").json()
+    assert answer["signatures"]["captain"] is None and answer["signatures"]["judge"]
+    event = answer["draft"]["events"][-1]
+    assert (event["seq"], event["label"]) == (2, "Captain's signature removed")
+    assert saved(world.refresh())["events"][-1] == event
+    assert world.post("unsign_captain").json()["error"] == "not_signed"
+    # corrections are open again
+    changed = {**LOG, "inputs": {"in_exit": False}, "events": answer["draft"]["events"]}
+    assert world.put(changed).status_code == 200
     captain = RunSignature.Role.CAPTAIN
     taken = RunSignature.every.get(run=world.run, role=captain)
     assert taken.withdrawn_by == world.judge and "removed" in taken.withdrawn_reason

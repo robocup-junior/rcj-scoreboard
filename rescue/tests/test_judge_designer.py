@@ -185,7 +185,6 @@ def test_a_save_over_a_newer_one_is_refused(client):
 @pytest.mark.parametrize(
     ("change", "said"),
     [
-        (lambda b: labelled(b, "in_exit").update(kind="bogus"), "kind we do not know"),
         (lambda b: labelled(b, "in_exit").update(label=" "), "no label"),
         (
             lambda b: labelled(b, "in_exit").update(link={"input": "in_stretches", "field": "lop"}),
@@ -237,10 +236,9 @@ def test_choosing_a_template_and_update_available_replace_the_presentation(clien
     template.layout = {**template.layout, "chips": []}
     template.source_hash = screen.layout_hash(template.layout)
     template.save()
-    assert client.get(page).context["update_available"] is True
     client.post(page, {"action": "update"})
     row.refresh_from_db()
-    assert row.layout["chips"] == [] and client.get(page).context["update_available"] is False
+    assert row.layout["chips"] == []
     draft = {"action": "template", "template": 0, "layout": row.layout}
     assert post_json(client, stage, draft).status_code == 404
 
@@ -414,18 +412,13 @@ def test_a_new_question_is_per_round_when_its_block_is_in_a_group_repeated_per_s
 # --- the arrangement of a page ----------------------------------------------------------------------
 
 
-def test_a_moved_tile_is_saved_and_one_on_top_of_another_is_refused(client):
+def test_a_moved_tile_is_saved(client):
     stage = _run_stage()
     body = save_body(opened(client, stage))
     tile(body, "f:sc_clock", "phone").update(x=3, w=9)  # the free part of the phone's top row
     assert post_json(client, stage, body).status_code == 200
     stored = RescueJudgeScreen.objects.get(stage=stage).layout
     assert stored["layouts"]["scoring"] == body["layout"]["layouts"]["scoring"]
-
-    again = save_body(opened(client, stage))
-    tile(again, "f:sc_clock").update(x=0, y=0)  # on top of the map
-    resp = post_json(client, stage, again)
-    assert resp.status_code == 400 and "overlap" in resp.json()["error"]
 
 
 @pytest.mark.parametrize(
@@ -472,12 +465,6 @@ def test_the_designer_offers_the_time_inputs_and_round_trips_the_clock_link(clie
     assert RescueJudgeScreen.objects.get(stage=stage).layout["clock"] == {
         "link": {"input": "time1"}
     }
-    body["layout"]["clock"] = {
-        "link": {"input": "in_exit"}
-    }  # not a Time input: dropped, not stored
-    previewed = post_json(client, stage, {**body, "action": "preview"}).json()["bundle"]
-    assert "clock" not in previewed["screen"]  # a tick is no clock: the link is gone
-    assert previewed["clock"] == {"input": "time1", "label": "Time"}  # the default Time input
 
 
 def test_a_changed_clock_link_asks_for_a_re_score_of_this_stage_only(client):

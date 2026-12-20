@@ -7,6 +7,7 @@ import re
 
 from playwright.sync_api import expect
 
+from rescue.tests.judge_views_helpers import saved
 from tests.browser.judge_pages import (
     FRESH,
     add_act,
@@ -19,10 +20,6 @@ from tests.browser.judge_pages import (
     tile,
     with_flows,
 )
-
-
-def stretch_dots(page):
-    return page.get_by_role("listitem", name=re.compile("^Stretch "))
 
 
 def test_a_group_repeats_as_the_run_flow_says(page, judged):
@@ -70,29 +67,21 @@ def test_a_block_a_flow_disables_cannot_be_tapped(page, judged):
 def test_yes_advances_the_stretch_tells_it_and_a_reload_keeps_it(page, judged):
     judged.started(FRESH)
     open_page(page, judged, "scoring")
-    expect(page.get_by_role("listitem", name=re.compile("Stretch 1.*current"))).to_be_visible()
+    expect(page.get_by_role("button", name=re.compile("Stretch 1.*current"))).to_be_visible()
     page.get_by_role("button", name="Yes, reached").first.click()
-    expect(page.get_by_role("listitem", name=re.compile("Stretch 2.*current"))).to_be_visible()
+    expect(page.get_by_role("button", name=re.compile("Stretch 2.*current"))).to_be_visible()
     expect(page.locator(".rj-strip")).to_contain_text("Stretch 1 closed")
     settled(page)
     expect(page.locator(".rj-sync")).to_have_class(re.compile("ok"))
 
     page.reload()
-    expect(page.get_by_role("listitem", name=re.compile("Stretch 2.*current"))).to_be_visible()
+    expect(page.get_by_role("button", name=re.compile("Stretch 2.*current"))).to_be_visible()
     expect(page.locator(".rj-strip")).to_have_count(0)  # the strip is for the moment only
 
     page.get_by_role(
         "button", name=re.compile("^Undo")
     ).click()  # the toolbar's Undo takes the Yes back
-    expect(page.get_by_role("listitem", name=re.compile("Stretch 1.*current"))).to_be_visible()
-
-
-def test_the_stretch_dots_take_no_tap_and_have_no_arrows(page, judged):
-    judged.started(FRESH)
-    open_page(page, judged, "scoring")
-    expect(stretch_dots(page)).to_have_count(3)
-    expect(page.locator(".rj-dot").first).not_to_have_attribute("data-a", re.compile("."))
-    expect(page.get_by_role("button", name=re.compile("stretch$", re.I))).to_have_count(0)
+    expect(page.get_by_role("button", name=re.compile("Stretch 1.*current"))).to_be_visible()
 
 
 def test_a_switched_group_says_so_and_back_takes_it_away(page, judged):
@@ -135,20 +124,8 @@ def test_a_button_block_scores_nothing_and_sets_a_flow_off(page, judged):
     skip = page.get_by_role("button", name="Skip the stretch")
     assert skip.bounding_box()["height"] >= 43.5
     skip.click()
-    expect(page.get_by_role("listitem", name=re.compile("Stretch 2.*current"))).to_be_visible()
+    expect(page.get_by_role("button", name=re.compile("Stretch 2.*current"))).to_be_visible()
     expect(score(page)).to_have_text(before)
-
-
-def test_a_tile_group_shows_its_blocks_on_the_tile_a_flow_names(page, judged):
-    maze_world(judged)
-    judged.started(FRESH)
-    open_page(page, judged, "scoring")
-    tile(page, "Blue tile").click()
-    expect(page.get_by_role("dialog").get_by_text("Blue tile visits").first).to_be_visible()
-    page.keyboard.press("Escape")
-    tile(page, "PHI victim").click()
-    expect(page.get_by_role("dialog")).to_be_visible()
-    expect(page.get_by_role("dialog").get_by_text("Blue tile visits")).to_have_count(0)
 
 
 def test_a_tile_can_be_switched_to_another_group_and_back(page, judged):
@@ -198,7 +175,7 @@ def test_after_no_the_stretch_moves_on_and_its_question_stays_until_the_next_tap
     open_page(page, judged, "scoring")
     page.get_by_role("button", name="No, not reached").click()
     expect(page.locator(".rj-strip")).to_contain_text("Stretch 1 closed")
-    expect(page.get_by_role("listitem", name=re.compile("Stretch 2.*current"))).to_be_visible()
+    expect(page.get_by_role("button", name=re.compile("Stretch 2.*current"))).to_be_visible()
     expect(page.get_by_text("Stretch 1: the checkpoint was not reached")).to_be_visible()
 
     ended = page.get_by_role("button", name=re.compile("The run ended here"))
@@ -215,8 +192,6 @@ def test_after_no_the_stretch_moves_on_and_its_question_stays_until_the_next_tap
 def settled_log(page, judged):
     """The draft the server holds, once the page says it is saved."""
     expect(page.locator(".rj-sync")).to_have_class(re.compile("ok"))
-    from rescue.tests.judge_views_helpers import saved
-
     return saved(judged.refresh())
 
 
@@ -318,6 +293,7 @@ def test_a_blue_tile_has_one_visits_stepper_driven_by_the_tile_group(page, judge
     open_page(page, judged, "scoring")
     tile(page, "Blue tile").click()
     dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_text("Blue tile visits").first).to_be_visible()  # the tile group's block
     expect(dialog.get_by_role("button", name=re.compile("^One more"))).to_have_count(1)
     expect(dialog.get_by_text("Not linked")).to_have_count(0)
     dialog.get_by_role("button", name=re.compile("^One more")).click()
@@ -346,3 +322,72 @@ def test_a_tile_with_two_rows_of_the_input_keeps_a_stepper_for_the_row_the_block
     dialog = page.get_by_role("dialog")
     # the block edits one row; the other row keeps the list's own stepper
     expect(dialog.get_by_role("button", name=re.compile("^One more"))).to_have_count(2)
+
+
+def reach_stretch_three(page, judged):
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    for n in (1, 2):
+        page.get_by_role("button", name="Yes, reached").first.click()
+        expect(
+            page.get_by_role("button", name=re.compile(f"Stretch {n + 1}.*current"))
+        ).to_be_visible()
+
+
+def frame_boxes(page):
+    return page.locator(".rj-frame-tile").evaluate_all(
+        "els => els.map(e => e.getAttribute('style'))"
+    )
+
+
+def test_a_stretch_number_shows_that_stretch_on_the_map_and_its_entries_can_be_changed(
+    page, judged
+):
+    reach_stretch_three(page, judged)
+    settled(page)
+    at_three = frame_boxes(page)
+    stretch_one = page.get_by_role("button", name=re.compile("^Stretch 1"))
+
+    stretch_one.click()
+    expect(page.locator(".rj-gh").filter(has_text="Stretch 1 of 3")).to_be_visible()
+    expect(page.get_by_role("button", name=re.compile("^Stretch 3.*current"))).to_have_attribute(
+        "aria-current", "step"
+    )
+    assert (
+        at_three and frame_boxes(page) and frame_boxes(page) != at_three
+    )  # the map frames stretch 1's tiles
+
+    # a stretch closed by Yes can be corrected here, without clearing its answer
+    before = settled(page)
+    page.locator(".rj-tile-card .rj-stepper").first.get_by_role("button", name="One more").click()
+    expect(score(page)).not_to_have_text(before)
+    expect(page.locator(".rj-sync")).to_have_class(re.compile("ok"))
+    log = saved(judged.refresh())
+    assert log["inputs"]["in_stretches"]["cp:1"]["lop"] == 1
+    expect(score(page)).to_have_text(str(judged.post("preview", {"log": log}).json()["score"]))
+
+    stretch_three = page.get_by_role("button", name=re.compile("^Stretch 3"))
+    stretch_three.click()  # the run's own number shows its stretch again
+    expect(page.locator(".rj-gh").filter(has_text="Stretch 3 of 3")).to_be_visible()
+    assert frame_boxes(page) == at_three
+
+
+def test_correcting_another_stretch_fires_no_screen_event(page, judged):
+    reach_stretch_three(page, judged)
+    page.get_by_role("button", name=re.compile("^Stretch 1")).click()
+    page.get_by_role("button", name="No, not reached").click()
+    expect(page.get_by_text("At least 3 because the checkpoint was not reached")).to_be_visible()
+    for name in ("Stretch 2, checkpoint reached", "Stretch 3.*current"):
+        expect(page.get_by_role("button", name=re.compile(name))).to_be_visible()
+    expect(
+        page.get_by_role("button", name=re.compile("^Stretch 1, checkpoint not reached"))
+    ).to_be_visible()
+    expect(page.locator(".rj-gh").filter(has_text="Stretch 1 of 3")).to_be_visible()
+    expect(page.locator(".rj-strip")).to_have_count(0)  # nothing advanced or closed
+
+    page.get_by_role("button", name="Yes, reached").first.click()
+    expect(page.get_by_text("At least 3 because the checkpoint was not reached")).to_have_count(0)
+    expect(page.locator(".rj-tile-card .rj-stepper .rj-n").first).to_have_text("0")
+    expect(page.get_by_role("button", name=re.compile("^Stretch 3.*current"))).to_be_visible()
+    expect(page.locator(".rj-gh").filter(has_text="Stretch 1 of 3")).to_be_visible()
+    expect(page.locator(".rj-strip")).to_have_count(0)

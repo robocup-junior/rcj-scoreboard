@@ -50,8 +50,9 @@
     const disabled = (extra && extra.disabled) || (ctx.ro && !(extra && extra.always));
     const pressed = extra && extra.pressed != null ? ` aria-pressed="${extra.pressed}"` : "";
     const aria = extra && extra.aria ? ` aria-label="${esc(extra.aria)}"` : "";
+    const current = extra && extra.current ? ` aria-current="step"` : "";
     const title = extra && extra.title ? ` title="${esc(extra.title)}"` : "";
-    return `<button type="button" class="rj-btn ${cls || ""}"${dataAttrs(data)}${pressed}${aria}${title}${disabled ? " disabled" : ""}>${label}</button>`;
+    return `<button type="button" class="rj-btn ${cls || ""}"${dataAttrs(data)}${pressed}${aria}${current}${title}${disabled ? " disabled" : ""}>${label}</button>`;
   }
   const linkBtn = (ctx, label, href, cls) =>
     ctx.design || ctx.frame || !href ? `<span class="rj-btn ${cls || ""}" aria-hidden="true">${label}</span>` : `<a class="rj-btn ${cls || ""}" href="${esc(href)}">${label}</a>`;

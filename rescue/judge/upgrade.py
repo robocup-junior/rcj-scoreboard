@@ -15,11 +15,6 @@ once, feeding a ``show`` action of the group; ``last_round`` also needs "this is
 and the rules of the rule set's controls whose block sits in a group become that group's flow
 (``advance`` is a screen action, the others score actions). The rules are read from ``controls`` when
 the caller has the rule set's; a document that comes with flows keeps them.
-
-Version 3 flows made while the *is* node still had a choice hold ``op: "isnot"``. :func:`rescue.judge.screen.read`
-reads those through :func:`rescue.judge.flows.upgrade_is_not`: *is not X* becomes *is* the other value of a
-two-valued source (a question, the zone), and *is X* followed by a *not* node for a source with more values
-(a tile's kind). The version number stays 3; the next save stores the new form.
 """
 
 from __future__ import annotations

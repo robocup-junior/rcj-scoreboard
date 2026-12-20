@@ -172,4 +172,10 @@ def test_the_checks_card_sits_below_the_lists_and_an_input_no_block_reaches_open
 
 
 def box(locator):
-    return locator.bounding_box()
+    """The box of a card the page may be drawing again (the server's check answer redraws it)."""
+    for _ in range(20):
+        found = locator.bounding_box()
+        if found:
+            return found
+        locator.page.evaluate("() => new Promise(requestAnimationFrame)")
+    raise AssertionError(f"{locator} is not on screen")

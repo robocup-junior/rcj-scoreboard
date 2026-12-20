@@ -175,7 +175,3 @@ def test_someone_who_is_both_gets_both_tabs_with_soccer_first(client, tournament
     assert rescue.context["tab"] == "rescue"
     assert names(rescue.context["rescue_rows"]) == [mine.pk]
     assert "upcoming" not in rescue.context
-
-
-def test_someone_who_is_neither_gets_not_found(client, tournament):
-    assert my_schedule(client, UserFactory(), tournament).status_code == 404

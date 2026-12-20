@@ -129,6 +129,7 @@
 .rj-rounds { flex: 1; display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
 .rj-dot { width: 44px; min-width: 44px; padding: 0; border-radius: 50%; font-size: 18px; font-weight: 700; }
 .rj-dot.is-cur { border-color: var(--rj-fill); box-shadow: 0 0 0 2px var(--rj-fill); }
+.rj-dot.is-view { border-style: dashed; border-color: var(--ink); }
 .rj-tile-row { padding: 4px 0; border-top: 1px solid var(--line); }
 .rj-tile-row:first-of-type { border-top: 0; }
 

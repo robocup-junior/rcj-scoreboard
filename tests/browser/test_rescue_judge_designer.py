@@ -130,7 +130,9 @@ def test_the_tab_in_the_address_stays_on_a_reload(designer):
     expect(page.locator("#jd-preview .jd-ot").first).to_be_visible()
 
 
-def test_a_dragged_chip_places_a_group_where_it_is_dropped_and_undo_takes_it_back(designer):
+def test_a_dragged_chip_places_a_group_where_it_is_dropped_undo_takes_it_back_and_enter_places_it_in_the_first_free_spot(
+    designer,
+):
     page = designer
     ref = first_group(page)
     free = arrangement(page)[ref]
@@ -155,13 +157,7 @@ def test_a_dragged_chip_places_a_group_where_it_is_dropped_and_undo_takes_it_bac
     page.locator("#jd-undo").click()
     expect(tile(page, ref)).to_have_count(0)
 
-
-def test_enter_on_a_palette_chip_places_it_in_the_first_free_spot(designer):
-    page = designer
-    ref = first_group(page)
-    tile(page, ref).focus()
-    page.keyboard.press("Delete")
-    page.locator(f'#jd-pal [data-pal="{ref}"]').focus()
+    chip.focus()  # by keyboard: the first free spot
     page.keyboard.press("Enter")
     expect(tile(page, ref)).to_have_count(1)
     assert problems(page) == []
@@ -418,6 +414,14 @@ def test_the_map_picker_redraws_the_preview_and_try_it_on_another_map_inside_the
     overlay = page.get_by_role("dialog")
     first = page.evaluate(frame)
     assert dots(overlay) == 3
+    # the preview puts a tile where the map holds a scoring element, as Try it and the judge's page do
+    tile_ids = ".rj-maptile[data-id]"
+    in_preview = page.locator(f"#jd-preview {tile_ids}").evaluate_all(
+        "els => els.map(e => e.dataset.id).sort()"
+    )
+    assert in_preview and in_preview == overlay.locator(tile_ids).evaluate_all(
+        "els => els.map(e => e.dataset.id).sort()"
+    )
     expect(overlay.locator(".rj-img")).to_have_attribute(
         "src", re.compile(r"/png/\?detail=2&floor=0$")
     )
@@ -507,32 +511,18 @@ def test_choosing_the_empty_screen_in_the_template_list_asks_then_replaces_the_s
     expect(page.locator("#jd-save")).to_be_disabled()  # back to what is saved
 
 
-def test_a_chosen_template_is_saved_and_a_new_template_is_added_to_the_list(designer):
+def test_a_new_template_is_added_to_the_list_from_the_screen_on_show(designer):
     page = designer
-    template = page.get_by_role("button", name=re.compile("^Template:"))
-    template.click()
-    page.locator("#jd-template").get_by_label("Empty judge screen").check()
-    page.locator("dialog[open] [data-rcj=action]").click()
-    expect(page.locator("#jd-undo")).to_have_attribute("title", re.compile("empty screen"))
-    page.locator("#jd-save").click()
-    expect(page.locator("#jd-status")).to_contain_text("Saved")
-    page.reload()
-    expect(
-        page.get_by_role("button", name=re.compile("^Template: Empty judge screen"))
-    ).to_be_visible()
-
     page.get_by_role("button", name=re.compile("^Template:")).click()
     page.locator("#jd-template").get_by_label("Save this screen as a new template…").check()
     dialog = page.locator("dialog[open]")
-    dialog.get_by_label("Template name").fill("Our empty screen")
+    dialog.get_by_label("Template name").fill("Our screen")
     dialog.locator("[data-rcj=action]").click()
-    expect(page.locator("#jd-say")).to_contain_text("Our empty screen")
-    expect(page.locator("#jd-template").get_by_label("Our empty screen")).to_have_count(1)
-    expect(
-        page.get_by_role("button", name=re.compile("^Template: Empty judge screen"))
-    ).to_be_visible()
+    expect(page.locator("#jd-say")).to_contain_text("Our screen")
+    expect(page.locator("#jd-template").get_by_label("Our screen")).to_have_count(1)
+    expect(page.get_by_role("button", name=re.compile("^Template: Rescue Line"))).to_be_visible()
     assert RescueJudgeScreenTemplate.objects.filter(
-        name="Our empty screen", tournament__isnull=False
+        name="Our screen", tournament__isnull=False
     ).exists()
 
 

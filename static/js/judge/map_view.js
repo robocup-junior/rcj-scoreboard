@@ -64,7 +64,7 @@
     const pos = `left:${pct(r.l)};top:${pct(r.t)};width:${pct(r.w)};height:${pct(r.h)}`;
     const mark = sum.lone ? `<span class="rj-box" aria-hidden="true">${all ? "✓" : ""}</span>` : (badge(sum).length ? badge(sum) : ["+"]).map((p) => `<span class="rj-badge" aria-hidden="true">${ctx.esc(p)}</span>`).join("");
     const state = sum.lone ? ` aria-pressed="${all}"` : ` aria-haspopup="dialog" aria-expanded="${open}"`;
-    return `<button type="button" class="${cls}" style="${pos}" data-a="tile" data-id="${key}" aria-label="${ctx.esc(tileLabel(ctx, key, sum))}"${state}${ctx.ro ? " disabled" : ""}>${mark}</button>`;
+    return `<button type="button" class="${cls}" style="${pos}" data-a="tile" data-id="${key}" aria-label="${ctx.esc(tileLabel(ctx, key, sum))}"${state}${ctx.ro || ctx.design ? " disabled" : ""}>${mark}</button>`;
   }
 
   // --- the list of a tile ---------------------------------------------------------------------------
@@ -106,15 +106,15 @@
 
   // --- the design preview ---------------------------------------------------------------------------
 
-  // One sample tile per chip of the screen, on the tile its first row is on (or the next free one).
-  function designTiles(ctx, map, geo) {
+  // One sample tile per chip of the screen that has no row on the map (a chip the map does not hold, or one linked to
+  // nothing), on the next free tile; the chips with rows are drawn on their own tiles, as the judge's page does.
+  function designTiles(ctx, map, geo, taken) {
     const chips = ctx.b.screen.chips;
     const cols = map.width;
-    const used = new Set();
+    const used = new Set(taken.map((k) => k.split(",").slice(0, 2).join(",")));
     return chips.map((c, i) => {
-      const rows = (map.chips || {})[c.id] || [];
-      let [x, y] = rows.length ? tileOf(rows[0].tile) : [0, 0];
-      if (!rows.length) { x = (i * 2 + 1) % cols; y = Math.min(1 + 2 * Math.floor((i * 2 + 1) / cols), map.length - 1); }
+      if (((map.chips || {})[c.id] || []).length) return "";
+      let x = (i * 2 + 1) % cols, y = Math.min(1 + 2 * Math.floor((i * 2 + 1) / cols), map.length - 1);
       // the next free tile, row by row (a map with fewer tiles than chips ends the search: the samples overlap)
       for (let left = cols * map.length; used.has(`${x},${y}`) && left > 0; left--) {
         x += 1;
@@ -147,28 +147,34 @@
     const png = ctx.run.urls.map_png || map.png;
     const img = png ? `<img class="rj-img" src="${ctx.esc(png)}${png.includes("?") ? "&" : "?"}floor=${z}" alt="The map${(map.floors || 1) > 1 ? `, floor ${z + 1}` : ""}" draggable="false">` : lines;
     let layer, pop = "";
-    if (design) {
-      layer = `${img}${overlay}${designTiles(ctx, map, geo)}`;
-    } else {
-      const cur = M.round(b, s);
-      // A tile has a button when something is scored on it or a flow shows blocks on it (a blue tile's visits).
-      const flowed = Object.keys((map && map.tiles) || {}).filter((k) => J.Flow.tileGroups(b, s, k).length);
-      const keys = [...new Set([...M.chipRows(b).map((x) => x.row.tile), ...flowed])].filter((k) => tileOf(k)[2] === z);
-      layer = `${img}${overlay}${keys.map((k) => tileHtml(ctx, geo, map, k, cur)).join("")}`;
-      if (s.selected_row && tileOf(s.selected_row)[2] === z) pop = popup(ctx, s.selected_row);
-    }
+    const cur = M.viewRound(b, s);
+    // A tile has a button when something is scored on it or a flow shows blocks on it (a blue tile's visits). The
+    // design preview draws the same tiles where the map has them (its taps are off), then a sample for each chip the map lacks.
+    const flowed = Object.keys((map && map.tiles) || {}).filter((k) => J.Flow.tileGroups(b, s, k).length);
+    const keys = [...new Set([...M.chipRows(b).map((x) => x.row.tile), ...flowed])].filter((k) => tileOf(k)[2] === z);
+    layer = `${img}${overlay}${keys.map((k) => tileHtml(ctx, geo, map, k, cur)).join("")}${design ? designTiles(ctx, map, geo, keys) : ""}`;
+    if (!design && s.selected_row && tileOf(s.selected_row)[2] === z) pop = popup(ctx, s.selected_row);
     const legend = design ? "" : `<div class="rj-legend"><span>Tap a tile to score it. A tile with several things opens a list.</span>${b.league === "line" ? `<span class="rj-legend-frame">Orange frame: current stretch</span>` : ""}</div>`;
     return `${floorBar(ctx, map, z)}<div class="rj-mapwrap"><div class="rj-mapscroll" data-cols="${map.width}" data-tile="${geo.rect(map, 0, 0).w}"><div class="rj-map" style="aspect-ratio:${w}/${h};--ar:${(w / h).toFixed(4)}">${layer}</div></div>${pop}</div>${legend}`;
   }
 
   // --- after a draw -------------------------------------------------------------------------------
 
-  // A tile stays at least 44 px wide: the map scrolls sideways before it shrinks below that.
-  function fitMap(rootEl) {
+  // A tile stays at least 44 px wide: the map scrolls sideways before it shrinks below that. When the stretch on show
+  // changes, a map that scrolls pans to put its frame in the middle.
+  let framed = null;
+  function fitMap(rootEl, ctx) {
+    const on = (M.viewRound(ctx.b, ctx.s) || {}).id;
     rootEl.querySelectorAll(".rj-mapscroll").forEach((scroll) => {
       const frac = Number(scroll.dataset.tile) || 0.1;
       scroll.firstElementChild.style.minWidth = `${Math.ceil(44 / frac)}px`;
+      const frame = scroll.querySelector(".rj-frame-tile");
+      if (frame && on !== framed && scroll.scrollWidth > scroll.clientWidth) {
+        const f = frame.getBoundingClientRect(), r = scroll.getBoundingClientRect();
+        scroll.scrollLeft += f.left + f.width / 2 - (r.left + r.width / 2);
+      }
     });
+    framed = on;
   }
 
   // The open list sits under its tile (above it when there is no room), inside the map's box; on a
@@ -192,7 +198,7 @@
   const previous = J.afterRender;
   J.afterRender = (rootEl, ctx) => {
     if (previous) previous(rootEl, ctx);
-    fitMap(rootEl);
+    fitMap(rootEl, ctx);
     placePopup(rootEl, ctx);
   };
 

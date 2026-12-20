@@ -165,40 +165,6 @@ def _node(n: dict) -> dict:
     return out
 
 
-def upgrade_is_not(flows, group_ids):
-    """``flows`` (accepted by :func:`problem`) with every *is not* read as *is*, as stored flows made before the
-    node lost its choice have it (:func:`rescue.judge.screen.read` calls this). *Is not X* on a source with two
-    options is *is* the other option; on a source with more (a tile's kind) it stays *is X* with a *not* node
-    after it, so the flow does what it did. A copy; a flow of a group that is gone is left as it is."""
-    out = dict(flows)
-    for key in (RUN, *group_ids):
-        flow = flows.get(key)
-        if not flow or not any(n.get("op") == "isnot" for n in flow.get("nodes", [])):
-            continue
-        nodes = [dict(n) for n in flow["nodes"]]
-        links = [dict(link) for link in flow.get("links", [])]
-        for n in list(nodes):
-            if n["type"] != "cond" or n.pop("op", "is") != "isnot":
-                continue
-            wired = [link["from"] for link in links if link["to"] == n["id"]]
-            source = next((m for m in nodes if m["id"] in wired and m["type"] == "src"), None)
-            options = [
-                o[0] for o in SOURCES.get((source or {}).get("key"), {}).get("options") or YES_NO
-            ]
-            if len(options) == 2 and n.get("val") in options:
-                n["val"] = next(o for o in options if o != n["val"])
-                continue
-            taken = {m["id"] for m in nodes}
-            nid = next(f"{n['id']}_not{i}" for i in range(99) if f"{n['id']}_not{i}" not in taken)
-            for link in links:
-                if link["from"] == n["id"]:
-                    link["from"] = nid
-            nodes.append({"id": nid, "type": "not", "x": n.get("x", 0) + 120, "y": n.get("y", 0)})
-            links.append({"from": n["id"], "to": nid})
-        out[key] = {**flow, "nodes": nodes, "links": links}
-    return out
-
-
 def canonical(flows, group_ids) -> dict:
     """``flows`` with a flow for the Run flow and each of ``group_ids`` (in that order), each node
     holding only its fields; a flow of a group that is gone is dropped. Meant for flows

@@ -238,7 +238,9 @@ def test_a_wire_the_rules_refuse_is_not_made_and_says_why(designer):
     page = designer
     panel = flow_tab(page)
     add_node(panel, "Time left")
-    add_node(panel, "is")
+    with page.expect_response(PREVIEW) as preview:
+        add_node(panel, "is")
+    preview.value.finished()  # the answer redraws the tab: measure after it
     before = links(page)
     panel.locator(".fw-canvas").evaluate("e => { e.style.height = '900px'; }")
     source = node(panel, "Time left").locator(".rg-port-out .rg-dot")
@@ -363,7 +365,7 @@ def test_wiring_a_loop_to_a_new_group_grows_its_tile_so_the_preview_is_accepted(
     expect(page.locator("#jd-save")).to_have_text("Save judge screen")
 
 
-def test_a_score_action_offers_only_the_scopes_its_target_can_have(designer):
+def test_a_score_actions_pop_up_offers_only_its_scopes_and_refuses_a_decimal_number(designer):
     page = designer
     panel = flow_tab(page)
     pick_flow(panel, "Group · Stretch")
@@ -375,15 +377,6 @@ def test_a_score_action_offers_only_the_scopes_its_target_can_have(designer):
         "stretch"
     ]  # Lack of progress is a field of the stretch list
 
-
-def test_a_decimal_in_a_score_actions_number_is_refused_in_the_pop_up_and_a_whole_one_applied(
-    designer,
-):
-    page = designer
-    panel = flow_tab(page)
-    pick_flow(panel, "Group · Stretch")
-    add_node(panel, "Add N")
-    dialog = pop_up(page, panel, "Add 1")
     number = dialog.locator('[data-field="n"] input')
     number.fill("2.5")
     dialog.get_by_role("button", name="Apply").click()
@@ -398,7 +391,7 @@ def test_a_decimal_in_a_score_actions_number_is_refused_in_the_pop_up_and_a_whol
     assert preview.value.status == 200, preview.value.text()
 
 
-def test_a_new_score_action_gets_a_random_id_and_deleting_it_names_the_stages_it_is_shared_with(
+def test_a_new_score_action_gets_a_random_id_and_deleting_asks_only_when_other_stages_share_it(
     designer,
 ):
     page = designer
@@ -422,15 +415,11 @@ def test_a_new_score_action_gets_a_random_id_and_deleting_it_names_the_stages_it
     dialog.get_by_role("button", name="Delete the score action").click()
     assert api(page, "a.doc().flows.sc_stretch.nodes.length") == count - 1
 
-
-def test_deleting_a_node_nobody_shares_asks_nothing(designer):
-    page = designer
-    panel = flow_tab(page)
-    pick_flow(panel, "Group · Stretch")
-    add_node(panel, "Add N")
-    count = api(page, "a.doc().flows.sc_stretch.nodes.length")
+    with page.expect_response(PREVIEW) as again:
+        add_node(panel, "Add N")
+    again.value.finished()  # the answer brings the server's data back: no stage shares this node
     node(panel, "Add 1").first.locator(".rg-node-head").click()
-    page.keyboard.press("Delete")
+    page.keyboard.press("Delete")  # nobody shares it: nothing is asked
     assert api(page, "a.doc().flows.sc_stretch.nodes.length") == count - 1
 
 

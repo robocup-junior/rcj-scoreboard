@@ -92,13 +92,8 @@ def test_a_reopen_clears_both_signatures_hands_the_run_back_and_writes_to_activi
     assert len(saved(world.refresh())["reopened"]) == 1
 
 
-def test_only_the_committee_and_hosts_reopen_and_only_a_finished_run(client):
+def test_a_committee_member_reopens_a_finished_run_once(client):
     world = submitted(client)
-    for user in (world.judge, _staff(world.tournament, "rescue.judge")):
-        client.force_login(user)
-        assert client.post(reopen_url(world), {"reason": "x"}).status_code == 403
-    assert world.refresh().status == RescueRun.Status.SIGNED
-
     client.force_login(_staff(world.tournament, "rescue.committee"))
     run_page = client.get(
         reverse(

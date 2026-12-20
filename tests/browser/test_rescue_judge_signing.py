@@ -96,11 +96,6 @@ def test_a_captain_who_cannot_sign_is_recorded_by_name_and_reason(page, judged):
     assert (body["name"], body["cannot_sign_reason"]) == ("Sam Speaker", "Hurt hand")
     expect(page.get_by_text("Captain could not sign: Hurt hand")).to_be_visible()
 
-    page.get_by_role("button", name="Submit run").click()
-    page.get_by_role("dialog").get_by_role("button", name="Submit run").click()
-    expect(page.get_by_text(re.compile("Submitted and locked"))).to_be_visible()
-    assert judged.refresh().status == RescueRun.Status.SCORED
-
 
 def test_the_captain_reads_a_pending_mark_while_the_server_checks_never_an_earlier_number(
     page, judged

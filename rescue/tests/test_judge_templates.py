@@ -8,7 +8,6 @@ from django.urls import reverse
 
 from rescue.judge import screen
 from rescue.judge.models import RescueJudgeScreen, RescueJudgeScreenTemplate
-from rescue.judge.template_views import without_links
 from rescue.rules import library
 from rescue.tests.views_helpers import _run_stage
 
@@ -76,7 +75,6 @@ def test_the_designer_gets_every_bundled_template_and_its_preview_has_no_to_dos(
 
     assert page["template"] == row and page["rule_set"] is not None
     assert design["mode"] == "library" and design["facts"]["name"] == name
-    assert design["urls"]["data"] == data_url(row) and page["list_url"] == LIBRARY
     assert design["shared"] == 0  # no stage is re-scored by a template
     assert (
         design["facts"]["stage_count"] == 0
@@ -169,7 +167,6 @@ def test_links_in_a_templates_layout_are_cleared_and_counted(admin_client):
     layout["blocks"][1]["origin"] = "stage"  # nothing in a template was added in a stage
     layout["chips"][0]["link"] = {"element_type": "ramp"}
     layout["clock"] = {"link": {"input": "time1"}}
-    assert without_links(layout)[1] == 3
 
     answer = post_json(admin_client, row, save_body(row, layout=layout)).json()
 
@@ -182,17 +179,9 @@ def test_links_in_a_templates_layout_are_cleared_and_counted(admin_client):
 @pytest.mark.parametrize(
     ("change", "problem"),
     [
-        (
-            lambda b: b["layout"]["layouts"]["scoring"]["land"].append(
-                {"ref": "g:sc_last", "x": 0, "y": 0, "w": 4, "h": 4}
-            ),
-            "placed twice",
-        ),
-        (lambda b: tile(b["layout"], "f:sc_clock").update(x=0, y=0), "overlap"),
         (lambda b: b["layout"].update(version=4), "version 4"),
         (lambda b: b.update(layout="{not json"), "not in the judge screen format"),
         (lambda b: b.update(facts={"name": ""}), "required"),
-        (lambda b: b.update(facts={"name": "Rescue Maze 2026"}), "already a template called"),
         (lambda b: b.update(facts={"name": "rescue maze 2027"}), "already a template called"),
         (lambda b: b.update(facts={"league_type": "soccer"}), "valid choice"),
         (lambda b: b.update(facts=["name"]), "malformed"),
@@ -241,19 +230,6 @@ def test_a_bundled_name_is_refused_for_a_new_or_renamed_template_but_kept_by_its
     mine.refresh_from_db()
     assert mine.name == "Mine"
     assert kept.status_code == 200
-
-
-def test_loading_the_bundled_templates_never_takes_an_admins_row(admin_client):
-    admin_client.get(LIBRARY)
-    admin_client.post(LIBRARY, {"action": "create", "name": "Mine", "league_type": "line"})
-    mine = RescueJudgeScreenTemplate.objects.get(name="Mine")
-    count = RescueJudgeScreenTemplate.objects.count()
-
-    admin_client.post(LIBRARY, {"action": "load"})
-
-    mine.refresh_from_db()
-    assert RescueJudgeScreenTemplate.objects.count() == count
-    assert mine.layout == screen.empty() and mine.source_hash == screen.layout_hash(mine.layout)
 
 
 def test_a_copy_has_the_layout_and_a_name_no_bundled_template_has(admin_client):

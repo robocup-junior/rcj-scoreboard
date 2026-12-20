@@ -253,8 +253,6 @@ def read(data, controls: dict | None = None) -> dict:
     group_ids = [g["id"] for g in data.get("groups", [])]
     if found := flows.problem(data.get("flows"), group_ids):
         raise ScreenFormatError(found)
-    if data.get("flows"):
-        data = {**data, "flows": flows.upgrade_is_not(data["flows"], group_ids)}
     blocks, groups = data.get("blocks", []), data.get("groups", [])
     if isinstance(data.get("layouts"), dict):
         data = {**data, "layouts": layouts.repair_review(data["layouts"])}

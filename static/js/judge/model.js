@@ -38,6 +38,9 @@
     const all = rounds(b);
     return all.find((r) => r.id === s.round) || all[0] || null;
   };
+  // The stretch the panel and the map show: the one the judge opened from the stretch strip (`s.view`), else the one
+  // the run is on.
+  const viewRound = (b, s) => rounds(b).find((r) => r.id === s.view) || round(b, s);
   const isLastRound = (b, r) => {
     const all = rounds(b);
     return !all.length || (r && all[all.length - 1].id === r.id);
@@ -413,7 +416,10 @@
         const el = block(b, a.id);
         const cur = a.tile ? { id: a.tile, tile: true } : r(a.round);
         const change = el && el.kind !== "button" ? elementEdit(b, s, el, cur, a.op) : null;
-        if (!el || page !== "scoring") return { change };
+        // A stretch the judge went back to is corrected, not played: only the answer is logged (the score follows from
+        // it), and no flow moves the run, switches a group or closes a stretch for it.
+        const back = cur && !cur.tile && cur.id !== (round(b, s) || {}).id;
+        if (!el || page !== "scoring" || back) return { change };
         // The flows react to the answer in the same entry of the log (one Undo takes both).
         const c = J.Flow.cursor(b, s, a.tile ? { tile: a.tile } : { round: cur });
         const out = J.Flow.withReaction(b, s, change, el.id, el.kind === "button" ? { ...c, pressed: el.id } : c, `${el.label}: pressed`);
@@ -424,6 +430,9 @@
       case "ended": return { change: endedEdit(b, s, r(a.round), a.how) };
       case "floor": return { set: { floor: Number(a.id), selected_row: null } };
       case "select-tile": return { set: { selected_row: a.id || null } };
+      // A number of the stretch strip: look at (and correct) that stretch; the run's own stretch shows again by
+      // tapping its number.
+      case "view-round": return { set: { view: a.id === (round(b, s) || {}).id ? null : a.id, selected_row: null } };
       case "tile": {
         const sum = tileSummary(b, s, a.id);
         if (!sum.rows.length && !sum.extra) return null;
@@ -431,7 +440,7 @@
         const { chip, row } = sum.rows[0];
         const name = rowName(b, chip, row);
         const change = rowToggle(b, s, row, name);
-        const cur = round(b, s);
+        const cur = viewRound(b, s);
         const away = change && cur && row.round && row.round !== cur.id;
         const on = change && change.edits[0].to;
         return {
@@ -447,7 +456,7 @@
   const rowById = (b, id, chip) => ({ chip, row: b.map.chips[chip].find((x) => x.id === id) });
 
   J.Model = {
-    get, set, copy, rounds, round, isLastRound, input, label, control, controlRow,
+    get, set, copy, rounds, round, viewRound, isLastRound, input, label, control, controlRow,
     block, group, groupShown, arrangement, controlValue, controlEffect, resolveEntry, clearAnswer, closesLater, elementPath, elementValue, elementEdit, endedEdit, bounds,
     listChoice, countOf, optionLabel, roundNumber, rowFields, rowEntry, rowState, rowToggle, rowStep,
     chipRows, tileRows, tileSummary, chipLabel, rowName, correctedPaths, isRoundInput, tap,
