@@ -9,19 +9,7 @@ from . import _archive_guards
 from ._delete_actions import set_delete_actions
 
 
-def date_earlier_assignments(apps, schema_editor):
-    """An enquiry assigned before this migration counts as assigned now: its assignee took it on
-    before the timed release existed. So the release spares one already overdue and frees one at
-    a due time still to come. No page shows ``assigned_at``, so no change-log entry."""
-    Enquiry = apps.get_model("core", "Enquiry")
-    Enquiry.objects.filter(assignee__isnull=False, assigned_at__isnull=True).update(
-        assigned_at=timezone.now()
-    )
-
-
 def install_delete_actions(apps, editor):
-    # The previous release deletes users with its own collector, which does not know these
-    # columns: the database sets them to NULL for it (as in 0011_registration).
     set_delete_actions(
         apps,
         editor,
@@ -29,6 +17,16 @@ def install_delete_actions(apps, editor):
             "ApplicationDecision": ("skip_asked", "skipped_by"),
             "Enquiry": ("unassigned_from",),
         },
+    )
+
+
+def date_earlier_assignments(apps, schema_editor):
+    """An enquiry assigned before this migration counts as assigned now: its assignee took it on
+    before the timed release existed. So the release spares one already overdue and frees one at
+    a due time still to come. No page shows ``assigned_at``, so no change-log entry."""
+    Enquiry = apps.get_model("core", "Enquiry")
+    Enquiry.objects.filter(assignee__isnull=False, assigned_at__isnull=True).update(
+        assigned_at=timezone.now()
     )
 
 
