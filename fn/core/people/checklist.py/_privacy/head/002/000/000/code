@@ -1,0 +1,2 @@
+    if person.privacy_notice_id is None:
+        return State(TODO, "You have not confirmed it yet.", confirm)

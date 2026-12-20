@@ -1,0 +1,5 @@
+    has_details = (
+        Q(experience__isnull=False)
+        | Q(availability__isnull=False)
+        | Q(qualification_values__isnull=False)
+    )

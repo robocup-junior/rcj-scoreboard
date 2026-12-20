@@ -1,0 +1,2 @@
+            person.save(update_fields=list(BLANK))
+            person.experience.clear()

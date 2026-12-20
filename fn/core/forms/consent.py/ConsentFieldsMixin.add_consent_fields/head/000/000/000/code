@@ -1,0 +1,1 @@
+        self.notice = current_notice(tournament)

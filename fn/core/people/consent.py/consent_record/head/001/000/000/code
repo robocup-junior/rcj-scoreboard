@@ -1,0 +1,9 @@
+    return {
+        "asked": person.answered_at is not None
+        or confirmed is not None
+        or any(since for _label, since in boxes),
+        "notice": confirmed,
+        "notice_at": person.privacy_notice_at,
+        "newer": current is not None and not confirmed_current(person, current),
+        "boxes": boxes,
+    }

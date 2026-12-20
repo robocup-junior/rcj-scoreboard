@@ -1,0 +1,3 @@
+    confirmed = person.privacy_notice if person.privacy_notice_id else None
+    boxes = [(RETAIN_LABEL, person.retain_data_at), (OTHER_EVENTS_LABEL, person.other_events_at)]
+    current = current_notice(person.tournament) if confirmed else None

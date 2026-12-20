@@ -1,0 +1,2 @@
+                form = ConsentForm(request.POST, tournament=tournament, person=person)
+                refused = tournament.is_archived and form.withdraw_only()

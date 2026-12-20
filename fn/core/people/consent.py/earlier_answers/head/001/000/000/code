@@ -1,0 +1,2 @@
+    if last is None:
+        return {}

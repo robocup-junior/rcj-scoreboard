@@ -1,0 +1,1 @@
+if archive_changed: set purged, is_archived = archived

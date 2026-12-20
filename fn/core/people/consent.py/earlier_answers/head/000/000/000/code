@@ -1,0 +1,7 @@
+    last = (
+        user.person_records.exclude(tournament=tournament)
+        .filter(answered_at__isnull=False)
+        .only("retain_data_at", "other_events_at")
+        .order_by("-answered_at")
+        .first()
+    )

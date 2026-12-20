@@ -1,0 +1,1 @@
+    if confirmed_current(person, current_notice(tournament)):

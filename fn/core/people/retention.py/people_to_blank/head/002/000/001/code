@@ -1,0 +1,1 @@
+            has_details |= Q(**{f"{name}__isnull": False})

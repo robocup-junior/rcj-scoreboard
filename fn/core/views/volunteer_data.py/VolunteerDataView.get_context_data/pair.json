@@ -1,0 +1,40 @@
+{
+ "file": "core/views/volunteer_data.py",
+ "fn": "VolunteerDataView.get_context_data",
+ "rule3": "fn",
+ "status": "new",
+ "fallbacks": [],
+ "ruleMisses": [],
+ "added": [
+  39,
+  40,
+  41,
+  42,
+  43,
+  44,
+  45,
+  46,
+  47,
+  48,
+  49,
+  50,
+  51,
+  52,
+  53,
+  54,
+  55,
+  56,
+  57
+ ],
+ "deleted": [],
+ "hunks": [],
+ "h2b": {},
+ "p2b": {},
+ "aligned": [],
+ "stats": {
+  "calls": 5,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.063864
+ }
+}

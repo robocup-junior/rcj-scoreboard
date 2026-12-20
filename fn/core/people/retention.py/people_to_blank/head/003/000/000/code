@@ -1,0 +1,5 @@
+    return (
+        Person.objects.filter(has_details, tournament=tournament, retain_data_at__isnull=True)
+        .distinct()
+        .order_by("pk")
+    )

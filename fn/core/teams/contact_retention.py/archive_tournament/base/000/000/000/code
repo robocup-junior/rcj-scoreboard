@@ -1,0 +1,1 @@
+    tournament = lock_tournament(tournament_id, refuse_archived=refuse_archived)

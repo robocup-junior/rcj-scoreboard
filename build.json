@@ -1,0 +1,1621 @@
+{
+ "engine": "pseudo-v3",
+ "binary": "f7469947b0fc",
+ "model": "sonnet",
+ "prompts": "445b17582110",
+ "rule3": "fn",
+ "base": "8cd09c77a0228d6a1735725265f3e8061de209ff",
+ "head": "16a0ae8e2264e25e9e9b86732e49f5d04b95152f",
+ "pr": {
+  "host": "github.com",
+  "owner": "robocup-junior",
+  "repo": "rcj-scoreboard",
+  "number": 693,
+  "title": "feat: volunteer privacy notice and two opt-in boxes",
+  "body": "This adds a privacy notice and two opt-in boxes to the volunteer application: one box to retain the volunteer's data for later sign-ups, one to be told about other events. It also adds a page \"Your data\", where a volunteer sees and changes their answers, and a read-only card that shows the answers to staff. Archiving a tournament blanks the personal details of the volunteers who did not tick \"Retain my data\".\n\nThis is stacked on #691; the base branch is `feat/690-enquiries`. It builds [Shape 10](https://prehistoriq.com/robocup-junior/rcj-scoreboard/shapes/10).\n\n## Summary\n\n```diff\n Volunteer\n   Volunteer form, join-link forms\n+    Your data                      the privacy notice with a tick, and two boxes, both unticked\n   Your checklist\n+    Privacy notice                 step: To do until the shown notice is confirmed\n+  Your data                        confirm the notice, tick or withdraw a box, see what is recorded\n Staff\n   A person's page\n+    Privacy and consent            what the volunteer answered, read-only\n   Volunteer applications → Settings\n+    Privacy notice                 the tournament's own text; e-mail volunteers who confirmed an older text\n   Archive\n+    blanks volunteers without \"Retain my data\" and deletes unsent drafts; the page says how many first\n New tournament → Copy the setup of\n+    copies the earlier tournament's own notice text\n Site admin\n+  Django admin → Privacy notices   the site's text\n```\n\n### For a volunteer\n\n- The volunteer form and the join-link forms (the forms a person reaches through a tournament's join link) have a card \"Your data\". It shows the privacy notice with the tick \"I have read this privacy notice\", and two unticked boxes:\n  - \"Retain my data and my volunteering record for easier sign up in the future\"\n  - \"Notify me of other RoboCup and related events that are looking for volunteers\"\n- To send the form, a volunteer must tick the notice, unless they already confirmed the text the tournament shows now. This applies to someone who already has a record at the tournament too, whether they applied themselves or the organizers entered them with their e-mail address. A form sent without the tick comes back with \"Confirm that you have read the privacy notice.\" and nothing is saved. The page \"Your data\" offers the same tick without requiring it.\n- If the notice changed while the form was open, a form sent with the tick is refused with \"The privacy notice changed while you had this page open. Read it again and confirm it.\" The form comes back with the new text, so a recorded confirmation names the words the volunteer was shown. A tick posted without naming the text the page showed (a hidden field of the form) is refused the same way. This holds on the volunteer form, the join-link forms and the page \"Your data\". On \"Your data\" the refused post saves nothing, not even a box it withdrew, and the boxes come back as they were sent.\n- Next to the boxes the form says: \"Both are your choice, and you can change them until the tournament is archived; after that you can only withdraw them. Without \"Retain my data\", your personal details are blanked when the tournament is archived; your name and the roles you had stay in its records.\"\n- A volunteer's first form at a tournament starts with the two boxes as they last answered them at another tournament, a withdrawal included. They can change them before sending, and the answer is stored for this tournament only. A saved draft starts from its own boxes.\n- The page \"Your data\" shows the notice, the two boxes and what is recorded: which text of the notice the volunteer confirmed and when, and since when each box is ticked. The volunteer confirms the notice and ticks or withdraws a box there. The volunteer form and the checklist step link to the page. Anyone with a record at the tournament opens their own page, whether the tournament is private or archived and whether their application was rejected, and can withdraw a box there.\n- When the notice changed after the volunteer confirmed it, the page \"Your data\" and the checklist say so, and the volunteer can confirm the new text. Sending the volunteer form or a join-link form again needs a tick for the new text; nothing else requires it. The volunteer gets an e-mail about it only when an organizer sends one (see below).\n- The checklist has the step \"Privacy notice\". It is To do until the volunteer confirmed the notice the tournament shows now.\n- On an archived (read-only) tournament a volunteer can still withdraw a box. Ticking a box or confirming the notice there is refused with a message that the tournament \"is archived: you can withdraw a choice, but not make a new one or confirm the notice.\"\n\n### For staff\n\n- A person's page has the card \"Privacy and consent\". It shows what the volunteer answered and marks a newer notice text that they have not confirmed. Staff cannot change the answers.\n- For a volunteer whom the organizers entered or imported, or who applied before this change, the card and the volunteer's own page \"Your data\" say \"not asked\".\n- Volunteer applications → Settings has the card \"Privacy notice\", where organizers save the tournament's own text. A tournament without its own text shows the site's.\n- The same card says how many volunteers confirmed an older text of the notice and have an e-mail address, and has the button \"E-mail N volunteer(s)\". It queues one e-mail to each of them: the new saved text \"Privacy notice changed\", with the subject \"The privacy notice of \u003ctournament\u003e changed\" and a link to their page \"Your data\". Each volunteer gets it once per text, so a second press sends nothing to those already written to. The site never sends it on its own. On an archived tournament the archive lock rejects the button, as it rejects every other change there.\n- A tournament made with \"Copy the setup of\" starts with the earlier tournament's own notice text, saved as its own text, and the copy summary lists \"1 privacy notice\". Its organizers can change it, and its volunteers confirm the copy. Nobody is e-mailed. An earlier tournament that shows the site's text gives a copy that shows the site's text.\n- Archiving a tournament, on the Archive page or in the Django admin, blanks the personal details of every volunteer there who did not tick \"Retain my data\". This includes people the organizers entered or imported. It also deletes every application draft of the tournament that nobody sent. A draft with \"Retain my data\" ticked is deleted too, because a draft was never sent. Before archiving, the Archive page says how many volunteers it will blank and how many drafts it will delete, and the message afterwards says how many it blanked and deleted. In the Django admin, the help text of the archive checkbox says what archiving deletes, and a warning after saving gives the same counts. Unarchiving brings nothing back. Nobody is e-mailed.\n- A site admin saves the site's text in the Django admin. Until then the site shows a built-in text. A text the admin saves replaces it, even when a volunteer confirms the built-in text at the same moment. The admin counts a line break once, as the Settings page does, and refuses the text the site already shows. If a site admin saves a blank text and a tournament's own is blank too, the tournament shows no notice and asks for no tick, and the two boxes stay.\n- The notice is plain text. Pages show it with its line breaks and never as HTML.\n\n### Stored data\n\n- Five columns on the volunteer's `Person` row, which belongs to one tournament: the notice they confirmed, when, since when each box is ticked, and when they last changed their answers, a withdrawal included. The form at another tournament starts from the record changed last.\n- One new table, `PrivacyNotice`. Every saved text is a new row, and a saved row is never changed, so a volunteer's record names the words they read. The built-in text becomes a row, marked `built_in`, when a volunteer first confirms it. A text an admin saved always comes before that row.\n- Archiving blanks, for each volunteer without \"Retain my data\": the contact address, the id from an imported CSV, gender, age, country, English level, languages, T-shirt size, notes, preferences, the application note, the retraction reason, the wishes, the referee answers, their past tournaments, their availability and their custom qualifications. It keeps the name, the account link, the status and roles, the referee record and its matches, the decisions and comments, and the two answers. It also deletes the tournament's application drafts that nobody sent, whatever their boxes say. It runs under the tournament lock in the same transaction as the archive and the contact purge. The activity log records it with the actor and the operation `archive_purge`, and it records which fields changed, never their values. The code is in `core/people/retention.py`.\n- \"Notify me\" is only recorded. Nobody can list these people or write to them.\n- The e-mail about a changed notice is a row in the existing outbox, like every other volunteer e-mail. Its key names the volunteer and the notice text, which keeps a second e-mail about the same text from being queued.\n- The prefill reads the volunteer's records at other tournaments and copies nothing to them.\n- The answers are deleted with the application. The marker that a deleted application leaves (#590) keeps none of them.\n- A tournament's saved texts stay until the tournament is deleted. The site's texts are never deleted; the Django admin cannot delete or change one.\n\n### Changes to existing behaviour\n\n- A new applicant must tick \"I have read this privacy notice\" on the volunteer form and on every join-link form. This holds on every tournament as soon as this is deployed, with the built-in text.\n- The volunteer form and the join-link forms have the card \"Your data\".\n- A saved draft of the application keeps the two boxes. The tick is asked when the application is sent, so a draft does not keep it.\n- The checklist has one more step, so its count of steps grows by one.\n- A person's page has the card \"Privacy and consent\".\n- The volunteer form links to the page \"Your data\".\n- The saved e-mail texts have one more volunteer text, \"Privacy notice changed\".\n- \"Copy the setup of\" also copies the tournament's own notice text.\n- The activity log masks every field that archiving blanks. A volunteer's e-mail, T-shirt size, wishes, past tournaments and the times they can help are now masked like their gender and notes already were, and so is the e-mail on the marker of a deleted application. A past tournament or a time to help is logged as `[redacted]`, and an entry about when a person can help names the person alone. The before-and-after view of the activity page leaves the past tournaments out. Entries written before this change keep what they hold.\n\n### Differences from the shape and the plan\n\nAfter Shape 10, the mockups and the implementation plan were written, the repository owner made decisions that replace parts of them:\n\n- The shape's must-haves 1, 2 and 4 ask for consent per purpose, for deletion of what is not retained and for a deletion button. The owner decided on two boxes, on blanking at archive time instead of deletion, and on no button.\n- The mockups show five purpose boxes, \"deleted after 6 months\" and \"Delete all my data\", none of which is built.\n- The plan has a `PersonConsent` table. The answers are five columns on `Person`.\n\nTwo more differences are choices of this PR:\n\n- The default notice is a built-in text in the code, and no migration seeds it as a row. A seeded row does not survive the database flush between tests, and every volunteer form depends on the text.\n- The page \"Your data\" is the one page that takes a write on an archived tournament besides the archive switch: it sets `allow_when_archived` and takes the tournament lock with `refuse_archived=False`. On an archived tournament its form can only withdraw.\n\n### Left out\n\n- No list or export of the people who ticked \"Notify me\", and no mail to them.\n- No consent of a guardian (the owner decided against it), and no consent per purpose, for example for dietary needs.\n- Withdrawing \"Retain my data\" after the archive blanks nothing; the volunteer asks the organizers.\n- Team members are not asked.\n- The words of the two boxes have no versions; only the notice's saved texts do.\n\n### Decided by the owner\n\n- Volunteers who did not tick \"Retain my data\" are blanked when the tournament is archived, with no button and no e-mail. Match records stay.\n- The answers stay per tournament, and the form starts with the volunteer's last answers.\n- The draft notice stays. Two sentences of it changed because they became false. \"Nothing is deleted automatically.\" is gone, and \"How long it is kept\" now says that without \"Retain my data\" the personal details are blanked when the tournament is archived. \"You can change them later\" now says that the boxes can be changed until the tournament is archived and only withdrawn after that, because \"Your data\" on an archived tournament only takes a withdrawal. The other claims were checked against the code and stay: what is stored, who sees it, how long it is kept, and how to retract or ask for a correction or deletion.\n- A changed notice: organizers can send one e-mail to the volunteers who confirmed an older text. Nobody is blocked apart from the tick in the next point.\n- Everyone who sends the volunteer form or a join-link form must tick the notice, unless they already confirmed the text the tournament shows now. This holds however the form finds their record: by their account, or by their e-mail address when the organizers entered them. The page \"Your data\" does not require the tick.\n- \"Copy the setup of\" copies the tournament's own notice text.\n- Kept as today: a site keeps the built-in words it first saved until a site admin saves new ones; site admins write the site's text in the Django admin and organizers their tournament's own; volunteers whom the organizers entered or imported are asked when they open their checklist or \"Your data\", or send a form; staff without a volunteer record get no link to \"Your data\".\n- No guardian step for minors. The age limit of 10 to 120 is `MinValueValidator(10), MaxValueValidator(120)` on `Person.age` (`core/people/models.py`), added on `main` before this PR.\n- The \"Notify me\" box keeps the word \"events\"; the glossary test allows it there.\n- Who may list or write to the people who ticked \"Notify me\" is left to a follow-up issue.\n\n## Evidence\n\n- **Before:** `feat/690-enquiries` asks for no privacy notice and stores no answer, and the tests below are new. With 15 of this branch's changed test files copied onto it (6f724c4e7), those files end on the test box with `4 failed, 89 passed, 1 skipped, 56 errors`. The 56 errors are imports of what this PR adds (`PrivacyNotice`, `core.people.consent`, `core.people.retention`, `Purpose.NOTICE_CHANGED`). In the 4 failures the access-gate pin misses the three new routes, a volunteer's past tournaments are logged as `RoboCup City 0 (2019)` instead of `[redacted]`, and the two copy tests of the notice text fail.\n  **After:** on 2c54c819a the same 15 files end with `319 passed, 1 skipped`, and `tests/browser/test_people.py` and `tests/browser/test_volunteer_application.py` end with `21 passed`. The full suite on the test box ended with `10638 passed, 57 skipped` on SQLite and `10691 passed, 4 skipped` on PostgreSQL, and `makemigrations --check` found no changes. In a browser on a seeded database, a host archived a tournament on the Archive page, and the message counted 4 volunteers and 2 drafts. Afterwards the 4 volunteers without \"Retain my data\" had no e-mail, country or age, the one who ticked it kept all three, and no draft was left.\n\nThe tests cover:\n\n- A new applicant cannot send the volunteer form or a join-link form without the tick. With it, the notice and the time are stored.\n- A tick sent from a page that showed an older text is refused, and the page that comes back shows the new text and takes the tick. A tick sent without naming the text shown is refused and saves nothing.\n- Both boxes are unticked by default. Ticking one stores its time. Sending the form again keeps a ticked box and its time, and withdrawing empties it.\n- An earlier applicant sends the volunteer form without the tick, and someone the organizers entered, found by e-mail, sends the volunteer form or a join-link form without it. Each form comes back with \"Confirm that you have read the privacy notice.\" and nothing is saved. With the tick the form goes through and the notice is stored.\n- A changed notice is offered on the page \"Your data\". Saving without the tick confirms nothing, and with the tick the new text is recorded.\n- On an archived tournament a post that ticks a box and confirms the notice stores nothing, and a post that withdraws a box is stored.\n- The checklist step: To do before the application, Done after the confirmation, To do again after the text changed. A tournament without any notice (the site's text and its own are both blank) has no such step.\n- The staff's card for a volunteer with and without answers, and with a newer text.\n- The tournament's own text, the site's text and the built-in one: which is shown, and that saving the same text again adds no row. When an admin saves the site's text while a volunteer confirms the built-in one, the admin's text stays the site's notice (`core/tests/test_consent.py`).\n- A saved text is measured as it is stored: 5,000 lines sent with the browser's two-character line breaks are saved as 9,999 characters, within the limit of 10,000. The Django admin measures the site's text the same way, and refuses the same text a second time without adding a row.\n- A tournament whose own notice a volunteer confirmed can still be deleted.\n- The access-gate pin (`tests/test_urls.py`) and the archive lock (`core/tests/test_archive_lock.py`) cover the routes `tournament:volunteer_data` and `tournament:applications_notice`.\n- Archiving on the Archive page and in the Django admin blanks a referee of a match who did not tick \"Retain my data\" and keeps their name and match; a volunteer who ticked it keeps every detail; the log entry names the archiving host; unarchiving brings nothing back (`core/tests/test_consent_retention.py`).\n- The volunteer form and the join-link form start with the latest earlier answers; the answer sent is stored for the new tournament only, and the earlier record keeps its own. Withdrawing \"Retain my data\" on an older record makes that record the latest, so the next form starts unticked.\n- A rejected applicant of a private tournament opens their own \"Your data\" and withdraws a box, before and after the archive (`core/tests/test_consent_pages.py`).\n- Archiving in the Django admin warns with the number of volunteers blanked and drafts deleted, and the archive checkbox explains what archiving deletes. A field added to the list of blanked fields is also used to find who still has details to blank (`core/tests/test_consent_retention.py`).\n- The e-mail about a changed notice: saving a new text queues nothing; the settings page counts only the volunteer who confirmed the older text and has an address; pressing twice queues one e-mail, with the subject above and a link to their \"Your data\"; saving the same words again needs no e-mail (`core/tests/test_consent_notice_mail.py`). The access-gate pin and the archive lock cover its route, `tournament:applications_notice_mail`.\n- \"Copy the setup of\" copies the latest own text as the new tournament's own, and a tournament on the site's text gives a copy without its own (`core/tests/test_setup_copy.py`).\n- A post to \"Your data\" from a page that showed an older text comes back with the error, the new text and the boxes as sent. It saves nothing, not even a withdrawn box, and the next post with the new text saves (`core/tests/test_consent_pages.py`).\n- Archiving on the Archive page and in the Django admin also deletes the tournament's unsent drafts, one with \"Retain my data\" ticked too, and keeps another tournament's; the Archive page and the message count them. The log entries of an archive hold none of the blanked values: the e-mail, T-shirt size, wishes, past tournaments and times are masked, and an entry about when a volunteer can help is named by the volunteer (`core/tests/test_consent_retention.py`). A volunteer's past tournaments are logged as `[redacted]` and left out of the before-and-after view (`core/tests/test_activity_record_state.py`).\n\nThe seven new tests of 2c54c819a (the tick without the token, the admin's notice text, the blanked-fields filter, the withdrawal as the latest answer, the admin's archive warning and help text, and the rejected applicant's \"Your data\" before and after the archive) failed on the previous head, 204282000. Tests that ticked the notice without the token now send it. The review that led to these fixes was answered by the same author, so it is not independent.\n\nOn c2ca3fed8, CI's push run [49599720026](https://github.com/robocup-junior/rcj-scoreboard/actions/runs/49599720026) had passed lint and the browser paths check; its tests were still queued when this was written. On the test box, the full suite on c2ca3fed8 ended with `10610 passed, 57 skipped` on SQLite and `10663 passed, 4 skipped` on PostgreSQL, and `makemigrations --check` found no changes. A time to help is now named by its person alone, so `soccer/tests/test_referee_models.py` no longer checks that the name shows the times in the tournament's time zone; `core/tests/test_consent_retention.py` checks the log entries instead. Locally on 84d8f5000, `core/tests/test_consent_retention.py`, `core/tests/test_consent_pages.py`, `core/tests/test_activity_record_state.py` and `core/tests/test_team_contact_messaging.py` end with `75 passed`, and the consent form, archive, audit registration, audit scope, application delete and activity page tests with `219 passed, 1 skipped`. On c9da9d1df, the consent, notice e-mail, retention, copy, audit, join and volunteer form tests end with `226 passed, 1 skipped`, and the new test of the built-in text fails when the site's notice is again the row with the highest id. No browser test opens the Archive page, so none ran for its changed template.\n\nOn 49c1ca3e3, CI's push run [49537554380](https://github.com/robocup-junior/rcj-scoreboard/actions/runs/49537554380) ends with `10661 passed, 4 skipped` and the browser smoke with `335 passed`. Locally, the consent, copy, mail-text, draft-reminder and access-gate tests ended with `90 passed, 1 skipped`; the route inventory and the archive-lock tests of the two notice routes with `6 passed`; the browser tests of the settings and volunteer pages in `tests/browser/test_people.py` with `3 passed`.\n\nOn 85bf714a4, CI's push run [49435425388](https://github.com/robocup-junior/rcj-scoreboard/actions/runs/49435425388) ends with `10652 passed, 4 skipped` and the browser smoke with `335 passed`. `core/tests/test_archive.py` now counts only the tournament's own log entry for the archive toggle, because archiving also logs the volunteers it blanks. Locally, `core/tests/test_consent_retention.py` ends with `5 passed`; the consent, archive-lock, contact-purge, admin, join and volunteer form tests around it passed with `343 passed, 13 skipped`; the sweep tests of the archive, volunteer form, join and \"Your data\" routes in `core/tests/test_archive_lock.py` ended with `16 passed`.\n\nOn c5d06584c, before the archive blanking and the prefill, `uv run pytest -n auto --dist loadgroup -q` ended with `2 failed, 10593 passed, 56 skipped in 277.90s (0:04:37)`. One failure is `tests/test_ledger_coverage.py::test_real_checklists_are_covered_and_frozen`, which also fails on `main`. The other, `core/tests/test_activity_record_state.py::test_csv_has_before_and_after`, checks the history of a match, which this PR does not change. It passes when its file runs alone (`19 passed`).\n\nOn the same commit the sweep (`uv run pytest -m sweep -n auto --dist loadgroup -q`) ended with `76 failed, 940 passed, 1 xfailed in 668.38s (0:11:08)`. On `feat/690-enquiries` it ends with `76 failed, 937 passed, 1 xfailed`, and the same 76 tests fail. Inside one of them this PR adds lines:\n\n- `test_every_screen_a_role_may_open_is_linked_for_that_role` names `tournament:volunteer_data` for the same 22 callers it names for `tournament:volunteer_checklist` and `tournament:volunteer_ask` on the base. The volunteer form links the three pages side by side.\n\nThe browser tests that send the volunteer form or a join-link form now tick the notice first. `uv run pytest -o addopts=\"\" tests/browser/test_people.py tests/browser/test_volunteer_application.py` ended with `21 passed in 110.14s (0:01:50)` after that change. The other browser files that open these pages (`test_referees.py`, `test_sidebar_roles.py`, `test_copy_link.py`, `test_setup_wizard.py`) passed in the run before that change.\n\n## Merge Danger\n\n**Door:** two-way for the code, one-way for what an archive blanks or deletes\n\nMigration `0008_volunteer_consent` adds one table and five columns that may be empty, and changes no existing row. Reverting it deletes the answers stored by then. Personal details blanked and drafts deleted by archiving a tournament cannot be restored from the site; only a database backup has them.\n\n**Blast Radius:** moderate\n\n- As soon as this is deployed, every new volunteer application on every tournament needs the tick. Until a site admin or the organizers save a text, the notice is the built-in one, whose draft words the owner chose to keep.\n- Existing volunteers are not blocked. Their checklist shows one more open step.\n- Every volunteer of an existing tournament has an empty \"Retain my data\", so archiving any tournament after this is deployed blanks all of its volunteers who have not ticked it since, and deletes all of its unsent application drafts. The Archive page says how many before the host confirms.\n- From the deployment on, the activity log masks a volunteer's e-mail, T-shirt size, wishes, past tournaments and the times they can help. An organizer who looked them up in the log sees only that they changed.\n- Nothing sends an e-mail on its own. The one new e-mail goes out only when an organizer presses \"E-mail N volunteer(s)\", and only to volunteers who confirmed an older text.\n- The migration also adds the choice \"Privacy notice changed\" to the purposes of saved e-mail texts. Only the list of choices changes; no row and no column does.\n\nCloses #692\nRefs #611\n\n\n\n\n",
+  "url": "https://github.com/robocup-junior/rcj-scoreboard/pull/693",
+  "state": "open"
+ },
+ "functions": [
+  {
+   "name": "record_answers",
+   "file": "core/people/consent.py",
+   "status": "new",
+   "changed": 28
+  },
+  {
+   "name": "VolunteerDataView.post",
+   "file": "core/views/volunteer_data.py",
+   "status": "new",
+   "changed": 28
+  },
+  {
+   "name": "mail_notice_change",
+   "file": "core/people/notice_mail.py",
+   "status": "new",
+   "changed": 22
+  },
+  {
+   "name": "notice_mail_recipients",
+   "file": "core/people/notice_mail.py",
+   "status": "new",
+   "changed": 20
+  },
+  {
+   "name": "ConsentFieldsMixin.add_consent_fields",
+   "file": "core/forms/consent.py",
+   "status": "new",
+   "changed": 19
+  },
+  {
+   "name": "VolunteerDataView.get_context_data",
+   "file": "core/views/volunteer_data.py",
+   "status": "new",
+   "changed": 19
+  },
+  {
+   "name": "earlier_answers",
+   "file": "core/people/consent.py",
+   "status": "new",
+   "changed": 18
+  },
+  {
+   "name": "people_to_blank",
+   "file": "core/people/retention.py",
+   "status": "new",
+   "changed": 18
+  },
+  {
+   "name": "consent_record",
+   "file": "core/people/consent.py",
+   "status": "new",
+   "changed": 17
+  },
+  {
+   "name": "blank_unretained_people",
+   "file": "core/people/retention.py",
+   "status": "new",
+   "changed": 15
+  },
+  {
+   "name": "Purged.summary",
+   "file": "core/teams/contact_retention.py",
+   "status": "new",
+   "changed": 15
+  },
+  {
+   "name": "volunteer_mail",
+   "file": "core/mail/volunteer_texts.py",
+   "status": "changed",
+   "changed": 14
+  },
+  {
+   "name": "archive_tournament",
+   "file": "core/teams/contact_retention.py",
+   "status": "changed",
+   "changed": 13
+  },
+  {
+   "name": "VolunteerFormView.get_initial",
+   "file": "core/views/volunteer_form.py",
+   "status": "changed",
+   "changed": 13
+  },
+  {
+   "name": "_privacy",
+   "file": "core/people/checklist.py",
+   "status": "new",
+   "changed": 12
+  }
+ ],
+ "skipped": [
+  {
+   "name": "TestLater.test_someone_an_organizer_entered_must_tick_to_send_the_form",
+   "file": "core/tests/test_consent.py",
+   "status": "new",
+   "changed": 34,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_availability_str_is_in_tournament_time_zone",
+   "file": "soccer/tests/test_referee_models.py",
+   "status": "deleted",
+   "changed": 29,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_archiving_blanks_who_did_not_tick_retain_and_keeps_who_did",
+   "file": "core/tests/test_consent_retention.py",
+   "status": "new",
+   "changed": 27,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_log_says_what_changed_but_never_the_values",
+   "file": "core/tests/test_consent_retention.py",
+   "status": "new",
+   "changed": 27,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_only_volunteers_on_an_older_text_get_it_once_and_only_when_sent",
+   "file": "core/tests/test_consent_notice_mail.py",
+   "status": "new",
+   "changed": 26,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_archiving_in_the_django_admin_blanks_too_and_says_so",
+   "file": "core/tests/test_consent_retention.py",
+   "status": "new",
+   "changed": 26,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestYourData.test_a_changed_notice_is_offered_and_confirming_it_is_recorded",
+   "file": "core/tests/test_consent_pages.py",
+   "status": "new",
+   "changed": 23,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestYourData.test_an_archived_tournament_takes_a_withdrawal_and_nothing_new",
+   "file": "core/tests/test_consent_pages.py",
+   "status": "new",
+   "changed": 21,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestYourData.test_a_notice_changed_while_the_page_was_open_comes_back_with_nothing_saved",
+   "file": "core/tests/test_consent_pages.py",
+   "status": "new",
+   "changed": 19,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestYourData.test_withdrawing_a_box_empties_it_and_leaves_the_other",
+   "file": "core/tests/test_consent_pages.py",
+   "status": "new",
+   "changed": 19,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestApplying.test_a_join_link_asks_for_the_same_confirmation",
+   "file": "core/tests/test_consent.py",
+   "status": "new",
+   "changed": 17,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_privacy_step_follows_the_confirmation",
+   "file": "core/tests/test_consent_pages.py",
+   "status": "new",
+   "changed": 17,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_assert_blanked",
+   "file": "core/tests/test_consent_retention.py",
+   "status": "new",
+   "changed": 17,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestApplying.test_a_draft_keeps_the_boxes_but_not_the_confirmation",
+   "file": "core/tests/test_consent.py",
+   "status": "new",
+   "changed": 16,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestLater.test_sending_again_keeps_a_ticked_box_and_its_time_and_can_withdraw_it",
+   "file": "core/tests/test_consent.py",
+   "status": "new",
+   "changed": 16,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestLater.test_a_confirmed_notice_is_not_asked_again_until_its_text_changes",
+   "file": "core/tests/test_consent.py",
+   "status": "new",
+   "changed": 16,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_volunteer_with_everything",
+   "file": "core/tests/test_consent_retention.py",
+   "status": "new",
+   "changed": 16,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_staff_see_what_a_volunteer_answered",
+   "file": "core/tests/test_consent_pages.py",
+   "status": "new",
+   "changed": 15,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_volunteers_past_tournaments_are_masked",
+   "file": "core/tests/test_activity_record_state.py",
+   "status": "new",
+   "changed": 14,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestLater.test_an_earlier_applicant_who_has_not_confirmed_must_tick_to_send_again",
+   "file": "core/tests/test_consent.py",
+   "status": "new",
+   "changed": 14,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_many_to_many_membership_of_an_older_entry_and_a_volunteer",
+   "file": "core/tests/test_activity_record_state.py",
+   "status": "deleted",
+   "changed": 13,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestNoticeText.test_the_tournaments_own_text_replaces_the_sites_and_a_blank_one_restores_it",
+   "file": "core/tests/test_consent.py",
+   "status": "new",
+   "changed": 13,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestNoticeText.test_two_admins_saving_the_same_text_at_once_keep_one_row",
+   "file": "core/tests/test_consent.py",
+   "status": "new",
+   "changed": 13,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestNoticeText.test_clearing_both_boxes_without_a_notice_supersedes_an_earlier_opt_in",
+   "file": "core/tests/test_consent.py",
+   "status": "new",
+   "changed": 13,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestYourData.test_an_earlier_applicant_was_not_asked_and_can_confirm_the_notice",
+   "file": "core/tests/test_consent_pages.py",
+   "status": "new",
+   "changed": 13,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_rejected_applicant_of_a_private_tournament_can_withdraw_a_box",
+   "file": "core/tests/test_consent_pages.py",
+   "status": "new",
+   "changed": 12,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_an_approved_persons_yes_no_value_is_shown_ticked_and_kept",
+   "file": "core/tests/test_role_rules.py",
+   "status": "changed",
+   "changed": 12,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestApplying.test_a_tick_from_a_page_that_showed_other_words_is_refused",
+   "file": "core/tests/test_consent.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestApplying.test_both_boxes_start_unticked_and_each_is_stored_with_its_time",
+   "file": "core/tests/test_consent.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestYourData.test_disabled_boxes_are_not_answers",
+   "file": "core/tests/test_consent_pages.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestEarlierAnswers.test_the_join_form_starts_from_them_and_the_answer_stays_with_its_tournament",
+   "file": "core/tests/test_consent_retention.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestApplying.test_an_application_is_refused_until_the_notice_is_confirmed",
+   "file": "core/tests/test_consent.py",
+   "status": "new",
+   "changed": 10,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestSavingADraft.test_sending_the_application_deletes_the_draft_and_says_it_arrived",
+   "file": "core/tests/test_draft_reminder.py",
+   "status": "changed",
+   "changed": 10,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_own_privacy_notice_is_copied_as_the_new_tournaments_own_text",
+   "file": "core/tests/test_setup_copy.py",
+   "status": "new",
+   "changed": 10,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestNoticeText.test_the_built_in_text_kept_after_an_admins_text_does_not_replace_it",
+   "file": "core/tests/test_consent.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestEarlierAnswers._answered",
+   "file": "core/tests/test_consent_retention.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_switching_t_shirts_off_takes_the_size_off_the_volunteer_form",
+   "file": "core/tests/test_application_groups.py",
+   "status": "changed",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestNoticeText.test_the_admin_measures_and_compares_the_sites_text_as_it_is_stored",
+   "file": "core/tests/test_consent.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_withdrawn_box_loses_its_time_and_a_ticked_one_gets_one",
+   "file": "core/tests/test_consent.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_field_added_to_the_blanked_ones_is_looked_for_too",
+   "file": "core/tests/test_consent_retention.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestEarlierAnswers.test_the_volunteer_form_starts_from_the_latest_answers",
+   "file": "core/tests/test_consent_retention.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_following_rendered_join_form_preserves_discipline_through_approval",
+   "file": "core/tests/test_join_link_discipline_boundary.py",
+   "status": "changed",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_apply",
+   "file": "core/tests/test_person_availability.py",
+   "status": "changed",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_post",
+   "file": "core/tests/test_referee_card.py",
+   "status": "changed",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_an_auto_approve_link_giving_the_reviewer_role_asks_the_numbers",
+   "file": "documents/tests/test_review_offers.py",
+   "status": "changed",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "approve",
+   "file": "core/tests/test_applications.py",
+   "status": "changed",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_no_roles_link_sends_a_request_even_with_auto_approve",
+   "file": "core/tests/test_default_join_links.py",
+   "status": "changed",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_former_referee_who_offers_again_waits_on_the_approved_tab",
+   "file": "core/tests/test_applications.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_an_approved_nonreferee_can_request_after_volunteer_membership_removal",
+   "file": "core/tests/test_applications.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestApplying.test_a_tick_without_the_token_of_the_shown_words_is_refused",
+   "file": "core/tests/test_consent.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestNoticeText.test_a_line_break_counts_once_as_the_browser_counts_it",
+   "file": "core/tests/test_consent.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_same_words_saved_again_need_no_mail",
+   "file": "core/tests/test_consent_notice_mail.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestEarlierAnswers.test_a_withdrawal_is_the_latest_answer",
+   "file": "core/tests/test_consent_retention.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_an_approved_volunteer_gets_the_right_mail_status_and_no_second_request",
+   "file": "core/tests/test_applications.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestNoticeText.test_the_sites_saved_text_replaces_the_built_in_one",
+   "file": "core/tests/test_consent.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_tournament_whose_notice_was_confirmed_can_be_deleted",
+   "file": "core/tests/test_consent.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_confirmed",
+   "file": "core/tests/test_consent_pages.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_draft",
+   "file": "core/tests/test_consent_retention.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestEarlierAnswers.test_someone_who_never_answered_starts_unticked",
+   "file": "core/tests/test_consent_retention.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestJoinCodes.test_only_the_slot_manager_tournament_is_inert",
+   "file": "core/tests/test_join_links_slot_manager.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_page_is_one_form_in_order_with_its_buttons_at_the_end",
+   "file": "core/tests/test_person_updates.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "sent",
+   "file": "core/tests/volunteer_form_helpers.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestArchiveAuditLog.test_only_settings_holders_toggle",
+   "file": "core/tests/test_archive.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestNoticeText.test_saving_the_same_text_again_adds_no_version",
+   "file": "core/tests/test_consent.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_confirmed",
+   "file": "core/tests/test_consent_notice_mail.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_tournament_without_a_notice_has_no_privacy_step",
+   "file": "core/tests/test_consent_pages.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestJoinPage.test_join_creates_referee_eligibility_membership_and_toasts",
+   "file": "core/tests/test_join_views.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestJoinThroughALink.test_a_second_request_while_pending_is_not_made",
+   "file": "core/tests/test_join_views.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_source_on_the_sites_notice_leaves_the_copy_on_it",
+   "file": "core/tests/test_setup_copy.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestMailRecord.test_a_request_through_a_join_link_gets_the_application_received_text",
+   "file": "core/tests/test_volunteer_mail_texts.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "runner",
+   "file": "core/tests/test_consent.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_send",
+   "file": "core/tests/test_consent.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_shown",
+   "file": "core/tests/test_consent.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestNoticeText.test_a_text_that_is_too_long_is_refused",
+   "file": "core/tests/test_consent.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_privacy_step",
+   "file": "core/tests/test_consent_pages.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_existing_referee_can_join_rescue",
+   "file": "core/tests/test_join_existing_referee.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_non_soccer_join_records_discipline_through_approval",
+   "file": "core/tests/test_join_link_discipline_boundary.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestJoinPage.test_join_stores_the_days_they_can_help_as_the_persons_availability",
+   "file": "core/tests/test_join_views.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestTheLinkOpensTheVolunteerForm.test_wishes_and_details_are_stored",
+   "file": "core/tests/test_join_views.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestRefereeWishOnALinkWithoutTheReferee.test_the_wish_stays_a_referee_wish_with_its_league",
+   "file": "core/tests/test_join_views.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestCanVersusWant.test_can_only_and_wanted_leagues_are_stored",
+   "file": "core/tests/test_join_views.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestApprovedPersonRefereeWishOnALinkWithoutTheReferee.test_an_approved_person_who_wishes_the_referee_keeps_it_as_a_referee_wish",
+   "file": "core/tests/test_join_views.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "ticked",
+   "file": "core/tests/volunteer_form_helpers.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_notice_url",
+   "file": "core/tests/test_consent.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_form",
+   "file": "core/tests/test_consent.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_url",
+   "file": "core/tests/test_consent_notice_mail.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_url",
+   "file": "core/tests/test_consent_pages.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_data",
+   "file": "core/tests/test_consent_pages.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_save",
+   "file": "core/tests/test_consent_pages.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_archive_url",
+   "file": "core/tests/test_consent_retention.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_non_soccer_helper_can_submit_their_name_without_referee_selection",
+   "file": "core/tests/test_join_link_discipline_boundary.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_renamed_seeded_onstage_link_remains_onstage",
+   "file": "core/tests/test_join_link_discipline_boundary.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestAutoApproveReferee._join",
+   "file": "core/tests/test_join_links_page.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestJoinCodes.test_a_code_answers_a_notice_and_creates_no_person",
+   "file": "core/tests/test_join_links_slot_manager.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestJoinCodes.test_auto_approve_links_add_nobody",
+   "file": "core/tests/test_join_links_slot_manager.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestSwitchingBack.test_the_switch_never_touches_a_link_and_standalone_works_again",
+   "file": "core/tests/test_join_links_slot_manager.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestJoinPage.test_the_hosts_join_toast_renders_as_info_not_error",
+   "file": "core/tests/test_join_views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestJoinPage.test_an_existing_role_is_kept_and_a_joining_host_gets_no_toast",
+   "file": "core/tests/test_join_views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestJoinPage.test_join_without_a_time_window_adds_no_availability",
+   "file": "core/tests/test_join_views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestJoinPage.test_the_referee_is_part_of_the_join_transaction",
+   "file": "core/tests/test_join_views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestJoinPage.test_leagues_are_required_when_the_tournament_has_any",
+   "file": "core/tests/test_join_views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestJoinPage.test_no_league_field_without_leagues",
+   "file": "core/tests/test_join_views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestJoinPage.test_a_foreign_league_is_rejected",
+   "file": "core/tests/test_join_views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestJoinPage.test_a_double_submit_lands_on_my_matches",
+   "file": "core/tests/test_join_views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestJoinPage.test_any_other_integrity_error_is_not_passed_off_as_a_double_submit",
+   "file": "core/tests/test_join_views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestJoinThroughALink.test_joining_sends_a_request_and_grants_nothing",
+   "file": "core/tests/test_join_views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestRefereeWishOnALinkWithoutTheReferee.test_the_card_asks_for_a_league_as_on_the_volunteer_page",
+   "file": "core/tests/test_join_views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestAutoApproveLink.test_joining_is_at_once_with_the_preset_roles",
+   "file": "core/tests/test_join_views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestAutoApproveLink.test_an_application_waiting_by_the_time_of_the_lock_stays_waiting",
+   "file": "core/tests/test_join_views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestCanVersusWant.test_a_request_ranks_wanted_leagues_first_and_approval_keeps_can_and_want_apart",
+   "file": "core/tests/test_join_views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestCanVersusWant.test_ticking_neither_list_is_refused",
+   "file": "core/tests/test_join_views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_an_auto_approve_link_never_grants_a_committee_role",
+   "file": "core/tests/test_join_views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_rescue_join_request_is_decidable_by_rescue_committee_only",
+   "file": "core/tests/test_people_step.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_archive_purge_runs_under_the_tournament_lock",
+   "file": "core/tests/test_team_contact_messaging.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_unarchive_does_not_purge",
+   "file": "core/tests/test_team_contact_messaging.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_only_soccer_links_enlist_referees",
+   "file": "core/tests/test_volunteer_accounts_e1.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_each_step_shows_where_the_volunteer_stands",
+   "file": "core/tests/test_volunteer_checklist.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_tournament_without_t_shirts_has_no_t_shirt_step",
+   "file": "core/tests/test_volunteer_checklist.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_payload",
+   "file": "core/tests/test_volunteer_form.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_post",
+   "file": "documents/tests/test_review_offers.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_ranked_wishes_and_languages_show_on_the_applications_page",
+   "file": "core/tests/test_applications.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_an_approved_referee_joining_through_an_approve_at_once_link_is_told_what_was_kept",
+   "file": "core/tests/test_person_availability.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_form_is_one_card_per_section_in_order",
+   "file": "core/tests/test_referee_card.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_volunteer_can_untick_one_qualification_without_reversing_an_organizers_edits",
+   "file": "core/tests/test_role_rules.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_apply_with_ranked_roles_and_languages_then_the_approved_role_shows_in_the_sidebar",
+   "file": "tests/browser/test_people.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_join_link_created_edited_and_auto_approved_gives_its_roles",
+   "file": "tests/browser/test_people.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_ck_vol_54_non_soccer_link_does_not_make_a_referee",
+   "file": "tests/browser/test_people.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_whole_day_and_a_window_are_saved",
+   "file": "tests/browser/test_volunteer_application.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "ApplicationNoticeView._apply",
+   "file": "core/views/application_settings.py",
+   "status": "new",
+   "changed": 12,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "TournamentModelAdmin.get_form",
+   "file": "core/admin.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ConsentFieldsMixin.clean_privacy_notice",
+   "file": "core/forms/consent.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ConsentForm.withdraw_only",
+   "file": "core/forms/consent.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "TournamentModelAdmin.save_model",
+   "file": "core/admin.py",
+   "status": "changed",
+   "changed": 10,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "JoinView.get_initial",
+   "file": "core/views/join.py",
+   "status": "changed",
+   "changed": 9,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ConsentFieldsMixin.consent_answers",
+   "file": "core/forms/consent.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_link_receiver",
+   "file": "core/activity/audit.py",
+   "status": "changed",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_PrivacyNoticeAdminForm.clean_body",
+   "file": "core/admin.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "PrivacyNotice.__str__",
+   "file": "core/people/consent.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "save_notice",
+   "file": "core/people/consent.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "PersonAvailability.__str__",
+   "file": "core/people/models.py",
+   "status": "changed",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_copy_privacy_notice",
+   "file": "core/setup/copy_tournament.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VolunteerFormView.applicant",
+   "file": "core/views/volunteer_form.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_link_names",
+   "file": "core/activity/record_states.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "PrivacyNoticeModelAdmin.save_model",
+   "file": "core/admin.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_box",
+   "file": "core/forms/consent.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "current_notice",
+   "file": "core/people/consent.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "confirmed_current",
+   "file": "core/people/consent.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ApplicationNoticeMailView._apply",
+   "file": "core/views/application_settings.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VolunteerDataView.ensure_visible",
+   "file": "core/views/volunteer_data.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "lock_tournament",
+   "file": "core/archive.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VolunteerForm.__init__",
+   "file": "core/forms/join.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_latest",
+   "file": "core/people/consent.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "JoinView.own_person",
+   "file": "core/views/join.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ConsentForm.__init__",
+   "file": "core/forms/consent.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "own_text",
+   "file": "core/people/consent.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "site_notice",
+   "file": "core/people/consent.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "notice_token",
+   "file": "core/people/consent.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "drafts_to_delete",
+   "file": "core/people/retention.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "TournamentArchiveView.post",
+   "file": "core/views/tournament.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_draft_data",
+   "file": "core/views/volunteer_form.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ConsentFieldsMixin.notice_token",
+   "file": "core/forms/consent.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "clean_text",
+   "file": "core/people/consent.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ApplicationSettingsView.get_context_data",
+   "file": "core/views/applications.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "JoinView.get_form_kwargs",
+   "file": "core/views/join.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VolunteerFormView.get_form_kwargs",
+   "file": "core/views/volunteer_form.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "PrivacyNoticeModelAdmin.get_queryset",
+   "file": "core/admin.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "PrivacyNoticeModelAdmin.has_change_permission",
+   "file": "core/admin.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "PrivacyNoticeModelAdmin.has_delete_permission",
+   "file": "core/admin.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "PrivacyNoticeModelAdmin.get_changeform_initial_data",
+   "file": "core/admin.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_key",
+   "file": "core/people/notice_mail.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "TournamentArchiveView.get_context_data",
+   "file": "core/views/tournament.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VolunteerFormView._sent_initial",
+   "file": "core/views/volunteer_form.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "copy_setup",
+   "file": "core/setup/copy_tournament.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "JoinView._ask",
+   "file": "core/views/join.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "JoinView._join_at_once",
+   "file": "core/views/join.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "PersonUpdateView.get_context_data",
+   "file": "core/views/person_page.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VolunteerFormView.form_valid",
+   "file": "core/views/volunteer_form.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  }
+ ],
+ "outside": [
+  {
+   "file": "core/activity/tags.py",
+   "lines": 1
+  },
+  {
+   "file": "core/admin.py",
+   "lines": 25
+  },
+  {
+   "file": "core/forms/consent.py",
+   "lines": 31
+  },
+  {
+   "file": "core/forms/join.py",
+   "lines": 5
+  },
+  {
+   "file": "core/mail/models.py",
+   "lines": 1
+  },
+  {
+   "file": "core/mail/texts.py",
+   "lines": 15
+  },
+  {
+   "file": "core/mail/volunteer_texts.py",
+   "lines": 1
+  },
+  {
+   "file": "core/migrations/0009_volunteer_consent.py",
+   "lines": 55
+  },
+  {
+   "file": "core/mixins.py",
+   "lines": 7
+  },
+  {
+   "file": "core/models/__init__.py",
+   "lines": 34
+  },
+  {
+   "file": "core/people/checklist.py",
+   "lines": 8
+  },
+  {
+   "file": "core/people/consent.py",
+   "lines": 80
+  },
+  {
+   "file": "core/people/models.py",
+   "lines": 38
+  },
+  {
+   "file": "core/people/notice_mail.py",
+   "lines": 14
+  },
+  {
+   "file": "core/people/retention.py",
+   "lines": 46
+  },
+  {
+   "file": "core/setup/copy_tournament.py",
+   "lines": 4
+  },
+  {
+   "file": "core/setup/tournament_export.py",
+   "lines": 1
+  },
+  {
+   "file": "core/teams/contact_retention.py",
+   "lines": 9
+  },
+  {
+   "file": "core/tests/access_matrix_declarations.py",
+   "lines": 23
+  },
+  {
+   "file": "core/tests/test_application_groups.py",
+   "lines": 2
+  },
+  {
+   "file": "core/tests/test_applications.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tests/test_archive_lock.py",
+   "lines": 3
+  },
+  {
+   "file": "core/tests/test_consent.py",
+   "lines": 22
+  },
+  {
+   "file": "core/tests/test_consent_notice_mail.py",
+   "lines": 8
+  },
+  {
+   "file": "core/tests/test_consent_pages.py",
+   "lines": 16
+  },
+  {
+   "file": "core/tests/test_consent_retention.py",
+   "lines": 47
+  },
+  {
+   "file": "core/tests/test_default_join_links.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tests/test_draft_reminder.py",
+   "lines": 2
+  },
+  {
+   "file": "core/tests/test_glossary_words.py",
+   "lines": 4
+  },
+  {
+   "file": "core/tests/test_join_existing_referee.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tests/test_join_link_discipline_boundary.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tests/test_join_links_page.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tests/test_join_links_slot_manager.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tests/test_join_views.py",
+   "lines": 4
+  },
+  {
+   "file": "core/tests/test_no_db_only.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tests/test_people_step.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tests/test_person_availability.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tests/test_referee_card.py",
+   "lines": 2
+  },
+  {
+   "file": "core/tests/test_role_rules.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tests/test_volunteer_accounts_e1.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tests/test_volunteer_checklist.py",
+   "lines": 3
+  },
+  {
+   "file": "core/tests/test_volunteer_form.py",
+   "lines": 2
+  },
+  {
+   "file": "core/tests/test_volunteer_mail_texts.py",
+   "lines": 2
+  },
+  {
+   "file": "core/tests/volunteer_form_helpers.py",
+   "lines": 3
+  },
+  {
+   "file": "core/tournament_urls.py",
+   "lines": 12
+  },
+  {
+   "file": "core/views/application_settings.py",
+   "lines": 17
+  },
+  {
+   "file": "core/views/applications.py",
+   "lines": 6
+  },
+  {
+   "file": "core/views/join.py",
+   "lines": 1
+  },
+  {
+   "file": "core/views/person_page.py",
+   "lines": 1
+  },
+  {
+   "file": "core/views/tournament.py",
+   "lines": 1
+  },
+  {
+   "file": "core/views/volunteer_data.py",
+   "lines": 23
+  },
+  {
+   "file": "core/views/volunteer_form.py",
+   "lines": 2
+  },
+  {
+   "file": "documents/tests/test_review_offers.py",
+   "lines": 1
+  },
+  {
+   "file": "soccer/tests/test_referee_models.py",
+   "lines": 3
+  },
+  {
+   "file": "tests/test_urls.py",
+   "lines": 3
+  }
+ ],
+ "unsupported": [
+  {
+   "file": "docs/data-protection.md",
+   "lines": 118
+  },
+  {
+   "file": "templates/_sidebar.html",
+   "lines": 2
+  },
+  {
+   "file": "templates/people/_application_cards.html",
+   "lines": 9
+  },
+  {
+   "file": "templates/people/_consent_fields.html",
+   "lines": 22
+  },
+  {
+   "file": "templates/people/_consent_record.html",
+   "lines": 28
+  },
+  {
+   "file": "templates/people/applications_settings.html",
+   "lines": 34
+  },
+  {
+   "file": "templates/people/form.html",
+   "lines": 14
+  },
+  {
+   "file": "templates/people/volunteer_data.html",
+   "lines": 46
+  },
+  {
+   "file": "templates/people/volunteer_form.html",
+   "lines": 2
+  },
+  {
+   "file": "templates/tournament/archive_confirm.html",
+   "lines": 11
+  }
+ ],
+ "calls": 62,
+ "cached": 1,
+ "frozen": 0,
+ "cost": 1.3622420000000002,
+ "created": "2026-12-20T01:22:45Z"
+}

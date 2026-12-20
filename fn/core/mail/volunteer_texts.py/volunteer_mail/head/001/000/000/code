@@ -1,0 +1,11 @@
+    return compose(
+        tournament,
+        purpose,
+        to=to,
+        subject=text.subject,
+        html=text.html_body,
+        applicant=applicant,
+        page=page,
+        dedupe_key=dedupe_key,
+        **fill,
+    )

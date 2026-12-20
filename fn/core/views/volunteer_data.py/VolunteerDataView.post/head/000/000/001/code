@@ -1,0 +1,5 @@
+            # The lock without its refusal: what an archived tournament takes is decided here.
+            tournament = lock_tournament(self.tournament.pk, refuse_archived=False)
+            person = tournament.people.filter(user=request.user).first()
+            form = None
+            refused = changed = False

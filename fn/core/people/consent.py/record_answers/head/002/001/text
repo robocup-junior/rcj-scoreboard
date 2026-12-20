@@ -1,0 +1,1 @@
+save person answered_at = now if changed or first_answer

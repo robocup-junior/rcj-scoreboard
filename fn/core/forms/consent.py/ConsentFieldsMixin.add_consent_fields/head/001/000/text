@@ -1,0 +1,1 @@
+notice_confirmed_at = person.privacy_notice_at if confirmed

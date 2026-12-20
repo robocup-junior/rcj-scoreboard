@@ -1,0 +1,2 @@
+        if self.applicant is not None:
+            return initial

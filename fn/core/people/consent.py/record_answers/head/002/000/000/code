@@ -1,0 +1,1 @@
+    first_answer = person.answered_at is None and (retain is not None or other_events is not None)

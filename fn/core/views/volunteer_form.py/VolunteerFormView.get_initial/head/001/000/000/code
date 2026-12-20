@@ -1,0 +1,2 @@
+        if person is not None:
+            return initial

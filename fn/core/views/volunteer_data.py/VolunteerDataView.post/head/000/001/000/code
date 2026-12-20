@@ -1,0 +1,4 @@
+        if form is not None and form.errors:
+            # Its one error: the notice changed while the page was open. The page comes back
+            # with the new text and the choices as posted, and nothing is saved.
+            return self.render_to_response(self.get_context_data(form=form))

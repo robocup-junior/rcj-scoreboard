@@ -1,0 +1,1 @@
+    return Blanked(people=len(people), drafts=drafts)

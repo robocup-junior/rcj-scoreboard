@@ -1,0 +1,7 @@
+        ctx.update(
+            form=form,
+            consent=consent_record(person),
+            can_retract=not tournament.is_archived
+            and person.retraction_requested_at is None
+            and retraction_refusal(person) is None,
+        )

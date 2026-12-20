@@ -1,0 +1,1 @@
+skip if ticked is None or matches person state

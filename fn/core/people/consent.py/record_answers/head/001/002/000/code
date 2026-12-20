@@ -1,0 +1,2 @@
+        setattr(person, name, now if ticked else None)
+        changed.append(name)

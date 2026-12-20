@@ -1,0 +1,1 @@
+        confirmed = f"Confirmed on {_day(tournament, person.privacy_notice_at)}."

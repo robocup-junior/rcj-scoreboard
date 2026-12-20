@@ -1,0 +1,4 @@
+    return {
+        "retain_data": last.retain_data_at is not None,
+        "other_events": last.other_events_at is not None,
+    }

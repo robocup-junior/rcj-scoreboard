@@ -1,0 +1,1 @@
+form = ConsentForm(tournament, person) if None

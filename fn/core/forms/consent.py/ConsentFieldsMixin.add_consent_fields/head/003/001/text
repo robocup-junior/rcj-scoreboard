@@ -1,0 +1,1 @@
+set initial retain_data, other_events if person is defined

@@ -1,0 +1,2 @@
+        self.fields["retain_data"] = _box(RETAIN_LABEL)
+        self.fields["other_events"] = _box(OTHER_EVENTS_LABEL)

@@ -1,0 +1,3 @@
+        PersonAvailability.objects.filter(person__in=people).delete()
+        PersonQualification.objects.filter(person__in=people).delete()
+        drafts = drafts_to_delete(tournament).delete()[1].get(ApplicationDraft._meta.label, 0)

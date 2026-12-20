@@ -1,0 +1,3 @@
+            said.append(
+                f"Deleted the Discord handles and phone numbers of {self.contacts} contacts."
+            )

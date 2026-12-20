@@ -1,0 +1,5 @@
+            messages.error(
+                request,
+                f"{tournament.name} is archived: you can withdraw a choice, but not make a new "
+                "one or confirm the notice.",
+            )

@@ -1,0 +1,2 @@
+        user, person = self.request.user, self.person
+        initial = self._sent_initial(user, person)

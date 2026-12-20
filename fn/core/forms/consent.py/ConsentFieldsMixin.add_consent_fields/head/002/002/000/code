@@ -1,0 +1,6 @@
+            self.fields[NOTICE_FIELD] = forms.BooleanField(
+                required=tick_required,
+                label="I have read this privacy notice",
+                widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
+                error_messages={"required": "Confirm that you have read the privacy notice."},
+            )

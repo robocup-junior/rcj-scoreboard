@@ -1,0 +1,2 @@
+        if ticked is None or ticked == (getattr(person, name) is not None):
+            continue

@@ -1,0 +1,2 @@
+        if draft is not None:
+            return {**initial, **draft.data}

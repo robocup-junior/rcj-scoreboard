@@ -1,0 +1,1 @@
+purged = Purged(contacts, blanked people)  # blank_unretained_people

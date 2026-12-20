@@ -1,0 +1,92 @@
+{
+ "path": "core/teams/contact_retention.py",
+ "blob": "8e7696596ceb244ea1c28295b1cdb3381f5bee69",
+ "s": 50,
+ "e": 65,
+ "sig": "def archive_tournament(tournament_id, *, actor, archived, refuse_archived)",
+ "lines": {
+  "0": {
+   "s": 55,
+   "e": 55
+  },
+  "0.0": {
+   "s": 55,
+   "e": 55
+  },
+  "0.0.0": {
+   "s": 55,
+   "e": 55
+  },
+  "1": {
+   "s": 56,
+   "e": 58,
+   "deltaCode": "purged = 0"
+  },
+  "1.0": {
+   "s": 56,
+   "e": 58,
+   "deltaCode": "purged = 0"
+  },
+  "1.0.0": {
+   "s": 56,
+   "e": 56,
+   "deltaCode": "purged = 0"
+  },
+  "1.0.1": {
+   "s": 57,
+   "e": 58
+  },
+  "2": {
+   "s": 59,
+   "e": 64,
+   "deltaCode": "purged = purge_unconsented_messaging(to…"
+  },
+  "2.0": {
+   "s": 59,
+   "e": 59
+  },
+  "2.0.0": {
+   "s": 59,
+   "e": 59
+  },
+  "2.1": {
+   "s": 60,
+   "e": 62,
+   "aligned": true,
+   "deltaCode": "purged = purge_unconsented_messaging(to…"
+  },
+  "2.1.0": {
+   "s": 60,
+   "e": 60
+  },
+  "2.1.1": {
+   "s": 61,
+   "e": 61
+  },
+  "2.1.2": {
+   "s": 62,
+   "e": 62,
+   "deltaCode": "purged = purge_unconsented_messaging(to…"
+  },
+  "2.2": {
+   "s": 63,
+   "e": 64
+  },
+  "2.2.0": {
+   "s": 63,
+   "e": 64
+  },
+  "3": {
+   "s": 65,
+   "e": 65
+  },
+  "3.0": {
+   "s": 65,
+   "e": 65
+  },
+  "3.0.0": {
+   "s": 65,
+   "e": 65
+  }
+ }
+}

@@ -1,0 +1,18 @@
+    notice = current_notice(tournament)
+    queued = sum(
+        queue(
+            volunteer_mail(
+                tournament,
+                Purpose.NOTICE_CHANGED,
+                to=address(person),
+                applicant=person,
+                page=DATA_PAGE,
+                dedupe_key=_key(person, notice),
+            )
+        )
+        for person in notice_mail_recipients(tournament)
+    )
+    logger.info(
+        "notice_change_mail_requested",
+        extra={"tournament": tournament.slug, "by": by.pk, "queued": queued},
+    )

@@ -1,0 +1,2 @@
+        # A new applicant picks up where their saved draft left off.
+        return {**initial, **draft.data} if draft is not None else initial

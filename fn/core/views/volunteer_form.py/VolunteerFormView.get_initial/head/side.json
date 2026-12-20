@@ -1,0 +1,88 @@
+{
+ "path": "core/views/volunteer_form.py",
+ "blob": "3a9ff8b37f18241f7b7a8a2c78ae3473ab52aa17",
+ "s": 186,
+ "e": 198,
+ "sig": "def VolunteerFormView.get_initial(self)",
+ "lines": {
+  "0": {
+   "s": 187,
+   "e": 188,
+   "fixed": true
+  },
+  "0.0": {
+   "s": 187,
+   "e": 188,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 187,
+   "e": 188
+  },
+  "1": {
+   "s": 189,
+   "e": 190,
+   "deltaCode": "if person is not None:…"
+  },
+  "1.0": {
+   "s": 189,
+   "e": 190,
+   "deltaCode": "if person is not None:…"
+  },
+  "1.0.0": {
+   "s": 189,
+   "e": 190,
+   "deltaCode": "if person is not None:…"
+  },
+  "2": {
+   "s": 191,
+   "e": 195,
+   "deltaCode": "draft = draft_for(self.tournament, user)…"
+  },
+  "2.0": {
+   "s": 191,
+   "e": 195,
+   "deltaCode": "draft = draft_for(self.tournament, user)…"
+  },
+  "2.0.0": {
+   "s": 191,
+   "e": 193,
+   "deltaCode": "draft = draft_for(self.tournament, user)"
+  },
+  "2.0.1": {
+   "s": 194,
+   "e": 195,
+   "deltaCode": "if draft is not None:…"
+  },
+  "3": {
+   "s": 196,
+   "e": 197,
+   "deltaCode": "if self.applicant is not None:…"
+  },
+  "3.0": {
+   "s": 196,
+   "e": 197,
+   "deltaCode": "if self.applicant is not None:…"
+  },
+  "3.0.0": {
+   "s": 196,
+   "e": 197,
+   "deltaCode": "if self.applicant is not None:…"
+  },
+  "4": {
+   "s": 198,
+   "e": 198,
+   "deltaCode": "return {**earlier_answers(user, self.to…"
+  },
+  "4.0": {
+   "s": 198,
+   "e": 198,
+   "deltaCode": "return {**earlier_answers(user, self.to…"
+  },
+  "4.0.0": {
+   "s": 198,
+   "e": 198,
+   "deltaCode": "return {**earlier_answers(user, self.to…"
+  }
+ }
+}

@@ -1,0 +1,3 @@
+        # A new applicant picks up where their saved draft left off, and else ticks the two
+        # boxes as they did at their last tournament.
+        draft = draft_for(self.tournament, user)

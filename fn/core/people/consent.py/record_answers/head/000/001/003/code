@@ -1,0 +1,3 @@
+        person.privacy_notice = notice
+        person.privacy_notice_at = now
+        changed += ["privacy_notice", "privacy_notice_at"]

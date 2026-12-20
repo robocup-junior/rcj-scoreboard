@@ -1,0 +1,1143 @@
+{
+  "version": "upper-v1",
+  "prompts": "d1287f21bd39",
+  "pr": [
+    {
+      "src": "PR title",
+      "text": "feat: volunteer privacy notice and two opt-in boxes"
+    }
+  ],
+  "intro": "this PR adds a privacy notice and two opt-in boxes to volunteer forms, a \"Your data\" page, and blanking of unretained volunteers at archive.",
+  "sources": [
+    {
+      "id": "S1",
+      "name": "PR title",
+      "text": "feat: volunteer privacy notice and two opt-in boxes"
+    },
+    {
+      "id": "S2",
+      "name": "PR description",
+      "text": "This adds a privacy notice and two opt-in boxes to the volunteer application: one box to retain the volunteer's data for later sign-ups, one to be told about other events. It also adds a page \"Your data\", where a volunteer sees and changes their answers, and a read-only card that shows the answers to staff. Archiving a tournament blanks the personal details of the volunteers who did not tick \"Retain my data\".\n\nThis is stacked on #691; the base branch is `feat/690-enquiries`. It builds [Shape 10](https://prehistoriq.com/robocup-junior/rcj-scoreboard/shapes/10).\n\n## Summary\n\n```diff\n Volunteer\n   Volunteer form, join-link forms\n+    Your data                      the privacy notice with a tick, and two boxes, both unticked\n   Your checklist\n+    Privacy notice                 step: To do until the shown notice is confirmed\n+  Your data                        confirm the notice, tick or withdraw a box, see what is recorded\n Staff\n   A person's page\n+    Privacy and consent            what the volunteer answered, read-only\n   Volunteer applications → Settings\n+    Privacy notice                 the tournament's own text; e-mail volunteers who confirmed an older text\n   Archive\n+    blanks volunteers without \"Retain my data\" and deletes unsent drafts; the page says how many first\n New tournament → Copy the setup of\n+    copies the earlier tournament's own notice text\n Site admin\n+  Django admin → Privacy notices   the site's text\n```\n\n### For a volunteer\n\n- The volunteer form and the join-link forms (the forms a person reaches through a tournament's join link) have a card \"Your data\". It shows the privacy notice with the tick \"I have read this privacy notice\", and two unticked boxes:\n  - \"Retain my data and my volunteering record for easier sign up in the future\"\n  - \"Notify me of other RoboCup and related events that are looking for volunteers\"\n- To send the form, a volunteer must tick the notice, unless they already confirmed the text the tournament shows now. This applies to someone who already has a record at the tournament too, whether they applied themselves or the organizers entered them with their e-mail address. A form sent without the tick comes back with \"Confirm that you have read the privacy notice.\" and nothing is saved. The page \"Your data\" offers the same tick without requiring it.\n- If the notice changed while the form was open, a form sent with the tick is refused with \"The privacy notice changed while you had this page open. Read it again and confirm it.\" The form comes back with the new text, so a recorded confirmation names the words the volunteer was shown. A tick posted without naming the text the page showed (a hidden field of the form) is refused the same way. This holds on the volunteer form, the join-link forms and the page \"Your data\". On \"Your data\" the refused post saves nothing, not even a box it withdrew, and the boxes come back as they were sent.\n- Next to the boxes the form says: \"Both are your choice, and you can change them until the tournament is archived; after that you can only withdraw them. Without \"Retain my data\", your personal details are blanked when the tournament is archived; your name and the roles you had stay in its records.\"\n- A volunteer's first form at a tournament starts with the two boxes as they last answered them at another tournament, a withdrawal included. They can change them before sending, and the answer is stored for this tournament only. A saved draft starts from its own boxes.\n- The page \"Your data\" shows the notice, the two boxes and what is recorded: which text of the notice the volunteer confirmed and when, and since when each box is ticked. The volunteer confirms the notice and ticks or withdraws a box there. The volunteer form and the checklist step link to the page. Anyone with a record at the tournament opens their own page, whether the tournament is private or archived and whether their application was rejected, and can withdraw a box there.\n- When the n"
+    },
+    {
+      "id": "S3",
+      "name": "commit 2781dda",
+      "text": "fix(consent): keep archive and mail in sync on the enquiry migration"
+    },
+    {
+      "id": "S4",
+      "name": "commit 9529f23",
+      "text": "fix(consent): classify privacy notices for the tournament export\n\nmain's export test wants every tournament model and field in the export or in LEFT_OUT with a reason. Privacy notice texts are left out: they are not a competition record."
+    },
+    {
+      "id": "S5",
+      "name": "commit 81d65fb",
+      "text": "test(people): keep consent access rules within the file limit"
+    },
+    {
+      "id": "S6",
+      "name": "commit 37e1352",
+      "text": "chore: list the access matrix declarations as waiting to be split, at 1001 lines"
+    },
+    {
+      "id": "S7",
+      "name": "commit c58638b",
+      "text": "test(people): confirm the privacy notice when unticking one qualification"
+    },
+    {
+      "id": "S8",
+      "name": "commit 5a33a5a",
+      "text": "fix(people): show privacy confirmations on the tournament date"
+    },
+    {
+      "id": "S9",
+      "name": "commit 31f3b95",
+      "text": "test(people): confirm the privacy notice when requesting the join receipt"
+    },
+    {
+      "id": "S10",
+      "name": "commit 039e59b",
+      "text": "fix(consent): remember unchecked answers and show the confirmed notice\n\n- Date the first response even without a notice. Archived forms still accept only withdrawals.\n- Show the saved wording, version and local confirmation time."
+    },
+    {
+      "id": "S11",
+      "name": "commit 8b54c0f",
+      "text": "style: format the merged join-form test"
+    },
+    {
+      "id": "S12",
+      "name": "commit fbd16da",
+      "text": "test(consent): tick the notice in the join-link lock-race test\n\nThe test came in with the merge of feat/690-enquiries and posted the join form without the privacy notice tick, which this branch requires."
+    },
+    {
+      "id": "S13",
+      "name": "commit 53b9f33",
+      "text": "docs(agents): migration rules and the writing pass for agents (from #730)"
+    },
+    {
+      "id": "S14",
+      "name": "commit 83f4897",
+      "text": "fix(people): two admins saving the same notice text get no 500 (#693)\n\n- When another admin saved the same words after the form's check, save_model uses that row, the site's notice, instead of reading .pk from None."
+    },
+    {
+      "id": "S15",
+      "name": "commit 2c54c81",
+      "text": "fix(people): round-2 review fixes on consent (#693)\n\n- A tick posted without the token of the shown notice is refused like a stale one.\n- The Django admin saves the site's notice through save_notice, measures it as stored and refuses the current text.\n- people_to_blank builds its filter from BLANK.\n- Person.answered_at records the last change of the answers, a withdrawal too; the next tournament's form starts from it.\n- Archiving in the Django admin warns with the counts, and is_archived explains what archiving deletes.\n- Anyone with a record at the tournament opens their own Your data page, whatever its visibility."
+    },
+    {
+      "id": "S16",
+      "name": "commit 2042820",
+      "text": "fix(people): the privacy-notice tick is required of everyone sending an application unconfirmed\n\nOwner's decision B on #693: the volunteer form and the join-link forms need the tick from\nanyone who has not confirmed the notice the tournament shows now, whether the form finds\nthem by account, by e-mail or not at all. The page \"Your data\" keeps it optional."
+    },
+    {
+      "id": "S17",
+      "name": "commit 4c6dd0b",
+      "text": "fix(people): a person found by e-mail counts as the applicant's record for the consent fields\n\nAfter merging #690, an approved person an organizer added by hand (found by e-mail) is the record the application updates, so the join and volunteer forms pass it to the consent fields too: the notice tick is not required of them, as for one found by account, and their stored boxes are kept."
+    },
+    {
+      "id": "S18",
+      "name": "commit c2ca3fe",
+      "text": "test(people): drop the check that a time to help names its times (#692)\n\nA PersonAvailability row now reads as its person alone, so the activity log never names when someone can help. test_consent_retention covers the log entries."
+    },
+    {
+      "id": "S19",
+      "name": "commit c9da9d1",
+      "text": "fix(people): the kept built-in notice never replaces an admin's site text (#692)\n\nA volunteer who confirms the built-in notice while a site admin saves a new site text stored the built-in copy with the higher id, which made it the site's notice again. The copy is now marked built_in and comes after every saved text."
+    },
+    {
+      "id": "S20",
+      "name": "commit 84d8f50",
+      "text": "fix(people): mask archived fields in the log, delete drafts on archive (#692)\n\n- The activity log masks a volunteer's e-mail, T-shirt size, wishes, past\n  tournaments and availability times, and a marker's e-mail, so it never\n  keeps what archiving blanks. Availability entries are named by the person.\n- \"Your data\" re-renders the bound form with the error when the notice\n  changed while the page was open, and saves nothing.\n- Archiving deletes every unsent application draft of the tournament, also\n  those with \"Retain my data\" ticked; the archive page and message count them.\n- archive_tournament returns its counts as one Purged tuple."
+    },
+    {
+      "id": "S21",
+      "name": "commit 49c1ca3",
+      "text": "feat(people): organizer e-mail about a changed notice; copy the notice to the next tournament\n\n- Settings: send the saved text \"Privacy notice changed\" to volunteers who confirmed an older text, with the count shown first (#692 Q4)\n- Copy the setup of: the source own notice text becomes the new tournament own (#692 Q9)\n- Built-in notice and box help: the boxes can only be withdrawn after the archive"
+    },
+    {
+      "id": "S22",
+      "name": "commit 85bf714",
+      "text": "test(archive): count only the tournament's own log entry for the toggle\n\n- Archiving now also logs the volunteers it blanks, so the total grows by more than one."
+    },
+    {
+      "id": "S23",
+      "name": "comment added in record_answers",
+      "text": "The built-in text: kept now, so that the answer names the words that were read.",
+      "fn": "core/people/consent.py\u0000record_answers"
+    },
+    {
+      "id": "S24",
+      "name": "comment added in VolunteerDataView.post",
+      "text": "The lock without its refusal: what an archived tournament takes is decided here.",
+      "fn": "core/views/volunteer_data.py\u0000VolunteerDataView.post"
+    },
+    {
+      "id": "S25",
+      "name": "comment added in VolunteerDataView.post",
+      "text": "Disabled boxes are not an answer. Only a withdrawal can change an archive.",
+      "fn": "core/views/volunteer_data.py\u0000VolunteerDataView.post"
+    },
+    {
+      "id": "S26",
+      "name": "comment added in VolunteerDataView.post",
+      "text": "Its one error: the notice changed while the page was open. The page comes back\nwith the new text and the choices as posted, and nothing is saved.",
+      "fn": "core/views/volunteer_data.py\u0000VolunteerDataView.post"
+    },
+    {
+      "id": "S27",
+      "name": "comment added in ConsentFieldsMixin.add_consent_fields",
+      "text": "Their stored answers, so sending the form again withdraws nothing by accident.",
+      "fn": "core/forms/consent.py\u0000ConsentFieldsMixin.add_consent_fields"
+    },
+    {
+      "id": "S28",
+      "name": "comment added in VolunteerFormView.get_initial",
+      "text": "A new applicant picks up where their saved draft left off, and else ticks the two\nboxes as they did at their last tournament.",
+      "fn": "core/views/volunteer_form.py\u0000VolunteerFormView.get_initial"
+    }
+  ],
+  "fns": [
+    {
+      "id": "F1",
+      "file": "core/people/consent.py",
+      "fn": "record_answers",
+      "status": "new"
+    },
+    {
+      "id": "F2",
+      "file": "core/views/volunteer_data.py",
+      "fn": "VolunteerDataView.post",
+      "status": "new"
+    },
+    {
+      "id": "F3",
+      "file": "core/people/notice_mail.py",
+      "fn": "mail_notice_change",
+      "status": "new"
+    },
+    {
+      "id": "F4",
+      "file": "core/people/notice_mail.py",
+      "fn": "notice_mail_recipients",
+      "status": "new"
+    },
+    {
+      "id": "F5",
+      "file": "core/forms/consent.py",
+      "fn": "ConsentFieldsMixin.add_consent_fields",
+      "status": "new"
+    },
+    {
+      "id": "F6",
+      "file": "core/views/volunteer_data.py",
+      "fn": "VolunteerDataView.get_context_data",
+      "status": "new"
+    },
+    {
+      "id": "F7",
+      "file": "core/people/consent.py",
+      "fn": "earlier_answers",
+      "status": "new"
+    },
+    {
+      "id": "F8",
+      "file": "core/people/retention.py",
+      "fn": "people_to_blank",
+      "status": "new"
+    },
+    {
+      "id": "F9",
+      "file": "core/people/consent.py",
+      "fn": "consent_record",
+      "status": "new"
+    },
+    {
+      "id": "F10",
+      "file": "core/people/retention.py",
+      "fn": "blank_unretained_people",
+      "status": "new"
+    },
+    {
+      "id": "F11",
+      "file": "core/teams/contact_retention.py",
+      "fn": "Purged.summary",
+      "status": "new"
+    },
+    {
+      "id": "F12",
+      "file": "core/mail/volunteer_texts.py",
+      "fn": "volunteer_mail"
+    },
+    {
+      "id": "F13",
+      "file": "core/teams/contact_retention.py",
+      "fn": "archive_tournament"
+    },
+    {
+      "id": "F14",
+      "file": "core/views/volunteer_form.py",
+      "fn": "VolunteerFormView.get_initial"
+    },
+    {
+      "id": "F15",
+      "file": "core/people/checklist.py",
+      "fn": "_privacy",
+      "status": "new"
+    }
+  ],
+  "misses": [
+    "`Blanked(people, drafts)` is not in the code",
+    "`person=self.own_person` is not in the code",
+    "`tick_required=True` is not in the code",
+    "no citation: \"Templates, the `volunteer_data` and `volunteer_form` view code, `docs/\" — end it with the level-1 entries, diff lines or sources it rests on"
+  ],
+  "kind": "summary",
+  "summary": {
+    "intro": {
+      "kind": "text",
+      "text": "this PR adds a privacy notice and two opt-in boxes to volunteer forms, a \"Your data\" page, and blanking of unretained volunteers at archive.",
+      "cites": [
+        {
+          "source": "S1"
+        }
+      ]
+    },
+    "sections": [
+      {
+        "kind": "theme",
+        "heading": "The volunteer forms ask for the notice tick and two boxes",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The form code adds a card to the volunteer form and the join-link forms. It has a tick, \"I have read this privacy notice\", and two boxes, `retain_data` and `other_events`.",
+            "cites": [
+              {
+                "path": "core/forms/consent.py",
+                "start": 1,
+                "end": 110
+              },
+              {
+                "path": "core/forms/join.py",
+                "start": 6,
+                "end": 12
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The tick is left out when the person already confirmed the text the tournament shows now. Otherwise it is added, and it is required when an application is sent.",
+            "cites": [
+              {
+                "fn": "F5",
+                "entry": 0
+              },
+              {
+                "fn": "F5",
+                "entry": 1
+              },
+              {
+                "fn": "F5",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The two boxes start from the person's stored answers when they have a record.",
+            "cites": [
+              {
+                "fn": "F5",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "the volunteer form had no privacy notice or boxes.",
+            "cites": [
+              {
+                "path": "core/forms/join.py",
+                "start": 127,
+                "end": 180
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "a form sent without the tick comes back with \"Confirm that you have read the privacy notice.\" and nothing is saved.",
+            "cites": [
+              {
+                "path": "core/forms/consent.py",
+                "start": 1,
+                "end": 110
+              },
+              {
+                "path": "core/tests/test_consent.py",
+                "start": 1,
+                "end": 332
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "A tick only counts if the form also posts the token of the words the page showed. The token is a short hash of the notice text. Otherwise the form is refused with \"The privacy notice changed while you had this page open. Read it again and confirm it.\"",
+            "cites": [
+              {
+                "path": "core/forms/consent.py",
+                "start": 1,
+                "end": 110
+              },
+              {
+                "path": "core/people/consent.py",
+                "start": 1,
+                "end": 226
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "A commit message states the owner's rule for who needs the tick: \"the volunteer form and the join-link forms need the tick from anyone who has not confirmed the notice the tournament shows now, whether the form finds them by account, by e-mail or not at all.\"",
+            "cites": [
+              {
+                "source": "S16"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`record_answers` stores the result. It saves the confirmed notice and its time when the person had not confirmed those words yet.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 0
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Each box keeps its time while it stays ticked, gets a time when ticked, and loses it when withdrawn.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`answered_at` is set on the first answer or on any change. The function returns the changed field names. When the confirmed notice is the built-in text, it is saved as a row first, \"so that the answer names the words that were read.\"",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 2
+              },
+              {
+                "fn": "F1",
+                "entry": 3
+              },
+              {
+                "source": "S23"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The join views call `record_answers` with the form's answers.",
+            "cites": [
+              {
+                "path": "core/views/join.py",
+                "start": 357,
+                "end": 360
+              },
+              {
+                "path": "core/views/join.py",
+                "start": 389,
+                "end": 392
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "A first form starts from the last answers given elsewhere. `earlier_answers` takes the person's other record with the latest `answered_at`. It returns its two flags, or nothing if there is none.",
+            "cites": [
+              {
+                "fn": "F7",
+                "entry": 0
+              },
+              {
+                "fn": "F7",
+                "entry": 1
+              },
+              {
+                "fn": "F7",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "`get_initial` of the volunteer form merged a saved draft into the initial values when the person had no record, and used no earlier answers.",
+            "cites": [
+              {
+                "fn": "F14",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "it returns the initial values alone for a person with a record. Otherwise it returns the initial values plus the draft data, or the initial values alone for an existing applicant. For a new applicant with no draft it overlays the initial values on `earlier_answers`.",
+            "cites": [
+              {
+                "fn": "F14",
+                "entry": 1
+              },
+              {
+                "fn": "F14",
+                "entry": 2
+              },
+              {
+                "fn": "F14",
+                "entry": 3
+              },
+              {
+                "fn": "F14",
+                "entry": 4
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The comment in the code says: \"A new applicant picks up where their saved draft left off, and else ticks the two boxes as they did at their last tournament.\"",
+            "cites": [
+              {
+                "source": "S28"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "A volunteer sees and changes their answers on \"Your data\"",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The new page is served by `VolunteerDataView`. Its context finds the caller's person at the tournament and returns early if there is none. Otherwise it builds a `ConsentForm` and adds `consent_record(person)` and `can_retract`.",
+            "cites": [
+              {
+                "fn": "F6",
+                "entry": 0
+              },
+              {
+                "fn": "F6",
+                "entry": 1
+              },
+              {
+                "fn": "F6",
+                "entry": 2
+              },
+              {
+                "fn": "F6",
+                "entry": 3
+              },
+              {
+                "fn": "F6",
+                "entry": 4
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`consent_record` reports whether anything is recorded. It also reports the confirmed notice and its time, whether a newer text is shown now, and the two boxes with their times.",
+            "cites": [
+              {
+                "fn": "F9",
+                "entry": 0
+              },
+              {
+                "fn": "F9",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "On a post, the answers are saved in a transaction and form errors are returned. The view then shows messages and redirects back to the page.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 0
+              },
+              {
+                "fn": "F2",
+                "entry": 1
+              },
+              {
+                "fn": "F2",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "An archived tournament is handled inside the view. A comment says \"The lock without its refusal: what an archived tournament takes is decided here.\" Another says \"Disabled boxes are not an answer. Only a withdrawal can change an archive.\"",
+            "cites": [
+              {
+                "source": "S24"
+              },
+              {
+                "source": "S25"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`ConsentForm.withdraw_only` drops the tick and disables every box that is not ticked.",
+            "cites": [
+              {
+                "path": "core/forms/consent.py",
+                "start": 90,
+                "end": 110
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "When the notice changed while the page was open, a comment says the view returns: \"The page comes back with the new text and the choices as posted, and nothing is saved.\"",
+            "cites": [
+              {
+                "source": "S26"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The mixin docstring now lists `VolunteerDataView` as a view allowed on an archived tournament, since its post only withdraws.",
+            "cites": [
+              {
+                "path": "core/mixins.py",
+                "start": 285,
+                "end": 292
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The checklist gets a \"Privacy notice\" step, shown only when the tournament has a notice.",
+            "cites": [
+              {
+                "path": "core/people/checklist.py",
+                "start": 103,
+                "end": 112
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "there was no privacy step.",
+            "cites": [
+              {
+                "path": "core/people/checklist.py",
+                "start": 103,
+                "end": 112
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "without a person, the step is to do and points to the volunteer form. When the notice is confirmed it is done. A person who never confirmed gets \"You have not confirmed it yet.\" If the text changed, they get \"It changed since you confirmed it on\" a date.",
+            "cites": [
+              {
+                "fn": "F15",
+                "entry": 0
+              },
+              {
+                "fn": "F15",
+                "entry": 1
+              },
+              {
+                "fn": "F15",
+                "entry": 2
+              },
+              {
+                "fn": "F15",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The staff person page gets a read-only `consent` card built with the same `consent_record`.",
+            "cites": [
+              {
+                "path": "core/views/person_page.py",
+                "start": 185,
+                "end": 189
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Archiving blanks volunteers who did not retain their data",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "`people_to_blank` finds people at the tournament without `retain_data_at` who still have something to blank. Details count as present when a related experience, availability or qualification value exists. They also count when any field in the `BLANK` table differs from its blank value.",
+            "cites": [
+              {
+                "fn": "F8",
+                "entry": 0
+              },
+              {
+                "fn": "F8",
+                "entry": 1
+              },
+              {
+                "fn": "F8",
+                "entry": 2
+              },
+              {
+                "fn": "F8",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`blank_unretained_people` does the work inside an `archive_purge` audit context. It sets each blank field and clears the experience links. It deletes availability windows and qualification values. It also deletes the tournament's application drafts. It returns a `Blanked` tuple that holds the counts of people and drafts.",
+            "cites": [
+              {
+                "fn": "F10",
+                "entry": 0
+              },
+              {
+                "fn": "F10",
+                "entry": 1
+              },
+              {
+                "fn": "F10",
+                "entry": 2
+              },
+              {
+                "fn": "F10",
+                "entry": 3
+              },
+              {
+                "fn": "F10",
+                "entry": 4
+              },
+              {
+                "path": "core/people/retention.py",
+                "start": 1,
+                "end": 99
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Drafts are deleted whatever their boxes say. The authors write: \"Archiving deletes every unsent application draft of the tournament, also those with \"Retain my data\" ticked; the archive page and message count them.\"",
+            "cites": [
+              {
+                "source": "S20"
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "`archive_tournament` started with `purged = 0` and set it to the contact purge count.",
+            "cites": [
+              {
+                "fn": "F13",
+                "entry": 1
+              },
+              {
+                "fn": "F13",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "`purged` is a `Purged` tuple. Archiving fills it with the contact count followed by the people and drafts counts.",
+            "cites": [
+              {
+                "fn": "F13",
+                "entry": 1
+              },
+              {
+                "fn": "F13",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`Purged.summary` joins one sentence for each kind of removal that is non-zero.",
+            "cites": [
+              {
+                "fn": "F11",
+                "entry": 0
+              },
+              {
+                "fn": "F11",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The archive page and the archive message use those counts.",
+            "cites": [
+              {
+                "path": "core/views/tournament.py",
+                "start": 603,
+                "end": 608
+              },
+              {
+                "path": "core/views/tournament.py",
+                "start": 618,
+                "end": 623
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Archiving in the Django admin does the same and warns with the summary. The `is_archived` help text says unarchiving brings none of it back.",
+            "cites": [
+              {
+                "path": "core/admin.py",
+                "start": 98,
+                "end": 125
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Staff manage the notice text and can e-mail volunteers about a change",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "A tournament's own text is saved on the Volunteer applications settings through `ApplicationNoticeView`. It measures the text as stored and refuses one that is too long. It says when nothing changed, and says when a blank text brings back the site's notice.",
+            "cites": [
+              {
+                "path": "core/views/application_settings.py",
+                "start": 78,
+                "end": 115
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The site's text is edited in the Django admin. That admin only adds new texts, and it refuses the site's current text. If another admin saved the same words after the check, it uses that row.",
+            "cites": [
+              {
+                "path": "core/admin.py",
+                "start": 422,
+                "end": 479
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "An organizer can send the \"Privacy notice changed\" mail with a button. `notice_mail_recipients` returns the tournament's people who confirmed another text and have an address. It leaves out those already sent the mail for this text, matched by dedupe key. It returns nothing while there is no notice.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 0
+              },
+              {
+                "fn": "F4",
+                "entry": 1
+              },
+              {
+                "fn": "F4",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`mail_notice_change` queues one mail per recipient and returns the count. The mail links the \"Your data\" page, so `volunteer_mail` takes a `page` argument.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 0
+              },
+              {
+                "fn": "F3",
+                "entry": 1
+              },
+              {
+                "fn": "F12",
+                "entry": 1
+              },
+              {
+                "path": "core/mail/volunteer_texts.py",
+                "start": 136,
+                "end": 160
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The Settings page shows the text and the count of recipients.",
+            "cites": [
+              {
+                "path": "core/views/applications.py",
+                "start": 382,
+                "end": 386
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Copying a tournament's setup also copies its own notice text as the new tournament's own text.",
+            "cites": [
+              {
+                "path": "core/setup/copy_tournament.py",
+                "start": 464,
+                "end": 473
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The activity log no longer keeps what archiving blanks",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "Person fields that archiving blanks are now masked in the log: the e-mail, T-shirt size, wishes and past tournaments. Availability times and a marker's e-mail are masked too.",
+            "cites": [
+              {
+                "path": "core/models/__init__.py",
+                "start": 297,
+                "end": 345
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "A masked many-to-many field logs a single `REDACTED` entry in place of the rows. The record-state replay leaves such fields out.",
+            "cites": [
+              {
+                "path": "core/activity/audit.py",
+                "start": 322,
+                "end": 360
+              },
+              {
+                "path": "core/activity/record_states.py",
+                "start": 94,
+                "end": 104
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`PersonAvailability.__str__` now returns the person alone, so the log never names the times.",
+            "cites": [
+              {
+                "path": "core/people/models.py",
+                "start": 724,
+                "end": 730
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "review",
+        "heading": "Review points",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "Two commit messages disagree about the notice tick. One says a person found by e-mail needs no tick, and a later one says everyone unconfirmed does. Check that `add_consent_fields`, whose `tick_required` defaults to true, and the `self.own_person` that `JoinView` passes to the form as `person` match the later rule.",
+            "cites": [
+              {
+                "source": "S17"
+              },
+              {
+                "source": "S16"
+              },
+              {
+                "path": "core/forms/consent.py",
+                "start": 42,
+                "end": 60
+              },
+              {
+                "path": "core/views/join.py",
+                "start": 221,
+                "end": 250
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check that `BLANK` and `people_to_blank` cover every field the docstring says is blanked. The related-row checks cover experience, availability and qualification values. A field missing from `BLANK` would survive archiving.",
+            "cites": [
+              {
+                "fn": "F8",
+                "entry": 0
+              },
+              {
+                "fn": "F8",
+                "entry": 1
+              },
+              {
+                "fn": "F8",
+                "entry": 2
+              },
+              {
+                "path": "core/people/retention.py",
+                "start": 1,
+                "end": 99
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Archiving deletes every draft of the tournament, including drafts with \"Retain my data\" ticked. It also runs in the same transaction as the contact purge. Check the lock and the audit context.",
+            "cites": [
+              {
+                "fn": "F10",
+                "entry": 1
+              },
+              {
+                "fn": "F10",
+                "entry": 3
+              },
+              {
+                "fn": "F13",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The tick is checked against a hash of the notice text. Check that the built-in notice, saved only on first confirmation, keeps the same token, and that `built_in` ordering keeps an admin's text current.",
+            "cites": [
+              {
+                "path": "core/people/consent.py",
+                "start": 80,
+                "end": 100
+              },
+              {
+                "path": "core/people/consent.py",
+                "start": 200,
+                "end": 226
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The mail dedupe key uses the person and the notice token. Check that pressing the button twice queues nothing new, and that the Settings count and the sent count agree.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 1
+              },
+              {
+                "fn": "F4",
+                "entry": 2
+              },
+              {
+                "fn": "F3",
+                "entry": 0
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "other",
+        "heading": "Other changes",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "Migration `0009_volunteer_consent` adds the `PrivacyNotice` table, the person's consent fields and the new mail purpose choice.",
+            "cites": [
+              {
+                "path": "core/migrations/0009_volunteer_consent.py",
+                "start": 1,
+                "end": 60
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The `notice_changed` mail purpose and its default text are added.",
+            "cites": [
+              {
+                "path": "core/mail/models.py",
+                "start": 396,
+                "end": 399
+              },
+              {
+                "path": "core/mail/texts.py",
+                "start": 27,
+                "end": 100
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`PrivacyNotice` gets an activity tag and is audited. It is left out of the tournament export, with a stated reason.",
+            "cites": [
+              {
+                "path": "core/activity/tags.py",
+                "start": 233,
+                "end": 236
+              },
+              {
+                "path": "core/setup/tournament_export.py",
+                "start": 178,
+                "end": 182
+              },
+              {
+                "source": "S4"
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Two new URLs serve the notice save and mail views, and `volunteer/data/` serves the page.",
+            "cites": [
+              {
+                "path": "core/tournament_urls.py",
+                "start": 341,
+                "end": 352
+              },
+              {
+                "path": "core/tournament_urls.py",
+                "start": 765,
+                "end": 770
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Existing tests now post the `TICK` helper. New tests cover consent, notice mail, pages and retention. Access-matrix and archive-lock tests list the new routes.",
+            "cites": [
+              {
+                "path": "core/tests/volunteer_form_helpers.py",
+                "start": 6,
+                "end": 48
+              },
+              {
+                "path": "core/tests/test_consent.py",
+                "start": 1,
+                "end": 332
+              },
+              {
+                "path": "core/tests/test_consent_pages.py",
+                "start": 1,
+                "end": 230
+              },
+              {
+                "path": "core/tests/test_consent_retention.py",
+                "start": 1,
+                "end": 248
+              },
+              {
+                "path": "core/tests/access_matrix_declarations.py",
+                "start": 299,
+                "end": 302
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "leftOut": [
+      "core/views/volunteer_data.py",
+      "core/views/volunteer_form.py",
+      "docs/data-protection.md",
+      "documents/tests/test_review_offers.py",
+      "soccer/tests/test_referee_models.py",
+      "templates/_sidebar.html",
+      "templates/people/_application_cards.html",
+      "templates/people/_consent_fields.html",
+      "templates/people/_consent_record.html",
+      "templates/people/applications_settings.html",
+      "templates/people/form.html",
+      "templates/people/volunteer_data.html",
+      "templates/people/volunteer_form.html",
+      "templates/tournament/archive_confirm.html",
+      "tests/browser/test_people.py",
+      "tests/browser/test_volunteer_application.py",
+      "tests/test_urls.py"
+    ]
+  },
+  "stats": {
+    "calls": 2,
+    "cached": 0,
+    "frozen": 0,
+    "cost": 0.6528320000000001
+  }
+}

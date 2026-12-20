@@ -1,0 +1,4 @@
+        ctx = super().get_context_data(**kwargs)
+        tournament = self.tournament
+        person = tournament.people.filter(user=self.request.user).first()
+        ctx["person"] = person

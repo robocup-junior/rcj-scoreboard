@@ -1,0 +1,3 @@
+        person.answered_at = now
+        changed.append("answered_at")
+        person.save(update_fields=changed)

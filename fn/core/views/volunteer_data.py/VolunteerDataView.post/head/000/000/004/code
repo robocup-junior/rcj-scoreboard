@@ -1,0 +1,2 @@
+                # Disabled boxes are not an answer. Only a withdrawal can change an archive.
+                if form.is_valid() and (not tournament.is_archived or form.has_changed()):

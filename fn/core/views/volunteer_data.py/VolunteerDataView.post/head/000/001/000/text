@@ -1,0 +1,1 @@
+if form is not None and form.errors: return self.render_to_response

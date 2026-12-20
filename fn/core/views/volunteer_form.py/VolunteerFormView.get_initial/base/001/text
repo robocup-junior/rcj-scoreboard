@@ -1,0 +1,1 @@
+draft = draft_for(tournament, user) if person is None

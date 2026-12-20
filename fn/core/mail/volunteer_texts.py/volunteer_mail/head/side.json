@@ -1,0 +1,36 @@
+{
+ "path": "core/mail/volunteer_texts.py",
+ "blob": "5cd8eae533276f669e08fcb15e7695f78d850a06",
+ "s": 137,
+ "e": 160,
+ "sig": "def volunteer_mail(tournament, purpose, *, to, applicant, page, dedupe_key, **fill)",
+ "lines": {
+  "0": {
+   "s": 149,
+   "e": 149
+  },
+  "0.0": {
+   "s": 149,
+   "e": 149
+  },
+  "0.0.0": {
+   "s": 149,
+   "e": 149
+  },
+  "1": {
+   "s": 150,
+   "e": 160,
+   "deltaCode": "page=page,"
+  },
+  "1.0": {
+   "s": 150,
+   "e": 160,
+   "deltaCode": "page=page,"
+  },
+  "1.0.0": {
+   "s": 150,
+   "e": 160,
+   "deltaCode": "page=page,"
+  }
+ }
+}

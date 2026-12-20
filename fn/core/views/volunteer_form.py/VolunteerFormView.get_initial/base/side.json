@@ -1,0 +1,51 @@
+{
+ "path": "core/views/volunteer_form.py",
+ "blob": "e4924ac548d41e5d1cf7ad1ced0758ce7604135c",
+ "s": 176,
+ "e": 181,
+ "sig": "def VolunteerFormView.get_initial(self)",
+ "lines": {
+  "0": {
+   "s": 177,
+   "e": 178
+  },
+  "0.0": {
+   "s": 177,
+   "e": 178
+  },
+  "0.0.0": {
+   "s": 177,
+   "e": 178
+  },
+  "1": {
+   "s": 179,
+   "e": 179,
+   "deltaCode": "draft = draft_for(self.tournament, user…"
+  },
+  "1.0": {
+   "s": 179,
+   "e": 179,
+   "deltaCode": "draft = draft_for(self.tournament, user…"
+  },
+  "1.0.0": {
+   "s": 179,
+   "e": 179,
+   "deltaCode": "draft = draft_for(self.tournament, user…"
+  },
+  "2": {
+   "s": 180,
+   "e": 181,
+   "deltaCode": "return {**initial, **draft.data} if dra…"
+  },
+  "2.0": {
+   "s": 180,
+   "e": 181,
+   "deltaCode": "return {**initial, **draft.data} if dra…"
+  },
+  "2.0.0": {
+   "s": 180,
+   "e": 181,
+   "deltaCode": "return {**initial, **draft.data} if dra…"
+  }
+ }
+}

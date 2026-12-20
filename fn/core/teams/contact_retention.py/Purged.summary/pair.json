@@ -1,0 +1,79 @@
+{
+ "file": "core/teams/contact_retention.py",
+ "fn": "Purged.summary",
+ "rule3": "fn",
+ "status": "new",
+ "fallbacks": [],
+ "ruleMisses": [],
+ "added": [
+  62,
+  63,
+  64,
+  65,
+  66,
+  67,
+  68,
+  69,
+  70,
+  71,
+  72,
+  73,
+  74,
+  75,
+  76
+ ],
+ "deleted": [],
+ "hunks": [
+  {
+   "os": 9,
+   "oc": 0,
+   "ns": 10,
+   "nc": 2
+  },
+  {
+   "os": 10,
+   "oc": 0,
+   "ns": 13,
+   "nc": 1
+  },
+  {
+   "os": 15,
+   "oc": 0,
+   "ns": 19,
+   "nc": 1
+  },
+  {
+   "os": 50,
+   "oc": 2,
+   "ns": 54,
+   "nc": 3
+  },
+  {
+   "os": 53,
+   "oc": 1,
+   "ns": 58,
+   "nc": 27
+  },
+  {
+   "os": 56,
+   "oc": 1,
+   "ns": 87,
+   "nc": 1
+  },
+  {
+   "os": 62,
+   "oc": 1,
+   "ns": 93,
+   "nc": 2
+  }
+ ],
+ "h2b": {},
+ "p2b": {},
+ "aligned": [],
+ "stats": {
+  "calls": 3,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.028311999999999997
+ }
+}

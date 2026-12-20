@@ -1,0 +1,1 @@
+init purged = Purged() and archive_changed

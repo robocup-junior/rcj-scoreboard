@@ -1,0 +1,2 @@
+        tournament.is_archived = archived
+        tournament.save(update_fields=["is_archived", "updated_at"])

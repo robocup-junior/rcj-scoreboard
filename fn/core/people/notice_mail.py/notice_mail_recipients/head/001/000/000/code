@@ -1,0 +1,12 @@
+    people = [
+        person
+        for person in Person.objects.filter(tournament=tournament, privacy_notice__isnull=False)
+        .select_related("privacy_notice", "user")
+        .order_by("pk")
+        if address(person) and not confirmed_current(person, notice)
+    ]
+    sent = set(
+        OutboundEmail.objects.filter(
+            dedupe_key__in=[_key(person, notice) for person in people]
+        ).values_list("dedupe_key", flat=True)
+    )
