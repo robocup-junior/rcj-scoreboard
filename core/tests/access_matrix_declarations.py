@@ -309,6 +309,11 @@ CAPABILITIES = {
     "tournament:applications_drafts": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
     "tournament:applications_mail": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
     "tournament:applications_mail_detail": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
+    # Enquiries: the list and one enquiry for whoever manages volunteers (which ones they see:
+    # core/enquiries/tests/test_access.py); naming the mailbox is the organizers'.
+    "tournament:mail_enquiries": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
+    "tournament:mail_enquiry_detail": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
+    "tournament:mail_enquiry_mailbox": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "soccer:results_entry": CapabilityRule(Cap.RESULTS_ENTER, SOCCER),
     "soccer:match_result_json": CapabilityRule(Cap.RESULTS_ENTER, "league"),
     "soccer:match_entry_row": CapabilityRule(Cap.RESULTS_ENTER, "league"),
@@ -463,6 +468,7 @@ PUBLIC = frozenset(
         "rescue:landing",
         "onstage:landing",
         "soccer:landing",
+        "tournament:contact",
     }
 )
 
@@ -888,6 +894,16 @@ EXCEPTIONS: dict[str, Rule] = {
         "if any (a private tournament is a 404 for the rest; core/tests/test_retract.py)",
         denied=Outcome.NOT_FOUND,
     ),
+    **{
+        name: Rule(
+            lambda c, w: c.sees(w.tournament.is_public),
+            "whoever can see the tournament: the caller's own checklist, and a question of "
+            "their own with or without an application (a private tournament is a 404 for the "
+            "rest; core/tests/test_volunteer_checklist.py, core/enquiries/tests/test_ask.py)",
+            denied=Outcome.NOT_FOUND,
+        )
+        for name in ("tournament:volunteer_checklist", "tournament:volunteer_ask")
+    },
 }
 
 # Root-mounted routes: name -> how they are gated.

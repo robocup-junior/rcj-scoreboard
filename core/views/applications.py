@@ -80,6 +80,7 @@ from core.people.referee_answers import answer_names, describe, may_see_answers
 from core.people.retract import application_email, markers_by_email
 from core.people.service import GENERAL_GROUP_LABEL
 from core.people.slot_manager import SlotManagerNoticeMixin
+from core.people.wish_groups import wish_groups
 from core.roles import SPORTS_ORDERED, Cap, Sport
 from core.scopes import staff_snapshot
 from core.views.application_panels import mark_rows
@@ -308,6 +309,8 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
             manages_volunteers=self.holds(Cap.VOLUNTEERS_MANAGE),
             retract_count=sum(person.retraction_requested_at is not None for person in people),
             people=people,
+            # One group per league of the first wish; the sport filter folds the others.
+            groups=wish_groups(people, state.values.get("sport") or ()),
             sport_choices=list(sport_choices.items()),
             role_choices=[(label, [(n, n) for n in names]) for label, names in self.role_groups],
             day_choices=list(self.days.items()),

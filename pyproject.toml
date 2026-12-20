@@ -66,7 +66,7 @@ DJANGO_SETTINGS_MODULE = "rcj_scoreboard.settings"
 # Sweeps (see the marker) are deselected here; `-m sweep` runs only them, `-m ""` everything.
 addopts = "--reuse-db --ignore=tests/browser -m 'not sweep'"
 python_files = ["test_*.py"]
-testpaths = ["tests", "core/tests", "soccer/tests", "rescue/tests", "documents/tests", "inspection/tests", "interviews/tests"]
+testpaths = ["tests", "core/tests", "core/enquiries/tests", "soccer/tests", "rescue/tests", "documents/tests", "inspection/tests", "interviews/tests"]
 markers = [
     "browser: Playwright smoke test against a live server (tests/browser)",
     "ledger(*ids): ledger rows a browser test verifies (scripts/ledger-coverage.py joins them to the checklists)",

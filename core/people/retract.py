@@ -30,7 +30,8 @@ from core.people.models import ApplicationMarker, Person
 
 #: What the collector may reach when an application is deleted: their application (wishes, answers,
 #: days, qualification values, the roles given), the review numbers they offered, their referee
-#: record with its leagues and conflicts, and the event seats of that record.
+#: record with its leagues and conflicts, the event seats of that record, and their enquiries with
+#: the messages.
 DELETED_WITH_APPLICATION = frozenset(
     {
         "core.Person",
@@ -39,6 +40,8 @@ DELETED_WITH_APPLICATION = frozenset(
         "core.PersonAvailability",
         "core.ApplicationDecision",
         "core.PersonComment",
+        "core.Enquiry",
+        "core.EnquiryMessage",
         "core.PersonQualification",
         "documents.ReviewOffer",
         "soccer.Referee",

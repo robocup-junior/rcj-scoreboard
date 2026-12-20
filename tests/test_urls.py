@@ -348,6 +348,8 @@ EXPECTED_GATES = {
         "tournament:people",
     },
     "CapabilityRequiredMixin(VOLUNTEERS_MANAGE)": {
+        "tournament:mail_enquiries",
+        "tournament:mail_enquiry_detail",
         "tournament:applications_remind_drafts",
         "tournament:applications_drafts",
         "tournament:applications_mail",
@@ -447,6 +449,7 @@ EXPECTED_GATES = {
         "tournament:screen_config_delete",
     },
     "CapabilityRequiredMixin(TOURNAMENT_SETTINGS)": {
+        "tournament:mail_enquiry_mailbox",
         "tournament:applications_rules",
         "tournament:applications_groups",
         "tournament:join_links",
@@ -533,6 +536,8 @@ EXPECTED_GATES = {
         "tournament:my_matches_old",
         "tournament:volunteer_form",
         "tournament:volunteer_retract",
+        "tournament:volunteer_checklist",
+        "tournament:volunteer_ask",
     },
     "CapabilityRequiredMixin(VOLUNTEERS_MANAGE; has_required_role=_PersonPageMixin)": {
         "tournament:person_edit",
@@ -557,6 +562,7 @@ EXPECTED_GATES = {
         "soccer:match_referee_pin",
     },
     "PublicOrMemberMixin": {
+        "tournament:contact",
         "tournament:team_schedule",
         "tournament:team_follow",
         "rescue:landing",
