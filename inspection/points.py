@@ -120,6 +120,17 @@ def default_checklist(tournament, league) -> int | None:
     )
 
 
+def sport_warning(league, checklist: ChecklistTemplate | None) -> str:
+    """What the Setup tab says before a point of ``league`` saves a checklist of another sport,
+    e.g. "Line rules is a Rescue checklist. SIR is a Soccer league."; "" for its own sport."""
+    if checklist is None or checklist.sport == league.league_type:
+        return ""
+    return (
+        f"{checklist.name} is a {checklist.get_sport_display()} checklist. "
+        f"{league.abbrev} is a {league.get_league_type_display()} league."
+    )
+
+
 def checklist_label(checklist: ChecklistTemplate) -> str:
     number = getattr(checklist, "current_number", None)
     return f"{checklist.name} (v{number})" if number else checklist.name
