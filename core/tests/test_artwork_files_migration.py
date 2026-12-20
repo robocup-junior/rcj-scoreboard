@@ -64,3 +64,26 @@ def test_the_artwork_moves_into_files_and_back(settings, tmp_path):
         assert (bytes(kind.artwork), bytes(template.background)) == (artwork, sheet)
     finally:
         _migrate()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_going_back_keeps_artwork_removed_under_the_new_release_removed(settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    tournament = TournamentFactory()
+    try:
+        old = _migrate(BEFORE)
+        old.get_model("core", "BadgeKind").objects.filter(
+            tournament_id=tournament.pk, key="mentor"
+        ).update(artwork=_png("red"))
+
+        new = _migrate(AFTER).get_model("core", "BadgeKind")
+        mentor = new.objects.get(tournament_id=tournament.pk, key="mentor")
+        assert mentor.artwork.name
+        new.objects.filter(pk=mentor.pk).update(artwork="")
+
+        old = _migrate(BEFORE)
+
+        kind = old.get_model("core", "BadgeKind").objects.get(pk=mentor.pk)
+        assert bytes(kind.artwork) == b""
+    finally:
+        _migrate()

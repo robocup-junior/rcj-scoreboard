@@ -48,6 +48,8 @@ def _to_blobs(apps, schema_editor):
     StandingsTemplate = apps.get_model("core", "StandingsTemplate")
     for kind in BadgeKind.objects.exclude(artwork_file="").only("artwork_file").iterator():
         BadgeKind.objects.filter(pk=kind.pk).update(artwork=_read(kind.artwork_file.name))
+    # A kind whose artwork the host removed under this release keeps its old blob: clear it.
+    BadgeKind.objects.filter(artwork_file="").exclude(artwork=b"").update(artwork=b"")
     for template in StandingsTemplate.objects.only("background_file").iterator():
         data = _read(template.background_file.name)
         StandingsTemplate.objects.filter(pk=template.pk).update(background=data)
