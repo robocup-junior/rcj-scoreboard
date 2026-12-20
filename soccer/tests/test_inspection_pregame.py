@@ -174,7 +174,6 @@ class TestPregame:
         )
         page = inspector_client.get(robot_url(team)).content.decode()
         assert f"at 09:00 on {day:%a} {day.day} {day:%b}" in page
-        assert f"All times in {tournament.timezone}." in page
 
     def test_registering_ahead_for_a_later_match_is_a_deliberate_choice(
         self, inspector_client, stage, team

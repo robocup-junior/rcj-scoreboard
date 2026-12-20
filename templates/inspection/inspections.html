@@ -37,7 +37,6 @@
       </tbody>
     </table>
   </div>
-  <p class="muted small px-3 py-2 m-0">All times in <strong>{{ tournament.timezone }}</strong>.</p>
   {% elif not has_leagues %}
     {% card_empty "No league has inspection points yet. Add them on the Setup tab." %}
   {% elif scan_error %}
@@ -45,6 +44,7 @@
   {% else %}
     {% card_empty "No teams match." %}
   {% endif %}
+  {% if rows or occasion_choices %}<p class="muted small px-3 py-2 m-0">All times in <strong>{{ tournament.timezone }}</strong>.</p>{% endif %}
 {% endcard %}
 
 {% if can_scan %}

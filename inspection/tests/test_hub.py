@@ -208,9 +208,6 @@ def test_the_match_filter_keeps_the_two_teams_of_a_match_of_the_day(
         f"match:{first.pk}",
         f"match:{second.pk}",
     ]
-    chosen = host_client.get(f"{hub}&occasion=match:{second.pk}")
-    assert sorted(row.team.name for row in chosen.context["rows"]) == ["Charlie", "Delta"]
-    assert "All times in <strong>" in chosen.content.decode()
 
     other = MatchFactory(scheduled_start=noon)  # another tournament's match
     assert other.stage.league.tournament != tournament

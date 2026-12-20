@@ -83,6 +83,17 @@ def test_before_each_is_due_only_when_the_next_occasion_is_today(tournament, sta
     assert names(due_today(tournament, ["soccer"])) == []
 
 
+def test_a_next_match_on_a_later_day_shows_its_day(tournament, stage):
+    league = stage.league
+    LeagueInspectionFactory(league=league, mode="every_game", robots_per_team=1)
+    match = MatchFactory(stage=stage, scheduled_start=NOW + datetime.timedelta(days=2))
+    row = next(
+        row for row in status.rows(tournament, [league], now=NOW) if row.team == match.home_team
+    )
+    local = match.scheduled_start.astimezone(tournament_tz(tournament))
+    assert row.next_occasion.label.endswith(f" on {local:%a} {local.day} {local:%b}")
+
+
 # clause: IN-072
 # clause: IN-100
 def test_a_before_each_row_not_passed_needs_and_links_the_form_for_its_next_match(
@@ -104,6 +115,25 @@ def test_a_before_each_row_not_passed_needs_and_links_the_form_for_its_next_matc
     assert waiting.need == "needs an inspection before this match"
     assert waiting.robots[0].url.endswith("?robot=1&new=1&occasion=match%3A" + str(match.pk))
     assert done.need == "" and done.robots[0].url.endswith("?robot=1")
+
+
+# clause: IN-100
+def test_open_conditions_for_the_next_match_are_no_missing_inspection(tournament, stage):
+    league = stage.league
+    LeagueInspectionFactory(league=league, mode="every_game", robots_per_team=1)
+    pre = InspectionPoint.objects.get(league=league, moment="before_each")
+    match = MatchFactory(stage=stage, scheduled_start=NOW + datetime.timedelta(hours=2))
+    InspectionFactory(
+        robot=RobotFactory(team=match.home_team, number=1),
+        point=pre,
+        inspection_date=today(tournament),
+        occasion=f"match:{match.pk}",
+        result=Inspection.Result.CONDITIONAL,
+    )
+    rows = status.rows(tournament, [league], now=NOW)
+    row = next(row for row in rows if row.team == match.home_team)
+    assert row.status == "conditional" and row.need == ""
+    assert row.robots[0].url.endswith("&new=1&occasion=match%3A" + str(match.pk))
 
 
 def test_a_played_match_asks_for_no_inspection(tournament, stage):

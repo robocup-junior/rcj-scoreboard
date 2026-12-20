@@ -7,7 +7,7 @@ import pytest
 from core.models import UserPreference
 from core.scopes import StaffSnapshot
 from core.setup.todo import TodoContext, league_todo
-from inspection.models import InspectionPoint
+from inspection.models import Inspection, InspectionPoint
 from inspection.tests.factories import (
     InspectionFactory,
     InspectionPointFactory,
@@ -47,8 +47,12 @@ def test_the_todo_counts_the_robots_not_inspected_for_their_next_match(stage):
     (item,) = inspection_items(league)
     assert item.title == "1 robot needs an inspection before their next match"
 
-    InspectionFactory(
-        robot=robots[1], point=pre, inspection_date=NOW.date(), occasion=f"match:{match.pk}"
+    InspectionFactory(  # open conditions are confirmed at the match, not inspected again
+        robot=robots[1],
+        point=pre,
+        inspection_date=NOW.date(),
+        occasion=f"match:{match.pk}",
+        result=Inspection.Result.CONDITIONAL,
     )
     assert inspection_items(league) == []
 

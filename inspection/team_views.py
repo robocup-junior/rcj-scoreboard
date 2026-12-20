@@ -8,7 +8,6 @@ inspection. Soccer-only parts (modules) come from the sport's hooks. A caller se
 teams of the sports where they hold ``inspection.record``.
 """
 
-import dataclasses
 import datetime
 from functools import cached_property
 
@@ -257,7 +256,7 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
                 self.league.league_type, inspection.occasion
             )
             return f"Before {words}" if words else "Before an earlier occasion"
-        if inspection.point_id and inspection.is_extra:
+        if inspection.is_extra:
             return EXTRA_INSPECTION
         return inspection.point.name if inspection.point_id else "Inspection"
 
@@ -277,7 +276,7 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
         found = hooks.occasions_today(self.team, today)
         upcoming = self.next_occasion
         if upcoming is not None and all(o.key != upcoming.key for o in found):
-            found.append(self.dated(upcoming, today))
+            found.append(upcoming.dated(today, tournament_tz(self.tournament)))
         done = set(
             robot.inspections.exclude(occasion="")
             .filter(
@@ -308,18 +307,6 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
         """The league's points that are not "before each": a generic inspection is recorded at
         one of them. Without any an inspection is only counted for an occasion."""
         return [p for p in self.point_list if p.moment != InspectionPoint.Moment.BEFORE_EACH]
-
-    def dated(self, occasion, today):
-        """``occasion`` with its day in the label ("match #20 at 09:00 on Tue 22 Dec") when it
-        starts on another day than ``today``: the card lists only times."""
-        if occasion.starts_at is None:
-            return occasion
-        local = occasion.starts_at.astimezone(tournament_tz(self.tournament))
-        if local.date() == today:
-            return occasion
-        return dataclasses.replace(
-            occasion, label=f"{occasion.label} on {local:%a} {local.day} {local:%b}"
-        )
 
     @cached_property
     def before_each_point(self):

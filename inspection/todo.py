@@ -19,9 +19,9 @@ from inspection.status import Row, rows
 
 
 def load(ctx: TodoContext) -> dict[int, list[Row]]:
-    """``{league_id: [Row, ...]}``: the "before each" rows of the context's leagues that are not
-    passed for the team's next match or run. Only the leagues with such a point are judged,
-    and not those that ignore a missing inspection: one query when there are none."""
+    """``{league_id: [Row, ...]}``: the "before each" rows of the context's leagues with a robot
+    not yet inspected for the team's next match or run. Only the leagues with such a point are
+    judged, and not those that ignore a missing inspection: one query when there are none."""
     asking = set(
         InspectionPoint.objects.filter(
             league__in=ctx.leagues,
@@ -52,7 +52,7 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
         (row.team.pk, cell.number, row.next_occasion.key)
         for row in found
         for cell in row.robots
-        if cell.status != "ok"
+        if cell.status == "missing"
     }
     starts = [row.next_occasion.starts_at for row in found if row.next_occasion.starts_at]
     noun = hooks_for(league.league_type).noun

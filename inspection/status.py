@@ -67,7 +67,7 @@ class Row:
     robots: list[RobotCell] = field(default_factory=list)
     next_occasion: Occasion | None = None
     due: bool = False  # not passed and due on the row's day
-    need: str = ""  # "needs an inspection before this match": a "before each" row not passed
+    need: str = ""  # "needs an inspection before this match": a robot not yet inspected for it
 
     @property
     def status(self) -> str:
@@ -138,20 +138,20 @@ def _occasions(teams, hooks, day, today, now) -> dict:
     return hooks.first_occasions_on(teams, day)
 
 
-def _asks(point, occasion, status, open_keys) -> bool:
-    """Whether a robot with ``status`` at ``point`` still needs its inspection for ``occasion``:
-    a "before each" point, an occasion that can still be played, and not passed."""
+def _inspects_for(point, occasion, open_keys) -> bool:
+    """Whether ``point`` inspects robots for ``occasion``: a "before each" point and an
+    occasion that can still be played."""
     return (
         point.moment == InspectionPoint.Moment.BEFORE_EACH
         and occasion is not None
         and occasion.key in open_keys
-        and status != "ok"
     )
 
 
 def _cell_url(tournament, team, number, occasion, asks) -> str:
-    """Where a robot's marker goes: the form for ``occasion`` when it ``asks`` for one, else
-    the robot's page."""
+    """Where a robot's marker goes: the form for ``occasion`` when it ``asks`` for one (not
+    passed for it, a failed or open record included, for the inspection after the repair),
+    else the robot's page."""
     if asks:
         return team_url(tournament.slug, team, number, new=1, occasion=occasion.key)
     return team_url(tournament.slug, team, number)
@@ -213,6 +213,7 @@ def rows(
         count = robots_per_team(setup)
         for team in teams:
             occasion = occasions.get(team.pk)
+            shown = occasion.dated(day, tz) if occasion else None
             statuses = {p.pk: [] for p in points}
             for number in range(1, count + 1):
                 robot = robots.get((team.pk, number))
@@ -220,24 +221,20 @@ def rows(
                 for point in points:
                     statuses[point.pk].append(point_status(point, inspections, day, occasion))
             for point in points:
+                inspects = _inspects_for(point, occasion, open_keys)
                 cells = [
                     RobotCell(
                         number,
                         status,
                         MARKERS[status],
-                        _cell_url(
-                            tournament,
-                            team,
-                            number,
-                            occasion,
-                            _asks(point, occasion, status, open_keys),
-                        ),
+                        _cell_url(tournament, team, number, occasion, inspects and status != "ok"),
                     )
                     for number, status in enumerate(statuses[point.pk], start=1)
                 ]
-                row = Row(team, league, point, count == 1, cells, occasion)
+                row = Row(team, league, point, count == 1, cells, shown)
                 row.due = _is_due(point, row.status, day, occasion, tz)
-                if _asks(point, occasion, row.status, open_keys):
+                # Open conditions or a failure are the robot's own status, as at the gate.
+                if inspects and any(cell.status == "missing" for cell in cells):
                     row.need = need
                 out.append(row)
     return out
