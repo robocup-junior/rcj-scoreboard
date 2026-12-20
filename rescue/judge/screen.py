@@ -695,8 +695,25 @@ def todos(layout: dict, targets: Targets) -> Todos:
             continue
         if ident not in used:
             label = node.get("label") or ident
-            text = f"{label} ({ident}) is not on the judge screen → add a block linked to it."
-            out.inputs.append({"id": ident, "label": label, "text": text})
+            # a block that reaches the input but sits on no page: the organizer places it, not adds another
+            held = next(
+                (b for b in layout["blocks"] if b["link"] and targets.fed(b["link"]) == ident), None
+            )
+            if held:
+                text = (
+                    f"{label} ({ident}) is linked to “{held['label'] or held['id']}”, "
+                    "which is on no page → place it on the Screen tab."
+                )
+            else:
+                text = f"{label} ({ident}) is not on the judge screen → add a block linked to it."
+            out.inputs.append(
+                {
+                    "id": ident,
+                    "label": label,
+                    "text": text,
+                    **({"block": held["id"]} if held else {}),
+                }
+            )
     for b in layout["blocks"]:
         if b["kind"] not in NO_LINK and not b["link"]:
             label = b["label"] or "A block"

@@ -201,7 +201,15 @@ def checks(layout: dict, targets: screen.Targets, league: str) -> list[dict]:
             )
     todos = screen.todos(layout, targets)
     for items, prefix in ((todos.inputs, "np"), (todos.blocks, "blk"), (todos.chips, "chip")):
-        found += [{"level": "todo", "text": t["text"], "sel": f"{prefix}:{t['id']}"} for t in items]
+        found += [
+            {
+                "level": "todo",
+                "text": t["text"],
+                # an input a block already links to opens that block; else the form for a new one
+                "sel": f"blk:{t['block']}" if "block" in t else f"{prefix}:{t['id']}",
+            }
+            for t in items
+        ]
     for p in layout_check._check_controls({"controls": targets.controls}, targets.nodes):
         if p.level == layout_check.NOTE:
             found.append({"level": "note", "text": p.message, "sel": None})

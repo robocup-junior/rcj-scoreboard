@@ -30,7 +30,7 @@
     if (value == null) delete o[last];
     else o[last] = copy(value);
     // The stretch cursor of a flow (flow_eval.js) is read from `round` by the rest of the page.
-    if (path.length === 2 && path[0] === "flow" && path[1] === "round" && value != null) obj.round = value;
+    if (path.length === 2 && path[0] === "flow" && path[1] === "round" && value != null) { obj.round = value; delete obj.view; } // the run moved: show it
   }
 
   const rounds = (b) => (b.map && b.map.rounds) || [];

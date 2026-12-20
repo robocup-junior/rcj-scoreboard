@@ -117,7 +117,7 @@
   // The body of one block for stretch `r` (the current one unless the caller says otherwise).
   function elementBody(ctx, el, r) {
     const b = ctx.b;
-    if (r === undefined) r = M.viewRound(b, ctx.s);
+    if (r === undefined) r = M.round(b, ctx.s);
     const F = J.Flow;
     // What the flows say of this block now: hidden (not drawn; the designer draws it as a ghost), disabled.
     const c = F.cursor(b, ctx.s, r && r.tile ? { tile: r.id } : r ? { round: r } : {});
@@ -208,7 +208,7 @@
     const g = M.group(b, shownId);
     if (!g) return "";
     const repeat = F.repeatOf(b, g);
-    const r = repeat === "tile" ? (tile ? { id: tile, tile: true } : null) : M.viewRound(b, s);
+    const r = repeat === "tile" ? (tile ? { id: tile, tile: true } : null) : repeat === "stretch" ? M.viewRound(b, s) : M.round(b, s);
     // A group of one block needs no heading of its own: the block's label says it. (A stretch group keeps its nav.)
     let head = g.members.length === 1 ? "" : `<h3 class="rj-gh">${esc(g.label)}</h3>`;
     if (repeat === "stretch") head = stretchNav(ctx, g);

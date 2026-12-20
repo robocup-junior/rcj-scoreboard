@@ -64,7 +64,7 @@
 
     function render() {
       var c = ctx(), s = api.sel(), key, open, held = document.activeElement;
-      if (s && s.t === "np") { form = formFor(c, s.id); api.select(null); return; }
+      if (s && s.t === "np") { form = formFor(c, s.id); api.select(null); s = null; } // paint on: the tab may not be built yet
       if (held && main && main.contains(held) && held.dataset.toggle) refocus = held.dataset.toggle; // the repaint replaces the head the organizer is on
       if (form && s) form = null; // a Check or a tile picked something else: the unsaved form goes
       key = form ? "new-" + form.t : s ? s.t + ":" + s.id : "";

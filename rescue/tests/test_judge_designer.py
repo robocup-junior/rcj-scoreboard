@@ -76,6 +76,21 @@ def test_the_to_do_count_is_the_same_on_the_tile_the_rules_strip_and_the_designe
     assert f"Judge screen:</strong> {tile.sentence()}" in page
 
 
+def test_an_input_a_block_reaches_but_no_page_holds_says_to_place_that_block(client):
+    stage = _run_stage()
+    row = screen.for_stage(stage)
+    for group in row.layout["groups"]:
+        group["members"] = [
+            m for m in group["members"] if m != "in_exit"
+        ]  # still a block, on no page
+    row.save()
+    host_client(client, stage.league.tournament)
+    design = client.get(stage_url(DESIGNER, stage)).context["design"]
+    (todo,) = [c for c in design["checks"] if c["level"] == "todo"]
+    assert todo["sel"] == "blk:in_exit"
+    assert "linked to “Exit bonus reached”, which is on no page → place it" in todo["text"]
+
+
 # --- Save: the stage's screen, and the rule set's controls ----------------------------------------
 
 

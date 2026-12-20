@@ -154,7 +154,7 @@
     const keys = [...new Set([...M.chipRows(b).map((x) => x.row.tile), ...flowed])].filter((k) => tileOf(k)[2] === z);
     layer = `${img}${overlay}${keys.map((k) => tileHtml(ctx, geo, map, k, cur)).join("")}${design ? designTiles(ctx, map, geo, keys) : ""}`;
     if (!design && s.selected_row && tileOf(s.selected_row)[2] === z) pop = popup(ctx, s.selected_row);
-    const legend = design ? "" : `<div class="rj-legend"><span>Tap a tile to score it. A tile with several things opens a list.</span>${b.league === "line" ? `<span class="rj-legend-frame">Orange frame: current stretch</span>` : ""}</div>`;
+    const legend = design ? "" : `<div class="rj-legend"><span>Tap a tile to score it. A tile with several things opens a list.</span>${b.league === "line" ? `<span class="rj-legend-frame">Orange frame: the stretch on show</span>` : ""}</div>`;
     return `${floorBar(ctx, map, z)}<div class="rj-mapwrap"><div class="rj-mapscroll" data-cols="${map.width}" data-tile="${geo.rect(map, 0, 0).w}"><div class="rj-map" style="aspect-ratio:${w}/${h};--ar:${(w / h).toFixed(4)}">${layer}</div></div>${pop}</div>${legend}`;
   }
 

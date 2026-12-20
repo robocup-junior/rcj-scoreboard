@@ -176,7 +176,7 @@ HELP = {
         "Greys a block out while its input is yes, so the judge cannot use it.",
         "A loop signal or a yes/no value. The action works when any of its inputs is yes.",
         "Nothing: the screen changes. It has no effect on the score.",
-        "Disable “Checkpoint reached” after the last stretch.",
+        "Disable “Checkpoint reached” on the last stretch.",
         ["Last stretch", "Question"],
         [["No", "usable"], ["Yes", "locked"]],
     ),
