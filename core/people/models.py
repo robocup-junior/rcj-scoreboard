@@ -366,6 +366,8 @@ class Person(models.Model):
     )
     tshirt_size = models.CharField(max_length=4, choices=TShirt.choices, blank=True, default="")
     languages = models.CharField(max_length=200, blank=True, default="")
+    # The database trigger core_archive_diet (migration 0010) clears dietary and dietary_note when
+    # a tournament is archived; renaming either column means updating the trigger.
     # db_default on the NOT NULL columns 0010 adds: the previous release leaves them out of its
     # INSERT while a deploy or a rollback runs.
     dietary = models.JSONField(
