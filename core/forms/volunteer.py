@@ -437,17 +437,20 @@ class VolunteerForm(
             and self.instance.pk is not None
             and not may_move_account(actor, self.instance)
         )
+        if not tournament.tshirts_enabled:
+            del self.fields["tshirt_size"]  # the tournament gives no T-shirt: nothing to ask
+        elif self.is_bound and (size := self.add_prefix("tshirt_size")) not in self.data:
+            # A page opened while the tournament gave no T-shirt posts no size: read it as the
+            # stored size (the size list shows that one ticked), never as a blank one.
+            self.data = self.data.copy()
+            self.data[size] = self.instance.tshirt_size
         for name in ("gender", "country", "english_proficiency", "tshirt_size"):
+            if name not in self.fields:
+                continue
             # An empty single pick names its none row, never Django's "---------".
             choices = list(self.fields[name].choices)
             if choices and choices[0][0] == "":
                 self.fields[name].choices = [("", "Not given"), *choices[1:]]
-        # A page opened before T-shirts were enabled posts no size. Only an explicit
-        # "Not given" (an empty value) should clear the stored size.
-        if not tournament.tshirts_enabled or (
-            self.is_bound and self.add_prefix("tshirt_size") not in self.data
-        ):
-            del self.fields["tshirt_size"]
         self.fields["experience"].queryset = tournament.volunteer_events.all()
         self.add_availability_fields(tournament, self.instance)
         self.add_qualification_fields(tournament, self.instance)
