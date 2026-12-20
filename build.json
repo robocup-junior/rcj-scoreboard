@@ -4,8 +4,8 @@
  "model": "sonnet",
  "prompts": "445b17582110",
  "rule3": "fn",
- "base": "16a0ae8e2264e25e9e9b86732e49f5d04b95152f",
- "head": "ed463954f5b04d8d8d11f31142236a5acb267c0d",
+ "base": "26e450409a6177ce483db2163fed41d3fe0931a1",
+ "head": "4c8f4a6952d4b543cc5bc72b19f7d88cd14e3dc4",
  "pr": {
   "host": "github.com",
   "owner": "robocup-junior",
@@ -103,13 +103,6 @@
    "reason": "a test (--tests builds tests too)"
   },
   {
-   "name": "CapabilityRule.cap",
-   "file": "core/tests/access_matrix_declarations/vocabulary.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "a test (--tests builds tests too)"
-  },
-  {
    "name": "_approves_soccer",
    "file": "core/tests/access_matrix_declarations/people.py",
    "status": "changed",
@@ -119,6 +112,13 @@
   {
    "name": "_junior_exec",
    "file": "core/tests/access_matrix_declarations/people.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "CapabilityRule.cap",
+   "file": "core/tests/access_matrix_declarations/vocabulary.py",
    "status": "changed",
    "changed": 0,
    "reason": "a test (--tests builds tests too)"
@@ -156,9 +156,9 @@
    "lines": 2
   }
  ],
- "calls": 10,
- "cached": 1,
- "frozen": 0,
- "cost": 0.43005800000000005,
- "created": "2026-12-20T01:27:32Z"
+ "calls": 0,
+ "cached": 2,
+ "frozen": 136,
+ "cost": 0,
+ "created": "2026-12-20T05:34:55Z"
 }
