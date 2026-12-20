@@ -1,0 +1,7 @@
+  function normalise(log) {
+    const out = blank();
+    if (log && log.v === 2) LOG_KEYS.forEach((k) => { if (log[k] != null) out[k] = log[k]; });
+    out.start.checks = out.start.checks || {};
+    out.start.reasons = out.start.reasons || {};
+    return out;
+  }

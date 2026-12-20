@@ -1,0 +1,1 @@
+      if (f === "nb-kind") { form.kind = v; form.link = api.library() || v === "text" || v === "button" ? "" : v === "yesno" ? "none" : "__pick"; form.err = ""; return render(); }

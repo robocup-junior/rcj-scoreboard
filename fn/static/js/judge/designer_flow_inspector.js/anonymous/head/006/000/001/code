@@ -1,0 +1,11 @@
+  function targetItems(c, n) {
+    var blocks = c.doc.blocks.filter(function (b) { return b.kind !== "text"; }).map(function (b) { return ["b:" + b.id, b.label]; });
+    var groups = c.doc.groups.map(function (g) { return ["g:" + g.id, "Group " + g.label]; });
+    if (n.do === "show" || n.do === "hide") return [{ group: "Groups", items: groups }, { group: "Blocks", items: blocks }];
+    if (n.do === "enable" || n.do === "disable") return blocks;
+    if (n.do === "switch") return groups;
+    return [
+      { group: "Counter blocks", items: F.scoreBlocks(c.doc).map(function (b) { return ["b:" + b.id, b.label]; }) },
+      { group: "Rule inputs", items: (c.data.rule_targets || []).map(function (t) { return ["i:" + t.input + (t.field ? "." + t.field : ""), t.label]; }) },
+    ];
+  }

@@ -1,0 +1,8 @@
+  function linkNote(ctx, b) {
+    var c;
+    if (!b.link) return '<span class="jd-err">Not linked: it shows to the judge and fills nothing.</span>';
+    if (b.link.control) return "A question: it fills no input. What happens to its answer is in the group's flow.";
+    c = O.choiceOf(ctx.data, b.link);
+    if (b.link.element_type) return "Element type <b>" + esc(c ? c.label : b.link.element_type) + "</b>, " + esc(c ? c.note : "") + ". The map builder puts it on the map.";
+    return c ? "Rule input <b>" + esc(c.label) + "</b>, not on the map." : "";
+  }

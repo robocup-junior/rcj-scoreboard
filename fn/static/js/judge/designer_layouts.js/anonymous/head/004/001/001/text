@@ -1,0 +1,1 @@
+free = firstFree(arr, c.w, c.h, rows[device])

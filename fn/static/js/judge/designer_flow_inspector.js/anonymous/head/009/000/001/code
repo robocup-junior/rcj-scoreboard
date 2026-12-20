@@ -1,0 +1,7 @@
+  function mapCard(c) {
+    var i = c.data.facts_info, t;
+    if (c.api.library()) return '<p class="jd-hint">A template has no map: the flow reads the map of the stage that copies it.</p>';
+    if (!i) return "";
+    t = i.stretches ? "The stage's map has " + i.stretches + " stretch" + (i.stretches === 1 ? "" : "es") + "." : i.tiles ? "The stage's map has tiles the judge picks." : i.kind ? "The stage's map has no stretches or picked tiles to loop over." : "The stage has no map yet.";
+    return "<h4>The stage's map</h4><div class=\"jd-ro\">" + esc(t) + '</div><p class="jd-hint">The flow reads the map; nothing is set per league.</p>';
+  }

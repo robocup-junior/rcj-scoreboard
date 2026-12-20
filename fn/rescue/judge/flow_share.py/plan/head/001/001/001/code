@@ -1,0 +1,4 @@
+        at = next(
+            (i for i, (r, where) in enumerate(entries) if where is None and bare(r) == bare(known)),
+            None,
+        )

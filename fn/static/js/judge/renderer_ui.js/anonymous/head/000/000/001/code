@@ -1,0 +1,4 @@
+  const J = (root.RCJJudge = root.RCJJudge || {});
+  J.pages = J.pages || {}; // page name -> (ctx) => html (the header, banners and the grid)
+  J.maps = J.maps || {};
+  J.tiles = J.tiles || {}; // "f:<fixed id>" -> (ctx) => html of that tile's body

@@ -1,0 +1,4 @@
+      data.type = "application/json";
+      data.id = "rg-data";
+      data.textContent = JSON.stringify({ palette: d.flow_palette, hint: HINT, problems: [], ports: {}, rowNodes: [], summaries: {}, typeLines: {} });
+      form.appendChild(data);

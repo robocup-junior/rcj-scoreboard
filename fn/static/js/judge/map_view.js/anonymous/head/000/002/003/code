@@ -1,0 +1,8 @@
+  // --- the list of a tile ---------------------------------------------------------------------------
+
+  // The name of a row with the way the route passes the tile (an arrow) when one element is on it twice.
+  function rowTitle(ctx, chip, row, same) {
+    const name = ctx.esc(M.rowName(ctx.b, chip, row));
+    const dir = /#(\d+)$/.exec(row.id);
+    return dir && same > 1 && ctx.b.league === "line" ? `<span class="rj-dir" aria-hidden="true">${ARROWS[Number(dir[1])] || "↔"}</span> ${name}` : name;
+  }

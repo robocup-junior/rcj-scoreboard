@@ -1,0 +1,1 @@
+      if (f === "b-points") return change("Points of the try under " + b.label, function (x) { var k = O.block(x.doc, id); if (t.checked) k.show_points = true; else delete k.show_points; });

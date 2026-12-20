@@ -1,0 +1,3 @@
+        w = device === "phone" ? lim.max[0] : t.w;
+        w = clamp(w, lim.min[0], lim.max[0]);
+        h = clamp(t.h, lim.min[1], lim.max[1]);

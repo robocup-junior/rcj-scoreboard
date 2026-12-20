@@ -1,0 +1,2 @@
+      return k.sel ? '<button type="button" class="jd-check" data-chk="' + esc(k.sel) + '">' + p + "<span>" + esc(k.text) + "</span></button>"
+        : '<div class="jd-check">' + p + "<span>" + esc(k.text) + "</span></div>";

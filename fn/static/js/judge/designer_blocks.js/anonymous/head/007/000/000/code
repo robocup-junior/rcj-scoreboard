@@ -1,0 +1,15 @@
+    }
+
+    // --- changes -----------------------------------------------------------------------------------
+
+    function labelOf(id) { var b = O.block(api.doc(), id); return b ? b.label || "a block" : "a block"; }
+
+    function change(label, fn, key) {
+      api.commit(label, function () { fn(ctx()); }, key);
+    }
+
+    // " Removes N score actions from <stages> too.", or "": the other stages on the rule set lose them as well.
+    function sharedLoss(fn) {
+      var others = D.Flow.sharedWith(api.data()), n = others.length ? D.Flow.scoreActsLost(api.doc(), fn) : 0;
+      return n ? " Removes " + n + " score action" + (n === 1 ? "" : "s") + " from " + others.join(", ") + " too." : "";
+    }

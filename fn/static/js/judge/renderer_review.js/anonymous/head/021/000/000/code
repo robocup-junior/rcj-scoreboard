@@ -1,0 +1,3 @@
+  // The big number: "…" while the server checks, a dash when it could not (an earlier answer is no
+  // longer what the run scores, and the captain must not read it as final).
+  const scoreText = (sc) => (sc.pending ? "…" : sc.error || sc.value == null ? "–" : sc.value);

@@ -1,0 +1,4 @@
+        Array.prototype.forEach.call(g.querySelectorAll(".rg-chip"), function (b) {
+          b.disabled = off || (score && lib());
+          b.draggable = !b.disabled;
+        });

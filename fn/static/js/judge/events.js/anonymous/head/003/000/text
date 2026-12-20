@@ -1,0 +1,1 @@
+return !dirty if inflight or stopped

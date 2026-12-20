@@ -1,0 +1,12 @@
+  // `value`: "" Not linked, "none" a question of its own, "__pick" nothing chosen yet, or a choice's key.
+  function linkSelect(ctx, kind, value, attrs, extra) {
+    var choices = O.choicesFor(ctx.data, kind), types = [], inputs = [], controls = [];
+    function opt(c) { return option(c.key, c.label + (c.note ? " · " + c.note : ""), c.key === value); }
+    choices.forEach(function (c) { (c.group === "types" ? types : c.group === "inputs" ? inputs : controls).push(opt(c)); });
+    return '<select class="form-select" ' + attrs + ">"
+      + (extra.pick ? option("__pick", "Choose what it is linked to…", value === "__pick", true) : "")
+      + (kind === "yesno" ? option("none", "Nothing (a question)", value === "none") : "")
+      + option("", "Not linked", value === "")
+      + U.group("Element types on the map", types) + U.group("Rule inputs not on the map", inputs)
+      + (value === "none" ? "" : U.group("Questions with rules", controls)) + "</select>";
+  }

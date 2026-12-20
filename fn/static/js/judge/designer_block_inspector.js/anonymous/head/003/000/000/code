@@ -1,0 +1,4 @@
+      return b ? '<div class="bk-member"><span><b>' + esc(b.label) + "</b> <span class=\"jd-hint\">" + esc(U.KIND[b.kind]) + '</span></span><span class="bk-member-btns">'
+        + '<button type="button" class="btn btn-sm btn-outline-secondary" data-act="gm-up" data-id="' + id + '" data-m="' + esc(m) + '"' + (i ? "" : " disabled") + ' aria-label="Move ' + esc(b.label) + ' up">↑</button>'
+        + '<button type="button" class="btn btn-sm btn-outline-secondary" data-act="gm-down" data-id="' + id + '" data-m="' + esc(m) + '"' + (i < g.members.length - 1 ? "" : " disabled") + ' aria-label="Move ' + esc(b.label) + ' down">↓</button>'
+        + '<button type="button" class="btn btn-sm btn-outline-secondary" data-act="gm-del" data-id="' + id + '" data-m="' + esc(m) + '" aria-label="Take ' + esc(b.label) + ' out of the group">✕</button></span></div>' : "";

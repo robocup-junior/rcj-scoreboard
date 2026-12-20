@@ -1,0 +1,9 @@
+  function restore(json) {
+    var o = JSON.parse(json);
+    S.doc = o.doc;
+    S.controls = o.controls;
+    S.facts = o.facts;
+    S.rev += 1;
+    var sel = S.sel;
+    if (sel && ((sel.t === "blk" && !findBlock(sel.id)) || (sel.t === "grp" && !findGroup(sel.id)) || (sel.t === "chip" && !findChip(sel.id)))) S.sel = null;
+  }

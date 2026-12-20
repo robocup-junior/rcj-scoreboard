@@ -1,0 +1,1 @@
+place clamped c: firstFree spot if blocked

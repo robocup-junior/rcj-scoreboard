@@ -1,0 +1,1 @@
+  function find(arr, ref) { return arr.filter(function (t) { return t.ref === ref; })[0] || null; }

@@ -1,0 +1,2 @@
+      // a list that scrolls is reachable by keyboard and named (Safari does not focus a scroller)
+      if (body.classList.contains("is-scroll")) { body.tabIndex = 0; body.setAttribute("role", "region"); body.setAttribute("aria-label", `${body.parentNode.dataset.name || "List"}, scrolls`); }

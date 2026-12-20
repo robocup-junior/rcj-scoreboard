@@ -1,0 +1,5 @@
+        const g = M.group(b, id);
+        // Only what the judge was asked: not a group the flows never show, nor the blocks of a tile's list (they are on the map).
+        const repeat = g ? J.Flow.repeatOf(b, g) : "once";
+        const els = g && repeat !== "never" && repeat !== "tile" ? g.members.map((m) => M.block(b, m)).filter((e) => e && e.kind !== "text" && e.kind !== "button") : [];
+        const shown = els.length && !ctx.design ? J.Flow.roundsShown(b, ctx.s, g) : null;

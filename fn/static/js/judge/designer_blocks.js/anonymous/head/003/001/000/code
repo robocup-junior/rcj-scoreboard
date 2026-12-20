@@ -1,0 +1,4 @@
+      return '<div class="panel"><div class="panel-head"><div class="panel-title">Groups <span class="muted">· ' + c.doc.groups.length + "</span></div>"
+        + '<button type="button" class="btn btn-sm btn-primary" data-act="new-group"' + (api.readonly() ? " disabled" : "") + ">+ New group</button></div>"
+        + '<div class="table-wrap"><table class="table table-sm bk-table"><thead><tr><th scope="col">Group</th><th scope="col">Made of</th><th scope="col">Repeats and shows</th><th scope="col">On screen</th>' + (api.library() ? "" : '<th scope="col">Source</th>') + '</tr></thead><tbody>'
+        + (c.doc.groups.map(function (g) {

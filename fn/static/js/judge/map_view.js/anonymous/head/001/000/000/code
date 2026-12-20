@@ -1,0 +1,8 @@
+  function popup(ctx, sel) {
+    const { b, s } = ctx;
+    const sum = M.tileSummary(b, s, sel);
+    if (!sum.rows.length && !sum.extra) return "";
+    const [x, y, z] = tileOf(sel);
+    // A number a block shown on this tile fills is entered there, once: the row does not draw its own stepper for it.
+    const claimed = J.Flow.tileFields(b, s, sel);
+    const items = sum.rows.map(({ chip, row }) => {

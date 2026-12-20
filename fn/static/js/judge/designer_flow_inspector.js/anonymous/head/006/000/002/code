@@ -1,0 +1,4 @@
+  function actionItems() {
+    function of(kind) { return Object.keys(F.ACTS).filter(function (k) { return F.ACTS[k][0] === kind; }).map(function (k) { return [k, F.ACTS[k][1]]; }); }
+    return [{ group: "Screen actions", items: of("Screen") }, { group: "Score actions", items: of("Score") }];
+  }

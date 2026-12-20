@@ -1,0 +1,1 @@
+unlink(from, to): return if locked, F.disconnect

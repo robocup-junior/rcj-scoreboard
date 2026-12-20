@@ -1,0 +1,9 @@
+    tbody.appendChild(
+      el(
+        "tr",
+        {},
+        el("td", {}, String(entry.index + 1)),
+        el("td", {}, (isCheckpoint ? "\u{1F3C1} " : "") + (entry.key || "\u2014")),
+        el("td", {}, ...(cells.length ? cells : [el("span", { class: "muted" }, "\u2014")])),
+      ),
+    );

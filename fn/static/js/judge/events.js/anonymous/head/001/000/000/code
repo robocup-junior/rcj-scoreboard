@@ -1,0 +1,38 @@
+  function create(opts) {
+    const run = opts.run;
+    const urls = run.urls;
+    const key = `rcj-judge-log:${run.id}`;
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+    // What the tablet remembers against what the server has: the one with more events wins. Not for a
+    // run the server shows as Not started: staff reset it (or nobody has begun), so a copy left from
+    // before the reset is not the judge's work to carry on with and would be sent back, undoing the
+    // reset. Only Start checks tapped offline, before the first save, are lost this way.
+    let start = normalise(run.draft);
+    if (!run.locked) {
+      try {
+        if (run.status === "pending") {
+          root.sessionStorage.removeItem(key);
+        } else {
+          const kept = JSON.parse(root.sessionStorage.getItem(key) || "null");
+          if (kept && kept.v === 2 && lastSeq(kept.events || []) >= lastSeq(start.events)) start = normalise(kept);
+        }
+      } catch (e) { /* no storage, or not ours: the server's copy stands */ }
+    }
+    const state = Object.assign(start, { sync: { state: "saved" } });
+    const aheadOfServer = lastSeq(state.events) > lastSeq(normalise(run.draft).events);
+
+    const log = () => ({ v: 2, start: state.start, clock: state.clock, inputs: state.inputs, controls: state.controls, events: state.events });
+    function remember() {
+      try { root.sessionStorage.setItem(key, JSON.stringify(log())); } catch (e) { /* storage full or off */ }
+    }
+    function setSync(sync) {
+      state.sync = sync;
+      if (opts.onSync) opts.onSync(sync);
+    }
+
+    // --- sending --------------------------------------------------------------------------------
+
+    let dirty = false, inflight = false, timer = null, failures = 0, stopped = false;
+
+    async function send() {

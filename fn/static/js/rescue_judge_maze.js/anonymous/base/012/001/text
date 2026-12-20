@@ -1,0 +1,1 @@
+set rescue_kits[edge] = v if v > 0

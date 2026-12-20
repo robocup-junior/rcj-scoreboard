@@ -1,0 +1,1 @@
+        entries = [e for e in entries if not owns(e[0]["id"], key, node_id)]

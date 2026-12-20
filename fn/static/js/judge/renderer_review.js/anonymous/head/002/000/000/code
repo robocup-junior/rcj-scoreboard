@@ -1,0 +1,5 @@
+  // Does an element repeat per stretch (a stretch's lack of progress, a per-round control)?
+  const perRound = (b, el) => {
+    const l = el.link || {};
+    return !!(l.field && M.isRoundInput(b, l.input)) || !!(l.control && b.controls[l.control] && b.controls[l.control].per === "round");
+  };

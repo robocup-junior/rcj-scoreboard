@@ -1,0 +1,7 @@
+  function redo() {
+    var h = S.future.pop();
+    if (!h) return null;
+    S.past.push({ before: snapshot(), label: h.label });
+    restore(h.before);
+    return h.label;
+  }

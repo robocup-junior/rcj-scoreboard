@@ -1,0 +1,2 @@
+  const J = (root.RCJJudge = root.RCJJudge || {});
+  const M = J.Model;

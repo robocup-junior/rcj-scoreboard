@@ -1,0 +1,4 @@
+      return '<div class="panel"><div class="panel-head"><div class="panel-title">Blocks <span class="muted">· ' + c.doc.blocks.length + "</span></div>"
+        + '<button type="button" class="btn btn-sm btn-primary" data-act="new-block"' + (api.readonly() ? " disabled" : "") + ">+ New block</button></div>"
+        + '<div class="table-wrap"><table class="table table-sm bk-table"><thead><tr><th scope="col">Block</th><th scope="col">Kind</th>' + (api.library() ? "" : '<th scope="col">Linked to</th>') + '<th scope="col">On screen</th>' + (api.library() ? "" : '<th scope="col">Source</th>') + '</tr></thead><tbody>'
+        + (c.doc.blocks.map(function (b) {

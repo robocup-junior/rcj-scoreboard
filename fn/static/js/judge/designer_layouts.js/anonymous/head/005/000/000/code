@@ -1,0 +1,7 @@
+  // Every group's tile inside its limits (a Run-flow edit can make a group's limits grow).
+  function refitGroups(doc, info) {
+    doc.groups.forEach(function (g) {
+      var lim = limits(doc, info, "g:" + g.id);
+      if (lim) fitRef(doc, "g:" + g.id, lim, info.grid);
+    });
+  }

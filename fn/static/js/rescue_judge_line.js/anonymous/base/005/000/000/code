@@ -1,0 +1,1 @@
+  root.querySelector("[data-add-rescue]").addEventListener("click", () => {

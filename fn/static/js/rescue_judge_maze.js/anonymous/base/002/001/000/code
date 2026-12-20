@@ -1,0 +1,3 @@
+      const box = el("input", { type: "checkbox", class: "form-check-input", "data-terrain": true, "data-tile-key": key, "data-event": eventKey });
+      box.checked = !!events[eventKey];
+      parts.push(el("label", { class: "form-check form-check-inline" }, box, el("span", { class: "form-check-label" }, label)));

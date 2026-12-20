@@ -1,0 +1,9 @@
+  function mapGroup(ctx) {
+    const { b, s } = ctx;
+    if (ctx.design) {
+      const chips = b.screen.chips;
+      return group(ctx, "map", "On the map", () => `<div class="rj-items">${chips.map((c, i) => `<div class="rj-item"><span class="rj-item-t">${ctx.esc(c.label)}${c.link || ctx.library ? "" : " · Not linked"}</span><b>${i % 2 ? "✕ none" : "✓ ×1"}</b></div>`).join("") || `<p class="rj-note">No chips on this screen.</p>`}</div>`, true);
+    }
+    const rows = M.chipRows(b);
+    if (!rows.length) return null;
+    return group(ctx, "map", "On the map", (open) => `${open ? `<p class="rj-note">Tap an item to change it.</p>` : ""}<div class="rj-items">${rows.map(({ chip, row }) => {

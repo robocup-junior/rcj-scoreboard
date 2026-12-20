@@ -1,0 +1,1 @@
+stopped = true, removeItem(key) from sessionStorage

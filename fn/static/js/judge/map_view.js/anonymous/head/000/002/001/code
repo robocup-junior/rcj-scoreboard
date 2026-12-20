@@ -1,0 +1,7 @@
+  function tileLabel(ctx, key, sum) {
+    const [x, y, z] = tileOf(key);
+    const names = sum.rows.map(({ chip, row }) => M.rowName(ctx.b, chip, row)).join(", ") || "Tile";
+    const where = `column ${x + 1}, row ${y + 1}${(ctx.map.floors || 1) > 1 ? `, floor ${z + 1}` : ""}`;
+    const state = sum.lone ? (sum.done ? "scored" : "not scored") : badge(sum).join(", ") || "nothing yet";
+    return `${names}, ${where}: ${state}${sum.lone ? ", tap to change" : ", tap to open"}`;
+  }

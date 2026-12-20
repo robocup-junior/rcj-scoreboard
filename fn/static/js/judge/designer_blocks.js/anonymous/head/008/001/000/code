@@ -1,0 +1,8 @@
+      var c = ctx(), b = O.block(c.doc, id), lost = b && O.orphaned(c, b);
+      function go() {
+        change("Delete block " + b.label, function (x) { O.deleteBlock(x, id); });
+        if (isSel("blk", id)) api.select(null);
+        api.say("Deleted block " + b.label);
+        render();
+      }
+      var shared = sharedLoss(function (d) { D.Flow.removeBlockRefs(d, id); });

@@ -1,0 +1,1 @@
+      if (lost || shared) window.rcjConfirm((lost ? "Flows use “" + lost.label + "”: " + lost.uses + " node" + (lost.uses === 1 ? "" : "s") + " that read or change it go with it, and so do their links." : "") + shared, go, "Delete the block and its nodes", { danger: true });

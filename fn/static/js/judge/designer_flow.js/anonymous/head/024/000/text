@@ -1,0 +1,1 @@
+render() if commit(label, G.apply(ctx(), cur, d), key) fails

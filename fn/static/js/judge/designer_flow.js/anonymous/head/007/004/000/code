@@ -1,0 +1,1 @@
+      }).join("") + '</div><span class="jd-hint">' + (cur === "run" ? "Which groups the judge sees, driven by the map." : "What happens inside this group: conditions on its blocks, the map and the run.") + "</span>";

@@ -1,0 +1,1 @@
+    root.querySelectorAll("[data-victim-rescued]").forEach((cb) => {

@@ -1,0 +1,5 @@
+        const response = await fetch(urls.draft, {
+          method: "PUT", credentials: "same-origin",
+          headers: { "Content-Type": "application/json", "X-CSRFToken": run.csrf },
+          body: JSON.stringify(log()),
+        });

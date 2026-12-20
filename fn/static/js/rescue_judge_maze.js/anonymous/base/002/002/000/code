@@ -1,0 +1,12 @@
+    };
+    if (tile.checkpoint) toggle("Checkpoint", "scored_checkpoint");
+    if (tile.speedbump) toggle("Speed bump", "scored_speedbump");
+    if (tile.ramp) toggle("Ramp", "scored_ramp");
+    if (tile.steps) toggle("Steps", "scored_steps");
+    if (tile.blue) {
+      const input = el("input", { type: "number", min: 0, class: "form-control form-control-sm", style: "width:4rem", "data-blue-visits": true, "data-tile-key": key });
+      input.value = count(events.blue_visits);
+      parts.push(el("label", { class: "d-inline-flex align-items-center gap-1" }, "Blue visits", input));
+    }
+    return parts.length ? parts : [none()];
+  }

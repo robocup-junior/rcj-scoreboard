@@ -1,0 +1,1 @@
+onSelect(s): return if syncing, api.select

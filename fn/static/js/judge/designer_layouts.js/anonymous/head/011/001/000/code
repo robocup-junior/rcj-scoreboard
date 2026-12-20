@@ -1,0 +1,1 @@
+        for (from = cursor; from >= 0 && !s; from = from > 0 ? 0 : -1) {

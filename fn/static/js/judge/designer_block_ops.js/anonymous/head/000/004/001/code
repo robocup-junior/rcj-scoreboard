@@ -1,0 +1,2 @@
+  // `per` of a question the block asks: read from the Run flow (the server derives the same).
+  function inferPer(doc, bid) { return D.Flow.perOf(doc, bid); }

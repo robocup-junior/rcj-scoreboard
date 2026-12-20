@@ -1,0 +1,4 @@
+  function timeGroup(ctx) {
+    const { b, s } = ctx;
+    const secs = ctx.design ? 252 : (s.clock || {}).seconds;
+    return group(ctx, "time", "Time", (open) => {

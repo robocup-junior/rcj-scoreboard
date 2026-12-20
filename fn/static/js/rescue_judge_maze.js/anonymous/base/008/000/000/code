@@ -1,0 +1,2 @@
+    const tilesPayload = {};
+    const ensure = (key) => (tilesPayload[key] = tilesPayload[key] || {});

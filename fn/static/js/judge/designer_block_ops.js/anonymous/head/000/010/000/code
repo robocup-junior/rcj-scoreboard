@@ -1,0 +1,8 @@
+  function addGroup(ctx, spec) {
+    var g = { id: ctx.api.newId("grp"), label: spec.label, members: [], origin: "stage" };
+    if (ctx.api.library()) delete g.origin;
+    ctx.doc.groups.push(g);
+    D.Flow.ensureFlow(ctx.doc, g.id); // a group has its own flow
+    (spec.members || []).forEach(function (m) { addMember(ctx, g, m); });
+    return g.id;
+  }

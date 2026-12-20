@@ -1,0 +1,1 @@
+      if (s && s.t === "node") { p = splitSel(s.id); if (keys.indexOf(p.key) >= 0) cur = p.key; }

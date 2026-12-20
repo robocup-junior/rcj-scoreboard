@@ -1,0 +1,2 @@
+  const sig = (ctx, role) => ((ctx.s.signatures || ctx.run.signatures || {})[role]) || null;
+  const locked = (ctx) => !!ctx.run.locked || !!sig(ctx, "captain");

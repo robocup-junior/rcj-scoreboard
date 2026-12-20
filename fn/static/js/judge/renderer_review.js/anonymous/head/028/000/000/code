@@ -1,0 +1,7 @@
+  // A list that holds more than its tile goes tight (smaller rows), then scrolls inside itself with a
+  // visible hint (D134): the page above the fold never scrolls.
+  function settle(rootEl) {
+    // the zone fills what is left of the window under the header, so Next: sign sits at the bottom edge
+    const zone = rootEl.querySelector(".rj-zone-score");
+    if (zone) zone.style.setProperty("--rj-top", `${Math.round(zone.getBoundingClientRect().top + root.scrollY)}px`);
+    rootEl.querySelectorAll(".rj-page-review .rj-t-rv_list > .rj-tile-body, .rj-page-review .rj-t-rv_score > .rj-tile-body").forEach((body) => {

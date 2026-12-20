@@ -1,0 +1,1 @@
+        if (G.sig(graph) !== G.sig(RG.state.graph)) RG.update(function () { return graph; });

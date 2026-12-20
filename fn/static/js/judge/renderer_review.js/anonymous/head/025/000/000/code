@@ -1,0 +1,6 @@
+  function submitHint(ctx) {
+    const m = [];
+    if (!sig(ctx, "judge")) m.push("sign as the judge");
+    if (!sig(ctx, "captain")) m.push("get the captain's answer");
+    return m.length ? `To submit: ${m.join(", ")}.` : "Submit locks the run. Only the committee or an organizer can reopen it.";
+  }

@@ -1,0 +1,4 @@
+    }
+
+    const editsOf = (e) => e.sets || (e.set ? [e.set] : []);
+    const undone = () => new Set(state.events.filter((e) => e.undoes).map((e) => e.undoes));

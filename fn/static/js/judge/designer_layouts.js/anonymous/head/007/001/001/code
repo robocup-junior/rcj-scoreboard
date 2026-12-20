@@ -1,0 +1,1 @@
+        list = order.filter(function (t) { return t.ref[0] === "f"; }).concat(order.filter(function (t) { return t.ref[0] !== "f"; }));

@@ -1,0 +1,4 @@
+      c = ctx();
+      U.paint(sub, subBar());
+      U.paint(checksBox, I.checkRows(I.flowChecks(c, cur), "No problems found."));
+      U.paint(insp, '<fieldset class="jd-fields"' + (api.readonly() ? " disabled" : "") + ">" + I.html(c, cur, selNode()) + "</fieldset>");

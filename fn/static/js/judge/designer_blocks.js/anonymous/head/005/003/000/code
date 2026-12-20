@@ -1,0 +1,2 @@
+      U.paint(main, blocksTable(c) + groupsTable(c) + checksPanel(c));
+      U.paint(insp, '<fieldset class="jd-fields"' + (api.readonly() ? " disabled" : "") + ">" + I.html(c, api.sel(), form) + "</fieldset>");

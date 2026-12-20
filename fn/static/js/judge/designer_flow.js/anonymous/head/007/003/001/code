@@ -1,0 +1,2 @@
+        return '<button type="button" class="btn btn-sm ' + (on ? "btn-primary" : "btn-outline-secondary") + '" aria-pressed="' + on + '" data-act="flow" data-key="' + esc(k) + '">'
+          + (k === "run" ? "Run flow" : "Group · " + esc((F.group(doc, k) || {}).label || k)) + (must ? ' <span class="pill danger">' + must + "</span>" : "") + "</button>";

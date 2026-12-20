@@ -1,0 +1,3 @@
+  // The rescue kits a victim of each state may take (rule 4.4.6): display only, the server
+  // applies the graph's own cap.
+  const MAX_KITS_BY_STATE = { harmed: 2, stable: 1, unharmed: 0 };

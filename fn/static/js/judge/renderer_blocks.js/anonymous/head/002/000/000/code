@@ -1,0 +1,2 @@
+        const cap = choice.limit[o.key];
+        const full = !ctx.design && cap != null && M.countOf(rows, choice.key, o.key) >= cap;

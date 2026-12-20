@@ -1,0 +1,4 @@
+      change("Add group " + f.label.trim(), function (x) { id = O.addGroup(x, { label: f.label.trim(), members: f.members }); });
+      form = null;
+      api.say("Added group " + f.label.trim());
+      select({ t: "grp", id: id });

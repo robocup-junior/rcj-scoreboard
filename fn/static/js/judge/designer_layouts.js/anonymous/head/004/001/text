@@ -1,0 +1,1 @@
+blocked ? push c at firstFree spot : copy c into t

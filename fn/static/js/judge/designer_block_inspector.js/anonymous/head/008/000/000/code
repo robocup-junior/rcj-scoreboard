@@ -1,0 +1,1 @@
+      if (sel && sel.t === "blk" && (found = O.block(ctx.doc, sel.id))) return block(ctx, found);

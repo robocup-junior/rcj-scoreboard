@@ -1,0 +1,9 @@
+  // The drawn signature or the typed name of a pad, with the fallback switch.
+  function padBlock(ctx, role, typedKey, textKey, drawnKey) {
+    const ui = ctx.s.ui || {};
+    if (ctx.design) return `<div class="rj-pad rj-pad-none">Signature pad</div>`;
+    if (ui[typedKey]) {
+      return `<div class="rj-typed" aria-live="polite">${ctx.esc(ui[textKey] || "") || `<span class="rj-note">Type the name below</span>`}</div><input type="text" class="rj-input" data-in="${textKey}" data-fk="${textKey}" value="${ctx.esc(ui[textKey] || "")}" placeholder="Type the name" aria-label="Typed signature" style="margin-top:8px">${ctx.btn(ctx, "Draw the signature instead", { a: "typed", role, v: 0 }, "rj-link rj-secondary")}`;
+    }
+    return `<canvas class="rj-pad${role === "captain" ? " is-big" : ""}" data-pad="${role}" aria-label="Signature pad. Draw the signature with a finger or a pen."></canvas><div class="rj-row">${ctx.btn(ctx, "Clear", { a: "pad-clear", role }, "")}${ctx.btn(ctx, "Type the name instead", { a: "typed", role, v: 1 }, "rj-link rj-secondary")}</div>`;
+  }

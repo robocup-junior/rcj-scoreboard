@@ -1,0 +1,3 @@
+  // --- LoPs row: one number input per checkpoint segment. ---
+  const lopsRow = root.querySelector("[data-lops-row]");
+  const savedLops = Array.isArray(savedLog.LoPs) ? savedLog.LoPs : [];

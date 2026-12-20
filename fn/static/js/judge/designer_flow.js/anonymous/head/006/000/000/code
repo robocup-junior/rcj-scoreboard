@@ -1,0 +1,18 @@
+    }
+
+    function flow() { return F.flowOf(api.doc(), cur); }
+    function nodeIn(id) { return F.node(flow(), id); }
+    // In a template the rule set owns the score actions and what feeds them: they only show.
+    function locked(n) { return !!n && lib() && !!F.lockedSet(flow())[n.id]; }
+
+    // One step of Undo; a change of the Run flow may grow a group's tile, so every group is refitted
+    // in the same step (the server refuses a tile under its group's minimum).
+    function commit(label, fn, key) {
+      return api.commit(label, function () { fn(); D.Layouts.refitGroups(api.doc(), api.data().bundle.tiles); }, key);
+    }
+
+    function mustIn(key) {
+      return (api.data().checks || []).filter(function (k) { return k.level === "must" && (k.sel || "").indexOf("node:" + key + ":") === 0; }).length;
+    }
+
+    // --- drawing -----------------------------------------------------------------------------------

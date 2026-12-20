@@ -1,0 +1,14 @@
+  function tileHtml(ctx, geo, map, key, cur) {
+    const { b, s } = ctx;
+    const [x, y] = tileOf(key);
+    const r = geo.rect(map, x, y);
+    const sum = M.tileSummary(b, s, key);
+    const all = sum.ticks > 0 && sum.done === sum.ticks;
+    const other = !!cur && sum.rows.length > 0 && sum.rows.every(({ row }) => row.round && row.round !== cur.id);
+    const open = s.selected_row === key;
+    const cls = `rj-maptile${all ? " is-on" : ""}${other ? " is-other" : ""}${open ? " is-seltile" : ""}`;
+    const pos = `left:${pct(r.l)};top:${pct(r.t)};width:${pct(r.w)};height:${pct(r.h)}`;
+    const mark = sum.lone ? `<span class="rj-box" aria-hidden="true">${all ? "✓" : ""}</span>` : (badge(sum).length ? badge(sum) : ["+"]).map((p) => `<span class="rj-badge" aria-hidden="true">${ctx.esc(p)}</span>`).join("");
+    const state = sum.lone ? ` aria-pressed="${all}"` : ` aria-haspopup="dialog" aria-expanded="${open}"`;
+    return `<button type="button" class="${cls}" style="${pos}" data-a="tile" data-id="${key}" aria-label="${ctx.esc(tileLabel(ctx, key, sum))}"${state}${ctx.ro ? " disabled" : ""}>${mark}</button>`;
+  }

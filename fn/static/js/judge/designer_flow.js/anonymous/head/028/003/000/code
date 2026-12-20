@@ -1,0 +1,1 @@
+        commit("Delete node “" + name + "”", function () { F.removeNode(F.ensureFlow(api.doc(), cur), id); });

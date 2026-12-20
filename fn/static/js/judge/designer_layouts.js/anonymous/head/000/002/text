@@ -1,0 +1,1 @@
+define clamp, overlap, find, blocked, firstFree helpers

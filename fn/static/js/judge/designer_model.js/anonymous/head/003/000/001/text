@@ -1,0 +1,1 @@
+define undo(): pop S.past, push S.future, restore

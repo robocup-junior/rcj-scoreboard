@@ -1,0 +1,4 @@
+      const st = status(r);
+      const mark = st === "reached" ? "✓" : st === "not reached" ? "✕" : i < n ? "✓" : i + 1;
+      const cls = `${i === n ? "is-cur" : ""} ${st === "reached" ? "is-yes" : st === "not reached" ? "is-no" : ""}`;
+      const name = `Stretch ${i + 1}${st ? ", checkpoint " + st : ""}${i === n ? ", current" : ""}`;

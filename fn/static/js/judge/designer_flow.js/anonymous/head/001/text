@@ -1,0 +1,1 @@
+loadScripts(urls, done, failed): return when done

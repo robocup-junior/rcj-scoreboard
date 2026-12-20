@@ -1,0 +1,1 @@
+      if (chk && el.contains(chk)) { api.select(U.selOf(chk.dataset.chk)); return; }

@@ -1,0 +1,10 @@
+  // The words for what a block is linked to, in the table and under the select.
+  function linkWords(ctx, b) {
+    var c;
+    if (b.kind === "text" || b.kind === "button") return "—";
+    if (!b.link) return '<span class="pill warn">Not linked</span>';
+    if (b.link.control) return "Nothing (a question)";
+    c = O.choiceOf(ctx.data, b.link);
+    if (!c) return esc(b.link.input || b.link.element_type || "?");
+    return esc(c.label) + (b.link.element_type ? " (element type)" : "");
+  }

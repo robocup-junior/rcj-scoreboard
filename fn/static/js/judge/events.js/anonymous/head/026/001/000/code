@@ -1,0 +1,4 @@
+      const event = nextEvent(label, Object.assign({ system: true }, flags));
+      state.events.push(event);
+      remember();
+      schedule(WAIT);

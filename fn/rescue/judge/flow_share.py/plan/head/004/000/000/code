@@ -1,0 +1,1 @@
+    for key, node_id in was.keys() - now.keys():  # deleted in this stage's draft: gone for all

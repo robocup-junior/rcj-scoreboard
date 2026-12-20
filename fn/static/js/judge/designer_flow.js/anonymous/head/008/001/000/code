@@ -1,0 +1,21 @@
+      var d = api.data(), data;
+      built = true;
+      el.classList.add("fw");
+      el.innerHTML = '<div class="fw-main"><div class="fw-sub-bar"></div>'
+        + '<form id="rule-editor-form" data-rg-editor data-rg-endpoint="' + esc(d.urls.flow_graph) + '" data-rg-view-key="' + esc(location.pathname) + '#flow" novalidate>'
+        + '<input type="hidden" name="csrfmiddlewaretoken" value="' + esc(d.csrf) + '"><input type="hidden" id="rg-graph" name="graph" value="">'
+        + '<div class="rg-palette" id="rg-palette" data-rg-palette role="group" aria-label="Add a node"></div><p class="jd-hint fw-palnote" hidden></p>'
+        + '<div class="rg-toolbar" data-rg-toolbar><div class="rg-toolbar-left">'
+        + '<button type="button" class="btn btn-sm btn-outline-secondary" data-rg-duplicate title="Copy the selected nodes (Ctrl+D)" disabled>Duplicate</button>'
+        + '<span class="d-inline-flex gap-1" role="group" aria-label="View">'
+        + '<button type="button" class="btn btn-sm btn-outline-secondary" data-rg-zoom-out aria-label="Zoom out" title="Zoom out (-)">&minus;</button>'
+        + '<button type="button" class="btn btn-sm btn-outline-secondary rg-zoom-pct" data-rg-zoom-pct title="Reset to 100% (0)">100%</button>'
+        + '<button type="button" class="btn btn-sm btn-outline-secondary" data-rg-zoom-in aria-label="Zoom in" title="Zoom in (+)">+</button>'
+        + '<button type="button" class="btn btn-sm btn-outline-secondary" data-rg-zoom-fit title="Show the whole flow">Fit</button>'
+        + '<button type="button" class="btn btn-sm btn-outline-secondary" data-rg-tidy title="Put the nodes in columns, left to right">Tidy up</button></span>'
+        + '<button type="button" class="btn btn-sm btn-outline-secondary" data-rg-size-reset>Default size</button></div>'
+        + '<div class="rg-toolbar-right"><span class="muted small" id="rg-problem-count" aria-live="polite"></span></div></div>'
+        + '<div id="rg-canvas" class="rg-canvas fw-canvas" data-rg-canvas data-rg-host-undo tabindex="0" aria-label="Flow graph"><div class="fw-empty" hidden>No flow yet. Add nodes from the palette, then connect them: source → logic → action.</div></div>'
+        + '</form>'
+        + '<div class="panel"><div class="panel-head"><div class="panel-title">Checks for this flow</div></div><div class="panel-body fw-checks"></div></div></div>'
+        + '<aside class="fw-insp panel" aria-label="Flow inspector"><div class="panel-body"></div></aside>';

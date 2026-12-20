@@ -1,0 +1,7 @@
+  D.BlockOps = {
+    block: block, group: group, groupOf: groupOf, linkKey: linkKey, choiceOf: choiceOf, choicesFor: choicesFor, fits: fits,
+    inferPer: inferPer, controlOf: controlOf, usedBy: usedBy, applyLink: applyLink, setLabel: setLabel, setKind: setKind,
+    addBlock: addBlock, deleteBlock: deleteBlock, orphaned: orphaned, addGroup: addGroup, addMember: addMember,
+    removeMember: removeMember, moveMember: moveMember, deleteGroup: deleteGroup, setHidden: setHidden, entriesOf: entriesOf,
+    where: where, whereRef: whereRef,
+  };

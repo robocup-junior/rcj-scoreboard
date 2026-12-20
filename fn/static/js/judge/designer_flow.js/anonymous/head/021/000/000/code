@@ -1,0 +1,3 @@
+      c = ctx();
+      d = G.diff(c, cur, graph, lib());
+      graph.nodes.forEach(function (n) { drawn[n.id] = n.label; });

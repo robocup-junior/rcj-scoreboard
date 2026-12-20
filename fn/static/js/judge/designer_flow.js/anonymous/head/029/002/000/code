@@ -1,0 +1,3 @@
+      var name = title(from) + " to " + title(to);
+      commit("Delete link " + name, function () { F.disconnect(F.ensureFlow(api.doc(), cur), from, to); });
+      say("Removed the link " + name + ".");

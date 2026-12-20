@@ -1,0 +1,1 @@
+      else if (f === "ng-label") { form.label = t.value; form.err = ""; }

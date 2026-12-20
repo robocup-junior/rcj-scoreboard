@@ -1,0 +1,2 @@
+    }).join("") || '<p class="jd-hint">' + esc(empty) + "</p>";
+  }

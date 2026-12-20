@@ -1,0 +1,1 @@
+define state, snapshot, payload, commit(label, fn, key)

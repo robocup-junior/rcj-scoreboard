@@ -1,0 +1,9 @@
+  // --- after a draw -------------------------------------------------------------------------------
+
+  // A tile stays at least 44 px wide: the map scrolls sideways before it shrinks below that.
+  function fitMap(rootEl) {
+    rootEl.querySelectorAll(".rj-mapscroll").forEach((scroll) => {
+      const frac = Number(scroll.dataset.tile) || 0.1;
+      scroll.firstElementChild.style.minWidth = `${Math.ceil(44 / frac)}px`;
+    });
+  }

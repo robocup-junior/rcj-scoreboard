@@ -1,0 +1,2 @@
+        if len(entries) > score_rules.MAX_RULES:
+            raise TooManyRules(len(entries))

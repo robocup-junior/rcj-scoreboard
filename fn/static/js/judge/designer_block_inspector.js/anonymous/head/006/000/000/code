@@ -1,0 +1,2 @@
+      var found;
+      if (form && form.t === "block") return newBlock(ctx, form);

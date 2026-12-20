@@ -1,0 +1,2 @@
+    rescueOrder.push({ victimType, zoneType });
+    renderRescueOrder();

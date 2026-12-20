@@ -1,0 +1,4 @@
+  function select(n, k, label, items, cur) {
+    var id = esc("fw-" + k + "-" + n.id);
+    return '<div class="jd-field"><label class="form-label" for="' + id + '">' + esc(label) + '</label><select class="form-select" id="' + id + '" data-f="nf-' + k + '" data-id="' + esc(n.id) + '">'
+      + items.map(function (o) {

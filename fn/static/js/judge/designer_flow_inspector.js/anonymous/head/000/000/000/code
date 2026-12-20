@@ -1,0 +1,4 @@
+  "use strict";
+  var D = (window.RCJDesigner = window.RCJDesigner || {});
+  var F = D.Flow, U = D.BlocksUI;
+  var esc = U.esc, option = U.option, pill = U.pill;

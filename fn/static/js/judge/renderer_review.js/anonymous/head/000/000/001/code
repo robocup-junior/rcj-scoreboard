@@ -1,0 +1,3 @@
+  const J = (root.RCJJudge = root.RCJJudge || {});
+  const M = J.Model;
+  const U = J.util;

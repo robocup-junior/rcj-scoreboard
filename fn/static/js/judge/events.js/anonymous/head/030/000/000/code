@@ -1,0 +1,10 @@
+    }
+
+    const redoLabel = () => (redoStack.length ? redoStack[redoStack.length - 1].label : null);
+
+    function redo() {
+      const next = redoStack.pop();
+      return next ? write(next) : null;
+    }
+
+    // The server's copy of the log (after it added an event of its own): carry on from it.

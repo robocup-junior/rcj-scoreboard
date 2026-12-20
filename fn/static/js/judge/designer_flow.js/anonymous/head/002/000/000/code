@@ -1,0 +1,10 @@
+  function mount(el, api) {
+    var cur = "run", loaded = null, RG = null, syncing = false, selecting = false, seen = {};
+    var built = false, sub, form, palette, empty, checksBox, insp;
+
+    function ctx() { return { api: api, doc: api.doc(), data: api.data(), controls: api.controls() }; }
+    function lib() { return api.library(); }
+
+    // "run:n3" -> {key: "run", id: "n3"}
+    function splitSel(id) { var i = id.indexOf(":"); return { key: id.slice(0, i), id: id.slice(i + 1) }; }
+    function selNode() {

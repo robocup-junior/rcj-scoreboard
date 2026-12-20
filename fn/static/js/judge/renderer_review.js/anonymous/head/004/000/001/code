@@ -1,0 +1,7 @@
+  // One group (a card with Edit): `items` is html; `edit` the group's id for the Edit button.
+  // A card with one line of content (a block with one entry, the Time) is one line: title, value, Edit.
+  function group(ctx, id, title, items, can) {
+    const open = !!can && !!(ctx.s.ui && ctx.s.ui.edit && ctx.s.ui.edit[id]);
+    const btn = ctx.design ? ctx.btn(ctx, "Edit", {}, "rj-secondary") : ctx.btn(ctx, open ? "✓ Done" : "Edit", { a: "edit", id }, "rj-secondary", { disabled: !can });
+    return { html: `<div class="rj-card rj-grp${id.startsWith("blk:") ? " rj-blk" : ""}"><h3><span>${ctx.esc(title)}</span>${btn}</h3>${items(open)}</div>` };
+  }

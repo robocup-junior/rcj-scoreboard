@@ -1,0 +1,1 @@
+set event.set = sets[0] or event.sets = sets

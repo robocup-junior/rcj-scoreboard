@@ -1,0 +1,2 @@
+  "use strict";
+  var D = (window.RCJDesigner = window.RCJDesigner || {});

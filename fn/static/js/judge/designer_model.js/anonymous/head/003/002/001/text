@@ -1,0 +1,1 @@
+define newId(prefix) as unused prefix + n

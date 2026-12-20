@@ -1,0 +1,2 @@
+  J.tiles["f:rv_list"] = (ctx) => `<div class="rj-cols">${[mapGroup(ctx), ...tileGroups(ctx), timeGroup(ctx)].filter(Boolean).map((g) => g.html).join("")}</div>`;
+  J.tiles["f:rv_score"] = (ctx) => scoreCard(ctx);

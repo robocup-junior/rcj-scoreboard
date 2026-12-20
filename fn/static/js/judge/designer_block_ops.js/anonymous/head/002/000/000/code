@@ -1,0 +1,4 @@
+      var land = D.Layouts.arrangement(doc, page, "land"), devices = D.Layouts.DEVICES.filter(function (device) {
+        var arr = D.Layouts.arrangement(doc, page, device) || land;
+        return !!arr && !!D.Layouts.find(arr, ref);
+      });

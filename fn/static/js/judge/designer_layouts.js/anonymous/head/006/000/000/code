@@ -1,0 +1,6 @@
+  // The landscape arrangement packed into another device's grid. The tiles keep their reading order
+  // (top to bottom, left to right) and their limits; a phone gives each the full width. Fixed tiles
+  // are never left out: when reading order leaves no room for one, the fixed tiles go first.
+  function reflow(src, device, rows, limitsOf) {
+    var order = src.slice().sort(function (a, b) { return a.y - b.y || a.x - b.x; });
+    function pack(fixedFirst) {

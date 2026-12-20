@@ -1,0 +1,2 @@
+      el.querySelector(".fw-palnote").hidden = !lib();
+      el.querySelector(".fw-palnote").textContent = lib() ? "Score actions belong to the rule set: add them on a stage." : "";

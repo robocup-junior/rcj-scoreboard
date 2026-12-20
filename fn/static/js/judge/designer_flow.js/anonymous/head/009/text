@@ -1,0 +1,1 @@
+started(): RG = window.RuleGraph, subscribe events

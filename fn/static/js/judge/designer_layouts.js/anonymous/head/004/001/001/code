@@ -1,0 +1,2 @@
+        arr.splice(arr.indexOf(t), 1); // grow it where it stands, else in the first free spot, else it leaves
+        var free = firstFree(arr, c.w, c.h, rows[device]);

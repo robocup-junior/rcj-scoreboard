@@ -1,0 +1,2 @@
+    const x = sig(ctx, role);
+    const img = x.image_url ? `<img class="rj-sigimg" src="${ctx.esc(x.image_url)}" alt="Signature of ${ctx.esc(x.name)}">` : x.typed ? `<div class="rj-typed">${ctx.esc(x.name)}</div>` : "";

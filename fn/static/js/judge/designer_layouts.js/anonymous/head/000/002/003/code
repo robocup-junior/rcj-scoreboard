@@ -1,0 +1,5 @@
+  // Does the rectangle `c` leave the grid or sit on a tile other than `ignore`?
+  function blocked(arr, c, rows, ignore) {
+    if (c.x < 0 || c.y < 0 || c.w < 1 || c.h < 1 || c.x + c.w > COLS || c.y + c.h > rows) return true;
+    return arr.some(function (t) { return t.ref !== ignore && overlap(t, c); });
+  }

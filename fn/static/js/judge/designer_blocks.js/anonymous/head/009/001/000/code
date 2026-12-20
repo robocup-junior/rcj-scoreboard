@@ -1,0 +1,8 @@
+      var g = O.group(api.doc(), id), name = g.label, uses = D.Flow.usesOfGroup(api.doc(), id);
+      function go() {
+        change("Delete group " + name, function (x) { O.deleteGroup(x, id); });
+        if (isSel("grp", id)) api.select(null);
+        api.say("Deleted group " + name + ". Its blocks stay as blocks.");
+        render();
+      }
+      var shared = sharedLoss(function (d) { D.Flow.removeGroupRefs(d, id); });

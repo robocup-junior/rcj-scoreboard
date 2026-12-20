@@ -1,0 +1,7 @@
+  D.FlowInspector = {
+    html: function (c, key, id) {
+      var n = id && F.node(F.flowOf(c.doc, key), id);
+      return n ? nodeHtml(c, key, n) : flowHtml(c, key);
+    },
+    flowChecks: flowChecks, checkRows: checkRows,
+  };

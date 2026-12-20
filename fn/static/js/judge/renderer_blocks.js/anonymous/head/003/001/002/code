@@ -1,0 +1,23 @@
+  function elementHtml(ctx, el, r, off) {
+    const b = ctx.b;
+    const linked = (ctx.design || !!M.elementPath(b, el, r) || el.kind === "text" || el.kind === "button") && !off;
+    switch (el.kind) {
+      case "button":
+        return btn(ctx, esc(el.label), act(el, r, "press"), "rj-main rj-wide", { disabled: !linked });
+      case "text":
+        return `<p class="rj-text">${esc(el.label)}</p>`;
+      case "counter":
+        return counterBody(ctx, el, r, linked);
+      case "checkbox": {
+        const path = ctx.design ? null : M.elementPath(b, el, r);
+        const on = !!path && M.get(ctx.s, path) === true;
+        return `<div class="rj-yn">${btn(ctx, `<span class="rj-box" aria-hidden="true">${on ? "✓" : ""}</span> ${esc(el.label)}`, act(el, r, "toggle"), `rj-toggle ${on ? "is-on" : ""}`, { pressed: on, disabled: !linked })}</div>`;
+      }
+      case "yesno":
+        return yesnoBody(ctx, el, r, linked);
+      case "list":
+        return listBody(ctx, el, r, linked);
+      default:
+        return "";
+    }
+  }

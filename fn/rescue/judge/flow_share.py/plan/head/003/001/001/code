@@ -1,0 +1,6 @@
+        if (
+            old is not None
+            and ident in was
+            and same_action(new["flows"][key], old["flows"][key], node_id)
+        ):
+            continue  # not changed by this save: the rule set's value stands

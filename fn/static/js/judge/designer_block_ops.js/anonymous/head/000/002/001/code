@@ -1,0 +1,4 @@
+  function choiceOf(data, link) {
+    var key = linkKey(link);
+    return data.choices.filter(function (c) { return c.key === key; })[0] || null;
+  }

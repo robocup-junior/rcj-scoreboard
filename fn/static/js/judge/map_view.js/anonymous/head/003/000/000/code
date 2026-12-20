@@ -1,0 +1,5 @@
+      const same = sum.rows.filter((o) => o.chip === chip).length;
+      const title = rowTitle(ctx, chip, row, same);
+      const toggle = f.kind === "ticks" || f.tick
+        ? ctx.btn(ctx, `<span class="rj-box" aria-hidden="true">${st.done ? "✓" : ""}</span> ${title}`, { a: "row", id: row.id, chip }, `rj-toggle ${st.done ? "is-on" : ""}`, { pressed: st.done, aria: `${M.rowName(b, chip, row)}: ${st.done ? "scored" : "not scored"}` })
+        : `<div class="rj-label">${title}</div>`;

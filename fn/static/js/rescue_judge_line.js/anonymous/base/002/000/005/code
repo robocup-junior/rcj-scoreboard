@@ -1,0 +1,2 @@
+  // --- Render the path table: one row per path index. ---
+  const tbody = root.querySelector("[data-tiles-body]");

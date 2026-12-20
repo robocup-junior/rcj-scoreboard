@@ -1,0 +1,1 @@
+    root.querySelectorAll("[data-victim-kits]").forEach((input) => {

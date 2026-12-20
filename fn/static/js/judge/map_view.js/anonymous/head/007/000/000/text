@@ -1,0 +1,1 @@
+for left = cols * map.length down while used:

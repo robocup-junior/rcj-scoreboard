@@ -1,0 +1,4 @@
+      used.add(`${x},${y}`);
+      const r = geo.rect(map, x, y);
+      const unlinked = !c.link && !ctx.library;
+      const on = i % 2 === 0 && !unlinked;

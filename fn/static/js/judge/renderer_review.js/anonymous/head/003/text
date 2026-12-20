@@ -1,0 +1,1 @@
+corrected = (ctx, path): return true if key matches

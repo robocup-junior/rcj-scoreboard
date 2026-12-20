@@ -1,0 +1,1 @@
+    if (sync.state === "stopped") return sync.message || "Not saved";

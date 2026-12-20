@@ -1,0 +1,1 @@
+define deleteBlock(ctx, id)

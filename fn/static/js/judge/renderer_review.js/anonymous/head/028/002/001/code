@@ -1,0 +1,1 @@
+      if (over()) body.classList.add("is-tight");

@@ -1,0 +1,7 @@
+  const pathTiles = JSON.parse(document.getElementById("path-tiles-data").textContent) || [];
+  const savedLog = JSON.parse(document.getElementById("judge-log-data").textContent) || {};
+  const checkpointCount = parseInt(root.dataset.checkpointCount || "0", 10);
+  const maxVictims = {
+    LIVE: parseInt(root.dataset.maxLiveVictims || "0", 10),
+    DEAD: parseInt(root.dataset.maxDeadVictims || "0", 10),
+  };

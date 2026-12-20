@@ -1,0 +1,4 @@
+  // The checks of one flow: server checks whose `sel` names a node of it.
+  function flowChecks(c, key) {
+    return (c.data.checks || []).filter(function (k) { return (k.sel || "").indexOf("node:" + key + ":") === 0; });
+  }

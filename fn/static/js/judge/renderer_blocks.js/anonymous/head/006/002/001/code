@@ -1,0 +1,2 @@
+  // The groups a flow shows for the open tile `key`, for the tile's list on the map.
+  const tileGroupsHtml = (ctx, key) => J.Flow.tileGroups(ctx.b, ctx.s, key).map((t) => `<div class="rj-tilegroup">${groupTile(ctx, t.slot, key)}</div>`).join("");

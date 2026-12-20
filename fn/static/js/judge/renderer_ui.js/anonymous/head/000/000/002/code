@@ -1,0 +1,14 @@
+  const esc = (s) =>
+    String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const two = (n) => String(n).padStart(2, "0");
+  const mmss = (s) => {
+    s = Math.max(0, Math.floor(s || 0));
+    return `${two(Math.floor(s / 60))}:${two(s % 60)}`;
+  };
+  // "4 minutes late", "starts in 3 minutes", "on time" from the scheduled and the current instant.
+  function lateText(scheduledMs, nowMs) {
+    if (!scheduledMs) return "";
+    const m = Math.round((nowMs - scheduledMs) / 60000);
+    const n = (k) => `${k} minute${k === 1 ? "" : "s"}`;
+    return m > 0 ? `${n(m)} late` : m < 0 ? `starts in ${n(-m)}` : "on time";
+  }

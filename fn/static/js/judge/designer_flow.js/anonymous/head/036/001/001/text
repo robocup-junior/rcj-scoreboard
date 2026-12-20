@@ -1,0 +1,1 @@
+F.fixConds(c, F.flowOf(c.doc, cur))

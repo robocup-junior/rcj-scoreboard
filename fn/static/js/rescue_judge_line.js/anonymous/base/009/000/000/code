@@ -1,0 +1,1 @@
+    root.querySelectorAll("[data-tile-item]").forEach((checkbox) => {

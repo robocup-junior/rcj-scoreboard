@@ -1,0 +1,17 @@
+    }
+
+    // --- changing -------------------------------------------------------------------------------
+
+    function nextEvent(label, flags) {
+      return Object.assign({ seq: lastSeq(state.events) + 1, at: opts.nowMs(), label }, flags);
+    }
+
+    // What Undo took back, newest last: { label, edits: [{ path, to }] } to apply again.
+    const redoStack = [];
+
+    // change: { label, edits: [{ path, to }] }; flags: { review, system }. Returns the event. Any edit
+    // the score reads is new work, so the redo stack goes (the clock and the checks do not touch it).
+    function apply(change, flags) {
+      if (!(flags && flags.system)) redoStack.length = 0;
+      return write(change, flags);
+    }

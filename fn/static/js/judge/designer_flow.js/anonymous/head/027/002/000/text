@@ -1,0 +1,1 @@
+if !F.canLink(c, from, to) || locked(to):

@@ -1,0 +1,7 @@
+  function floorBar(ctx, map, z) {
+    if ((map.floors || 1) < 2) return "";
+    const buttons = Array.from({ length: map.floors }, (_, i) =>
+      ctx.btn(ctx, `Floor ${i + 1}`, { a: "floor", id: i }, `rj-floor${i === z ? " is-cur" : ""}`, { always: true, pressed: i === z }),
+    ).join("");
+    return `<div class="rj-floors" role="group" aria-label="Floor">${buttons}</div>`;
+  }

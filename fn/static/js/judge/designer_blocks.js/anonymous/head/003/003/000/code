@@ -1,0 +1,1 @@
+        }).join("") || '<tr><td colspan="' + (api.library() ? 4 : 5) + '" class="jd-hint">No groups yet.</td></tr>') + "</tbody></table></div></div>";

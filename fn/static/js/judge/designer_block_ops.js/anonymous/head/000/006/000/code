@@ -1,0 +1,6 @@
+  // The control a yes/no block would ask, when nothing else is its question: a new one of its own.
+  function ensureControl(ctx, b) {
+    var cid = ctx.api.newId("ctl");
+    ctx.controls[cid] = { label: b.label.trim() || "Question", kind: "yesno", per: inferPer(ctx.doc, b.id), fills: null, closes_later: false };
+    return cid;
+  }

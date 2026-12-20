@@ -1,0 +1,1 @@
+  var HINT = "Drag from a port on the right of a node to a port on the left of the next one. Click selects, Delete removes, the wheel zooms, a drag on empty space pans. Or choose “Connect to” in the inspector.";

@@ -1,0 +1,1 @@
+if sel.t is grp and group found by sel.id: return groupInspector

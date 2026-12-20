@@ -1,0 +1,6 @@
+    const payload = {
+      tiles: tilesPayload,
+      LoPs: parseInt(root.querySelector("[data-lops-input]").value, 10) || 0,
+      misidentification: parseInt(root.querySelector("[data-misidentification-input]").value, 10) || 0,
+      exitBonus: root.querySelector("[data-exit-bonus]").checked,
+    };

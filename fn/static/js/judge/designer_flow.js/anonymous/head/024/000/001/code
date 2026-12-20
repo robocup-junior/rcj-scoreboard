@@ -1,0 +1,1 @@
+      if (!commit(label, function () { G.apply(ctx(), cur, d); }, key)) render();

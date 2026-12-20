@@ -1,0 +1,3 @@
+  // The map used when the stage has none yet, so the designer can still show tiles.
+  const FAKE = { id: 0, name: "", width: 8, length: 5, floors: 1, rounds: [], chips: {} };
+  const ARROWS = ["→", "←", "↑", "↓"];

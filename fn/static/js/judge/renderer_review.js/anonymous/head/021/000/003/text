@@ -1,0 +1,1 @@
+padBlock = (ctx, role, typedKey, textKey)

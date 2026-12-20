@@ -1,0 +1,1 @@
+define eachArrangement(doc, fn)

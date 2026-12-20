@@ -1,0 +1,1 @@
+      if (f === "connect") { if (t.value) connect(id, t.value); return; }

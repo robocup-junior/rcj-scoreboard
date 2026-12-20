@@ -1,0 +1,1 @@
+      var want = selNode(), have = RG.state.selection.kind === "node" ? RG.state.selection.id : null, node;

@@ -1,0 +1,1 @@
+      if (f === "g-add" && v) return change("Add " + labelOf(v) + " to " + O.group(c.doc, id).label, function (x) { O.addMember(x, O.group(x.doc, id), v); });

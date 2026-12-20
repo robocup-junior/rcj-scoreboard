@@ -1,0 +1,1 @@
+      loadScripts(JSON.parse(el.dataset.scripts), started, function () { empty.textContent = "The graph editor did not load. Reload the page."; empty.hidden = false; });

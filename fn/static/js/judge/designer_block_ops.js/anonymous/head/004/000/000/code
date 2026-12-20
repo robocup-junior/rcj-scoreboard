@@ -1,0 +1,4 @@
+  function whereRef(doc, bid) {
+    var g = groupOf(doc, bid);
+    return where(doc, g ? "g:" + g.id : "b:" + bid);
+  }

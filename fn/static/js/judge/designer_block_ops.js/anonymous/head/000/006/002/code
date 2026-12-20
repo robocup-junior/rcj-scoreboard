@@ -1,0 +1,17 @@
+  // `key`: "" (Not linked), "none" (a question of its own, kinds yesno) or a choice's key.
+  function applyLink(ctx, b, key) {
+    var old = controlOf(ctx, b), c;
+    if (key === "none") {
+      if (old) return;
+      b.link = { control: ensureControl(ctx, b) };
+    } else if (key === "") {
+      b.link = null;
+    } else {
+      c = ctx.data.choices.filter(function (x) { return x.key === key; })[0];
+      if (!c) return;
+      b.link = clone(c.link);
+    }
+    if (b.link && b.link.control) b.enter = "buttons";
+    else if (entriesOf(ctx.data, b.kind).indexOf(b.enter) < 0) b.enter = entriesOf(ctx.data, b.kind)[0];
+    if (old && !(b.link && b.link.control === old)) prune(ctx, [old], b.id);
+  }

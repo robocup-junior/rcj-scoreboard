@@ -1,0 +1,3 @@
+        const entry = ensure(input.dataset.tileKey);
+        entry.rescue_kits = entry.rescue_kits || {};
+        entry.rescue_kits[input.dataset.edge] = v;

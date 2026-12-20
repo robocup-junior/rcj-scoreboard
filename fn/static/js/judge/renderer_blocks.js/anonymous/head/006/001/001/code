@@ -1,0 +1,4 @@
+  const blockTile = (ctx, id) => {
+    const el = M.block(ctx.b, id);
+    return el ? wrap(ctx, el) : "";
+  };

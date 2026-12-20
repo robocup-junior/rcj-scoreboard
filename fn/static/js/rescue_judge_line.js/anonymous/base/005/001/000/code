@@ -1,0 +1,3 @@
+    // Victim and zone are single pick lists.
+    const victimType = root.querySelector("[data-victim-type] input:checked").value;
+    const zoneType = root.querySelector("[data-zone-type] input:checked").value;

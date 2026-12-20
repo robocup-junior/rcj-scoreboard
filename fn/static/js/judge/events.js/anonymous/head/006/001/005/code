@@ -1,0 +1,3 @@
+          const body = await response.json().catch(() => ({}));
+          stopped = true;
+          setSync({ state: "stopped", message: STOPPED[body.error] || body.message || "This run can no longer be saved." });

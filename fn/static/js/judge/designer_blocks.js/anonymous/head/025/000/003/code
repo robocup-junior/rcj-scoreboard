@@ -1,0 +1,1 @@
+        return change(v === "" ? "Unlink " + b.label : "Link " + b.label + " to " + (ch ? ch.label : "nothing (a question)"), function (x) { O.applyLink(x, O.block(x.doc, id), v); });

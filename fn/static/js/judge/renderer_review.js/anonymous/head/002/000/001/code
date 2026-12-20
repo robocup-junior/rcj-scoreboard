@@ -1,0 +1,26 @@
+  function valueText(ctx, el, r) {
+    const { b, s } = ctx;
+    if (ctx.design) return el.kind === "counter" ? "0" : el.kind === "list" ? "None" : "✕ No";
+    if (!el.link) return "Not linked";
+    const v = M.elementValue(b, s, el, r);
+    switch (el.kind) {
+      case "counter": {
+        const fx = M.controlEffect(b, s, el, r);
+        if (fx && fx.set != null) return `${fx.set} · set by the checkpoint`;
+        if (fx && fx.atLeast != null) {
+          const shown = Math.max(v + fx.add, fx.atLeast);
+          return shown > v + fx.add ? `${shown} · at least ${fx.atLeast}` : String(shown);
+        }
+        return fx && fx.add ? `${v} + ${fx.add}` : String(v);
+      }
+      case "checkbox": return v === true ? "✓ Yes" : "✕ No";
+      case "yesno": {
+        if (v === undefined) return "Not answered";
+        const ender = M.closesLater(b);
+        const how = ender && v === false && r ? M.controlValue(s, ender, M.controlRow(b, ender, r)) : undefined;
+        return v === true ? "✓ Yes" : `✕ No${how === true ? " · run ended" : how === false ? " · moved on" : ""}`;
+      }
+      case "list": return v.length ? v.map((row) => M.optionLabel(b, el, row[M.listChoice(b, el).key])).join(", ") : "None";
+      default: return "";
+    }
+  }

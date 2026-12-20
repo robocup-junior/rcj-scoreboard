@@ -1,0 +1,3 @@
+  // --- exitBonus / showedUp toggles, resumed from saved log. ---
+  root.querySelector("[data-exit-bonus]").checked = !!savedLog.exitBonus;
+  root.querySelector("[data-showed-up]").checked = !!savedLog.showedUp;

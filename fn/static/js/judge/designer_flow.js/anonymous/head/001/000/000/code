@@ -1,0 +1,4 @@
+  // The editor's scripts, in the order the rule graph page loads them (the pop-ups are not used: the inspector is the form).
+  function loadScripts(urls, done, failed) {
+    var i = 0;
+    (function next() {

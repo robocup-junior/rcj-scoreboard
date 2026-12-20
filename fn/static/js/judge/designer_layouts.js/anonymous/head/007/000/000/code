@@ -1,0 +1,1 @@
+      var out = [], left = [], cursor = 0, list = order;

@@ -1,0 +1,12 @@
+  // The body of one block for stretch `r` (the current one unless the caller says otherwise).
+  function elementBody(ctx, el, r) {
+    const b = ctx.b;
+    if (r === undefined) r = M.round(b, ctx.s);
+    const F = J.Flow;
+    // What the flows say of this block now: hidden (not drawn; the designer draws it as a ghost), disabled.
+    const c = F.cursor(b, ctx.s, r && r.tile ? { tile: r.id } : r ? { round: r } : {});
+    const st = el.kind !== "text" ? F.blockState(b, ctx.s, el.id, { ...c, now: ctx.nowMs() }) : { hidden: false, disabled: false };
+    if (st.hidden && !ctx.design) return "";
+    const body = elementHtml(ctx, el, r, st.disabled);
+    return st.hidden ? `<div class="rj-ghost">${body}<div class="rj-note">Hidden until a flow shows it</div></div>` : body;
+  }

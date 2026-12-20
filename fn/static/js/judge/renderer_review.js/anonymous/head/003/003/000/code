@@ -1,0 +1,1 @@
+    for (const p of ctx.corrected) if (p === key || p.startsWith(key + "/")) return true;

@@ -1,0 +1,13 @@
+  // Signing is the section under the fold, never a tile (D134). In the designer the fold is drawn as a line
+  // and the section as a locked card, so the organizer sees where the scoring zone ends.
+  function pageReview(ctx) {
+    const { run } = ctx;
+    const cap = !ctx.design && sig(ctx, "captain") && !run.locked
+      ? `<div class="rj-banner">The captain's signature is on this run, so editing is off. ${ctx.btn(ctx, "Remove captain's signature", { a: "unsign-captain" }, "rj-link rj-secondary")}</div>` : "";
+    const back = !ctx.design && !ctx.frame && (run.locked ? run.urls.schedule : run.urls.scoring)
+      ? ctx.linkBtn(ctx, run.locked ? "← My schedule" : "← Scoring page", run.locked ? run.urls.schedule : run.urls.scoring, "") : "";
+    const open = !ctx.design && ctx.s.ui && ctx.s.ui.capOpen && !run.locked;
+    const next = ctx.design ? `<div class="rj-fold" role="separator"><span>Fold: Next: sign → sits here, signing is always below</span></div>` : `<div class="rj-next">${ctx.btn(ctx, run.locked ? "Signatures ↓" : "Next: sign →", { a: "sign-next" }, "rj-main rj-fill", { always: true })}</div>`;
+    const prev = ctx.design ? "" : `<div class="rj-sign-up">${ctx.btn(ctx, "↑ Scoring", { a: "sign-prev" }, "rj-link rj-secondary", { always: true })}</div>`;
+    return `${ctx.head(ctx, "Review and sign", `${run.team_name} · ${ctx.runSub(run)}`, ctx.syncPill(ctx), back)}${ctx.lockedBanner(ctx)}${cap}<div class="rj-zone rj-zone-score" role="region" tabindex="-1" aria-label="Scoring">${ctx.grid(ctx)}${next}</div><section class="rj-zone rj-zone-sign${ctx.design ? " is-locked" : ""}" id="rj-sign" tabindex="-1" aria-label="Signing">${prev}${signCard(ctx)}</section>${open ? captainView(ctx) : ""}`;
+  }

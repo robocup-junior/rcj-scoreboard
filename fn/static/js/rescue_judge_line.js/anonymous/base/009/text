@@ -1,0 +1,1 @@
+each checkbox: if !checked return, else add item

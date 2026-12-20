@@ -1,0 +1,1 @@
+        return btn(ctx, `+ ${esc(o.label)}`, { a: "el", id: el.id, op: `add:${o.key}`, round: "" }, "rj-main rj-grow", { disabled: !linked || full });

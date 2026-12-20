@@ -1,0 +1,1 @@
+designTiles = (ctx, map, geo) => place chip tiles

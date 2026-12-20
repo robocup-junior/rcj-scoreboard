@@ -1,0 +1,1 @@
+define redo(): pop S.future, push S.past, restore

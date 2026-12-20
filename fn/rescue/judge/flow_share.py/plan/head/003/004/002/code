@@ -1,0 +1,5 @@
+            if flow is None or (  # a group this stage lacks: the action is the other stage's own
+                any(n["id"] == node_id for n in flow["nodes"])
+                and same_action(new["flows"][key], flow, node_id)
+            ):
+                continue

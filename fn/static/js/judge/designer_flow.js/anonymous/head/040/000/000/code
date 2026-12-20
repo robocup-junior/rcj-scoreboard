@@ -1,0 +1,14 @@
+    }
+
+    // A number is written as it is typed: one step of Undo for a burst of keys.
+    function onInput(e) {
+      var t = e.target;
+      if (t.dataset.f === "nf-n") setField(t.dataset.id, "n", t.value);
+    }
+
+    el.addEventListener("click", onClick);
+    el.addEventListener("change", onChange);
+    el.addEventListener("input", onInput);
+    render();
+    return {
+      render: render,

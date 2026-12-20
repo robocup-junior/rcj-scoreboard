@@ -1,0 +1,3 @@
+  // A template (the designer's library mode, D109) links nothing, so it is never flagged as unlinked.
+  const unlinked = (ctx, el) => !ctx.library && !el.link && el.kind !== "text" && el.kind !== "button";
+  const note = (ctx, el) => (unlinked(ctx, el) ? `<div class="rj-note">Not linked: this block fills nothing.</div>` : "");

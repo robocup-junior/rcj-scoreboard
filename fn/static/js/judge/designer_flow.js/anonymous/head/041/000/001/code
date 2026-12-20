@@ -1,0 +1,3 @@
+        el.removeEventListener("click", onClick);
+        el.removeEventListener("change", onChange);
+        el.removeEventListener("input", onInput);

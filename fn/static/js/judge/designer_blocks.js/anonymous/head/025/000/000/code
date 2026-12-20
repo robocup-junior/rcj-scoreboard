@@ -1,0 +1,1 @@
+      if (f === "b-kind") return change("Make " + b.label + " a " + U.KIND[v].toLowerCase(), function (x) { O.setKind(x, O.block(x.doc, id), v); });

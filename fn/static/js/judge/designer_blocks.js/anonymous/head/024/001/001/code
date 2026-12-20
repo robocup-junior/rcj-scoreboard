@@ -1,0 +1,1 @@
+      if (f === "nb-link") { form.link = v; form.err = ""; return; }

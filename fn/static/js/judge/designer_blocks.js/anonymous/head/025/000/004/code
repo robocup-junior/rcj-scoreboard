@@ -1,0 +1,1 @@
+      if (f === "b-enter") return change("Change how " + b.label + " is entered", function (x) { O.block(x.doc, id).enter = v; });

@@ -1,0 +1,1 @@
+designTiles = (ctx, map, geo) => sample tile per chip

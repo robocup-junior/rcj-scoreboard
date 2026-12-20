@@ -1,0 +1,7 @@
+  // A block sits in one group; its own tiles go (the group's tile draws it from now on).
+  function addMember(ctx, g, bid) {
+    if (!block(ctx.doc, bid) || groupOf(ctx.doc, bid)) return;
+    g.members.push(bid);
+    D.Layouts.removeRef(ctx.doc, "b:" + bid);
+    refit(ctx, "g:" + g.id);
+  }

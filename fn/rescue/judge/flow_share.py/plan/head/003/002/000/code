@@ -1,0 +1,7 @@
+        new_rules = made.get(ident, [])
+        contents = [bare(r) for r in new_rules]
+        # a rule no flow made (the starter's) that the action makes too is the action's now
+        entries = [e for e in entries if not (e[1] is None and bare(e[0]) in contents)]
+        at = next(
+            (i for i, (r, _w) in enumerate(entries) if owns(r["id"], key, node_id)), len(entries)
+        )

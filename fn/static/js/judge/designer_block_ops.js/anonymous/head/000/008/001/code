@@ -1,0 +1,8 @@
+  function setKind(ctx, b, kind) {
+    b.kind = kind;
+    if (entriesOf(ctx.data, kind).indexOf(b.enter) < 0) b.enter = entriesOf(ctx.data, kind)[0];
+    if (kind !== "counter") delete b.show_points;
+    if (kind === "text") delete b.start_hidden;
+    if (kind === "button" || kind === "text") b.link = null;
+    refitBlock(ctx, b);
+  }

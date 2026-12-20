@@ -1,0 +1,4 @@
+    const tile = cell.tile;
+    tbody.appendChild(
+      el("tr", {}, el("td", {}, key), el("td", {}, ...terrainToggles(key, tile)), el("td", {}, ...victimControls(key, tile, cell.isLinear))),
+    );

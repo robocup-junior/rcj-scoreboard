@@ -1,0 +1,4 @@
+  function srcTag(ctx, o) {
+    if (ctx.api.library()) return "";
+    return o.origin ? '<span class="pill accent">Added in this stage</span>' : '<span class="pill mute">' + "From template" + "</span>";
+  }

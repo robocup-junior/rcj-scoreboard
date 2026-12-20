@@ -1,0 +1,7 @@
+    }
+
+    // The server only takes whole numbers: 2.5 becomes 2; empty or not a number leaves the node incomplete.
+    function wholeNumber(v) {
+      var x = v === "" ? NaN : Number(v);
+      return isFinite(x) ? Math.trunc(x) : "";
+    }

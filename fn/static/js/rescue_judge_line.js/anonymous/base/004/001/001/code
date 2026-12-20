@@ -1,0 +1,7 @@
+  // --- Victim evacuation order builder (capped at the map's victim counts,
+  // same as the server and the source UI's addVictim). ---
+  const rescueOrderList = root.querySelector("[data-rescue-order-list]");
+  const VICTIM_TYPES = ["LIVE", "DEAD"], ZONE_TYPES = ["RED", "GREEN"];
+  let rescueOrder = (Array.isArray(savedLog.rescueOrder) ? savedLog.rescueOrder : []).filter(
+    (entry) => entry && VICTIM_TYPES.includes(entry.victimType) && ZONE_TYPES.includes(entry.zoneType),
+  );

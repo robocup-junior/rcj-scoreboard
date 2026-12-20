@@ -1,0 +1,4 @@
+      selecting = true;
+      RG.setSelection(want ? [{ kind: "node", id: want }] : [], "nofocus");
+      selecting = false;
+      node = want && document.getElementById("rg-node-" + want);

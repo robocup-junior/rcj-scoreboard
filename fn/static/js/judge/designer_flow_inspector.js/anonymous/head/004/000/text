@@ -1,0 +1,1 @@
+add [k, src[k].label] to g.items

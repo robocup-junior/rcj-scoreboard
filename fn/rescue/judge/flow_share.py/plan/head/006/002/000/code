@@ -1,0 +1,2 @@
+                candidate = copy.deepcopy(sib.layout)
+                remove_action(candidate["flows"][key], node_id)

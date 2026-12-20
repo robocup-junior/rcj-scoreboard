@@ -1,0 +1,7 @@
+  function limitsText(ctx, link) {
+    var input = link && link.input && ctx.data.bundle.inputs[link.input], f;
+    if (!input) return "";
+    f = link.field ? input.fields && input.fields[link.field] : input;
+    if (!f) return "";
+    return "Lowest " + (f.min == null ? "none" : f.min) + ", highest " + (f.max == null ? "none" : f.max);
+  }

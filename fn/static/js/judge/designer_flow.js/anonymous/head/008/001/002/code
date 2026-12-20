@@ -1,0 +1,4 @@
+      checksBox = el.querySelector(".fw-checks");
+      insp = el.querySelector(".fw-insp .panel-body");
+      form.addEventListener("submit", function (e) { e.preventDefault(); });
+      data = document.createElement("script");

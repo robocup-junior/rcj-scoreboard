@@ -1,0 +1,4 @@
+  // Why the check failed, with the way to ask again. Works on a locked run too.
+  const scoreFailed = (ctx, sc) => (sc.error
+    ? `<div class="rj-banner is-bad" role="alert"><div>${ctx.esc(sc.error)}</div><div class="rj-gap">${ctx.btn(ctx, "Check again", { a: "rescore" }, "rj-main", { always: true })}</div></div>`
+    : "");

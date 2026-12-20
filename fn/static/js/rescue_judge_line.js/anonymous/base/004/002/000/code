@@ -1,0 +1,3 @@
+  function countVictims(victimType) {
+    return rescueOrder.filter((entry) => entry.victimType === victimType).length;
+  }

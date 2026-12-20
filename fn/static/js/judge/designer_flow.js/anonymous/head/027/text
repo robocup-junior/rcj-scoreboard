@@ -1,0 +1,1 @@
+connect(a, b): return if refused, commit F.connect

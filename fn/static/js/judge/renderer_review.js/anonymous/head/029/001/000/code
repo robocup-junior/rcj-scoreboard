@@ -1,0 +1,2 @@
+  // Signature pads are canvases: mounted after every draw, strokes live in RCJJudge.pads.
+  const previous = J.afterRender;

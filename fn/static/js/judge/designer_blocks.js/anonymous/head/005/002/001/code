@@ -1,0 +1,4 @@
+        el.classList.add("bk");
+        el.innerHTML = '<div class="bk-main"></div><aside class="bk-insp panel" aria-label="Block inspector"><div class="panel-body"></div></aside>';
+        main = el.querySelector(".bk-main");
+        insp = el.querySelector(".bk-insp .panel-body");

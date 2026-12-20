@@ -1,0 +1,6 @@
+    }
+
+    // --- what the editor changed, as steps of Undo --------------------------------------------------
+
+    function title(id) { var n = nodeIn(id); return n ? F.nodeTitle(ctx(), flow(), n, cur) : "a node"; }
+    function say(text) { api.say(text); }

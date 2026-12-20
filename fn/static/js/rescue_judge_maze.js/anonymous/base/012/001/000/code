@@ -1,0 +1,1 @@
+      const v = parseInt(input.value, 10) || 0;

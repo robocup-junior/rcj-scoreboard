@@ -1,0 +1,4 @@
+  "use strict";
+  var D = (window.RCJDesigner = window.RCJDesigner || {});
+  var F = D.Flow, G = D.FlowGraph, U = D.BlocksUI, I = D.FlowInspector;
+  var esc = U.esc;

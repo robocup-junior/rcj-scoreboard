@@ -1,0 +1,9 @@
+  function tileGroups(ctx) {
+    const { b } = ctx;
+    // Every block or group placed on Scoring for any device, landscape order first.
+    const all = (b.screen.layouts || {}).scoring || {};
+    const seen = new Set();
+    const placed = ["land", "port", "phone"].flatMap((d) => (all[d] || []).slice().sort((p, q) => p.y - q.y || p.x - q.x))
+      .filter((t) => !seen.has(t.ref) && seen.add(t.ref));
+    const out = [];
+    placed.forEach((t) => {

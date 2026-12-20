@@ -1,0 +1,1 @@
+define setKind(ctx, b, kind)

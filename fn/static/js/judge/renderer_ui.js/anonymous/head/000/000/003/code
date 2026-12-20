@@ -1,0 +1,12 @@
+  // Seconds of run time at `nowMs`: the recorded time once the run has ended, else the running clock.
+  function elapsed(b, s, nowMs) {
+    const c = s.clock || {};
+    if (c.seconds != null) return c.seconds;
+    if (!c.started_ms) return 0;
+    const sec = Math.max(0, (nowMs - c.started_ms) / 1000);
+    return b.limit != null ? Math.min(sec, b.limit) : sec;
+  }
+  const ended = (s) => (s.clock || {}).seconds != null;
+  const limitReached = (b, s, nowMs) =>
+    b.limit != null && !!(s.clock || {}).started_ms && elapsed(b, s, nowMs) >= b.limit && !ended(s);
+  const running = (b, s, nowMs) => !!(s.clock || {}).started_ms && !ended(s) && !limitReached(b, s, nowMs);

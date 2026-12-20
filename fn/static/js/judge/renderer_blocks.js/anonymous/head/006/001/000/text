@@ -1,0 +1,1 @@
+wrap = (ctx, el, r) => block html or ""

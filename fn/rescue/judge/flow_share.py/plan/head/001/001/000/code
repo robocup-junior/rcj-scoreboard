@@ -1,0 +1,3 @@
+    for known in (
+        old_rules or []
+    ):  # the starter's rule an action of the stored screen makes: keyed now

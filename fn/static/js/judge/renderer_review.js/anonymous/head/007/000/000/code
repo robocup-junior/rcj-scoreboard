@@ -1,0 +1,1 @@
+      if (!open) return `<div class="rj-item"><span class="rj-item-t">${ctx.esc(name)} ${mark}</span><b>${ctx.esc(text)}</b></div>`;

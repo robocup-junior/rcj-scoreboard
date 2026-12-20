@@ -1,0 +1,2 @@
+      // the next free tile, row by row (a map with fewer tiles than chips ends the search: the samples overlap)
+      for (let left = cols * map.length; used.has(`${x},${y}`) && left > 0; left--) {

@@ -1,0 +1,17 @@
+  // The open list sits under its tile (above it when there is no room), inside the map's box; on a
+  // phone CSS makes it a bottom sheet.
+  function placePopup(rootEl, ctx) {
+    const pop = rootEl.querySelector(".rj-tilepop");
+    if (!pop || ctx.device === "phone") return;
+    const wrap = pop.parentElement;
+    const tile = rootEl.querySelector(`[data-a="tile"][data-id="${pop.dataset.tile}"]`);
+    if (!tile) return;
+    const wr = wrap.getBoundingClientRect(), tr = tile.getBoundingClientRect();
+    const k = wr.width / wrap.offsetWidth || 1; // the designer's frame is scaled
+    const left = Math.max(0, Math.min((tr.left - wr.left) / k, wrap.offsetWidth - pop.offsetWidth));
+    const below = (tr.bottom - wr.top) / k + 6;
+    const above = (tr.top - wr.top) / k - pop.offsetHeight - 6;
+    const fits = below + pop.offsetHeight <= wrap.offsetHeight || above < 0;
+    pop.style.left = `${left}px`;
+    pop.style.top = `${fits ? below : above}px`;
+  }

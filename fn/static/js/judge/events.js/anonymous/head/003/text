@@ -1,0 +1,1 @@
+return early if inflight, stopped or nothing to send

@@ -1,0 +1,8 @@
+    }
+
+    el.addEventListener("click", onClick);
+    el.addEventListener("input", onInput);
+    el.addEventListener("change", onChange);
+    render();
+    return {
+      render: render,

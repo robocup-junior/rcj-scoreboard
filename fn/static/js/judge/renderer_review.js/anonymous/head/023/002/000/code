@@ -1,0 +1,1 @@
+    if (done) return `<div class="rj-card"><h3>1. Judge signature ${ctx.pill("✓ Signed", "ok")}</h3><p>${ctx.esc(done.name)}</p>${signedLine(ctx, "judge")}</div>`;

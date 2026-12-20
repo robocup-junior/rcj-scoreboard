@@ -1,0 +1,1 @@
+        var t = g.querySelector(".rg-palette-title"), name = t && t.textContent, run = name === "Loop", score = name === "Score action";

@@ -1,0 +1,1 @@
+        out.push({ ref: t.ref, x: s.x, y: s.y, w: w, h: h });

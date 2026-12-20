@@ -1,0 +1,2 @@
+    const ui = ctx.s.ui || {};
+    const done = sig(ctx, "judge");

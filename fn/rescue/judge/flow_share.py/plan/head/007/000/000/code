@@ -1,0 +1,2 @@
+    held = set(now) | {i for s in siblings for i in score_acts(s.layout)}
+    rules = [r for r, where in entries if where is None or where in held]

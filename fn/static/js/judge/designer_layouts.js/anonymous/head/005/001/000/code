@@ -1,0 +1,7 @@
+  // Where a new tile of `ref` goes in `arr`: its default size in the first free spot, else its smallest.
+  function spot(arr, lim, rows) {
+    var s = firstFree(arr, lim.def[0], lim.def[1], rows);
+    if (s) return { x: s.x, y: s.y, w: lim.def[0], h: lim.def[1] };
+    s = firstFree(arr, lim.min[0], lim.min[1], rows);
+    return s ? { x: s.x, y: s.y, w: lim.min[0], h: lim.min[1] } : null;
+  }

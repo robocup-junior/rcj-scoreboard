@@ -1,0 +1,10 @@
+  // --- what a tile says ---------------------------------------------------------------------------
+
+  // The lines of a tile's badge: ticked/total, and what was counted (a zero count is told only on a tile with no tick).
+  function badge(sum) {
+    if (sum.lone) return [];
+    const parts = [];
+    if (sum.ticks) parts.push(`${sum.done}/${sum.ticks} ✓`);
+    if (sum.numbers && (sum.count > 0 || !sum.ticks)) parts.push(`×${sum.count}`);
+    return parts;
+  }

@@ -1,0 +1,6 @@
+  // The same string as the server's `link_key`: a link to an element type is that type alone.
+  function linkKey(link) {
+    if (!link) return "";
+    if (link.element_type) return "|||" + link.element_type;
+    return [link.input || "", link.field || "", link.control || "", ""].join("|");
+  }

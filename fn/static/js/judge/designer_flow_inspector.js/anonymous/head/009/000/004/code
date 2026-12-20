@@ -1,0 +1,11 @@
+  // The keyboard (and touch) way to wire: choose where this node's output goes.
+  function connectField(c, key, f, n) {
+    var targets;
+    if (!F.OUT[n.type]) return "";
+    targets = f.nodes.filter(function (t) {
+      return t !== n && F.canLink(c, n, t) && !f.links.some(function (l) { return l.from === n.id && l.to === t.id; }) && !(c.api.library() && F.lockedSet(f)[t.id]);
+    });
+    return '<div class="jd-field"><label class="form-label" for="fw-connect">Connect to</label><select class="form-select" id="fw-connect" data-f="connect" data-id="' + esc(n.id) + '">'
+      + option("", targets.length ? "Choose a node…" : "No node to connect to", true, true)
+      + targets.map(function (t) { return option(t.id, F.nodeTitle(c, f, t, key), false); }).join("") + "</select></div>";
+  }

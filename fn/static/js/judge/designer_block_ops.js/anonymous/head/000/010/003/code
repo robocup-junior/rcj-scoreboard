@@ -1,0 +1,7 @@
+  function moveMember(g, bid, step) {
+    var i = g.members.indexOf(bid), j = i + step, m;
+    if (i < 0 || j < 0 || j >= g.members.length) return;
+    m = g.members[i];
+    g.members[i] = g.members[j];
+    g.members[j] = m;
+  }

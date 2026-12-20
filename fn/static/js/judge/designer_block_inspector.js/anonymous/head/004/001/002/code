@@ -1,0 +1,10 @@
+  function newGroup(ctx, f) {
+    var avail = ctx.doc.blocks.filter(function (b) { return !O.groupOf(ctx.doc, b.id); });
+    return '<h3 class="jd-h">New group</h3><p class="jd-hint">A group is made of blocks and is placed on a page as one tile. It gets its own flow; the Run flow decides when it shows.</p>'
+      + field("Label", "bk-ng-label", '<input class="form-control" id="bk-ng-label" data-f="ng-label" value="' + esc(f.label) + '" maxlength="' + U.LABEL_MAX + '">')
+      + '<fieldset class="jd-field"><legend class="form-label">Made of</legend>' + (avail.map(function (b) {
+        return '<label class="form-check"><input type="checkbox" data-f="ng-m" data-id="' + esc(b.id) + '"' + (f.members.indexOf(b.id) >= 0 ? " checked" : "") + "> " + esc(b.label) + ' <span class="jd-hint">' + esc(U.KIND[b.kind]) + "</span></label>";
+      }).join("") || '<p class="jd-hint">Every block is in a group already.</p>') + "</fieldset>"
+      + (f.err ? problem(f.err) : "")
+      + '<div class="jd-actions"><button type="button" class="btn btn-primary btn-sm" data-act="ng-save">Add group</button><button type="button" class="btn btn-sm btn-outline-secondary" data-act="ng-cancel">Cancel</button></div>';
+  }

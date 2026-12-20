@@ -1,0 +1,1 @@
+undo(): return null or write(undo label, edits)

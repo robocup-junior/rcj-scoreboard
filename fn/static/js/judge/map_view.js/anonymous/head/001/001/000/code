@@ -1,0 +1,3 @@
+      const st = M.rowState(b, s, row);
+      const f = { ...M.rowFields(b, row) };
+      f.numbers = f.numbers.filter((n) => !claimed.has(`${row.id}.${n.key}`));

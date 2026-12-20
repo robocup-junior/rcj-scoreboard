@@ -1,0 +1,5 @@
+  // The arrangement of a page for a device; null when it has none (the judge then stacks the landscape one).
+  function arrangement(doc, page, device) {
+    var p = doc.layouts && doc.layouts[page];
+    return (p && p[device]) || null;
+  }

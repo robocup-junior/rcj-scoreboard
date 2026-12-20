@@ -1,0 +1,3 @@
+  const J = (root.RCJJudge = root.RCJJudge || {});
+  J.maps = J.maps || {};
+  const M = J.Model;

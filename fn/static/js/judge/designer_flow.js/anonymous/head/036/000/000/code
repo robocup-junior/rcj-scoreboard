@@ -1,0 +1,1 @@
+        if (k === "do" || k === "key" || k === "block" || k === "tgt") F.fixNode(c.doc, x, c.data);

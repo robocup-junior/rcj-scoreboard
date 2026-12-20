@@ -1,0 +1,3035 @@
+{
+  "version": "upper-v1",
+  "prompts": "d1287f21bd39",
+  "pr": [
+    {
+      "src": "PR title",
+      "text": "feat(rescue): judge screens built per stage from the rule set"
+    }
+  ],
+  "intro": "each Rescue Line and Maze stage gets its own judge screen built from its rule set, and the old Line and Maze judge pages are removed.",
+  "sources": [
+    {
+      "id": "S1",
+      "name": "PR title",
+      "text": "feat(rescue): judge screens built per stage from the rule set"
+    },
+    {
+      "id": "S2",
+      "name": "PR description",
+      "text": "## Summary\n\nEvery Rescue Line and Maze stage gets its own judge screen, built from the rule set, and judges score on it ([Shape 32](https://prehistoriq.com/robocup-junior/rcj-scoreboard/shapes/32)). The Line and Maze judge pages of #219 are gone. Simulation keeps its typed page.\n\nRelated: see #296 and see #297 (both closed).\n\n- **Judge screen tile** next to Rules on the stage. It opens a designer with three tabs: Screen, Blocks, Flow. The Rescue committee and hosts edit it. Undo and Redo name each step. [Point 1](https://prehistoriq.com/robocup-junior/rcj-scoreboard/shapes/32#point-1)\n- **A copy per stage.** A stage starts from the site-library template that matches its rule set, or empty. Templates link nothing and show no warnings. In a stage, blocks link by matching id; the rest stay *Not linked*. Site admins edit the library. [Point 2](https://prehistoriq.com/robocup-junior/rcj-scoreboard/shapes/32#point-2), [Point 3](https://prehistoriq.com/robocup-junior/rcj-scoreboard/shapes/32#point-3)\n- **Blocks tab.** The screen is made of blocks: Checkbox, Counter, Yes/No question, List, Instruction text, each with a label and a link (a rule input, or an element type, which names its input). A group is a block made of blocks (Stretch = Lack of progress + Checkpoint reached); the Run flow decides how often it shows. A *Screen button* block scores nothing. The stage edits its own copy; each block says \"From template …\" or \"Added in this stage\". [Point 4](https://prehistoriq.com/robocup-junior/rcj-scoreboard/shapes/32#point-4)\n- **Screen tab.** A 12-column grid for each page (Start, Scoring, Review) and each device (tablet landscape, tablet portrait, phone), each its own arrangement, with \"Copy from tablet landscape\". The map, clock, run controls, start checks (No show, Advance) and the Review essentials are locked tiles: they move and resize within limits and cannot be removed. Blocks and groups are dragged from a palette, moved, resized by the corner and removed; the keyboard does the same (arrows move, Shift and arrows resize, Delete removes, Enter places). Tiles never overlap. *Try it* opens the selected page full screen, as the judge sees it, with only a Close button. The judge pages draw from the same grid with the same renderer. Controls are 44 px (40 px for a few secondary ones): the user lowered D17's 56 px (D124). A phone with no arrangement stacks the landscape one.\n- **The clock tile links to a Time input** of the rule set (a picker): the limit, No show's stored time and the scored time follow it. Changing it asks for a re-score.\n- **Judge screen templates** use the same editor in library mode: no stage, no links, no To dos, no re-score, and score actions are read-only because they belong to a rule set. The JSON textarea editor is gone.\n- **The designer looks like the rest of the app** (page header with pills, app buttons and tabs). **One toolbar:** Undo, Redo, the status, the More menu and Save sit in one row under the tabs (under the Page and Device row on the Screen tab), as in the map builders; the bottom bar and the *Open rules* button are gone. Library mode has the same toolbar.\n- **Try it keeps its frame.** A device frame, in the preview and in Try it, is one size per device and page. Answering Checkpoint reached used to show the evacuation group and grow the frame from 1072 × 731 to 1072 × 923 (the picture shrank from 100% to 79%); now the group appears in its own cells and nothing around it moves. What a banner above the grid pushes down scrolls inside the frame. The judge's own page still drops empty rows.\n- **Map picker.** A *Map* picker in the designer's toolbar and in Try it's header (stage mode; library mode keeps the template sample) draws the preview, the stretches and tile taps, the Run flow's loops and the Review list on the picked map, inside the fixed frame. The stage's first map is the default; the choice is kept per stage in this browser. The Checks of the Review fit still measure every map of the"
+    },
+    {
+      "id": "S3",
+      "name": "commit 23f9998",
+      "text": "docs(rescue): handover of round 15 names the check run and the stones\n\n- The preview's map docstring says the picked map, else the stage's first."
+    },
+    {
+      "id": "S4",
+      "name": "commit b737e74",
+      "text": "test(rescue): the flow tests wait for the designer's own JSON preview, not the graph editor's check\n\n- The graph editor's check posts to the same URL as the preview; a test waiting for \"a post to data\" could take the check's answer and race the preview that replaces the page's data."
+    },
+    {
+      "id": "S5",
+      "name": "commit 4bdc930",
+      "text": "docs(rescue): the Map picker in the plan and DESIGN.md\n\n- Round 15: the picker, where the choice lives, and which Checks do not follow it."
+    },
+    {
+      "id": "S6",
+      "name": "commit bb9b14b",
+      "text": "feat(rescue): the designer and Try it draw on a map the organizer picks\n\n- A Map picker sits in the designer's toolbar and in Try it's header, on the stage's first map by default. The preview, the stretches, the run flow's loops and the Review rows follow the map. The frame does not change size. The choice is kept per stage in this browser. Library mode keeps the template sample.\n- The preview post carries the map id; the stage's maps come with the designer's data. The Checks of the Review fit still measure every map of the stage.\n- A map with fewer tiles in a row than the screen has chips made the design preview loop for ever; the sample tiles now move on row by row."
+    },
+    {
+      "id": "S7",
+      "name": "commit 466ea34",
+      "text": "docs(rescue): handover for the Flow graph on the rule graph editor, the toolbar and the fixed Try it frame\n\n- Round 15 in the plan: what changed, the calls made, the trade-off of the clock banner, what is not done."
+    },
+    {
+      "id": "S8",
+      "name": "commit 2d5f755",
+      "text": "fix(rescue): a flow graph with odd values in a node is answered, not a server error\n\n- A source node whose key was a number made the line under its title fail with a 500; the key is read as text now. A test posts keys and types of the wrong kind and expects an answer."
+    },
+    {
+      "id": "S9",
+      "name": "commit 0151f57",
+      "text": "refactor(rescue): the flow model exports only what the tabs use\n\n- Dropped the exports and the helper the replaced canvas was the only user of."
+    },
+    {
+      "id": "S10",
+      "name": "commit 2ef1e03",
+      "text": "fix(rescue): undoing a node move redraws it, the dead bottom-bar lookup and the stylesheet's copied row sizes are gone\n\n- The Flow graph compared graphs without positions, so Undo of a move left the node where it was dragged and a later edit wrote the move back. Positions count now, except one the editor chose itself.\n- The editor's script load tells the organizer when a script fails to load.\n- The preview overlay reads the row and gap sizes the server sends, and no longer subtracts the height of the removed bottom bar."
+    },
+    {
+      "id": "S11",
+      "name": "commit 27d459f",
+      "text": "feat(rescue): the judge flow graph runs on the rule graph editor, the designer has one toolbar, Try it keeps its frame\n\n- The Flow tab draws, wires, selects, pans and deletes with window.RuleGraph. The server (flow_graph.py) gives the editor its palette, ports, allowed wires and the Checks on a node. RuleGraph gets load, makeId, extra, confirmRemove and a host-undo switch; the hand-made canvas is gone.\n- Undo, Redo, status and Save sit in one toolbar under the designer's tabs (under the Page and Device row on the Screen tab). The bottom bar and the Open rules button are gone.\n- A Try it frame is one size per device and page, the designer's own. Tiles keep their grid cells when a group shows or hides.\n- review_fit.py is the one source of the list and frame sizes, handed to the stylesheet as --rj-* custom properties. The Review zone no longer guesses a header height. A finding says \"1 stretch\" and counts stretches only for rules that have them. The Scroll for more hint no longer covers the foot of a list after a redraw."
+    },
+    {
+      "id": "S12",
+      "name": "commit dbda7dd",
+      "text": "docs(rescue): handover for the Review zone covers the review rounds and the stones on 6864d35c6"
+    },
+    {
+      "id": "S13",
+      "name": "commit 6864d35",
+      "text": "fix(rescue): review round 4 on the Review zone: old portrait arrangement, device of a Check, scroll region\n\nAn arrangement that placed the signing tile is read as the default, so\nthe old portrait list no longer fails the fit check. A portrait Check\nopens the portrait arrangement. A list that scrolls can be reached by\nkeyboard and has a name. The library save refusing a too-short list\ntile is tested."
+    },
+    {
+      "id": "S14",
+      "name": "commit fd0b68d",
+      "text": "fix(rescue): review round 3 on the Review zone: one-line cards for blocks, portrait default, details\n\nA card for a block or group with one entry is one line, as the fit check\ncounts it. The portrait default takes the most room a list can have\n(score 12 x 4, list 12 x 10). Opening \"Every step of the rules\" measures\nthe score tile again. The locked-run test fails when the buttons do not\nscroll."
+    },
+    {
+      "id": "S15",
+      "name": "commit 94741ff",
+      "text": "fix(rescue): review round 2 on the Review zone: locked run's buttons, Time on one line, fit per map\n\nOn a locked run \"Signatures\" and \"Scoring\" work. The Time card is one line\nas the fit check counts it. A map no tile holds no longer hides the Must\nfix for a map a bigger tile would fix. A Check about the list opens the\nReview page on every click. Blocks on the Review page fit its own rows.\nThe scroll hint is measured again when the window resizes."
+    },
+    {
+      "id": "S16",
+      "name": "commit 6388922",
+      "text": "fix(rescue): selecting a Review tile no longer pulls the designer back to the Review page\n\nA Check about the Review list opens the Review page once; later page\nbuttons work again. A stored Review arrangement from before the zone is\nread as the default (tested)."
+    },
+    {
+      "id": "S17",
+      "name": "commit 4b0a085",
+      "text": "fix(rescue): review round on the Review zone: scroll kept, legal shapes, focus, tile checks select\n\nA list that scrolls inside its tile keeps its place across a redraw. The\nfit check asks whether any legal tile shape holds the worst map. A\nmalformed device key in a Review arrangement is left to the check. A Check\nabout the Review list opens the Review page. \"↑ Scoring\" moves focus. A\nlocked run's button reads \"Signatures\". Handover for Round 14."
+    },
+    {
+      "id": "S18",
+      "name": "commit e5567c6",
+      "text": "feat(rescue): the Review page's scoring fits one tablet screen, signing is a section below\n\nThe Review page has two zones. The scoring zone is a grid of one device\nscreen (8 rows on a landscape tablet) with a sticky \"Next: sign\" button;\nsigning is a fixed section under the fold, no longer a tile. A list that\nholds more than its tile lists in columns, goes tight, then scrolls\ninside itself. The designer measures the arrangement against each map of\nthe stage: a Must fix when a bigger tile would hold it, a Note when none\nwould. The bundled templates fit 1280 x 800. Blocks are more compact on\nevery judge page. Spec D134 to D137."
+    },
+    {
+      "id": "S19",
+      "name": "commit 7723a2c",
+      "text": "docs(rescue): handover status at ac013c414"
+    },
+    {
+      "id": "S20",
+      "name": "commit ac013c4",
+      "text": "fix(rescue): a sibling without the group is skipped, tighter block matching, lock badge into the tab"
+    },
+    {
+      "id": "S21",
+      "name": "commit cf18cd2",
+      "text": "test(rescue): the phone preview scroll test refocuses the tile before each key"
+    },
+    {
+      "id": "S22",
+      "name": "commit 9f36b56",
+      "text": "fix(rescue): a sibling that cannot take a shared score change refuses the save; tile tags off the content; phone Fit by width"
+    },
+    {
+      "id": "S23",
+      "name": "comment added in anonymous",
+      "text": "Does an element repeat per stretch (a stretch's lack of progress, a per-round control)?",
+      "fn": "static/js/judge/renderer_review.js\u0000anonymous"
+    },
+    {
+      "id": "S24",
+      "name": "comment added in anonymous",
+      "text": "One group (a card with Edit): `items` is html; `edit` the group's id for the Edit button.\nA card with one line of content (a block with one entry, the Time) is one line: title, value, Edit.",
+      "fn": "static/js/judge/renderer_review.js\u0000anonymous"
+    },
+    {
+      "id": "S25",
+      "name": "comment added in anonymous",
+      "text": "The entries of the Scoring page's tiles, in the order of its landscape arrangement: one card per\ngroup (its members, per stretch where they are asked per stretch) or per block.",
+      "fn": "static/js/judge/renderer_review.js\u0000anonymous"
+    },
+    {
+      "id": "S26",
+      "name": "comment added in anonymous",
+      "text": "Every block or group placed on Scoring for any device, landscape order first.",
+      "fn": "static/js/judge/renderer_review.js\u0000anonymous"
+    },
+    {
+      "id": "S27",
+      "name": "comment added in anonymous",
+      "text": "Only what the judge was asked: not a group the flows never show, nor the blocks of a tile's list (they are on the map).",
+      "fn": "static/js/judge/renderer_review.js\u0000anonymous"
+    },
+    {
+      "id": "S28",
+      "name": "comment added in anonymous",
+      "text": "The big number: \"…\" while the server checks, a dash when it could not (an earlier answer is no\nlonger what the run scores, and the captain must not read it as final).",
+      "fn": "static/js/judge/renderer_review.js\u0000anonymous"
+    },
+    {
+      "id": "S29",
+      "name": "comment added in anonymous",
+      "text": "Why the check failed, with the way to ask again. Works on a locked run too.",
+      "fn": "static/js/judge/renderer_review.js\u0000anonymous"
+    },
+    {
+      "id": "S30",
+      "name": "comment added in anonymous",
+      "text": "the build-up to the total comes last; the earlier steps of the rules are one click away",
+      "fn": "static/js/judge/renderer_review.js\u0000anonymous"
+    },
+    {
+      "id": "S31",
+      "name": "comment added in anonymous",
+      "text": "The drawn signature or the typed name of a pad, with the fallback switch.",
+      "fn": "static/js/judge/renderer_review.js\u0000anonymous"
+    },
+    {
+      "id": "S32",
+      "name": "comment added in anonymous",
+      "text": "The captain's own screen: score, plain lines, the answer, a pad of at least 220 px.",
+      "fn": "static/js/judge/renderer_review.js\u0000anonymous"
+    },
+    {
+      "id": "S33",
+      "name": "comment added in anonymous",
+      "text": "Signing is the section under the fold, never a tile (D134). In the designer the fold is drawn as a line\nand the section as a locked card, so the organizer sees where the scoring zone ends.",
+      "fn": "static/js/judge/renderer_review.js\u0000anonymous"
+    },
+    {
+      "id": "S34",
+      "name": "comment added in anonymous",
+      "text": "A list that holds more than its tile goes tight (smaller rows), then scrolls inside itself with a\nvisible hint (D134): the page above the fold never scrolls.",
+      "fn": "static/js/judge/renderer_review.js\u0000anonymous"
+    },
+    {
+      "id": "S35",
+      "name": "comment added in anonymous",
+      "text": "the zone fills what is left of the window under the header, so Next: sign sits at the bottom edge",
+      "fn": "static/js/judge/renderer_review.js\u0000anonymous"
+    },
+    {
+      "id": "S36",
+      "name": "comment added in anonymous",
+      "text": "a list that scrolls is reachable by keyboard and named (Safari does not focus a scroller)",
+      "fn": "static/js/judge/renderer_review.js\u0000anonymous"
+    },
+    {
+      "id": "S37",
+      "name": "comment added in anonymous",
+      "text": "Signature pads are canvases: mounted after every draw, strokes live in RCJJudge.pads.",
+      "fn": "static/js/judge/renderer_review.js\u0000anonymous"
+    },
+    {
+      "id": "S38",
+      "name": "doc comment of anonymous, added in this PR",
+      "text": "The Review and sign page: what was scored in the Scoring page's order with Edit per group, the\nserver's number and its breakdown, the judge's signature, the captain's full-screen step and\nSubmit (spec D13, D115). Registers RCJJudge.pages.review and the fixed tiles \"f:rv_list\" (what was\nscored) and \"f:rv_score\"; renderer.js draws the grid and routes the taps.\nThe page has two zones (D134): the scoring zone (the grid, one device screen with no scrolling, then a\nsticky \"Next: sign\" button) and the signing section under its fold. Signing is not a tile. A list\nthat holds more than its tile goes tight (smaller rows) and then scrolls inside itself.\nState it reads: state.score ({value, pending}), state.result (the preview: {breakdown}),\nstate.signatures ({judge, captain}, as the server gives them), state.ui (edit groups, the\ntyped fields, capOpen, capLeft) and RCJJudge.pads (signature pads, signature_pad.js).",
+      "fn": "static/js/judge/renderer_review.js\u0000anonymous"
+    },
+    {
+      "id": "S39",
+      "name": "comment added in anonymous",
+      "text": "The editor's scripts, in the order the rule graph page loads them (the pop-ups are not used: the inspector is the form).",
+      "fn": "static/js/judge/designer_flow.js\u0000anonymous"
+    },
+    {
+      "id": "S40",
+      "name": "comment added in anonymous",
+      "text": "\"run:n3\" -\u003e {key: \"run\", id: \"n3\"}",
+      "fn": "static/js/judge/designer_flow.js\u0000anonymous"
+    },
+    {
+      "id": "S41",
+      "name": "comment added in anonymous",
+      "text": "The flow the selection names comes on show; one that no longer exists falls back to the Run flow.",
+      "fn": "static/js/judge/designer_flow.js\u0000anonymous"
+    },
+    {
+      "id": "S42",
+      "name": "comment added in anonymous",
+      "text": "In a template the rule set owns the score actions and what feeds them: they only show.",
+      "fn": "static/js/judge/designer_flow.js\u0000anonymous"
+    },
+    {
+      "id": "S43",
+      "name": "comment added in anonymous",
+      "text": "One step of Undo; a change of the Run flow may grow a group's tile, so every group is refitted\nin the same step (the server refuses a tile under its group's minimum).",
+      "fn": "static/js/judge/designer_flow.js\u0000anonymous"
+    },
+    {
+      "id": "S44",
+      "name": "comment added in anonymous",
+      "text": "--- drawing -----------------------------------------------------------------------------------",
+      "fn": "static/js/judge/designer_flow.js\u0000anonymous"
+    },
+    {
+      "id": "S45",
+      "name": "comment added in anonymous",
+      "text": "The editor's own page furniture (templates/rule_graph/editor.html), without the pop-up and Connect buttons.",
+      "fn": "static/js/judge/designer_flow.js\u0000anonymous"
+    },
+    {
+      "id": "S46",
+      "name": "comment added in anonymous",
+      "text": "RuleGraph is there: the ways the page sets it up (ids, extra values for the server, removal) and what it tells back.",
+      "fn": "static/js/judge/designer_flow.js\u0000anonymous"
+    },
+    {
+      "id": "S47",
+      "name": "comment added in anonymous",
+      "text": "The node the inspector shows is the selected one on the canvas.",
+      "fn": "static/js/judge/designer_flow.js\u0000anonymous"
+    },
+    {
+      "id": "S48",
+      "name": "comment added in anonymous",
+      "text": "--- what the editor changed, as steps of Undo --------------------------------------------------",
+      "fn": "static/js/judge/designer_flow.js\u0000anonymous"
+    },
+    {
+      "id": "S49",
+      "name": "comment added in anonymous",
+      "text": "A change the draft cannot take (read only, a locked node) is drawn back from the flow.",
+      "fn": "static/js/judge/designer_flow.js\u0000anonymous"
+    },
+    {
+      "id": "S50",
+      "name": "comment added in anonymous",
+      "text": "A score action other stages share goes only after the organizer says so; a node a template's rule set owns stays.",
+      "fn": "static/js/judge/designer_flow.js\u0000anonymous"
+    },
+    {
+      "id": "S51",
+      "name": "comment added in anonymous",
+      "text": "--- changes from the inspector ----------------------------------------------------------------",
+      "fn": "static/js/judge/designer_flow.js\u0000anonymous"
+    },
+    {
+      "id": "S52",
+      "name": "comment added in anonymous",
+      "text": "The server only takes whole numbers: 2.5 becomes 2; empty or not a number leaves the node incomplete.",
+      "fn": "static/js/judge/designer_flow.js\u0000anonymous"
+    },
+    {
+      "id": "S53",
+      "name": "comment added in anonymous",
+      "text": "--- events ------------------------------------------------------------------------------------",
+      "fn": "static/js/judge/designer_flow.js\u0000anonymous"
+    },
+    {
+      "id": "S54",
+      "name": "comment added in anonymous",
+      "text": "A number is written as it is typed: one step of Undo for a burst of keys.",
+      "fn": "static/js/judge/designer_flow.js\u0000anonymous"
+    },
+    {
+      "id": "S55",
+      "name": "doc comment of anonymous, added in this PR",
+      "text": "The judge screen designer, Flow tab: the flows of the screen on the rule graph editor (window.RuleGraph,\nstatic/js/rule_graph_*.js, the editor of the rule sets and the scoring graphs). A sub-bar picks the flow\n(the Run flow, then one per group); the editor's palette, toolbar and canvas draw it, wire it, move, select and\ndelete its nodes; the inspector (designer_flow_inspector.js) edits the selected node and is also the keyboard\nway to wire (\"Connect to\"). The graph is a view over `doc.flows` (designer_flow_graph.js turns one into the\nother); every change of the editor is one `api.commit` step. The server (rescue/judge/flow_graph.py) tells the\neditor the palette, the ports, which wires are allowed and the problems of the designer's Checks that sit on a\nnode (`sel` = `node:\u003cflow\u003e:\u003cnode\u003e`). RuleGraph is one editor per page: the flow on show is loaded into it\n(`RuleGraph.load`) and the scripts load the first time the tab opens, when its canvas has a size.\n`D.Flow` is designer_flow_model.js. Mounted by the shell: `D.FlowTab.mount(el, api)`.",
+      "fn": "static/js/judge/designer_flow.js\u0000anonymous"
+    },
+    {
+      "id": "S56",
+      "name": "comment added in anonymous",
+      "text": "Sample values for the designer's preview.",
+      "fn": "static/js/judge/renderer_blocks.js\u0000anonymous"
+    },
+    {
+      "id": "S57",
+      "name": "comment added in anonymous",
+      "text": "The tap of a block: a stretch row is { round }, a tile row ({ id, tile: true }) is { tile }.",
+      "fn": "static/js/judge/renderer_blocks.js\u0000anonymous"
+    },
+    {
+      "id": "S58",
+      "name": "comment added in anonymous",
+      "text": "After No on a round control: what happened, if the rules have a control that asks it (answers \"robot moved\non\" or \"the run ended here\" for the stretch `r`). `named` adds the stretch's number to the question.",
+      "fn": "static/js/judge/renderer_blocks.js\u0000anonymous"
+    },
+    {
+      "id": "S59",
+      "name": "comment added in anonymous",
+      "text": "Yes/No; after No the question of the \"run ended here\" control, if the rules have one.",
+      "fn": "static/js/judge/renderer_blocks.js\u0000anonymous"
+    },
+    {
+      "id": "S60",
+      "name": "comment added in anonymous",
+      "text": "Two icon buttons: a pressed one is filled (a shape as well as a colour). The checkpoint question\nsays what Yes and No mean; any other question just says Yes and No, inside the labelled group.",
+      "fn": "static/js/judge/renderer_blocks.js\u0000anonymous"
+    },
+    {
+      "id": "S61",
+      "name": "comment added in anonymous",
+      "text": "A flow that advanced after a No has moved on: the question about that stretch stays, with its number,\nuntil the judge's next tap.",
+      "fn": "static/js/judge/renderer_blocks.js\u0000anonymous"
+    },
+    {
+      "id": "S62",
+      "name": "comment added in anonymous",
+      "text": "The label and the − n + share one row; a note goes under it.",
+      "fn": "static/js/judge/renderer_blocks.js\u0000anonymous"
+    },
+    {
+      "id": "S63",
+      "name": "comment added in anonymous",
+      "text": "Closed by an answer and nothing raises or sets the number: it is final. (A No also closes the stretch, but\nthe at-least rule above says what it scores.)",
+      "fn": "static/js/judge/renderer_blocks.js\u0000anonymous"
+    },
+    {
+      "id": "S64",
+      "name": "comment added in anonymous",
+      "text": "The note says what closed the stretch: the answer of the control the advance listened to.",
+      "fn": "static/js/judge/renderer_blocks.js\u0000anonymous"
+    },
+    {
+      "id": "S65",
+      "name": "comment added in anonymous",
+      "text": "The body of one block for stretch `r` (the current one unless the caller says otherwise).",
+      "fn": "static/js/judge/renderer_blocks.js\u0000anonymous"
+    },
+    {
+      "id": "S66",
+      "name": "comment added in anonymous",
+      "text": "What the flows say of this block now: hidden (not drawn; the designer draws it as a ghost), disabled.",
+      "fn": "static/js/judge/renderer_blocks.js\u0000anonymous"
+    },
+    {
+      "id": "S67",
+      "name": "comment added in anonymous",
+      "text": "A template (the designer's library mode, D109) links nothing, so it is never flagged as unlinked.",
+      "fn": "static/js/judge/renderer_blocks.js\u0000anonymous"
+    },
+    {
+      "id": "S68",
+      "name": "comment added in anonymous",
+      "text": "--- the stretch heading of a group repeated per stretch ----------------------------------------------",
+      "fn": "static/js/judge/renderer_blocks.js\u0000anonymous"
+    },
+    {
+      "id": "S69",
+      "name": "comment added in anonymous",
+      "text": "The dots only show where the judge is: a flow's advance and back move the stretch.",
+      "fn": "static/js/judge/renderer_blocks.js\u0000anonymous"
+    },
+    {
+      "id": "S70",
+      "name": "comment added in anonymous",
+      "text": "The run ended on a stretch the flow has moved on from: the judge still has to press End of run.",
+      "fn": "static/js/judge/renderer_blocks.js\u0000anonymous"
+    },
+    {
+      "id": "S71",
+      "name": "comment added in anonymous",
+      "text": "--- tile bodies --------------------------------------------------------------------------------",
+      "fn": "static/js/judge/renderer_blocks.js\u0000anonymous"
+    },
+    {
+      "id": "S72",
+      "name": "comment added in anonymous",
+      "text": "A group's tile: the group the flows have switched it to (with the way back), under the heading for\nits repeat: the stretch, or the tile `tile` when it is drawn in a tile's list.",
+      "fn": "static/js/judge/renderer_blocks.js\u0000anonymous"
+    },
+    {
+      "id": "S73",
+      "name": "comment added in anonymous",
+      "text": "A group of one block needs no heading of its own: the block's label says it. (A stretch group keeps its nav.)",
+      "fn": "static/js/judge/renderer_blocks.js\u0000anonymous"
+    },
+    {
+      "id": "S74",
+      "name": "comment added in anonymous",
+      "text": "The groups a flow shows for the open tile `key`, for the tile's list on the map.",
+      "fn": "static/js/judge/renderer_blocks.js\u0000anonymous"
+    },
+    {
+      "id": "S75",
+      "name": "doc comment of anonymous, added in this PR",
+      "text": "The body of a block tile (\"b:\u003cid\u003e\": a checkbox, counter, Yes/No question, list or text) and of a\ngroup tile (\"g:\u003cid\u003e\": its members stacked in member order, with the stretch heading and the\nprevious/next stretch buttons when the group repeats per stretch). Registers RCJJudge.blocks;\nrenderer.js draws the tiles and routes the taps (a block's tap is { a: \"el\", id: \u003cblock id\u003e, op,\nround }, see Model.tap).\nA block always acts on the stretch the judge is on (state.round); a run-wide block ignores it.\nDesign mode draws sample values and no taps.",
+      "fn": "static/js/judge/renderer_blocks.js\u0000anonymous"
+    },
+    {
+      "id": "S76",
+      "name": "comment added in anonymous",
+      "text": "What the tablet remembers against what the server has: the one with more events wins. Not for a\nrun the server shows as Not started: staff reset it (or nobody has begun), so a copy left from\nbefore the reset is not the judge's work to carry on with and would be sent back, undoing the\nreset. Only Start checks tapped offline, before the first save, are lost this way.",
+      "fn": "static/js/judge/events.js\u0000anonymous"
+    },
+    {
+      "id": "S77",
+      "name": "comment added in anonymous",
+      "text": "--- sending --------------------------------------------------------------------------------",
+      "fn": "static/js/judge/events.js\u0000anonymous"
+    },
+    {
+      "id": "S78",
+      "name": "comment added in anonymous",
+      "text": "Sends now and says whether the server has everything (a page change or a Submit waits for it).",
+      "fn": "static/js/judge/events.js\u0000anonymous"
+    },
+    {
+      "id": "S79",
+      "name": "comment added in anonymous",
+      "text": "--- changing -------------------------------------------------------------------------------",
+      "fn": "static/js/judge/events.js\u0000anonymous"
+    },
+    {
+      "id": "S80",
+      "name": "comment added in anonymous",
+      "text": "What Undo took back, newest last: { label, edits: [{ path, to }] } to apply again.",
+      "fn": "static/js/judge/events.js\u0000anonymous"
+    },
+    {
+      "id": "S81",
+      "name": "comment added in anonymous",
+      "text": "change: { label, edits: [{ path, to }] }; flags: { review, system }. Returns the event. Any edit\nthe score reads is new work, so the redo stack goes (the clock and the checks do not touch it).",
+      "fn": "static/js/judge/events.js\u0000anonymous"
+    },
+    {
+      "id": "S82",
+      "name": "comment added in anonymous",
+      "text": "An entry in the trail that changes nothing the score reads (or that was already applied).",
+      "fn": "static/js/judge/events.js\u0000anonymous"
+    },
+    {
+      "id": "S83",
+      "name": "comment added in anonymous",
+      "text": "The server's copy of the log (after it added an event of its own): carry on from it.",
+      "fn": "static/js/judge/events.js\u0000anonymous"
+    },
+    {
+      "id": "S84",
+      "name": "comment added in anonymous",
+      "text": "The run is over (Submit, No show): the tablet's copy must not come back if staff reset it.",
+      "fn": "static/js/judge/events.js\u0000anonymous"
+    },
+    {
+      "id": "S85",
+      "name": "comment added in anonymous",
+      "text": "A tablet that kept entries the server never got (a reload while offline) sends them now.",
+      "fn": "static/js/judge/events.js\u0000anonymous"
+    },
+    {
+      "id": "S86",
+      "name": "doc comment of anonymous, added in this PR",
+      "text": "The judge log of one run, kept as events (spec D10, D117). The state is the judge log v2,\n{ v: 2, start, clock, inputs, controls, events }, and every change to it is an event\n{ seq, at, label, set: { path, from, to }, review }          one edit, or\n{ seq, at, label, sets: [{ path, from, to }, ...], review }  several that belong together\n`to` / `from` null means the key is absent. Undo applies the inverse and appends an event of its\nown (`undoes: \u003cseq\u003e`), so the list is the audit trail; events with `system` (the clock, the\nstart checks, the end of the run) are never undone this way; `server` events come from the server.\nRedo applies what the last Undo took back again, as a new event (a new seq; the log only grows). The\nredo stack lives in memory only: a reload, an adopted server copy or any new edit empties it.\nEvery change is written to sessionStorage at once (a reload loses nothing once the run has\nstarted) and sent with PUT urls.draft within about a second: one request in flight, retries with\na growing wait, and a 409 stops the sending with a plain message. The server's score is not\ncomputed here.\nBrowser: window.RCJJudge.Events.create(options).",
+      "fn": "static/js/judge/events.js\u0000anonymous"
+    },
+    {
+      "id": "S87",
+      "name": "comment added in anonymous",
+      "text": "The same string as the server's `link_key`: a link to an element type is that type alone.",
+      "fn": "static/js/judge/designer_block_ops.js\u0000anonymous"
+    },
+    {
+      "id": "S88",
+      "name": "comment added in anonymous",
+      "text": "The links a block of `kind` is offered.",
+      "fn": "static/js/judge/designer_block_ops.js\u0000anonymous"
+    },
+    {
+      "id": "S89",
+      "name": "comment added in anonymous",
+      "text": "Does `link` still suit a block of `kind`? (No link suits every kind.) A control of this draft the\nserver has not answered for yet is still a control.",
+      "fn": "static/js/judge/designer_block_ops.js\u0000anonymous"
+    },
+    {
+      "id": "S90",
+      "name": "comment added in anonymous",
+      "text": "How a block of `kind` is entered: the server's list, or buttons for a kind it does not list (a screen button).",
+      "fn": "static/js/judge/designer_block_ops.js\u0000anonymous"
+    },
+    {
+      "id": "S91",
+      "name": "comment added in anonymous",
+      "text": "`per` of a question the block asks: read from the Run flow (the server derives the same).",
+      "fn": "static/js/judge/designer_block_ops.js\u0000anonymous"
+    },
+    {
+      "id": "S92",
+      "name": "comment added in anonymous",
+      "text": "A control that goes when its last block does: not the rules' own, not another stage's.",
+      "fn": "static/js/judge/designer_block_ops.js\u0000anonymous"
+    },
+    {
+      "id": "S93",
+      "name": "comment added in anonymous",
+      "text": "The control a yes/no block would ask, when nothing else is its question: a new one of its own.",
+      "fn": "static/js/judge/designer_block_ops.js\u0000anonymous"
+    },
+    {
+      "id": "S94",
+      "name": "comment added in anonymous",
+      "text": "`key`: \"\" (Not linked), \"none\" (a question of its own, kinds yesno) or a choice's key.",
+      "fn": "static/js/judge/designer_block_ops.js\u0000anonymous"
+    },
+    {
+      "id": "S95",
+      "name": "comment added in anonymous",
+      "text": "Tiles of a block's kind or of a group's members changed their limits.",
+      "fn": "static/js/judge/designer_block_ops.js\u0000anonymous"
+    },
+    {
+      "id": "S96",
+      "name": "comment added in anonymous",
+      "text": "The block, its tiles, its place in a group and (when nothing else asks it) its control go.",
+      "fn": "static/js/judge/designer_block_ops.js\u0000anonymous"
+    },
+    {
+      "id": "S97",
+      "name": "comment added in anonymous",
+      "text": "What deleting `b` takes with it that a flow uses: `{label, uses}` for the confirm, or null.",
+      "fn": "static/js/judge/designer_block_ops.js\u0000anonymous"
+    },
+    {
+      "id": "S98",
+      "name": "comment added in anonymous",
+      "text": "A block sits in one group; its own tiles go (the group's tile draws it from now on).",
+      "fn": "static/js/judge/designer_block_ops.js\u0000anonymous"
+    },
+    {
+      "id": "S99",
+      "name": "comment added in anonymous",
+      "text": "The block stays a block, on no page: nothing places it for the organizer.",
+      "fn": "static/js/judge/designer_block_ops.js\u0000anonymous"
+    },
+    {
+      "id": "S100",
+      "name": "comment added in anonymous",
+      "text": "--- where a block or group is drawn ------------------------------------------------------------",
+      "fn": "static/js/judge/designer_block_ops.js\u0000anonymous"
+    },
+    {
+      "id": "S101",
+      "name": "comment added in anonymous",
+      "text": "[{page, devices: [\"land\", ...]}]: a device without an arrangement stacks the landscape one.",
+      "fn": "static/js/judge/designer_block_ops.js\u0000anonymous"
+    },
+    {
+      "id": "S102",
+      "name": "doc comment of anonymous, added in this PR",
+      "text": "The judge screen designer, Blocks tab: what can be done to the blocks and groups of the draft. No\nDOM. Every function that changes something takes `ctx = {api, doc, controls, data}` and runs inside\n`api.commit`, so one organizer's action is one step of Undo. A change keeps the tile arrangements\nvalid (D.Layouts): a block or group that goes takes its tiles, a group whose members change is\nfitted to its new limits.",
+      "fn": "static/js/judge/designer_block_ops.js\u0000anonymous"
+    },
+    {
+      "id": "S103",
+      "name": "comment added in anonymous",
+      "text": "--- the lists ---------------------------------------------------------------------------------",
+      "fn": "static/js/judge/designer_blocks.js\u0000anonymous"
+    },
+    {
+      "id": "S104",
+      "name": "comment added in anonymous",
+      "text": "--- changes -----------------------------------------------------------------------------------",
+      "fn": "static/js/judge/designer_blocks.js\u0000anonymous"
+    },
+    {
+      "id": "S105",
+      "name": "comment added in anonymous",
+      "text": "\" Removes N score actions from \u003cstages\u003e too.\", or \"\": the other stages on the rule set lose them as well.",
+      "fn": "static/js/judge/designer_blocks.js\u0000anonymous"
+    },
+    {
+      "id": "S106",
+      "name": "comment added in anonymous",
+      "text": "A text field typed in.",
+      "fn": "static/js/judge/designer_blocks.js\u0000anonymous"
+    },
+    {
+      "id": "S107",
+      "name": "comment added in anonymous",
+      "text": "A select, radio or checkbox changed.",
+      "fn": "static/js/judge/designer_blocks.js\u0000anonymous"
+    },
+    {
+      "id": "S108",
+      "name": "doc comment of anonymous, added in this PR",
+      "text": "The judge screen designer, Blocks tab: the table of blocks and of groups, the Checks about them\nand the inspector of the selected one (designer_block_inspector.js). Mounted by the shell:\n`D.Blocks.mount(el, api)` returns `{render(), destroy()}`. Every change goes through\n`api.commit(label, fn)`, so it is one step of Undo; the forms for a new block or group are\nsession state until Add.",
+      "fn": "static/js/judge/designer_blocks.js\u0000anonymous"
+    },
+    {
+      "id": "S109",
+      "name": "comment added in anonymous",
+      "text": "The checks of one flow: server checks whose `sel` names a node of it.",
+      "fn": "static/js/judge/designer_flow_inspector.js\u0000anonymous"
+    },
+    {
+      "id": "S110",
+      "name": "comment added in anonymous",
+      "text": "The keyboard (and touch) way to wire: choose where this node's output goes.",
+      "fn": "static/js/judge/designer_flow_inspector.js\u0000anonymous"
+    },
+    {
+      "id": "S111",
+      "name": "doc comment of anonymous, added in this PR",
+      "text": "The judge screen designer, Flow tab: the inspector (right column) as HTML. `c = {api, doc, data}`;\n`key` is the flow on show, `id` the selected node or null. The events are bound in designer_flow.js.\nWhat a flow says is shown as sentences, the same words the Blocks tab uses for a group's rules.",
+      "fn": "static/js/judge/designer_flow_inspector.js\u0000anonymous"
+    },
+    {
+      "id": "S112",
+      "name": "comment added in anonymous",
+      "text": "Where it is drawn, as chips: \"Scoring\" or \"Scoring · Tablet landscape, Phone\".",
+      "fn": "static/js/judge/designer_block_inspector.js\u0000anonymous"
+    },
+    {
+      "id": "S113",
+      "name": "comment added in anonymous",
+      "text": "The words for what a block is linked to, in the table and under the select.",
+      "fn": "static/js/judge/designer_block_inspector.js\u0000anonymous"
+    },
+    {
+      "id": "S114",
+      "name": "comment added in anonymous",
+      "text": "`value`: \"\" Not linked, \"none\" a question of its own, \"__pick\" nothing chosen yet, or a choice's key.",
+      "fn": "static/js/judge/designer_block_inspector.js\u0000anonymous"
+    },
+    {
+      "id": "S115",
+      "name": "comment added in anonymous",
+      "text": "\"Once per stretch · from the Run flow\" with a link into the node that decides it (read only).",
+      "fn": "static/js/judge/designer_block_inspector.js\u0000anonymous"
+    },
+    {
+      "id": "S116",
+      "name": "doc comment of anonymous, added in this PR",
+      "text": "The judge screen designer, Blocks tab: the inspector (right column) as HTML. `ctx = {api, doc,\ncontrols, data}`; `ui.form` is the \"New block\" / \"New group\" form being filled in (session only).\nThe events are bound in designer_blocks.js.",
+      "fn": "static/js/judge/designer_block_inspector.js\u0000anonymous"
+    },
+    {
+      "id": "S117",
+      "name": "comment added in anonymous",
+      "text": "The map used when the stage has none yet, so the designer can still show tiles.",
+      "fn": "static/js/judge/map_view.js\u0000anonymous"
+    },
+    {
+      "id": "S118",
+      "name": "comment added in anonymous",
+      "text": "--- what a tile says ---------------------------------------------------------------------------",
+      "fn": "static/js/judge/map_view.js\u0000anonymous"
+    },
+    {
+      "id": "S119",
+      "name": "comment added in anonymous",
+      "text": "The lines of a tile's badge: ticked/total, and what was counted (a zero count is told only on a tile with no tick).",
+      "fn": "static/js/judge/map_view.js\u0000anonymous"
+    },
+    {
+      "id": "S120",
+      "name": "comment added in anonymous",
+      "text": "--- the list of a tile ---------------------------------------------------------------------------",
+      "fn": "static/js/judge/map_view.js\u0000anonymous"
+    },
+    {
+      "id": "S121",
+      "name": "comment added in anonymous",
+      "text": "The name of a row with the way the route passes the tile (an arrow) when one element is on it twice.",
+      "fn": "static/js/judge/map_view.js\u0000anonymous"
+    },
+    {
+      "id": "S122",
+      "name": "comment added in anonymous",
+      "text": "A number a block shown on this tile fills is entered there, once: the row does not draw its own stepper for it.",
+      "fn": "static/js/judge/map_view.js\u0000anonymous"
+    },
+    {
+      "id": "S123",
+      "name": "comment added in anonymous",
+      "text": "--- the design preview ---------------------------------------------------------------------------",
+      "fn": "static/js/judge/map_view.js\u0000anonymous"
+    },
+    {
+      "id": "S124",
+      "name": "comment added in anonymous",
+      "text": "One sample tile per chip of the screen, on the tile its first row is on (or the next free one).",
+      "fn": "static/js/judge/map_view.js\u0000anonymous"
+    },
+    {
+      "id": "S125",
+      "name": "comment added in anonymous",
+      "text": "the next free tile, row by row (a map with fewer tiles than chips ends the search: the samples overlap)",
+      "fn": "static/js/judge/map_view.js\u0000anonymous"
+    },
+    {
+      "id": "S126",
+      "name": "comment added in anonymous",
+      "text": "A tile has a button when something is scored on it or a flow shows blocks on it (a blue tile's visits).",
+      "fn": "static/js/judge/map_view.js\u0000anonymous"
+    },
+    {
+      "id": "S127",
+      "name": "comment added in anonymous",
+      "text": "--- after a draw -------------------------------------------------------------------------------",
+      "fn": "static/js/judge/map_view.js\u0000anonymous"
+    },
+    {
+      "id": "S128",
+      "name": "comment added in anonymous",
+      "text": "A tile stays at least 44 px wide: the map scrolls sideways before it shrinks below that.",
+      "fn": "static/js/judge/map_view.js\u0000anonymous"
+    },
+    {
+      "id": "S129",
+      "name": "comment added in anonymous",
+      "text": "The open list sits under its tile (above it when there is no room), inside the map's box; on a\nphone CSS makes it a bottom sheet.",
+      "fn": "static/js/judge/map_view.js\u0000anonymous"
+    },
+    {
+      "id": "S130",
+      "name": "doc comment of anonymous, added in this PR",
+      "text": "The map of the Scoring page, shared by Line and Maze: the run's picture (rescue/map_render.py) with\none tap target per tile that holds something to score. A league's file (map_line.js, map_maze.js)\ngives the geometry: where a tile lies in the picture.\ngeo = {\naspect(map) -\u003e { w, h }            the picture's shape (any unit)\nrect(map, x, y) -\u003e { l, t, w, h }  a tile in the picture, as fractions 0..1\noverlay(ctx, map, floor) -\u003e html   what the league draws over the picture (the stretch frame)\n}\nWhat a tap does (Model.tap, \"tile\"): a tile with one plain yes/no row is scored by the tap and shows\na check mark (tap again takes it back); any other tile (several rows, one element passed in two\ndirections, a row with numbers or fields such as a blue tile's visits or a victim's entry) opens a\nsmall list anchored to the tile (a bottom sheet on a phone) with one row per element and direction:\na check box, and a stepper for each number. The tile shows ticked/total (e.g. \"2/3 ✓\") and the\ncount entered. Tiles are real buttons: Enter and Space tap, Esc closes the list and gives the tile\nthe focus back (renderer.js). The design preview draws a sample tile per chip and no taps.\nBrowser: window.RCJJudge.maps.view.",
+      "fn": "static/js/judge/map_view.js\u0000anonymous"
+    },
+    {
+      "id": "S131",
+      "name": "comment added in anonymous",
+      "text": "Does the rectangle `c` leave the grid or sit on a tile other than `ignore`?",
+      "fn": "static/js/judge/designer_layouts.js\u0000anonymous"
+    },
+    {
+      "id": "S132",
+      "name": "comment added in anonymous",
+      "text": "The arrangement of a page for a device; null when it has none (the judge then stacks the landscape one).",
+      "fn": "static/js/judge/designer_layouts.js\u0000anonymous"
+    },
+    {
+      "id": "S133",
+      "name": "comment added in anonymous",
+      "text": "The limits {min, max, def} of a tile's ref, as tiles.limits on the server computes them.",
+      "fn": "static/js/judge/designer_layouts.js\u0000anonymous"
+    },
+    {
+      "id": "S134",
+      "name": "comment added in anonymous",
+      "text": "Every page and device arrangement that holds `ref` (not the fixed tiles' own page rule: a ref sits on one page).",
+      "fn": "static/js/judge/designer_layouts.js\u0000anonymous"
+    },
+    {
+      "id": "S135",
+      "name": "comment added in anonymous",
+      "text": "`ref` is on no page and no device any more (a deleted block, a block that joined a group).",
+      "fn": "static/js/judge/designer_layouts.js\u0000anonymous"
+    },
+    {
+      "id": "S136",
+      "name": "comment added in anonymous",
+      "text": "The limits of `ref` changed (a group got another member): bring each of its tiles inside them. A\ntile that cannot grow where it sits goes from that arrangement (the Checks note it).",
+      "fn": "static/js/judge/designer_layouts.js\u0000anonymous"
+    },
+    {
+      "id": "S137",
+      "name": "comment added in anonymous",
+      "text": "Every group's tile inside its limits (a Run-flow edit can make a group's limits grow).",
+      "fn": "static/js/judge/designer_layouts.js\u0000anonymous"
+    },
+    {
+      "id": "S138",
+      "name": "comment added in anonymous",
+      "text": "Where a new tile of `ref` goes in `arr`: its default size in the first free spot, else its smallest.",
+      "fn": "static/js/judge/designer_layouts.js\u0000anonymous"
+    },
+    {
+      "id": "S139",
+      "name": "comment added in anonymous",
+      "text": "The landscape arrangement packed into another device's grid. The tiles keep their reading order\n(top to bottom, left to right) and their limits; a phone gives each the full width. Fixed tiles\nare never left out: when reading order leaves no room for one, the fixed tiles go first.",
+      "fn": "static/js/judge/designer_layouts.js\u0000anonymous"
+    },
+    {
+      "id": "S140",
+      "name": "doc comment of anonymous, added in this PR",
+      "text": "The judge screen designer: the tile arrangements of the screen document and what can be done to them.\nPure functions on `doc.layouts[page][device]` (a list of {ref, x, y, w, h} on a 12-column grid), no DOM.\nThe limits are the server's (rescue/judge/tiles.py, read from `bundle.tiles`); the server still\nrefuses an invalid arrangement, these functions never produce one: no overlap, inside the grid,\ninside the limits of the tile's ref.",
+      "fn": "static/js/judge/designer_layouts.js\u0000anonymous"
+    },
+    {
+      "id": "S141",
+      "name": "comment added in anonymous",
+      "text": "`snap` is the draft as the request left: what was typed while it was out stays unsaved.",
+      "fn": "static/js/judge/designer_model.js\u0000anonymous"
+    },
+    {
+      "id": "S142",
+      "name": "comment added in anonymous",
+      "text": "What the server is sent: the screen (its flows hold what happens when) and the registry of the\nYes/No questions. The server compiles the score actions of the flows into the rule set.",
+      "fn": "static/js/judge/designer_model.js\u0000anonymous"
+    },
+    {
+      "id": "S143",
+      "name": "comment added in anonymous",
+      "text": "--- history: a change names itself; the same key typed within two seconds is one step -----------",
+      "fn": "static/js/judge/designer_model.js\u0000anonymous"
+    },
+    {
+      "id": "S144",
+      "name": "comment added in anonymous",
+      "text": "--- reading the draft --------------------------------------------------------------------------",
+      "fn": "static/js/judge/designer_model.js\u0000anonymous"
+    },
+    {
+      "id": "S145",
+      "name": "comment added in anonymous",
+      "text": "A fresh id: `prefix` and a number nothing else of the draft (block, group, chip, control) has.",
+      "fn": "static/js/judge/designer_model.js\u0000anonymous"
+    },
+    {
+      "id": "S146",
+      "name": "doc comment of anonymous, added in this PR",
+      "text": "The judge screen designer: the draft (the stage's screen document, version 2, and the controls of its\nrule set) and its history, with Undo and Redo. No DOM here. The server (`designer_views`) is the\njudge of what is valid and of the links an id names; this keeps the draft and its history. Every\ntab changes the draft through `commit`.",
+      "fn": "static/js/judge/designer_model.js\u0000anonymous"
+    },
+    {
+      "id": "S147",
+      "name": "comment added in plan",
+      "text": "--- the plan ----------------------------------------------------------------------------------",
+      "fn": "rescue/judge/flow_share.py\u0000plan"
+    },
+    {
+      "id": "S148",
+      "name": "comment added in plan",
+      "text": "every rule with the action it names, worked out once",
+      "fn": "rescue/judge/flow_share.py\u0000plan"
+    },
+    {
+      "id": "S149",
+      "name": "comment added in plan",
+      "text": "a rule no flow made (the starter's) that the action makes too is the action's now",
+      "fn": "rescue/judge/flow_share.py\u0000plan"
+    },
+    {
+      "id": "S150",
+      "name": "comment added in anonymous",
+      "text": "\"4 minutes late\", \"starts in 3 minutes\", \"on time\" from the scheduled and the current instant.",
+      "fn": "static/js/judge/renderer_ui.js\u0000anonymous"
+    },
+    {
+      "id": "S151",
+      "name": "comment added in anonymous",
+      "text": "Seconds of run time at `nowMs`: the recorded time once the run has ended, else the running clock.",
+      "fn": "static/js/judge/renderer_ui.js\u0000anonymous"
+    },
+    {
+      "id": "S152",
+      "name": "comment added in anonymous",
+      "text": "A button for a judge; a look-alike span in design mode (nothing in a design preview can be tapped).",
+      "fn": "static/js/judge/renderer_ui.js\u0000anonymous"
+    },
+    {
+      "id": "S153",
+      "name": "comment added in anonymous",
+      "text": "− n + for a counter; `act(op)` gives the data of the tap, `linked` false greys it out.",
+      "fn": "static/js/judge/renderer_ui.js\u0000anonymous"
+    },
+    {
+      "id": "S154",
+      "name": "comment added in anonymous",
+      "text": "--- the save pill -----------------------------------------------------------------------------",
+      "fn": "static/js/judge/renderer_ui.js\u0000anonymous"
+    },
+    {
+      "id": "S155",
+      "name": "comment added in anonymous",
+      "text": "Changes the pills only: a save finishing must not redraw the page under a finger on a pad.",
+      "fn": "static/js/judge/renderer_ui.js\u0000anonymous"
+    },
+    {
+      "id": "S156",
+      "name": "comment added in anonymous",
+      "text": "--- page header and banners (never a tile) -----------------------------------------------------",
+      "fn": "static/js/judge/renderer_ui.js\u0000anonymous"
+    },
+    {
+      "id": "S157",
+      "name": "comment added in anonymous",
+      "text": "The run clock: elapsed and left (clock.js keeps [data-el] and [data-left] ticking), Start clock.",
+      "fn": "static/js/judge/renderer_ui.js\u0000anonymous"
+    },
+    {
+      "id": "S158",
+      "name": "comment added in anonymous",
+      "text": "The digits and the ▶ share one row that never wraps; the state pill has a line of its own, so it\nappearing or going moves nothing above it.",
+      "fn": "static/js/judge/renderer_ui.js\u0000anonymous"
+    },
+    {
+      "id": "S159",
+      "name": "doc comment of anonymous, added in this PR",
+      "text": "The small pieces every judge screen part is built from (renderer*.js, map_view.js, app.js,\nclock.js): escaping, the run clock's arithmetic, buttons, pills, the stepper and the page header.\nPure functions of their arguments and of a draw context `ctx` (see renderer.js: `ctx.design` draws\nlook-alikes that cannot be tapped, `ctx.ro` a locked run).\nBrowser: window.RCJJudge.util; also creates the registries RCJJudge.pages / .maps / .tiles.",
+      "fn": "static/js/judge/renderer_ui.js\u0000anonymous"
+    }
+  ],
+  "fns": [
+    {
+      "id": "F1",
+      "file": "static/js/judge/renderer_review.js",
+      "fn": "anonymous",
+      "status": "new"
+    },
+    {
+      "id": "F2",
+      "file": "static/js/judge/designer_flow.js",
+      "fn": "anonymous",
+      "status": "new"
+    },
+    {
+      "id": "F3",
+      "file": "static/js/judge/renderer_blocks.js",
+      "fn": "anonymous",
+      "status": "new"
+    },
+    {
+      "id": "F4",
+      "file": "static/js/judge/events.js",
+      "fn": "anonymous",
+      "status": "new"
+    },
+    {
+      "id": "F5",
+      "file": "static/js/judge/designer_block_ops.js",
+      "fn": "anonymous",
+      "status": "new"
+    },
+    {
+      "id": "F6",
+      "file": "static/js/judge/designer_blocks.js",
+      "fn": "anonymous",
+      "status": "new"
+    },
+    {
+      "id": "F7",
+      "file": "static/js/judge/designer_flow_inspector.js",
+      "fn": "anonymous",
+      "status": "new"
+    },
+    {
+      "id": "F8",
+      "file": "static/js/judge/designer_block_inspector.js",
+      "fn": "anonymous",
+      "status": "new"
+    },
+    {
+      "id": "F9",
+      "file": "static/js/judge/map_view.js",
+      "fn": "anonymous",
+      "status": "new"
+    },
+    {
+      "id": "F10",
+      "file": "static/js/rescue_judge_line.js",
+      "fn": "anonymous",
+      "status": "deleted"
+    },
+    {
+      "id": "F11",
+      "file": "static/js/judge/designer_layouts.js",
+      "fn": "anonymous",
+      "status": "new"
+    },
+    {
+      "id": "F12",
+      "file": "static/js/rescue_judge_maze.js",
+      "fn": "anonymous",
+      "status": "deleted"
+    },
+    {
+      "id": "F13",
+      "file": "static/js/judge/designer_model.js",
+      "fn": "anonymous",
+      "status": "new"
+    },
+    {
+      "id": "F14",
+      "file": "rescue/judge/flow_share.py",
+      "fn": "plan",
+      "status": "new"
+    },
+    {
+      "id": "F15",
+      "file": "static/js/judge/renderer_ui.js",
+      "fn": "anonymous",
+      "status": "new"
+    }
+  ],
+  "misses": [
+    "`rescue:stage_run_judge_*` is not in the code",
+    "these changed level-1 entries are cited nowhere: F2#4, F2#5, F2#6, F2#7, F2#8, F2#11, F2#12, F2#13, F2#14, F2#15, F2#16, F2#17, F2#18, F2#19 — cite them in a section or list them under Other changes"
+  ],
+  "kind": "summary",
+  "summary": {
+    "intro": {
+      "kind": "text",
+      "text": "each Rescue Line and Maze stage gets its own judge screen built from its rule set, and the old Line and Maze judge pages are removed.",
+      "cites": [
+        {
+          "source": "S2"
+        }
+      ]
+    },
+    "sections": [
+      {
+        "kind": "theme",
+        "heading": "Each stage designs its own judge screen",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "A stage now has a designer with three tabs: Screen, Blocks and Flow. A block is one thing on the screen, such as a Checkbox, Counter or Yes/No question. A group is a block made of blocks.",
+            "cites": [
+              {
+                "source": "S2"
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The Blocks tab shows a table of blocks and a table of groups, the Checks about them, and an inspector for the selected one. Every change goes through `api.commit(label, fn)`, so one organizer action is one step of Undo.",
+            "cites": [
+              {
+                "fn": "F6",
+                "entry": 0
+              },
+              {
+                "fn": "F6",
+                "entry": 1
+              },
+              {
+                "fn": "F6",
+                "entry": 2
+              },
+              {
+                "fn": "F6",
+                "entry": 3
+              },
+              {
+                "fn": "F6",
+                "entry": 4
+              },
+              {
+                "fn": "F6",
+                "entry": 5
+              },
+              {
+                "fn": "F6",
+                "entry": 6
+              },
+              {
+                "fn": "F6",
+                "entry": 7
+              },
+              {
+                "fn": "F6",
+                "entry": 8
+              },
+              {
+                "fn": "F6",
+                "entry": 9
+              },
+              {
+                "fn": "F6",
+                "entry": 10
+              },
+              {
+                "fn": "F6",
+                "entry": 11
+              },
+              {
+                "fn": "F6",
+                "entry": 12
+              },
+              {
+                "fn": "F6",
+                "entry": 13
+              },
+              {
+                "fn": "F6",
+                "entry": 14
+              },
+              {
+                "fn": "F6",
+                "entry": 15
+              },
+              {
+                "fn": "F6",
+                "entry": 16
+              },
+              {
+                "fn": "F6",
+                "entry": 17
+              },
+              {
+                "fn": "F6",
+                "entry": 18
+              },
+              {
+                "fn": "F6",
+                "entry": 19
+              },
+              {
+                "fn": "F6",
+                "entry": 20
+              },
+              {
+                "fn": "F6",
+                "entry": 21
+              },
+              {
+                "fn": "F6",
+                "entry": 22
+              },
+              {
+                "fn": "F6",
+                "entry": 23
+              },
+              {
+                "fn": "F6",
+                "entry": 24
+              },
+              {
+                "fn": "F6",
+                "entry": 25
+              },
+              {
+                "fn": "F6",
+                "entry": 26
+              },
+              {
+                "fn": "F6",
+                "entry": 27
+              },
+              {
+                "fn": "F6",
+                "entry": 0
+              },
+              {
+                "fn": "F6",
+                "entry": 1
+              },
+              {
+                "fn": "F6",
+                "entry": 2
+              },
+              {
+                "fn": "F6",
+                "entry": 3
+              },
+              {
+                "fn": "F6",
+                "entry": 4
+              },
+              {
+                "fn": "F6",
+                "entry": 5
+              },
+              {
+                "fn": "F6",
+                "entry": 6
+              },
+              {
+                "fn": "F6",
+                "entry": 7
+              },
+              {
+                "fn": "F6",
+                "entry": 8
+              },
+              {
+                "fn": "F6",
+                "entry": 9
+              },
+              {
+                "fn": "F6",
+                "entry": 10
+              },
+              {
+                "fn": "F6",
+                "entry": 11
+              },
+              {
+                "fn": "F6",
+                "entry": 12
+              },
+              {
+                "fn": "F6",
+                "entry": 13
+              },
+              {
+                "fn": "F6",
+                "entry": 14
+              },
+              {
+                "fn": "F6",
+                "entry": 15
+              },
+              {
+                "fn": "F6",
+                "entry": 16
+              },
+              {
+                "fn": "F6",
+                "entry": 17
+              },
+              {
+                "fn": "F6",
+                "entry": 18
+              },
+              {
+                "fn": "F6",
+                "entry": 19
+              },
+              {
+                "fn": "F6",
+                "entry": 20
+              },
+              {
+                "fn": "F6",
+                "entry": 21
+              },
+              {
+                "fn": "F6",
+                "entry": 22
+              },
+              {
+                "fn": "F6",
+                "entry": 23
+              },
+              {
+                "fn": "F6",
+                "entry": 24
+              },
+              {
+                "fn": "F6",
+                "entry": 25
+              },
+              {
+                "fn": "F6",
+                "entry": 26
+              },
+              {
+                "fn": "F6",
+                "entry": 27
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The operations on blocks and groups have no DOM code. They keep the tile arrangements valid, so a block or group that goes takes its tiles with it. The inspector draws the block and group forms as HTML. The draft and its history, with Undo and Redo, live in the designer model.",
+            "cites": [
+              {
+                "fn": "F5",
+                "entry": 0
+              },
+              {
+                "fn": "F5",
+                "entry": 1
+              },
+              {
+                "fn": "F5",
+                "entry": 2
+              },
+              {
+                "fn": "F5",
+                "entry": 3
+              },
+              {
+                "fn": "F5",
+                "entry": 4
+              },
+              {
+                "fn": "F5",
+                "entry": 5
+              },
+              {
+                "fn": "F11",
+                "entry": 0
+              },
+              {
+                "fn": "F11",
+                "entry": 1
+              },
+              {
+                "fn": "F11",
+                "entry": 2
+              },
+              {
+                "fn": "F11",
+                "entry": 3
+              },
+              {
+                "fn": "F11",
+                "entry": 4
+              },
+              {
+                "fn": "F11",
+                "entry": 5
+              },
+              {
+                "fn": "F11",
+                "entry": 6
+              },
+              {
+                "fn": "F11",
+                "entry": 7
+              },
+              {
+                "fn": "F11",
+                "entry": 8
+              },
+              {
+                "fn": "F11",
+                "entry": 9
+              },
+              {
+                "fn": "F11",
+                "entry": 10
+              },
+              {
+                "fn": "F11",
+                "entry": 11
+              },
+              {
+                "fn": "F11",
+                "entry": 12
+              },
+              {
+                "fn": "F11",
+                "entry": 13
+              },
+              {
+                "fn": "F11",
+                "entry": 14
+              },
+              {
+                "fn": "F11",
+                "entry": 15
+              },
+              {
+                "fn": "F11",
+                "entry": 16
+              },
+              {
+                "fn": "F8",
+                "entry": 0
+              },
+              {
+                "fn": "F8",
+                "entry": 1
+              },
+              {
+                "fn": "F8",
+                "entry": 2
+              },
+              {
+                "fn": "F8",
+                "entry": 3
+              },
+              {
+                "fn": "F8",
+                "entry": 4
+              },
+              {
+                "fn": "F8",
+                "entry": 5
+              },
+              {
+                "fn": "F8",
+                "entry": 6
+              },
+              {
+                "fn": "F8",
+                "entry": 7
+              },
+              {
+                "fn": "F8",
+                "entry": 8
+              },
+              {
+                "fn": "F8",
+                "entry": 9
+              },
+              {
+                "fn": "F8",
+                "entry": 10
+              },
+              {
+                "fn": "F13",
+                "entry": 0
+              },
+              {
+                "fn": "F13",
+                "entry": 1
+              },
+              {
+                "fn": "F13",
+                "entry": 2
+              },
+              {
+                "fn": "F13",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "the Line and Maze judge pages were scripts that built a payload from form inputs.",
+            "cites": [
+              {
+                "fn": "F10",
+                "entry": 0
+              },
+              {
+                "fn": "F10",
+                "entry": 1
+              },
+              {
+                "fn": "F10",
+                "entry": 2
+              },
+              {
+                "fn": "F10",
+                "entry": 3
+              },
+              {
+                "fn": "F10",
+                "entry": 4
+              },
+              {
+                "fn": "F10",
+                "entry": 5
+              },
+              {
+                "fn": "F10",
+                "entry": 6
+              },
+              {
+                "fn": "F10",
+                "entry": 7
+              },
+              {
+                "fn": "F10",
+                "entry": 8
+              },
+              {
+                "fn": "F10",
+                "entry": 9
+              },
+              {
+                "fn": "F10",
+                "entry": 10
+              },
+              {
+                "fn": "F10",
+                "entry": 11
+              },
+              {
+                "fn": "F12",
+                "entry": 0
+              },
+              {
+                "fn": "F12",
+                "entry": 1
+              },
+              {
+                "fn": "F12",
+                "entry": 2
+              },
+              {
+                "fn": "F12",
+                "entry": 3
+              },
+              {
+                "fn": "F12",
+                "entry": 4
+              },
+              {
+                "fn": "F12",
+                "entry": 5
+              },
+              {
+                "fn": "F12",
+                "entry": 6
+              },
+              {
+                "fn": "F12",
+                "entry": 7
+              },
+              {
+                "fn": "F12",
+                "entry": 8
+              },
+              {
+                "fn": "F12",
+                "entry": 9
+              },
+              {
+                "fn": "F12",
+                "entry": 10
+              },
+              {
+                "fn": "F12",
+                "entry": 11
+              },
+              {
+                "fn": "F12",
+                "entry": 12
+              },
+              {
+                "fn": "F12",
+                "entry": 13
+              },
+              {
+                "fn": "F12",
+                "entry": 14
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "the screen is made of blocks and groups, and the designer edits a copy that belongs to the stage.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The authors say a stage \"starts from the site-library template that matches its rule set, or empty.\"",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The Flow tab runs on the rule graph editor",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The Flow tab used to draw its own canvas. It now draws, wires, selects, pans and deletes with `window.RuleGraph`, the editor of the rule sets. The server in `flow_graph.py` supplies the palette, ports and allowed wires, plus the Checks on a node.",
+            "cites": [
+              {
+                "source": "S11"
+              },
+              {
+                "source": "S11"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "A sub-bar picks the flow to show: the Run flow, then one flow per group. The tab follows the selection to decide which flow is on show, and it knows the selected node only when the selection names that flow. When the tab opens, it loads the editor's scripts and then starts the editor. The palette is set read-only or editable according to the designer's state. Each redraw rebuilds the sub-bar, Checks and inspector, and then loads or updates the graph in the editor. The editor's selection and the designer's selection are kept in step, and neither redraws the other while syncing. Small helpers supply the titles and the spoken messages.",
+            "cites": [
+              {
+                "source": "S55"
+              },
+              {
+                "fn": "F2",
+                "entry": 7
+              },
+              {
+                "fn": "F2",
+                "entry": 3
+              },
+              {
+                "fn": "F2",
+                "entry": 4
+              },
+              {
+                "fn": "F2",
+                "entry": 5
+              },
+              {
+                "fn": "F2",
+                "entry": 6
+              },
+              {
+                "fn": "F2",
+                "entry": 8
+              },
+              {
+                "fn": "F2",
+                "entry": 9
+              },
+              {
+                "fn": "F2",
+                "entry": 10
+              },
+              {
+                "fn": "F2",
+                "entry": 11
+              },
+              {
+                "fn": "F2",
+                "entry": 12
+              },
+              {
+                "fn": "F2",
+                "entry": 13
+              },
+              {
+                "fn": "F2",
+                "entry": 14
+              },
+              {
+                "fn": "F2",
+                "entry": 15
+              },
+              {
+                "fn": "F2",
+                "entry": 16
+              },
+              {
+                "fn": "F2",
+                "entry": 17
+              },
+              {
+                "fn": "F2",
+                "entry": 18
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Each editor change becomes one `api.commit` step. The script loader reports a script that fails to load. Deleting a node asks first, and it is refused for a locked node. A number typed into a node is read as a whole number. Clicks and changes are routed to the right action. The inspector also offers a \"Connect to\" choice as the keyboard way to wire.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 19
+              },
+              {
+                "fn": "F2",
+                "entry": 20
+              },
+              {
+                "fn": "F2",
+                "entry": 21
+              },
+              {
+                "fn": "F2",
+                "entry": 22
+              },
+              {
+                "fn": "F2",
+                "entry": 23
+              },
+              {
+                "fn": "F2",
+                "entry": 24
+              },
+              {
+                "fn": "F2",
+                "entry": 25
+              },
+              {
+                "fn": "F2",
+                "entry": 0
+              },
+              {
+                "fn": "F2",
+                "entry": 1
+              },
+              {
+                "fn": "F2",
+                "entry": 2
+              },
+              {
+                "source": "S10"
+              },
+              {
+                "fn": "F2",
+                "entry": 26
+              },
+              {
+                "fn": "F2",
+                "entry": 27
+              },
+              {
+                "fn": "F2",
+                "entry": 28
+              },
+              {
+                "fn": "F2",
+                "entry": 29
+              },
+              {
+                "fn": "F2",
+                "entry": 30
+              },
+              {
+                "fn": "F2",
+                "entry": 31
+              },
+              {
+                "fn": "F2",
+                "entry": 32
+              },
+              {
+                "fn": "F2",
+                "entry": 33
+              },
+              {
+                "fn": "F2",
+                "entry": 34
+              },
+              {
+                "fn": "F2",
+                "entry": 35
+              },
+              {
+                "fn": "F2",
+                "entry": 36
+              },
+              {
+                "fn": "F2",
+                "entry": 37
+              },
+              {
+                "fn": "F2",
+                "entry": 38
+              },
+              {
+                "fn": "F2",
+                "entry": 39
+              },
+              {
+                "fn": "F2",
+                "entry": 40
+              },
+              {
+                "fn": "F2",
+                "entry": 41
+              },
+              {
+                "fn": "F2",
+                "entry": 42
+              },
+              {
+                "fn": "F7",
+                "entry": 0
+              },
+              {
+                "fn": "F7",
+                "entry": 1
+              },
+              {
+                "fn": "F7",
+                "entry": 2
+              },
+              {
+                "fn": "F7",
+                "entry": 3
+              },
+              {
+                "fn": "F7",
+                "entry": 4
+              },
+              {
+                "fn": "F7",
+                "entry": 5
+              },
+              {
+                "fn": "F7",
+                "entry": 6
+              },
+              {
+                "fn": "F7",
+                "entry": 7
+              },
+              {
+                "fn": "F7",
+                "entry": 8
+              },
+              {
+                "fn": "F7",
+                "entry": 9
+              },
+              {
+                "fn": "F7",
+                "entry": 10
+              },
+              {
+                "fn": "F7",
+                "entry": 11
+              },
+              {
+                "fn": "F7",
+                "entry": 12
+              },
+              {
+                "fn": "F7",
+                "entry": 13
+              },
+              {
+                "fn": "F7",
+                "entry": 14
+              },
+              {
+                "source": "S110"
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "the Flow graph compared graphs without positions, so Undo of a move left the node where it was dragged.",
+            "cites": [
+              {
+                "source": "S10"
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "\"Positions count now, except one the editor chose itself.\"",
+            "cites": [
+              {
+                "source": "S10"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The judge pages draw from the same grid",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "Judge pages and the designer's preview share one renderer. The renderer draws block and group tiles and the stretch heading with its previous/next buttons. It also draws the shared buttons, pills and the sync pill text.",
+            "cites": [
+              {
+                "source": "S2"
+              },
+              {
+                "fn": "F3",
+                "entry": 0
+              },
+              {
+                "fn": "F3",
+                "entry": 1
+              },
+              {
+                "fn": "F3",
+                "entry": 2
+              },
+              {
+                "fn": "F3",
+                "entry": 3
+              },
+              {
+                "fn": "F3",
+                "entry": 4
+              },
+              {
+                "fn": "F3",
+                "entry": 5
+              },
+              {
+                "fn": "F3",
+                "entry": 6
+              },
+              {
+                "fn": "F15",
+                "entry": 0
+              },
+              {
+                "fn": "F15",
+                "entry": 1
+              },
+              {
+                "fn": "F15",
+                "entry": 2
+              },
+              {
+                "fn": "F15",
+                "entry": 3
+              },
+              {
+                "fn": "F15",
+                "entry": 4
+              },
+              {
+                "fn": "F15",
+                "entry": 5
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The Review page has two zones. The scoring zone is one device screen with a sticky \"Next: sign\" button. Signing is a section under the fold, not a tile. A list that holds more than its tile goes tight, then scrolls inside itself.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 0
+              },
+              {
+                "fn": "F1",
+                "entry": 1
+              },
+              {
+                "fn": "F1",
+                "entry": 2
+              },
+              {
+                "fn": "F1",
+                "entry": 3
+              },
+              {
+                "fn": "F1",
+                "entry": 4
+              },
+              {
+                "fn": "F1",
+                "entry": 5
+              },
+              {
+                "fn": "F1",
+                "entry": 6
+              },
+              {
+                "fn": "F1",
+                "entry": 7
+              },
+              {
+                "fn": "F1",
+                "entry": 8
+              },
+              {
+                "fn": "F1",
+                "entry": 9
+              },
+              {
+                "fn": "F1",
+                "entry": 10
+              },
+              {
+                "fn": "F1",
+                "entry": 11
+              },
+              {
+                "fn": "F1",
+                "entry": 12
+              },
+              {
+                "fn": "F1",
+                "entry": 13
+              },
+              {
+                "fn": "F1",
+                "entry": 14
+              },
+              {
+                "fn": "F1",
+                "entry": 15
+              },
+              {
+                "fn": "F1",
+                "entry": 16
+              },
+              {
+                "fn": "F1",
+                "entry": 17
+              },
+              {
+                "fn": "F1",
+                "entry": 18
+              },
+              {
+                "fn": "F1",
+                "entry": 19
+              },
+              {
+                "fn": "F1",
+                "entry": 20
+              },
+              {
+                "fn": "F1",
+                "entry": 21
+              },
+              {
+                "fn": "F1",
+                "entry": 22
+              },
+              {
+                "fn": "F1",
+                "entry": 23
+              },
+              {
+                "fn": "F1",
+                "entry": 24
+              },
+              {
+                "fn": "F1",
+                "entry": 25
+              },
+              {
+                "fn": "F1",
+                "entry": 26
+              },
+              {
+                "fn": "F1",
+                "entry": 27
+              },
+              {
+                "fn": "F1",
+                "entry": 28
+              },
+              {
+                "fn": "F1",
+                "entry": 29
+              },
+              {
+                "fn": "F1",
+                "entry": 30
+              },
+              {
+                "fn": "F1",
+                "entry": 31
+              },
+              {
+                "fn": "F1",
+                "entry": 32
+              },
+              {
+                "fn": "F1",
+                "entry": 33
+              },
+              {
+                "fn": "F1",
+                "entry": 34
+              },
+              {
+                "source": "S18"
+              },
+              {
+                "source": "S38"
+              },
+              {
+                "source": "S34"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The events module keeps the run's log. It sends the log with PUT, one request at a time, and retries with a growing wait. It also writes events and handles Undo, Redo and adopting the server's copy.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 0
+              },
+              {
+                "fn": "F4",
+                "entry": 1
+              },
+              {
+                "fn": "F4",
+                "entry": 2
+              },
+              {
+                "fn": "F4",
+                "entry": 3
+              },
+              {
+                "fn": "F4",
+                "entry": 4
+              },
+              {
+                "fn": "F4",
+                "entry": 5
+              },
+              {
+                "fn": "F4",
+                "entry": 6
+              },
+              {
+                "fn": "F4",
+                "entry": 7
+              },
+              {
+                "fn": "F4",
+                "entry": 8
+              },
+              {
+                "fn": "F4",
+                "entry": 9
+              },
+              {
+                "fn": "F4",
+                "entry": 10
+              },
+              {
+                "fn": "F4",
+                "entry": 11
+              },
+              {
+                "fn": "F4",
+                "entry": 12
+              },
+              {
+                "fn": "F4",
+                "entry": 13
+              },
+              {
+                "fn": "F4",
+                "entry": 14
+              },
+              {
+                "fn": "F4",
+                "entry": 15
+              },
+              {
+                "fn": "F4",
+                "entry": 16
+              },
+              {
+                "fn": "F4",
+                "entry": 17
+              },
+              {
+                "fn": "F4",
+                "entry": 18
+              },
+              {
+                "fn": "F4",
+                "entry": 19
+              },
+              {
+                "fn": "F4",
+                "entry": 20
+              },
+              {
+                "fn": "F4",
+                "entry": 21
+              },
+              {
+                "fn": "F4",
+                "entry": 22
+              },
+              {
+                "fn": "F4",
+                "entry": 23
+              },
+              {
+                "fn": "F4",
+                "entry": 24
+              },
+              {
+                "fn": "F4",
+                "entry": 25
+              },
+              {
+                "fn": "F4",
+                "entry": 26
+              },
+              {
+                "fn": "F4",
+                "entry": 27
+              },
+              {
+                "fn": "F4",
+                "entry": 28
+              },
+              {
+                "fn": "F4",
+                "entry": 29
+              },
+              {
+                "fn": "F4",
+                "entry": 30
+              },
+              {
+                "fn": "F4",
+                "entry": 31
+              },
+              {
+                "fn": "F4",
+                "entry": 32
+              },
+              {
+                "fn": "F4",
+                "entry": 33
+              },
+              {
+                "fn": "F4",
+                "entry": 34
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "On the server, the JSON endpoints cover the draft, preview, advance, no show, sign, unsign and submit. The log's server-only sections are dropped from a browser's log.",
+            "cites": [
+              {
+                "path": "rescue/judge/api.py",
+                "start": 1,
+                "end": 173
+              },
+              {
+                "path": "rescue/judge/log.py",
+                "start": 1,
+                "end": 60
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "the Line and Maze judge scripts were separate per-league pages.",
+            "cites": [
+              {
+                "fn": "F10",
+                "entry": 0
+              },
+              {
+                "fn": "F10",
+                "entry": 1
+              },
+              {
+                "fn": "F10",
+                "entry": 2
+              },
+              {
+                "fn": "F10",
+                "entry": 3
+              },
+              {
+                "fn": "F10",
+                "entry": 4
+              },
+              {
+                "fn": "F10",
+                "entry": 5
+              },
+              {
+                "fn": "F10",
+                "entry": 6
+              },
+              {
+                "fn": "F10",
+                "entry": 7
+              },
+              {
+                "fn": "F10",
+                "entry": 8
+              },
+              {
+                "fn": "F10",
+                "entry": 9
+              },
+              {
+                "fn": "F10",
+                "entry": 10
+              },
+              {
+                "fn": "F10",
+                "entry": 11
+              },
+              {
+                "fn": "F12",
+                "entry": 0
+              },
+              {
+                "fn": "F12",
+                "entry": 1
+              },
+              {
+                "fn": "F12",
+                "entry": 2
+              },
+              {
+                "fn": "F12",
+                "entry": 3
+              },
+              {
+                "fn": "F12",
+                "entry": 4
+              },
+              {
+                "fn": "F12",
+                "entry": 5
+              },
+              {
+                "fn": "F12",
+                "entry": 6
+              },
+              {
+                "fn": "F12",
+                "entry": 7
+              },
+              {
+                "fn": "F12",
+                "entry": 8
+              },
+              {
+                "fn": "F12",
+                "entry": 9
+              },
+              {
+                "fn": "F12",
+                "entry": 10
+              },
+              {
+                "fn": "F12",
+                "entry": 11
+              },
+              {
+                "fn": "F12",
+                "entry": 12
+              },
+              {
+                "fn": "F12",
+                "entry": 13
+              },
+              {
+                "fn": "F12",
+                "entry": 14
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "one set of Start, Scoring and Review pages serves both leagues.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Try it keeps its frame and can draw on a picked map",
+        "lines": [
+          {
+            "kind": "before",
+            "text": "answering Checkpoint reached \"used to show the evacuation group and grow the frame from 1072 × 731 to 1072 × 923\".",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "\"the group appears in its own cells and nothing around it moves.\"",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "A Map picker sits in the designer toolbar and in Try it's header. It defaults to the stage's first map, and the choice is kept per stage in the browser.",
+            "cites": [
+              {
+                "source": "S6"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The design preview places one sample tile per chip. A map with fewer tiles in a row than the screen has chips made that placement loop for ever. The sample tiles now move on row by row. The tile pop-up draws rows and steppers and the groups shown on a tile.",
+            "cites": [
+              {
+                "fn": "F9",
+                "entry": 6
+              },
+              {
+                "fn": "F9",
+                "entry": 7
+              },
+              {
+                "fn": "F9",
+                "entry": 8
+              },
+              {
+                "fn": "F9",
+                "entry": 9
+              },
+              {
+                "source": "S6"
+              },
+              {
+                "fn": "F9",
+                "entry": 7
+              },
+              {
+                "fn": "F9",
+                "entry": 8
+              },
+              {
+                "fn": "F9",
+                "entry": 0
+              },
+              {
+                "fn": "F9",
+                "entry": 1
+              },
+              {
+                "fn": "F9",
+                "entry": 2
+              },
+              {
+                "fn": "F9",
+                "entry": 3
+              },
+              {
+                "fn": "F9",
+                "entry": 4
+              },
+              {
+                "fn": "F9",
+                "entry": 5
+              },
+              {
+                "fn": "F9",
+                "entry": 10
+              },
+              {
+                "fn": "F9",
+                "entry": 11
+              },
+              {
+                "fn": "F9",
+                "entry": 12
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "A shared score action changes only what the stage should change",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "A score action belongs to the rule set, so other stages on it can share it. The save plan rejects more than `score_rules.MAX_RULES` rules. It reuses old rule ids and splices new rules in. It also removes the rules of a deleted node and re-reads each sibling stage's screen.",
+            "cites": [
+              {
+                "fn": "F14",
+                "entry": 0
+              },
+              {
+                "fn": "F14",
+                "entry": 1
+              },
+              {
+                "fn": "F14",
+                "entry": 2
+              },
+              {
+                "fn": "F14",
+                "entry": 3
+              },
+              {
+                "fn": "F14",
+                "entry": 4
+              },
+              {
+                "fn": "F14",
+                "entry": 5
+              },
+              {
+                "fn": "F14",
+                "entry": 6
+              },
+              {
+                "fn": "F14",
+                "entry": 7
+              },
+              {
+                "fn": "F14",
+                "entry": 8
+              },
+              {
+                "fn": "F14",
+                "entry": 9
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The designer asks the organizer before it removes an action that other stages share.",
+            "cites": [
+              {
+                "source": "S50"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Judges find their runs in My schedule",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "My schedule gets a tab per role: \"Soccer matches\" for a referee and \"Rescue runs\" for a Rescue judge. There is no tab bar for a user with one role. The navigation link shows for a judge as well as a referee. The jump view now builds the judge URL with `judge_url(run)`.",
+            "cites": [
+              {
+                "path": "core/views/referee.py",
+                "start": 276,
+                "end": 357
+              },
+              {
+                "path": "core/web/context_processors.py",
+                "start": 346,
+                "end": 352
+              },
+              {
+                "path": "core/views/jump.py",
+                "start": 47,
+                "end": 51
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "review",
+        "heading": "Review points",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "Check the cap in the save plan. It throws before and after the splice if the rule count exceeds `score_rules.MAX_RULES`.",
+            "cites": [
+              {
+                "fn": "F14",
+                "entry": 0
+              },
+              {
+                "fn": "F14",
+                "entry": 8
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check the Review rearrangement. When reading order leaves no room for a tile, the fixed tiles must win, and a lost tile triggers another pack.",
+            "cites": [
+              {
+                "fn": "F11",
+                "entry": 12
+              },
+              {
+                "fn": "F11",
+                "entry": 13
+              },
+              {
+                "fn": "F11",
+                "entry": 14
+              },
+              {
+                "fn": "F11",
+                "entry": 15
+              },
+              {
+                "source": "S139"
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check the access declarations. The judge page routes, built from a list of names in a loop, are declared as `Cap.RESULTS_ENTER`, and the `tournament:my_matches` exception now admits the Rescue judge role.",
+            "cites": [
+              {
+                "path": "core/tests/access_matrix_declarations.py",
+                "start": 420,
+                "end": 444
+              },
+              {
+                "path": "core/tests/access_matrix_declarations.py",
+                "start": 800,
+                "end": 806
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check the Undo steps in the Flow tab. A change the draft cannot take is drawn back, and a typed number should be one step for a burst of keys.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 19
+              },
+              {
+                "fn": "F2",
+                "entry": 20
+              },
+              {
+                "fn": "F2",
+                "entry": 21
+              },
+              {
+                "fn": "F2",
+                "entry": 22
+              },
+              {
+                "fn": "F2",
+                "entry": 23
+              },
+              {
+                "fn": "F2",
+                "entry": 24
+              },
+              {
+                "fn": "F2",
+                "entry": 25
+              },
+              {
+                "fn": "F2",
+                "entry": 33
+              },
+              {
+                "fn": "F2",
+                "entry": 34
+              },
+              {
+                "fn": "F2",
+                "entry": 35
+              },
+              {
+                "fn": "F2",
+                "entry": 36
+              },
+              {
+                "fn": "F2",
+                "entry": 37
+              },
+              {
+                "source": "S54"
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check the sending loop in the events module. A 409 should stop sending, and Undo and Redo should still append events.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 2
+              },
+              {
+                "fn": "F4",
+                "entry": 3
+              },
+              {
+                "fn": "F4",
+                "entry": 4
+              },
+              {
+                "fn": "F4",
+                "entry": 5
+              },
+              {
+                "fn": "F4",
+                "entry": 6
+              },
+              {
+                "fn": "F4",
+                "entry": 7
+              },
+              {
+                "fn": "F4",
+                "entry": 8
+              },
+              {
+                "fn": "F4",
+                "entry": 9
+              },
+              {
+                "fn": "F4",
+                "entry": 10
+              },
+              {
+                "fn": "F4",
+                "entry": 11
+              },
+              {
+                "fn": "F4",
+                "entry": 12
+              },
+              {
+                "fn": "F4",
+                "entry": 29
+              },
+              {
+                "fn": "F4",
+                "entry": 30
+              },
+              {
+                "source": "S86"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "other",
+        "heading": "Other changes",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "Activity tags are added for `RescueJudgeScreen`, `RescueJudgeScreenTemplate` and `RunSignature`.",
+            "cites": [
+              {
+                "path": "core/activity/tags.py",
+                "start": 324,
+                "end": 344
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The access, archive-lock and no-db tests list the new routes and writers, and the test world gains a judge template and photos.",
+            "cites": [
+              {
+                "path": "core/tests/access_matrix_helpers.py",
+                "start": 103,
+                "end": 110
+              },
+              {
+                "path": "core/tests/test_archive_lock.py",
+                "start": 128,
+                "end": 139
+              },
+              {
+                "path": "core/tests/test_no_db_only.py",
+                "start": 111,
+                "end": 114
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "A no-show run that changes status starts with no time, because the no-show's time is the run limit and not a result.",
+            "cites": [
+              {
+                "path": "rescue/forms.py",
+                "start": 404,
+                "end": 413
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The three new models are registered in the audit list, with the signature image excluded.",
+            "cites": [
+              {
+                "path": "rescue/models.py",
+                "start": 693,
+                "end": 732
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The shared `map_count` helper module is deleted.",
+            "cites": [
+              {
+                "path": "rescue/rules/adapters/common.py",
+                "start": 1,
+                "end": 9
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The perfect-run docstring now says the judge page has no \"tick everything\" button.",
+            "cites": [
+              {
+                "path": "rescue/judge/perfect.py",
+                "start": 5,
+                "end": 9
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`docs/ARCHITECTURE.md`, `docs/DESIGN.md`, `docs/GLOSSARY.md` and the implementation plan describe the new screens.",
+            "cites": [
+              {
+                "path": "docs/ARCHITECTURE.md",
+                "start": 96,
+                "end": 104
+              },
+              {
+                "path": "docs/DESIGN.md",
+                "start": 343,
+                "end": 350
+              },
+              {
+                "path": "docs/GLOSSARY.md",
+                "start": 81,
+                "end": 89
+              },
+              {
+                "path": "docs/superpowers/plans/2026-12-10-rescue-map-builder-and-judge-screen.md",
+                "start": 1,
+                "end": 174
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "A commit message records a fix so a flow graph with odd node values is answered and not a 500, and another a test change so the flow tests wait for the designer's own JSON preview.",
+            "cites": [
+              {
+                "source": "S8"
+              },
+              {
+                "source": "S4"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "leftOut": [
+      "docs/superpowers/specs/2026-12-10-rescue-map-builder-and-judge-screen.md",
+      "rescue/judge/designer_save.py",
+      "rescue/judge/designer_state.py",
+      "rescue/judge/designer_views.py",
+      "rescue/judge/flow.py",
+      "rescue/judge/flow_checks.py",
+      "rescue/judge/flow_graph.py",
+      "rescue/judge/flow_rules.py",
+      "rescue/judge/flow_share.py",
+      "rescue/judge/flows.py",
+      "rescue/judge/layouts.py",
+      "rescue/judge/models.py",
+      "rescue/judge/pages.py",
+      "rescue/judge/reopen.py",
+      "rescue/judge/review_fit.py",
+      "rescue/judge/run_part.py",
+      "rescue/judge/schedule.py",
+      "rescue/judge/screen.py",
+      "rescue/judge/signing.py",
+      "rescue/judge/template_views.py",
+      "rescue/judge/tiles.py",
+      "rescue/judge/upgrade.py",
+      "rescue/judge/values.py",
+      "rescue/judging_line.py",
+      "rescue/judging_maze.py",
+      "rescue/judging_views.py",
+      "rescue/maps/legacy_editor.py",
+      "rescue/migrations/0006_judge_screens.py",
+      "rescue/rules/adapters/line.py",
+      "rescue/rules/adapters/maze.py",
+      "rescue/rules/layout/check.py",
+      "rescue/rules/layout/model.py",
+      "rescue/rules/layout/score_rules.py",
+      "rescue/rules/layout/starter.py",
+      "rescue/rules/library.py",
+      "rescue/rules/library/rcj-judge-screen-templates.json",
+      "rescue/rules/models.py",
+      "rescue/rules/preview.py",
+      "rescue/rules/rescore.py",
+      "rescue/rules/service.py",
+      "rescue/rules/urls.py",
+      "rescue/rules/views.py",
+      "rescue/run_page.py",
+      "rescue/run_writes.py",
+      "rescue/tests/fixtures/judge_controls.json",
+      "rescue/tests/judge_designer_helpers.py",
+      "rescue/tests/judge_views_helpers.py",
+      "rescue/tests/rules_helpers.py",
+      "rescue/tests/test_flow_rules.py",
+      "rescue/tests/test_inspection_gate.py",
+      "rescue/tests/test_judge_controls_parity.py",
+      "rescue/tests/test_judge_designer.py",
+      "rescue/tests/test_judge_flow_checks.py",
+      "rescue/tests/test_judge_flow_graph.py",
+      "rescue/tests/test_judge_log.py",
+      "rescue/tests/test_judge_reopen.py",
+      "rescue/tests/test_judge_review_fit.py",
+      "rescue/tests/test_judge_schedule.py",
+      "rescue/tests/test_judge_screen.py",
+      "rescue/tests/test_judge_shared_rules.py",
+      "rescue/tests/test_judge_submit.py",
+      "rescue/tests/test_judge_templates.py",
+      "rescue/tests/test_judge_values.py",
+      "rescue/tests/test_judge_views.py",
+      "rescue/tests/test_judging_line.py",
+      "rescue/tests/test_judging_maze.py",
+      "rescue/tests/test_layout.py",
+      "rescue/tests/test_maze_linear.py",
+      "rescue/tests/test_maze_map_editor.py",
+      "rescue/tests/test_no_show.py",
+      "rescue/tests/test_rescore_on_purpose.py",
+      "rescue/tests/test_rules_graph_adapters.py",
+      "rescue/tests/test_rules_graph_storage.py",
+      "rescue/tests/test_rules_pages.py",
+      "rescue/tests/views_helpers.py",
+      "rescue/urls.py",
+      "rescue/views/schedule.py",
+      "rescue/views/setup.py",
+      "rescue/views/tournament_export.py",
+      "static/css/rescue-designer-blocks.css",
+      "static/css/rescue-designer.css",
+      "static/css/rescue-judge.css",
+      "static/js/judge/app.js",
+      "static/js/judge/clock.js",
+      "static/js/judge/designer.js",
+      "static/js/judge/designer_block_inspector.js",
+      "static/js/judge/designer_block_ops.js",
+      "static/js/judge/designer_blocks.js",
+      "static/js/judge/designer_blocks_ui.js",
+      "static/js/judge/designer_cards.js",
+      "static/js/judge/designer_facts.js",
+      "static/js/judge/designer_flow.js",
+      "static/js/judge/designer_flow_graph.js",
+      "static/js/judge/designer_flow_inspector.js",
+      "static/js/judge/designer_flow_model.js",
+      "static/js/judge/designer_grid.js",
+      "static/js/judge/designer_inspector.js",
+      "static/js/judge/designer_layouts.js",
+      "static/js/judge/designer_model.js",
+      "static/js/judge/events.js",
+      "static/js/judge/flow_eval.js",
+      "static/js/judge/map_line.js",
+      "static/js/judge/map_maze.js",
+      "static/js/judge/map_view.js",
+      "static/js/judge/model.js",
+      "static/js/judge/renderer.js",
+      "static/js/judge/renderer_blocks.js",
+      "static/js/judge/renderer_review.js",
+      "static/js/judge/renderer_scoring.js",
+      "static/js/judge/renderer_start.js",
+      "static/js/judge/renderer_try.js",
+      "static/js/judge/renderer_ui.js",
+      "static/js/judge/signature_pad.js",
+      "static/js/rescue_judge_line.js",
+      "static/js/rescue_judge_maze.js",
+      "static/js/rule_graph_canvas.js",
+      "static/js/rule_graph_editor.js",
+      "static/js/rule_graph_select.js",
+      "templates/_sidebar.html",
+      "templates/referee/_rescue_filter_controls.html",
+      "templates/referee/_rescue_runs.html",
+      "templates/referee/matches.html",
+      "templates/rescue/_disputed_pill.html",
+      "templates/rescue/judge/base.html",
+      "templates/rescue/judge/designer.html",
+      "templates/rescue/judge/notice.html",
+      "templates/rescue/judge/review.html",
+      "templates/rescue/judge/scoring.html",
+      "templates/rescue/judge/start.html",
+      "templates/rescue/judge_line.html",
+      "templates/rescue/judge_maze.html",
+      "templates/rescue/judge_no_map.html",
+      "templates/rescue/judge_templates.html",
+      "templates/rescue/run.html",
+      "templates/rescue/run_overview.html",
+      "templates/rescue/stage.html",
+      "templates/rescue/stage_rules.html",
+      "tests/browser/conftest.py",
+      "tests/browser/judge_pages.py",
+      "tests/browser/test_judge_controls_parity.py",
+      "tests/browser/test_rescue_judge_blocks.py",
+      "tests/browser/test_rescue_judge_designer.py",
+      "tests/browser/test_rescue_judge_flow.py",
+      "tests/browser/test_rescue_judge_flow_pages.py",
+      "tests/browser/test_rescue_judge_maze.py",
+      "tests/browser/test_rescue_judge_pages.py",
+      "tests/browser/test_rescue_judge_review_zone.py",
+      "tests/browser/test_rescue_judge_signing.py",
+      "tests/test_urls.py"
+    ]
+  },
+  "stats": {
+    "calls": 2,
+    "cached": 0,
+    "frozen": 0,
+    "cost": 0.737128
+  }
+}

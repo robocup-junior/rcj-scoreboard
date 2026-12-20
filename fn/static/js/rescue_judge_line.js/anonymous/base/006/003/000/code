@@ -1,0 +1,2 @@
+    rescueOrder.splice(parseInt(btn.dataset.removeRescue, 10), 1);
+    renderRescueOrder();

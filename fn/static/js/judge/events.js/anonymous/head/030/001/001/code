@@ -1,0 +1,4 @@
+      const next = normalise(draft);
+      LOG_KEYS.forEach((k) => { state[k] = next[k]; });
+      redoStack.length = 0;
+      remember();

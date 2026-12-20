@@ -1,0 +1,2 @@
+      const box = el("input", { type: "checkbox", class: "form-check-input", "data-tile-item": true, "data-path-index": entry.index, "data-item": it.item });
+      box.checked = scored.has(it.item);

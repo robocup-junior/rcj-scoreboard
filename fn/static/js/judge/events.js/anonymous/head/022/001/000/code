@@ -1,0 +1,2 @@
+        const from = M.copy(M.get(state, path));
+        M.set(state, path, to);

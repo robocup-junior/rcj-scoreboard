@@ -1,0 +1,1 @@
+blockTile = (ctx, id) => wrap(ctx, el) if el

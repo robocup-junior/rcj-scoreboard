@@ -1,0 +1,3 @@
+        loaded = cur;
+        seen = {};
+        RG.load(G.toGraph(c, cur, null, seen));

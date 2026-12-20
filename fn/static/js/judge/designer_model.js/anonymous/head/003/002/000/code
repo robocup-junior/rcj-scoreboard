@@ -1,0 +1,5 @@
+  // --- reading the draft --------------------------------------------------------------------------
+
+  function findBlock(id) { return S.doc.blocks.filter(function (b) { return b.id === id; })[0] || null; }
+  function findGroup(id) { return S.doc.groups.filter(function (g) { return g.id === id; })[0] || null; }
+  function findChip(id) { return S.doc.chips.filter(function (c) { return c.id === id; })[0] || null; }

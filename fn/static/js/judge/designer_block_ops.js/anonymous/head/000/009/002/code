@@ -1,0 +1,5 @@
+  // What deleting `b` takes with it that a flow uses: `{label, uses}` for the confirm, or null.
+  function orphaned(ctx, b) {
+    var uses = D.Flow.usesOfBlock(ctx.doc, b.id);
+    return uses ? { label: b.label, uses: uses } : null;
+  }

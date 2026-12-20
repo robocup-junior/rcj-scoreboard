@@ -1,0 +1,1 @@
+      if (uses || shared) window.rcjConfirm((uses ? "The group's flow (" + uses + " node" + (uses === 1 ? "" : "s") + ") is deleted with it, and the steps that show it. Its blocks stay." : "") + shared, go, "Delete the group and its flow", { danger: true });

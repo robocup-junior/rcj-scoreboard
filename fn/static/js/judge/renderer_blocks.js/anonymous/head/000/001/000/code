@@ -1,0 +1,14 @@
+  // After No on a round control: what happened, if the rules have a control that asks it (answers "robot moved
+  // on" or "the run ended here" for the stretch `r`). `named` adds the stretch's number to the question.
+  function followUp(ctx, el, r, named) {
+    const b = ctx.b;
+    const ender = M.closesLater(b);
+    const id = (el.link || {}).control;
+    if (!ender || !id || id === ender || ctx.design || !r || b.controls[id].per !== "round") return "";
+    if (M.controlValue(ctx.s, id, M.controlRow(b, id, r)) !== false) return "";
+    const how = M.controlValue(ctx.s, ender, M.controlRow(b, ender, r));
+    const ask = (value) => ({ a: "ended", round: r.id, how: value });
+    const last = M.isLastRound(b, r);
+    const who = named ? `Stretch ${M.roundNumber(b, r)}: the` : "The";
+    return `<div class="rj-label rj-gap">${who} checkpoint was not reached. What happened?</div><div class="rj-col">${last ? "" : btn(ctx, `${how === false ? "✓ " : ""}Robot moved on to the next checkpoint`, ask("moved"), "rj-main rj-wide", { pressed: how === false })}${btn(ctx, `${how === true ? "✓ " : ""}The run ended here`, ask("ended"), "rj-main rj-wide", { pressed: how === true })}</div>`;
+  }

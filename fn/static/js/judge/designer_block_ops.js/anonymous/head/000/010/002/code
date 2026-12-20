@@ -1,0 +1,4 @@
+  // The block stays a block, on no page: nothing places it for the organizer.
+  function removeMember(ctx, g, bid) {
+    g.members = g.members.filter(function (m) { return m !== bid; });
+  }

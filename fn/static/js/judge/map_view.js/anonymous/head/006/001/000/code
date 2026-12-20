@@ -1,0 +1,2 @@
+      const rows = (map.chips || {})[c.id] || [];
+      let [x, y] = rows.length ? tileOf(rows[0].tile) : [0, 0];

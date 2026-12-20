@@ -1,0 +1,1 @@
+return p.id if p.key is cur, else null

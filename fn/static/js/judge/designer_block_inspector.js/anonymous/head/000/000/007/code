@@ -1,0 +1,37 @@
+  function block(ctx, b) {
+    var cid = O.controlOf(ctx, b), g = O.groupOf(ctx.doc, b.id), id = esc(b.id), out, entries = ctx.data.entries[b.kind] || [], limits;
+    var F = D.Flow, uses = F.usesOfBlock(ctx.doc, b.id), grp = O.groupOf(ctx.doc, b.id);
+    var kinds = U.KIND_ORDER.filter(function (k) { return k === b.kind || O.fits(ctx.data, k, b.link); });
+    var linkValue = !b.link ? "" : b.link.control ? "none" : O.linkKey(b.link);
+    out = '<h3 class="jd-h">' + esc(b.label || "Untitled block") + '</h3><div class="jd-pills">' + pill(U.KIND[b.kind]) + (cid ? pill("Question", "accent") : "") + (b.start_hidden ? pill("Hidden until a flow shows it") : "")
+      + srcTag(ctx, b) + (b.kind !== "text" && b.kind !== "button" && !b.link && !ctx.api.library() ? pill("To do · Not linked", "warn") : "") + "</div>";
+    out += field(b.kind === "text" ? "Text" : "Label", "bk-label", '<input class="form-control" id="bk-label" data-f="b-label" data-id="' + id + '" value="' + esc(b.label) + '" maxlength="' + U.LABEL_MAX + '">'
+      + (b.label.trim() ? "" : problem("Give it " + (b.kind === "text" ? "text." : "a label."))));
+    out += field("Kind", "bk-kind", '<select class="form-select" id="bk-kind" data-f="b-kind" data-id="' + id + '">'
+      + kinds.map(function (k) { return option(k, U.KIND[k], k === b.kind); }).join("") + "</select>",
+    "Only kinds the link still fits.");
+    if (b.kind === "button") out += '<p class="jd-hint">A screen button scores nothing. A flow decides what its press does.</p>';
+    if (b.kind !== "text") out += '<label class="form-check"><input type="checkbox" data-f="b-hidden" data-id="' + id + '"' + (b.start_hidden ? " checked" : "") + "> Hidden until a flow shows it</label>";
+    if (b.kind !== "text" && b.kind !== "button") {
+      if (!ctx.api.library()) out += field("Linked to", "bk-link", linkSelect(ctx, b.kind, linkValue, 'id="bk-link" data-f="b-link" data-id="' + id + '"', {}), linkNote(ctx, b));
+      if (entries.length > 1 && !cid) {
+        out += '<div class="jd-field"><span class="form-label">How the judge enters it</span>' + entries.map(function (e) {
+          return '<label class="form-check"><input type="radio" name="bk-enter" data-f="b-enter" data-id="' + id + '" value="' + esc(e) + '"' + (b.enter === e ? " checked" : "") + "> " + (e === "buttons" ? "Yes / No buttons" : "Checkbox") + "</label>";
+        }).join("") + "</div>";
+      } else if (cid) {
+        out += '<p class="jd-hint">Entered with Yes / No buttons: a question with rules needs both answers.</p>';
+      }
+      if (b.kind === "counter" && b.link && /lop$/.test(b.link.field || b.link.input || "")) {
+        out += '<label class="form-check"><input type="checkbox" data-f="b-points" data-id="' + id + '"' + (b.show_points ? " checked" : "") + "> Show the points of the try under the stepper</label>";
+      }
+      limits = limitsText(ctx, b.link);
+      if (limits) out += '<div class="jd-ro">' + esc(limits) + ' · <b>from the rules</b> · <a href="' + esc(ctx.data.urls.rules) + '">Change in the rules</a></div>';
+    }
+    out += "<h4>Where it is used</h4><div class=\"jd-field\"><div class=\"jd-hint\">On screen</div>" + whereChips(O.whereRef(ctx.doc, b.id))
+      + (g ? '<div class="jd-hint">Part of the group <b>' + esc(g.label) + "</b>, " + esc(F.REPEAT_WORDS[F.repeatOf(ctx.doc, g.id)].toLowerCase()) + ". The group's tile draws it.</div>" : "");
+    out += '<div class="jd-hint">' + (uses ? "Used by " + uses + " node" + (uses === 1 ? "" : "s") + " in flows. " : "Not used in a flow. ")
+      + (grp ? '<button type="button" class="btn btn-link btn-sm p-0" data-act="open-flow" data-id="' + esc(grp.id) + '">Open the group\'s flow →</button>' : "") + "</div>";
+    out += '</div><div class="jd-actions"><button type="button" class="btn btn-sm btn-outline-danger" data-act="del-block" data-id="' + id + '">Delete block</button></div>'
+      + '<p class="jd-hint">' + (b.origin || ctx.api.library() ? "" : "The template keeps it: this changes this stage's copy only. ") + "Deleting it also removes it from its group and from every page.</p>";
+    return out;
+  }

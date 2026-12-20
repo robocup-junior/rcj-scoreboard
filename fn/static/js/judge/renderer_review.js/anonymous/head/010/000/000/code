@@ -1,0 +1,6 @@
+  // The entries of the Scoring page's tiles, in the order of its landscape arrangement: one card per
+  // group (its members, per stretch where they are asked per stretch) or per block.
+  function blockItems(ctx, els, open, only) {
+    const { b, s } = ctx;
+    const all = M.rounds(b);
+    return `<div class="rj-items">${els.map((el) => {

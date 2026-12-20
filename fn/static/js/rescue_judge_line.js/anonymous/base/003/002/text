@@ -1,0 +1,1 @@
+cells = entry.items.map, return label with itemLabel(it)

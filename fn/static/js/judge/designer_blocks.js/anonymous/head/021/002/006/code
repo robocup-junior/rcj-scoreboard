@@ -1,0 +1,1 @@
+      else if (f === "g-label") change("Rename group " + O.group(api.doc(), id).label, function (x) { O.group(x.doc, id).label = t.value; }, "label:" + id);

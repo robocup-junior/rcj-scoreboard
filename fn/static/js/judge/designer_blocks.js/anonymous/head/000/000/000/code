@@ -1,0 +1,4 @@
+  "use strict";
+  var D = (window.RCJDesigner = window.RCJDesigner || {});
+  var U = D.BlocksUI, O = D.BlockOps, I = D.BlockInspector;
+  var esc = U.esc;

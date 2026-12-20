@@ -1,0 +1,2 @@
+  function nextUndo() { return S.past.length ? S.past[S.past.length - 1].label : ""; }
+  function nextRedo() { return S.future.length ? S.future[S.future.length - 1].label : ""; }

@@ -1,0 +1,1 @@
+ensure(tileKey).scored_victims[edge] = true

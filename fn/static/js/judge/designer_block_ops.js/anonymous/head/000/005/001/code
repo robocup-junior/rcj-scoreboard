@@ -1,0 +1,3 @@
+  function usedBy(doc, cid, exceptId) {
+    return doc.blocks.filter(function (b) { return b.id !== exceptId && b.link && b.link.control === cid; });
+  }

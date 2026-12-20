@@ -1,0 +1,2 @@
+        entries = [e for e in entries if not owns(e[0]["id"], key, node_id)]
+        entries[at:at] = [[dict(r), ident] for r in new_rules]

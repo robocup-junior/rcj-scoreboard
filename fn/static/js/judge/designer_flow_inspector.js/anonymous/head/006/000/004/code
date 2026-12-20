@@ -1,0 +1,3 @@
+  function problemsOf(checks, key, id) {
+    return checks.filter(function (k) { return k.sel === "node:" + key + ":" + id; });
+  }

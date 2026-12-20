@@ -1,0 +1,10 @@
+      })
+      .join("");
+    const items = rows
+      .map((row, i) => {
+        const word = ctx.design ? (row._s === 2 ? "Dead" : "Live") : M.optionLabel(b, el, row[choice.key]);
+        return `<li><span><b>${i + 1}.</b> ${esc(word)}</span>${btn(ctx, "Remove", { a: "el", id: el.id, op: `remove:${i}`, round: "" }, "rj-secondary", { aria: `Remove ${word} ${i + 1}`, disabled: !linked })}</li>`;
+      })
+      .join("");
+    return `<div class="rj-ask"><div class="rj-label">${esc(el.label)}</div><div class="rj-plus">${buttons}</div></div><ol class="rj-list">${items || `<li class="rj-note">None yet.</li>`}</ol>`;
+  }

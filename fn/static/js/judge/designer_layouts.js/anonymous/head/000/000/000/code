@@ -1,0 +1,4 @@
+  "use strict";
+  var D = (window.RCJDesigner = window.RCJDesigner || {});
+  var COLS = 12;
+  var DEVICES = ["land", "port", "phone"];

@@ -1,0 +1,1 @@
+    const line = x.cannot_sign_reason ? `Captain could not sign: ${ctx.esc(x.cannot_sign_reason)}` : `${x.agrees ? "✓ Agrees" : "✕ Does not agree"} · signed by ${ctx.esc(x.name)}`;

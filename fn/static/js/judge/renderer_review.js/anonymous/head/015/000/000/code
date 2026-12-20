@@ -1,0 +1,1 @@
+        return `<div class="rj-item"><span class="rj-item-t"><span class="rj-nm">${ctx.esc(name)}</span> ${mark}</span><b>${ctx.esc(valueText(c2, el, r))}</b></div>`;

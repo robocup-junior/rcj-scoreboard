@@ -1,0 +1,7 @@
+  // Sample values for the designer's preview.
+  function sampleValue(el) {
+    return el.kind === "counter" ? 1 : el.kind === "list" ? [{ _s: 1 }, { _s: 1 }, { _s: 2 }] : undefined;
+  }
+  const value = (ctx, el, r) => (ctx.design ? sampleValue(el) : M.elementValue(ctx.b, ctx.s, el, r));
+  // The tap of a block: a stretch row is { round }, a tile row ({ id, tile: true }) is { tile }.
+  const act = (el, r, op) => (r && r.tile ? { a: "el", id: el.id, op, tile: r.id } : { a: "el", id: el.id, op, round: r ? r.id : "" });

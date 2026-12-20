@@ -1,0 +1,6 @@
+            if changed is None:
+                raise SiblingCannot(
+                    f"Stage “{_label(sib.stage)}” cannot take this score action: {why}",
+                    key,
+                    node_id,
+                )

@@ -1,0 +1,4 @@
+    }
+    var result = pack(false), lost = result.left.some(function (r) { return r[0] === "f"; });
+    return lost ? pack(true) : result;
+  }

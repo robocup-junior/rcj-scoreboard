@@ -1,0 +1,1 @@
+      if (!f.label.trim()) { f.err = f.kind === "text" ? "Write the instruction." : "Give it a label."; return render(); }

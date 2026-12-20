@@ -1,0 +1,4 @@
+  function linkList(c, key, f, n) {
+    var mine = f.links.filter(function (l) { return l.from === n.id || l.to === n.id; }), lockedIds = c.api.library() ? F.lockedSet(f) : {};
+    if (!mine.length) return "";
+    return "<h4>Links</h4>" + mine.map(function (l) {

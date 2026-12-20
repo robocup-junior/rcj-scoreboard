@@ -1,0 +1,1 @@
+      else if (d.removed.length) label = "Delete node “" + title(d.removed[0]) + "”";

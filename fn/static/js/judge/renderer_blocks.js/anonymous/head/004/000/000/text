@@ -1,0 +1,1 @@
+stretchNav = (ctx, g) with dots = all.map(stretch dot):

@@ -1,0 +1,1 @@
+      var a = e.target.closest("[data-act]"), chk = e.target.closest("[data-chk]");

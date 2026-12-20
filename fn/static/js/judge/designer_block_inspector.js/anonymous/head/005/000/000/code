@@ -1,0 +1,3 @@
+  D.BlockInspector = {
+    srcTag: srcTag, whereChips: whereChips, linkWords: linkWords, repeatCell: repeatCell,
+    html: function (ctx, sel, form) {

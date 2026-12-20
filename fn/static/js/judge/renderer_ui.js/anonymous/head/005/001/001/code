@@ -1,0 +1,4 @@
+      const tmp = document.createElement("div");
+      tmp.innerHTML = syncHtml(sync);
+      n.className = tmp.firstChild.className;
+      n.textContent = tmp.firstChild.textContent;

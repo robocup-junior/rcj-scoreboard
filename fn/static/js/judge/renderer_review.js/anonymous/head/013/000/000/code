@@ -1,0 +1,3 @@
+        const c2 = r ? { ...ctx, s: { ...s, round: r.id } } : ctx;
+        const name = `${el.label}${r ? ` · stretch ${M.roundNumber(b, r)}` : ""}`;
+        const mark = badge(!ctx.design && corrected(ctx, M.elementPath(b, el, r)));

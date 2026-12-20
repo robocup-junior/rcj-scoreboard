@@ -1,0 +1,7 @@
+  function syncHtml(sync) {
+    sync = sync || { state: "saved" };
+    const tone = sync.state === "saved" ? "ok" : sync.state === "stopped" ? "danger" : "warn";
+    const mark = sync.state === "saved" ? "✓" : sync.state === "stopped" ? "✕" : "…";
+    return `<span class="rj-pill rj-sync ${tone}" role="status" aria-live="polite">${mark} ${esc(syncText(sync))}</span>`;
+  }
+  const syncPill = (ctx) => syncHtml(ctx.s.sync);

@@ -1,0 +1,11 @@
+  function state() { return S; }
+  function snapshot() { return JSON.stringify({ doc: S.doc, controls: S.controls, facts: S.facts }); }
+  function dirty() { return snapshot() !== S.savedSnap; }
+  // `snap` is the draft as the request left: what was typed while it was out stays unsaved.
+  function markSaved(tokens, snap) {
+    var saved = JSON.parse(snap).controls, stored = {};
+    S.tokens = tokens;
+    S.savedSnap = snap;
+    Object.keys(saved || {}).forEach(function (cid) { stored[cid] = cid in S.stored ? S.stored[cid] : saved[cid].per; });
+    S.stored = stored;
+  }

@@ -1,0 +1,1 @@
+    const ok = !!(ui.judgeName || "").trim() && (ui.judgeTyped ? !!(ui.judgeTypedText || "").trim() : !!ui.judgeDrawn);

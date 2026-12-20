@@ -1,0 +1,1 @@
+    return `<p>${line}</p>${x.comment ? `<p class="rj-note">“${ctx.esc(x.comment)}”</p>` : ""}${signedLine(ctx, "captain")}`;

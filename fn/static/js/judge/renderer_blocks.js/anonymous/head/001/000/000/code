@@ -1,0 +1,8 @@
+  function listBody(ctx, el, r, linked) {
+    const b = ctx.b;
+    const choice = ctx.design ? { key: "_s", options: [{ key: "live", label: "Live" }, { key: "dead", label: "Dead" }], limit: {} } : M.listChoice(b, el);
+    const rows = value(ctx, el, r);
+    const lab = `<div class="rj-label">${esc(el.label)}</div>`;
+    if (!choice) return `${lab}<p class="rj-note">Nothing to add: the rules give this list no choice to make.</p>`;
+    const buttons = choice.options
+      .map((o) => {

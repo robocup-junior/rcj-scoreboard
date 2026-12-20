@@ -1,0 +1,1 @@
+      return `<span class="rj-dot ${cls}" role="listitem" aria-label="${esc(name)}" ${i === n ? 'aria-current="step"' : ""}>${mark}</span>`;

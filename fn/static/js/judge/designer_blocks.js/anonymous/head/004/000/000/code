@@ -1,0 +1,6 @@
+    }
+
+    function checksPanel(c) {
+      var list = c.data.checks.filter(function (k) { return /^(blk|grp):/.test(k.sel || ""); });
+      return '<div class="panel"><div class="panel-head"><div class="panel-title">Checks about blocks</div></div><div class="panel-body">' + U.checks(list, "Nothing to fix.") + "</div></div>";
+    }

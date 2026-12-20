@@ -1,0 +1,4 @@
+  // The links a block of `kind` is offered.
+  function choicesFor(data, kind) {
+    return data.choices.filter(function (c) { return fitsChoice(data, kind, c); });
+  }

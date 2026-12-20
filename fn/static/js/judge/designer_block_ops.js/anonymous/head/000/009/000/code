@@ -1,0 +1,8 @@
+  function addBlock(ctx, spec) {
+    var b = { id: ctx.api.newId("blk"), kind: spec.kind, label: spec.label, enter: entriesOf(ctx.data, spec.kind)[0], link: null, origin: "stage" };
+    if (ctx.api.library()) delete b.origin; // a template's blocks are all the template's
+    if (spec.hidden && spec.kind !== "text") b.start_hidden = true;
+    ctx.doc.blocks.push(b);
+    if (spec.kind !== "text" && spec.kind !== "button" && spec.link) applyLink(ctx, b, spec.link);
+    return b.id;
+  }

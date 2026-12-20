@@ -1,0 +1,6 @@
+                    raise SiblingCannot(
+                        f"Stage “{_label(sib.stage)}” cannot lose this score action: its screen "
+                        f"would not be readable without it ({error}). Fix it first.",
+                        key,
+                        node_id,
+                    ) from error

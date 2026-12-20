@@ -1,0 +1,3 @@
+      const entry = ensure(cb.dataset.tileKey);
+      entry.scored_victims = entry.scored_victims || {};
+      entry.scored_victims[cb.dataset.edge] = true;

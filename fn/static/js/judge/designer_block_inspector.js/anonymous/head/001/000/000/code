@@ -1,0 +1,7 @@
+  function groupInspector(ctx, g) {
+    var F = D.Flow, id = esc(g.id), avail = ctx.doc.blocks.filter(function (b) { return !O.groupOf(ctx.doc, b.id); }), rules = F.ruleSentences(ctx, g.id);
+    var out = '<h3 class="jd-h">' + esc(g.label || "Untitled group") + '</h3><div class="jd-pills">' + pill("Group") + srcTag(ctx, g) + "</div>";
+    out += field("Label", "bk-g-label", '<input class="form-control" id="bk-g-label" data-f="g-label" data-id="' + id + '" value="' + esc(g.label) + '" maxlength="' + U.LABEL_MAX + '">'
+      + (g.label.trim() ? "" : problem("Give it a label.")));
+    out += '<div class="jd-field"><span class="form-label">Repeats and shows</span><div class="jd-ro">' + repeatCell(ctx, g) + '</div><div class="jd-hint">One place decides this: the Run flow.</div></div>';
+    out += "<h4>Made of</h4>" + (g.members.map(function (m, i) {

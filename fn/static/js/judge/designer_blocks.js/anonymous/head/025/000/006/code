@@ -1,0 +1,1 @@
+      if (f === "b-hidden") return change((t.checked ? "Hide " : "Show ") + b.label + " at first", function (x) { O.setHidden(O.block(x.doc, id), t.checked); });

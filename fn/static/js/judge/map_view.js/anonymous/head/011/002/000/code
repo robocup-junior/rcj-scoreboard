@@ -1,0 +1,2 @@
+    fitMap(rootEl);
+    placePopup(rootEl, ctx);

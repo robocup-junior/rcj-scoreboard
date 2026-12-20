@@ -1,0 +1,5 @@
+  // − n + for a counter; `act(op)` gives the data of the tap, `linked` false greys it out.
+  function stepper(ctx, label, n, bounds, act, linked) {
+    const off = !linked;
+    return `<div class="rj-stepper">${btn(ctx, "−", act("dec"), "rj-sq", { disabled: off || n <= bounds.min, aria: `One less: ${label}` })}<span class="rj-n" role="status" aria-live="polite" aria-label="${esc(label)}: ${n}">${n}</span>${btn(ctx, "+", act("inc"), "rj-sq", { disabled: off || (bounds.max != null && n >= bounds.max), aria: `One more: ${label}` })}</div>`;
+  }

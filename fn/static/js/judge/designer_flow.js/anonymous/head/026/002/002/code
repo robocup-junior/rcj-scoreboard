@@ -1,0 +1,1 @@
+      if (ids.some(function (id) { return locked(nodeIn(id)); })) { RG.say("Score actions belong to the rule set: edit them on a stage.", true); return; }

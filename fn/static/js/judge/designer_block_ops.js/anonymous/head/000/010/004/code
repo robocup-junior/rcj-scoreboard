@@ -1,0 +1,5 @@
+  function deleteGroup(ctx, id) {
+    D.Flow.removeGroupRefs(ctx.doc, id); // its flow and the steps that show or switch to it
+    D.Layouts.removeRef(ctx.doc, "g:" + id);
+    ctx.doc.groups.splice(ctx.doc.groups.indexOf(group(ctx.doc, id)), 1);
+  }

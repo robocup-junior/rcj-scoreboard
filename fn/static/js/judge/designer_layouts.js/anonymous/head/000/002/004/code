@@ -1,0 +1,8 @@
+  function firstFree(arr, w, h, rows) {
+    for (var y = 0; y + h <= rows; y++) {
+      for (var x = 0; x + w <= COLS; x++) {
+        if (!blocked(arr, { x: x, y: y, w: w, h: h }, rows)) return { x: x, y: y };
+      }
+    }
+    return null;
+  }

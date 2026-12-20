@@ -1,0 +1,4 @@
+  // The limits of `ref` changed (a group got another member): bring each of its tiles inside them. A
+  // tile that cannot grow where it sits goes from that arrangement (the Checks note it).
+  function fitRef(doc, ref, lim, grid) {
+    eachArrangement(doc, function (arr, page, device) {

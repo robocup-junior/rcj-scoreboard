@@ -1,0 +1,3 @@
+          return '<tr class="' + (isSel("blk", b.id) ? "is-selected" : "") + '" data-sel="blk:' + esc(b.id) + '"><td><button type="button" class="bk-pick" data-sel="blk:' + esc(b.id) + '"><b>' + esc(b.label || "Untitled block") + "</b></button>"
+            + (g ? '<div class="jd-hint">in group ' + esc(g.label) + "</div>" : "") + "</td>"
+            + "<td>" + esc(U.KIND[b.kind]) + (O.controlOf(c, b) ? " " + U.pill("Question", "accent") : "") + "</td>" + (api.library() ? "" : "<td>" + I.linkWords(c, b) + "</td>") + "<td>" + I.whereChips(O.whereRef(c.doc, b.id)) + "</td>" + (api.library() ? "" : "<td>" + I.srcTag(c, b) + "</td>") + "</tr>";

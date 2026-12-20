@@ -1,0 +1,4 @@
+  function lockedBanner(ctx) {
+    if (!ctx.run.locked) return "";
+    return `<div class="rj-banner">Submitted and locked. Only the committee or an organizer can reopen it.${ctx.run.disputed ? " " + pill("⚠ Disputed", "danger") : ""}</div>`;
+  }

@@ -1,0 +1,2 @@
+  // --- Serialize on submit. ---
+  root.querySelector("[data-line-judge-form]").addEventListener("submit", () => {

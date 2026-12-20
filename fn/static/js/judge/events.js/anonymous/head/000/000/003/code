@@ -1,0 +1,2 @@
+  const lastSeq = (events) => events.reduce((n, e) => Math.max(n, e.seq || 0), 0);
+  const blank = () => ({ v: 2, start: { checks: {}, reasons: {} }, clock: {}, inputs: {}, controls: {}, events: [] });

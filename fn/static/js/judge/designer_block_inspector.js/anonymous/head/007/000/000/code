@@ -1,0 +1,1 @@
+      if (form && form.t === "group") return newGroup(ctx, form);

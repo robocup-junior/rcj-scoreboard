@@ -1,0 +1,2 @@
+    return `<div class="rj-card"><h3>1. Judge signature</h3><div class="rj-label">Your name</div><input type="text" class="rj-input" data-in="judgeName" data-fk="judgeName" value="${ctx.esc(ui.judgeName || "")}" autocomplete="name">
+      <div class="rj-label" style="margin-top:12px">Your signature</div>${padBlock(ctx, "judge", "judgeTyped", "judgeTypedText", "judgeDrawn")}<div class="rj-gap">${ctx.btn(ctx, "Sign", { a: "sign-judge" }, "rj-main rj-fill rj-wide", { disabled: !ok })}</div></div>`;

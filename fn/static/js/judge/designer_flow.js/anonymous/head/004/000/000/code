@@ -1,0 +1,4 @@
+    }
+    function nodeSel(id) { return { t: "node", id: cur + ":" + id }; }
+
+    // The flow the selection names comes on show; one that no longer exists falls back to the Run flow.

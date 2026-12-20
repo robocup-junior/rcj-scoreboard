@@ -1,0 +1,4 @@
+    rootEl.querySelectorAll("canvas[data-pad]").forEach((canvas) => {
+      const role = canvas.dataset.pad;
+      J.SignaturePad.mount(canvas, J.pads[role], () => ctx.act && ctx.act({ type: "pad", role }));
+    });

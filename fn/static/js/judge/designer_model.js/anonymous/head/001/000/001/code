@@ -1,0 +1,5 @@
+      var c = data.bundle.controls[cid];
+      S.controls[cid] = {
+        label: c.label, kind: "yesno", per: c.per, fills: c.fills || null, closes_later: !!c.closes_later,
+      };
+      S.stored[cid] = c.per;

@@ -1,0 +1,4 @@
+      RG.on("change", onGraph);
+      RG.on("select", onSelect);
+      RG.on("open", function (t) { var f = t.kind === "node" && insp.querySelector("select, input"); if (f) f.focus(); });
+      render();

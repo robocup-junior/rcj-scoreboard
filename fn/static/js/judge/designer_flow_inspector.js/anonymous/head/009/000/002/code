@@ -1,0 +1,16 @@
+  function flowHtml(c, key) {
+    var run = key === "run", rules = run ? [] : F.ruleSentences(c, key), g = !run && F.group(c.doc, key), when = !run && F.whenInfo(c, key);
+    return '<h3 class="jd-h">' + esc(F.flowName(c.doc, key)) + "</h3>"
+      + '<p class="jd-hint">' + (run
+        ? "The Run flow decides which groups the judge sees. A loop goes through what the map knows (stretches, tiles); a step shows a group, and a branch can show another group when a map fact holds."
+        : "A group's flow reacts to the judge's answers, the map and the run. <b>Source → logic → action.</b> Screen actions change only what is shown; score actions change a value and re-score runs.") + "</p>"
+      + '<div class="jd-ro"><b>Screen actions</b> show, hide, enable, disable, switch group, advance, go back. No score effect.</div>'
+      + '<div class="jd-ro"><b>Score actions</b> set, add, raise to at least N. They carry “Changes scores” and open the re-score dialog on save.</div>'
+      + (run ? mapCard(c) : "")
+      + (g ? '<h4>How it is shown</h4><div class="jd-ro">' + esc(F.REPEAT_WORDS[F.repeatOf(c.doc, key)]) + (when.cond ? " · when " + esc(when.text) : "") + (when.never ? "" : "") + '</div>'
+        + (when.node ? '<button type="button" class="btn btn-sm btn-outline-secondary" data-act="goto-node" data-key="run" data-id="' + esc(when.node) + '">Select it in the Run flow</button>' : "") : "")
+      + (g ? "<h4>Rules</h4>" + (rules.map(function (r) {
+        return '<button type="button" class="jd-check" data-act="goto-node" data-key="' + esc(key) + '" data-id="' + esc(r.id) + '"><span>' + esc(r.text) + (r.score ? " " + pill("Changes scores", "warn") : "") + "</span></button>";
+      }).join("") || '<p class="jd-hint">No rules yet. Add nodes from the palette.</p>') : "")
+      + "<h4>Checks for this flow</h4>" + checkRows(flowChecks(c, key), "No problems found.");
+  }

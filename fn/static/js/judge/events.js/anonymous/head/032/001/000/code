@@ -1,0 +1,1 @@
+      try { root.sessionStorage.removeItem(key); } catch (e) { /* storage off */ }

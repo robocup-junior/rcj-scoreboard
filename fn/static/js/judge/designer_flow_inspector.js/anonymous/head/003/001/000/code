@@ -1,0 +1,3 @@
+  function sourceItems(c) {
+    var by = [], src = F.sources(c.data);
+    Object.keys(src).forEach(function (k) {

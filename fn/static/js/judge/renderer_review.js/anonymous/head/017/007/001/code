@@ -1,0 +1,1 @@
+        if (el && el.kind !== "text" && el.kind !== "button") out.push(group(ctx, `blk:${id}`, el.label, (open) => blockItems(ctx, [el], open, false), !locked(ctx)));

@@ -1,0 +1,1 @@
+                    sib.layout, sib.changed = screen.read(candidate), True

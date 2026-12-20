@@ -1,0 +1,4 @@
+      sub = el.querySelector(".fw-sub-bar");
+      form = el.querySelector("form");
+      palette = el.querySelector("#rg-palette");
+      empty = el.querySelector(".fw-empty");

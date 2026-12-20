@@ -1,0 +1,2 @@
+        const v = st.values[n.key];
+        const act = (op) => ({ a: "row-step", id: row.id, chip, key: n.key, d: op === "inc" ? 1 : -1 });

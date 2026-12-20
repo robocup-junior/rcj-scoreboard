@@ -1,0 +1,13 @@
+  // --- history: a change names itself; the same key typed within two seconds is one step -----------
+
+  function commit(label, fn, key) {
+    var before = snapshot();
+    fn();
+    if (snapshot() === before) return false;
+    S.rev += 1;
+    var last = S.past[S.past.length - 1], now = Date.now();
+    if (key && last && last.key === key && now - last.t < COALESCE_MS) last.t = now;
+    else S.past.push({ before: before, label: label, key: key, t: now });
+    S.future = [];
+    return true;
+  }

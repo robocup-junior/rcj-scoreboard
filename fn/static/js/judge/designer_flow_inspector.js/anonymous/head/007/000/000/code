@@ -1,0 +1,1 @@
+      var p = '<span class="pill ' + LEVEL[k.level][0] + '">' + LEVEL[k.level][1] + "</span>";

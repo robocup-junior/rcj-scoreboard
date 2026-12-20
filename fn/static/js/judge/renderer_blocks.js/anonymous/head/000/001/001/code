@@ -1,0 +1,21 @@
+  // Yes/No; after No the question of the "run ended here" control, if the rules have one.
+  function yesnoBody(ctx, el, r, linked) {
+    const b = ctx.b;
+    const path = linked ? M.elementPath(b, el, r) : null;
+    const v = ctx.design ? undefined : path ? M.get(ctx.s, path) : undefined;
+    if (el.enter === "checkbox") {
+      return `<div class="rj-yn">${btn(ctx, `<span class="rj-box" aria-hidden="true">${v === true ? "✓" : ""}</span> ${esc(el.label)}`, act(el, r, "toggle"), `rj-toggle ${v === true ? "is-on" : ""}`, { pressed: v === true, disabled: !linked })}</div>`;
+    }
+    // Two icon buttons: a pressed one is filled (a shape as well as a colour). The checkpoint question
+    // says what Yes and No mean; any other question just says Yes and No, inside the labelled group.
+    const reached = (el.link || {}).control === "reached";
+    const yes = reached ? "Yes, reached" : "Yes", no = reached ? "No, not reached" : "No";
+    const pick = (text, op, on, cls, name) => btn(ctx, text, act(el, r, op), `rj-icon ${cls} ${on ? "is-pressed" : ""}`, { pressed: on, disabled: !linked, aria: name, title: name });
+    let html = `<div class="rj-ask" role="group" aria-label="${esc(el.label)}"><div class="rj-label">${esc(el.label)}</div><div class="rj-yn rj-yn-icons">${pick("✓", "yes", v === true, "is-yes", yes)}${pick("✕", "no", v === false, "is-no", no)}</div></div>`;
+    html += followUp(ctx, el, r, false);
+    // A flow that advanced after a No has moved on: the question about that stretch stays, with its number,
+    // until the judge's next tap.
+    const closed = (ctx.s.ui || {}).closed;
+    if (closed && (!r || r.id !== closed)) html += followUp(ctx, el, M.rounds(b).find((x) => x.id === closed), true);
+    return html;
+  }

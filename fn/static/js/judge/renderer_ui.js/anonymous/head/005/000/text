@@ -1,0 +1,1 @@
+define syncHtml and syncPill from ctx.s.sync

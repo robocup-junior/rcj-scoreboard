@@ -1,0 +1,10 @@
+  // What the server is sent: the screen (its flows hold what happens when) and the registry of the
+  // Yes/No questions. The server compiles the score actions of the flows into the rule set.
+  function payload() {
+    var controls = {};
+    Object.keys(S.controls).forEach(function (cid) {
+      var c = S.controls[cid];
+      controls[cid] = { label: c.label, kind: "yesno", per: c.per };
+    });
+    return S.mode === "library" ? { layout: S.doc, facts: S.facts } : { layout: S.doc, controls: controls };
+  }

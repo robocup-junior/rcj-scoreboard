@@ -1,0 +1,1 @@
+response = fetch PUT urls.draft, setSync

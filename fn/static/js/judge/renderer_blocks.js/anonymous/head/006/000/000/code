@@ -1,0 +1,8 @@
+    }).join("");
+    // The run ended on a stretch the flow has moved on from: the judge still has to press End of run.
+    const stuck = !ctx.design && ender && all.some((r) => M.controlValue(s, ender, r.id) === true);
+    const tiles = cur.count != null ? `${cur.count} tile${cur.count === 1 ? "" : "s"}` : "";
+    const where = M.isLastRound(b, cur) ? "from the last checkpoint" : `to checkpoint ${n + 1}`;
+    const zone = cur.zone ? pill("holds the evacuation zone", "ok") : "";
+    return `<div class="rj-nav"><div class="rj-navrow"><h3 class="rj-gh">${esc(g.label)} ${n + 1} of ${all.length}${ctx.design ? " " + pill("Scoring", "accent") : ""}</h3><div class="rj-rounds" role="list" aria-label="Stretches">${dots}</div></div><div class="rj-note">${tiles ? `${tiles} ` : ""}${where} ${zone}</div>${stuck ? `<div class="rj-banner is-bad">The run ended in a stretch. Press End of run.</div>` : ""}</div>`;
+  }

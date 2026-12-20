@@ -1,0 +1,1 @@
+      else if (s && s.t === "flow" && keys.indexOf(s.id) >= 0) cur = s.id;

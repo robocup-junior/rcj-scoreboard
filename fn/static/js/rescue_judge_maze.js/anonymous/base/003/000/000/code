@@ -1,0 +1,28 @@
+  function victimControls(key, tile, linear) {
+    const events = savedTiles[key] || {};
+    const scoredVictims = events.scored_victims && typeof events.scored_victims === "object" ? events.scored_victims : {};
+    const rescueKits = events.rescue_kits && typeof events.rescue_kits === "object" ? events.rescue_kits : {};
+    const parts = [];
+    for (const edge of VICTIM_EDGES) {
+      const victimType = (tile.victims || {})[edge] || "None";
+      if (victimType === "None") continue;
+      // The editor definition's victimInfo (rescue.maps.legacy_editor) names the type and its state.
+      const info = (tile.victimInfo || {})[edge] || {};
+      const label = (info.name || victimType) + (info.state ? ` (${info.state})` : "");
+      const maxKits = MAX_KITS_BY_STATE[info.state] ?? 0;
+      const rescued = el("input", { type: "checkbox", class: "form-check-input", "data-victim-rescued": true, "data-tile-key": key, "data-edge": edge });
+      rescued.checked = !!scoredVictims[edge];
+      const kits = el("input", { type: "number", min: 0, max: maxKits, class: "form-control form-control-sm", style: "width:3.5rem", "data-victim-kits": true, "data-tile-key": key, "data-edge": edge });
+      kits.value = count(rescueKits[edge]);
+      parts.push(
+        el(
+          "div",
+          { class: "mb-1" },
+          el("label", { class: "form-check form-check-inline" }, rescued, el("span", { class: "form-check-label" }, `${edge}: ${label} rescued`)),
+          el("label", { class: "d-inline-flex align-items-center gap-1" }, "Kits", kits),
+          el("span", { class: "pill mute", "data-tile-type": true }, linear ? "Linear tile" : "Floating tile"),
+        ),
+      );
+    }
+    return parts.length ? parts : [none()];
+  }

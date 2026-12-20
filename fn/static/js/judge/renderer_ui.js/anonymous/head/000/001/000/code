@@ -1,0 +1,2 @@
+  const dataAttrs = (data) =>
+    Object.keys(data || {}).map((k) => ` data-${k}="${esc(data[k])}"`).join("");

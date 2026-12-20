@@ -1,0 +1,2 @@
+    const scored = savedScored(entry.index);
+    const isCheckpoint = entry.items.some((it) => it.item === "checkpoint");

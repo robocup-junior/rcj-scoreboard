@@ -1,0 +1,6 @@
+    }
+
+    // A tablet that kept entries the server never got (a reload while offline) sends them now.
+    if (aheadOfServer) schedule(0);
+    return { state, log, apply, note, undo, redo, redoLabel, lastUndoable, adopt, flush, forget, stopped: () => stopped };
+  }

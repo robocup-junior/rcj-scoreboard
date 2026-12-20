@@ -1,0 +1,1 @@
+if rules count over score_rules.MAX_RULES: throw

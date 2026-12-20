@@ -1,0 +1,1 @@
+      else if (api.sel() && api.sel().t === "node") api.select(null);

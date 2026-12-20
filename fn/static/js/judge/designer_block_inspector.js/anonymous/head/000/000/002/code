@@ -1,0 +1,8 @@
+  // Where it is drawn, as chips: "Scoring" or "Scoring · Tablet landscape, Phone".
+  function whereChips(list) {
+    if (!list.length) return '<span class="jd-hint">Not on any screen</span>';
+    return list.map(function (w) {
+      var all = w.devices.length === D.Layouts.DEVICES.length;
+      return '<span class="pill mute bk-chip">' + esc(U.PAGE[w.page] + (all ? "" : " · " + w.devices.map(function (d) { return U.DEVICE[d]; }).join(", "))) + "</span>";
+    }).join("");
+  }

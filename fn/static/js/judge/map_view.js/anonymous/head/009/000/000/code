@@ -1,0 +1,1 @@
+      return `<span class="rj-maptile${on ? " is-on" : ""}${unlinked ? " is-unlinked" : ""}" style="left:${pct(r.l)};top:${pct(r.t)};width:${pct(r.w)};height:${pct(r.h)}"><span class="rj-box" aria-hidden="true">${on ? "✓" : unlinked ? "?" : ""}</span><span class="rj-maptile-t">${ctx.esc(c.label || "Tile")}</span></span>`;

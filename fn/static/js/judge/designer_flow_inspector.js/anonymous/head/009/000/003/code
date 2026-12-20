@@ -1,0 +1,41 @@
+  function nodeHtml(c, key, n) {
+    var f = F.flowOf(c.doc, key), score = n.type === "act" && F.isScore(n.do), lockScore = c.api.library() && !!F.lockedSet(f)[n.id], out = "", problems = problemsOf(c.data.checks || [], key, n.id);
+    var pills = pill(n.type === "act" ? (score ? "Score action" : "Screen action") : n.type === "src" ? "Source" : n.type === "loop" ? "Loop" : "Logic")
+      + (score ? pill("Changes scores", "warn") : n.type === "act" ? pill("No score effect") : "")
+      + problems.map(function (k) { return '<span class="pill ' + LEVEL[k.level][0] + '">' + LEVEL[k.level][1] + "</span>"; }).join("");
+    out += '<h3 class="jd-h">' + esc(F.nodeTitle(c, f, n, key)) + '</h3><div class="jd-pills">' + pills + "</div>";
+    out += problems.map(function (k) { return U.problem(k.text); }).join("");
+    if (score && F.sharedText(c.data)) out += '<p class="jd-hint jd-shared">' + esc(F.sharedText(c.data)) + "</p>";
+    if (lockScore) out += '<p class="jd-hint">' + (score ? "Score actions" : "What decides a score action") + " belong to the rule set: edit them on a stage. This one is kept with the template.</p>";
+    out += '<fieldset class="jd-fields"' + (lockScore ? " disabled" : "") + ">";
+    if (n.type === "loop") {
+      out += select(n, "over", "Loop over", Object.keys(F.OVER).map(function (k) { return [k, F.OVER[k].replace(/^For each /, "").replace(/^Once for/, "once for")]; }), n.over)
+        + select(n, "until", "Until", Object.keys(F.UNTIL).map(function (k) { return [k, F.UNTIL[k]]; }), n.until);
+      if (c.data.facts_info && c.data.facts_info.stretches) out += '<p class="jd-hint">The stage\'s map has ' + c.data.facts_info.stretches + " stretches.</p>";
+    } else if (n.type === "src") {
+      out += select(n, "key", "Source", sourceItems(c), n.key);
+      out += n.key === "answer" ? select(n, "block", "Block", blockItems(c, key), n.block) : '<p class="jd-hint">' + (/^m_/.test(n.key) ? "Read from the stage's map." : "Read from the running run.") + "</p>";
+    } else if (n.type === "cond") {
+      out += select(n, "op", "Operator", [["is", "is"], ["isnot", "is not"]], n.op) + select(n, "val", "Value", F.condOptions(c, f, n), n.val);
+    } else if (n.type === "cmp") {
+      out += select(n, "op", "Operator", ["<", "≤", "=", "≥", ">"].map(function (x) { return [x, x]; }), n.op) + number(n, "n", "Number");
+    } else if (n.type === "and" || n.type === "or" || n.type === "not") {
+      out += '<p class="jd-hint">' + (n.type === "and" ? "True when every connected input is true." : n.type === "or" ? "True when any connected input is true." : "Flips its input.") + "</p>";
+    } else if (n.type === "act") {
+      out += select(n, "do", "Action", actionItems(), n.do);
+      if (n.do !== "advance" && n.do !== "back") out += select(n, "tgt", n.do === "switch" ? "Switch to group" : "Target", targetItems(c, n), n.tgt);
+      if (n.do === "switch") out += select(n, "scope", "Applies to", [["tile", "the selected tile"], ["run", "the whole run"]], n.scope);
+      if (score) {
+        out += select(n, "scope", "Applies to", F.scopesFor(c, n.tgt).map(function (k) { return [k, F.SCOPE[k]]; }), n.scope) + number(n, "n", "Number", 0)
+          + '<p class="jd-hint">' + ({ set: "Value = N, whatever was entered; the stepper is locked.", add: "Value = what the judge entered plus N.", raise: raiseHint(n) })[n.do] + "</p>";
+      } else {
+        out += '<p class="jd-hint">' + ({ show: "Makes the group or block visible.", hide: "Hides it.", enable: "Lets the judge use the block.", disable: "Greys the block out.", switch: "Draws another group's blocks in this group's tile.", advance: "Closes the stretch and opens the next one.", back: "Goes back to the stretch before." })[n.do] + " No score effect.</p>";
+      }
+    }
+    out += "</fieldset>";
+    out += connectField(c, key, f, n) + linkList(c, key, f, n)
+      + '<div class="jd-actions">' + (lockScore ? "" : '<button type="button" class="btn btn-sm btn-outline-danger" data-act="del-node" data-id="' + esc(n.id) + '">Delete node</button>') + "</div>";
+    var bid = n.type === "src" && n.key === "answer" ? n.block : n.type === "act" && (n.tgt || "").charAt(0) === "b" ? n.tgt.slice(2) : null;
+    if (bid && F.block(c.doc, bid)) out += '<p class="jd-hint">The block this node ' + (n.type === "src" ? "reads" : "changes") + ': <button type="button" class="btn btn-link btn-sm p-0" data-act="open-block" data-id="' + esc(bid) + '">' + esc(F.block(c.doc, bid).label) + " →</button></p>";
+    return out;
+  }

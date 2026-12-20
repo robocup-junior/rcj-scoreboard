@@ -1,0 +1,16 @@
+  // --- the stretch heading of a group repeated per stretch ----------------------------------------------
+
+  // The dots only show where the judge is: a flow's advance and back move the stretch.
+  function stretchNav(ctx, g) {
+    const { b, s } = ctx;
+    const all = M.rounds(b);
+    if (!all.length) return `<h3 class="rj-gh">${esc(g.label)}</h3>`;
+    const cur = M.round(b, s);
+    const n = all.findIndex((r) => r.id === cur.id);
+    const reach = Object.keys(b.controls).find((id) => b.controls[id].checkpoint);
+    const ender = M.closesLater(b);
+    const status = (r) => {
+      const v = !ctx.design && reach ? M.controlValue(s, reach, r.id) : undefined;
+      return v === true ? "reached" : v === false ? "not reached" : "";
+    };
+    const dots = all.map((r, i) => {

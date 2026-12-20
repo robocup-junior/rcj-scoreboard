@@ -1,0 +1,1 @@
+      if (f.indexOf("nf-") === 0 && f !== "nf-n") setField(id, f.slice(3), t.value);

@@ -1,0 +1,1 @@
+init(data) = set S from data, load controls, return S:

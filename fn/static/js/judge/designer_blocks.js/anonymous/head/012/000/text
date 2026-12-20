@@ -1,0 +1,1 @@
+if linkable kind, link __pick: set f.err, return render()

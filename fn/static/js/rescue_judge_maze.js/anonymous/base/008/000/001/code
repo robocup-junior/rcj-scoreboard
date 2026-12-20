@@ -1,0 +1,8 @@
+    root.querySelectorAll("[data-terrain]").forEach((cb) => {
+      if (!cb.checked) return;
+      ensure(cb.dataset.tileKey)[cb.dataset.event] = true;
+    });
+    root.querySelectorAll("[data-blue-visits]").forEach((input) => {
+      const v = parseInt(input.value, 10) || 0;
+      if (v > 0) ensure(input.dataset.tileKey).blue_visits = v;
+    });

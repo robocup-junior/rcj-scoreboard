@@ -1,0 +1,10 @@
+  function signCard(ctx) {
+    if (ctx.design) return `<div class="rj-card"><h3>Signatures</h3><div class="rj-pad rj-pad-none">Judge signs here</div><div class="rj-gap">${ctx.btn(ctx, "Hand the tablet to the captain →", {}, "rj-main rj-fill rj-wide")}</div></div>`;
+    if (ctx.run.locked) {
+      return `<div class="rj-card"><h3>Signatures ${ctx.run.disputed ? ctx.pill("⚠ Disputed", "danger") : ""}</h3>${sig(ctx, "judge") ? `<p>Judge: ${ctx.esc(sig(ctx, "judge").name)}</p>` : ""}${captainSummary(ctx)}</div>`;
+    }
+    const cap = sig(ctx, "captain");
+    const capStep = `<div class="rj-card"><h3>2. Captain ${cap ? ctx.pill("✓ Done", "ok") : ""}</h3>${captainSummary(ctx)}${cap ? `<div class="rj-gap">${ctx.btn(ctx, "Remove captain's signature", { a: "unsign-captain" }, "rj-wide")}</div>` : `<div class="rj-gap">${ctx.btn(ctx, "Hand the tablet to the captain →", { a: "captain-open" }, "rj-main rj-fill rj-wide", { disabled: !sig(ctx, "judge") })}</div>`}</div>`;
+    const ready = sig(ctx, "judge") && cap;
+    return `${judgeStep(ctx)}${capStep}<div class="rj-card">${ctx.btn(ctx, "Submit run", { a: "submit" }, "rj-main rj-fill rj-wide", { disabled: !ready })}<p class="rj-note" id="gate">${ctx.esc(submitHint(ctx))}</p></div>`;
+  }

@@ -1,0 +1,6 @@
+  // "Once per stretch · from the Run flow" with a link into the node that decides it (read only).
+  function repeatCell(ctx, g) {
+    var F = D.Flow, when = F.whenInfo(ctx, g.id), words = F.REPEAT_WORDS[F.repeatOf(ctx.doc, g.id)];
+    return esc(words) + (when.cond ? " · when " + esc(when.text) : "") + ' <span class="jd-hint">· from the Run flow</span> '
+      + (when.node ? '<button type="button" class="btn btn-link btn-sm p-0" data-act="goto-node" data-key="run" data-id="' + esc(when.node) + '">Select it</button>' : '<span class="jd-hint">· no step of the Run flow shows it</span>');
+  }

@@ -1,0 +1,2 @@
+      // A change the draft cannot take (read only, a locked node) is drawn back from the flow.
+      if (!commit(label, function () { G.apply(ctx(), cur, d); }, key)) render();

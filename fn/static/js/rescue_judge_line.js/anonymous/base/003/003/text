@@ -1,0 +1,1 @@
+tbody.appendChild(row for entry)

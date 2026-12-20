@@ -1,0 +1,16 @@
+  function init(data) {
+    S = {
+      data: data,
+      mode: data.mode || "stage", // "stage": a stage's screen; "library": a site library template
+      doc: clone(data.bundle.screen),
+      facts: data.facts ? clone(data.facts) : null, // library: what the template is called and matched on
+      controls: {},
+      stored: {}, // control id -> its `per` as the server stores it
+      tokens: data.tokens,
+      sel: null, // {t: "blk"|"grp"|"tile"|"chip"|"node"|"np", id}
+      past: [],
+      future: [],
+      rev: 0,
+      problem: "", // the server refused the draft: a sentence
+    };
+    Object.keys(data.bundle.controls).forEach(function (cid) {

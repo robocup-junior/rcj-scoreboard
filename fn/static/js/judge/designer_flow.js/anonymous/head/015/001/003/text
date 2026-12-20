@@ -1,0 +1,1 @@
+graph = G.toGraph(c, cur, RG.state.graph, seen)

@@ -1,0 +1,1 @@
+      if (!api.library() && f.kind !== "text" && f.kind !== "button" && f.link === "__pick") { f.err = "Choose what it is linked to, or Not linked for now."; return render(); }

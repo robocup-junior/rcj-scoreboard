@@ -1,0 +1,1 @@
+      Array.prototype.forEach.call(palette.querySelectorAll(".rg-pgroup"), function (g) {

@@ -1,0 +1,1 @@
+return splitSel(s.id).id if key is cur, else null

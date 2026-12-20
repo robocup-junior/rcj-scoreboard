@@ -1,0 +1,1 @@
+return if locked(nodeIn(to))

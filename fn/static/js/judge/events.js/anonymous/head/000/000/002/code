@@ -1,0 +1,6 @@
+  const LOG_KEYS = ["start", "clock", "inputs", "controls", "events"];
+  const WAIT = 900;
+  const STOPPED = {
+    locked: "This run is locked. Nothing more can be saved.",
+    captain_signed: "The captain has signed. Remove the captain's signature to change anything.",
+  };

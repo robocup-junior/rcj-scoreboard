@@ -1,0 +1,6 @@
+  // Tiles of a block's kind or of a group's members changed their limits.
+  function refitBlock(ctx, b) {
+    var g = groupOf(ctx.doc, b.id);
+    refit(ctx, "b:" + b.id);
+    if (g) refit(ctx, "g:" + g.id);
+  }

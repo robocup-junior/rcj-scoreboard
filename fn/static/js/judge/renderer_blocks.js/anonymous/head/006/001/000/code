@@ -1,0 +1,6 @@
+  // --- tile bodies --------------------------------------------------------------------------------
+
+  const wrap = (ctx, el, r) => {
+    const body = elementBody(ctx, el, r);
+    return body ? `<div class="rj-el${unlinked(ctx, el) ? " is-unlinked" : ""}">${body}${note(ctx, el)}</div>` : "";
+  };

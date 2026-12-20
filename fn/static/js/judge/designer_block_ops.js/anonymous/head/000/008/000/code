@@ -1,0 +1,5 @@
+  function setLabel(ctx, b, text) {
+    var cid = controlOf(ctx, b);
+    b.label = text;
+    if (cid && text.trim()) ctx.controls[cid].label = text.trim();
+  }

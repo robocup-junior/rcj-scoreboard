@@ -1,0 +1,10 @@
+    siblings = _siblings(stage, rule_set, controls)
+    now, was = score_acts(new), score_acts(old) if old else {}
+    keys = sorted(
+        set(new["flows"]) | {k for s in siblings for k in s.layout["flows"]}, key=len, reverse=True
+    )
+    # every rule with the action it names, worked out once
+    entries = [
+        [dict(r), parse_id(r["id"], keys)]
+        for r in rule_set.effective_layout().get("score_rules") or []
+    ]

@@ -1,0 +1,4 @@
+      const more = () => body.toggleAttribute("data-more", body.classList.contains("is-scroll") && body.scrollTop + body.clientHeight < body.scrollHeight - 2);
+      body.removeEventListener("scroll", body.rjMore);
+      body.rjMore = more;
+      body.addEventListener("scroll", more, { passive: true });

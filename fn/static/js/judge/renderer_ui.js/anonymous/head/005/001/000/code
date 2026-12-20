@@ -1,0 +1,3 @@
+  // Changes the pills only: a save finishing must not redraw the page under a finger on a pad.
+  function patchSync(rootEl, sync) {
+    rootEl.querySelectorAll(".rj-sync").forEach((n) => {

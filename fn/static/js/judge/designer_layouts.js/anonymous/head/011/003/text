@@ -1,0 +1,1 @@
+w, h = s.w, s.h if s

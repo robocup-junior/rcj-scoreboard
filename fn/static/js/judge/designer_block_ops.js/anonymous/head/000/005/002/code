@@ -1,0 +1,6 @@
+  // A control that goes when its last block does: not the rules' own, not another stage's.
+  function prune(ctx, cids, exceptId) {
+    cids.forEach(function (cid) {
+      if (cid && ctx.controls[cid] && removable(ctx, cid) && !usedBy(ctx.doc, cid, exceptId).length) delete ctx.controls[cid];
+    });
+  }

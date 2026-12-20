@@ -1,0 +1,4 @@
+  function terrainToggles(key, tile) {
+    const events = savedTiles[key] || {};
+    const parts = [];
+    const toggle = (label, eventKey) => {

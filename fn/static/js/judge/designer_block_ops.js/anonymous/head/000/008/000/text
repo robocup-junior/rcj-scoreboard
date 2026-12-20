@@ -1,0 +1,1 @@
+define setLabel(ctx, b, text)

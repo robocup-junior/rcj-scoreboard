@@ -1,0 +1,3 @@
+      syncing = false;
+      empty.hidden = flow().nodes.length > 0;
+      showSelection();

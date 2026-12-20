@@ -1,0 +1,1 @@
+        if (k === "key" || k === "block") F.fixConds(c, F.flowOf(c.doc, cur));

@@ -1,0 +1,19 @@
+  // A group's tile: the group the flows have switched it to (with the way back), under the heading for
+  // its repeat: the stretch, or the tile `tile` when it is drawn in a tile's list.
+  function groupTile(ctx, id, tile) {
+    const { b, s } = ctx;
+    const F = J.Flow;
+    const shownId = ctx.design ? id : F.drawnGroup(b, s, id, tile || null);
+    const g = M.group(b, shownId);
+    if (!g) return "";
+    const repeat = F.repeatOf(b, g);
+    const r = repeat === "tile" ? (tile ? { id: tile, tile: true } : null) : M.round(b, s);
+    // A group of one block needs no heading of its own: the block's label says it. (A stretch group keeps its nav.)
+    let head = g.members.length === 1 ? "" : `<h3 class="rj-gh">${esc(g.label)}</h3>`;
+    if (repeat === "stretch") head = stretchNav(ctx, g);
+    const switched = shownId !== id
+      ? `<div class="rj-banner rj-switched" role="status">Switched ${tile && ((s.flow || {}).switched || {})[F.switchKey(id, tile)] != null ? "this tile" : "the run"} to ${esc(g.label)} · ${btn(ctx, "Back", { a: "unswitch", slot: id, tile: tile || "" }, "rj-link rj-secondary", { aria: `Back to ${(M.group(b, id) || {}).label || id}` })}</div>`
+      : "";
+    const members = g.members.map((m) => M.block(b, m)).filter(Boolean);
+    return `${head}${switched}${members.map((el) => wrap(ctx, el, r)).join("")}`;
+  }

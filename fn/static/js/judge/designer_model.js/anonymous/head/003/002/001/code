@@ -1,0 +1,7 @@
+  // A fresh id: `prefix` and a number nothing else of the draft (block, group, chip, control) has.
+  function newId(prefix) {
+    for (var n = 1; ; n++) {
+      var id = prefix + n;
+      if (!findBlock(id) && !findGroup(id) && !findChip(id) && !S.controls[id]) return id;
+    }
+  }

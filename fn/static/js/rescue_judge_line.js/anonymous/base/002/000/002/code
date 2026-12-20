@@ -1,0 +1,9 @@
+  const ITEM_LABELS = {
+    checkpoint: "Checkpoint",
+    gap: "Gap",
+    intersection: "Intersection",
+    seesaw: "Seesaw",
+    obstacle: "Obstacle",
+    speedbump: "Speed bump",
+    ramp: "Ramp",
+  };

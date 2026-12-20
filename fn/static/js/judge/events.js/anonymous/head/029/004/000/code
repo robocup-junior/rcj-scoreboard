@@ -1,0 +1,1 @@
+      return write({ label: `Undid: ${e.label}`, edits }, { undoes: e.seq });

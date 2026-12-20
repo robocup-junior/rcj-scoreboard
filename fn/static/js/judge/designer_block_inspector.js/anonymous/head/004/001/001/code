@@ -1,0 +1,12 @@
+  function newBlock(ctx, f) {
+    var kinds = U.KIND_ORDER;
+    return '<h3 class="jd-h">New block</h3><p class="jd-hint">' + (ctx.api.library() ? "Added to this template." : "Added to this stage only.") + '</p>'
+      + field("Kind", "bk-n-kind", '<select class="form-select" id="bk-n-kind" data-f="nb-kind">' + kinds.map(function (k) { return option(k, U.KIND[k], k === f.kind); }).join("") + "</select>")
+      + field(f.kind === "text" ? "Text" : "Label", "bk-n-label", '<input class="form-control" id="bk-n-label" data-f="nb-label" value="' + esc(f.label) + '" maxlength="' + U.LABEL_MAX + '">')
+      + (f.kind === "button" ? '<p class="jd-hint">A screen button scores nothing. A flow decides what its press does.</p>' : "")
+      + (f.kind === "text" ? "" : '<label class="form-check"><input type="checkbox" data-f="nb-hidden"' + (f.hidden ? " checked" : "") + "> Hidden until a flow shows it</label>")
+      + (f.kind === "text" || f.kind === "button" || ctx.api.library() ? "" : field("Linked to", "bk-n-link", linkSelect(ctx, f.kind, f.link, 'id="bk-n-link" data-f="nb-link"', { pick: true }),
+        f.kind === "yesno" ? "Nothing: a question for the judge that runs rules. Only a Yes/No block may fill nothing." : "A block can fill a rule input or an element type of the map."))
+      + (f.err ? problem(f.err) : "")
+      + '<div class="jd-actions"><button type="button" class="btn btn-primary btn-sm" data-act="nb-save">Add block</button><button type="button" class="btn btn-sm btn-outline-secondary" data-act="nb-cancel">Cancel</button></div>';
+  }

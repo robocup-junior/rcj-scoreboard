@@ -1,0 +1,1 @@
+return if !root after querySelector(data-maze-judge)

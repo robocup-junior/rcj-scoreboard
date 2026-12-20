@@ -1,0 +1,1 @@
+return if sync.state is saved or stopped

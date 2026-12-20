@@ -1,0 +1,9 @@
+  function mount(el, api) {
+    var form = null, main, insp;
+
+    function ctx() { return { api: api, doc: api.doc(), controls: api.controls(), data: api.data() }; }
+    function isSel(t, id) { var s = api.sel(); return !!s && s.t === t && s.id === id; }
+
+    // --- the lists ---------------------------------------------------------------------------------
+
+    function blocksTable(c) {

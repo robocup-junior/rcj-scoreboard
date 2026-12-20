@@ -1,0 +1,2 @@
+  // How a block of `kind` is entered: the server's list, or buttons for a kind it does not list (a screen button).
+  function entriesOf(data, kind) { return (data.entries && data.entries[kind]) || ["buttons"]; }

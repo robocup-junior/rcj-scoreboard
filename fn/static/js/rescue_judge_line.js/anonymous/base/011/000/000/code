@@ -1,0 +1,7 @@
+    const payload = {
+      tiles: tilesPayload,
+      LoPs: lops,
+      rescueOrder: rescueOrder,
+      exitBonus: root.querySelector("[data-exit-bonus]").checked,
+      showedUp: root.querySelector("[data-showed-up]").checked,
+    };

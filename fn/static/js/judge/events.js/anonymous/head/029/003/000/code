@@ -1,0 +1,2 @@
+      const edits = editsOf(e).slice().reverse().map((x) => ({ path: x.path, to: x.from }));
+      redoStack.push({ label: e.label, edits: editsOf(e).map((x) => ({ path: x.path, to: x.to })) });

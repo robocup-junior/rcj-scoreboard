@@ -1,0 +1,9 @@
+  function blockItems(c, key) {
+    var mine = key === "run" ? null : F.group(c.doc, key), bs = F.answerBlocks(c.doc);
+    function lab(b) { var g = F.groupOf(c.doc, b.id); return g ? g.label + " › " + b.label : b.label; }
+    if (!mine) return bs.map(function (b) { return [b.id, lab(b)]; });
+    return [
+      { group: "This group", items: bs.filter(function (b) { return mine.members.indexOf(b.id) >= 0; }).map(function (b) { return [b.id, b.label]; }) },
+      { group: "Another group", items: bs.filter(function (b) { return mine.members.indexOf(b.id) < 0; }).map(function (b) { return [b.id, lab(b)]; }) },
+    ].filter(function (g) { return g.items.length; });
+  }

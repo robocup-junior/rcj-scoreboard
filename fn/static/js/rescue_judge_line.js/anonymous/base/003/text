@@ -1,0 +1,1 @@
+pathTiles.forEach: scored, cells return itemLabel(it)

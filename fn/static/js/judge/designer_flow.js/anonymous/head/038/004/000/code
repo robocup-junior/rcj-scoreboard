@@ -1,0 +1,7 @@
+      switch (a.dataset.act) {
+        case "flow": cur = a.dataset.key; api.select({ t: "flow", id: cur }); return;
+        case "del-node": return deleteNode(a.dataset.id);
+        case "unlink": return unlink(a.dataset.from, a.dataset.to);
+        case "open-block": return api.select({ t: "blk", id: a.dataset.id });
+        case "goto-node": cur = a.dataset.key; return api.select({ t: "node", id: a.dataset.key + ":" + a.dataset.id });
+      }

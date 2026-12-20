@@ -1,0 +1,8 @@
+  // Does `link` still suit a block of `kind`? (No link suits every kind.) A control of this draft the
+  // server has not answered for yet is still a control.
+  function fits(data, kind, link) {
+    if (!link) return true;
+    if (link.control) return kind === "yesno";
+    var c = choiceOf(data, link);
+    return !!c && fitsChoice(data, kind, c);
+  }

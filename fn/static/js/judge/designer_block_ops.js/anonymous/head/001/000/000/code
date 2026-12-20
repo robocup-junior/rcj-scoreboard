@@ -1,0 +1,6 @@
+  // --- where a block or group is drawn ------------------------------------------------------------
+
+  // [{page, devices: ["land", ...]}]: a device without an arrangement stacks the landscape one.
+  function where(doc, ref) {
+    var out = [];
+    D.Layouts.PAGES.forEach(function (page) {

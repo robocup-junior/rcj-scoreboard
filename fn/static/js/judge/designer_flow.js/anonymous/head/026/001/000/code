@@ -1,0 +1,1 @@
+      var f = flow(), others = F.sharedWith(api.data()), shared = ids.some(function (id) { var n = F.node(f, id); return n && n.type === "act" && F.isScore(n.do); });

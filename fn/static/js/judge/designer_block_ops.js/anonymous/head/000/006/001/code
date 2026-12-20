@@ -1,0 +1,3 @@
+  function controlOf(ctx, b) {
+    return b && b.link && b.link.control && ctx.controls[b.link.control] ? b.link.control : null;
+  }

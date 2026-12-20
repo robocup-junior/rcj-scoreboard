@@ -1,0 +1,2 @@
+      const text = `${st.done ? "✓" : "✕"} ${st.done ? "scored" : "not scored"}${extra ? " · " + extra : ""}`;
+      const mark = badge(corrected(ctx, ["inputs", row.input, row.id]));

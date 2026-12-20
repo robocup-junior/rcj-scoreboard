@@ -1,0 +1,1 @@
+s = firstFreeFrom(out, w, h, from) || min

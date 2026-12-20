@@ -1,0 +1,7 @@
+  function undo() {
+    var h = S.past.pop();
+    if (!h) return null;
+    S.future.push({ before: snapshot(), label: h.label });
+    restore(h.before);
+    return h.label;
+  }

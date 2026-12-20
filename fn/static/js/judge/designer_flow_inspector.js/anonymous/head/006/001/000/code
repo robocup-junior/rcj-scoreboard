@@ -1,0 +1,2 @@
+  function checkRows(list, empty) {
+    return list.map(function (k) {

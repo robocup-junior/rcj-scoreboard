@@ -1,0 +1,8 @@
+  // --- the design preview ---------------------------------------------------------------------------
+
+  // One sample tile per chip of the screen, on the tile its first row is on (or the next free one).
+  function designTiles(ctx, map, geo) {
+    const chips = ctx.b.screen.chips;
+    const cols = map.width;
+    const used = new Set();
+    return chips.map((c, i) => {

@@ -1,0 +1,15 @@
+      switch (a.dataset.act) {
+        case "new-block": form = { t: "block", kind: "checkbox", label: "", link: api.library() ? "" : "__pick", hidden: false, err: "" }; api.select(null); return render();
+        case "new-group": form = { t: "group", label: "", members: [], err: "" }; api.select(null); return render();
+        case "nb-save": return saveBlock();
+        case "ng-save": return saveGroup();
+        case "nb-cancel": case "ng-cancel": form = null; return render();
+        case "del-block": return deleteBlock(id);
+        case "del-group": return deleteGroup(id);
+        case "gm-up": case "gm-down": g = O.group(api.doc(), id);
+          return change("Reorder " + g.label, function (x) { O.moveMember(O.group(x.doc, id), a.dataset.m, a.dataset.act === "gm-up" ? -1 : 1); });
+        case "gm-del": g = O.group(api.doc(), id);
+          return change("Take " + labelOf(a.dataset.m) + " out of " + g.label, function (x) { O.removeMember(x, O.group(x.doc, id), a.dataset.m); });
+        case "open-flow": return api.select({ t: "flow", id: id });
+        case "goto-node": return api.select({ t: "node", id: a.dataset.key + ":" + id });
+      }

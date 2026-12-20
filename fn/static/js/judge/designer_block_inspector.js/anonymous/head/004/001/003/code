@@ -1,0 +1,4 @@
+  function intro() {
+    return '<h3 class="jd-h">Blocks and groups</h3><p class="jd-hint">Blocks are what the judge fills in. Choose a block or a group to change it, or make a new one. Where they sit on the pages is set on the Screen tab.</p>'
+      + '<div class="jd-actions"><button type="button" class="btn btn-sm btn-primary" data-act="new-block">+ New block</button><button type="button" class="btn btn-sm btn-outline-secondary" data-act="new-group">+ New group</button></div>';
+  }

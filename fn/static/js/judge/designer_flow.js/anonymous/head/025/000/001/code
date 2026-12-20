@@ -1,0 +1,1 @@
+      else if (d.added.length) say("Added " + drawn[d.added[0].id] + ".");

@@ -1,0 +1,1 @@
+if v is ratio: return rounded v.n / v.d

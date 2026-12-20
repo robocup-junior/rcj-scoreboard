@@ -1,0 +1,6 @@
+  // path index -> scored item names, seeded from the saved judge_log (resume).
+  const savedTiles = savedLog.tiles && typeof savedLog.tiles === "object" ? savedLog.tiles : {};
+  function savedScored(index) {
+    const names = savedTiles[String(index)];
+    return new Set(Array.isArray(names) ? names : []);
+  }

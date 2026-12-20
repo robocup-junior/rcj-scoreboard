@@ -1,0 +1,4 @@
+      const st = M.rowState(b, s, row);
+      const f = M.rowFields(b, row);
+      const name = M.rowName(b, chip, row);
+      const extra = f.numbers.map((n) => `${n.label.toLowerCase()} ${st.values[n.key]}`).join(", ");

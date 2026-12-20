@@ -1,0 +1,1 @@
+  function setHidden(b, on) { if (on) b.start_hidden = true; else delete b.start_hidden; }

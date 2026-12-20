@@ -1,0 +1,4 @@
+      change("Add block " + f.label.trim(), function (x) { id = O.addBlock(x, { kind: f.kind, label: f.label.trim(), link: f.kind === "text" || f.kind === "button" ? "" : f.link, hidden: f.hidden }); });
+      form = null;
+      api.say("Added block " + f.label.trim() + ". It is on no page yet: place it on the Screen tab.");
+      select({ t: "blk", id: id });

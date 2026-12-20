@@ -1,0 +1,1 @@
+if f.kind is list and no f.tick and no f.numbers: return ""

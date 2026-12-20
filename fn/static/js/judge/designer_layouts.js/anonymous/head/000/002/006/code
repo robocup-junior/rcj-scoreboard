@@ -1,0 +1,18 @@
+  // The limits {min, max, def} of a tile's ref, as tiles.limits on the server computes them.
+  function limits(doc, info, ref) {
+    var kind = ref.slice(0, 1), id = ref.slice(2), found;
+    if (kind === "f") return info.fixed[id] || null;
+    if (kind === "b") {
+      found = doc.blocks.filter(function (b) { return b.id === id; })[0];
+      return found ? info.kinds[found.kind] : null;
+    }
+    found = doc.groups.filter(function (g) { return g.id === id; })[0];
+    if (!found) return null;
+    var rep = D.Flow && D.Flow.repeatOf(doc, found.id), h = rep === "stretch" || rep === "tile" ? 1 : 0; // a group repeated per stretch or tile draws its heading
+    found.members.forEach(function (m) {
+      var b = doc.blocks.filter(function (x) { return x.id === m; })[0];
+      if (b) h += info.kinds[b.kind].min[1];
+    });
+    h = Math.min(Math.max(h, 2), 12);
+    return { min: [3, h], max: [12, 12], def: [4, h] };
+  }

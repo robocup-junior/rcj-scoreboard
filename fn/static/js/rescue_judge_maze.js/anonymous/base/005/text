@@ -1,0 +1,1 @@
+cells.forEach: append tr(terrainToggles, victimControls)

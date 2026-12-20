@@ -1,0 +1,4 @@
+      DEVICES.forEach(function (device) {
+        var arr = arrangement(doc, page, device);
+        if (arr) fn(arr, page, device);
+      });

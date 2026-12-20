@@ -1,0 +1,1 @@
+          s = firstFreeFrom(out, w, h, rows, from) || firstFreeFrom(out, lim.min[0], lim.min[1], rows, from);

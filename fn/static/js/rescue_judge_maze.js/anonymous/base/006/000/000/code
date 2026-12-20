@@ -1,0 +1,3 @@
+  root.querySelector("[data-lops-input]").value = count(savedLog.LoPs);
+  root.querySelector("[data-misidentification-input]").value = count(savedLog.misidentification);
+  root.querySelector("[data-exit-bonus]").checked = !!savedLog.exitBonus;

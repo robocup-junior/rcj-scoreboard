@@ -1,0 +1,1 @@
+pathTiles.forEach(entry => render row):
