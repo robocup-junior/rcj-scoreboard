@@ -6,7 +6,7 @@ import datetime as dt
 import pytest
 from django.urls import reverse
 
-from core.models import OutboundEmail
+from core.models import OutboundEmail, TeamEvent
 from core.notifications.planner import plan_tournament
 from core.teams.schedule import team_schedule
 from core.tests.factories import StageEntryFactory, StageFactory, StageRoundFactory, TeamFactory
@@ -14,6 +14,7 @@ from soccer.fixtures.resolve import resolve_downstream_placeholders
 from soccer.fixtures.single_elim import WINNER_PREFIX
 from soccer.models import Match, MatchReferee
 from soccer.publish import matches as publishing
+from soccer.publish.snapshot import published_view
 from soccer.services.match_teams import TeamChangeError, TeamChangeNeedsConfirmation, change_teams
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory, report_match
 from soccer.tests.publish_changes_helpers import _fresh_cache as _fresh_cache
@@ -95,6 +96,22 @@ def _busy(stage):
     return match, (a, c), "is already busy at this time"
 
 
+def _interview(stage):
+    a, b, c = _entered(stage, 3)
+    interview = TeamEvent.objects.create(
+        tournament=stage.league.tournament,
+        name="Interview",
+        kind="interview",
+        starts_at=START + dt.timedelta(minutes=10),
+        ends_at=START + dt.timedelta(minutes=40),
+    )
+    interview.teams.set([c])
+    match = MatchFactory(
+        stage=stage, home_team=a, away_team=b, scheduled_start=START, duration=TWENTY
+    )
+    return match, (a, c), "is already busy at this time (Interview)"
+
+
 def _swiss_rematch(stage):
     swiss = StageFactory(league=stage.league, stage_type="swiss")
     a, b, c = _entered(swiss, 3)
@@ -117,7 +134,7 @@ def _feeder_side(stage):
     return final, (d, c), "stops following"
 
 
-@pytest.mark.parametrize("case", [_busy, _swiss_rematch, _feeder_side])
+@pytest.mark.parametrize("case", [_busy, _interview, _swiss_rematch, _feeder_side])
 def test_a_warning_changes_nothing_until_change_anyway(stage, case):
     match, (home, away), warning = case(stage)
     before = _teams(match)
@@ -213,3 +230,19 @@ def test_teams_see_and_hear_of_a_change_only_on_publish(world, before, after, li
     plan_tournament(world.t, at(9, 30))
     notice = OutboundEmail.objects.get(kind="change")
     assert notice.payload["lines"][0].startswith(line)
+
+
+def test_a_result_before_publish_shows_with_the_teams_that_played(world):
+    for team in (world.mine, world.rival, world.third):
+        StageEntryFactory(stage=world.stage, team=team)
+    match = world.match(1, home_team=world.rival, away_team=world.third)
+    publish(world, match)
+    _change(match, world.mine, world.third)
+
+    def public_side():
+        (view,) = published_view([Match.objects.get(pk=match.pk)])
+        return view.public_home_label, view.home_goals
+
+    assert public_side() == (world.rival.name, None)
+    report_match(Match.objects.get(pk=match.pk), 3, 1)
+    assert public_side() == (world.mine.name, 3)

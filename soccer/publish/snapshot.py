@@ -8,7 +8,10 @@ read the snapshot until the host publishes the changes (``soccer.publish.matches
 In the snapshot: start, the duration override and effective duration, field, both teams or
 placeholders, ``hide_placeholders``, whether the match is cancelled and the referee assignments
 (``[referee id, role]`` pairs; the referees' own notices, V8-10, and the full schedule read
-them). Not in it: results and status (standings and results stay public and live).
+them). Not in it: results and status (standings and results stay public and live). A match with
+a result shows the teams that played it, its working teams, as standings do: a team change
+made before the result and not yet published would otherwise put the score next to the team
+it replaced.
 
 States (``publish_state``): ``internal`` (never published, or unpublished), ``published`` (the
 snapshot equals the working values) and ``changed`` (they differ); their words are a calendar
@@ -212,15 +215,16 @@ def published_view(matches) -> list:
         duration = snap.get("effective_duration", snap.get("duration"))
         view.duration = dt.timedelta(seconds=duration) if duration is not None else None
         view.field = fields.get(snap.get("field"))
-        view.home_team = teams.get(snap.get("home_team"))
-        view.away_team = teams.get(snap.get("away_team"))
-        view.home_placeholder = snap.get("home_placeholder", "")
-        view.away_placeholder = snap.get("away_placeholder", "")
-        view.hide_placeholders = bool(snap.get("hide_placeholders"))
         if snap.get("cancelled"):
             view.status = match.Status.CANCELLED
         elif match.status == match.Status.CANCELLED:
             view.status = match.Status.SCHEDULED
+        if view.status not in match.REPORTED_STATUSES:
+            view.home_team = teams.get(snap.get("home_team"))
+            view.away_team = teams.get(snap.get("away_team"))
+            view.home_placeholder = snap.get("home_placeholder", "")
+            view.away_placeholder = snap.get("away_placeholder", "")
+            view.hide_placeholders = bool(snap.get("hide_placeholders"))
         view._published_view = True
         out.append(view)
     return out

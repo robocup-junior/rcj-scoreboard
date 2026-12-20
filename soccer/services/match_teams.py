@@ -3,9 +3,11 @@
 Refused: a match no longer to play (Reopen a played one first), a bye, a Swiss round that is
 not paired yet (the pairing fills its rows), the same team on both sides, a team that is not an
 active team of the stage (of the match's group, in a group stage), and a stale version.
-Asked first ("Change anyway"): a new team busy at that time, a Swiss rematch, and a knockout
-side that stops following its feeder. The change waits for Publish like every other edit; the
-referees it gives a conflict of interest are unassigned.
+Asked first ("Change anyway"): a new team busy at that time (another match, a Rescue run, or a
+calendar item such as its interview), a Swiss rematch, and a knockout side that stops following
+its feeder. The change waits for Publish like every other edit, until the match has a result
+(``soccer.publish.snapshot.published_view``); the referees it gives a conflict of interest are
+unassigned, and changing the teams back does not reassign them.
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ from django.db import transaction
 from core.archive import TournamentArchived, lock_tournament
 from core.calendar.busy import holds
 from core.models import StageEntry, Team
+from core.team_events.service import events_overlapping
 from soccer.fixtures.single_elim import RUNNERUP_PREFIX, WINNER_PREFIX
 from soccer.fixtures.swiss import _played_pairs
 from soccer.models import Match
@@ -89,9 +92,10 @@ def _warnings(match, picks: dict) -> list[str]:
         tournament = match.stage.league.tournament
         for team in newcomers:
             hits = holds(tournament, start, end, team_ids=[team.pk], exclude_matches=[match.pk])
-            if hits:
-                labels = ", ".join(hold.label for hold in hits)
-                found.append(f"{team.name} is already busy at this time ({labels}).")
+            events = events_overlapping(tournament, [team.pk], start, end)
+            labels = [hold.label for hold in hits] + [event.name for event in events]
+            if labels:
+                found.append(f"{team.name} is already busy at this time ({', '.join(labels)}).")
     home, away = picks["home"], picks["away"]
     pair = frozenset(t.pk for t in (home, away) if t is not None)
     rematch = match.stage_round_id is not None and len(pair) == 2 and pair != current
