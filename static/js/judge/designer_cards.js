@@ -4,9 +4,7 @@
 (function () {
   "use strict";
   var D = (window.RCJDesigner = window.RCJDesigner || {});
-  var PILL = { must: ["danger", "Must fix"], todo: ["warn", "To do"], note: ["mute", "Note"] };
-
-  var esc = window.RCJJudge.util.esc;
+  var esc = window.RCJJudge.util.esc, BU = D.BlocksUI;
 
   // A card the organizer opened or closed stays that way; until then it is open when it has work in it.
   var chosen = {};
@@ -22,9 +20,9 @@
     if (S.problem) list.unshift({ level: "must", text: S.problem, sel: null });
     var counts = { must: 0, todo: 0, note: 0 };
     list.forEach(function (c) { counts[c.level] += 1; });
-    var pills = (S.mode === "library" ? ["must"] : ["must", "todo", "note"]).map(function (l) { return '<span class="pill ' + PILL[l][0] + '">' + counts[l] + " " + PILL[l][1] + "</span>"; }).join("");
+    var pills = (S.mode === "library" ? ["must"] : ["must", "todo", "note"]).map(function (l) { return BU.pill(counts[l] + " " + BU.LEVEL[l][1], BU.LEVEL[l][0]); }).join("");
     var rows = list.map(function (c) {
-      var pill = '<span class="pill ' + PILL[c.level][0] + '">' + PILL[c.level][1] + "</span>";
+      var pill = BU.levelPill(c.level);
       return c.sel
         ? '<button type="button" class="jd-check' + (isSel(S.sel, c.sel) ? " is-selected" : "") + '" data-sel="' + esc(c.sel) + '">' + pill + "<span>" + esc(c.text) + "</span></button>"
         : '<div class="jd-check">' + pill + "<span>" + esc(c.text) + "</span></div>";

@@ -42,7 +42,6 @@ button.page-tab.active { background: var(--surface); }
 .jd-pchip .jd-src { font-size: 11px; color: var(--mute); font-weight: 400; }
 .jd-pghost { position: fixed; z-index: 1000; pointer-events: none; box-shadow: 0 6px 18px rgb(44 26 16 / 25%); }
 .jd-pvbox { position: relative; min-width: 0; }
-.jd-tpl { margin-left: auto; }
 .jd-preview { min-width: 0; }
 /* The preview card is the renderer's .rj-stage: exactly the device frame it shows (at Fit or 100%) plus 4 px of padding.
    designer_grid.js sets --jd-w and --jd-h (the frame scaled by the renderer's --z, plus the padding); the frame sits

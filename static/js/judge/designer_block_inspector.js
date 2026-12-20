@@ -64,7 +64,7 @@
 
   function block(ctx, b) {
     var cid = O.controlOf(ctx, b), g = O.groupOf(ctx.doc, b.id), id = esc(b.id), out, entries = ctx.data.entries[b.kind] || [], limits;
-    var F = D.Flow, uses = F.usesOfBlock(ctx.doc, b.id), grp = O.groupOf(ctx.doc, b.id);
+    var F = D.Flow, uses = F.usesOfBlock(ctx.doc, b.id);
     var kinds = U.KIND_ORDER.filter(function (k) { return k === b.kind || O.fits(ctx.data, k, b.link); });
     var linkValue = !b.link ? "" : b.link.control ? "none" : O.linkKey(b.link);
     out = "";
@@ -93,7 +93,7 @@
     out += "<h4>Where it is used</h4><div class=\"jd-field\"><div class=\"jd-hint\">On screen</div>" + whereChips(O.whereRef(ctx.doc, b.id))
       + (g ? '<div class="jd-hint">Part of the group <b>' + esc(g.label) + "</b>, " + esc(F.REPEAT_WORDS[F.repeatOf(ctx.doc, g.id)].toLowerCase()) + ". The group's tile draws it.</div>" : "");
     out += '<div class="jd-hint">' + (uses ? "Used by " + uses + " node" + (uses === 1 ? "" : "s") + " in flows. " : "Not used in a flow. ")
-      + (grp ? '<button type="button" class="btn btn-link btn-sm p-0" data-act="open-flow" data-id="' + esc(grp.id) + '">Open the group\'s flow →</button>' : "") + "</div>";
+      + (g ? '<button type="button" class="btn btn-link btn-sm p-0" data-act="open-flow" data-id="' + esc(g.id) + '">Open the group\'s flow →</button>' : "") + "</div>";
     out += '</div><div class="jd-actions"><button type="button" class="btn btn-sm btn-outline-danger" data-act="del-block" data-id="' + id + '">Delete block</button></div>'
       + '<p class="jd-hint">' + (b.origin || ctx.api.library() ? "" : "The template keeps it: this changes this stage's copy only. ") + "Deleting it also removes it from its group and from every page.</p>";
     return out;
@@ -157,7 +157,7 @@
   }
 
   D.BlockInspector = {
-    srcTag: srcTag, whereChips: whereChips, linkWords: linkWords, repeatCell: repeatCell,
+    srcTag: srcTag, linkWords: linkWords,
     block: block, group: groupInspector, newBlock: newBlock, newGroup: newGroup,
   };
 })();

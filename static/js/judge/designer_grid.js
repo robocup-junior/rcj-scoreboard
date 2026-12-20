@@ -91,7 +91,7 @@
     }
 
     function chip(ref) {
-      var g = ref[0] === "g", x = item(ref), here = placedHere(ref), warn = !g && x.kind !== "text" && x.kind !== "button" && !x.link && !api.library();
+      var g = ref[0] === "g", x = item(ref), here = placedHere(ref), warn = !g && D.BlocksUI.unlinked(x, api.library());
       var from = x.origin === "stage" ? "Added in this stage" : "From template";
       return '<button type="button" class="btn btn-sm ' + (g ? "btn-outline-primary" : "btn-outline-secondary") + ' jd-pchip' + (g ? " grp" : "") + (here ? " is-placed" : "") + '" data-pal="' + esc(ref) + '" aria-label="' + esc(nameOf(ref)) + (g ? ", group" : "")
         + (here ? ", on this arrangement already" : ", place it") + '" title="' + (here ? "On this arrangement already" : "Drag onto the grid, or press Enter to place it") + " · " + from + '">'
@@ -231,7 +231,7 @@
     function place(t) { return "left:" + t.x + "px;top:" + t.y + "px;width:" + t.w + "px;height:" + t.h + "px"; }
 
     function otHtml(t) {
-      var lock = t.ref[0] === "f", name = tileName(t.ref), b = t.ref[0] === "b" ? item(t.ref) : null, warn = b && b.kind !== "text" && b.kind !== "button" && !b.link && !api.library();
+      var lock = t.ref[0] === "f", name = tileName(t.ref), b = t.ref[0] === "b" ? item(t.ref) : null, warn = b && D.BlocksUI.unlinked(b, api.library());
       return '<div class="jd-ot' + (lock ? " lock" : "") + (warn ? " warn" : "") + '" data-ref="' + esc(t.ref) + '" style="' + place(t) + '" tabindex="0" role="group" aria-label="'
         + esc(name) + (lock ? ", locked" : "") + ", " + t.x + " px from the left, " + t.y + " px from the top, " + t.w + " by " + t.h + ' px. Arrows move, Shift and arrows resize.">'
         + '<span class="jd-ttag">' + (lock ? "🔒 " : "") + esc(name) + (warn ? " · Not linked" : "") + "</span>"

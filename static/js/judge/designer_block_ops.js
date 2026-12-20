@@ -8,9 +8,7 @@
   var D = (window.RCJDesigner = window.RCJDesigner || {});
 
   function clone(x) { return JSON.parse(JSON.stringify(x)); }
-  function block(doc, id) { return doc.blocks.filter(function (b) { return b.id === id; })[0] || null; }
-  function group(doc, id) { return doc.groups.filter(function (g) { return g.id === id; })[0] || null; }
-  function groupOf(doc, bid) { return doc.groups.filter(function (g) { return g.members.indexOf(bid) >= 0; })[0] || null; }
+  var block = D.Flow.block, group = D.Flow.group, groupOf = D.Flow.groupOf;
 
   // The same string as the server's `link_key`: a link to an element type is that type alone.
   function linkKey(link) {

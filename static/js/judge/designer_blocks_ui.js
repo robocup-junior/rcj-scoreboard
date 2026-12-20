@@ -15,6 +15,11 @@
 
   function pill(text, tone) { return '<span class="pill ' + (tone || "mute") + '">' + esc(text) + "</span>"; }
 
+  function levelPill(level) { return pill(LEVEL[level][1], LEVEL[level][0]); }
+
+  // A block that fills nothing and is no plain text or button: the To do "Not linked" (a library template has no links to make).
+  function unlinked(b, library) { return b.kind !== "text" && b.kind !== "button" && !b.link && !library; }
+
   function option(value, label, selected, disabled) {
     return '<option value="' + esc(value) + '"' + (selected ? " selected" : "") + (disabled ? " disabled" : "") + ">" + esc(label) + "</option>";
   }
@@ -52,7 +57,7 @@
   // Rows of Must fix / To do / Note; a row with a `sel` is a button that selects what it names.
   function checks(list, empty) {
     return (list.map(function (c) {
-      var p = '<span class="pill ' + LEVEL[c.level][0] + '">' + LEVEL[c.level][1] + "</span>";
+      var p = levelPill(c.level);
       return c.sel
         ? '<button type="button" class="jd-check" data-chk="' + esc(c.sel) + '">' + p + "<span>" + esc(c.text) + "</span></button>"
         : '<div class="jd-check">' + p + "<span>" + esc(c.text) + "</span></div>";
@@ -67,7 +72,7 @@
 
   D.BlocksUI = {
     PAGE: PAGE, DEVICE: DEVICE, KIND: KIND, KIND_ORDER: KIND_ORDER, LABEL_MAX: LABEL_MAX,
-    esc: esc, pill: pill, option: option, group: group, field: field, problem: problem,
+    esc: esc, pill: pill, levelPill: levelPill, LEVEL: LEVEL, unlinked: unlinked, option: option, group: group, field: field, problem: problem,
     paint: paint, checks: checks, selOf: selOf,
   };
 })();

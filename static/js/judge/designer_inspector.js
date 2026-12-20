@@ -25,7 +25,7 @@
     if (ctx.kind === "f") pills = pill("Locked tile", "mute");
     else if (ctx.kind === "g") pills = pill("Group") + (ctx.library ? "" : source(ctx.item, ctx.template));
     else pills = pill(KIND[ctx.item.kind] || ctx.item.kind) + (ctx.library ? "" : source(ctx.item, ctx.template));
-    if (ctx.kind === "b" && ctx.item.kind !== "text" && ctx.item.kind !== "button" && !ctx.item.link && !ctx.library) pills += pill("To do · Not linked", "warn");
+    if (ctx.kind === "b" && D.BlocksUI.unlinked(ctx.item, ctx.library)) pills += pill("To do · Not linked", "warn");
     out = '<h3 class="jd-h">' + esc(ctx.name) + '</h3><div class="jd-pills">' + pills + "</div>";
     if (ctx.locked) {
       out += "<p>" + esc(ctx.why) + '</p><p class="jd-hint">Locked: it cannot be removed. It can be moved and resized within the limits below.</p>';

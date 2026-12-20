@@ -37,7 +37,7 @@
     function blocksCard(c) {
       var rows = (form && form.t === "block" ? row("new-block", true, head("new-block", true, "New block", []), I.newBlock(c, form)) : "")
         + c.doc.blocks.map(function (b) {
-          var key = "blk:" + b.id, open = isSel("blk", b.id), g = O.groupOf(c.doc, b.id), todo = b.kind !== "text" && b.kind !== "button" && !b.link && !api.library();
+          var key = "blk:" + b.id, open = isSel("blk", b.id), g = O.groupOf(c.doc, b.id), todo = U.unlinked(b, api.library());
           return row(key, open, head(key, open, b.label || "Untitled block", [part(esc(U.KIND[b.kind]) + (O.controlOf(c, b) ? " " + U.pill("Question", "accent") : "")),
             api.library() ? "" : part(I.linkWords(c, b)), g ? part("in " + esc(g.label)) : "", api.library() ? "" : part(I.srcTag(c, b)), todo ? part(U.pill("To do", "warn")) : ""]), I.block(c, b));
         }).join("");
