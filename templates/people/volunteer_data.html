@@ -30,7 +30,7 @@
       {% endcard %}
       <div class="d-flex gap-2 mb-4 form-actions">
         <button type="submit" class="btn btn-primary">Save</button>
-        {% if can_open_checklist %}<a class="btn btn-outline-secondary" href="{% url 'tournament:volunteer_checklist' slug=tournament.slug %}">Your checklist</a>{% endif %}
+        {% if sees_tournament %}<a class="btn btn-outline-secondary" href="{% url 'tournament:volunteer_checklist' slug=tournament.slug %}">Your checklist</a>{% endif %}
       </div>
     </form>
     {% card title="What is recorded" id="recorded" %}

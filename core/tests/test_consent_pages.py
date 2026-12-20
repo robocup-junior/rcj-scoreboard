@@ -159,10 +159,14 @@ def test_a_rejected_applicant_of_a_private_tournament_can_withdraw_a_box(
     set_archived(tournament, archived)
     page = _data(client, tournament)
     assert page.status_code == 200
-    # The page links only what the person may open: the way to ask stays, the checklist goes.
-    assert not page.context["can_open_checklist"]
-    assert client.get(_url("volunteer_checklist", tournament)).status_code == 404
-    assert client.get(_url("volunteer_ask", tournament)).status_code == 200
+    # Both pages link only what the person may open: the way to ask stays, the checklist and
+    # the contact form (404 for them) go.
+    closed = [_url("volunteer_checklist", tournament), _url("contact", tournament)]
+    assert [client.get(link).status_code for link in closed] == [404, 404]
+    ask = client.get(_url("volunteer_ask", tournament))
+    assert ask.status_code == 200
+    for html in (page.content.decode(), ask.content.decode()):
+        assert not any(f'href="{link}"' in html for link in closed)
 
     _save(client, tournament)
     person.refresh_from_db()

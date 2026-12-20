@@ -10,7 +10,6 @@ from core.forms.consent import ConsentForm
 from core.mixins import OwnRecordVisibleMixin
 from core.people.consent import consent_record, record_answers
 from core.people.retract import retraction_refusal
-from core.scopes import tournaments_visible_to
 
 
 class VolunteerDataView(OwnRecordVisibleMixin, TemplateView):
@@ -44,9 +43,6 @@ class VolunteerDataView(OwnRecordVisibleMixin, TemplateView):
         ctx.update(
             form=form,
             consent=consent_record(person),
-            can_open_checklist=tournaments_visible_to(self.request.user)
-            .filter(pk=tournament.pk)
-            .exists(),
             can_retract=not tournament.is_archived
             and person.retraction_requested_at is None
             and retraction_refusal(person) is None,
