@@ -186,6 +186,31 @@ class _TeamMixin(CapabilityRequiredMixin):
         """What the league's checklists ask to be photographed."""
         return league_plan(self.league)
 
+    @cached_property
+    def point_list(self):
+        return points_for(self.league)
+
+    @cached_property
+    def standing_points(self):
+        """The league's points that are not "before each": a generic inspection is recorded at
+        one of them. Without any an inspection is only counted for an occasion."""
+        return [p for p in self.point_list if p.moment != InspectionPoint.Moment.BEFORE_EACH]
+
+    def recording_point(self, key, raw=None):
+        """The point an inspection is recorded at: for an occasion (``key``) the league's
+        "before each" point; else the standing point named by ``raw`` (its id), or the only one
+        the league has. ``None`` when ``raw`` names no standing point or none was chosen among
+        several."""
+        if key:
+            return next(
+                (p for p in self.point_list if p.moment == InspectionPoint.Moment.BEFORE_EACH),
+                None,
+            )
+        if raw:
+            pk = parse_pk(raw)
+            return next((p for p in self.standing_points if p.pk == pk), None)
+        return self.standing_points[0] if len(self.standing_points) == 1 else None
+
     def posted_robot(self) -> Robot:
         """The robot a POST is about: ``robot`` in the form, else in the URL."""
         return self.robot_for(self.request.POST.get("robot") or self.request.GET.get("robot"))
@@ -272,36 +297,11 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
         ]
 
     @cached_property
-    def point_list(self):
-        return points_for(self.league)
-
-    @cached_property
     def next_occasion(self):
         hooks = hooks_for(self.league.league_type)
         if hooks is None:
             return None
         return hooks.next_occasion(self.team, timezone.now())
-
-    @cached_property
-    def standing_points(self):
-        """The league's points that are not "before each": a generic inspection is recorded at
-        one of them. Without any an inspection is only counted for an occasion."""
-        return [p for p in self.point_list if p.moment != InspectionPoint.Moment.BEFORE_EACH]
-
-    def recording_point(self, key, raw=None):
-        """The point an inspection is recorded at: for an occasion (``key``) the league's
-        "before each" point; else the standing point named by ``raw`` (its id), or the only one
-        the league has. ``None`` when ``raw`` names no standing point or none was chosen among
-        several."""
-        if key:
-            return next(
-                (p for p in self.point_list if p.moment == InspectionPoint.Moment.BEFORE_EACH),
-                None,
-            )
-        if raw:
-            pk = parse_pk(raw)
-            return next((p for p in self.standing_points if p.pk == pk), None)
-        return self.standing_points[0] if len(self.standing_points) == 1 else None
 
     def point_missing(self, robot):
         """No point chosen for a standing inspection: a league with only "before each" points
@@ -660,13 +660,16 @@ class PhotoUploadView(_TeamMixin, View):
             is_other = photo.slot == Photo.SLOT_OTHER
             if not is_other and photo.slot not in asked and photo.slot not in self.plan.keys:
                 return self.fail("that photo is not asked for on this team's checklists.", robot)
+            # The label the page showed: a point's or occasion's form lists its point's
+            # checklist, and two checklists may label one key differently.
+            form_point = (
+                self.recording_point(occasion, request.POST.get("point"))
+                if recorded is None and (occasion or point is not None)
+                else None
+            )
+            shown = form_point.checklist.photo_slots if form_point else asked_plan.slots
             slot_label = next(
-                (
-                    s["label"]
-                    for s in (*asked_plan.slots, *self.plan.slots)
-                    if s["key"] == photo.slot
-                ),
-                "",
+                (s["label"] for s in (*shown, *self.plan.slots) if s["key"] == photo.slot), ""
             )
             photo.robot = robot
             photo.inspection = recorded if is_other or photo.slot in asked else None

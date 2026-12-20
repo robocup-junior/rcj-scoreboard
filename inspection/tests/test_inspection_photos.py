@@ -17,6 +17,8 @@ from inspection.models import ChecklistTemplate, Photo
 from inspection.photos import ROBOT_PHOTO_THUMB_EDGE
 from inspection.service import tournament_today
 from inspection.tests.factories import (
+    ChecklistTemplateFactory,
+    InspectionPointFactory,
     PhotoFactory,
     RobotFactory,
     gps_jpeg,
@@ -142,6 +144,23 @@ class TestUploadAndServe:
         assert (body["message"], body["number"]) == (message, number)
         page = _post(inspector_client, team, robot=robot, follow=True, **extra)
         assert message.replace(" 2 ", " 3 ") in page.content.decode()
+
+    def test_a_points_form_names_the_slot_as_its_checklist_does(self, inspector_client, team):
+        """Two checklists may label one slot key differently: the message uses the label of
+        the checklist whose form the photo came from."""
+        _ask_slots(team)  # the league's first point: "front" is "Front"
+        wiring = ChecklistTemplateFactory(
+            tournament=team.league.tournament,
+            sport=team.league.league_type,
+            photo_slots=[{"key": "front", "label": "Wiring", "required": False}],
+        )
+        point = InspectionPointFactory(league=team.league, checklist=wiring, name="Repairs")
+        body = inspector_client.post(
+            _url(team, "photo_upload"),
+            {"image": png(), "robot": 1, "slot": "front", "point": point.pk},
+            headers={"X-Requested-With": "fetch"},
+        ).json()
+        assert body["message"] == "Wiring photo saved."
 
     # clause: IN-108
     def test_every_robot_photo_shows_its_number(self, inspector_client, team):
