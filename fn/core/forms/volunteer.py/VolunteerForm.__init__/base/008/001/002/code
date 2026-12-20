@@ -1,0 +1,5 @@
+                self.fields["assigned_roles"].initial = defaults
+                self.fields["link_account"].initial = True
+                self.fields[
+                    "assigned_roles"
+                ].help_text += " Pre-ticked: this tournament's default roles (tournament settings)."

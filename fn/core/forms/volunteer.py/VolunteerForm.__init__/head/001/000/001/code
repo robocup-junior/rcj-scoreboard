@@ -1,0 +1,3 @@
+        self.leagues = list(tournament.leagues.all())
+        # Evaluated once: the form reads each option's role by its token.
+        self.options = editable_options(tournament, self.sport, organizer=self.organizer)

@@ -1,0 +1,9 @@
+        #: The match ids the unassign question named, comma-separated: posted back with the
+        #: answer, so a match assigned after the question asks again.
+        self.unassign_shown = self.data.get("unassign_shown", "") if self.is_bound else ""
+        self.unassigned: list = []
+        # An organizer (or no actor: scripts, tests) sets everything. Anyone else (a sport's
+        # committee adding a person) offers only the roles it may give, never sees the notes,
+        # and adds the person to its ``sport``.
+        self.organizer = actor is None or may_edit_roles(actor, tournament)
+        self.sport = "" if self.organizer else sport

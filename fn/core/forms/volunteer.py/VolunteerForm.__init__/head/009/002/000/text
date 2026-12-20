@@ -1,0 +1,1 @@
+external_id initial = next_external_id(tournament)

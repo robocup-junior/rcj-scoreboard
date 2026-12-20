@@ -1,0 +1,1 @@
+shown_roles = sorted(held & guarded)

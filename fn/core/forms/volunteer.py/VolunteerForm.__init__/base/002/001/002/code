@@ -1,0 +1,1 @@
+                self.fields[name].choices = [("", "Not given"), *choices[1:]]

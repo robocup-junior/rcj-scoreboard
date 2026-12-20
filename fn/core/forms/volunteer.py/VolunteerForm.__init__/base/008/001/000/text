@@ -1,0 +1,1 @@
+defaults = default_keys_given_by(tournament, actor)

@@ -1,0 +1,3 @@
+            # The tournament's default roles come pre-ticked (#413), with the login account
+            # they need; the host sees them and can untick any.
+            defaults = default_keys_given_by(tournament, actor)

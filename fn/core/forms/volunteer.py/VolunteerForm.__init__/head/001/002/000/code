@@ -1,0 +1,7 @@
+        self._scope = None if self.organizer else {option.token for option in self.options}
+        # A committee that could not give every role the person holds may not move their account.
+        self.account_locked = bool(
+            not self.organizer
+            and self.instance.pk is not None
+            and not may_move_account(actor, self.instance)
+        )

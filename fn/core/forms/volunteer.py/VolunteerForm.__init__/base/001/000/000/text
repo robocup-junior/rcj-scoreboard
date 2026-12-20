@@ -1,0 +1,1 @@
+organizer = !actor or may_edit_roles(actor)

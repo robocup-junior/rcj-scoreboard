@@ -1,0 +1,463 @@
+{
+  "version": "upper-v1",
+  "prompts": "d1287f21bd39",
+  "pr": [
+    {
+      "src": "PR title",
+      "text": "chore(people): split the access matrix declarations; hide the T-shirt size on the staff form"
+    }
+  ],
+  "intro": "The PR splits the access matrix declarations into a package, fails imports on routes in two deciding tables, and hides the T-shirt size field.",
+  "sources": [
+    {
+      "id": "S1",
+      "name": "PR title",
+      "text": "chore(people): split the access matrix declarations; hide the T-shirt size on the staff form"
+    },
+    {
+      "id": "S2",
+      "name": "PR description",
+      "text": "## Summary\n\nThis PR targets `feat/692-volunteer-consent`, not `main`. It is one branch in a stack of volunteer PRs, where each PR is based on an earlier one. It does three things:\n\n1. It splits the access matrix declarations, a test file of 952 lines, into one module per area of the app, so each later PR can add its routes in its own module.\n2. It fixes the bug reported in #718: the staff form for editing a person showed the T-shirt size even when the tournament gives no T-shirts.\n3. It copies changes to AGENTS.md (the instructions for coding agents in this repository) from an earlier version of #730.\n\nIt changes no route's access rule and adds no migration.\n\nThree open draft PRs build on this branch:\n\n- #722 (on-site check-in, vouchers and dietary requirements) is based on this branch and adds its routes in a new module, `onsite.py`.\n- #724 (support for volunteers registering through Cvent) is based on #722 and adds `registration.py`.\n- #723 (volunteer to-do items for volunteer managers) is based on this branch and adds no module to the declarations.\n\nThe branch has four commits:\n\n| Commit | What it does |\n|---|---|\n| 410f75153 | splits the declarations, hides the T-shirt size |\n| 170fa7465 | adds the check for a route in two deciding tables |\n| 74edbce70 | merges the base branch, which had gained newer commits |\n| a968d797f | copies the AGENTS.md changes from #730 |\n\n### Access matrix package\n\n`core/tests/test_access_matrix.py` walks every URL of the app and checks which callers get in. It reads the expected result for each route from tables of route names, such as `CAPABILITIES` (routes gated by a capability), `PUBLIC` and `EXCEPTIONS`. Those tables were all in `core/tests/access_matrix_declarations.py`, which had 952 lines. The repository allows at most 1,000 lines per file (`scripts/check_file_size.py`), and #722 and #724 add more routes. The file is now a package:\n\n```diff\n core/tests/\n-├── access_matrix_declarations.py   # 952 lines, every table\n+├── access_matrix_declarations/\n+│   ├── __init__.py     # finds the parts, joins each table, checks for duplicates\n+│   ├── vocabulary.py   # shared types and constants: Outcome, CapabilityRule, Rule, G_* gates\n+│   ├── general.py      # the old file without the people and volunteer routes\n+│   └── people.py       # People pages, roles, applications, join links, enquiries, volunteer's own pages\n ├── access_matrix_helpers.py\n └── test_access_matrix.py\n```\n\nEvery module in the package except `vocabulary.py` is a part. Here `general.py` and `people.py` are the parts. A part declares its routes in tables with the same names as before. `__init__.py` finds the parts with `pkgutil`, so a new part needs no import added anywhere, and it joins each table across the parts. For example, `people.py` declares `\"onstage:people\": CapabilityRule(Cap.VOLUNTEERS_MANAGE, ONSTAGE)` in its own `CAPABILITIES`. The package's `CAPABILITIES` holds that entry and the entries of `general.py`, 304 in total.\n\nImporting the package now raises an error in two cases:\n\n- Two parts name the same route in the same table (`_joined` in `__init__.py`).\n- A route is in two of the tables that decide who gets in: `TOKEN`, `PORTAL`, `EXCEPTIONS`, `PUBLIC`, `MEMBERS` and `CAPABILITIES` (`_decided_once` in `__init__.py`). `route_class` in `access_matrix_helpers.py` reads these six tables in that order and uses the first one that names the route. Before this PR, a second entry for the same route in a later table was never checked. The other tables, such as `QUERIES`, `SOCCER_ONLY` and `OBJECT_SPORT_404`, only adjust the expected result, so a route may appear in one of them and in a deciding table.\n\nThe import path stays `core.tests.access_matrix_declarations`, so the code that imports from it does not change. The error message for a route that no table names (in `access_matrix_helpers.py`), the docstring of `test_access_matrix.py` and AGENTS.md now name the package i"
+    },
+    {
+      "id": "S3",
+      "name": "commit a272848",
+      "text": "fix(people): keep the stored T-shirt size when the form omits it"
+    },
+    {
+      "id": "S4",
+      "name": "commit a968d79",
+      "text": "docs(agents): migration rules and the writing pass for agents (from #730)"
+    },
+    {
+      "id": "S5",
+      "name": "commit 170fa74",
+      "text": "test(access): fail the import when a route sits in two deciding tables\n\nroute_class reads TOKEN, PORTAL, EXCEPTIONS, PUBLIC, MEMBERS and CAPABILITIES in order, so a route in two of them followed the first and the other entry went unchecked. The package now refuses such a route at import; the modifier tables may still combine with any of them.\n\nsee #718"
+    },
+    {
+      "id": "S6",
+      "name": "commit 410f751",
+      "text": "chore(people): split the access matrix declarations; hide the T-shirt size on the staff form\n\n- The access matrix declarations become a package: vocabulary.py holds the\n  shared rule types and gates, general.py and people.py are parts, and the\n  package joins each table across every part it finds, so a new area adds a\n  module and edits no shared list. The tables are unchanged.\n- The staff Person form drops tshirt_size when the tournament gives no\n  T-shirts, and the template no longer renders it.\n\nCloses #718"
+    },
+    {
+      "id": "S7",
+      "name": "comment added in VolunteerForm.__init__",
+      "text": "A page opened before T-shirts were enabled posts no size. Only an explicit\n\"Not given\" (an empty value) should clear the stored size.",
+      "fn": "core/forms/volunteer.py\u0000VolunteerForm.__init__"
+    }
+  ],
+  "fns": [
+    {
+      "id": "F1",
+      "file": "core/forms/volunteer.py",
+      "fn": "VolunteerForm.__init__"
+    }
+  ],
+  "misses": [
+    "no citation: \"A new area adds a module and edits no shared list.\" — end it with the level-1 entries, diff lines or sources it rests on",
+    "no citation: \"In short: the PR splits the access matrix declarations into a package \" — end it with the level-1 entries, diff lines or sources it rests on",
+    "no citation: \"each part declares its own tables under the same names, and the packag\" — end it with the level-1 entries, diff lines or sources it rests on",
+    "no citation: \"one file held every table, and all the routes lived in it.\" — end it with the level-1 entries, diff lines or sources it rests on"
+  ],
+  "kind": "summary",
+  "summary": {
+    "intro": {
+      "kind": "text",
+      "text": "The PR splits the access matrix declarations into a package, fails imports on routes in two deciding tables, and hides the T-shirt size field.",
+      "cites": [
+        {
+          "source": "S2"
+        },
+        {
+          "fn": "F1",
+          "entry": 3
+        }
+      ]
+    },
+    "sections": [
+      {
+        "kind": "theme",
+        "heading": "The access matrix declarations are now a package",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The file `core/tests/access_matrix_declarations.py` becomes the package `core/tests/access_matrix_declarations/`. It holds `vocabulary.py`, `general.py`, `people.py` and an `__init__.py`.",
+            "cites": [
+              {
+                "path": "core/tests/access_matrix_declarations/__init__.py",
+                "start": 1,
+                "end": 115
+              },
+              {
+                "path": "core/tests/access_matrix_declarations/vocabulary.py",
+                "start": 1,
+                "end": 70
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`vocabulary.py` takes over the shared types and constants: `Outcome`, `CapabilityRule`, `Rule`, the `holds` helper (formerly `_holds`) and the `G_*` gates. It declares no route.",
+            "cites": [
+              {
+                "path": "core/tests/access_matrix_declarations/vocabulary.py",
+                "start": 1,
+                "end": 70
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`general.py` is the old file minus the people and volunteer routes. `people.py` receives those routes: People pages, roles, applications, join links, enquiries and the volunteer's own pages.",
+            "cites": [
+              {
+                "path": "core/tests/access_matrix_declarations/general.py",
+                "start": 1,
+                "end": 776
+              },
+              {
+                "path": "core/tests/access_matrix_declarations/people.py",
+                "start": 1,
+                "end": 202
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "A part is any module in the package other than `vocabulary`. `__init__.py` finds the parts with `pkgutil` and `importlib`, then joins each table across them with `_joined`. The package re-exports the names that the matrix and its helpers import, so the import path does not change.",
+            "cites": [
+              {
+                "path": "core/tests/access_matrix_declarations/__init__.py",
+                "start": 30,
+                "end": 60
+              },
+              {
+                "path": "core/tests/access_matrix_declarations/__init__.py",
+                "start": 15,
+                "end": 34
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "one file held every table, and all the routes lived in it.",
+            "cites": [
+              {
+                "source": "S2"
+              },
+              {
+                "path": "core/tests/access_matrix_declarations/general.py",
+                "start": 1,
+                "end": 776
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "each part declares its own tables under the same names, and the package joins them. A new area adds a module and edits no shared list.",
+            "cites": [
+              {
+                "source": "S6"
+              },
+              {
+                "path": "core/tests/access_matrix_declarations/__init__.py",
+                "start": 1,
+                "end": 60
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The authors give this reason: \"so each later PR can add its routes in its own module\".",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The package also takes over `_global_kind`. The two join-code entries of `GLOBAL` moved to `people.py`.",
+            "cites": [
+              {
+                "path": "core/tests/access_matrix_declarations/__init__.py",
+                "start": 104,
+                "end": 115
+              },
+              {
+                "path": "core/tests/access_matrix_declarations/people.py",
+                "start": 196,
+                "end": 202
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "A route in two deciding tables now fails the import",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "`route_class` reads `TOKEN`, `PORTAL`, `EXCEPTIONS`, `PUBLIC`, `MEMBERS` and `CAPABILITIES` in that order and uses the first table that names the route.",
+            "cites": [
+              {
+                "source": "S5"
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "a second entry for the same route in a later table was never checked.",
+            "cites": [
+              {
+                "source": "S2"
+              },
+              {
+                "source": "S5"
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "`_decided_once` raises a `ValueError` at import when a route is in two of those six tables.",
+            "cites": [
+              {
+                "path": "core/tests/access_matrix_declarations/__init__.py",
+                "start": 83,
+                "end": 102
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`_joined` also raises a `ValueError` when two parts name the same route in the same table.",
+            "cites": [
+              {
+                "path": "core/tests/access_matrix_declarations/__init__.py",
+                "start": 46,
+                "end": 56
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The other tables, such as `QUERIES` and `OBJECT_SPORT_404`, only adjust the expected result. A route may still appear in one of them and in a deciding table.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The T-shirt size is left out of the form when it does not apply",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "`VolunteerForm.__init__` now deletes the `tshirt_size` field in two cases. The first is when `tournament.tshirts_enabled` is false. The second is when the form is bound and its prefixed `tshirt_size` key is absent from the posted data.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "the field was always on the form, and the template always rendered it.",
+            "cites": [
+              {
+                "path": "core/forms/volunteer.py",
+                "start": 443,
+                "end": 452
+              },
+              {
+                "path": "templates/people/form.html",
+                "start": 137,
+                "end": 139
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "a tournament without T-shirts neither asks for the size nor changes the stored one, and the template renders the field only if it is in `form.fields`.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 3
+              },
+              {
+                "path": "templates/people/form.html",
+                "start": 137,
+                "end": 139
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The authors explain the second case with: \"A page opened before T-shirts were enabled posts no size.\" An explicit empty value, the \"Not given\" choice, still clears the stored size.",
+            "cites": [
+              {
+                "source": "S7"
+              },
+              {
+                "source": "S7"
+              },
+              {
+                "path": "core/tests/test_person_updates.py",
+                "start": 201,
+                "end": 220
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "review",
+        "heading": "Review points",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "Check that the table contents are identical after the split. The commit message says \"The tables are unchanged\", but `people.py` replaces one shared `Rule` for four volunteer routes with separate `volunteer_retract`, `volunteer_data` and checklist/ask rules, each with new `why` text.",
+            "cites": [
+              {
+                "source": "S6"
+              },
+              {
+                "path": "core/tests/access_matrix_declarations/people.py",
+                "start": 176,
+                "end": 196
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`ANY_OF_CAPS` is now declared in both `general.py` and `people.py`. Check that the joined `frozenset` still holds `inspection:hub`, `tournament:person_edit` and `tournament:role_edit`.",
+            "cites": [
+              {
+                "path": "core/tests/access_matrix_declarations/general.py",
+                "start": 509,
+                "end": 512
+              },
+              {
+                "path": "core/tests/access_matrix_declarations/people.py",
+                "start": 68,
+                "end": 70
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`_PARTS` imports every module that `pkgutil.iter_modules` finds, except `vocabulary`. Check that a helper module added later would be treated as a part.",
+            "cites": [
+              {
+                "path": "core/tests/access_matrix_declarations/__init__.py",
+                "start": 37,
+                "end": 41
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The condition that deletes `tshirt_size` runs before the later field setup in `__init__`. Check that nothing after it reads `self.fields[\"tshirt_size\"]` and fails when the field is gone.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check that the two new T-shirt tests cover both cases: a posted size ignored when T-shirts are off, and an explicit empty value clearing the size after T-shirts are enabled.",
+            "cites": [
+              {
+                "path": "core/tests/test_volunteer_forms.py",
+                "start": 101,
+                "end": 111
+              },
+              {
+                "path": "core/tests/test_person_updates.py",
+                "start": 201,
+                "end": 220
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "other",
+        "heading": "Other changes",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "The error message for an unclassified route and the docstring of `test_access_matrix.py` now name the package instead of the old file.",
+            "cites": [
+              {
+                "path": "core/tests/access_matrix_helpers.py",
+                "start": 743,
+                "end": 747
+              },
+              {
+                "path": "core/tests/test_access_matrix.py",
+                "start": 12,
+                "end": 16
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`AGENTS.md` now points to the area's part in `core/tests/access_matrix_declarations/`, or a new part module.",
+            "cites": [
+              {
+                "path": "AGENTS.md",
+                "start": 48,
+                "end": 50
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "A commit message says the commit also copies migration rules and a writing pass for agents from #730.",
+            "cites": [
+              {
+                "source": "S4"
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The new test `test_without_tshirts_the_form_neither_asks_nor_changes_the_size` is in `core/tests/test_volunteer_forms.py`.",
+            "cites": [
+              {
+                "path": "core/tests/test_volunteer_forms.py",
+                "start": 101,
+                "end": 111
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The new test `test_enabling_tshirts_while_the_page_is_open_keeps_the_size_until_cleared` is in `core/tests/test_person_updates.py`.",
+            "cites": [
+              {
+                "path": "core/tests/test_person_updates.py",
+                "start": 201,
+                "end": 220
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "stats": {
+    "calls": 2,
+    "cached": 0,
+    "frozen": 0,
+    "cost": 0.25981200000000004
+  }
+}

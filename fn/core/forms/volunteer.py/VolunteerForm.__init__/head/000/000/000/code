@@ -1,0 +1,8 @@
+        super().__init__(*args, tournament=tournament, **kwargs)
+        self.actor = actor
+        #: Whether ``actor`` may take hours from a referee's assigned matches (Soccer
+        #: ``referees.manage``), as the referee calendar and the referee import allow.
+        self.referee_hours = referee_hours
+        #: The matches a referee manager chose to unassign the referee from (hours closed
+        #: under them), filled by ``clean()``.
+        self.unassign_match_ids: list[int] = []

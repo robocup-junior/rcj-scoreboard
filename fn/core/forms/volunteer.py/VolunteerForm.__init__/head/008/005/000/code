@@ -1,0 +1,3 @@
+            # How many of each document they can review: of their reviewer roles' and wishes'
+            # leagues (a committee: its sport's), with what they entered (Ruling AX).
+            self.add_review_fields(person_documents(volunteer, self.sport), offer_counts(volunteer))

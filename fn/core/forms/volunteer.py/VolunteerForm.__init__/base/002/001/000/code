@@ -1,0 +1,2 @@
+            # An empty single pick names its none row, never Django's "---------".
+            choices = list(self.fields[name].choices)

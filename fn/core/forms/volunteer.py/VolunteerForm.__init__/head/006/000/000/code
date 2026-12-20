@@ -1,0 +1,4 @@
+        self._shown = set()
+        self.shown_roles = []
+        self.stale_details = False  # set when a save is refused for stale details
+        self.stale_changes = []

@@ -1,0 +1,1 @@
+del tshirt_size if !tshirts_enabled or add_prefix not in data

@@ -1,0 +1,7 @@
+            # A suggestion, not a reservation: the host may overwrite or clear it, and the
+            # unique constraint still has the last word if two hosts add at once.
+            self.fields["external_id"].initial = next_external_id(tournament)
+            self.fields["external_id"].help_text = (
+                "Suggested: the next free number. Overwrite it with the id from the "
+                "system this person came from, or clear it."
+            )

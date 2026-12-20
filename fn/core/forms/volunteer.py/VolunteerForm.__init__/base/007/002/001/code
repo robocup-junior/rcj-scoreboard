@@ -1,0 +1,1 @@
+                self.shown_roles = sorted(self._shown)

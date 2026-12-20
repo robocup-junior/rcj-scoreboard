@@ -1,0 +1,5 @@
+        # A page opened before T-shirts were enabled posts no size. Only an explicit
+        # "Not given" (an empty value) should clear the stored size.
+        if not tournament.tshirts_enabled or (
+            self.is_bound and self.add_prefix("tshirt_size") not in self.data
+        ):

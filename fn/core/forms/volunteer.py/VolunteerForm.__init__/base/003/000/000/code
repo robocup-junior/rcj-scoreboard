@@ -1,0 +1,4 @@
+        self.fields["experience"].queryset = tournament.volunteer_events.all()
+        self.add_availability_fields(tournament, self.instance)
+        self.add_qualification_fields(tournament, self.instance)
+        self.fields[DAYS_FIELD].label = "Days they can help"

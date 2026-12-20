@@ -1,0 +1,164 @@
+{
+ "engine": "pseudo-v3",
+ "binary": "f7469947b0fc",
+ "model": "sonnet",
+ "prompts": "445b17582110",
+ "rule3": "fn",
+ "base": "16a0ae8e2264e25e9e9b86732e49f5d04b95152f",
+ "head": "ed463954f5b04d8d8d11f31142236a5acb267c0d",
+ "pr": {
+  "host": "github.com",
+  "owner": "robocup-junior",
+  "repo": "rcj-scoreboard",
+  "number": 719,
+  "title": "chore(people): split the access matrix declarations; hide the T-shirt size on the staff form",
+  "body": "## Summary\n\nThis PR targets `feat/692-volunteer-consent`, not `main`. It is one branch in a stack of volunteer PRs, where each PR is based on an earlier one. It does three things:\n\n1. It splits the access matrix declarations, a test file of 952 lines, into one module per area of the app, so each later PR can add its routes in its own module.\n2. It fixes the bug reported in #718: the staff form for editing a person showed the T-shirt size even when the tournament gives no T-shirts.\n3. It copies changes to AGENTS.md (the instructions for coding agents in this repository) from an earlier version of #730.\n\nIt changes no route's access rule and adds no migration.\n\nThree open draft PRs build on this branch:\n\n- #722 (on-site check-in, vouchers and dietary requirements) is based on this branch and adds its routes in a new module, `onsite.py`.\n- #724 (support for volunteers registering through Cvent) is based on #722 and adds `registration.py`.\n- #723 (volunteer to-do items for volunteer managers) is based on this branch and adds no module to the declarations.\n\nThe branch has four commits:\n\n| Commit | What it does |\n|---|---|\n| 410f75153 | splits the declarations, hides the T-shirt size |\n| 170fa7465 | adds the check for a route in two deciding tables |\n| 74edbce70 | merges the base branch, which had gained newer commits |\n| a968d797f | copies the AGENTS.md changes from #730 |\n\n### Access matrix package\n\n`core/tests/test_access_matrix.py` walks every URL of the app and checks which callers get in. It reads the expected result for each route from tables of route names, such as `CAPABILITIES` (routes gated by a capability), `PUBLIC` and `EXCEPTIONS`. Those tables were all in `core/tests/access_matrix_declarations.py`, which had 952 lines. The repository allows at most 1,000 lines per file (`scripts/check_file_size.py`), and #722 and #724 add more routes. The file is now a package:\n\n```diff\n core/tests/\n-├── access_matrix_declarations.py   # 952 lines, every table\n+├── access_matrix_declarations/\n+│   ├── __init__.py     # finds the parts, joins each table, checks for duplicates\n+│   ├── vocabulary.py   # shared types and constants: Outcome, CapabilityRule, Rule, G_* gates\n+│   ├── general.py      # the old file without the people and volunteer routes\n+│   └── people.py       # People pages, roles, applications, join links, enquiries, volunteer's own pages\n ├── access_matrix_helpers.py\n └── test_access_matrix.py\n```\n\nEvery module in the package except `vocabulary.py` is a part. Here `general.py` and `people.py` are the parts. A part declares its routes in tables with the same names as before. `__init__.py` finds the parts with `pkgutil`, so a new part needs no import added anywhere, and it joins each table across the parts. For example, `people.py` declares `\"onstage:people\": CapabilityRule(Cap.VOLUNTEERS_MANAGE, ONSTAGE)` in its own `CAPABILITIES`. The package's `CAPABILITIES` holds that entry and the entries of `general.py`, 304 in total.\n\nImporting the package now raises an error in two cases:\n\n- Two parts name the same route in the same table (`_joined` in `__init__.py`).\n- A route is in two of the tables that decide who gets in: `TOKEN`, `PORTAL`, `EXCEPTIONS`, `PUBLIC`, `MEMBERS` and `CAPABILITIES` (`_decided_once` in `__init__.py`). `route_class` in `access_matrix_helpers.py` reads these six tables in that order and uses the first one that names the route. Before this PR, a second entry for the same route in a later table was never checked. The other tables, such as `QUERIES`, `SOCCER_ONLY` and `OBJECT_SPORT_404`, only adjust the expected result, so a route may appear in one of them and in a deciding table.\n\nThe import path stays `core.tests.access_matrix_declarations`, so the code that imports from it does not change. The error message for a route that no table names (in `access_matrix_helpers.py`), the docstring of `test_access_matrix.py` and AGENTS.md now name the package instead of the file.\n\n### T-shirt size on the staff person form\n\nStaff edit a person on `templates/people/form.html`. That page uses `VolunteerForm` from `core/forms/volunteer.py`. With T-shirts switched off for the tournament, the form still showed the T-shirt size and saved it. The form now removes `tshirt_size` when `tournament.tshirts_enabled` is false, and the template renders the field only when the form has it. The form that volunteers fill in themselves (`VolunteerForm` in `core/forms/join.py`) already removed the field in the same way.\n\n### AGENTS.md from #730\n\nCommit a968d797f copies AGENTS.md changes from #730 into this branch. They add rules for migrations, add a rule that agents run the text they post to GitHub or Prehistoriq through the writing check (`p9q writing`), and reword the rules on issues, CI, file size and tests. #730 changed again after this copy and was merged into `main`. The AGENTS.md on `main` now differs from this branch in the migration bullets and the CI bullets. `main` also still names the old file `access_matrix_declarations.py` in its test rules.\n\n## Review order\n\n1. `core/tests/access_matrix_declarations/__init__.py`. It holds the only new test logic: how parts are found, `_joined` and `_decided_once`.\n2. The split. Git shows `general.py` as a rename of the old file. `people.py` and `vocabulary.py` hold the lines that left the old file. Check that their tables equal the old ones. Evidence below reports that they do.\n3. The production change: two lines in `core/forms/volunteer.py` and one line in `templates/people/form.html`.\n\n## Evidence\n\nThese runs come from the earlier description of this PR, the commit messages and the [Proof report on Prehistoriq](https://prehistoriq.com/robocup-junior/rcj-scoreboard/pull/719) (run on 170fa7465). They ran at 410f75153 or 170fa7465, before the base branch was merged in (74edbce70) and before the AGENTS.md commit. No run on the current head, a968d797f, is recorded.\n\n- Each table of the package was compared with the same table of the old file: keys, values, and for `EXCEPTIONS` each rule's reason, outcome, flags and code. All were equal.\n- No route is in two deciding tables, in the package or in the old file, so `_decided_once` passes. As a test, one `CAPABILITIES` route was added to `PUBLIC` as well, and the import raised `cabinet:browse is in both PUBLIC and CAPABILITIES: keep one`. No run is recorded for the `_joined` check.\n- New test `test_without_tshirts_the_form_neither_asks_nor_changes_the_size` in `core/tests/test_volunteer_forms.py`:\n\n  ```text\n  tournament.tshirts_enabled = False\n  person with tshirt_size \"m\"\n  post the form with tshirt_size \"xl\"\n  form has no tshirt_size field\n  saved person still has \"m\"\n  ```\n\n  Before the form change the field is there and the test fails. After it, the test passes.\n- `ruff check`, `ruff format --check` and `scripts/check_file_size.py` pass.\n- Full suite at 410f75153, with the default selection: 10640 passed, 57 skipped. The default selection leaves out the sweeps (tests marked `sweep`, such as the access matrix's by-caller sweeps). The next commit, 170fa7465, changes only `core/tests/access_matrix_declarations/__init__.py`.\n- `test_access_matrix.py`, `test_volunteer_forms.py` and `test_person_updates.py` with the sweeps on, at 170fa7465: 266 passed, 25 failed. All 25 failures are `test_root_routes_by_caller` on POST /metrics/ (expected LOGIN, got ALLOW: the test expected a redirect to the login page, and the request was allowed). The earlier description reports that this test fails the same way on the base branch.\n\n## Merge Danger\n\n**Door:** two-way. Until #722 or #724 is merged on top, a revert undoes it: the PR adds no migration, setting or stored data.\n\n**Blast Radius:** small. One staff form changes in production; the rest is tests and AGENTS.md.\n\n- With T-shirts off, staff can no longer see or change a person's T-shirt size. Sizes already saved stay in the database.\n- A mistake in the split would let a wrong access rule pass the access matrix test. The table comparison in Evidence covers this.\n- #722 and #724 add modules to the package. Once they are merged on top, reverting this PR alone would break their imports.\n- AGENTS.md here is older than on `main` and edits the same lines. When the stack is merged with `main`, someone has to combine the two: `main`'s migration and CI bullets with this branch's path to the package.\n\nCloses #718\n",
+  "url": "https://github.com/robocup-junior/rcj-scoreboard/pull/719",
+  "state": "open"
+ },
+ "functions": [
+  {
+   "name": "VolunteerForm.__init__",
+   "file": "core/forms/volunteer.py",
+   "status": "changed",
+   "changed": 6
+  }
+ ],
+ "skipped": [
+  {
+   "name": "test_enabling_tshirts_while_the_page_is_open_keeps_the_size_until_cleared",
+   "file": "core/tests/test_person_updates.py",
+   "status": "new",
+   "changed": 15,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_decided_once",
+   "file": "core/tests/access_matrix_declarations/__init__.py",
+   "status": "new",
+   "changed": 10,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_joined",
+   "file": "core/tests/access_matrix_declarations/__init__.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_without_tshirts_the_form_neither_asks_nor_changes_the_size",
+   "file": "core/tests/test_volunteer_forms.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_can_edit_match",
+   "file": "core/tests/access_matrix_declarations/general.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_holds",
+   "file": "core/tests/access_matrix_declarations/general.py",
+   "status": "deleted",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "holds",
+   "file": "core/tests/access_matrix_declarations/vocabulary.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "route_class",
+   "file": "core/tests/access_matrix_helpers.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_manages_some_sport",
+   "file": "core/tests/access_matrix_declarations/people.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_manages_role_sport",
+   "file": "core/tests/access_matrix_declarations/people.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_global_kind",
+   "file": "core/tests/access_matrix_declarations/__init__.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "CapabilityRule.cap",
+   "file": "core/tests/access_matrix_declarations/vocabulary.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_approves_soccer",
+   "file": "core/tests/access_matrix_declarations/people.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_junior_exec",
+   "file": "core/tests/access_matrix_declarations/people.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "a test (--tests builds tests too)"
+  }
+ ],
+ "outside": [
+  {
+   "file": "core/tests/access_matrix_declarations/__init__.py",
+   "lines": 72
+  },
+  {
+   "file": "core/tests/access_matrix_declarations/general.py",
+   "lines": 213
+  },
+  {
+   "file": "core/tests/access_matrix_declarations/people.py",
+   "lines": 167
+  },
+  {
+   "file": "core/tests/access_matrix_declarations/vocabulary.py",
+   "lines": 48
+  },
+  {
+   "file": "core/tests/test_access_matrix.py",
+   "lines": 4
+  }
+ ],
+ "unsupported": [
+  {
+   "file": "AGENTS.md",
+   "lines": 2
+  },
+  {
+   "file": "templates/people/form.html",
+   "lines": 2
+  }
+ ],
+ "calls": 10,
+ "cached": 1,
+ "frozen": 0,
+ "cost": 0.43005800000000005,
+ "created": "2026-12-20T01:27:32Z"
+}

@@ -1,0 +1,6 @@
+            # Only what the Decide picker would offer them for a person of their sport.
+            offered = {
+                role.permission or str(role.pk)
+                for role in offered_roles(actor, tournament, HOST_OR_COMMITTEE)
+            }
+            self.options = [option for option in self.options if option.token in offered]
