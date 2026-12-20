@@ -31,9 +31,6 @@ EXEMPT_DATA_MIGRATIONS = {
     "core/migrations/0008_enquiries.py": (
         "sets the delete actions of the enquiry tables' foreign keys on PostgreSQL; no row changes"
     ),
-    "core/migrations/0009_volunteer_consent.py": (
-        "sets the delete actions of the privacy notice's foreign keys on PostgreSQL; no row changes"
-    ),
 }
 
 
