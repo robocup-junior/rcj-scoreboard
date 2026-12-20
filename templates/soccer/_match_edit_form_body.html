@@ -22,7 +22,7 @@
   <label for="id_comment" class="form-label fw-semibold">Comment</label>
   {{ form.comment }}
   {% if form.comment_teams.field.choices %}
-    <div class="mt-2" data-comment-teams>
+    <div class="mt-2">
       <span class="me-2">{{ form.comment_teams.label }}:</span>
       {% for choice in form.comment_teams %}
         <div class="form-check form-check-inline">{{ choice.tag }}<label class="form-check-label" for="{{ choice.id_for_label }}">{{ choice.choice_label }}</label></div>

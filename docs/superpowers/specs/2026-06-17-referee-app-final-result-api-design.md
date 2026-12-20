@@ -239,8 +239,10 @@ Optional `comment_teams` (#141): a list of the team ids (`home_team_id`/`away_te
 comment is about. The soccer committee's review starts a note from the comment for those teams
 only. Anything other than a list of integers is a `422` (`"must be a list of ids"`); ids of
 teams not in the match are ignored, and an empty comment marks no team. Each result write
-replaces the marks, so a client that sends none marks no team. The field is not part of the
-idempotency hash.
+replaces the marks, so a client that sends none marks no team. A non-empty `comment_teams`
+(deduplicated and sorted) is part of the idempotency hash, so a retry with the same key must send
+the same marks or gets the `409` for key reuse. An empty or missing list hashes the same as a
+request without the field, so hashes stored before the field existed still match.
 
 **Important constraint discovered in the code:** `commit_match_result_cas()` opens
 its *own* `transaction.atomic()` over the match update + auditlog
