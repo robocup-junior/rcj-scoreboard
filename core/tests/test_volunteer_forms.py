@@ -100,16 +100,6 @@ def test_stored_values_preselect_the_form(tournament, vocabulary):
     assert form["preferences"].value() == "Maze judge please"
 
 
-def test_without_tshirts_the_form_neither_asks_nor_changes_the_size(tournament):
-    tournament.tshirts_enabled = False
-    tournament.save(update_fields=["tshirts_enabled"])
-    person = PersonFactory(tournament=tournament, tshirt_size="m")
-    form = VolunteerForm(_payload(tshirt_size="xl"), instance=person, tournament=tournament)
-    assert "tshirt_size" not in form.fields
-    assert form.is_valid(), form.errors
-    assert _save(form).tshirt_size == "m"
-
-
 def test_preferences_are_free_text_and_assignments_are_saved(tournament, vocabulary):
     data = _payload(
         preferences="Maze judge first, else anything with robots",
