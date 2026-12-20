@@ -6,6 +6,18 @@ from django.db import migrations, models
 from django.utils import timezone
 
 from . import _archive_guards
+from ._delete_actions import set_delete_actions
+
+
+def install_delete_actions(apps, editor):
+    set_delete_actions(
+        apps,
+        editor,
+        {
+            "ApplicationDecision": ("skip_asked", "skipped_by"),
+            "Enquiry": ("unassigned_from",),
+        },
+    )
 
 
 def date_earlier_assignments(apps, schema_editor):
@@ -136,6 +148,7 @@ class Migration(migrations.Migration):
             name="todo_retractions_days",
             field=models.PositiveSmallIntegerField(blank=True, db_default=7, default=7, null=True),
         ),
+        migrations.RunPython(install_delete_actions, migrations.RunPython.noop),
         migrations.RunPython(_archive_guards.restore, _archive_guards.suspend),
         migrations.RunPython(date_earlier_assignments, migrations.RunPython.noop),
     ]
