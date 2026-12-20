@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{# The scheduler and the sending switch (core.notifications.sending_views.MailSendingView). Needs notifier (NotifierStatus or None), late, late_minutes, sending_on, test_mode and queued. #}
+
+{% block title %}Sending messages · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  <a href="{% url 'core:home' %}">Home</a>
+  <span class="sep">/</span>
+  <span class="cur">Sending messages</span>
+{% endblock %}
+
+{% block content %}
+<div class="page">
+  <div class="main-head">
+    <div>
+      <h1>Sending messages</h1>
+      <p class="text-muted">The scheduler sends the queued messages every minute, and every five minutes it queues the timed volunteer messages.</p>
+    </div>
+    <div class="main-head-actions">
+      <form method="post">
+        {% csrf_token %}
+        <button class="btn btn-primary" type="submit">Run now</button>
+      </form>
+    </div>
+  </div>
+
+  {% if late %}
+    <div class="alert alert-warning" role="alert" id="scheduler-late">
+      <strong>The scheduler has not run for more than {{ late_minutes }} minutes.</strong>
+      Queued messages wait until it runs again; nothing is lost. Check the <code>scheduler</code> service of the stack, or press Run now to run it once.
+    </div>
+  {% endif %}
+
+  <div class="panel mb-3">
+    <div class="panel-body">
+      <p id="scheduler-last-run">
+        {% if notifier.last_pass_at %}
+          Last run: {{ notifier.last_pass_at|date:"j M Y, H:i:s" }} ({{ notifier.last_pass_at|timesince }} ago), {{ notifier.sent_last_pass }} sent.
+        {% else %}
+          The scheduler has not run yet.
+        {% endif %}
+      </p>
+      {% if notifier.last_error %}
+        <p class="form-text">Last problem ({{ notifier.last_error_at|date:"j M Y, H:i" }}): {{ notifier.last_error }}</p>
+      {% endif %}
+      <p id="sending-switch">
+        {% if sending_on %}
+          <span class="pill ok">Sending on</span>
+        {% else %}
+          <span class="pill danger">Sending off</span>
+          Messages are queued, but none goes out.
+        {% endif %}
+        Switch it in <a href="{% url 'admin:core_sitesettings_changelist' %}">Django admin, Site settings</a> (&ldquo;Send messages&rdquo;). It stops the outbox (scheduled and queued messages), not a message a person sends from a page.
+      </p>
+      {% if test_mode %}
+        <p><span class="pill danger">Test mode</span> The server does not run with <code>RCJ_PRODUCTION</code>, so messages are only marked sent and never leave the server.</p>
+      {% endif %}
+      <p class="mb-0">{{ queued }} message{{ queued|pluralize }} queued.</p>
+    </div>
+  </div>
+</div>
+{% endblock %}

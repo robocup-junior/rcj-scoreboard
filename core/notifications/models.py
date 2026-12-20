@@ -7,8 +7,8 @@ The outbox and the log of what was sent to whom and why are ``core.OutboundEmail
 not audit-registered: it is itself the record, and the planner and sender write it
 constantly. Settings changes are audited.
 
-Who runs ``manage.py send_due_notifications`` is not decided (loop container, host cron or
-task queue); the models and the command do not depend on it.
+The stack's ``scheduler`` service runs ``manage.py send_due_notifications`` every minute
+(``scripts/run-scheduler.sh``); the models and the command do not depend on who calls it.
 """
 
 import secrets

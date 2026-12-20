@@ -21,7 +21,13 @@
 </div>
 <div class="panel mb-3" id="notifier-status">
   <div class="panel-body">
-    {% if notifier_stale %}
+    {% if not sending_on %}
+      <span class="pill danger">Sending off</span>
+      <strong id="sending-off">Sending is switched off for this whole scoreboard.</strong>
+      Reminders and other messages are queued and listed under Outgoing messages, but none goes
+      out until a site admin switches sending on. Nothing is lost. Messages you send yourself from
+      a page still go out.
+    {% elif notifier_stale %}
       <span class="pill danger">Not sending</span>
       <strong>Nothing is sending.</strong>
       Reminders and other messages wait, and go out as soon as sending works again. Nothing is lost,

@@ -50,9 +50,9 @@ NO_LOG_NEEDED = {
         "transient clear of the teams so none is in two rows at once; every row is then "
         "saved, which writes the audit entry (DEBUG-only replay of a past tournament)"
     ),
-    "core/notifications/outbox.py::drain": (
-        "marks queued outbox rows with why they wait (PUBLIC_BASE_URL is not set); the outbox "
-        "row is itself the record and is not audit-registered"
+    "core/notifications/outbox.py::_hold": (
+        "marks queued outbox rows with why they wait (sending is switched off, PUBLIC_BASE_URL is "
+        "not set); the outbox row is itself the record and is not audit-registered"
     ),
     "rescue/maps/tile_library/stage_tiles.py::_add": (
         "copies library tiles into a stage; the caller (load, apply) writes the one summary "

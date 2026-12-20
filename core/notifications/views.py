@@ -20,6 +20,7 @@ from django.views.generic import TemplateView, UpdateView
 from django_ratelimit.core import is_ratelimited
 from django_ratelimit.decorators import ratelimit
 
+from core import sending_switch
 from core.activity.audit import audit_context
 from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
@@ -157,6 +158,7 @@ class NotificationSettingsView(
         ctx["notifier"] = status
         ctx["notifier_stale"] = status is None or status.is_stale()
         ctx["notifier_age"] = status.age_seconds() if status else None
+        ctx["sending_on"] = sending_switch.sends_mail()
         ctx.update(reminder_context(self.tournament))
         return ctx
 

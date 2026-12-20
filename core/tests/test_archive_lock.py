@@ -519,6 +519,8 @@ ROOT = {
     "accounts:login_sent": R_NONE,
     "accounts:verify": R_NONE,
     "accounts:logout": R_NONE,
+    # "Run now" runs the scheduler's commands, which pass over live tournaments only.
+    "core:mail_sending": R_NONE,
     "core:shortlink_list": R_NONE,
     "core:shortlink_create": R_NONE,  # site-wide short links, not tournament rows
     "core:shortlink_edit": R_NONE,

@@ -64,6 +64,14 @@ def _forget_served_address():
 
 
 @pytest.fixture(autouse=True)
+def _mail_sending_on(request, monkeypatch):
+    """The outbox sends: a site admin switched sending on in the site settings, as on a live
+    site. Tests of the switch itself are marked ``sending_switch`` and read the real setting."""
+    if request.node.get_closest_marker("sending_switch") is None:
+        monkeypatch.setattr("core.sending_switch.sends_mail", lambda: True)
+
+
+@pytest.fixture(autouse=True)
 def _scoring_graph_library(request):
     """A test with a database starts with the site library of scoring graphs as it ships, so a
     league added in the test gets its graph from it (nothing seeds the library by itself). A test

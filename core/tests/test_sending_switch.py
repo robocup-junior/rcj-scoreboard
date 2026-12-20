@@ -1,0 +1,165 @@
+"""The site switch for sending messages, and the Sending messages page with "Run now" (#184).
+
+Off (the default), the outbox keeps queueing but ``send_due_notifications`` sends nothing; a
+message leaves the server only when the switch is on and the server runs in production
+(``MAIL_TEST_MODE`` off).
+"""
+
+from datetime import timedelta
+from io import StringIO
+
+import pytest
+from auditlog.models import LogEntry
+from django.contrib.messages import get_messages
+from django.core import mail
+from django.core.management import call_command
+from django.db import connection
+from django.test import override_settings
+from django.urls import reverse
+from django.utils import timezone
+
+from core.activity.audit import site_entries
+from core.mail.models import TEST_MODE_REASON
+from core.models import NotifierStatus, OutboundEmail, SiteSettings
+from core.notifications import outbox, sending_views
+from core.sending_switch import sends_mail
+from core.tests.factories import OutboundEmailFactory
+
+pytestmark = [pytest.mark.django_db, pytest.mark.sending_switch]
+
+BASE = "https://scoreboard.example.test"
+
+
+@pytest.fixture(autouse=True)
+def _base_url():
+    with override_settings(PUBLIC_BASE_URL=BASE):
+        yield
+
+
+def test_while_sending_is_off_messages_wait_in_the_outbox_until_it_is_switched_on():
+    queued = OutboundEmailFactory(send_after=timezone.now())
+    err = StringIO()
+
+    call_command("send_due_notifications", stdout=StringIO(), stderr=err)
+
+    queued.refresh_from_db()
+    assert queued.status == "queued" and not mail.outbox
+    assert queued.reason == outbox.SENDING_OFF_REASON  # the Outgoing messages page shows why
+    assert "Stopped early: sending is switched off" in err.getvalue()
+    status = NotifierStatus.get()
+    assert status.last_pass_at is not None  # the scheduler still reports that it runs
+    assert not status.planning_failed()
+
+    SiteSettings(mail_sending_enabled=True).save()
+    call_command("send_due_notifications", stdout=StringIO(), stderr=StringIO())
+
+    queued.refresh_from_db()
+    assert queued.status == "sent" and len(mail.outbox) == 1
+
+
+@pytest.mark.parametrize(
+    ("switch", "test_mode", "leaves"),
+    [(False, False, False), (True, True, False), (True, False, True)],
+    ids=["switch off", "test mode", "switch on in production"],
+)
+def test_a_message_leaves_the_server_only_with_the_switch_on_in_production(
+    switch, test_mode, leaves
+):
+    SiteSettings(mail_sending_enabled=switch).save()
+    queued = OutboundEmailFactory(send_after=timezone.now())
+
+    with override_settings(MAIL_TEST_MODE=test_mode):
+        outbox.drain()
+
+    queued.refresh_from_db()
+    assert bool(mail.outbox) is leaves
+    assert queued.status == ("sent" if switch else "queued")
+    assert (queued.reason == TEST_MODE_REASON) is test_mode
+
+
+def test_a_site_admin_switches_sending_in_django_admin_and_each_change_is_logged(
+    admin_client, admin_user
+):
+    assert not sends_mail()
+
+    admin_client.post(reverse("admin:core_sitesettings_add"), {"mail_sending_enabled": "on"})
+
+    assert sends_mail()
+    (entry,) = site_entries().filter(content_type__model="sitesettings")
+    assert entry.actor == admin_user
+    assert entry.changes_dict["mail_sending_enabled"][1] == "True"
+
+    admin_client.post(reverse("admin:core_sitesettings_change", args=[entry.object_pk]), {})
+
+    assert not sends_mail()
+    latest = site_entries().filter(content_type__model="sitesettings").first()
+    assert latest.action == LogEntry.Action.UPDATE
+    assert latest.changes_dict["mail_sending_enabled"] == ["True", "False"]
+
+
+def test_the_previous_release_still_saves_site_settings_without_the_switch_column():
+    """While a deploy or a rollback runs, the previous release writes the row without the column
+    0016 adds; sending must then stay off."""
+    q = connection.ops.quote_name
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"INSERT INTO {q(SiteSettings._meta.db_table)} ({q('id')}, {q('archive_deletes_data')}) "
+            "VALUES (1, %s)",
+            [True],
+        )
+
+    assert SiteSettings.objects.get().mail_sending_enabled is False
+    assert not sends_mail()
+
+
+def test_run_now_runs_both_commands_and_one_failing_does_not_stop_the_other(
+    admin_client, monkeypatch
+):
+    ran = []
+
+    def fake_call_command(name, **kwargs):
+        ran.append(name)
+        if name == "generate_regular_notifications":
+            raise RuntimeError("broken")
+        kwargs["stdout"].write("sent=0")
+
+    monkeypatch.setattr(sending_views, "call_command", fake_call_command)
+
+    response = admin_client.post(reverse("core:mail_sending"))
+
+    assert response.status_code == 302
+    assert ran == ["generate_regular_notifications", "send_due_notifications"]
+    shown = [str(m) for m in get_messages(response.wsgi_request)]
+    assert shown == [
+        "generate_regular_notifications failed; the server log has the error.",
+        "send_due_notifications: sent=0",
+    ]
+
+
+def test_run_now_sends_what_is_due_and_records_the_run(admin_client):
+    SiteSettings(mail_sending_enabled=True).save()
+    queued = OutboundEmailFactory(send_after=timezone.now())
+
+    admin_client.post(reverse("core:mail_sending"))
+
+    queued.refresh_from_db()
+    assert queued.status == "sent"
+    assert NotifierStatus.get().last_pass_at is not None
+
+
+@pytest.mark.parametrize(
+    ("age", "warned"),
+    [(None, True), (timedelta(minutes=4), False), (timedelta(minutes=6), True)],
+    ids=["never ran", "ran 4 minutes ago", "ran 6 minutes ago"],
+)
+def test_the_page_warns_when_the_scheduler_last_ran_more_than_five_minutes_ago(
+    admin_client, age, warned
+):
+    if age is not None:
+        NotifierStatus.objects.create(pk=1, last_pass_at=timezone.now() - age)
+
+    response = admin_client.get(reverse("core:mail_sending"))
+
+    assert response.status_code == 200
+    assert (b'id="scheduler-late"' in response.content) is warned
+    assert OutboundEmail.objects.count() == 0

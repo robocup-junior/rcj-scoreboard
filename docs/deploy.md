@@ -173,6 +173,9 @@ House style matches `rcj-slot-manager`.
 - Health: Docker probes `/healthz/` (200 = DB reachable, 503
   otherwise); `db` has a `pg_isready` healthcheck and `web` waits for
   it to be healthy.
+- The `scheduler` container (same image, `scripts/run-scheduler.sh`) is recreated with
+  `web`. Until `web` has migrated, its commands fail and the next round tries again. Its
+  healthcheck is `send_due_notifications --check` (see Operational notes, Notifications).
 
 Some of the release notes below say a change lives in core `0001_initial` until the first production deploy.
 That was the old practice. Now a PR with model changes adds one new migration per app, and migrations on `main`
@@ -604,6 +607,12 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
 
 - **Mail:** volunteers get an e-mail when they apply, are accepted, are declined or get a role,
   and approvers get a daily digest. Going back does not recall mail already sent.
+- **Notifier:** the stack's `scheduler` service queues these mails
+  (`generate_regular_notifications`, every five minutes) and sends them
+  (`send_due_notifications`, every minute); no cron line is needed. Sending starts switched
+  off: mail is queued and listed under Outgoing messages, but none goes out until a site
+  admin switches on "Send messages" in Django admin (`/admin/`) → Site settings (see the
+  notes for the scheduler release, migration core 0016).
 - **Going back:** roll forward, as AGENTS.md § Migrations says. A revert PR restores the old
   code and adds one core migration. `makemigrations` writes the drop of what `0007` added (the
   approval groups, group members, comments, decisions and drafts tables, and the new columns on
@@ -642,6 +651,31 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   UPDATE core_enquiry SET assignee_id = unassigned_from_id
   WHERE assignee_id IS NULL AND unassigned_from_id IS NOT NULL;
   ```
+
+## Notes for the scheduler release (#184, migration core 0016)
+
+- **Deploy:** redeploy the stack from `docker-compose.portainer.yml`; it adds the `scheduler`
+  service next to `web`. Check in Portainer that the `scheduler` container is up and turns
+  healthy within a few minutes. Remove any cron line or worker container that already runs
+  `send_due_notifications` or `generate_regular_notifications`: running them twice is safe,
+  but it is not needed. Core `0016_mail_sending_switch` adds the switch with a database
+  default (off), so the previous release still saves Site settings while the deploy runs.
+- **Switch sending on:** sign in as a site admin, open Django admin (`/admin/`) → Site
+  settings and tick "Send messages". The change applies to the next pass of the scheduler
+  and the audit log keeps it as a site entry. Mail leaves the server only when this switch is
+  on and `RCJ_PRODUCTION=1` is set; with either one off, nothing is delivered. The switch
+  stops the outbox (scheduled and queued mail), not mail a person sends from a page:
+  sign-in links, a message sent from the compose page, an enquiry reply and the volunteer
+  mails sent by a button still go out at once (in test mode they are only marked sent).
+- **Sending messages page:** site admins find it in the sidebar (`/mail-sending/`). It shows
+  when the scheduler last ran, warns when that is more than five minutes ago, shows the switch
+  and the queue, and "Run now" runs both commands once (each on its own, so one failing does
+  not stop the other). Run now runs inside the page request: a slow mail server can make it
+  take a while, so use it to check the scheduler, not as the way to send.
+- **Going back:** roll forward (AGENTS.md § Migrations). The previous release ignores the
+  column. A revert that drops it also drops the switch, and the old code sends whatever is
+  queued as soon as anything calls `send_due_notifications`; stop the `scheduler` service
+  first if the queue must not go out.
 
 ## Notes for the On site release (#722)
 
@@ -726,20 +760,24 @@ In addition to Django request counts and latencies, use these PromQL queries.
 - **Notifications** (#184: reminders and change notices) are queued in the database and sent
   by `python manage.py send_due_notifications`. One call is one idempotent pass (plan what
   is due, send what is queued, record a heartbeat), and it is safe to run from several
-  places at once, so whatever scheduler the team picks can call it. **That choice is open**
-  (a `notifier` container looping every minute, a host cron line such as
-  `* * * * * docker exec <web> python manage.py send_due_notifications`, or a task queue;
-  discussed on #184) and no worker is deployed yet: until something calls the command,
-  messages stay queued and the Notifications settings page shows "Not running".
-  Volunteer application timers (a hold that ran out, the daily list of pending applications,
-  draft reminders) are queued by `python manage.py generate_regular_notifications`, which sends
-  nothing itself. Run it every few minutes as its own cron entry, not chained to
-  `send_due_notifications` on one line (for example
-  `*/5 * * * * docker exec <web> python manage.py generate_regular_notifications`), so that a
-  failure in one never stops the other; each mail is queued once, so repeated runs are safe. A
-  tournament whose run fails is logged with its id and skipped; the others still get theirs.
-  Until something calls it, held applications stay held past their hold and none of these
-  mails go out.
+  places at once. The stack's `scheduler` service (`scripts/run-scheduler.sh`, a plain loop,
+  no cron) runs it every minute. Volunteer application timers (a hold that ran out, the daily
+  list of pending applications, draft reminders) are queued by
+  `python manage.py generate_regular_notifications`, which sends nothing itself; the same
+  loop runs it every five minutes, as a call of its own, so that a failure in one never stops
+  the other. Each mail is queued once, so repeated runs are safe. A tournament whose run fails
+  is logged with its id and skipped; the others still get theirs. If the scheduler stops,
+  messages stay queued, held applications stay held past their hold, the Notifications
+  settings page shows "Not running" and the Sending messages page (site admins,
+  `/mail-sending/`) warns once the last run is more than five minutes old; its "Run now"
+  runs both commands once.
+  **Sending switch:** the outbox sends nothing until a site admin switches on "Send
+  messages" in Django admin (`/admin/`) → Site settings. While it is off, the pass still
+  runs, plans and queues, records its heartbeat, and marks the due mail "Sending is switched
+  off in Site settings."; the Outgoing messages pages list it. The switch stops the outbox
+  (scheduled and queued mail), not mail a person sends from a page (sign-in links, compose,
+  enquiry replies, volunteer mails sent by a button). There is no environment variable for
+  it, and the audit log keeps each change as a site entry.
 
   **Enquiries by e-mail** (#690). Use a dedicated inbox. Keep `ENQUIRY_MAILBOXES` in the
   deployment's private environment. For each address, put the tournament's numeric database
@@ -760,9 +798,9 @@ In addition to Django request counts and latencies, use these PromQL queries.
   It sends nothing. **Test mode does not prevent IMAP changes.** If the server refuses to mark
   a message read, the next run retries without storing it twice. For mail without a usable
   Message-ID, the command uses the folder's IMAP UIDVALIDITY and the message UID.
-  Run it every few minutes on a cron line of its own, for
-  example `*/5 * * * * docker exec <web> python manage.py fetch_enquiry_mail`, not chained to
-  either command above: a mail server that hangs (each call gives up after 20 s)
+  The `scheduler` service does not run it. Run it every few minutes on a cron line of its
+  own, for example `*/5 * * * * docker exec <web> python manage.py fetch_enquiry_mail`, not
+  chained to either command above: a mail server that hangs (each call gives up after 20 s)
   must not delay the notifications. A mailbox that cannot be read is noted on the
   tournament's "Enquiry mailbox" page and tried again on the next run; the next mailbox is
   still read. An e-mail that cannot be processed (it names no sender address, or storing it
@@ -797,7 +835,8 @@ In addition to Django request counts and latencies, use these PromQL queries.
   A rollback cannot recall sent mail or restore IMAP flags.
   Check the inbox in a mail client before handing it back to other readers.
 
-  **Test mode:** unless `RCJ_PRODUCTION=1` is set, no mail is delivered: outgoing mail is
+  **Test mode:** unless `RCJ_PRODUCTION=1` is set, no mail is delivered (and with it set, the
+  outbox still waits for the sending switch above): outgoing mail is
   marked sent with the reason "would have been sent (test mode)" and every signed-in user
   sees a "Test mode" strip. Without `PUBLIC_BASE_URL`, links in mail and calendar feeds use
   the address the instance's pages are served on (for example `http://localhost:8040`),

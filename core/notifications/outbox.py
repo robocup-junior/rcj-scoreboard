@@ -32,6 +32,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
+from core import sending_switch
 from core.activity.audit import log_change, updated_changes
 from core.mail.models import TEST_MODE_REASON, Mailing
 from core.mail.views import (
@@ -76,7 +77,8 @@ class DrainResult:
     retried: int = 0
     dropped: int = 0
     requeued_stale: int = 0
-    #: Why the pass stopped early, for the heartbeat: "", "no PUBLIC_BASE_URL", "hourly fuse".
+    #: Why the pass stopped early, for the heartbeat: "", ``SENDING_OFF``, "no PUBLIC_BASE_URL",
+    #: "hourly fuse".
     blocked: str = ""
     #: Dry run only: ids that would be attempted.
     would_send: list[int] = field(default_factory=list)
@@ -594,19 +596,34 @@ def expand_due_mailings(now=None) -> int:
     return total
 
 
+#: ``DrainResult.blocked`` while a site admin has not switched sending on (``core.sending_switch``).
+SENDING_OFF = "sending is switched off"
+SENDING_OFF_REASON = "Sending is switched off in Site settings."
+
+
+def _hold(result: DrainResult, now, blocked: str, reason: str, *, dry_run: bool) -> DrainResult:
+    """Stop the pass before it claims a row. The due rows stay queued and say why they wait:
+    the Outgoing mails page shows the reason."""
+    result.blocked = blocked
+    if not dry_run:
+        _outbox().filter(status=Status.QUEUED, send_after__lte=now).exclude(reason=reason).update(
+            reason=reason
+        )
+    return result
+
+
 def drain(now=None, *, dry_run: bool = False, planned=()) -> DrainResult:
     """Send what is due. Safe to call from several processes at once."""
     now = now or timezone.now()
     result = DrainResult()
     if not dry_run:
         expand_due_mailings(now)
+    if not sending_switch.sends_mail():
+        return _hold(result, now, SENDING_OFF, SENDING_OFF_REASON, dry_run=dry_run)
     if not settings.PUBLIC_BASE_URL and not settings.MAIL_TEST_MODE:
-        result.blocked = "no PUBLIC_BASE_URL"
-        if not dry_run:  # say why they wait: the Outgoing mails page shows this reason
-            _outbox().filter(status=Status.QUEUED, send_after__lte=now).update(
-                reason="PUBLIC_BASE_URL is not set."
-            )
-        return result
+        return _hold(
+            result, now, "no PUBLIC_BASE_URL", "PUBLIC_BASE_URL is not set.", dry_run=dry_run
+        )
     if not dry_run:
         result.requeued_stale = _requeue_stale(now)
     claimed, blocked = _claim(now, dry_run=dry_run, planned=planned)

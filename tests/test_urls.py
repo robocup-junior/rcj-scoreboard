@@ -620,6 +620,7 @@ EXPECTED_GATES = {
     },
     "SiteAdminRequiredMixin": {
         "core:checkin_points",
+        "core:mail_sending",
         "inspection:library",
         "inspection:library_edit",
         "rescue_rules:library",
