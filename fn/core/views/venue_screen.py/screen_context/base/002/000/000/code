@@ -1,0 +1,7 @@
+    every = replace(setting, panels=tuple(key for key, _ in PANELS))
+    panel_links = [{"label": "All", "url": link(every), "current": setting.panels == every.panels}]
+    panel_links += [
+        {"label": label, "url": link(setting.only(key)), "current": setting.panels == (key,)}
+        for key, label in PANELS
+    ]
+    landing = None

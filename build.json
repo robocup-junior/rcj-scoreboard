@@ -1,0 +1,85 @@
+{
+ "engine": "pseudo-v3",
+ "binary": "f7469947b0fc",
+ "model": "sonnet",
+ "prompts": "445b17582110",
+ "rule3": "fn",
+ "base": "b3d0484f6e0712660f5c6626f258fc4dad0a3548",
+ "head": "47c81e9f03e67d124430522f063dea8064b7447d",
+ "pr": {
+  "host": "github.com",
+  "owner": "robocup-junior",
+  "repo": "rcj-scoreboard",
+  "number": 777,
+  "title": "feat(screen): a bar along the bottom edge that fills until the next page",
+  "body": "## Summary\n\nA venue screen that turns pages shows a thin orange bar at its bottom edge. It fills over the page's seconds.\n\n```diff\n screen_context(...)\n+  page_bar = {seconds: setting.seconds, elapsed: seconds - refresh_seconds}\n+             if next_url and more than one page, else None\n\n calendar/screen.html\n+  \u003cdiv class=\"venue-bar\" style=\"animation-duration: {seconds}s; animation-delay: -{elapsed}s\"\u003e\n```\n\nThe bar takes its time from the same clock the TVs of a group change page by, so a TV loaded mid-page starts it part-filled. A screen with one page, nothing to show or a refused link has no bar.\n\nCloses #737\n\n## Evidence\n\nTests added: `core/tests/test_screens.py`, `core/tests/test_venue_screen.py`, and the browser test `tests/browser/test_venue_screen.py`.\n\nI did not run them locally for this PR. CI results are on the checks tab.\n\n## Merge Danger\n\n**Door:** two-way\n\nThe change touches a template, the screen CSS and one context key. No migrations.\n\n**Blast Radius:** venue screens\n",
+  "url": "https://github.com/robocup-junior/rcj-scoreboard/pull/777",
+  "state": "open"
+ },
+ "functions": [
+  {
+   "name": "screen_context",
+   "file": "core/views/venue_screen.py",
+   "status": "changed",
+   "changed": 10
+  }
+ ],
+ "skipped": [
+  {
+   "name": "test_the_page_bar_fills_along_the_bottom_edge_from_where_the_page_is",
+   "file": "tests/browser/test_venue_screen.py",
+   "status": "new",
+   "changed": 37,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_page_bar_starts_where_the_clock_is_on_the_page",
+   "file": "core/tests/test_screens.py",
+   "status": "new",
+   "changed": 16,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_screen_with_one_page_or_nothing_to_show_has_no_page_bar",
+   "file": "core/tests/test_screens.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_rotate_shows_one_league_per_page_in_turn",
+   "file": "core/tests/test_venue_screen.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_link_with_no_league_is_refused_with_a_message",
+   "file": "core/tests/test_venue_screen.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  }
+ ],
+ "outside": [
+  {
+   "file": "tests/browser/test_venue_screen.py",
+   "lines": 2
+  }
+ ],
+ "unsupported": [
+  {
+   "file": "static/css/venue_screen.css",
+   "lines": 17
+  },
+  {
+   "file": "templates/calendar/screen.html",
+   "lines": 4
+  }
+ ],
+ "calls": 11,
+ "cached": 0,
+ "frozen": 0,
+ "cost": 0.18679400000000002,
+ "created": "2026-12-20T01:31:47Z"
+}

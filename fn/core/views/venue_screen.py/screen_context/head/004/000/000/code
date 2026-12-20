@@ -1,0 +1,21 @@
+    return {
+        "tournament": tournament,
+        "setting": setting,
+        "shape": shape,
+        "league": page.league or single,
+        "leagues": setting.leagues if len(setting.leagues) > 1 and not page.league else (),
+        "sections": page.sections,
+        "number": index + 1,
+        "total": len(page_list),
+        "dots": range(1, len(page_list) + 1),
+        "now": timezone.localtime(timezone.now(), tournament_tz(tournament)),
+        "refresh_seconds": refresh_seconds,
+        "next_url": next_url,
+        "page_bar": (
+            {"seconds": setting.seconds, "elapsed": setting.seconds - refresh_seconds}
+            if next_url and len(page_list) > 1
+            else None
+        ),
+        "landing": landing,
+        "panel_links": panel_links,
+    }

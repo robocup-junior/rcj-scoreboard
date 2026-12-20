@@ -1,0 +1,105 @@
+{
+ "path": "core/views/venue_screen.py",
+ "blob": "7d8f1e0c1f8cd8d73c7e4672b29e0021c7180ec7",
+ "s": 57,
+ "e": 110,
+ "sig": "def screen_context(request, tournament, shape, page_list, index, *, refresh_seconds, next_url)",
+ "lines": {
+  "0": {
+   "s": 64,
+   "e": 67,
+   "fixed": true
+  },
+  "0.0": {
+   "s": 64,
+   "e": 67,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 64,
+   "e": 67
+  },
+  "1": {
+   "s": 69,
+   "e": 74,
+   "fixed": true
+  },
+  "1.0": {
+   "s": 69,
+   "e": 69,
+   "fixed": true
+  },
+  "1.0.0": {
+   "s": 69,
+   "e": 69
+  },
+  "1.1": {
+   "s": 70,
+   "e": 74,
+   "fixed": true
+  },
+  "1.1.0": {
+   "s": 70,
+   "e": 74
+  },
+  "2": {
+   "s": 76,
+   "e": 82,
+   "fixed": true
+  },
+  "2.0": {
+   "s": 76,
+   "e": 82,
+   "fixed": true
+  },
+  "2.0.0": {
+   "s": 76,
+   "e": 82
+  },
+  "3": {
+   "s": 83,
+   "e": 89,
+   "fixed": true
+  },
+  "3.0": {
+   "s": 83,
+   "e": 89,
+   "fixed": true
+  },
+  "3.0.0": {
+   "s": 83,
+   "e": 83
+  },
+  "3.0.1": {
+   "s": 84,
+   "e": 89
+  },
+  "4": {
+   "s": 90,
+   "e": 110,
+   "delta": [
+    "setting.seconds",
+    "refresh_seconds",
+    "next_url"
+   ]
+  },
+  "4.0": {
+   "s": 90,
+   "e": 110,
+   "delta": [
+    "setting.seconds",
+    "refresh_seconds",
+    "next_url"
+   ]
+  },
+  "4.0.0": {
+   "s": 90,
+   "e": 110,
+   "delta": [
+    "setting.seconds",
+    "refresh_seconds",
+    "next_url"
+   ]
+  }
+ }
+}

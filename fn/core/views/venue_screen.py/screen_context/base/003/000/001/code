@@ -1,0 +1,6 @@
+        path = (
+            reverse("tournament:league_detail", args=[tournament.slug, single.abbrev])
+            if single
+            else reverse("tournament:dashboard", args=[tournament.slug])
+        )
+        landing = _share(request, "Public schedule", path)

@@ -1,0 +1,1 @@
+landing = _share(request, ...) if setting.qr

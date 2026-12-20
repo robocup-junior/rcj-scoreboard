@@ -1,0 +1,4 @@
+    page = page_list[index]
+    setting = page.setting
+    single = setting.leagues[0] if len(setting.leagues) == 1 else None
+    extra = {**shape.query(), **({"preview": "1"} if request.GET.get("preview") == "1" else {})}

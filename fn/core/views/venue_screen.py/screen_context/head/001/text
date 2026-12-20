@@ -1,0 +1,1 @@
+def link(shown): return reverse(url, query, extra)

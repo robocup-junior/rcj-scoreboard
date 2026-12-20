@@ -1,0 +1,316 @@
+{
+  "version": "upper-v1",
+  "prompts": "d1287f21bd39",
+  "pr": [
+    {
+      "src": "PR title",
+      "text": "feat(screen): a bar along the bottom edge that fills until the next page"
+    }
+  ],
+  "intro": "a venue screen that turns pages now shows a thin orange bar along its bottom edge, which fills over the page's seconds.",
+  "sources": [
+    {
+      "id": "S1",
+      "name": "PR title",
+      "text": "feat(screen): a bar along the bottom edge that fills until the next page"
+    },
+    {
+      "id": "S2",
+      "name": "PR description",
+      "text": "## Summary\n\nA venue screen that turns pages shows a thin orange bar at its bottom edge. It fills over the page's seconds.\n\n```diff\n screen_context(...)\n+  page_bar = {seconds: setting.seconds, elapsed: seconds - refresh_seconds}\n+             if next_url and more than one page, else None\n\n calendar/screen.html\n+  \u003cdiv class=\"venue-bar\" style=\"animation-duration: {seconds}s; animation-delay: -{elapsed}s\"\u003e\n```\n\nThe bar takes its time from the same clock the TVs of a group change page by, so a TV loaded mid-page starts it part-filled. A screen with one page, nothing to show or a refused link has no bar.\n\nCloses #737\n\n## Evidence\n\nTests added: `core/tests/test_screens.py`, `core/tests/test_venue_screen.py`, and the browser test `tests/browser/test_venue_screen.py`.\n\nI did not run them locally for this PR. CI results are on the checks tab.\n\n## Merge Danger\n\n**Door:** two-way\n\nThe change touches a template, the screen CSS and one context key. No migrations.\n\n**Blast Radius:** venue screens"
+    },
+    {
+      "id": "S3",
+      "name": "commit 31639dc",
+      "text": "feat(screen): a bar along the bottom edge that fills until the next page\n\nA screen that turns pages shows a thin bar at its bottom edge. It fills over\nthe page's seconds and starts part-filled when a TV loads mid-page, from the\nsame clock the TVs of a group change page by. A screen with one page, nothing\nto show or a refused link has no bar.\n\nRefs #737"
+    }
+  ],
+  "fns": [
+    {
+      "id": "F1",
+      "file": "core/views/venue_screen.py",
+      "fn": "screen_context"
+    }
+  ],
+  "misses": [
+    "`animation-delay: --N s` is not in the code",
+    "no citation: \"In short: a venue screen that turns pages now shows a thin orange bar \" — end it with the level-1 entries, diff lines or sources it rests on"
+  ],
+  "kind": "summary",
+  "summary": {
+    "intro": {
+      "kind": "text",
+      "text": "a venue screen that turns pages now shows a thin orange bar along its bottom edge, which fills over the page's seconds.",
+      "cites": [
+        {
+          "source": "S2"
+        },
+        {
+          "fn": "F1",
+          "entry": 4
+        }
+      ]
+    },
+    "sections": [
+      {
+        "kind": "theme",
+        "heading": "The page bar is computed on the server",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The view function `screen_context` now returns a new context key, `page_bar`. It holds the page's `seconds` and the `elapsed` seconds already gone, which is `setting.seconds - refresh_seconds`.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 4
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The key is `None` unless `next_url` is set and `page_list` has more than one page. The diff does not alter the docstring's note that `next_url` of `None` means a still preview, so a preview gets no bar.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 4
+              },
+              {
+                "fn": "F1",
+                "entry": 4
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "the context carried no information about how far into a page the screen was.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 4
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "the context carries `page_bar`, so a screen that loads part-way through a page can start the bar part-filled.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 4
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The authors say the bar \"takes its time from the same clock the TVs of a group change page by\".",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The template and CSS draw the bar",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The template `templates/calendar/screen.html` renders a `div` with the class `venue-bar` when `page_bar` is set. Its inline style sets `animation-duration` to `page_bar.seconds` and `animation-delay` to the negative of `page_bar.elapsed`. The `div` is marked `aria-hidden=\"true\"`.",
+            "cites": [
+              {
+                "path": "templates/calendar/screen.html",
+                "start": 98,
+                "end": 105
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The stylesheet `static/css/venue_screen.css` fixes the bar to the bottom edge, full width, with a height of `.6vh` and a `min-height` of `4px`. It uses the orange `var(--brand-orange)`.",
+            "cites": [
+              {
+                "path": "static/css/venue_screen.css",
+                "start": 105,
+                "end": 123
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The `venue-bar` keyframes scale the bar from `scaleX(0)` to `scaleX(1)` from the left. The animation is `linear forwards`, so it stays full once finished.",
+            "cites": [
+              {
+                "path": "static/css/venue_screen.css",
+                "start": 105,
+                "end": 123
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "no bar was drawn.",
+            "cites": [
+              {
+                "path": "templates/calendar/screen.html",
+                "start": 98,
+                "end": 105
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "a page that has a `page_bar` shows an orange bar filling left to right. A negative delay makes a late-loaded page begin part-filled.",
+            "cites": [
+              {
+                "path": "templates/calendar/screen.html",
+                "start": 98,
+                "end": 105
+              },
+              {
+                "path": "static/css/venue_screen.css",
+                "start": 105,
+                "end": 123
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Tests pin the values and the look",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The view tests check that the bar values follow the clock at seconds 0, 5 and 15 of a 30-second cycle. They also check that a one-page screen and a screen with nothing to show have no bar.",
+            "cites": [
+              {
+                "path": "core/tests/test_screens.py",
+                "start": 267,
+                "end": 297
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Two tests in `core/tests/test_venue_screen.py` cover links. A refused link has no `page_bar`, and each page opened from a link starts with `{\"seconds\": 15, \"elapsed\": 0}`.",
+            "cites": [
+              {
+                "path": "core/tests/test_venue_screen.py",
+                "start": 126,
+                "end": 187
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "A browser test loads the page 5 seconds into a 20-second page. It checks the animation duration is 20, the fill matches the time shown, and the bar sits at the bottom-left corner of the viewport.",
+            "cites": [
+              {
+                "path": "tests/browser/test_venue_screen.py",
+                "start": 111,
+                "end": 150
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "review",
+        "heading": "Review points",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "Check the condition `next_url and len(page_list) \u003e 1` in `screen_context`. It is the only rule for hiding the bar.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 4
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check that `setting.seconds - refresh_seconds` cannot go negative. The template puts a minus sign in front of `page_bar.elapsed`, so a negative value would give an invalid delay.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 4
+              },
+              {
+                "path": "templates/calendar/screen.html",
+                "start": 98,
+                "end": 105
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check that the `{% if page_bar %}` block sits at the intended place in `screen.html`, just before the `{% endif %}` that follows the footer.",
+            "cites": [
+              {
+                "path": "templates/calendar/screen.html",
+                "start": 98,
+                "end": 105
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check the fixed `.6vh` height and `4px` minimum on the TV layouts, including the portrait variant, which the diff does not touch separately.",
+            "cites": [
+              {
+                "path": "static/css/venue_screen.css",
+                "start": 105,
+                "end": 123
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The browser test accepts `5 \u003c= shown \u003c 8` to allow for load time. Check that this window is not flaky in CI.",
+            "cites": [
+              {
+                "path": "tests/browser/test_venue_screen.py",
+                "start": 111,
+                "end": 150
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "other",
+        "heading": "Other changes",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "The `screen_context` docstring now describes `page_bar`.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 4
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The PR description says the author did not run the tests locally, and points to CI.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "stats": {
+    "calls": 2,
+    "cached": 0,
+    "frozen": 0,
+    "cost": 0.08329600000000001
+  }
+}

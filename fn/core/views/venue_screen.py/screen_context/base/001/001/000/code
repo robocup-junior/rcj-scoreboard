@@ -1,0 +1,5 @@
+        return reverse(
+            "tournament:venue_screen",
+            kwargs={"slug": tournament.slug},
+            query={**shown.query(), **extra},
+        )
