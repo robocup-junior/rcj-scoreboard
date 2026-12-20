@@ -488,6 +488,8 @@ DETAILS = (
     "languages",
     "dietary",
     "dietary_note",
+    "registration_support",
+    "symposium_attending",
     "application_note",
 )
 

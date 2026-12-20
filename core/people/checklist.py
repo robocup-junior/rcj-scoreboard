@@ -18,6 +18,8 @@ from core.models import tournament_tz
 from core.people.consent import confirmed_current, current_notice
 from core.people.drafts import draft_for
 from core.people.models import Person
+from core.people.registration import asked_or_added, offered, state_of
+from core.people.registration_models import RegistrationCase
 
 DONE = "done"
 TODO = "todo"
@@ -50,6 +52,8 @@ class Step:
     required: bool = True
     #: ``tournament`` → whether the tournament has this step at all.
     applies: Callable = lambda tournament: True
+    #: ``person`` (None before they applied) → whether this volunteer has the step.
+    shown: Callable = lambda person: True
 
 
 def _day(tournament, moment) -> str:
@@ -91,6 +95,17 @@ def _accepted(tournament, user, person) -> State:
     return State(WAITING, "The organizers have not decided yet.")
 
 
+def _cvent(tournament, user, person) -> State:
+    if person.status == Person.Status.DECLINED:
+        return State(CLOSED, "Your application was not accepted.")
+    if person.status != Person.Status.APPROVED:
+        return State(WAITING, "Once you are accepted, the organizers register you in Cvent.")
+    if state_of(person) == RegistrationCase.State.REGISTERED:
+        at = person.registration.registered_at
+        return State(DONE, f"Registered on {_day(tournament, at)}." if at else "Registered.")
+    return State(WAITING, "The organizers register you in Cvent.")
+
+
 def _tshirt(tournament, user, person) -> State:
     form = ("tournament:volunteer_form", "Choose your size")
     if person is None:
@@ -110,6 +125,14 @@ STEPS: tuple[Step, ...] = (
         applies=lambda tournament: current_notice(tournament) is not None,
     ),
     Step("accepted", "Get accepted", "All further steps.", _accepted),
+    Step(
+        "cvent",
+        "Cvent system registration",
+        "Your RoboCup registration, which may be free for accepted volunteers.",
+        _cvent,
+        applies=offered,
+        shown=lambda person: person is not None and asked_or_added(person),
+    ),
     Step(
         "tshirt",
         "T-shirt size",
@@ -135,6 +158,8 @@ def checklist(tournament, user) -> list[dict]:
     person = tournament.people.filter(user=user).first()
     rows = []
     for step in steps_for(tournament):
+        if not step.shown(person):
+            continue
         state = step.state(tournament, user, person)
         rows.append(
             {

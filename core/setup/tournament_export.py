@@ -184,6 +184,7 @@ _LEFT_OUT = {
     "core.Checkin": PERSONAL,
     "core.CheckinPoint": SETUP,
     "core.VoucherIssue": PERSONAL,
+    "core.RegistrationCase": PERSONAL,
     "core.CalendarExportLink": TOKEN,
     "core.ContactKind": "labels of team contact records, which the copy leaves out",
     "core.EventCategory": SETUP,

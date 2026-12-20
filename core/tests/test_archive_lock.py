@@ -21,9 +21,12 @@ outbox changes. Then the same write on the unarchived tournament is not locked.
 from __future__ import annotations
 
 import pytest
+from django.test import Client
 
 from core.mixins import PublicOrMemberMixin, RoleRequiredMixin
 from core.models import Tournament
+from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, ApprovalMode, Side
+from core.people.models import Person
 from core.tests.access_matrix_declarations import Outcome
 from core.tests.access_matrix_helpers import (
     CALLERS,
@@ -46,7 +49,7 @@ from core.tests.archive_lock_helpers import (  # noqa: F401  (_fresh_rate_limits
     set_archived,
     unsafe_methods,
 )
-from core.tests.factories import TeamFactory
+from core.tests.factories import PersonFactory, TeamFactory, UserFactory
 from documents.portal import TeamPortalMixin
 from tests.audit_guard import unlogged_writes
 
@@ -59,6 +62,7 @@ pytestmark = pytest.mark.django_db
 
 READ_ONLY = frozenset(
     {
+        "tournament:registration_export",
         "tournament:qualifications",
         "tournament:onsite_catering",  # the caterer's counts
         "tournament:badge_sample",
@@ -183,6 +187,7 @@ READ_ONLY = frozenset(
 
 LOCKED = frozenset(
     {
+        "tournament:registration",
         "tournament:screen_ready_public",
         "tournament:screen_create",
         "tournament:screen_edit",
@@ -692,6 +697,28 @@ def archived_expected(route, caller, method: str, *, public: bool, sport, world)
 _WRITERS = ("host", "superuser", "assigned_referee", "reviewer_row", *CALLERS)
 
 
+def _international_approver(world) -> Client:
+    """The Cvent registration page's writer: an international approver of an international
+    tournament (``core.people.registration.works_cases``), which no world caller is. An approved
+    volunteer, so the private tournament is theirs to see."""
+    tournament = world.tournament
+    with unlogged_writes("test data: the Cvent page opens only in an international tournament"):
+        Tournament.objects.filter(pk=tournament.pk).update(approval_mode=ApprovalMode.INTERNATIONAL)
+        group = ApprovalGroup.objects.create(
+            tournament=tournament, name="International", side=Side.INTERNATIONAL
+        )
+        user = UserFactory()
+        PersonFactory(tournament=tournament, user=user, status=Person.Status.APPROVED)
+        ApprovalGroupMember.objects.create(group=group, user=user)
+    client = Client(raise_request_exception=False)
+    client.force_login(user)
+    return client
+
+
+# Routes no world caller may write to, with the writer the sanity checks use instead.
+OWN_WRITERS = {"tournament:registration": _international_approver}
+
+
 def writer_for(route, method: str, sport, world) -> str:
     for kind in _WRITERS:
         gate = _gate_outcome(
@@ -766,7 +793,10 @@ def test_route_on_an_archived_tournament(route, sport, method, settings, tmp_pat
         return
 
     set_public(world.tournament, False)
-    writer = clients[writer_for(route, method, sport, world)]
+    if route.name in OWN_WRITERS:
+        writer = OWN_WRITERS[route.name](world)
+    else:
+        writer = clients[writer_for(route, method, sport, world)]
     snapshot = Snapshot(tmp_path)
     response = request(writer, method, url, HTTP_ACCEPT="application/json")
     assert response.status_code == 423
