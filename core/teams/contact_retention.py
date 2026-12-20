@@ -22,7 +22,13 @@ from core.archive import lock_tournament
 from core.enquiries.retention import delete_for_archive, enquiries_to_delete, mails_to_delete
 from core.mail.volunteer_texts import lock_rejection_notices_for_archive
 from core.models import TeamContact
-from core.notifications.archive import drop_queued_mail, followers_to_forget, forget_followers
+from core.notifications.archive import (
+    drop_queued_mail,
+    followers_to_forget,
+    forget_followers,
+    forget_planner_state,
+    planner_addresses,
+)
 from core.people.accommodation import proofs_to_delete
 from core.people.retention import blank_unretained_people, drafts_to_delete, people_to_blank
 from core.retention_switch import deletes_data
@@ -65,8 +71,9 @@ def purge_unconsented_messaging(tournament, actor=None) -> int:
 class Purged(NamedTuple):
     """What archiving removed (or, from ``kept_data``, would remove): contacts' Discord and
     phone, volunteers' personal details, the application drafts nobody sent, the proofs of
-    travel, the addresses of visitors who followed teams, and the enquiries of and e-mails to
-    the volunteers who did not tick "Retain my data"."""
+    travel, the addresses of visitors who followed teams, the enquiries of and e-mails to the
+    volunteers who did not tick "Retain my data", and the addresses the schedule-mail planner
+    keeps records for."""
 
     contacts: int = 0
     people: int = 0
@@ -75,6 +82,7 @@ class Purged(NamedTuple):
     follows: int = 0
     enquiries: int = 0
     mails: int = 0
+    planner: int = 0
 
     def listing(self) -> str:
         """The counted data as one phrase ("the Discord handles ... and 2 unsent application
@@ -108,6 +116,11 @@ class Purged(NamedTuple):
             said.append(
                 f"{self.mails} e-mail{pluralize(self.mails)} sent to volunteers without"
                 ' "Retain my data"'
+            )
+        if self.planner:
+            said.append(
+                "the schedule-mail records of"
+                f" {self.planner} e-mail address{pluralize(self.planner, 'es')}"
             )
         return str(get_text_list(said, "and"))
 
@@ -145,6 +158,11 @@ class Purged(NamedTuple):
                 f"Deleted {self.mails} e-mail{pluralize(self.mails)} sent to volunteers who did"
                 ' not tick "Retain my data".'
             )
+        if self.planner:
+            said.append(
+                "Deleted the schedule-mail records of"
+                f" {self.planner} e-mail address{pluralize(self.planner, 'es')}."
+            )
         return " ".join(said)
 
 
@@ -158,15 +176,17 @@ def kept_data(tournament) -> Purged:
         len(followers_to_forget(tournament)),
         enquiries_to_delete(tournament).count(),
         mails_to_delete(tournament).count(),
+        planner_addresses(tournament),
     )
 
 
 def purge_kept_data(tournament, actor=None) -> Purged:
     """Purge contacts, blank the volunteers who did not ask to be retained, delete the unsent
     application drafts and proofs of travel (``core.people.retention``), forget the
-    visitors who followed teams (``core.notifications.archive``) and delete the enquiries of
-    and mail to the volunteers not retained (``core.enquiries.retention``). Deletes nothing
-    while deleting personal data is switched off.
+    visitors who followed teams and the planner's records (``core.notifications.archive``)
+    and delete the enquiries of and mail to the volunteers not retained
+    (``core.enquiries.retention``). Deletes nothing while deleting personal data is switched
+    off.
 
     The caller holds the tournament row lock (``lock_tournament``) in its transaction.
     """
@@ -182,6 +202,7 @@ def purge_kept_data(tournament, actor=None) -> Purged:
         follows=forget_followers(tournament),
         enquiries=enquiries,
         mails=mails,
+        planner=forget_planner_state(tournament),
     )
 
 

@@ -9,9 +9,16 @@ from types import SimpleNamespace
 import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
+from django.utils import timezone
 
 from core.activity.audit import log_change, site_entries
-from core.models import OutboundEmail, SiteSettings, TeamFollow
+from core.models import (
+    NotificationRecipientState,
+    NotifiedItemState,
+    OutboundEmail,
+    SiteSettings,
+    TeamFollow,
+)
 from core.notifications.optin import forget_pending_for_address
 from core.people.accommodation_models import AccommodationRequest
 from core.people.approval_models import ApplicationDraft
@@ -198,6 +205,30 @@ def test_delete_kept_data_deletes_what_an_archive_kept(host_client, tournament, 
     _assert_deleted(kept)
     tournament.refresh_from_db()
     assert tournament.is_archived
+    assert "Delete kept data" not in host_client.get(_archive_url(tournament)).content.decode()
+
+
+def test_delete_kept_data_offers_and_deletes_the_planner_records_left_on_their_own(
+    host_client, tournament
+):
+    """The planner's item and recipient state hold addresses too: left alone, they still make
+    "Delete kept data" show, and each address counts once."""
+    for email in ("one@example.test", "two@example.test"):
+        NotifiedItemState.objects.create(tournament=tournament, email=email, item_key="m1")
+    NotificationRecipientState.objects.create(
+        tournament=tournament, email="one@example.test", baselined_at=timezone.now()
+    )
+    host_client.post(_archive_url(tournament), {"archive": "1"})
+    SiteSettings(archive_deletes_data=True).save()
+    page = _text(host_client.get(_archive_url(tournament)))
+    assert "Delete kept data" in page
+    assert "It still holds the schedule-mail records of 2 e-mail addresses." in page
+
+    response = host_client.post(_delete_kept_url(tournament), follow=True)
+
+    assert "Deleted the schedule-mail records of 2 e-mail addresses." in _text(response)
+    assert not NotifiedItemState.objects.filter(tournament=tournament).exists()
+    assert not NotificationRecipientState.objects.filter(tournament=tournament).exists()
     assert "Delete kept data" not in host_client.get(_archive_url(tournament)).content.decode()
 
 
