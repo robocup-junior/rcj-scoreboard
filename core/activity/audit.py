@@ -55,7 +55,6 @@ from core.activity.tags import (
     source_of,
     write_context_of,
 )
-from core.retention_switch import deletes_data
 
 _SCOPES: dict[type[Model], str] = {}
 
@@ -289,8 +288,8 @@ def audit_register(
 ) -> None:
     """``mask_label_on_delete``: when a row is deleted, its entries (the delete's too) keep
     ``REDACTED`` in place of its ``str()``, for a label that is personal data while the row is
-    shown to those who may read it. Not while deleting personal data is switched off
-    (``core.retention_switch``): then no entry is rewritten."""
+    shown to those who may read it. Whatever ``ARCHIVE_DELETES_DATA`` says: with it off,
+    archiving deletes no such row, and an explicit delete must not leave the label behind."""
     audit_scope(model, tournament=tournament)
     if unscoped_rows:
         _UNSCOPED_ROWS.add(model)
@@ -302,8 +301,6 @@ def audit_register(
 
 
 def _mask_label(sender, instance, **kwargs) -> None:
-    if not deletes_data():
-        return
     LogEntry.objects.filter(
         content_type=ContentType.objects.get_for_model(sender), object_id=instance.pk
     ).update(object_repr=REDACTED)

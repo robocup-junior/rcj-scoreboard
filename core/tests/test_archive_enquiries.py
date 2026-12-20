@@ -186,10 +186,8 @@ def test_the_log_keeps_its_entries_without_the_subject_or_the_address(
     assert {e.object_repr for e in kept} == {"Bring my own whistle"}
 
 
-@pytest.mark.parametrize("switched_on", [True, False])
-def test_a_deleted_enquiry_leaves_its_subject_out_of_the_log_while_deleting_is_on(
-    tournament, settings, switched_on
-):
+@pytest.mark.parametrize("switched_on", [False, True], ids=["switch off", "switch on"])
+def test_a_deleted_enquiry_leaves_its_subject_out_of_the_log(tournament, settings, switched_on):
     settings.ARCHIVE_DELETES_DATA = switched_on
     enquiry = service.open_enquiry(
         tournament,
@@ -202,8 +200,7 @@ def test_a_deleted_enquiry_leaves_its_subject_out_of_the_log_while_deleting_is_o
     assert [e.object_repr for e in entries.all()] == ["Lost and found"]
 
     enquiry.delete()
-    label = "[redacted]" if switched_on else "Lost and found"
-    assert [e.object_repr for e in entries.all()] == [label, label]
+    assert [e.object_repr for e in entries.all()] == ["[redacted]", "[redacted]"]
 
 
 def test_with_deleting_switched_off_archiving_keeps_them_until_delete_kept_data(
