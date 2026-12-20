@@ -5,6 +5,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="csrf-token" content="{{ csrf_token }}">
+    {% include "_favicon.html" %}
     <title>{% block title %}RCJ Scoreboard{% endblock %}</title>
 
     {# Bootstrap for utility classes only; vendored (see static/vendor/README.md). #}
@@ -15,6 +16,7 @@
     <link rel="stylesheet" href="{% static 'css/rcj-map-editors.css' %}">
     <link rel="stylesheet" href="{% static 'css/rcj-components.css' %}">
     <link rel="stylesheet" href="{% static 'css/public.css' %}">
+    <script src="{% static 'js/local_time.js' %}" defer></script>
   </head>
   <body>
     <div class="app{% block app_class %}{% if not request.user.is_authenticated or nav_hide_sidebar %} nosidebar{% endif %}{% endblock %}">
@@ -62,19 +64,20 @@
         {% endblock %}
 
         {% if request.user.is_authenticated %}
-          {# Editors only: match codes resolve to the edit page. Pages with their own jump field override this. #}
           {% block topbar_jump %}
-            {% if nav_show_results_desk %}
-              <form class="kbar" role="search" aria-label="Jump to match" method="get"
-                    action="{% url 'soccer:dashboard_jump_to_match' slug=current_tournament_slug %}"
-                    data-popup-url="{% url 'soccer:match_entry_row' slug=current_tournament_slug ref='__CODE__' %}">
+            {% if nav_show_results_desk or nav_jump_runs %}
+              {% url 'soccer:dashboard_jump_to_match' slug=current_tournament_slug as jump_url %}
+              <form class="kbar" role="search" aria-label="Jump to {{ nav_jump_target }}" method="get"
+                    action="{{ jump_url }}"
+                    {% if nav_show_results_desk and nav_jump_runs %}data-popup-url="{{ jump_url }}?popup=1&amp;code=__CODE__" data-jump-runs
+                    {% elif nav_show_results_desk %}data-popup-url="{% url 'soccer:match_entry_row' slug=current_tournament_slug ref='__CODE__' %}"{% endif %}>
                 {# A POST-rendered page's URL may be POST-only; a miss then falls back to the grid. #}
                 {% if request.method == "GET" %}
                   <input type="hidden" name="next" value="{{ request.get_full_path }}">
                 {% endif %}
                 <span class="kbar-prefix" aria-hidden="true">Jump to</span>
-                <input name="code" type="text" autocomplete="off" placeholder="match #"
-                       aria-label="Match number" required data-kbar-input>
+                <input name="code" type="text" autocomplete="off" placeholder="{{ nav_jump_target }} #"
+                       aria-label="{{ nav_jump_target|capfirst }} number{% if nav_jump_runs %} or code{% endif %}" required data-kbar-input>
                 {# kbar.js fills in the platform's shortcut (Ctrl K or ⌘K) and shows it. #}
                 <kbd class="kbar-hint" data-kbar-hint hidden></kbd>
                 <button type="submit">Go</button>
@@ -105,7 +108,27 @@
       {% block sidebar %}
       {% if request.user.is_authenticated and not nav_hide_sidebar %}
         <aside class="sidebar" id="app-sidebar" tabindex="-1" aria-label="Primary navigation">
-          {% include "_sidebar.html" %}
+          {% if nav_jump_runs %}
+            {# The top bar has no room for Jump to on phones. #}
+            <form class="kbar side-jump" role="search" aria-label="Jump to {{ nav_jump_target }}" method="get"
+                  action="{% url 'soccer:dashboard_jump_to_match' slug=current_tournament_slug %}">
+              {% if request.method == "GET" %}<input type="hidden" name="next" value="{{ request.get_full_path }}">{% endif %}
+              <span class="kbar-prefix" aria-hidden="true">Jump to</span>
+              <input name="code" type="text" autocomplete="off" placeholder="{{ nav_jump_target }} #"
+                     aria-label="{{ nav_jump_target|capfirst }} number or code" required>
+              <button type="submit">Go</button>
+            </form>
+          {% endif %}
+          <div class="side-scroll">
+            {% include "_sidebar.html" %}
+          </div>
+          <a class="side-item side-release{% if request.resolver_match.view_name == 'core:whats_new' %} active{% endif %}"
+             href="{% url 'core:whats_new' %}"{% if request.resolver_match.view_name == 'core:whats_new' %} aria-current="page"{% endif %}>
+            <span class="icon" aria-hidden="true">✦</span><span>What's new</span>
+            {% if deployed_commit_short %}
+              <span class="mono" title="Deployed commit {{ deployed_commit_full }}"><span class="visually-hidden">Version </span>{{ deployed_commit_short }}</span>
+            {% endif %}
+          </a>
         </aside>
         <div class="nav-scrim"></div>
       {% endif %}
@@ -132,6 +155,7 @@
 
       <footer class="site-footer">
         <nav class="site-footer-links" aria-label="Site links">
+          <a href="{% url 'rescue_public:home' %}">Map builders</a>
           <a href="https://github.com/robocup-junior/rcj-scoreboard"
              target="_blank" rel="noopener">Source</a>
           <a href="https://junior.robocup.org"

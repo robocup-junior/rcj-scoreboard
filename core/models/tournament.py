@@ -14,6 +14,7 @@ from core.models.hours import (
     validate_timezone,
 )
 from core.models.users import User
+from core.people.approval_models import ApprovalMode
 from core.regions import region_choices
 
 
@@ -64,10 +65,11 @@ class Tournament(models.Model):
         blank=True,
         help_text="The season year in the slot manager, e.g. 2027.",
     )
-    # The soccer award ranking's own settings (#402): ``top_points`` (30, 27, 25 for the first
-    # places), ``base`` (a later place scores ``base - place``) and the hand overrides. Empty means
-    # the published RCJ defaults (``soccer.results.award_ranking.scoring_for``).
+    # The soccer award ranking's hand overrides (#402): ``overrides`` (a team's total) and
+    # ``gameplay_overrides`` (a team's gameplay points), each ``{team id: {value, reason}}``. Table 1
+    # is the Places node of the league's Overall graph.
     award_scoring = models.JSONField(default=dict, blank=True)
+    goes_live_on = models.DateField(null=True, blank=True)
     is_archived = models.BooleanField(default=False)
     archived_at = models.DateTimeField(null=True, blank=True)
     setup_checklist_hidden = models.BooleanField(
@@ -117,6 +119,47 @@ class Tournament(models.Model):
             "applications of their own sport."
         ),
     )
+    approval_mode = models.CharField(
+        "Approval mode",
+        max_length=13,
+        choices=ApprovalMode.choices,
+        default=ApprovalMode.REGULAR,
+        db_default=ApprovalMode.REGULAR,
+        help_text="Regular: one approval accepts. International: a hold until the other side confirms.",
+    )
+    approval_hold_hours = models.PositiveSmallIntegerField(
+        "Hold hours",
+        default=48,
+        db_default=48,
+        help_text="International mode: how long a Held application waits for confirmation.",
+    )
+    peer_approval_from = models.DateField(
+        "Volunteers may approve from",
+        null=True,
+        blank=True,
+        help_text="Empty: volunteers may decide at any time. Otherwise from this date on.",
+    )
+    volunteer_applications_close_on = models.DateField(
+        "Volunteer applications close on",
+        null=True,
+        blank=True,
+        help_text="Applications after this date are marked late.",
+    )
+    draft_reminder_days = models.PositiveSmallIntegerField(
+        "Draft reminder after days",
+        null=True,
+        blank=True,
+        help_text="Remind volunteers with an unsent draft after this many days. Empty: never.",
+    )
+    # db_default: code that doesn't know this column (the previous release) can still add
+    # tournaments (docs/deploy.md).
+    tshirts_enabled = models.BooleanField(
+        "Volunteers get a T-shirt",
+        default=True,
+        db_default=True,
+        help_text="Off: the volunteer form and the checklist do not ask for a T-shirt size.",
+    )
+    pending_digest_sent_on = models.DateField(null=True, blank=True)
     external_ref = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

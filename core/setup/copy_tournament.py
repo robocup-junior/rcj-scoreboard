@@ -4,10 +4,10 @@ What is copied is the *setup*, never the people or the results: leagues (with th
 scoring and daily hours), the schedule template and each league's overrides, soccer stages with
 their configs and seed links, tables with their leagues and availability windows, event blocks,
 the inspection profile and checklist amendments, the saved mail texts (the document
-reminder), and the Rescue rounds, fields and run-counting settings, and the rule sets of the Rescue run stages (a copy of each, linked to the new stage), and each league's Ranking
-settings (the Overall parts, how documents count, the soccer Table 1 conversion), the
-interview templates and each league's interview (settings and rubric), and the role
-list (names, sports, leagues, permission sets, the referee mark, which roles are defaults).
+reminder), and the Rescue rounds, fields and run-counting settings, and the rule sets of the Rescue run stages (a copy of each, linked to the new stage), the
+interview templates and each league's interview (settings and rubric), the role
+list (names, descriptions, sports, leagues, permission sets, the referee mark, which roles are
+defaults), and the qualifications with what each role asks for (never anyone's values).
 Dates map by day index (the source's day 1 is the target's day 1); a window or block on
 a day the target does not have is dropped and reported.
 
@@ -16,7 +16,9 @@ requests, who holds which role, memberships, matches, runs, maps, submissions, s
 documents' uploaded content, interview assignments, scores and comments, and anything else
 personal or recorded during the event. Rescue maps stay behind: they belong to a year's field
 layout (a separate "Save maps as" exists for them). Documents are not copied either (their
-deadlines need shifting by the start date).
+deadlines need shifting by the start date). A league's scoring graph is not copied: its parts
+(stages, documents, interviews) are new rows, so a copied league starts from the library graph of
+its kind (``documents.graphs.library``) when the league is created.
 
 Every row is saved one at a time, so each reaches the audit log; the caller holds the target's
 lock (``core.archive.lock_tournament``) inside its transaction.
@@ -29,9 +31,18 @@ from dataclasses import dataclass, field
 
 from core import audience, audience_readers
 from core.mail.models import MailTemplate
-from core.models import Field, FieldType, League, Role, Stage, TeamEvent
+from core.models import (
+    Field,
+    FieldType,
+    League,
+    Qualification,
+    Role,
+    RoleRequirement,
+    Stage,
+    TeamEvent,
+)
+from core.people.qualification_service import ensure_builtin_qualifications
 from core.team_events.models import VENUE_KINDS
-from documents.models import RankingSettings
 from inspection.checklists import copy_checklist
 from inspection.models import (
     ChecklistTemplate,
@@ -137,7 +148,8 @@ def copy_setup(source, target) -> CopyReport:
     _copy_inspection(source, target, leagues, report)
     _copy_interviews(source, target, leagues, report)
     _copy_mail_texts(source, target, report)
-    _copy_roles(source, target, leagues, report)
+    roles = _copy_roles(source, target, leagues, report)
+    _copy_qualifications(source, target, roles, report)
     return report
 
 
@@ -254,36 +266,6 @@ def _copy_rescue(source, target, leagues, report) -> None:
                 rerun_rule=publishing.rerun_rule,
             )
     copy_rescue_stage_rules(rule_pairs)
-    _copy_ranking_settings(source, target, leagues)
-
-
-def _copy_ranking_settings(source, target, leagues) -> None:
-    """Each league's Ranking page settings (documents mode, normalize, Overall parts) and the
-    soccer Table 1 conversion. A rescue Overall part keyed ``stage:<pk>`` follows the stage to
-    its same-named twin in the copy; a part whose stage has no twin is dropped."""
-    for row in RankingSettings.objects.filter(league__in=list(leagues)).select_related("league"):
-        copy = leagues[row.league_id]
-        twins = {
-            f"stage:{stage.pk}": f"stage:{twin.pk}"
-            for stage in row.league.stages.filter(league_app="rescue")
-            if (twin := copy.stages.filter(name=stage.name).first()) is not None
-        }
-        overall = {}
-        for key, value in row.overall.items():
-            if not key.startswith("stage:"):
-                overall[key] = value
-            elif key in twins:
-                overall[twins[key]] = value
-        RankingSettings.objects.create(
-            league=copy,
-            documents_mode=row.documents_mode,
-            normalize_to_best=row.normalize_to_best,
-            overall=overall,
-        )
-    scoring = {k: v for k, v in (source.award_scoring or {}).items() if k in ("top_points", "base")}
-    if scoring:
-        target.award_scoring = scoring
-        target.save(update_fields=["award_scoring", "updated_at"])
 
 
 def _copy_tables(source, target, leagues, shift, report) -> dict:
@@ -478,12 +460,14 @@ def _copy_mail_texts(source, target, report) -> None:
         report.add("message text")
 
 
-def _copy_roles(source, target, leagues, report) -> None:
+def _copy_roles(source, target, leagues, report) -> dict[int, Role]:
     """The role list, never who holds a role. A role the target has already (a built-in role,
     made with the tournament) keeps the target's default choice, made on the create form. A
     built-in role is the target's role carrying the same permission set, or its general
-    referee role, whatever either is named."""
+    referee role, whatever either is named; it takes the source role's description. Returns each
+    source role's pk -> the target's role."""
     defaults = set(source.default_roles.values_list("pk", flat=True))
+    roles = {}
     for role in source.roles.order_by("pk"):
         builtin = None
         if role.permission:
@@ -491,6 +475,10 @@ def _copy_roles(source, target, leagues, report) -> None:
         elif role.is_referee and role.league_id is None:
             builtin = target.roles.filter(is_referee=True, league=None).first()
         if builtin is not None:
+            if role.description:
+                builtin.description = role.description
+                builtin.save(update_fields=["description"])
+            roles[role.pk] = builtin
             continue
         copy, created = Role.objects.get_or_create(
             tournament=target,
@@ -501,9 +489,48 @@ def _copy_roles(source, target, leagues, report) -> None:
                 "position": role.position,
                 "permission": role.permission,
                 "is_referee": role.is_referee,
+                "description": role.description,
             },
         )
+        roles[role.pk] = copy
         if created:
             report.add("roles")
             if role.pk in defaults:
                 target.default_roles.add(copy)
+    return roles
+
+
+def _copy_qualifications(source, target, roles, report) -> None:
+    """The qualifications and what each role asks for, never anyone's values. A built-in
+    (Age, English) is the target's own; a custom one with the same name already there is kept as
+    it is. A new tournament gets its built-ins on save, but one loaded from a fixture skips that
+    hook (a raw save), so they are made here if missing."""
+    ensure_builtin_qualifications(target)
+    qualifications = {}
+    for qualification in source.qualifications.order_by("pk"):
+        if qualification.person_field:
+            qualifications[qualification.pk] = target.qualifications.get(
+                person_field=qualification.person_field
+            )
+            continue
+        copy, created = Qualification.objects.get_or_create(
+            tournament=target,
+            name=qualification.name,
+            defaults={
+                "kind": qualification.kind,
+                "levels": list(qualification.levels),
+                "position": qualification.position,
+            },
+        )
+        qualifications[qualification.pk] = copy
+        if created:
+            report.add("qualifications")
+    requirements = RoleRequirement.objects.filter(role__tournament=source).order_by("pk")
+    for requirement in requirements:
+        _, created = RoleRequirement.objects.get_or_create(
+            role=roles[requirement.role_id],
+            qualification=qualifications[requirement.qualification_id],
+            defaults={"minimum": requirement.minimum},
+        )
+        if created:
+            report.add("role requirements")

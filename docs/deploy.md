@@ -3,7 +3,7 @@
 The production stack (issue #37, design spec §15) is
 `docker-compose.portainer.yml`: a `web` container (gunicorn, non-root,
 WhiteNoise-compressed static files) and a `db` container (Postgres 16),
-with named volumes for the database and for uploaded files (robot photos,
+with named volumes for database backups, the database and uploaded files (robot photos,
 Cabinet and document uploads).
 House style matches `rcj-slot-manager`.
 
@@ -23,7 +23,9 @@ House style matches `rcj-slot-manager`.
    of the gunicorn worker (120 s timeout) being killed mid-batch. Keep
    `MAIL_BATCH_SECONDS + EMAIL_TIMEOUT` below 120.
    The settings module refuses to boot with `DEBUG=False` and dev-ish
-   values (dev SECRET_KEY, loopback/`*` ALLOWED_HOSTS) — see the
+   values (dev SECRET_KEY, a `change-me` placeholder left in
+   `DJANGO_SECRET_KEY`, the `DATABASE_URL` password or
+   `EMAIL_HOST_PASSWORD`, loopback/`*` ALLOWED_HOSTS) — see the
    production-safety tripwires at the bottom of
    `rcj_scoreboard/settings.py`. Rate-limit counters (sign-in, referee API)
    live in the stack's Postgres via `CACHE_URL` (default
@@ -37,9 +39,27 @@ House style matches `rcj-slot-manager`.
    burst of clients; a `?timeout=` or `?max_entries=` in `CACHE_URL`
    overrides them.
 3. **Enable the stack webhook.** Stack → *Webhooks* → enable, copy the
-   URL into this repo's GitHub Actions secret `PORTAINER_WEBHOOK_URL`.
-   The `deploy` job in `.github/workflows/ci.yml` POSTs to it after
-   every green build of `main`; Portainer then pulls and redeploys.
+   URL into the secret `PORTAINER_WEBHOOK_URL` of this repo's `production`
+   environment (*Settings → Environments*), which only `main` may deploy to.
+   `.github/workflows/deploy.yml` POSTs to it on every push to `main`;
+   Portainer then pulls and redeploys.
+   The repository is public, and the self-hosted runner only runs code on
+   `main`: the deploy on each push, and the nightly `ci.yml` and `sweeps.yml`
+   runs. No workflow has a "Run workflow" button, and none runs on that
+   runner for a pull request; the only pull request workflow,
+   `assign-linked-issues.yml`, runs on a GitHub-hosted runner and never
+   checks out PR code.
+   - Only the `rcj-scoreboard-maintainers` team can update `main`, through a
+     pull request with one approving review (the repository's rulesets).
+   - The self-hosted jobs run in the organization's `rcj-scoreboard-runners`
+     runner group (`runner-5` and `runner-6` of the
+     robocup-junior/portainer-github-runner stack). Only this repository can
+     use it, and under *Workflow access* only its `ci.yml`, `sweeps.yml` and
+     `deploy.yml` on `refs/heads/main`, so a workflow file pushed on another
+     branch never gets a runner. A new workflow that needs the runner has to
+     be added there after it reaches `main`.
+   - `PORTAINER_WEBHOOK_URL` is a secret of the `production` environment,
+     which only `main` may deploy to.
 4. **Front with a TLS-terminating reverse proxy** (nginx/traefik/Caddy):
    - Forward to the stack's `APP_PORT` (default 8000).
    - Set `X-Forwarded-Proto` (and strip it from inbound requests). The
@@ -136,8 +156,9 @@ House style matches `rcj-slot-manager`.
 
 ## What happens on each deploy
 
-- CI (`lint-and-test`) must pass first; the `deploy` job only runs on
-  `push` to `main`.
+- Every push to `main` deploys; the tests do not run first. They run
+  nightly on `main` (`ci.yml`), so check the next morning's run after a
+  merge.
 - Portainer pulls the repo, rebuilds the image (dependency install and
   `collectstatic` happen at build time, off the startup critical path)
   and recreates the containers.
@@ -147,6 +168,47 @@ House style matches `rcj-slot-manager`.
 - Health: Docker probes `/healthz/` (200 = DB reachable, 503
   otherwise); `db` has a `pg_isready` healthcheck and `web` waits for
   it to be healthy.
+
+Some of the release notes below say a change lives in core `0001_initial` until the first production deploy.
+That was the old practice. Now a PR with model changes adds one new migration per app, and migrations on `main`
+stay as they are (AGENTS.md § Migrations).
+
+## Notes for the tournament export release (#646)
+
+Archive reminders are sent as a new message kind (`OutboundEmail.kind` `archive_prompt`), added by
+core migration `0005_outboundemail_archive_prompt_kind`. Choices are not stored in the database,
+so `migrate` records the migration without changing a table.
+
+Before removing reminder support, pause the notifier and wait for running passes to finish.
+Older workers cannot render `archive_prompt` messages. In `python manage.py shell`, check
+the count, then mark the pending reminders as dropped to keep their delivery history:
+
+```python
+from core.models import OutboundEmail
+
+pending = OutboundEmail.objects.filter(kind="archive_prompt", status__in=["queued", "sending"])
+print(pending.count())
+# After checking the count:
+pending.update(status="dropped", reason="Archive reminder rollback")
+```
+
+Keep migration `0005` on `main`. Deploy the change that disables reminders before restarting
+the notifier. You cannot recall delivered mail or ZIPs that hosts already downloaded.
+
+The tournament ZIP now holds judging: each submitted version of a team's document answers, the
+files and inline images it handed in (under `documents/`), each submitted review with its
+reviewer's name in `reviewers.csv`, and each submitted interview score with its interviewer's name
+in `interviewers.csv` and the team results in `interview-results.csv`. A download can be much
+larger than before. A handed-in file missing from storage is skipped and listed in the ZIP's
+`README.md` instead of failing the download.
+
+## Notes for the backups release (#644)
+
+A tournament can set the date its five-minute backups start (`Tournament.goes_live_on`). Until the
+first production deploy the change lives in core `0001_initial`, not in a new migration, so
+`migrate` does nothing on a database that already has core `0001` applied, and the app then fails
+on the missing `core_tournament.goes_live_on` column. Wipe it (`down -v`) and migrate fresh, or run
+`ALTER TABLE core_tournament ADD COLUMN goes_live_on date NULL;` once. Nothing is deployed yet.
 
 ## Notes for the standings template release (#639)
 
@@ -252,6 +314,40 @@ The PDF is drawn on the server with ReportLab, in Source Sans Pro (from the
 `font-source-sans-pro` package) and the built-in CJK fonts; the image has no extra system
 packages to install.
 
+## Notes for the run numbers release (#651)
+
+Rescue runs take numbers from the same sequence as soccer matches (`RescueRun.number`) and get a
+code like `RL#1:05` (`RescueRun.code`: league code, stage order, the stage's next sequence from
+`RescueRunCounter`). A run carries its tournament (`rescue_rescuerun.tournament_id`, copied from
+its stage), and two unique constraints keep numbers and codes unique per tournament, as for
+soccer matches. A new code skips one that another run or match of the tournament already holds.
+A run keeps its code when its league is renamed, so a match code a run holds is refused: on a
+match save, on a league rename and on a CatiGoal import. Both identifiers work in Jump to.
+
+Migration rescue `0003_run_numbers` adds the columns, numbers the existing runs after the highest
+number their tournament has handed out, codes them per stage (both in creation order), and then
+makes the columns required. `migrate` at container start runs it; nothing to do by hand.
+
+To undo this change, roll forward as AGENTS.md § Migrations describes. Open a new PR that
+restores the old code and adds a rescue migration that removes `tournament_id`, `number` and
+`code` from `rescue_rescuerun` and drops the `RescueRunCounter` table. Keep `0003_run_numbers`
+on `main`; the deploy's forward `migrate` then applies the new migration with no manual step.
+Do not migrate rescue back by hand. The running app still reads and writes these columns, and
+the stack builds `main`, so it cannot be pointed at an older image.
+
+## Notes for the Documents deadline bar (#650)
+
+The optional deadline for new documents lives on each league. Before the first production
+deploy we keep these columns in core `0001_initial`. On databases that already applied it,
+run this once before starting the new code. Existing documents keep their deadlines.
+Keep the blank zone default, so that code from before this change can still create leagues if a roll-forward revert leaves the column in place.
+
+```sql
+ALTER TABLE core_league
+    ADD COLUMN document_deadline timestamp with time zone,
+    ADD COLUMN document_deadline_zone varchar(64) NOT NULL DEFAULT '';
+```
+
 ## Notes for the round-robin legs release
 
 A round robin can have 1 to 10 legs (a triple round robin is 3). Until the first production deploy
@@ -292,6 +388,17 @@ the first production deploy the change lives in rescue `0001_initial`, not in a 
 Wipe it (`down -v`) and migrate fresh, or run
 `ALTER TABLE rescue_rescuerun DROP COLUMN external_ref;` once. Nothing is deployed yet.
 
+## Notes for the rescue map format (#666)
+
+`RescueMap.definition` holds the `rcj-rescue-map` document now; maps are not converted. A stored
+map in the old CMS shape is read as an empty map of its league and size (the Maps page still lists
+it, the editor opens blank): redraw it, or wipe the local demos. Map files import and export in the
+new format only; CMS exports are refused with a sentence. No data migration is involved for maps. The bundled
+library has the Maze rules as two sets, "Rescue Maze 2026" and "Rescue Maze 2027" (the same scoring
+graph, the 2027 victim markers). After this release is deployed, "Load the bundled rule sets" (Settings,
+Rescue rule sets) updates "Rescue Maze 2026" in place and adds "Rescue Maze 2027"; nothing else is
+needed, and tournament copies are untouched.
+
 ## Notes for the referee role release (#590)
 
 Availability moves from referees to people. Until the first production deploy the change lives in
@@ -302,6 +409,19 @@ the initial migrations, not in new ones: core `0001_initial` drops `Person.days_
 and the app then fails on the missing columns and table. Such a database (the Portainer test
 stack, local demos) is wiped (`down -v`) and migrated fresh; the days and referee availability
 entered in it before are not carried over.
+
+## Notes for the map builder release (#666)
+
+Rescue `0002_map_builder_tiles_element_types_layouts` drops `RescueMap.duration_seconds` (unused: a
+run's length comes from its round or its stage's rule set now) and adds `RescueMap.course_check`,
+`RescueRuleSet.layout` and `RescueRuleSetVersion.layout` (JSON, default empty: the judge-screen layout
+is generated from the rules until somebody stores one), the tile library (`RescueTileDesign`) and the
+element library (`RescueElementType`). The two layout columns have a database default (`{}`), so the
+release before this one, which knows no `layout`, can still create rule sets. `migrate` does all of it;
+there is no data step. The libraries start empty: the site admin presses "Load the bundled tiles" and
+"Load the bundled types". Reversing the migration removes the two tables and the three columns and
+re-adds `duration_seconds` at its default (480); the durations it held are not restored. Maps saved in
+map format v2 by this release look empty to the code before it: after a revert they are redrawn.
 
 ## Notes for the rounds-per-stage release (#582)
 
@@ -374,10 +494,10 @@ To go back to the old code instead: restore the rows from the backup table
 django_migrations_before_reset;`) before the old code starts.
 
 Local and demo databases: the same SQL (user and database from `compose.yml`: `-U rcj -d rcj`;
-for the default SQLite `db.sqlite3` run it via `uv run python manage.py dbshell`),
-or drop the database (SQLite: delete `db.sqlite3`) and run `migrate` (plus `seed_demo` for the demo tournament). Test
-databases kept by `--reuse-db` (local SQLite `test_db.sqlite3*`, or `test_*` on Postgres): run
-pytest once with `--create-db`.
+run it with `docker compose exec db psql -U rcj -d rcj`, or `uv run python manage.py dbshell`),
+or drop and recreate the `rcj` database and run `migrate` (plus `seed_demo` for the demo tournament).
+Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest once with
+`--create-db`.
 
 ## Notes for the people-and-misc release (migrations core 0058, 0060, 0061)
 
@@ -423,6 +543,23 @@ pytest once with `--create-db`.
   per-league publishing settings and published rounds. A stage ranking that was disclosed is no
   longer public after deploy: the committee ticks the rounds to publish on the Ranking page's
   Runs tab and publishes the Overall ranking on its Overall tab.
+
+## Notes for the volunteer applications release (migration core 0007)
+
+- **Mail:** volunteers get an e-mail when they apply, are accepted, are declined or get a role,
+  and approvers get a daily digest. Going back does not recall mail already sent.
+- **Going back:** roll forward, as AGENTS.md § Migrations says. A revert PR restores the old
+  code and adds one core migration. `makemigrations` writes the drop of what `0007` added (the
+  approval groups, group members, comments, decisions and drafts tables, and the new columns on
+  person, role and tournament). Add by hand, as its first operation, a `RunPython` step that
+  moves every Held person back to Waiting (`held` to `applied`) and writes its audit entry.
+  Container-start `migrate` applies it. The old code also runs before that migration: the
+  columns `0007` adds to person and tournament that cannot be empty (`applied_late`,
+  `held_side`, `vetoed_side`, `approval_mode`, `approval_hold_hours`) have database defaults,
+  so its inserts still work. The revert loses what those tables and columns hold:
+  approval groups and their members, comments, decisions, drafts, the late flag on each person
+  and each tournament's approval settings. Mail templates with the new purposes and outbound
+  mail of kind `volunteer` stay in the database, with values the old code does not list.
 
 ## Prometheus metrics
 
@@ -492,6 +629,72 @@ In addition to Django request counts and latencies, use these PromQL queries.
   `* * * * * docker exec <web> python manage.py send_due_notifications`, or a task queue;
   discussed on #184) and no worker is deployed yet: until something calls the command,
   messages stay queued and the Notifications settings page shows "Not running".
+  Volunteer application timers (a hold that ran out, the daily list of pending applications,
+  draft reminders) are queued by `python manage.py generate_regular_notifications`, which sends
+  nothing itself. Run it every few minutes as its own cron entry, not chained to
+  `send_due_notifications` on one line (for example
+  `*/5 * * * * docker exec <web> python manage.py generate_regular_notifications`), so that a
+  failure in one never stops the other; each mail is queued once, so repeated runs are safe. A
+  tournament whose run fails is logged with its id and skipped; the others still get theirs.
+  Until something calls it, held applications stay held past their hold and none of these
+  mails go out.
+
+  **Enquiries by e-mail** (#690). Use a dedicated inbox. Keep `ENQUIRY_MAILBOXES` in the
+  deployment's private environment. For each address, put the tournament's numeric database
+  ID in `tournament_ids` (see `.env.portainer.example`). To find the IDs, run
+  `python manage.py shell -c "from core.models import Tournament; print(list(Tournament.objects.values_list('id', 'slug')))"`.
+  Use IDs from this deployment, not slugs. A missing, empty or invalid list disables the
+  address even if an organizer selected it before. Add the IDs to existing entries before
+  upgrading. Restart the web and mail processes after changing access.
+
+  To share one inbox, list only tournaments whose organizers agree to share incoming mail,
+  for example `"tournament_ids": [42, 57]`. Each organizer then selects that address on
+  **Enquiry mailbox**. Agree which tournament takes mail from unknown senders. If several
+  or none opt in, the one with the latest start date takes it. Before assigning an inbox to
+  another event, stop fetching and move the previous event's mail out of the selected
+  folder. A signed answer that cannot reach its original enquiry stays flagged in the inbox.
+
+  `python manage.py fetch_enquiry_mail` stores unread mail as enquiries and marks it read.
+  It sends nothing. **Test mode does not prevent IMAP changes.** If the server refuses to mark
+  a message read, the next run retries without storing it twice. For mail without a usable
+  Message-ID, the command uses the folder's IMAP UIDVALIDITY and the message UID.
+  Run it every few minutes on a cron line of its own, for
+  example `*/5 * * * * docker exec <web> python manage.py fetch_enquiry_mail`, not chained to
+  either command above: a mail server that hangs (each call gives up after 20 s)
+  must not delay the notifications. A mailbox that cannot be read is noted on the
+  tournament's "Enquiry mailbox" page and tried again on the next run; the next mailbox is
+  still read. An e-mail that cannot be processed (it names no sender address, or storing it
+  fails) is set aside: it stays in the mailbox, unread, with the IMAP flag `\Flagged` (a
+  star or a flag in a mail program), and later runs skip it. The same page shows how many
+  are set aside and why. Removing the flag in a mail program makes the next run try the
+  e-mail again. The command also skips an unread e-mail that a person flagged by hand.
+
+  Before rolling back enquiries, stop new replies and pause `fetch_enquiry_mail` and
+  `send_due_notifications`. Check pending replies against the mail server's delivery log.
+  Finish or cancel them on this version so the old worker cannot send them without their
+  reply headers. Back up the database to keep the enquiries and T-shirt settings.
+
+  Going back is a roll forward (AGENTS.md § Migrations). A revert PR restores the
+  application-flow code and adds a core migration that drops what `0008` adds: the tables of
+  enquiries, their messages and the tournaments' enquiry mailboxes, and the column
+  `tshirts_enabled`. `makemigrations core` on the restored models writes it. The `migrate` that
+  `scripts/start-web.sh` runs at container start applies it before gunicorn starts. It deletes
+  every enquiry with its messages, the mailbox each tournament selected, and whether a
+  tournament's volunteers get a T-shirt. Sent answers stay in the outbox with the kind
+  `enquiry`, a value the old code does not list.
+
+  Apply `core.0008_enquiries` before accepting enquiries. PostgreSQL then handles
+  deletes even for workers that do not know about the enquiry tables.
+  The database supplies the default for `tshirts_enabled`. Deleting a person
+  removes their enquiries and messages. Deleting a tournament also removes its mailbox
+  settings and all its enquiries, including those from unknown senders. Deleting a user
+  account or an outbox entry clears the links to it without deleting the conversation.
+  On SQLite, stop older workers before accepting enquiries.
+
+  Remove the fetch cron entry and `ENQUIRY_MAILBOXES`, then restart the notification worker.
+  A rollback cannot recall sent mail or restore IMAP flags.
+  Check the inbox in a mail client before handing it back to other readers.
+
   **Test mode:** unless `RCJ_PRODUCTION=1` is set, no mail is delivered: outgoing mail is
   marked sent with the reason "would have been sent (test mode)" and every signed-in user
   sees a "Test mode" strip. Without `PUBLIC_BASE_URL`, links in mail and calendar feeds use
@@ -510,9 +713,16 @@ In addition to Django request counts and latencies, use these PromQL queries.
   omitted. Delivery is at-least-once: a crash between the SMTP send and the status update
   can resend one message. Notification mail is tracked (sent, opened, link clicked) like
   composed mail, and the mail says so; see `docs/data-protection.md`.
-- **Database** lives in the `postgres_data` volume. Backups (nightly
-  `pg_dump` + tournament-window hourly) are tracked separately in
-  issue #39 and are not part of this stack yet.
+- **Archive reminders** use the same notifier. On day 30 after the tournament
+  ends in its local time zone, a pass queues a reminder for each active host
+  with email. It links to the archive confirmation page. Hosts decide whether
+  to archive. Run the notifier daily or more often. If it misses that whole
+  day, it skips the reminder to avoid emailing past hosts on rollout.
+- **Database** lives in the `postgres_data` volume. Install the [backup cron
+  schedule](runbook-restore.md) on the Docker host for nightly dumps and optional
+  five-minute copies during tournaments. The stack mounts `backup_data` at `/backups`.
+  The encrypted rclone job copies dumps and uploads together to Google Drive or Nextcloud.
+  Direct S3 uploads cover only dumps. Test a restore every quarter.
 - **Scaling**: `GUNICORN_WORKERS` (default 2) is plenty for a
   single-tournament host; raise it on bigger machines.
 - **Deviation from issue #37**: the web service runs plain gunicorn

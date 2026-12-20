@@ -81,12 +81,14 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the apps, the packages insi
 
 ## Getting started (local development)
 
-Requirements: Python 3.14 and [uv](https://docs.astral.sh/uv/getting-started/installation/).
+Requirements: Python 3.14, [uv](https://docs.astral.sh/uv/getting-started/installation/) and
+PostgreSQL 16. Some migrations use Postgres functions, so SQLite does not work.
 
 ```sh
 git clone https://github.com/robocup-junior/rcj-scoreboard.git
 cd rcj-scoreboard
-cp .env.example .env        # dev defaults: DEBUG=1, SQLite, console email
+cp .env.example .env        # dev defaults: DEBUG=1, the compose Postgres, console email
+docker compose up -d db     # or point DATABASE_URL in .env at your own Postgres
 uv sync
 uv run python manage.py migrate
 uv run python manage.py createsuperuser
@@ -135,33 +137,86 @@ stack (below).
 ## Tests and linting
 
 ```sh
-uv run pytest -n auto --dist loadgroup   # the CI gate, parallel (sweeps deselected)
+uv run pytest -n auto --dist loadgroup   # the suite without sweeps, parallel; CI runs it nightly
 uv run pytest -n auto -m sweep   # only the sweeps
 uv run ruff check .
 uv run ruff format --check .
+uv run python scripts/check_file_size.py
 uv run python manage.py makemigrations --check --dry-run
 ```
 
-Pre-commit hooks (`.pre-commit-config.yaml`) run ruff and hygiene
-checks on every commit; CI (`.github/workflows/ci.yml`) runs the same
-gate on every push and PR. The exhaustive route sweeps, link crawls,
+Pre-commit hooks (`.pre-commit-config.yaml`, run by
+[prek](https://github.com/j178/prek); enable them once with
+`uv run prek install`) run ruff and hygiene
+checks on every commit. CI does not run on pushes or pull requests: it runs
+once a night on `main` (`.github/workflows/ci.yml`), so run the gate above and
+`uv run pytest` before asking for a review, and record the run on Prehistoriq
+(see [CONTRIBUTING.md](CONTRIBUTING.md)). The exhaustive route sweeps, link crawls,
 the glossary scan and migration tests (marker `sweep`, set in `conftest.py`) are
 deselected by default and run nightly in
-`.github/workflows/sweeps.yml`; start that workflow by hand ("Run
-workflow", any branch) after changing routes, permissions, navigation,
-user-facing wording or migrations. Running a sweep file directly needs `-m sweep`.
+`.github/workflows/sweeps.yml`; run them yourself with `-m sweep` after changing routes,
+permissions, navigation, user-facing wording or migrations.
+
+### Running only the affected tests
+
+While you work, `scripts/impact-run.sh` runs only the tests that your changes can affect:
+
+```sh
+bash scripts/impact-run.sh               # changes since the merge-base with origin/main
+bash scripts/impact-run.sh HEAD~3        # or since another commit: here, the last three
+bash scripts/impact-run.sh origin/main -x  # further arguments go to pytest
+```
+
+It needs a map of which code and templates each test uses. The first run for a merge-base
+records one: a full run with per-test coverage (about twice the normal time) in a temporary
+worktree at that commit, kept in `~/.cache/rcj-impact/maps/`. Later runs for the same base reuse
+it, from any worktree; a map this version of the tool cannot use is recorded again. Recording
+needs PostgreSQL, since some migrations use Postgres functions: it takes `DATABASE_URL` from the
+environment, else from the checkout's `.env`, and keeps no map in which most tests failed. The
+script waits while another pytest runs on the machine (`IMPACT_WAIT=0` skips that wait). On
+macOS and Linux it uses `python3` to lock the cache. Set `IMPACT_WORKERS` to limit workers for
+both recording and selection. A relative `IMPACT_CACHE` path starts in the directory where you
+run the script.
+
+The selected run compares your working tree (commits, edits and new files) with the base. It
+keeps the tests that ran a changed function or rendered a changed template, every test the map
+does not know (tests skipped while recording count as unknown), and changed test files in full.
+A changed decorator also selects, in full, the test files of the tests that ran its function: a
+test the decorator turned away never reached the function body. A change to a file that the
+`run = "all"` rule in `tests/impact_rules.toml` lists runs everything, and so does a selection of
+more than 60% of the tests. Other non-Python files follow the other rules there; a file no rule
+covers runs everything. A change in a file with a `functools.cache` function, or to a
+function called from module-level code or `AppConfig.ready`, selects more tests, and code run by
+a module- or session-scoped fixture counts for every test that requests it. The map is recorded
+under the `-m 'not sweep'` from `addopts`, so it holds no `sweep` test: they stay deselected as
+in a plain run, and with `-m ""` all of them run. Browser tests never run. The selection and
+what each changed file selected are written to `~/.cache/rcj-impact/state/`.
+
+The plugin also works without the script: `uv run pytest --impact-record -n auto` records
+`.impact/map.json.gz` on a clean checkout, `uv run pytest --impact -n auto` runs the tests
+affected since it, and `uv run python -m tests.impact select` prints the choice without running
+it. To add tests the map cannot know about, use `--impact-also <file, folder or test id>`,
+`--impact-also-k <expression>`, or a line in `.impact/extra.txt` (`-k <expression>` lines work
+there too).
+
+**A selected run is a progress signal, not a gate.** It can miss failures that coverage
+cannot see: code that runs at import time, behaviour reached through a name in a string, a
+template that no test in the suite renders, or a data file without a rule. CI runs the full
+suite only at night on `main`, so run it yourself before you ask for a review (CONTRIBUTING.md
+§ Run the checks yourself). When a selected run misses a failure, add a rule to
+`tests/impact_rules.toml`.
 
 Test settings notes: `[tool.pytest_env]` in `pyproject.toml` pins a
 test secret key, `testserver` host, and the plain static-files backend
 (the WhiteNoise manifest backend needs a `collectstatic` run that test
 environments don't have).
 
-Without `DATABASE_URL` the tests use SQLite in `test_db.sqlite3*` files
-(one per xdist worker), kept between runs by `--reuse-db`. New
+The tests use the Postgres in `DATABASE_URL`, with one `test_*` database
+per xdist worker, kept between runs by `--reuse-db`. New
 migrations apply on their own; add `--create-db` after editing or
 rolling back a migration, or when a flushed database misses
-data-migration rows. A test database kept from before the migration reset (#556) fails with
-"duplicate column name"; run once with `--create-db`.
+data-migration rows. A test database kept from before the migration reset (#556) fails
+on a migration it already applied; run once with `--create-db`.
 
 ### Browser smoke tests
 
@@ -188,12 +243,9 @@ bind-mounted because the CI runner is itself a container, so a bind-mount path w
 resolved on the Portainer host. To bump Playwright, change `PLAYWRIGHT_VERSION` in the script
 and `playwright==` in the `browser` group of `pyproject.toml` together, then `uv lock`.
 
-CI runs this as the `browser-smoke` job in `.github/workflows/ci.yml`, with
-`continue-on-error: true` for now. To make it required, remove that line and add
-`browser-smoke` to the required status checks in the branch protection rules.
-A branch push whose changed files are all Markdown, `docs/`, unit-test modules
-(`<app>/tests/test_*.py`) or the other workflows skips it (the `browser-paths` job); `main` runs it
-when it runs the suite (not when `tested-tree` finds the tree already tested).
+The nightly CI run on `main` runs this as the `browser-smoke` job in
+`.github/workflows/ci.yml`, with `continue-on-error: true` for now: a failure shows in the
+run but does not turn it red.
 
 ## Production deployment
 
@@ -201,8 +253,8 @@ Production runs as a Portainer stack — gunicorn behind a
 TLS-terminating reverse proxy, Postgres 16, WhiteNoise-compressed
 static files baked into the image, named volumes for the database and
 uploaded robot photos, and a `/healthz/` probe wired into the Docker
-healthcheck. Merges to `main` redeploy automatically via the stack
-webhook once CI is green.
+healthcheck. Every merge to `main` redeploys right away via the stack
+webhook. The tests run at night, after the deploy.
 
 **The step-by-step guide is [`docs/deploy.md`](docs/deploy.md).** The
 moving parts:
@@ -213,7 +265,7 @@ moving parts:
 | `docker-compose.portainer.yml` | The stack: `web` + `db` + volumes + healthchecks |
 | `.env.portainer.example` | Every environment variable the stack needs |
 | `scripts/start-web.sh` | Container entrypoint: wait for DB → migrate → gunicorn |
-| `.github/workflows/ci.yml` | `deploy` job POSTs to the Portainer webhook on green `main` |
+| `.github/workflows/deploy.yml` | POSTs to the Portainer webhook on every push to `main` |
 
 The settings module carries production-safety tripwires: with
 `DEBUG=False` it refuses to boot on the dev secret key, `*`/loopback
@@ -231,3 +283,9 @@ The settings module carries production-safety tripwires: with
 - **Model-level invariants**: anything that must hold gets a DB
   constraint and/or a `clean()` enforced from `save()`, not just form
   validation.
+
+## License
+
+Apache License 2.0; see [LICENSE](LICENSE). Third-party code and assets
+bundled in this repository keep their own licenses, listed in
+[NOTICE](NOTICE).

@@ -18,9 +18,18 @@ ROOT = Path(__file__).resolve().parents[2]
 
 #: Data migrations that write no summary entry, each with its reason.
 EXEMPT_DATA_MIGRATIONS = {
+    "documents/migrations/0002_scoring_graph.py": (
+        "fills the new internal template id (``uid``), which no host or visitor sees"
+    ),
+    "interviews/migrations/0002_scoring_graph.py": (
+        "fills the new internal template id (``uid``), which no host or visitor sees"
+    ),
     "core/migrations/0003_system_mail_templates_and_log_indexes.py": (
         "seeds the site-wide system mail templates of a new database (tournament=None: no "
         "tournament to log against) and builds two indexes"
+    ),
+    "core/migrations/0008_enquiries.py": (
+        "sets the delete actions of the enquiry tables' foreign keys on PostgreSQL; no row changes"
     ),
 }
 

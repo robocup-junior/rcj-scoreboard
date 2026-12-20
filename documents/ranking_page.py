@@ -6,11 +6,10 @@ A sport's page (``rescue.ranking_page``, ``soccer.results.ranking_page``) sets `
 archived tournament is read-only (``core.archive.locks_tournament``).
 """
 
-from decimal import Decimal
-
 from django.contrib import messages
 from django.http import Http404, JsonResponse
 from django.shortcuts import redirect
+from django.urls import reverse
 from django.utils.functional import cached_property
 
 from core.archive import locks_tournament
@@ -27,8 +26,45 @@ from core.web.saved_filters import (
     sport_key,
 )
 from core.web.ui import tab_items
-from documents.ranking import documents_part, save_documents_settings, settings_of
-from documents.scoring import effective_weights, weights_text
+from documents.graphs import overall, rubric
+from documents.scoring import counting_documents
+
+#: How the documents and the interviews are named in the one-line summary of the overall score.
+GROUPS = {"document": "documents", "interview": "interviews"}
+
+
+def _base_weight(text: str) -> str:
+    """``"20%"`` of ``"20% shared by 3 parts"``."""
+    return text.split(" shared by ")[0]
+
+
+def _summary_line(parts, rows) -> str:
+    """``Main competition 80%, documents 20% (to the maximum, shared by 3), interviews 0%``: each
+    stage or gameplay part by its weight, documents and interviews together when they weigh the
+    same."""
+    pieces, grouped = [], {}
+    for part, row in zip(parts, rows, strict=False):
+        group = GROUPS.get(part.kind)
+        if group:
+            grouped.setdefault(group, []).append(row)
+        else:
+            pieces.append(_piece(row["label"], row, 1))
+    for group, members in grouped.items():
+        same = len({(_base_weight(r["weight"]), r["normalize"]) for r in members}) == 1
+        if same:
+            pieces.append(_piece(group, members[0], len(members)))
+        else:
+            pieces += [_piece(r["label"], r, 1) for r in members]
+    return ", ".join(pieces) or "No part counts yet"
+
+
+def _piece(name, row, count) -> str:
+    if not row["weight"]:
+        return f"{name} ({row['status']})"
+    notes = [row["normalize"]] if row["normalize"] else []
+    if count > 1:
+        notes.append(f"shared by {count}")
+    return f"{name} {_base_weight(row['weight'])}" + (f" ({', '.join(notes)})" if notes else "")
 
 
 class RankingPageMixin(CapabilityRequiredMixin):
@@ -89,18 +125,40 @@ class RankingPageMixin(CapabilityRequiredMixin):
 
     def act(self, request, action, league) -> tuple[str | None, str]:
         """Do the POST ``action`` on ``league``: ``(error or None, confirmation text)``. A sport
-        adds its own actions; the Documents tab's is here."""
-        if action == "save_documents" and league is not None:
-            return save_documents_settings(league, request.POST), self.documents_text(league)
+        adds its own actions."""
         raise Http404
 
-    @staticmethod
-    def documents_text(league) -> str:
-        """The confirmation next to the weights: ``Weights: 100% ✓``."""
-        if not documents_part(league).weighted:
-            return "Saved"
-        weights = effective_weights(league)
-        return weights_text(sum(weights.values(), Decimal(0))) if weights else "Saved"
+    def graph_tab_url(self, league=None) -> str:
+        """The Scoring graph tab of this sport's Ranking page: the list, or ``league``'s editor
+        (the route of the editor is the tab's with ``_edit``)."""
+        name = next(name for key, _label, name in self.tabs if key == "graph")
+        slug = self.tournament.slug
+        if league is None:
+            return reverse(name, kwargs={"slug": slug})
+        return reverse(f"{name}_edit", kwargs={"slug": slug, "league": league.pk})
+
+    def overall_summary(self, league, score_error: str) -> dict:
+        """What ``ranking/_overall_summary.html`` shows of how the league's overall score is made:
+        a one-line summary, then the parts with their status, weight and normalization, the problems
+        of the graph and the link to the Scoring graph tab."""
+        parts = overall.parts_of(league)
+        graph = overall.graph_of(league, parts)
+        weights = overall.part_weights(graph, parts)
+        status = overall.part_status(league, graph, parts)  # the parts in order, then removed ones
+        rows = [
+            {"label": label, "status": text, **vars(weights[parts[i].key])}
+            if i < len(parts)
+            else {"label": label, "status": text, "weight": "", "normalize": ""}
+            for i, (label, text, _node) in enumerate(status)
+        ]
+        return {
+            "league": league,
+            "summary": _summary_line(parts, rows),
+            "rows": rows,
+            "problems": [p.message for p in overall.part_problems(graph, parts)],
+            "score_error": score_error,
+            "graph_url": self.graph_tab_url(league),
+        }
 
     @locks_tournament
     def post(self, request, *args, **kwargs):
@@ -119,41 +177,34 @@ class RankingPageMixin(CapabilityRequiredMixin):
 
 
 class DocumentsTabMixin(RankingPageMixin):
-    """The Documents tab: per league the team x document table and the switch that decides how
-    the documents count (Weighted or Sum of points). ``documents_max`` gives the sport's
-    "weighted part scales to N points" (Soccer), or ``None``."""
+    """The Documents tab: per league the team x counting document table, with the points each
+    document's score gives."""
 
     template_name = "ranking/documents.html"
     active_tab = "documents"
-
-    def documents_max(self, league):
-        return None
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         cards = []
         for league in self.filtered(ctx):
-            part = documents_part(league)
-            maximum = self.documents_max(league)
+            documents = counting_documents(league)
+            evaluation = overall.evaluate(league) if documents else None
+            scores = {d.pk: rubric.scores_for_document(d, evaluation) for d in documents}
             cards.append(
                 {
                     "league": league,
-                    "part": part,
-                    "settings": settings_of(league),
-                    "documents_max": maximum,
-                    "rows": sorted(
-                        (
-                            {"team": team, **vars(part.teams[team.pk])}
-                            for team in league.teams.order_by("name")
-                        ),
-                        key=lambda row: -row["value"],
-                    ),
-                    "weights": [
-                        {"document": d, "weight": part.weights[d.pk]} for d in part.documents
+                    "documents": documents,
+                    "rows": [
+                        {
+                            "team": team,
+                            "cells": [scores[d.pk][team.pk] for d in documents],
+                            "scored": any(scores[d.pk][team.pk]["reviewed"] for d in documents),
+                        }
+                        for team in league.teams.order_by("name")
                     ],
                 }
             )
         ctx["cards"] = cards
-        ctx["ranked"] = [c for c in cards if c["part"].documents]
-        ctx["unranked"] = [c for c in cards if not c["part"].documents]
+        ctx["ranked"] = [c for c in cards if c["documents"]]
+        ctx["unranked"] = [c for c in cards if not c["documents"]]
         return ctx

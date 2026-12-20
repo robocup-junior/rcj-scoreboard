@@ -1,7 +1,7 @@
 """Scoring a Rescue run with its stage's rule set.
 
 ``ensure_stage_rules`` gives a run stage its tournament copy of the matching library rule set
-(called when the stage is made, never while scoring). ``score_run`` turns a judge payload into the
+and its own copies of the element library (called when the stage is made, never while scoring). ``score_run`` turns a judge payload into the
 fields to store on the run; ``rescore`` does the same from the stored judge log.
 """
 
@@ -9,21 +9,26 @@ from __future__ import annotations
 
 import logging
 
+from core.rule_graph import model
+from core.rule_graph.check import errors
+from core.rule_graph.dryrun import CANNOT_SCORE, graph_problems
+from core.rule_graph.evaluate import NodeError, evaluate
+from core.rule_graph.model import content_hash
+from core.rule_graph.nodes import RuleError
 from rescue.constants import (
     RESCUE_APP_LABEL,
     RESCUE_STAGE_TYPE_LINE,
     RESCUE_STAGE_TYPE_MAZE,
     RESCUE_STAGE_TYPE_SIMULATION,
 )
+from rescue.judge import log as judge_log
+from rescue.judge.values import build_values
+from rescue.maps import model as map_model
 from rescue.rules import library
 from rescue.rules.adapters import line, maze, simulation
 from rescue.rules.adapters.binds import inputs_by_binds
-from rescue.rules.graph import model
-from rescue.rules.graph.check import errors
-from rescue.rules.graph.dryrun import CANNOT_SCORE, graph_problems
-from rescue.rules.graph.evaluate import NodeError, evaluate
-from rescue.rules.graph.nodes import RuleError
-from rescue.rules.models import RescueRuleSet, RescueStageRules, content_hash
+from rescue.rules.layout import model as layout_model
+from rescue.rules.models import RescueRuleSet, RescueStageRules
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +70,28 @@ def unusable_reason(definition) -> str | None:
     return _VERDICTS[digest]
 
 
+def time_limits(stage_ids) -> dict[int, int | None]:
+    """``{stage id: run time limit in seconds}`` of the stages' rule sets (a graph's Time input
+    ``limit``); None when a stage has no rule set or its Time input sets none. One query for all
+    the stages, so a loop over many runs reads each rule set once."""
+    found = dict.fromkeys(stage_ids)
+    rows = RescueStageRules.objects.filter(stage_id__in=found).values_list(
+        "stage_id", "rule_set__definition"
+    )
+    for stage_id, graph in rows:
+        for node in (graph or {}).get("nodes") or ():
+            limit = (node.get("settings") or {}).get("limit")
+            if node.get("type") == "time" and isinstance(limit, int) and limit > 0:
+                found[stage_id] = limit
+                break
+    return found
+
+
+def time_limit(stage_id: int) -> int | None:
+    """``time_limits`` of one stage. One query."""
+    return time_limits([stage_id])[stage_id]
+
+
 def wanted_variant(stage) -> str:
     from rescue.models import RescueLeagueConfig
 
@@ -89,7 +116,18 @@ def ensure_stage_rules(stage) -> RescueStageRules | None:
     copy = RescueRuleSet.objects.filter(
         tournament=tournament, source=site, archived=False
     ).first() or library.copy_one(site, tournament)
-    link, _ = RescueStageRules.objects.get_or_create(stage=stage, defaults={"rule_set": copy})
+    label = site.name if stage.stage_type == RESCUE_STAGE_TYPE_LINE else ""
+    link, made = RescueStageRules.objects.get_or_create(
+        stage=stage, defaults={"rule_set": copy, "tile_label": label}
+    )
+    if made:  # a new stage (or a new league type): it gets its own copies of the element library
+        from rescue.elements import copies
+
+        copies.provision(stage)
+        if label:  # and a Line stage its own copies of the tiles labelled with its default's name
+            from rescue.maps.tile_library import stage_tiles
+
+            stage_tiles.load(stage, label)
     return link
 
 
@@ -112,19 +150,11 @@ def rule_set_for(stage) -> RescueRuleSet:
     return link.rule_set
 
 
-def compute(run, payload: dict, graph: dict) -> dict:
-    """The fields (score, raw_score, judge_log and, when the rules give one, time) ``payload``
-    earns ``run`` under the rule ``graph``, which the caller has found usable
-    (:func:`unusable_reason`: checked once, not per run). Raises ``InvalidJudgeLog`` for a payload
-    that does not fit the map. Writes nothing."""
-    options = (
-        {"entry": wanted_variant(run.stage) == "entry"}
-        if run.stage.stage_type == RESCUE_STAGE_TYPE_LINE
-        else {}
-    )
-    values, log = ADAPTERS[run.stage.stage_type](run.map, payload, **options)
+def _scored(run, graph: dict, values: dict, log: dict) -> dict:
+    """The fields ``values`` earn ``run`` under ``graph`` (``log``: the judge log to store, with the
+    breakdown and what was earned added). A node that cannot score is :class:`RulesCannotScore`."""
     try:
-        result = evaluate(graph, inputs_by_binds(graph, values))
+        result = evaluate(graph, values)
     except NodeError as error:
         # Judging must never 500 on a saved rule set: a node that cannot score this run is
         # reported like a stage without usable rules.
@@ -147,6 +177,57 @@ def compute(run, payload: dict, graph: dict) -> dict:
     if result.time_seconds is not None:
         fields["time_seconds"] = result.time_seconds
     return fields
+
+
+def compute(run, payload: dict, graph: dict, *, stored: bool = False) -> dict:
+    """The fields (score, raw_score, judge_log and, when the rules give one, time) ``payload``
+    earns ``run`` under the rule ``graph``, which the caller has found usable
+    (:func:`unusable_reason`: checked once, not per run). Raises ``InvalidJudgeLog`` for a payload
+    that does not fit the map. Writes nothing. ``stored``: ``payload`` is a log saved earlier and
+    scored again, which a Maze log is read leniently for (a judge's post is read strictly)."""
+    options = (
+        {"entry": wanted_variant(run.stage) == "entry"}
+        if run.stage.stage_type == RESCUE_STAGE_TYPE_LINE
+        else {"strict": False}
+        if stored and run.stage.stage_type == RESCUE_STAGE_TYPE_MAZE
+        else {}
+    )
+    values, log = ADAPTERS[run.stage.stage_type](run.map, payload, **options)
+    return _scored(run, graph, inputs_by_binds(graph, values), log)
+
+
+def compute_from_inputs(run, log: dict) -> dict:
+    """:func:`compute` for a judge log v2 (what the judge entered: :mod:`rescue.judge.log`), always
+    under the stage's current rule version and its frozen layout, which is returned as
+    ``rule_version`` next to the fields. Raises :class:`NoRuleSet` / :class:`RulesCannotScore` like
+    :func:`score_run`, and ``InvalidJudgeLog`` for a log that does not fit the layout or the map.
+    Writes nothing."""
+    rule_set = rule_set_for(run.stage)
+    if reason := unusable_reason(rule_set.definition):
+        raise RulesCannotScore(run.stage, reason)
+    version = rule_set.current_version()
+    try:
+        layout = layout_model.effective(version.definition, version.layout)
+    except layout_model.LayoutFormatError as error:
+        raise RulesCannotScore(run.stage, error) from error
+    cleaned = judge_log.clean(log)
+    definition = _normalized_map(run)
+    values = build_values(
+        layout,
+        version.definition,
+        definition,
+        cleaned["inputs"],
+        clock=cleaned["clock"].get("seconds"),
+        controls=cleaned["controls"],
+        entry=wanted_variant(run.stage) == "entry",
+    )
+    return {**_scored(run, version.definition, values, cleaned), "rule_version": version}
+
+
+def _normalized_map(run) -> dict | None:
+    if run.stage.stage_type in (RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE):
+        return map_model.load(run.map)
+    return None
 
 
 def score_run(run, payload: dict) -> dict:
@@ -182,20 +263,29 @@ def copy_rescue_stage_rules(pairs) -> None:
         for link in links:
             twin = target_league.stages.filter(name=link.stage.name).first()
             if twin is not None:
-                twins.append((link.rule_set, twin, target_league.tournament))
+                twins.append((link, twin, target_league.tournament))
     # First drop every default the new stages were given, so no copy meets a name still taken.
-    for _source, twin, _tournament in twins:
+    for _link, twin, _tournament in twins:
         default = RescueStageRules.objects.filter(stage=twin).select_related("rule_set").first()
         if default is not None:
             default.delete()
             if not default.rule_set.stage_links.exists():
                 default.rule_set.delete()
     copies: dict[tuple[int, int], RescueRuleSet] = {}
-    for source, twin, tournament in twins:
+    for link, twin, tournament in twins:
+        source = link.rule_set
         key = (source.pk, tournament.pk)
         if key not in copies:
             copy = library.copy_one(source, tournament, link=False)
             copy.source = source.source
             copy.save(update_fields=["source"])
             copies[key] = copy
-        RescueStageRules.objects.create(stage=twin, rule_set=copies[key])
+        RescueStageRules.objects.create(
+            stage=twin, rule_set=copies[key], tile_label=link.tile_label
+        )
+        if (
+            twin.stage_type == RESCUE_STAGE_TYPE_LINE
+        ):  # the stage's tiles come along, edits included
+            from rescue.maps.tile_library import stage_tiles
+
+            stage_tiles.copy_stage(link.stage, twin)

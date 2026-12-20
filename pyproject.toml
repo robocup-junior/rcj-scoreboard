@@ -2,6 +2,8 @@
 name = "rcj-scoreboard"
 version = "0.1.0"
 description = "Django web app for running RoboCupJunior competitions"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE", "licenses/*"]
 requires-python = ">=3.14,<3.15"
 dependencies = [
     "django~=6.0",
@@ -25,12 +27,18 @@ dependencies = [
     "reportlab>=4.4,<5",
     "pypdfium2>=5,<6",
     "font-source-sans-pro>=0.0.1",
+    "markdown-it-py>=4.3.0",
+]
+
+[project.optional-dependencies]
+backups = [
+    "boto3>=1.40,<2",
 ]
 
 [dependency-groups]
 dev = [
     "ruff",
-    "pre-commit",
+    "prek",
     "pytest",
     "pytest-django",
     "factory-boy",
@@ -58,7 +66,7 @@ DJANGO_SETTINGS_MODULE = "rcj_scoreboard.settings"
 # Sweeps (see the marker) are deselected here; `-m sweep` runs only them, `-m ""` everything.
 addopts = "--reuse-db --ignore=tests/browser -m 'not sweep'"
 python_files = ["test_*.py"]
-testpaths = ["tests", "core/tests", "soccer/tests", "rescue/tests", "documents/tests", "inspection/tests", "interviews/tests"]
+testpaths = ["tests", "core/tests", "core/enquiries/tests", "soccer/tests", "rescue/tests", "documents/tests", "inspection/tests", "interviews/tests"]
 markers = [
     "browser: Playwright smoke test against a live server (tests/browser)",
     "ledger(*ids): ledger rows a browser test verifies (scripts/ledger-coverage.py joins them to the checklists)",

@@ -52,7 +52,7 @@
               <li data-next-match>
                 <span class="home-task-icon" aria-hidden="true">⚑</span>
                 <a href="{% url 'soccer:match_edit' slug=t.slug number=a.match.number %}">Your next match: {{ a.match.home_label }} vs {{ a.match.away_label }}</a>
-                <span class="mono">{% timezone t.timezone %}{{ a.match.scheduled_start|date:"Y-m-d H:i" }}{% endtimezone %}{% if a.match.field %} · {{ a.match.field.short_name|default:a.match.field.name }}{% endif %}</span>
+                <span class="mono">{% timezone t.timezone %}{{ a.match.scheduled_start|date:"D j M H:i T" }}{% endtimezone %}{% if a.match.field %} · {{ a.match.field.short_name|default:a.match.field.name }}{% endif %}</span>
                 <span class="muted">{{ t.name }}</span>
                 {% if upcoming_count > 1 %}
                   <span class="home-task-more muted">{{ upcoming_count }} upcoming matches</span>
@@ -75,6 +75,10 @@
         </ul>
       </section>
     {% endif %}
+  {% endif %}
+
+  {% if request.user.is_authenticated and changelog_latest %}
+    {% include "changelog/_latest.html" with latest=changelog_latest %}
   {% endif %}
 
   {% if team_cards.count %}

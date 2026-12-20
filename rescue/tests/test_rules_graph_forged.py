@@ -5,11 +5,11 @@ import copy
 
 import pytest
 
-from rescue.rules.graph import dryrun, model
-from rescue.rules.graph.catalogue import NODE_TYPES
-from rescue.rules.graph.check import check, errors
-from rescue.rules.graph.fields import current_values, read_settings
-from rescue.rules.graph.summary import summaries_json
+from core.rule_graph import dryrun, model
+from core.rule_graph.catalogue import NODE_TYPES
+from core.rule_graph.check import check, errors
+from core.rule_graph.fields import current_values, read_settings
+from core.rule_graph.summary import summaries_json
 from rescue.tests.graph_builder import GraphBuilder, new_node
 from rescue.tests.rules_helpers import editor, post
 

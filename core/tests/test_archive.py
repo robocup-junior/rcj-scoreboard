@@ -438,6 +438,7 @@ class TestCatigoal:
 
 # Every project management command, with what it does to an archived tournament.
 COMMANDS = {
+    "backup_nightly": "allowed: pg_dump reads all tournaments without changing any rows",
     "import_catigoal": "refused: commit_plan raises ImportConflict (TestCatigoal)",
     "seed_demo": "refused: CommandError (soccer/tests/test_seed_demo_command.py)",
     "seed_inspection_demo": (
@@ -467,9 +468,17 @@ COMMANDS = {
         "refused: --repair skips archived tournaments (reported) unless --force "
         "(soccer/tests/test_audit_schedule_templates_command.py)"
     ),
+    "generate_regular_notifications": (
+        "allowed: reads archive state itself: it skips archived tournaments "
+        "(core/tests/test_regular_notifications.py)"
+    ),
     "rename_retired_soccer_leagues": (
         "refused: only leagues of non-archived tournaments; the apply step re-checks under "
         "lock_tournament (soccer/tests/test_rename_retired_soccer_leagues.py)"
+    ),
+    "fetch_enquiry_mail": (
+        "allowed: reads archive state itself: it reads no mailbox for an archived tournament "
+        "(core/enquiries/tests/test_imap.py)"
     ),
 }
 

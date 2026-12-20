@@ -1,0 +1,12 @@
+{% extends "screens/_form_page.html" %}
+{% load ui %}
+{% comment %}The TV group form (core.forms.screens.ScreenGroupForm): the group's name, and what it shows.{% endcomment %}
+
+{% block form_cards %}
+  {% card title="TV group" id="group-card" heading=2 %}
+    {% include "tournament/_form_field.html" with field=form.name %}
+  {% endcard %}
+  {% card title="What it shows" id="group-shows" heading=2 %}
+    {% include "tournament/_form_field.html" with field=form.configs %}
+  {% endcard %}
+{% endblock %}

@@ -2,6 +2,7 @@ from html.parser import HTMLParser
 
 import pytest
 from django.contrib import admin
+from django.forms.models import model_to_dict
 from django.test import RequestFactory
 from django.urls import reverse
 from django.utils import timezone
@@ -14,6 +15,8 @@ from core.tests.factories import (
     TournamentMembershipFactory,
     UserFactory,
 )
+from rescue.tests.factories import RescueRunFactory
+from soccer.admin import _posted_stage_tournament
 from soccer.models import (
     Match,
     MatchReferee,
@@ -288,3 +291,41 @@ def test_conflict_admin_add_uses_single_picklists_and_saves(admin_client):
     assert response.status_code == 302
     conflict = RefereeTeamConflict.objects.get()
     assert (conflict.referee, conflict.team) == (ref, team)
+
+
+# The admin locks the tournament of the posted stage (the race itself is in
+# test_match_admin_rename_pg). It reads the id as the form's stage field does: "²" passes
+# str.isdigit() but is no integer, and spaces around the id are accepted.
+@pytest.mark.parametrize(
+    ("spelling", "locks"), [("²", False), (" {} ", True), ("{}", True), ("", False)]
+)
+def test_match_admin_reads_the_posted_stage_id_as_the_form_does(rf, stage, spelling, locks):
+    request = rf.post("/", {"stage": spelling.format(stage.pk)})
+    expected = stage.league.tournament_id if locks else None
+    assert _posted_stage_tournament(request) == expected
+
+
+def test_match_admin_add_reports_a_taken_code_on_the_sequence(admin_client):
+    tournament = TournamentFactory()
+    rescue = LeagueFactory(tournament=tournament, abbrev="IR", league_type="rescue")
+    RescueRunFactory(
+        stage=StageFactory(league=rescue, league_app="rescue", stage_type="line", order=1)
+    )
+    rescue.abbrev = "RX"  # renamed in the admin: its run keeps the code it was printed with
+    rescue.save()
+    stage = StageFactory(league=LeagueFactory(tournament=tournament, abbrev="IR"), order=1)
+    url = reverse("admin:soccer_match_add")
+    page = admin_client.get(url).context
+    fields = list(page["adminform"].form.fields)
+    prefix = page["inline_admin_formsets"][0].formset.prefix
+    built = factories.MatchFactory.build(stage=stage, sequence=1)
+    data = {k: v for k, v in model_to_dict(built, fields=fields).items() if v is not None}
+    data.update({f"{prefix}-TOTAL_FORMS": "0", f"{prefix}-INITIAL_FORMS": "0", "_save": "Save"})
+
+    response = admin_client.post(url, data)
+
+    assert response.status_code == 200
+    assert response.context["adminform"].form.errors["sequence"] == [
+        "Match code 'IR#1:01' is held by a Rescue run of this tournament."
+    ]
+    assert not Match.objects.filter(stage=stage).exists()

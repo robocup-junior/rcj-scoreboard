@@ -2,6 +2,7 @@
   <span class="ranker-rank" aria-hidden="true"></span>
   <input class="form-control form-control-sm ranker-input" type="number" min="1" inputmode="numeric" name="{{ widget.name }}_{{ item.value }}" id="{{ item.id }}" value="{{ item.rank|default:'' }}">
   <label class="ranker-label" for="{{ item.id }}">{{ item.label }}<span class="visually-hidden" data-ranker-rank-text></span></label>
+  {% if item.hint %}<div class="form-text mt-0">{{ item.hint }}</div>{% endif %}
   <span class="ranker-buttons">
     <button type="button" class="btn btn-sm btn-outline-secondary" data-ranker="up" aria-label="Move {{ item.label }} up">&uarr;</button>
     <button type="button" class="btn btn-sm btn-outline-secondary" data-ranker="down" aria-label="Move {{ item.label }} down">&darr;</button>

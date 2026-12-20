@@ -30,6 +30,14 @@ def _shown_again(response) -> dict:
     return shown_inputs(response)
 
 
+def _size_shown(response) -> dict:
+    """The T-shirt size the page ticks, as its next save posts it (nothing when none is ticked)."""
+    for tag in re.findall(r'<input[^>]*name="tshirt_size"[^>]*>', response.content.decode()):
+        if re.search(r"\schecked\b", tag):
+            return {"tshirt_size": re.search(r'value="([^"]*)"', tag).group(1)}
+    return {}
+
+
 def test_the_page_shown_again_after_an_error_saves_once_corrected(host_client, tour, volunteer):
     page = opened_page(host_client, tour, volunteer, tshirt_size="xl")
     again = host_client.post(person_url(tour, volunteer), {**page, "first_name": ""})
@@ -97,3 +105,28 @@ def test_the_page_shown_again_after_an_error_keeps_a_referee_role_given_meanwhil
     assert response.status_code == 302
     assert Referee.objects.filter(person=volunteer).exists()
     assert volunteer.assignments.filter(role=referee_role(tour)).exists()
+
+
+@pytest.mark.parametrize("switched_on_meanwhile", [False, True])
+@pytest.mark.parametrize("after_an_error", [False, True])
+def test_a_page_opened_while_t_shirts_were_off_keeps_the_stored_size(
+    host_client, tour, volunteer, switched_on_meanwhile, after_an_error
+):
+    """The page shows no size while the tournament gives no T-shirt; saving it keeps the stored
+    size, also when T-shirts were switched on before the save (the field is back then, and the
+    post has no value for it) and when the page came back with an error first."""
+    volunteer.tshirt_size = "xl"
+    volunteer.save(update_fields=["tshirt_size"])
+    tour.tshirts_enabled = False
+    tour.save(update_fields=["tshirts_enabled"])
+    page = opened_page(host_client, tour, volunteer, tshirt_size=None)
+    if switched_on_meanwhile:
+        tour.tshirts_enabled = True
+        tour.save(update_fields=["tshirts_enabled"])
+    if after_an_error:
+        again = host_client.post(person_url(tour, volunteer), {**page, "first_name": ""})
+        page = {**page, **_shown_again(again), **_size_shown(again)}
+
+    assert host_client.post(person_url(tour, volunteer), page).status_code == 302
+    volunteer.refresh_from_db()
+    assert volunteer.tshirt_size == "xl"

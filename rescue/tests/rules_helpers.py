@@ -7,8 +7,9 @@ import json
 from django.urls import reverse
 
 from core.models import TournamentMembership
+from core.rule_graph.model import content_hash
 from rescue.models import RescueRun
-from rescue.rules.models import RescueRuleSet, RescueStageRules, content_hash
+from rescue.rules.models import RescueRuleSet, RescueStageRules
 from rescue.rules.service import rule_set_for, score_run
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from rescue.tests.graph_builder import GraphBuilder
@@ -70,7 +71,7 @@ def stage_url(name, stage, **extra):
 
 
 def templates_url(stage):
-    return stage_url("rescue:stage_rules", stage) + "?tab=templates"
+    return stage_url("rescue:stage_rules", stage)
 
 
 def edit_url(stage, rule_set):

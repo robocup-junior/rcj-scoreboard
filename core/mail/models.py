@@ -118,21 +118,26 @@ class OutboundEmail(models.Model):
 
     class Kind(models.TextChoices):
         COMPOSE = "compose", "Composed by an organizer"
+        ENQUIRY = "enquiry", "Answer to an enquiry"
         WELCOME = "welcome", "Welcome"
         REMINDER = "reminder", "Reminder"
         CHANGE = "change", "Change notice"
         FOLLOW_CONFIRM = "follow_confirm", "Follow confirmation"
         HANDIN_REMINDER = "handin_reminder", "Document reminder"
         REVIEW_DIGEST = "review_digest", "Review digest"
+        ARCHIVE_PROMPT = "archive_prompt", "Archive reminder"
+        VOLUNTEER = "volunteer", "Volunteer application"
 
-    #: Kinds the notifier queues and sends (everything but composed mail). The review digest
-    #: goes to reviewers, who never opt in: it ignores the schedule notification switches.
+    #: Kinds the notifier queues and sends. Composed and volunteer mail are not here, so the
+    #: schedule notification switches do not gate them. The reviewer digest and the host archive
+    #: prompt follow roles, outside schedule opt-ins.
     NOTIFICATION_KINDS = (
         Kind.WELCOME,
         Kind.REMINDER,
         Kind.CHANGE,
         Kind.FOLLOW_CONFIRM,
         Kind.REVIEW_DIGEST,
+        Kind.ARCHIVE_PROMPT,
     )
     #: Kinds the runaway fuse (``NOTIFY_EMAILS_PER_HOUR``) counts. Welcome mail follows a
     #: host's recorded consent and follow confirmations have their own limit.
@@ -177,6 +182,8 @@ class OutboundEmail(models.Model):
     for_referee = models.BooleanField(default=False)
     #: What the message says: ``heading``, ``lines``, ``link_path``, ``manage_path`` and, for
     #: changes, the items with before and after. Rendered by ``core.notifications.render``.
+    #: On a reply to an enquiry: ``headers``, the message headers every send of the row carries
+    #: (its signed Message-ID, so an answer finds the enquiry whoever sends the row).
     payload = models.JSONField(default=dict, blank=True)
     #: Why a notification waits, was dropped or failed, in words for the log.
     reason = models.TextField(blank=True)
@@ -380,6 +387,14 @@ class MailTemplate(models.Model):
 
     class Purpose(models.TextChoices):
         HANDIN_REMINDER = "handin_reminder", "Document reminder"
+        APPLICATION_RECEIVED = "application_received", "Application received"
+        APPROVAL_WAITING = "approval_waiting", "Waiting for the other side"
+        ACCEPTED = "accepted", "Accepted"
+        ROLE_ASSIGNED = "role_assigned", "Role assigned"
+        REJECTED = "rejected", "Declined"
+        PENDING_APPROVALS = "pending_approvals", "Pending approvals"
+        NEW_COMMENT = "new_comment", "New comment"
+        DRAFT_REMINDER = "draft_reminder", "Draft reminder"
 
     #: A *saved text* (glossary): the tournament's text for one purpose, which every send of
     #: that purpose opens in the editor prefilled. Blank for an ordinary template.

@@ -34,7 +34,9 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   are kept at their original resolution.
 - **Masked fields in the audit log.** The log records that a value was set, changed or
   cleared, never what it was, for: referee notes, a person's personal fields (gender, age,
-  country, notes, preferences, languages, application note) and `Person.external_id`. A
+  country, English level, notes, preferences, languages, application note), the person's
+  values of the tournament's own qualifications (`PersonQualification.value`) and
+  `Person.external_id`. A
   person's days available, T-shirt size and application status are stored as written. Other
   audited fields are stored as written.
 - **Gender and age stay on Person.** Decided 2026-11-20 by the user: `Person.gender` and
@@ -59,19 +61,25 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   (people phase 1): the former volunteer, volunteer request and staff grant records of one
   human merge into one `Person` row per tournament (the referee hangs on it). The volunteer
   form stores on that row what the volunteer sends: names, gender and age (both kept, see
-  2026-11-20), up to three ranked wishes, `tshirt_size`, `languages` and
-  `application_note`, plus `wishes_changed_at` (when an approved person last changed their
-  wishes). All of it is optional except the names and (without a join link) the first wish. The
+  2026-11-20), the English level, up to three ranked wishes, `tshirt_size`, `languages` and
+  `application_note`, an answer for each qualification the tournament adds (#683,
+  `PersonQualification` rows, deleted with the application), plus `wishes_changed_at` (when an
+  approved person last changed their wishes). All of it is optional except the names and
+  (without a join link) the first wish. The
   Volunteer applications page is for organizers and committee members only (`staff.grant`): it
-  shows the applicant's e-mail, days and times, T-shirt size, languages and note (never gender or age).
+  shows the applicant's e-mail, days and times, T-shirt size, languages and note (never gender).
+  Age, English level and qualification values show only in a role's warning (#683): under a
+  pre-ticked role, after approving, and after giving a role on the People list, when the person
+  falls short of what the role asks.
   Organizers see every application; a committee member sees only the applications for their
   sports (the wished leagues' and roles' sports and the join link's disciplines) plus those with
   no wishes and no join-link discipline (one wishing only for roles of no sport is the
   organizers' alone), and the peer-deciding switch never widens that page or its badge. Other
   volunteers or referees who may decide (where the organizers allow it) decide only on the
   tournament dashboard, which shows the name, the referee offer, the wished leagues and a note
-  excerpt of up to 80 characters. In the audit log gender, age, languages, the note and the
-  referee card's answers (and the copies the deciders last decided on) are masked;
+  excerpt of up to 80 characters, and no role warnings. In the audit log gender, age, English
+  level, languages, the note, the qualification values and the referee card's answers (and the
+  copies the deciders last decided on) are masked;
   days, T-shirt size and `wishes_changed_at` are stored as written. The fields are kept with the
   tournament like the rest of the person. A person's notes are for organizers only: the person's
   page (the only page of a person, with the Referee card for a referee) shows them to organizers alone.
@@ -162,6 +170,49 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     tournaments (see #602).
   - *How long:* kept until deleted by hand for now; automatic deletion is #601.
   - *Audit log:* the marker's reason is masked like a person's notes.
+
+- **Enquiries: volunteer questions, the contact form and e-mails to the tournament** (#690,
+  proposed 2026-12-13, to be confirmed by the owner):
+  - *What is kept:* the sender's name and e-mail address as they typed them or as the e-mail
+    said, the subject, the text of each message, the staff's replies and notes, the status
+    and who took it. Of an e-mail only the text is kept (cut after 20,000 characters): no
+    HTML, no attachments (the enquiry says "attachment not kept").
+  - *Who sees it:* organizers see every enquiry. A volunteer's question is seen by everyone
+    who manages volunteers; an enquiry about a league by those who manage that league's
+    volunteers. The person who asked sees their own questions and the replies, never the
+    staff notes. Not other tournaments.
+  - *A sender's address proves nothing.* An e-mail or a form entry whose address belongs to
+    a volunteer is shown with that volunteer, with the note that a sender's address can be
+    forged. Only a reply to one of our e-mails (its signed Message-ID) joins an existing
+    enquiry.
+  - *How long:* an enquiry linked to a volunteer's application is deleted with it; the others
+    stay until the tournament is deleted. No automatic deletion yet.
+  - *Audit log:* the sender's name, address and subject are masked; the text of a message is
+    never logged.
+  - *Mailbox access:* the server operator names the tournaments that may use each address in
+    `ENQUIRY_MAILBOXES`. Only those tournaments can choose or share the inbox. The password
+    stays in the deployment settings. It is not in the database, the audit log or any page.
+    To avoid importing the same message twice, the app keeps its Message-ID or, if missing,
+    its IMAP UID with a hash that identifies the mailbox and folder generation.
+
+## Tournament downloads
+
+Hosts can download a private ZIP from Tournament settings before or after archiving.
+The copy includes internal results, referee names and assignments, every submitted
+version of a team's document answers with the files and inline images it handed in,
+every submitted review with its scores, comments and reviewer name (the full name,
+or the e-mail address when no name is set, as the review pages show organizers), and
+every submitted interview score with its comments, interviewer name and the team's
+interview result. For a review or score marked as a conflict of interest the copy
+includes the reason the reviewer or interviewer gave, and it says when one was
+unassigned. The owner decided on 2026-12-16 and 2026-12-17 that judging is part of the
+competition record. Drafts and scores or reviews not yet submitted stay out. A
+handed-in file missing from storage is skipped and listed in the ZIP's README. The
+audit CSV lists actions, actor and object IDs, and changed field names. It leaves out
+record descriptions and field values, which may contain personal data even after
+deletion. The JSON snapshot includes selected competition fields and excludes login
+credentials, contact records, private notes and other uploaded files. Updates and
+deletions on the server cannot change a copy a host has downloaded.
 
 ## Open
 

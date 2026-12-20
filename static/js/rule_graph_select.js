@@ -12,7 +12,8 @@
 // nodes with their settings and label but not their bind (a copy is wired later, in the map builder or judge
 // screen designer; until then the check gives it the no-binds note), 40 graph px down and right,
 // with the links between them re-pointed to the copies; links to other nodes are not copied. The Final
-// score is never copied. The copies become the selection. It only edits the draft.
+// score is never copied. The copies become the selection. It only edits the draft. The toolbar's Connect button
+// ([data-rg-connect-selected], enabled while a node is selected) opens the Connect pop-up of the last selected node; C on a focused node does the same.
 (function () {
   "use strict";
   var RG = window.RuleGraph;
@@ -127,7 +128,7 @@
   document.addEventListener("keydown", function (ev) {
     if (!(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.shiftKey || ev.key.toLowerCase() !== "z") return;
     var t = ev.target;
-    if (!(t === document.body || (t.closest && t.closest(".rg-workspace")))) return;
+    if (!(t === document.body || (t.closest && t.closest("#rg-canvas-card")))) return;
     if (t.closest && t.closest("input, textarea, select, dialog, [contenteditable]")) return;
     ev.preventDefault();
     RG.history.undo();
@@ -142,7 +143,7 @@
     var graph = RG.state.graph;
     var chosen = selectedIds();
     if (!chosen.length) { RG.say("Select a node to duplicate first.", true); return []; }
-    var originals = graph.nodes.filter(function (n) { return chosen.indexOf(n.id) !== -1 && n.type !== "final"; });
+    var originals = graph.nodes.filter(function (n) { return chosen.indexOf(n.id) !== -1 && ((RG.palette.types[n.type] || {}).kind !== "final"); });
     var skipped = chosen.length > originals.length;
     if (!originals.length) { RG.say("The final score node cannot be duplicated", true); return []; }
     var ids = {};
@@ -181,6 +182,26 @@
     button.addEventListener("click", function () { RG.duplicate(); });
     RG.on("select", sync);
     sync();
+  }
+
+  // The toolbar's Connect: the Connect pop-up of the selected node (the last one, when several are selected).
+  var connectButton = document.querySelector("[data-rg-connect-selected]");
+  if (connectButton) {
+    var chosen = function () { // the last node of the selection
+      var nodes = selectedIds();
+      return nodes.length ? nodes[nodes.length - 1] : "";
+    };
+    var syncConnect = function () {
+      var node = findNode(RG.state.graph, chosen());
+      connectButton.disabled = !node;
+      var name = node ? node.label || ((RG.palette.types || {})[node.type] || {}).label || node.type : "";
+      connectButton.title = node ? "Wire \u201c" + name + "\u201d to others without a mouse" : "Select a node to wire";
+      connectButton.setAttribute("aria-label", node ? "Connect \u201c" + name + "\u201d" : "Connect");
+    };
+    connectButton.addEventListener("click", function () { RG.open("node", chosen(), "", "connect"); });
+    RG.on("select", syncConnect);
+    RG.on("change", syncConnect);
+    syncConnect();
   }
 
   // ---- rubber band: Shift+drag on the empty canvas -------------------------------------------------

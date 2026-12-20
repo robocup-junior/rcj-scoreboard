@@ -18,7 +18,10 @@ from rescue import (
     run_page,
     technical_challenge,
 )
+from rescue.elements import views as element_views
+from rescue.maps.tile_library import stage_views as tile_views
 from rescue.rules import views as rules_views
+from rescue.views import map_check, map_targets
 from rescue.views import maps as map_views
 from rescue.views import ranking as ranking_views
 from rescue.views import runs as run_views
@@ -30,6 +33,12 @@ app_name = "rescue"
 urlpatterns = [
     path("rescue/", SportOverviewView.as_view(sport=League.Type.RESCUE), name="landing"),
     path("rescue/ranking/", ranking_page.OverallView.as_view(), name="ranking_overall"),
+    path("rescue/ranking/graph/", ranking_page.GraphView.as_view(), name="ranking_graph"),
+    path(
+        "rescue/ranking/graph/<int:league>/",
+        ranking_page.GraphEditView.as_view(),
+        name="ranking_graph_edit",
+    ),
     path("rescue/ranking/runs/", ranking_page.RunsView.as_view(), name="ranking_runs"),
     path(
         "rescue/ranking/documents/", ranking_page.DocumentsView.as_view(), name="ranking_documents"
@@ -68,8 +77,18 @@ urlpatterns = [
     ),
     path(
         "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/check/",
-        map_views.RescueMapCheckView.as_view(),
+        map_check.RescueMapCheckView.as_view(),
         name="stage_map_check",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/check/ticks/",
+        map_check.RescueMapCheckTickView.as_view(),
+        name="stage_map_check_tick",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/check/ready/",
+        map_check.RescueMapReadyView.as_view(),
+        name="stage_map_ready",
     ),
     path(
         "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/edit/",
@@ -87,9 +106,39 @@ urlpatterns = [
         name="stage_map_export",
     ),
     path(
+        "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/png/",
+        map_views.RescueMapPngView.as_view(),
+        name="stage_map_png",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/targets/pdf/",
+        map_targets.RescueMapTargetsPdfView.as_view(),
+        name="stage_map_targets_pdf",
+    ),
+    path(
         "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/import/",
         map_views.RescueMapImportView.as_view(),
         name="stage_map_import",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/tiles/",
+        tile_views.StageTilesView.as_view(),
+        name="map_tiles",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/tiles/new/",
+        tile_views.StageTileEditView.as_view(),
+        name="map_tile_new",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/tiles/preview/",
+        tile_views.StageTilePreviewView.as_view(),
+        name="map_tile_preview",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/tiles/<int:tile>/",
+        tile_views.StageTileEditView.as_view(),
+        name="map_tile_edit",
     ),
     path(
         "leagues/<str:abbrev>/stages/<int:pk>/rescue/runs/",
@@ -165,5 +214,20 @@ urlpatterns = [
         "leagues/<str:abbrev>/rescue/stages/<int:pk>/rules/rescore/",
         rules_views.StageRescoreView.as_view(),
         name="stage_rescore",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/element-types/",
+        element_views.StageElementTypesView.as_view(),
+        name="stage_map_element_types",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/element-types/new/",
+        element_views.StageElementTypeEditView.as_view(),
+        name="stage_map_element_type_new",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/element-types/<int:element>/",
+        element_views.StageElementTypeEditView.as_view(),
+        name="stage_map_element_type_edit",
     ),
 ]
