@@ -10,8 +10,10 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   off unless set; see `docs/deploy.md`). Archiving makes the tournament read-only and drops its
   queued mail, nothing more. Every archive deletion below (team contacts' Discord and phone,
   volunteers' details, their enquiries and the mail sent to them, unsent drafts, proofs of
-  travel, visitors' follow addresses) runs only with the switch on. While it is off, nothing
-  rewrites or deletes an audit log entry either.
+  travel, visitors' follow addresses) runs only with the switch on. While it is off, archiving
+  rewrites or deletes no audit log entry either. A visitor who follows a team again still has
+  their address masked in the audit entries of the queued reminders that are deleted then,
+  switch or not.
   The volunteer form texts still say what archiving deletes, and that promise is kept later:
   with the switch on, "Delete kept data" on an archived tournament's Archive page deletes what
   its archive kept, and the page shows how much that is.
@@ -375,8 +377,14 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     which ticket.
   - *Consent:* the page says who sees the proof and when it is deleted. It is a notice; there
     is nothing to tick.
-  - *Backups:* the nightly backup holds the database only until the local media snapshot
-    (`feat/artwork-files`) lands; uploaded proof is not in a backup before that.
+  - *Backups:* every backup run copies all uploads, artwork and proof included, into a media
+    snapshot beside its database dump (`backup_nightly`, `docs/runbook-restore.md`). A snapshot
+    is deleted with its dump: five-minute ones after one hour, hourly ones after 48 hours, daily
+    ones once they are no longer the last copy of one of the latest 30 days or of one of the
+    latest 12 completed months. A proof deleted from the scoreboard can therefore stay in the
+    local backups for about 13 months. The optional encrypted off-site copy moves deleted files
+    into dated version folders that the scoreboard never prunes; their retention is whatever
+    the operator sets on the remote.
 
 ## Tournament downloads
 

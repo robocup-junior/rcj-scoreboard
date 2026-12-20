@@ -97,7 +97,7 @@ class Purged(NamedTuple):
         if self.follows:
             said.append(
                 f"the e-mail addresses of {self.follows} visitor{pluralize(self.follows)}"
-                " who follow teams"
+                f" who follow{pluralize(self.follows, 's,')} teams"
             )
         if self.enquiries:
             said.append(
@@ -116,7 +116,8 @@ class Purged(NamedTuple):
         said = []
         if self.contacts:
             said.append(
-                f"Deleted the Discord handles and phone numbers of {self.contacts} contacts."
+                "Deleted the Discord handles and phone numbers of"
+                f" {self.contacts} contact{pluralize(self.contacts)}."
             )
         if self.people:
             said.append(
