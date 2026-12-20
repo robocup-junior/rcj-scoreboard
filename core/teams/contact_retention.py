@@ -21,7 +21,13 @@ from core.activity.audit import audit_context
 from core.archive import lock_tournament
 from core.mail.volunteer_texts import lock_rejection_notices_for_archive
 from core.models import TeamContact
-from core.notifications.archive import drop_queued_mail, followers_to_forget, forget_followers
+from core.notifications.archive import (
+    drop_queued_mail,
+    followers_to_forget,
+    forget_followers,
+    forget_planner_state,
+    planner_addresses,
+)
 from core.people.accommodation import proofs_to_delete
 from core.people.retention import blank_unretained_people, drafts_to_delete, people_to_blank
 from core.retention_switch import deletes_data
@@ -64,13 +70,15 @@ def purge_unconsented_messaging(tournament, actor=None) -> int:
 class Purged(NamedTuple):
     """What archiving removed (or, from ``kept_data``, would remove): contacts' Discord and
     phone, volunteers' personal details, the application drafts nobody sent, the proofs of
-    travel and the addresses of visitors who followed teams."""
+    travel, the addresses of visitors who followed teams and the addresses the schedule-mail
+    planner keeps records for."""
 
     contacts: int = 0
     people: int = 0
     drafts: int = 0
     proofs: int = 0
     follows: int = 0
+    planner: int = 0
 
     def listing(self) -> str:
         """The counted data as one phrase ("the Discord handles ... and 2 unsent application
@@ -94,6 +102,11 @@ class Purged(NamedTuple):
             said.append(
                 f"the e-mail addresses of {self.follows} visitor{pluralize(self.follows)}"
                 f" who follow{pluralize(self.follows, 's,')} teams"
+            )
+        if self.planner:
+            said.append(
+                "the schedule-mail records of"
+                f" {self.planner} e-mail address{pluralize(self.planner, 'es')}"
             )
         return str(get_text_list(said, "and"))
 
@@ -121,6 +134,11 @@ class Purged(NamedTuple):
                 f"Deleted the e-mail addresses of {self.follows}"
                 f" visitor{pluralize(self.follows)} who followed teams."
             )
+        if self.planner:
+            said.append(
+                "Deleted the schedule-mail records of"
+                f" {self.planner} e-mail address{pluralize(self.planner, 'es')}."
+            )
         return " ".join(said)
 
 
@@ -132,14 +150,15 @@ def kept_data(tournament) -> Purged:
         drafts_to_delete(tournament).count(),
         proofs_to_delete(tournament).count(),
         len(followers_to_forget(tournament)),
+        planner_addresses(tournament),
     )
 
 
 def purge_kept_data(tournament, actor=None) -> Purged:
     """Purge contacts, blank the volunteers who did not ask to be retained, delete the unsent
     application drafts and proofs of travel (``core.people.retention``) and forget the
-    visitors who followed teams (``core.notifications.archive``). Deletes nothing while
-    deleting personal data is switched off.
+    visitors who followed teams and the planner's records (``core.notifications.archive``).
+    Deletes nothing while deleting personal data is switched off.
 
     The caller holds the tournament row lock (``lock_tournament``) in its transaction.
     """
@@ -147,7 +166,12 @@ def purge_kept_data(tournament, actor=None) -> Purged:
         return Purged()
     contacts = purge_unconsented_messaging(tournament, actor)
     blanked = blank_unretained_people(tournament, actor)
-    return Purged(contacts, *blanked, follows=forget_followers(tournament))
+    return Purged(
+        contacts,
+        *blanked,
+        follows=forget_followers(tournament),
+        planner=forget_planner_state(tournament),
+    )
 
 
 def archive_tournament(tournament_id, *, actor=None, archived=True, refuse_archived=False):

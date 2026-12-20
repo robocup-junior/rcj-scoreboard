@@ -804,7 +804,7 @@ In addition to Django request counts and latencies, use these PromQL queries.
   which the notifier command finds in the shared cache (`CACHE_URL`); only before the first
   page was served, or with the default per-process cache, do they fall back to
   `http://localhost:8000`. Production
-  **must** set `RCJ_PRODUCTION=1` (the variable name is to be confirmed with mrshu).
+  **must** set `RCJ_PRODUCTION=1`.
   **Archive deletion:** archiving a tournament deletes personal data (team contacts' Discord
   and phone, the details of volunteers without "Retain my data", unsent application drafts,
   proofs of travel, the addresses of visitors who follow teams, and those addresses in the
